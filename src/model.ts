@@ -405,12 +405,26 @@ export type BoardCallAction = OutgoingCallSignal
 type CommittedOperation = { op: BoardOperation; revision: number; userId: string; tableFields?: TableFieldState; tableRowLayout?: TableRowLayout;
   textFormat?: BoardLabelTextFormat | null; tableTextFormat?: BoardCellTextFormat | null; richCellPreviousRevision?: number; textBackground?: string | null };
 
+export type TableIndependentCopyCommand = { id: string; draftScope: string } & (
+  | { action: 'copy'; sourceId: string; sourceGeneration: number; observedRevision: number; objectId: string }
+  | { action: 'undo' | 'redo'; previousId: string }
+);
+
+export interface TableIndependentCopyReceipt {
+  id: string;
+  action: TableIndependentCopyCommand['action'];
+  objectId: string;
+  generation: number;
+  revision: number;
+}
+
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
     stickyUnlockAll?: true;
+    tableIndependentCopies?: true;
     objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
@@ -427,6 +441,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | ({ type: 'op'; textFormat?: BoardLabelTextFormat | null } & CommittedOperation)
   | { type: 'ops'; operations: CommittedOperation[] }
   | { type: 'ack'; opId: string; revision: number; richTextTargetCurrent?: boolean; richCellTargetCurrent?: boolean; richCellPreviousRevision?: number; textBackgroundTargetCurrent?: boolean }
+  | { type: 'table-independent-copy-ack'; receipt: TableIndependentCopyReceipt }
   | { type: 'presence'; peers: Presence[] }
   | { type: 'cursor-chat-policy'; epoch: string | null }
   | { type: 'cursor-chat'; updates: CursorChatUpdate[]; removed: string[] }

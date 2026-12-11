@@ -45,9 +45,10 @@ async function fixture(t, options = {}) {
   await grant(editor, 'editor');
   await grant(viewer, 'viewer');
 
-  async function open(actor, { rich = true, cells = true, lists = false, links = false, pin = true, boardId = board.id } = {}) {
+  async function open(actor, { rich = true, cells = true, lists = false, links = false, pin = true, copies = false, boardId = board.id } = {}) {
     const query = [...(pin ? [['account', actor.id]] : []), ...(rich ? [['richText', '1']] : []),
-      ...(cells ? [['richTextCells', '1']] : []), ...(lists ? [['richTextCellLists', '1']] : []), ...(links ? [['richTextCellLinks', '1']] : [])];
+      ...(cells ? [['richTextCells', '1']] : []), ...(lists ? [['richTextCellLists', '1']] : []), ...(links ? [['richTextCellLinks', '1']] : []),
+      ...(copies ? [['tableIndependentCopies', '1']] : [])];
     const live = connectBoard(app.url, boardId, actor.cookie, query);
     sockets.add(live);
     await live.open;
@@ -142,6 +143,71 @@ test('ordinary object creation only copies the grid body and ordinary deletion p
   const deletion = { id: randomUUID(), kind: 'delete', objectId: body.id };
   await reject(old, deletion, 'rich_cell_edit_required', 'op');
   assert.equal((await f.readScene()).revision, created.revision);
+});
+
+test('independent table copy negotiates writes per connection and projects ordinary operations to legacy peers', async t => {
+  const f = await fixture(t);
+  const capable = { lists: true, links: true, copies: true };
+  const [owner, legacyEditor, partial, plain, viewer, unpinned] = await Promise.all([
+    f.open(f.owner, capable), f.open(f.editor, { ...capable, copies: false }), f.open(f.editor, { lists: true, copies: true }),
+    f.open(f.viewer, { rich: false }), f.open(f.viewer, capable), f.open(f.editor, { ...capable, pin: false }),
+  ]);
+  assert.equal(owner.snapshot.tableIndependentCopies, true);
+  assert.equal(viewer.snapshot.tableIndependentCopies, true);
+  for (const client of [legacyEditor, partial, plain, unpinned]) assert.equal(Object.hasOwn(client.snapshot, 'tableIndependentCopies'), false);
+
+  const revision = await f.initialize(owner);
+  const formatted = listedCell('Plan\nSuite');
+  formatted.label.runs[0].link = 'https://links.example.test/copie-grille';
+  const cell = cellCommand(f.table, revision, await f.readFields(), { text: 'Plan\nSuite', textFormat: formatted });
+  send(owner, cell);
+  const saved = await answer(owner, cell);
+  assert.equal(saved.type, 'op', saved.code);
+  const command = { action: 'copy', id: randomUUID(), draftScope: owner.scope, sourceId: f.table.id,
+    sourceGeneration: (await f.readFields()).generation, observedRevision: saved.revision, objectId: randomUUID() };
+  const copy = (client, input) => client.live.send({ type: 'table-independent-copy', command: input });
+  async function refuses(client, code, changes = {}) {
+    const request = { ...command, draftScope: client.scope ?? owner.scope, id: randomUUID(), ...changes };
+    copy(client, request);
+    const failure = await client.live.next(event => event.type === 'error' && event.opId === request.id);
+    assert.equal(failure.code, code, failure.message);
+  }
+  await refuses(legacyEditor, 'invalid_request');
+  await refuses(partial, 'invalid_request');
+  await refuses(unpinned, 'invalid_request');
+  await refuses(viewer, 'forbidden');
+  await refuses(owner, 'write_scope_changed', { draftScope: randomUUID() });
+
+  const started = await f.call(f.owner, `${f.path}/private-workshop`, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  await refuses(owner, 'table_copy_workshop_unavailable');
+  assert.equal((await f.call(f.owner, `${f.path}/private-workshop`, 'POST', { action: 'close', roundId: started.data.round.id })).status, 200);
+  assert.equal((await f.readScene()).revision, saved.revision);
+
+  copy(owner, command);
+  const committed = await answer(owner, command);
+  const copied = committed.op.object;
+  assert.equal(copied.id, command.objectId);
+  assert.equal(committed.revision, saved.revision + 1);
+  assert.deepEqual(committed.tableTextFormat, saved.tableTextFormat);
+  assert.deepEqual(committed.tableRowLayout, rowLayout);
+  assert.deepEqual((await answer(legacyEditor, command)).tableTextFormat, saved.tableTextFormat);
+  assert.deepEqual((await answer(viewer, command)).tableTextFormat, saved.tableTextFormat);
+  const projected = await answer(partial, command);
+  assert.equal(projected.tableTextFormat.cells[0].format.runs[0].link, undefined);
+  assert.deepEqual(projected.tableTextFormat.cells[0].format.list, formatted.label.list);
+  const old = await answer(plain, command);
+  assert.deepEqual(old.op.object, copied);
+  assert.equal(Object.hasOwn(old, 'tableTextFormat'), false);
+  assert.equal(Object.hasOwn(old.op, 'tableIndependentCopy'), false);
+  const confirmation = await owner.live.next(event => event.type === 'table-independent-copy-ack' && event.receipt.id === command.id);
+  assert.deepEqual(confirmation.receipt, { id: command.id, action: 'copy', objectId: copied.id, generation: committed.revision, revision: committed.revision });
+  await assert.rejects(legacyEditor.live.next(event => event.type === 'table-independent-copy-ack', 120), /timed out/u);
+
+  const reconnected = await f.open(f.owner, capable);
+  copy(reconnected, command);
+  assert.deepEqual(await reconnected.live.next(event => event.type === 'table-independent-copy-ack'), confirmation);
+  assert.equal((await f.readScene()).revision, committed.revision);
 });
 
 test('cell lists are negotiated on live reads while a historical editor cannot flatten a listed cell', async t => {

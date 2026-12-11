@@ -162,6 +162,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
+      ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
       prototypeBranchAnd: true,
       objectTypeConversions: true, shapeRotation: true, labelRotation: true,
       ...(client.presentationOutline && { presentationOutline: true }),
@@ -1064,6 +1065,24 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
+  function receiveIndependentTableCopy(client, input, byteLength) {
+    const principal = client.tableIndependentCopyPrincipal;
+    if (!principal || byteLength > 2048 || Object.keys(input).length !== 2) throw invalid('Copie de grille incompatible avec cette connexion.');
+    if (client.room.privateRoundActive || client.room.breakoutSession || client.room.sharedPresentation) {
+      throw new RequestError(409, 'table_copy_workshop_unavailable', 'Quittez l’atelier ou la présentation avant de dupliquer cette grille.');
+    }
+    requireEditor(client);
+    const command = requireRecord(input.command);
+    writeScope(client, identifier(command.draftScope));
+    flushCanvasWrites();
+    const { commit, receipt, tableTextFormat } = store.changeIndependentTableCopy(client.boardId, client.session.user.id, command, principal);
+    if (commit) {
+      const richCell = tableTextFormat && { format: tableTextFormat };
+      commitOperation(client.room, commit, undefined, false, richCell);
+    } else flushOperations(client.room);
+    send(client, JSON.stringify({ type: 'table-independent-copy-ack', receipt }));
+  }
+
   function sendOperationError(client, error, opId, batchId) {
     const expected = error instanceof RequestError;
     if (expected && error.code === 'organization_sso_required') {
@@ -1242,6 +1261,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (raw.length > laserMessageLimit) throw invalid('Message du pointeur invalide.');
         return clearLaser(client, time);
       }
+      if (input.type === 'table-independent-copy') {
+        opId = identifier(input.command?.id);
+        return receiveIndependentTableCopy(client, input, raw.length);
+      }
       const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
@@ -1381,6 +1404,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const workshopShapeBatchMixed = url.searchParams.getAll('workshopShapeBatchMixed');
       const stickyLockBatches = url.searchParams.getAll('stickyLockBatches');
       const stickyUnlockAll = url.searchParams.getAll('stickyUnlockAll');
+      const tableIndependentCopies = url.searchParams.getAll('tableIndependentCopies');
       const canUseWorkshopTools = accounts.length === 1 && workshopTools.length === 1 && workshopTools[0] === '1';
       const presentationVeil = url.searchParams.getAll('presentationVeil');
       const presentationComments = url.searchParams.getAll('presentationComments');
@@ -1437,6 +1461,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         workshopShapeBatchMixed: canUseWorkshopShapeBatch && workshopShapeBatchMixed.length === 1 && workshopShapeBatchMixed[0] === '1',
         stickyLockBatches: accounts.length === 1 && stickyLockBatches.length === 1 && stickyLockBatches[0] === '1',
         stickyUnlockAll: accounts.length === 1 && stickyUnlockAll.length === 1 && stickyUnlockAll[0] === '1',
+        tableIndependentCopyPrincipal: cellLists && cellLinks && tableIndependentCopies.length === 1 && tableIndependentCopies[0] === '1'
+          ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         visitorCommentPrincipal: visitorComments && accounts.length === 1
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
