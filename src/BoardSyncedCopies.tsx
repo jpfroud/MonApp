@@ -3,7 +3,7 @@ import type { Point, Role, SyncedCopyContent, SyncedCopySource, SyncedFrameItem,
 import { isEditableRichTextLabelType, normalizeEditableLabelFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 
 import { syncedCopyLeaseDuration } from './synced-copy-lease';
-import { previousSyncedFrameProjection, readSyncedFrameIdRanks, readSyncedFrameSketches, type FrameProjectionVersion } from './synced-frame-preview';
+import { previousSyncedFrameProjection, readSyncedFrameIdRanks, readSyncedFrameSketches, readSyncedFrameTableFormats, type FrameProjectionVersion } from './synced-frame-preview';
 
 const interval = 5_000;
 const leaseDuration = 6_500;
@@ -118,9 +118,11 @@ function copyFramePreview(value: SyncedFramePreview, frameVersion: FrameProjecti
   const ranked = frameVersion >= 3;
   const hasTextFormats = Object.hasOwn(value, 'textFormats');
   const hasSketches = Object.hasOwn(value, 'stickySketches');
+  const hasTableFormats = Object.hasOwn(value, 'tableTextFormats');
   if (hasTextFormats && (!richText || !hasObjects)) return;
   if (hasSketches && (frameVersion < 5 || !hasObjects)) return;
-  const fields = (hasObjects ? (ranked ? 4 : 3) : 2) + Number(hasTextFormats) + Number(hasSketches);
+  if (hasTableFormats && (frameVersion < 6 || !richText || !hasObjects)) return;
+  const fields = (hasObjects ? (ranked ? 4 : 3) : 2) + Number(hasTextFormats) + Number(hasSketches) + Number(hasTableFormats);
   if (Object.keys(value).length !== fields || !bounded(width, Number.MIN_VALUE, 1e6) || !bounded(height, Number.MIN_VALUE, 1e6)) return;
   if (!hasObjects) return { width, height };
   if (!Array.isArray(objects) || objects.length > 199) return;
@@ -140,8 +142,9 @@ function copyFramePreview(value: SyncedFramePreview, frameVersion: FrameProjecti
   if (!nodes.every(node => validTarget(node.fromIndex) && validTarget(node.toIndex))) return;
   const textFormats = hasTextFormats ? readFrameTextFormats(value.textFormats, nodes) : undefined;
   const stickySketches = hasSketches ? readSyncedFrameSketches(value.stickySketches, nodes) : undefined;
+  const tableTextFormats = hasTableFormats ? readSyncedFrameTableFormats(value.tableTextFormats, nodes) : undefined;
   return { width, height, objects: nodes, ...(idRanks && { idRanks }), ...(textFormats && { textFormats }),
-    ...(stickySketches && { stickySketches }) };
+    ...(stickySketches && { stickySketches }), ...(tableTextFormats && { tableTextFormats }) };
 }
 
 function copyContent(value: SyncedCopyContent, frameVersion: FrameProjectionVersion, richText: boolean): SyncedCopyContent | undefined {
@@ -181,6 +184,8 @@ function sameFramePreview(first: SyncedFramePreview, second: SyncedFramePreview)
     || formats.some(({ index, format }, slot) => index !== nextFormats[slot].index || !sameTextFormat(format, nextFormats[slot].format)))) return false;
   if (first.stickySketches !== second.stickySketches
     && JSON.stringify(first.stickySketches) !== JSON.stringify(second.stickySketches)) return false;
+  if (first.tableTextFormats !== second.tableTextFormats
+    && JSON.stringify(first.tableTextFormats) !== JSON.stringify(second.tableTextFormats)) return false;
   const before = first.objects;
   const after = second.objects;
   if (before === after) return true;
@@ -302,7 +307,7 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
   useLayoutEffect(() => {
     setDisplay(undefined);
     const previousNegotiation = negotiation.current;
-    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 5 as const };
+    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 6 as const };
     negotiation.current = selectedFormat;
     if (!enabled) return;
     let open = true;

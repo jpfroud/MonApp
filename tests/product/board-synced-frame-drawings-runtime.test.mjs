@@ -6,8 +6,10 @@ import { account, connectBoard, startServer, temporaryDatabase } from './support
 
 
 import { connectionGeometry } from '../../src/connection-line.ts';
-import { framePreviewDrawing, previousSyncedFrameProjection, readSyncedFrameIdRanks, readSyncedFrameSketches } from '../../src/synced-frame-preview.ts';
-import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, syncedFrameLimits } from '../../server/board-synced-copies.mjs';
+import { framePreviewDrawing, previousSyncedFrameProjection, readSyncedFrameIdRanks, readSyncedFrameSketches,
+  readSyncedFrameTableFormats } from '../../src/synced-frame-preview.ts';
+import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, syncedFrameLimits } from '../../server/board-synced-copies.mjs';
+import { serializeTableText } from '../../server/table-text.mjs';
 
 const boardPath = board => `/api/boards/${board.id}`;
 const copiesPath = board => `${boardPath(board)}/synced-copies`;
@@ -30,12 +32,14 @@ async function fixture(t) {
   });
   app = await startServer(database.path, { staticDir: null, secureCookies: false });
 
-  async function call(actor, path, { method = 'GET', body, frames, tag, status = 200, code } = {}) {
+  async function call(actor, path, { method = 'GET', body, frames, rich, relations, tag, status = 200, code } = {}) {
     const response = await fetch(app.url + path, {
       method, signal: AbortSignal.timeout(5_000), headers: {
         Cookie: actor.cookie, 'X-MonApp-Account': actor.id,
         ...(method !== 'GET' && { Origin: app.url }), ...(body !== undefined && { 'Content-Type': 'application/json' }),
         ...(frames && { 'X-MonApp-Projection': 'compact', 'X-MonApp-Frame-Projection': frames }),
+        ...(rich && { 'X-MonApp-Synced-Text-Formats': '1' }),
+        ...(relations && { 'X-MonApp-Table-Relations': '1' }),
         ...(tag && { 'If-None-Match': tag }),
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
@@ -53,8 +57,8 @@ async function fixture(t) {
     return data.board;
   }
 
-  async function connect(actor, board) {
-    const live = connectBoard(app.url, board.id, actor.cookie);
+  async function connect(actor, board, query = []) {
+    const live = connectBoard(app.url, board.id, actor.cookie, query);
     sockets.push(live);
     await live.open;
     const snapshot = await live.next(message => message.type === 'snapshot');
@@ -151,6 +155,111 @@ test('frame sketches use only bytes left after label styling and validate each p
   assert.equal(readSyncedFrameSketches([smallEntry, smallEntry], objects), undefined);
   assert.equal(readSyncedFrameSketches([{ ...smallEntry, index: 2 }], objects), undefined);
   assert.equal(readSyncedFrameSketches([{ ...smallEntry, strokes: [[[1001, 0]]] }], objects), undefined);
+});
+
+test('frame projection V6 negotiates cell styles and lists with current grants and no link destinations', async t => {
+  const f = await fixture(t);
+  const [owner, reader, targetOnly] = await Promise.all(['Origine Grille', 'Lecture Grille', 'Destination Grille'].map(f.actor));
+  const root = shape('frame', 'Cadre à cellules', { x: 100, y: 200, w: 360, h: 270 });
+  const basis = 'Préparer\nRelire';
+  const rows = [['Ordre'], [basis]];
+  const text = serializeTableText(rows);
+  const table = shape('table', text, { frameParentId: root.id, w: 225, h: 135 });
+  const outside = shape('table', text, { x: 600, frameParentId: root.id, w: 225, h: 135 });
+  const source = await f.importBoard(owner, 'Source des cellules', [root, table, outside]);
+  const target = await f.importBoard(owner, 'Copies des cellules', []);
+  await Promise.all([f.share(owner, reader, source), f.share(owner, reader, target), f.share(owner, targetOnly, target)]);
+  const { data: { draftScope } } = await f.call(owner, boardPath(target));
+  for (const object of [root, table]) {
+    await f.call(owner, copiesPath(target), { method: 'POST', status: 201,
+      body: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: object.id, draftScope, x: 60, y: 40 } });
+  }
+  const read = (actor, options = {}) => f.call(actor, copiesPath(target), { frames: '6', rich: true, ...options });
+  const frame = result => result.data.materials.find(material => material.content.type === 'frame').content.framePreview;
+  const initial = await read(reader);
+  assert.equal(frame(initial).tableTextFormats, undefined);
+  const { live, snapshot } = await f.connect(owner, source, [['account', owner.id], ['richText', '1'], ['richTextCells', '1'],
+    ['richTextCellLists', '1'], ['richTextCellLinks', '1']]);
+  const fields = [{ id: randomUUID(), kind: 'text' }];
+  const rowLayout = { ids: [randomUUID()], edges: [] };
+  const rowId = rowLayout.ids[0];
+  const columnId = fields[0].id;
+  const destination = 'https://example.test/fiche-confidentielle';
+  const label = { basis, runs: [{ start: 0, end: 8, underline: true, color: '#921543' }],
+    list: [{ start: 0, kind: 'ordered', depth: 1 }, { start: 9, kind: 'ordered', depth: 1 }] };
+  const withLink = { version: 1, label: { ...label, runs: [{ ...label.runs[0], link: destination }] } };
+  const fieldsPath = id => `${boardPath(source)}/table-fields/${id}`;
+  const tableState = object => f.call(owner, fieldsPath(object.id), { relations: true }).then(result => result.data);
+  const send = async (type, op) => {
+    live.send({ type, draftScope: snapshot.draftScope, op });
+    const result = await live.next(message => message.op?.id === op.id || message.opId === op.id);
+    assert.equal(result.type, 'op', result.code);
+    return result;
+  };
+  let observedRevision;
+  for (const object of [table, outside]) {
+    const attached = await send('op', { id: randomUUID(), kind: 'update', objectId: object.id, expectedText: text,
+      expectedTableFields: await tableState(object), patch: { text, tableFields: fields, tableRowLayout: rowLayout } });
+    const committed = await send('op-rich-cell', { id: randomUUID(), objectId: object.id, observedRevision: attached.revision,
+      expectedTableFields: await tableState(object), rowId, columnId, expectedText: basis, expectedTextFormat: null, text: basis,
+      textFormat: withLink,
+    });
+    observedRevision = committed.revision;
+  }
+  const current = await read(reader, { tag: initial.tag });
+  assert.notEqual(current.tag, initial.tag);
+  assert.equal((await read(reader, { tag: current.tag, status: 304 })).tag, current.tag);
+  assert.equal(current.data.materials.find(material => material.content.type === 'table').content.tableTextFormats, undefined);
+  const index = frame(current).objects.findIndex(item => item.type === 'table');
+  const expected = [{ index, cells: [{ row: 1, column: 0, format: { version: 1, label } }] }];
+  const { tableTextFormats, ...plainPreview } = frame(current);
+  assert.deepEqual(tableTextFormats, expected);
+  assert.deepEqual(readSyncedFrameTableFormats(expected, frame(current).objects), expected);
+  const previewPayload = JSON.stringify(frame(current));
+  for (const hidden of [destination, rowId, columnId, table.id, outside.id]) assert.equal(previewPayload.includes(hidden), false);
+  const historical = await read(reader, { frames: '5', tag: current.tag });
+  const withoutRich = await read(reader, { rich: false, tag: current.tag });
+  for (const unsupported of [historical, withoutRich]) {
+    assert.notEqual(unsupported.tag, current.tag);
+    assert.deepEqual(frame(unsupported), plainPreview);
+  }
+  assert.deepEqual((await read(targetOnly)).data.materials, []);
+  const recolored = { ...label, runs: [{ ...label.runs[0], color: '#7624bb' }] };
+  await send('op-rich-cell', { id: randomUUID(), objectId: table.id, observedRevision, expectedTableFields: await tableState(table),
+    rowId, columnId, expectedText: basis, expectedTextFormat: withLink, text: basis, textFormat: { version: 1, label: recolored } });
+  const updated = await read(reader, { tag: current.tag });
+  assert.notEqual(updated.tag, current.tag);
+  assert.deepEqual(frame(updated).objects, frame(current).objects);
+  assert.deepEqual(frame(updated).tableTextFormats[0].cells[0].format.label, recolored);
+  await f.revoke(owner, reader, source);
+  assert.deepEqual((await read(reader, { tag: updated.tag })).data.materials, []);
+});
+
+test('frame cells fit the remaining sketch budget and reject malformed positions and link metadata', () => {
+  const basis = 'Préparer';
+  const text = serializeTableText([['Objectif'], [basis]]);
+  const format = { version: 1, label: { basis, runs: [{ start: 0, end: basis.length, bold: true }] } };
+  const cells = [{ row: 1, column: 0, format }];
+  const objects = [{ type: 'sticky' }, { type: 'table', text }];
+  const entry = { index: 1, cells };
+  const bytes = Buffer.byteLength(`,"tableTextFormats":${JSON.stringify([entry])}`);
+  const frame = { nodes: [{ id: 'note', generation: 1 }, { id: 'table', generation: 2 }],
+    preview: { objects }, sketchIndices: [0], bytes: syncedFrameLimits.perFrameBytes - bytes };
+  const sources = [{ boardId: 'board', frame }];
+  const remaining = attachSyncedFrameSketches(sources, bytes, () => JSON.stringify({ stickySketch: [[[0, 0]]] }));
+  assert.ok(remaining < bytes);
+  assert.equal(attachSyncedFrameTableFormats(sources, bytes, () => cells), true);
+  assert.equal(frame.preview.tableTextFormats, undefined);
+  frame.bytes = syncedFrameLimits.perFrameBytes - bytes;
+  assert.equal(attachSyncedFrameTableFormats(sources, remaining, () => cells), true);
+  assert.equal(attachSyncedFrameTableFormats(sources, bytes, () => cells), false);
+  assert.deepEqual(frame.preview.tableTextFormats, [entry]);
+  for (const invalid of [[entry, entry], [{ ...entry, index: 0 }], [{ ...entry, cells: [...cells, ...cells] }],
+    [{ ...entry, cells: [{ ...cells[0], row: 0 }] }],
+    [{ ...entry, cells: [{ ...cells[0], format: { ...format, label: { ...format.label, basis: 'Texte ancien' } } }] }],
+    [{ ...entry, cells: [{ ...cells[0], format: { ...format, label: { ...format.label,
+      runs: [{ ...format.label.runs[0], link: 'https://example.test/lien-confidentiel' }] } } }] }],
+  ]) assert.throws(() => readSyncedFrameTableFormats(invalid, objects));
 });
 
 test('frame drawings preserve local paths and restrict anchors to the final visible preview nodes', { timeout: 22_000 }, async t => {
@@ -329,6 +438,7 @@ test('frame rank validation and negotiation fail closed for malformed layouts an
   assert.equal(scene.objects[1].id, 'linked-frame-item-010');
   assert.equal(scene.objects[9].id, 'linked-frame-item-002');
   assert.ok(scene.objects[9].id < scene.objects[1].id);
+  assert.equal(previousSyncedFrameProjection(400, 6), 5);
   assert.equal(previousSyncedFrameProjection(400, 5), 4);
   assert.equal(previousSyncedFrameProjection(400, 4), 3);
   assert.equal(previousSyncedFrameProjection(400, 3), 2);

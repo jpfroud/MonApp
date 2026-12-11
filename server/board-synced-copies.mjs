@@ -339,9 +339,38 @@ export function attachSyncedFrameSketches(sources, room, readPayload) {
       stickySketches.push(entry);
       room -= bytes;
       frameRoom -= bytes;
+      frame.bytes += bytes;
     }
     if (stickySketches.length) frame.preview.stickySketches = stickySketches;
   }
+  return room;
+}
+
+const frameTableFormatsBytes = Buffer.byteLength(',"tableTextFormats":[]');
+
+export function attachSyncedFrameTableFormats(sources, room, readCells) {
+  let omitted = false;
+  for (const { boardId, frame } of sources) {
+    const tableTextFormats = [];
+    for (const [index, item] of frame.preview.objects.entries()) {
+      if (item.type !== 'table') continue;
+      const { id, generation } = frame.nodes[index];
+      const cells = readCells(boardId, id, generation, item.text);
+      if (!cells?.length) continue;
+      const entry = { index, cells };
+      const overhead = tableTextFormats.length ? 1 : frameTableFormatsBytes;
+      const bytes = overhead + Buffer.byteLength(JSON.stringify(entry));
+      if (bytes > Math.min(room, syncedFrameLimits.perFrameBytes - frame.bytes)) {
+        omitted = true;
+        continue;
+      }
+      tableTextFormats.push(entry);
+      room -= bytes;
+      frame.bytes += bytes;
+    }
+    if (tableTextFormats.length) frame.preview.tableTextFormats = tableTextFormats;
+  }
+  return omitted;
 }
 
 export function syncedCopyNavigationCursor(params) {

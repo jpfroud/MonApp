@@ -16,7 +16,7 @@ import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from
 import { hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
   restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired } from './board-rich-text-store.mjs';
-import { boardRichTableCellsSchema, createBoardRichTableCells, normalizeTableRichCellFormats, preservesTableRichCellFormats,
+import { boardRichTableCellsSchema, createBoardRichTableCells, normalizeTableRichCellFormats, preservesTableRichCellFormats, projectTableRichCellFormat,
   tableRichCellKey, tableRichCellPosition } from './board-rich-table-cells.mjs';
 import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from './board-native-rich-text.mjs';
 import { layoutGridArea } from './grid-area-layout.mjs';
@@ -59,7 +59,7 @@ import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
 import { boardSpaceMoveChanged, boardSpaceMoveImpact, boardSpaceMoveSchema, createBoardSpaceMoveReceipts } from './board-space-move.mjs';
 import { createSyncedTablePresentations, syncedTablePresentationSchema } from './board-synced-table-presentations.mjs';
-import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
+import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
   validateSyncedTableEditText } from './board-synced-copies.mjs';
 import { cardAssigneeSchema, createCardAssignees } from './card-assignees.mjs';
 import { cardDependencyRejection, cardDependencySchema, createCardDependencies, isCardDependencyRejection, validateCardDependencyArchive } from './card-dependencies.mjs';
@@ -4325,11 +4325,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             const version = includeTextFormats || row.sourceVersion === null ? ['board', revision] : ['scalar', row.sourceVersion];
             return { id, origin: accessScope, version, sourceBoardId, sourceObjectId: row.sourceObjectId, generation: row.sourceGeneration };
           });
-          const includeSketches = frameVersion === '5';
+          const includeTableFormats = frameVersion === '6' && includeTextFormats;
+          const includeSketches = frameVersion === '5' || frameVersion === '6';
           const framePatterns = includeSketches || frameVersion === '4';
           const rankIds = framePatterns || frameVersion === '3';
           const drawings = rankIds || frameVersion === '2';
-          const variant = includeSketches ? 'linked-copy-projection/frames-v5'
+          const variant = frameVersion === '6' ? 'linked-copy-projection/frames-v6'
+            : includeSketches ? 'linked-copy-projection/frames-v5'
             : framePatterns ? 'linked-copy-projection/frames-v4' : rankIds ? 'linked-copy-projection/frames-v3' : drawings ? 'linked-copy-projection/frames-v2'
             : frameVersion ? 'linked-copy-projection/frames' : compact ? 'linked-copy-projection/compact' : 'linked-copy-projection/v1';
           const basis = [includeTextFormats ? `${variant}/text-formats-v1` : variant,
@@ -4383,9 +4385,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             isEditableRichTextLabelType(content.type, true)
               ? projectBoardTextFormat(content, boardRichText.read(id, objectId, generation), { shapeLabels: true, lists: true, links: false })
               : null);
-          if (sketches?.length) attachSyncedFrameSketches(sketches, textFormatBudget?.room ?? syncedFrameLimits.totalBytes - frameBytes,
-            boardSyncedCopies.sourcePayload);
-          const textFormatsOmitted = textFormatBudget?.omitted;
+          const availableForSketches = textFormatBudget?.room ?? syncedFrameLimits.totalBytes - frameBytes;
+          const room = sketches?.length ? attachSyncedFrameSketches(sketches, availableForSketches, boardSyncedCopies.sourcePayload)
+            : availableForSketches;
+          const tableFormatsOmitted = includeTableFormats && attachSyncedFrameTableFormats(formats.filter(source => source.frame?.nodes), room,
+            (id, objectId, generation, text) => {
+              const format = projectTableRichCellFormat(boardRichCells.read(id, objectId, generation), { cellLists: true });
+              if (!format) return null;
+              const { fields, rowLayout } = tableFields.read(id, objectId, generation, text);
+              return format.cells.flatMap(({ rowId, columnId, format: label }) => {
+                const position = tableRichCellPosition(fields, rowLayout, rowId, columnId);
+                return position ? [{ ...position, format: { version: format.version, label } }] : [];
+              });
+            });
+          const textFormatsOmitted = textFormatBudget?.omitted || tableFormatsOmitted;
           return { etag: valid ? etag : undefined, copies, ...(compact && { materials }), ...(textFormatsOmitted && { textFormatsOmitted }),
             ...(ssoLease && { ssoLease }) };
         }, 'DEFERRED');

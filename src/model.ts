@@ -168,6 +168,7 @@ export type SyncedFrameItem = SyncedDisplayFields & Pick<BoardObject, 'x' | 'y' 
   fromIndex?: number;
   toIndex?: number;
 };
+export type SyncedFrameCellTextFormat = { row: number; column: number; format: BoardLabelTextFormat };
 export interface SyncedFramePreview {
   width: number;
   height: number;
@@ -175,6 +176,7 @@ export interface SyncedFramePreview {
   idRanks?: readonly number[];
   textFormats?: readonly { index: number; format: BoardLabelTextFormat }[];
   stickySketches?: readonly { index: number; strokes: StickySketch }[];
+  tableTextFormats?: readonly { index: number; cells: readonly SyncedFrameCellTextFormat[] }[];
 }
 export type SyncedCopyContent = SyncedDisplayFields & ({ type: SyncedPortableType; textFormat?: BoardLabelTextFormat }
   | { type: 'frame'; framePreview: SyncedFramePreview; linePattern?: LinePattern });

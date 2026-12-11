@@ -643,7 +643,9 @@ function drawConnectionLabel(context: CanvasRenderingContext2D, object: BoardObj
   context.fillText(label.text, label.center.x, label.center.y);
 }
 
-function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number) {
+type TableCellTextFormats = { scope: string; formats: ReadonlyMap<string, BoardLabelTextFormat> };
+
+function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, richCells?: TableCellTextFormats) {
   let rows = tableLayouts.get(object);
   if (!rows) {
     rows = parseTableText(object.text);
@@ -672,12 +674,22 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
   rows.forEach((row, rowIndex) => {
     const weight = object.fontWeight === 'bold' ? 700 : rowIndex === 0 ? 675 : 500;
     context.font = `${object.fontStyle ?? 'normal'} ${weight} ${maxFont}px ${BOARD_FONT}`;
-    row.forEach((text, column) => drawWrappedText(context, text, {
-      x: box.x + cellWidth * column + padding,
-      y: box.y + cellHeight * rowIndex + padding,
-      width: cellWidth - padding * 2,
-      height: cellHeight - padding * 2,
-    }, maxFont * 1.26, object.textAlign));
+    row.forEach((text, column) => {
+      const cellBox = {
+        x: box.x + cellWidth * column + padding,
+        y: box.y + cellHeight * rowIndex + padding,
+        width: cellWidth - padding * 2,
+        height: cellHeight - padding * 2,
+      };
+      if (richCells) {
+        const address = `${rowIndex}:${column}`;
+        const format = richCells.formats.get(address);
+        if (format && drawRichCanvasText(context, {
+          ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: maxFont,
+        }, text, format, cellBox, object.textColor ?? INK, zoom)) return;
+      }
+      drawWrappedText(context, text, cellBox, maxFont * 1.26, object.textAlign);
+    });
   });
 }
 
@@ -804,6 +816,7 @@ function drawObject(
   surfaceInk?: string,
   richTextFormat?: BoardLabelTextFormat,
   noteEditor?: string,
+  tableCellFormats?: TableCellTextFormats,
 ) {
   const object = item.type === 'card' ? resolveCardMirror(item, objects) : item;
   const box = bounds(object);
@@ -894,7 +907,7 @@ function drawObject(
           if (isFrame) context.setLineDash([]);
         }
       }
-      if (object.type === 'table') drawTable(context, object, box, zoom);
+      if (object.type === 'table') drawTable(context, object, box, zoom, tableCellFormats);
       if (object.type === 'image' && object.url) {
         const image = loadImage(object.url);
         if (image?.complete && image.naturalWidth) {
@@ -1010,7 +1023,9 @@ function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: Board
   context.translate(x, y);
   context.scale(scale, scale);
   for (const child of drawing.objects) {
-    drawObject(context, child, drawing.byId, false, noPreviewImage, zoom * scale, undefined, drawing.formats?.get(child.id));
+    const formats = drawing.tableFormats?.get(child.id);
+    drawObject(context, child, drawing.byId, false, noPreviewImage, zoom * scale, undefined, drawing.formats?.get(child.id),
+      undefined, formats && { scope: placed.id, formats });
   }
   context.restore();
 }
@@ -2786,6 +2801,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     for (const [id, copy] of props.syncedCopies) {
       if (copy.type === 'frame') {
         for (const { index, format } of copy.framePreview.textFormats ?? []) formats.set(`${id}:${index}`, format);
+        for (const { index, cells } of copy.framePreview.tableTextFormats ?? []) {
+          for (const { row, column, format } of cells) formats.set(`${id}:${index}:${row}:${column}`, format);
+        }
       } else if (copy.textFormat) formats.set(id, copy.textFormat);
     }
     if (!formats.size) return;

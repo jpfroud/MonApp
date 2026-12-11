@@ -68,7 +68,7 @@ Les parcours suivants restent ouverts jusqu’à l’intégration de leur point 
 - **Animation**. Le propriétaire peut régler les images, le dessin, les formes, les lignes et les connecteurs pour les membres participants. Pendant la restriction, le menu et le raccourci permettent de dupliquer une forme autonome confirmée. La duplication par groupes, le collage et les autres outils pertinents restent ouverts. [Barre d’outils personnalisée](https://support.mural.co/s/article/custom-toolbar)
 - **Contribution sans compte**. Étendre les actions aux objets et compositions éligibles, selon les permissions du lien et la classification. Le lien sans compte et les familles de base ont déjà leurs parcours. [Droits de contribution](https://support.mural.co/s/article/introduction-to-collaborator-types) · [Tâches visiteurs](../../specs/015-contribution-visiteur/tasks.md)
 
-Les cellules de type texte acceptent les styles de plage, les listes à puces ou numérotées, les liens, l’annulation et le rétablissement. L’archive native conserve ces formats. La projection dans les grilles liées et la copie d’une sélection de tableaux restent à développer. [Tâches du texte enrichi](../../specs/014-texte-enrichi/tasks.md)
+Les cellules de type texte acceptent les styles de plage, les listes à puces ou numérotées, les liens, l’annulation et le rétablissement. L’archive native conserve ces formats. Les cadres liés affichent les styles et les listes des cellules visibles avec les droits de lecture sur les deux tableaux. L’ouverture des liens et la restitution des formats dans une copie liée de grille autonome restent à développer, ainsi que la copie d’une sélection de tableaux. [Tâches du texte enrichi](../../specs/014-texte-enrichi/tasks.md)
 
 ## Recette de parité
 

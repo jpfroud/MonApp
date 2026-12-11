@@ -231,20 +231,24 @@ test('rich linked copies render native previews and keep their persistent scene 
   }
 });
 
-test('a format-only change paints through linked labels and frames, then revocation removes the materials', async ({ page: owner, browser, baseURL }) => {
+test('format-only changes paint linked labels and frame grid lists until authorization is revoked', async ({ page: owner, browser, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1390, height: 900 }, reducedMotion: 'reduce' });
   let writer;
   try {
     const shape = { id: randomUUID(), type: 'ellipse', text: 'Repère', x: -340, y: -120, w: 230, h: 150, textColor: '#283057', fontSize: 20 };
-    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre', x: 20, y: -120, w: 340, h: 260 };
+    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre', x: 20, y: -120, w: 340, h: 360 };
     const inner = { id: randomUUID(), type: 'sticky', text: 'Décision', x: 68, y: -62, w: 200, h: 128,
       frameParentId: frame.id, textColor: '#283057', fontSize: 22 };
-    await readerContext.addInitScript(observeLinkedTextInk, { labels: [shape.text, inner.text], neutralLabel: neutral });
+    const lines = ['Préparer', 'Relire'];
+    const cell = lines.join('\n');
+    const grid = { id: randomUUID(), type: 'table', text: serializeTableText([['Ordre'], [cell]]),
+      x: 68, y: 76, w: 220, h: 128, frameParentId: frame.id, textColor: '#283057', fontSize: 16 };
+    await readerContext.addInitScript(observeLinkedTextInk, { labels: [shape.text, inner.text, ...lines, '1.', '2.'], neutralLabel: neutral });
     const reader = await readerContext.newPage();
     const [, email] = await Promise.all([registerByApi(owner, 'Sacha Original'), registerByApi(reader, 'Camille Destination')]);
     const { user } = await json(await owner.request.get('/api/auth/me'));
     const { board: source } = await json(await owner.request.post('/api/boards/import', { data: {
-      name: 'Tableau source', objects: [shape, frame, inner],
+      name: 'Tableau source', objects: [shape, frame, inner, grid],
     } }), 201);
     const target = await createBoardByApi(owner, 'Tableau de destination');
     const sourcePath = `/api/boards/${source.id}`;
@@ -267,14 +271,16 @@ test('a format-only change paints through linked labels and frames, then revocat
     const initial = await initialProjection;
     const canvas = reader.getByTestId('board-canvas');
     const ink = () => canvas.getAttribute('data-linked-text-paint').then(value => JSON.parse(value ?? '{}'));
-    await expect.poll(ink).toEqual({ [shape.text]: '#283057', [inner.text]: '#283057' });
+    const plainInk = { [shape.text]: '#283057', [inner.text]: '#283057', [lines[0]]: '#283057', [lines[1]]: '#283057' };
+    await expect.poll(ink).toEqual(plainInk);
     expect(await initial.request().headerValue('x-monapp-synced-text-formats')).toBe('1');
     expect(initial.headers()['x-monapp-synced-text-formats']).toBe('1');
 
     const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, source.id, `${session.name}=${session.value}`,
-      [['account', user.id], ['richText', '1'], ['richTextLists', '1'], ['richTextLinks', '1'], ['richTextShapeLabels', '1']]);
+      [['account', user.id], ['richText', '1'], ['richTextLists', '1'], ['richTextLinks', '1'], ['richTextShapeLabels', '1'],
+        ['richTextCells', '1'], ['richTextCellLists', '1'], ['richTextCellLinks', '1']]);
     await writer.open;
     const snapshot = await writer.next(message => message.type === 'snapshot');
     const destination = 'https://example.test/destination-non-projetee';
@@ -290,7 +296,28 @@ test('a format-only change paints through linked labels and frames, then revocat
       expect(applied.op.patch).toEqual({});
       revision = applied.revision;
     }
-    await expect.poll(ink, { timeout: 16_000 }).toEqual({ [shape.text]: negotiatedColor, [inner.text]: negotiatedColor });
+    const fields = [{ id: randomUUID(), kind: 'text' }];
+    const rowLayout = { ids: [randomUUID()], edges: [] };
+    const gridFields = async () => json(await owner.request.get(`${sourcePath}/table-fields/${grid.id}`, {
+      headers: { 'X-MonApp-Table-Relations': '1' },
+    }));
+    const initialize = { id: randomUUID(), kind: 'update', objectId: grid.id, expectedText: grid.text,
+      expectedTableFields: await gridFields(), patch: { text: grid.text, tableFields: fields, tableRowLayout: rowLayout } };
+    writer.send({ type: 'op', draftScope: snapshot.draftScope, op: initialize });
+    const initialized = await writer.next(message => message.op?.id === initialize.id || message.opId === initialize.id);
+    expect(initialized.type).toBe('op');
+    const styleCell = { id: randomUUID(), objectId: grid.id, observedRevision: initialized.revision,
+      expectedTableFields: await gridFields(), rowId: rowLayout.ids[0], columnId: fields[0].id,
+      expectedText: cell, expectedTextFormat: null, text: cell, textFormat: { version: 1, label: { basis: cell,
+        runs: [{ start: 0, end: cell.length, color: negotiatedColor, link: destination }],
+        list: [{ start: 0, kind: 'ordered', depth: 1 }, { start: lines[0].length + 1, kind: 'ordered', depth: 1 }],
+      } } };
+    writer.send({ type: 'op-rich-cell', draftScope: snapshot.draftScope, op: styleCell });
+    const styled = await writer.next(message => message.op?.id === styleCell.id || message.opId === styleCell.id);
+    expect(styled.type).toBe('op');
+    const richInk = { [shape.text]: negotiatedColor, [inner.text]: negotiatedColor, [lines[0]]: negotiatedColor, [lines[1]]: negotiatedColor,
+      '1.': '#283057', '2.': '#283057' };
+    await expect.poll(ink, { timeout: 16_000 }).toEqual(richInk);
     const area = await canvas.boundingBox();
     await canvas.click({ position: { x: Math.round(area.width / 2 + shape.x + shape.w / 2),
       y: Math.round(area.height / 2 + shape.y + shape.h / 2) } });
@@ -301,14 +328,17 @@ test('a format-only change paints through linked labels and frames, then revocat
 
     // Let the real endpoint serve its historical representation while the same reader stays open.
     await reader.route(url => url.pathname === copiesPath, async route => {
-      const headers = await route.request().allHeaders();
-      delete headers['x-monapp-synced-text-formats'];
-      const response = await route.fetch({ headers });
+      const request = route.request();
+      const response = await reader.request.get(request.url(), { headers: {
+        'X-MonApp-Account': await request.headerValue('x-monapp-account'),
+        'X-MonApp-Projection': 'compact',
+        'X-MonApp-Frame-Projection': '6',
+      } });
       await route.fulfill({ response });
     });
-    await expect.poll(ink, { timeout: 16_000 }).toEqual({ [shape.text]: '#283057', [inner.text]: '#283057' });
+    await expect.poll(ink, { timeout: 16_000 }).toEqual(plainInk);
     await reader.unrouteAll({ behavior: 'wait' });
-    await expect.poll(ink, { timeout: 16_000 }).toEqual({ [shape.text]: negotiatedColor, [inner.text]: negotiatedColor });
+    await expect.poll(ink, { timeout: 16_000 }).toEqual(richInk);
 
     const neutralResponse = waitForProjection(reader, copiesPath, async response => (await response.json()).materials?.length === 0);
     await json(await owner.request.delete(`${sourcePath}/share?email=${encodeURIComponent(email)}`));

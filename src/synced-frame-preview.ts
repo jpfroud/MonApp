@@ -1,11 +1,14 @@
 import { isConnectionLine } from './connection-line.ts';
+import { boardRichTextLimits, normalizeEditableLabelFormat } from '../server/board-rich-text.mjs';
 import { normalizeStickySketch } from '../server/sticky-sketch.mjs';
-import type { BoardObject, SyncedFrameItem, SyncedFramePreview } from './model.ts';
+import { parseTableText } from '../server/table-text.mjs';
+import type { BoardObject, SyncedFrameCellTextFormat, SyncedFrameItem, SyncedFramePreview } from './model.ts';
 
-export type FrameProjectionVersion = 1 | 2 | 3 | 4 | 5;
+export type FrameProjectionVersion = 1 | 2 | 3 | 4 | 5 | 6;
 
 export function previousSyncedFrameProjection(status: number, version: FrameProjectionVersion): FrameProjectionVersion | undefined {
   if (status !== 400) return;
+  if (version === 6) return 5;
   if (version === 5) return 4;
   if (version === 4) return 3;
   if (version === 3) return 2;
@@ -37,7 +40,33 @@ export function readSyncedFrameSketches(input: unknown, items: readonly SyncedFr
   return entries;
 }
 
-export function framePreviewDrawing({ objects: items = [], idRanks, textFormats, stickySketches }: SyncedFramePreview) {
+export function readSyncedFrameTableFormats(input: SyncedFramePreview['tableTextFormats'], items: readonly SyncedFrameItem[]) {
+  const invalid = () => new Error('Formats de cellules du cadre lié invalides.');
+  if (!Array.isArray(input) || !input.length || input.length > items.length) throw invalid();
+  const tables = new Set<number>();
+  return input.map(entry => {
+    if (!entry || Object.keys(entry).length !== 2 || !Object.hasOwn(entry, 'index') || !Object.hasOwn(entry, 'cells')
+      || !Number.isSafeInteger(entry.index) || items[entry.index]?.type !== 'table' || tables.has(entry.index)
+      || !Array.isArray(entry.cells) || !entry.cells.length || entry.cells.length > boardRichTextLimits.cells) throw invalid();
+    tables.add(entry.index);
+    const rows = parseTableText(items[entry.index].text);
+    const addresses = new Set<string>();
+    const cells = entry.cells.map((cell: SyncedFrameCellTextFormat) => {
+      if (!cell || Object.keys(cell).length !== 3 || !Object.hasOwn(cell, 'row') || !Object.hasOwn(cell, 'column')
+        || !Object.hasOwn(cell, 'format') || !Number.isSafeInteger(cell.row) || !Number.isSafeInteger(cell.column) || cell.row < 1) throw invalid();
+      const text = rows[cell.row]?.[cell.column];
+      const address = `${cell.row}:${cell.column}`;
+      if (text === undefined || addresses.has(address)) throw invalid();
+      addresses.add(address);
+      const format = normalizeEditableLabelFormat(cell.format, text, { lists: true });
+      if (!format) throw invalid();
+      return { row: cell.row, column: cell.column, format };
+    });
+    return { index: entry.index, cells };
+  });
+}
+
+export function framePreviewDrawing({ objects: items = [], idRanks, textFormats, stickySketches, tableTextFormats }: SyncedFramePreview) {
   const ids = items.map((_, index) => {
     const suffix = idRanks ? String(idRanks[index]).padStart(3, '0') : String(index);
     return `linked-frame-item-${suffix}`;
@@ -57,5 +86,7 @@ export function framePreviewDrawing({ objects: items = [], idRanks, textFormats,
     return { ...item, id, fromId: endpointId(fromIndex), toId: endpointId(toIndex) };
   });
   return { objects, byId: new Map(objects.map(object => [object.id, object])),
-    formats: textFormats ? new Map(textFormats.map(({ index, format }) => [ids[index], format])) : undefined };
+    formats: textFormats ? new Map(textFormats.map(({ index, format }) => [ids[index], format])) : undefined,
+    tableFormats: tableTextFormats && new Map(tableTextFormats.map(({ index, cells }) =>
+      [ids[index], new Map(cells.map(({ row, column, format }) => [`${row}:${column}`, format]))])) };
 }
