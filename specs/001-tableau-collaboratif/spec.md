@@ -126,6 +126,8 @@ Sur le canevas en édition, coller des données tabulées ou plusieurs lignes de
 
 La lecture du presse-papiers extérieur utilise le texte brut sous une limite de 65 536 unités UTF-16. Les limites des notes, des grilles et des libellés existants déterminent les choix proposés. Une plage tabulée mal formée peut rester un seul texte dans sa limite. Une annulation ou un changement de portée avant la confirmation ne publie rien. La confirmation revalide le tableau, la session et, dans un atelier à navigation limitée, le cadre accessible. Un seul **Annuler** retire les objets du collage confirmé. Le collage est relu depuis une seconde session et après rechargement.
 
+Dans le composeur d’un titre ou d’un paragraphe, un collage Markdown applique les styles de texte et de listes pris en charge. Sur un tableau membre compatible avec les liens enrichis, la notation de lien en ligne insère son libellé et une destination HTTP ou HTTPS valide. Une destination refusée et les balises HTML restent en texte. Un fragment Canevif garde la priorité et sa propre mise en forme. **Terminer** confirme le brouillon et **Annuler** retrouve le texte et les styles précédents. [Texte et Markdown dans Mural](https://support.mural.co/s/article/add-text-to-your-canvas)
+
 ### Retrouver une version enregistrée
 
 Le propriétaire nomme l’état courant du tableau depuis l’historique. Il retrouve la date, la révision et le nombre d’objets. Une restauration crée dans sa bibliothèque un tableau privé indépendant qui contient les objets de cette version et préserve leurs relations. Le tableau partagé, les droits et les discussions d’origine restent dans le tableau d’origine. Le propriétaire peut répéter l’opération sans écraser une copie existante.

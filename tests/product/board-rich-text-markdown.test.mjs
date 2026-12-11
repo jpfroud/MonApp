@@ -26,3 +26,19 @@ test('literal content remains text and monospace does not apply nested markup', 
     { start: 0, end: 7, bold: true }, { start: 7, end: 10, bold: true, italic: true },
   ] });
 });
+
+test('Markdown links are native only with the link capability and an authorized destination', () => {
+  const text = 'Lire [**le guide**](https://example.test/a_(fr)) ou [l’index](http://example.test).';
+  const { value, runs } = parseBoardRichTextMarkdownLine(text, { links: true });
+  assert.equal(value, 'Lire le guide ou l’index.');
+  assert.deepEqual(runs.map(({ start, end, ...style }) => [value.slice(start, end), style]), [
+    ['le guide', { bold: true, link: 'https://example.test/a_(fr)' }],
+    ['l’index', { link: 'http://example.test/' }],
+  ]);
+  assert.deepEqual(normalizeBoardTextFormat({ version: 1, label: { basis: value, runs } }, { kind: 'label', text: value })
+    .label.runs, runs);
+  const original = 'Voir [le guide](https://example.test/a).';
+  assert.deepEqual(parseBoardRichTextMarkdownLine(original), { value: original, runs: [] });
+  const literal = '[contact](mailto:contact@example.test) [local](/guide) [accès](https://compte@example.test/) <strong>texte</strong> ![illustration](https://example.test/image.png)';
+  assert.deepEqual(parseBoardRichTextMarkdownLine(literal, { links: true }), { value: literal, runs: [] });
+});

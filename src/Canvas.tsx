@@ -4133,7 +4133,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function pasteEditorText(event: ReactClipboardEvent<HTMLTextAreaElement>) {
     const active = editing.current;
     if (!active?.rich) return;
-    const { richTextLists, richTextLinks, authorizeTextClipboardCopy, onInteractionError } = current.current;
+    const { richTextLists, richTextLinks, authorizeTextClipboardCopy, onInteractionError, notePermissions } = current.current;
     const fragment = authorizeTextClipboardCopy && readRichTextFragment(event.clipboardData);
     const selection = textSelection(event.currentTarget);
     if (fragment) {
@@ -4145,11 +4145,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       else onInteractionError?.('Ce fragment Canevif ne peut pas être collé.');
       return;
     }
-    if (!richTextLists || richComposition.current || event.currentTarget.readOnly) return;
-    const result = pasteBoardRichTextList(active.value, active.rich.format, selection, event.clipboardData.getData('text/plain'));
+    const markdownLinks = Boolean(richTextLinks && !notePermissions && active.object.type === 'text');
+    if ((!richTextLists && !markdownLinks) || richComposition.current || event.currentTarget.readOnly) return;
+    const result = pasteBoardRichTextList(active.value, active.rich.format, selection, event.clipboardData.getData('text/plain'),
+      { lists: Boolean(richTextLists), links: markdownLinks });
     if (result) {
       event.preventDefault();
-      applyListChange(result);
+      if (markdownLinks && !result.ok && result.reason === 'invalid') {
+        onInteractionError?.('Ce collage ne peut pas conserver la mise en forme. Essayez un passage plus court.');
+      } else applyListChange(result);
     }
   }
 

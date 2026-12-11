@@ -133,7 +133,7 @@ export function changeBoardRichTextListWithKey(text: string, format: BoardLabelT
 }
 
 export function pasteBoardRichTextList(text: string, format: BoardLabelTextFormat | null, selection: Selection,
-  clipboardText: string): ListResult | undefined {
+  clipboardText: string, { lists = true, links = false } = {}): ListResult | undefined {
   const value = normalizeBoardRichTextLines(text);
   if (clipboardText.length > 2 * boardRichTextLimits.text || !validSelection(value, selection)
     || (format && format.label.basis !== value)) return undefined;
@@ -146,7 +146,7 @@ export function pasteBoardRichTextList(text: string, format: BoardLabelTextForma
   let offset = selection.start;
   let previousDepth = 0;
   for (const line of normalizeBoardRichTextLines(clipboardText).split('\n')) {
-    const match = standalone ? marker.exec(line) : null;
+    const match = lists && standalone ? marker.exec(line) : null;
     if (match) {
       const [, indentation, symbol] = match;
       const depth = indentation.replace(/ {2}|\t/gu, ' ').length + 1;
@@ -157,7 +157,7 @@ export function pasteBoardRichTextList(text: string, format: BoardLabelTextForma
     } else {
       previousDepth = 0;
     }
-    const parsed = parseBoardRichTextMarkdownLine(match?.[3] ?? line);
+    const parsed = parseBoardRichTextMarkdownLine(match?.[3] ?? line, { links });
     if (runs.length + parsed.runs.length > boardRichTextLimits.runs) return invalidList;
     for (const run of parsed.runs) runs.push({ ...run, start: run.start + offset, end: run.end + offset });
     contents.push(parsed.value);

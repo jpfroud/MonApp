@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
@@ -318,6 +319,104 @@ test('typed and pasted bullet markers become editable list structure on a free t
     list: [{ start: 0, kind: 'bullet', depth: 1 }, { start: text.indexOf('Seconde'), kind: 'bullet', depth: 1 }],
   });
   await expect.poll(async () => (await paintedMarkers(page)).map(marker => marker.text)).toEqual(['•', '•']);
+});
+
+test('pasting Markdown into an existing title or paragraph keeps safe links and prioritizes native fragments', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Anne Collage Markdown');
+  const title = { id: randomUUID(), type: 'text', text: 'Titre initial', x: -270, y: -86, w: 230, h: 66,
+    fontSize: 30, fontWeight: 'bold' };
+  const paragraph = { id: randomUUID(), type: 'text', text: 'Avant | après.', x: 45, y: 25, w: 280, h: 168 };
+  const imported = await page.request.post('/api/boards/import', {
+    data: { name: 'Collage dans la rédaction', objects: [title, paragraph] },
+  });
+  expect(imported.status()).toBe(201);
+  const { board: { id } } = await imported.json();
+  const path = `/api/boards/${id}`;
+  const startView = { x: 0, y: 0, zoom: 1 };
+  expect((await page.request.put(path + '/start-view', { data: startView })).status()).toBe(200);
+  const messages = await receiveRichText(page, id);
+  let view;
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== path + '/live') return;
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'view') view = message.view;
+    });
+  });
+  async function scene() {
+    const response = await page.request.get(path);
+    expect(response.status()).toBe(200);
+    const { revision, objects } = await response.json();
+    return { revision, objects };
+  }
+  const original = await scene();
+  await page.goto(`/?board=${id}`);
+  await live(page);
+  await expect.poll(() => view).toMatchObject(startView);
+  const field = editor(page);
+
+  async function startEdit(object, start, end) {
+    const box = await canvas(page).boundingBox();
+    await canvas(page).dblclick({ position: { x: box.width / 2 + object.x + 30, y: box.height / 2 + object.y + 26 } });
+    await expect(field).toBeFocused();
+    await field.evaluate((input, range) => input.setSelectionRange(...range), [start, end]);
+    await field.press('Shift');
+  }
+  const paste = data => field.evaluate((input, payload) => {
+    const clipboard = new DataTransfer();
+    for (const [type, value] of Object.entries(payload)) clipboard.setData(type, value);
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: clipboard });
+    input.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, data);
+  const save = async () => {
+    await button(page, 'Terminer').click();
+    await expect(field).toHaveCount(0);
+  };
+  const formatFor = (object, basis) => messages.find(message => message.op?.objectId === object.id
+    && message.textFormat?.label.basis === basis)?.textFormat.label;
+  const guide = 'https://example.test/guide_(fr)';
+
+  await startEdit(title, 0, title.text.length);
+  const manyLinks = Array.from({ length: 33 }, (_, index) => `[Guide ${index}](https://example.test/guide/${index})`).join(' ');
+  expect(await paste({ 'text/plain': manyLinks })).toBe(true);
+  await expect(field).toHaveValue(title.text);
+  await expect(page.getByText('Ce collage ne peut pas conserver la mise en forme. Essayez un passage plus court.', { exact: true })).toBeVisible();
+  expect(await paste({ 'text/plain': `[**Sommaire**](${guide})` })).toBe(true);
+  await expect(field).toHaveValue('Sommaire');
+  expect(await scene()).toEqual(original);
+  await save();
+  await expect.poll(() => formatFor(title, 'Sommaire')).toEqual({ basis: 'Sommaire',
+    runs: [{ start: 0, end: 8, bold: true, link: guide }] });
+
+  await startEdit(paragraph, 6, 7);
+  const literal = '[contact](mailto:contact@example.test) <strong>texte</strong>';
+  expect(await paste({ 'text/plain': `[_Guide_](${guide}) ${literal}`, 'text/html': '<strong>Autre représentation</strong>' })).toBe(true);
+  const edited = `Avant Guide ${literal} après.`;
+  await expect(field).toHaveValue(edited);
+  await save();
+  await expect.poll(() => formatFor(paragraph, edited)).toEqual({ basis: edited,
+    runs: [{ start: 6, end: 11, italic: true, link: guide }] });
+
+  await startEdit(paragraph, 0, edited.length);
+  const nativeText = `[Passage Canevif](${guide})`;
+  const nativeRun = { start: 0, end: nativeText.length, underline: true };
+  expect(await paste({ 'text/plain': nativeText, 'application/x-canevif-rich-text+json': JSON.stringify({
+    version: 1, text: nativeText, format: { version: 1, label: { basis: nativeText, runs: [nativeRun] } },
+  }) })).toBe(true);
+  await expect(field).toHaveValue(nativeText);
+  await save();
+  await expect.poll(() => formatFor(paragraph, nativeText)).toEqual({ basis: nativeText, runs: [nativeRun] });
+  const published = { revision: original.revision + 3, objects: [{ ...title, text: 'Sommaire' }, { ...paragraph, text: nativeText }] };
+  await expect.poll(scene).toEqual(published);
+  const beforeUndo = messages.length;
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(scene).toEqual({ revision: published.revision + 1,
+    objects: [{ ...title, text: 'Sommaire' }, { ...paragraph, text: edited }] });
+  await expect.poll(() => messages.slice(beforeUndo).find(message => message.op?.objectId === paragraph.id)?.textFormat?.label?.runs)
+    .toEqual([{ start: 6, end: 11, italic: true, link: guide }]);
 });
 
 test('composition keeps its text and a keyboard line-break event starts the next list item', async ({ page }) => {

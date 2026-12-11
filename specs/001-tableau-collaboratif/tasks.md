@@ -320,6 +320,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Projeter les croquis des post-it visibles d’un cadre lié avec la négociation V5, les droits des deux tableaux et le budget de l’aperçu. Vérifier le tracé, son retrait et le repli historique.
 - [x] Afficher le croquis d’un post-it lié directement grâce à la négociation V8. Vérifier le budget restant, la mise à jour du dessin seul, la révocation en session et le marqueur neutre dans les exports. [Produit](../../tests/product/board-synced-frame-drawings-runtime.test.mjs) · [Navigateur](../../tests/browser/board-synced-direct-sketch.spec.mjs)
 - [x] Dessiner et gommer directement sur un post-it du canevas après cadrage. Vérifier le repère tourné, le clic de sortie, Échap, le verrouillage concurrent, la persistance du texte, l’annulation et l’éditeur clavier. [Navigateur](../../tests/browser/canvas-sticky-sketch-inline.spec.mjs)
+- [x] Coller les liens Markdown pris en charge dans un titre ou un paragraphe existant. Vérifier les destinations refusées, la mise en forme du libellé, la priorité du fragment Canevif et le retour arrière. [Navigateur](../../tests/browser/canvas-rich-text.spec.mjs) · [Parseur](../../tests/product/board-rich-text-markdown.test.mjs)
 
 ## Rattachement des objets par dépôt dans un cadre libre
 
