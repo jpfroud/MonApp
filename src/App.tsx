@@ -81,7 +81,7 @@ import { isWorkshopCopySource, isWorkshopMixedCopyGroup, isWorkshopMixedCopySour
   type WorkshopToolsState } from '../server/workshop-tools.mjs';
 import { isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, type BoardObjectConversionInput, type BoardObjectConversionReceipt,
   type ConversionObject } from '../server/board-object-conversion.mjs';
-import { isNoteDragSource, noteDragBatchType } from '../server/note-drag.mjs';
+import { isDragCopySource, noteDragBatchType } from '../server/note-drag.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import { chartSearchText, readBoardChart } from './board-chart-view';
@@ -1664,6 +1664,7 @@ interface SyncState {
   richTextLinks: boolean;
   richCopyBatches: boolean;
   noteDragCopies: boolean;
+  objectDragCopies: boolean;
   richDeleteBatches: boolean;
   richTextCells: boolean;
   richTextCellLists: boolean;
@@ -3083,7 +3084,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
-    richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false, richDeleteBatches: false, noteDragCopies: false,
+    richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false, richDeleteBatches: false,
+    noteDragCopies: false, objectDragCopies: false,
     richTextCells: false, richTextCellLists: false, richTextCellLinks: false,
     tableTextFormats: emptyTableTextFormats, publishedTableTextFormats: emptyTableTextFormats,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
@@ -3559,8 +3561,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const gridSelection = atomic?.richSelection?.scene.gridAreas?.length;
       const cutGrid = atomic?.richSelection?.kind === 'delete' && atomic.richSelection.cutGrid;
       const cutSketch = atomic?.richSelection?.cutSketch;
-      if (batchId && atomic?.richSelection?.kind === 'create' && atomic.richSelection.noteDrag && !state.noteDragCopies) {
-        const message = 'Ce serveur ne peut pas reprendre la duplication de post-it par glisser.';
+      if (batchId && atomic?.richSelection?.kind === 'create' && atomic.richSelection.noteDrag
+        && (!state.noteDragCopies || !state.objectDragCopies && atomic.richSelection.scene.objects.some(object => object.type !== 'sticky'))) {
+        const message = 'Ce serveur ne peut pas reprendre la duplication de cette sélection par glisser.';
         rejectBatch(state, batchId, message, 'rich_copy_unavailable');
         setNotice(message);
         refresh();
@@ -3788,6 +3791,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.richTextLinks = false;
       state.richCopyBatches = false;
       state.noteDragCopies = false;
+      state.objectDragCopies = false;
       state.richDeleteBatches = false;
       state.richTextCells = false;
       state.richTextCellLists = false;
@@ -3880,7 +3884,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
         richTextCellLinks: '1',
-        richCopy: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
+        richCopy: '1', objectDragCopies: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
         noteStyleResets: '1', noteTextStyleResets: '1', objectConversionTagReset: '1', objectShapeConversions: '1',
         objectShapeConversionTargets: '1',
         presentationOutline: '1',
@@ -4429,6 +4433,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.richCopyBatches = richTextLists && richTextLinks && data.richText?.createBatch === true;
             state.richDeleteBatches = state.richCopyBatches && data.richText?.deleteBatch === true;
             state.noteDragCopies = state.richDeleteBatches && data.noteDragCopies === true;
+            state.objectDragCopies = state.noteDragCopies && data.objectDragCopies === true;
             const richTextCells = data.richText?.version === 1 && data.richText.cells === true && Array.isArray(data.tableTextFormats);
             const richTextCellLists = richTextCells && data.richText?.cellLists === true;
             const richTextCellLinks = richTextCells && data.richText?.cellLinks === true;
@@ -7583,7 +7588,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     };
   }
 
-  function prepareNoteDragCopy(sources: BoardObject[]) {
+  function prepareObjectDragCopy(sources: BoardObject[]) {
     const observed = selectionReplicationAccess();
     const selection = selectionContext.current;
     const connection = socket.current;
@@ -7596,7 +7601,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         && socket.current === connection && privateRoundEpoch.current === epoch && selectionContext.current === selection
         && !cursorChatPrivate.current && !diagramPresentation.current.local && !diagramPresentation.current.shared
         && !diagramPresentation.current.offerId && sync.noteDragCopies
-        && sources.every((source, index) => isNoteDragSource(source) && sync.objects.get(source.id) === source
+        && sources.every((source, index) => isDragCopySource(source, sync.objectDragCopies) && workshopCreationAllowed(source.type)
+          && sync.objects.get(source.id) === source
           && sync.richTextFormats.get(source.id) === formats[index] && !sync.pendingByObject.has(source.id)
           && sync.richTextAttempt?.op.objectId !== source.id && !getSyncedCopySource(source.id) && !linkedCopyIds.has(source.id)));
     };
@@ -7608,7 +7614,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         const portable = selectionWithTextFormats(sources, sync);
         const copy = copyClipboardScene(portable, {
           x: x + translation.x, y: y + translation.y,
-        });
+        }, { shapeLabels: supportsShapeLabels(sync) });
         createObjects(copy.objects, copy.textFormats, undefined, { observedRevision, sources: sources.map(source => source.id) });
       } catch (error) { setNotice(errorText(error)); }
     } };
@@ -10405,7 +10411,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           gridAreaPreview={pendingGridPreview}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
-          prepareNoteDragCopy={sync.noteDragCopies && !privateRoundActive && !dialog && !coverPicking ? prepareNoteDragCopy : undefined}
+          objectDragCopies={sync.objectDragCopies}
+          prepareObjectDragCopy={sync.noteDragCopies && !privateRoundActive && !dialog && !coverPicking ? prepareObjectDragCopy : undefined}
           shapeRotationDrag={selectedIds.length === 1 && canRotateShape(selected) && !declaredCanvasBounds
             && !dialog && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking
             ? { objectId: selected.id, prepare: prepareShapeRotationDrag } : undefined}

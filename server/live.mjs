@@ -167,6 +167,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.workshopShapeBatch && { workshopShapeBatch: true }),
       ...(client.workshopShapeBatchMixed && { workshopShapeBatchMixed: true }),
       ...(client.richCopy && { noteDragCopies: true }),
+      ...(client.objectDragCopies && { objectDragCopies: true }),
       ...(client.stickySketchClipboard && { stickySketchClipboard: true }),
       ...(client.stickyReactions && { stickyReactions: true }),
       ...(client.stickyReactionCountsPrincipal && { stickyReactionCounts: true, stickyReactionToggle: true }),
@@ -960,7 +961,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const richCopy = richCopyKind && richCopyBatchInput(input, id, richCopyKind,
       gridCut ? 'cut' : gridCopy ? 'copy' : undefined,
       { shapeLabels: client.richTextFeatures.shapeLabels, localRemoval: sketchCut || richRemovalBatchKinds.has(input.type),
-        sketchCut, dragNotes: input.type === noteDragBatchType });
+        sketchCut, dragNotes: input.type === noteDragBatchType, includeSimpleDragObjects: client.objectDragCopies });
     const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
     const operations = richCopy?.operations ?? frameDropBatch?.operations
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations));
@@ -1323,6 +1324,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richTextCellLists = url.searchParams.getAll('richTextCellLists');
       const richTextCellLinks = url.searchParams.getAll('richTextCellLinks');
       const richCopy = url.searchParams.getAll('richCopy');
+      const objectDragCopies = url.searchParams.getAll('objectDragCopies');
       const gridAreaCopy = url.searchParams.getAll('gridAreaCopy');
       const gridAreaCut = url.searchParams.getAll('gridAreaCut');
       const stickySketchClipboard = url.searchParams.getAll('stickySketchClipboard');
@@ -1373,6 +1375,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         richTextSupported,
         richTextFeatures: { lists, links, shapeLabels, cells, cellLists, cellLinks },
         richCopy: canCopyRichText,
+        objectDragCopies: canCopyRichText && objectDragCopies.length === 1 && objectDragCopies[0] === '1',
         gridAreaCopy: canCopyGridArea,
         gridAreaCut: canCopyGridArea && gridAreaCut.length === 1 && gridAreaCut[0] === '1',
         stickySketchClipboard: canCopyRichText && stickySketchClipboard.length === 1 && stickySketchClipboard[0] === '1',

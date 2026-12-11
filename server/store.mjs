@@ -47,7 +47,7 @@ import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas
 import { isShapeRotationTarget, shapeRotationSchema } from './shape-rotation.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle } from './board-object-conversion.mjs';
-import { isNoteDragSource } from './note-drag.mjs';
+import { isDragCopySource } from './note-drag.mjs';
 import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive } from './board-archive.mjs';
 import { boardRetentionSchema, boardUnderRetentionHold, createBoardRetention } from './board-retention.mjs';
 import { boardAttachmentsSchema, createBoardAttachments } from './board-attachments.mjs';
@@ -3482,10 +3482,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
-  function checkNoteDragSources(board, { noteDrag, operations }, formats) {
+  function checkNoteDragSources(board, { noteDrag, operations, includeSimpleDragObjects }, formats) {
     const { id: boardId } = board;
     const { observedRevision, sources } = noteDrag;
-    const changed = () => new RequestError(409, 'note_drag_changed', 'Les post-it ont changé. Reprenez la duplication depuis le tableau.');
+    const changed = () => new RequestError(409, 'note_drag_changed', 'La sélection a changé. Reprenez la duplication depuis le tableau.');
     if (observedRevision > board.revision || board.revision - observedRevision > 2048) throw changed();
     let translation;
     for (const [index, objectId] of sources.entries()) {
@@ -3494,7 +3494,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw changed();
       const source = JSON.parse(row.payload);
       facilitatorLocks.requireMutable(boardId, objectId);
-      if (!isNoteDragSource(source) || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) {
+      if (!isDragCopySource(source, includeSimpleDragObjects)
+        || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) {
         throw changed();
       }
       const { object } = operations[index];

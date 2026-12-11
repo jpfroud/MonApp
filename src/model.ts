@@ -350,6 +350,7 @@ export interface Snapshot {
   stickySketches?: boolean;
   stickySketchClipboard?: boolean;
   noteDragCopies?: boolean;
+  objectDragCopies?: boolean;
   frameAppearance?: boolean;
   frameObjectDrops?: boolean;
   frameObjectDropBatches?: boolean;
@@ -530,7 +531,8 @@ export interface CanvasProps {
   onOperations?: (operations: BoardOperation[]) => void;
   onMoveFinished?: () => void;
   prepareFrameShellDrag?: (frame: BoardObject) => ((point: Point) => void) | undefined;
-  prepareNoteDragCopy?: (sources: BoardObject[]) => { current: () => boolean; place: (translation: Point) => void } | undefined;
+  objectDragCopies?: boolean;
+  prepareObjectDragCopy?: (sources: BoardObject[]) => { current: () => boolean; place: (translation: Point) => void } | undefined;
   shapeRotationDrag?: { objectId: string; prepare: (source: BoardObject) => {
     current: () => boolean; place: (angle: number) => void;
   } | undefined };

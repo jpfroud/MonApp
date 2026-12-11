@@ -754,6 +754,50 @@ test('Alt drag places copies of the selected notes without moving either source 
   await expect.poll(async () => (await read()).slice(2)).toEqual(copies);
 });
 
+test('Alt drag places a paragraph, a shape and a note as one copy', async ({ page }) => {
+  await registerByApi(page, 'Célia Copie mixte');
+  const shape = { id: randomUUID(), type: 'rect', text: 'Repère', shape: 'rounded-rectangle', fill: '#e5f57e',
+    x: -280, y: -125, w: 150, h: 95 };
+  const text = { id: randomUUID(), type: 'text', text: 'Étudier le parcours', fontStyle: 'italic', x: -83, y: -118, w: 145, h: 90 };
+  const note = { id: randomUUID(), type: 'sticky', text: 'Décision', fill: '#ecc2ff', stickySketch: [[[30, 30], [940, 930]]],
+    x: 120, y: -112, w: 170, h: 125, rotation: 40, rotationActive: true };
+  const sources = [shape, text, note];
+  const id = await makeBoard(page, 'Copie mixte', sources);
+  const { canvas, view, writes } = await openBoard(page, id);
+  const before = await snapshot(page, id);
+  const positions = await Promise.all(sources.map(object => positionAt(canvas, view(), {
+    x: object.x + object.w / 2, y: object.y + object.h / 2,
+  })));
+  for (const [index, position] of positions.entries()) {
+    await canvas.click({ position, modifiers: index ? ['Shift'] : [] });
+  }
+  const box = await canvas.boundingBox();
+  const start = { x: box.x + positions[0].x, y: box.y + positions[0].y };
+  const movement = { x: 145, y: 170 };
+  await page.keyboard.down('Alt');
+  try {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + movement.x, start.y + movement.y, { steps: 4 });
+    await expect(canvas).toHaveCSS('cursor', 'copy');
+    expect(await snapshot(page, id)).toEqual(before);
+    await page.mouse.up();
+  } finally { await page.keyboard.up('Alt'); }
+  const readObjects = async () => (await snapshot(page, id)).objects;
+  const expected = sources.map(({ id: sourceId, ...source }) => expect.objectContaining({
+    ...source, x: source.x + movement.x, y: source.y + movement.y,
+  }));
+  await expect.poll(async () => (await readObjects()).slice(sources.length)).toEqual(expected);
+  expect((await readObjects()).slice(0, sources.length)).toEqual(before.objects);
+  expect(writes).toEqual(['op-batch-duplicate-notes']);
+  await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
+  await canvas.press('Control+z');
+  await expect.poll(readObjects).toEqual(before.objects);
+  await expect(page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true })).toBeEnabled();
+  await canvas.press('Control+Shift+z');
+  await expect.poll(async () => (await readObjects()).slice(sources.length)).toEqual(expected);
+});
+
 test('losing editing rights during an Alt drag cancels the note copy', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
@@ -806,7 +850,7 @@ test('Alt drag keeps the entire selection inside a fixed canvas with its outside
     await page.mouse.move(box.x + destination.x, box.y + destination.y, { steps: 4 });
     await page.mouse.up();
   } finally { await page.keyboard.up('Alt'); }
-  await expect(page.getByText('Placez tous les post-it dans les limites visibles du tableau.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Placez toute la copie dans les limites visibles du tableau.', { exact: true })).toBeVisible();
   expect(await snapshot(page, boardId)).toEqual(before);
   expect(writes).toEqual([]);
 });

@@ -1301,7 +1301,7 @@ type Interaction =
   | { kind: 'zoom-area'; start: Vector; end: Vector; out: boolean }
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
   | { kind: 'duplicate-frame'; frame: BoardObject; size: Pick<FrameBounds, 'w' | 'h'>; start: Vector; end: Vector; place: (point: Point) => void }
-  | { kind: 'duplicate-notes'; sources: BoardObject[]; start: Vector; end: Vector;
+  | { kind: 'duplicate-objects'; sources: BoardObject[]; start: Vector; end: Vector;
       current: () => boolean; place: (translation: Point) => void }
   | { kind: 'rotate-shape'; object: BoardObject; center: Vector; start: Vector; angle: number; pointerAngle?: number; moved: boolean;
       current: () => boolean; place: (angle: number) => void }
@@ -2145,9 +2145,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           context.fill();
         }
       }
-    } else if (action?.kind === 'duplicate-notes' && action.current()
+    } else if (action?.kind === 'duplicate-objects' && action.current()
       && distance(action.start, action.end) * camera.zoom > contextDragThreshold) {
-      const translation = noteDragTranslation(action);
+      const translation = objectDragTranslation(action);
       if (translation) {
         context.globalAlpha = 0.68;
         for (const source of action.sources) {
@@ -2620,7 +2620,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return !bounds || canvasBoundsContainPoint(bounds, point);
   }
 
-  function noteDragTranslation({ sources, start, end }: Extract<Interaction, { kind: 'duplicate-notes' }>) {
+  function objectDragTranslation({ sources, start, end }: Extract<Interaction, { kind: 'duplicate-objects' }>) {
     const translation = { x: end.x - start.x, y: end.y - start.y };
     const bounds = activeBoardBounds();
     if (!bounds || sources.every(source => {
@@ -3290,10 +3290,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   useLayoutEffect(() => {
     const active = interaction.current;
-    if (surface.current && active?.kind === 'duplicate-notes' && (!props.prepareNoteDragCopy || !active.current())) {
+    if (surface.current && active?.kind === 'duplicate-objects' && (!props.prepareObjectDragCopy || !active.current())) {
       cancelNoteDrag(surface.current);
     }
-  }, [props.prepareNoteDragCopy, props.objects, props.richTextFormats, props.canEdit]);
+  }, [props.prepareObjectDragCopy, props.objects, props.richTextFormats, props.canEdit]);
 
   useLayoutEffect(() => {
     const active = interaction.current;
@@ -4503,7 +4503,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function cancelNoteDrag(canvas: HTMLCanvasElement) {
-    if (interaction.current?.kind !== 'duplicate-notes') return;
+    if (interaction.current?.kind !== 'duplicate-objects') return;
     resetCameraGesture(canvas);
     requestDraw();
   }
@@ -4745,16 +4745,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (tool === 'select' && event.isPrimary && event.pointerType === 'mouse' && event.button === 0
-      && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && target?.type === 'sticky'
+      && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && target
+      && (target.type === 'sticky' || current.current.objectDragCopies && (target.type === 'text' || basicShape(target.type)))
       && !current.current.notePermissions) {
       const ids = selectTarget(target, selectedIds, false);
       const sources = ids.flatMap(id => {
         const object = objectsById.current.get(id);
         return object ? [object] : [];
       });
-      const copy = canEdit && !editing.current && sources.length === ids.length ? current.current.prepareNoteDragCopy?.(sources) : undefined;
+      const copy = canEdit && !editing.current && sources.length === ids.length ? current.current.prepareObjectDragCopy?.(sources) : undefined;
       if (copy) {
-        interaction.current = { kind: 'duplicate-notes', sources, start, end: start, ...copy };
+        interaction.current = { kind: 'duplicate-objects', sources, start, end: start, ...copy };
         canvas.style.cursor = 'copy';
         requestDraw();
       }
@@ -5075,14 +5076,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       return;
     }
-    if (action?.kind === 'duplicate-notes') {
+    if (action?.kind === 'duplicate-objects') {
       const { width, height } = dimensions.current;
       if (save && event.button === 0 && current.current.canEdit && current.current.tool === 'select' && action.current()
         && pointInCanvas(action.end) && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))
         && distance(action.start, action.end) * viewport.current.zoom > contextDragThreshold) {
-        const translation = noteDragTranslation(action);
+        const translation = objectDragTranslation(action);
         if (translation) action.place(translation);
-        else current.current.onInteractionError?.('Placez tous les post-it dans les limites visibles du tableau.');
+        else current.current.onInteractionError?.('Placez toute la copie dans les limites visibles du tableau.');
       }
       return;
     }
@@ -5443,7 +5444,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     } else if (event.key === 'Escape') {
       event.preventDefault();
       reactionPress.current = null;
-      if (interaction.current?.kind === 'resize' || interaction.current?.kind === 'duplicate-frame' || interaction.current?.kind === 'duplicate-notes'
+      if (interaction.current?.kind === 'resize' || interaction.current?.kind === 'duplicate-frame' || interaction.current?.kind === 'duplicate-objects'
         || interaction.current?.kind === 'create' && interaction.current.connector) {
         resetCameraGesture(event.currentTarget);
       } else interaction.current = null;

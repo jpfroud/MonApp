@@ -91,3 +91,76 @@ test('drag copies preserve authorized notes and reject changed sources and misma
   const denial = await watching.next(frame => frame.type === 'batch-error' && frame.id === readOnly.id);
   assert.equal(denial.code, 'write_scope_changed');
 });
+
+test('mixed drag copies negotiate shapes separately and respect workshop creation restrictions', async t => {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path, { staticDir: null, secureCookies: false });
+  const clients = [];
+  t.after(async () => {
+    try { await Promise.all(clients.map(client => client.close())); }
+    finally { try { await app.close(); } finally { await database.close(); } }
+  });
+  const [owner, editor] = await Promise.all(['Lou', 'Jo'].map(name => account(app.url, name)));
+  const objects = [
+    { id: randomUUID(), type: 'sticky', text: 'Note', x: -300, y: 25, w: 125, h: 140 },
+    { id: randomUUID(), type: 'rect', text: 'Rectifier', x: 30, y: 25, w: 160, h: 120, shape: 'rounded-rectangle' },
+    { id: randomUUID(), type: 'text', text: 'Préciser', x: 240, y: 25, w: 160, h: 120 },
+  ];
+  const call = (path, method = 'GET', body) => request(app.url, path, {
+    cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id },
+  });
+  const imported = await call('/api/boards/import', 'POST', { name: 'Copies mixtes de recette', objects });
+  assert.equal(imported.status, 201);
+  const boardId = imported.data.board.id;
+  const board = `/api/boards/${boardId}`;
+  assert.equal((await call(board + '/share', 'POST', { email: editor.email, role: 'editor' })).status, 200);
+  async function connect(actor, mixed) {
+    const connection = connectBoard(app.url, boardId, actor.cookie, [['account', actor.id], ['richText', '1'],
+      ['richTextLists', '1'], ['richTextLinks', '1'], ['richTextShapeLabels', '1'], ['richCopy', '1'],
+      ...(mixed ? [['objectDragCopies', '1']] : [])]);
+    clients.push(connection);
+    await connection.open;
+    return { connection, snapshot: await connection.next(frame => frame.type === 'snapshot') };
+  }
+  const [host, writer, legacy] = await Promise.all([connect(owner, true), connect(editor, true), connect(editor, false)]);
+  assert.equal(writer.snapshot.objectDragCopies, true);
+  assert.equal(legacy.snapshot.noteDragCopies, true);
+  assert.equal(legacy.snapshot.objectDragCopies, undefined);
+  const shape = objects[1];
+  const format = { version: 1, label: { basis: shape.text, runs: [{ start: 0, end: shape.text.length, italic: true }] } };
+  const style = { id: randomUUID(), kind: 'update', objectId: shape.id, observedRevision: host.snapshot.revision, expectedText: shape.text,
+    patch: {}, expectedTextFormat: null, textFormat: format };
+  host.connection.send({ type: 'op-rich-text', draftScope: host.snapshot.draftScope, op: style });
+  const styled = await host.connection.next(frame => frame.op?.id === style.id || frame.opId === style.id);
+  assert.equal(styled.type, 'op', styled.code);
+
+  function batch(actor) {
+    const operations = objects.map(source => ({ id: randomUUID(), kind: 'create',
+      object: { ...source, id: randomUUID(), x: source.x + 185, y: source.y + 215, locked: false } }));
+    return { type: noteDragBatchType, id: operations[0].id, draftScope: actor.snapshot.draftScope, operations,
+      noteDrag: { observedRevision: styled.revision, sources: objects.map(source => source.id) },
+      textFormats: [{ objectId: operations[1].object.id, format }] };
+  }
+  async function reject(actor, input, code) {
+    actor.connection.send(input);
+    const error = await actor.connection.next(frame => frame.type === 'batch-error' && frame.id === input.id);
+    assert.equal(error.code, code);
+  }
+  await reject(legacy, batch(legacy), 'invalid_request');
+  const workshopPath = `${board}/workshop/tools?shapeTools=1`;
+  const policy = { active: true, images: true, drawing: true, shapes: false, draftScope: host.snapshot.draftScope };
+  assert.equal((await call(workshopPath, 'PATCH', { ...policy, expectedVersion: 0 })).status, 200);
+  await reject(writer, batch(writer), 'workshop_tool_restricted');
+  assert.equal((await call(board)).data.revision, styled.revision);
+  assert.equal((await call(workshopPath, 'PATCH', { ...policy, shapes: true, expectedVersion: 1 })).status, 200);
+
+  const accepted = batch(writer);
+  writer.connection.send(accepted);
+  for (const [index, op] of accepted.operations.entries()) {
+    const committed = await writer.connection.next(frame => frame.op?.id === op.id || frame.type === 'batch-error' && frame.id === accepted.id);
+    assert.equal(committed.type, 'op', committed.code);
+    assert.deepEqual(committed.op, op);
+    assert.deepEqual(committed.textFormat, index === 1 ? format : undefined);
+  }
+  assert.deepEqual((await call(board)).data.objects, [...objects, ...accepted.operations.map(({ object }) => object)]);
+});

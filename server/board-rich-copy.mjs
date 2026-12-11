@@ -7,7 +7,8 @@ import { atomicLifecycleOperations, boardObjectInput, identifier, invalid, requi
 const createKeys = ['id', 'kind', 'object', 'prototypeBranchVersion'];
 const deleteKeys = ['id', 'kind', 'objectId', 'expectedCreatedRevision'];
 
-export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = false, localRemoval = false, sketchCut = false, dragNotes = false } = {}) {
+export function richCopyBatchInput(input, id, kind, gridMode,
+  { shapeLabels = false, localRemoval = false, sketchCut = false, dragNotes = false, includeSimpleDragObjects = false } = {}) {
   const gridCopy = gridMode !== undefined;
   const gridCut = gridMode === 'cut';
   const field = kind === 'create' ? 'textFormats' : 'expectedScene';
@@ -32,11 +33,12 @@ export function richCopyBatchInput(input, id, kind, gridMode, { shapeLabels = fa
     if (dragNotes) {
       const { observedRevision, sources } = requireRecord(input.noteDrag);
       if (restores || Object.keys(input.noteDrag).length !== 2 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
-        || !Array.isArray(sources) || sources.length !== objects.length || new Set(sources).size !== sources.length) {
-        throw invalid('La sélection de post-it à dupliquer est invalide.');
+        || !Array.isArray(sources) || sources.length !== objects.length || new Set(sources).size !== sources.length
+        || !includeSimpleDragObjects && objects.some(object => object.type !== 'sticky')) {
+        throw invalid('La sélection à dupliquer est invalide.');
       }
       const noteDrag = { observedRevision, sources: sources.map(identifier) };
-      return { operations, textFormats, noteDrag,
+      return { operations, textFormats, noteDrag, includeSimpleDragObjects,
         digest: fingerprint(id, kind, operations, { noteDrag, textFormats, scope: identifier(input.draftScope) }) };
     }
     if (localRemoval) {
