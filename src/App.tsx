@@ -8700,6 +8700,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const outlinePageCount = Math.max(1, Math.ceil(outlineObjects.length / outlinePageSize));
   const currentOutlinePage = Math.min(outlinePage, outlinePageCount);
   const outlineSelection = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const outlineResultNavigation = contentReady && panel === 'outline' && !navigationFrame && outlineObjects.length > 1
+    && Boolean(outlineQuery || searchPattern || activeOutlineType !== 'all' || activeOutlineTag || activeOutlineColor || activeOutlineEditor);
+  const outlineResultIndex = outlineResultNavigation && selectedIds.length === 1
+    ? outlineObjects.findIndex(object => object.id === selectedIds[0]) : -1;
+  function stepOutlineResult(step: -1 | 1) {
+    if (!outlineResultNavigation) return;
+    const total = outlineObjects.length;
+    const index = outlineResultIndex < 0 ? (step === 1 ? 0 : total - 1) : (outlineResultIndex + step + total) % total;
+    if (selectAndCenter(outlineObjects[index].id, 'outline')) setOutlinePage(Math.floor(index / outlinePageSize) + 1);
+  }
   const arrangementSelection = panel === 'properties' && canEdit ? selectionWithGroups(objects, selectedIds) : [];
   const arrangementPending = arrangementSelection.some(object => sync.pendingByObject.has(object.id));
   const canClusterNotes = canEdit && status === 'live' && !presenting && !navigationFrame && !noteClusterBusy &&
@@ -9926,7 +9936,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <div className="panel-tabs" role="group" aria-label="Vues du tableau"><IconButton icon="layers" label="Plan du tableau" active={panel === 'outline'} onClick={() => setPanel('outline')}/><IconButton icon="settings" label="Propriétés" active={panel === 'properties'} onClick={() => setPanel('properties')}/><IconButton icon="comment" label="Commentaires" active={panel === 'comments'} onClick={() => setPanel('comments')}/><IconButton icon="discussion" label="Discussion" active={panel === 'discussion'} onClick={() => setPanel('discussion')}/><IconButton icon="history" label="Historique" active={panel === 'history'} onClick={() => setPanel('history')}/><IconButton icon="people" label="Animation d’atelier" active={panel === 'workshop'} onClick={() => setPanel('workshop')}/></div>
         {panel === 'outline' && <div className="panel-body outline-panel">
           <label className="panel-search"><Icon name="search" size={15}/><input ref={outlineSearchInput} type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet" maxLength={160} value={outlineSearch} onChange={event => { setOutlineSearch(event.target.value); setOutlinePage(1); }} onKeyDown={event => {
-            if (event.key !== 'Enter' || event.nativeEvent.isComposing || outlineObjects.length !== 1) return;
+            if (event.nativeEvent.isComposing) return;
+            if (outlineResultNavigation && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+              && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+              event.preventDefault();
+              stepOutlineResult(event.key === 'ArrowUp' ? -1 : 1);
+              return;
+            }
+            if (event.key !== 'Enter' || outlineObjects.length !== 1) return;
             event.preventDefault();
             const { id } = outlineObjects[0];
             if (replacing || !compactBoard) selectAndCenter(id, replacing ? 'outline' : 'properties');
@@ -9981,7 +9998,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             </div>
             {searchPattern && replaceable.length < outlineObjects.length && <small>{outlineObjects.length - replaceable.length} objet(s) verrouillé(s).</small>}
           </div>}
-          {contentReady && <div className="outline-count">{outlineObjects.length} {outlineObjects.length === 1 ? 'élément' : 'éléments'}</div>}
+          {outlineResultNavigation ? <nav className="outline-pages outline-result-steps" aria-label="Résultats de recherche">
+            <IconButton icon="chevron" label="Résultat précédent" className="outline-prev" onClick={() => stepOutlineResult(-1)}/>
+            <span aria-live="polite">{outlineResultIndex < 0 ? `${outlineObjects.length} résultats` : `Résultat ${outlineResultIndex + 1} sur ${outlineObjects.length}`}</span>
+            <IconButton icon="chevron" label="Résultat suivant" onClick={() => stepOutlineResult(1)}/>
+          </nav> : contentReady && <div className="outline-count">{outlineObjects.length} {outlineObjects.length === 1 ? 'élément' : 'éléments'}</div>}
           {contentReady && outlineObjects.length === 0 && <p className="panel-empty">{objects.length ? 'Aucun objet correspondant.' : 'Les objets apparaîtront ici.'}</p>}
           {outlinePageCount > 1 && <nav className="outline-pages" aria-label="Pages des objets">
             <IconButton icon="chevron" label="Page précédente" className="outline-prev" disabled={currentOutlinePage === 1} onClick={() => setOutlinePage(currentOutlinePage - 1)}/>

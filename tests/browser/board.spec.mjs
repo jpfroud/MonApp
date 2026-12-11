@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { makeBoard, register, share, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { makeBoard, register, share, grantByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 async function boardObjects(page, id) {
   const response = await page.request.get(`/api/boards/${id}`);
@@ -302,6 +302,65 @@ test('finds accented board text, centers the object and opens its link for a vie
   } finally {
     await context.close();
   }
+});
+
+test('a reader steps through outline matches with arrow keys and buttons across result pages', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', viewport: { width: 1280, height: 800 } });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([register(page, 'Plan de recherche'), register(reader, 'Lecture des résultats')]);
+    const samples = Array.from({ length: 50 }, (_, index) => ({
+      id: randomUUID(), type: 'sticky', text: `Échéance ${index + 1}`, x: index * 480, y: 1200, w: 200, h: 150,
+    }));
+    const response = await page.request.post('/api/boards/import', { data: { name: 'Recherche paginée', objects: [
+      ...samples, { ...samples[0], id: randomUUID(), text: 'Hors du résultat' },
+    ] } });
+    expect(response.status()).toBe(201);
+    const { board } = await response.json();
+    await grantByApi(page, board.id, email, 'viewer');
+    const before = await boardObjects(page, board.id);
+    let view;
+    const writes = [];
+    reader.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== `/api/boards/${board.id}/live`) return;
+      socket.on('framesent', ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (message.type === 'view') view = message.view;
+        if (message.type === 'op' || message.type.startsWith('op-batch')) writes.push(message.type);
+      });
+    });
+    await reader.goto(`/?board=${board.id}`);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await reader.keyboard.press('Control+f');
+    const search = reader.getByRole('searchbox', { name: 'Rechercher un objet' });
+    await expect(search).toBeFocused();
+    await search.fill('echeance');
+    const results = reader.getByRole('navigation', { name: 'Résultats de recherche' });
+    const pages = reader.getByRole('navigation', { name: 'Pages des objets' });
+    const selected = reader.locator('.outline-list .is-selected .outline-label strong');
+    await expect(results).toContainText('50 résultats');
+    await search.press('ArrowUp');
+    await expect(results).toContainText('Résultat 50 sur 50');
+    await expect(pages).toContainText('Page 2 / 2');
+    await expect(search).toBeFocused();
+    const selectedText = await selected.textContent();
+    const last = samples.find(note => note.text === selectedText);
+    expect(last).toBeDefined();
+    await expect.poll(() => view?.x).toBeCloseTo(last.x + last.w / 2, 1);
+
+    await results.getByRole('button', { name: 'Résultat suivant' }).click();
+    await expect(results).toContainText('Résultat 1 sur 50');
+    await expect(pages).toContainText('Page 1 / 2');
+    await expect(selected).toBeVisible();
+    await search.press('ArrowDown');
+    await expect(results).toContainText('Résultat 2 sur 50');
+    await expect(search).toBeFocused();
+    await search.fill('introuvable');
+    await expect(results).toHaveCount(0);
+    await expect(reader.getByText('Aucun objet correspondant.')).toBeVisible();
+    expect(await boardObjects(page, board.id)).toEqual(before);
+    expect(writes).toEqual([]);
+  } finally { await context.close(); }
 });
 
 test('creates a diagram shape and persists its edited styles through reload and undo', async ({ page }) => {
