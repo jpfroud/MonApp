@@ -2683,6 +2683,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [textStyleClipboard, setTextStyleClipboard] = useState<{ style: BoardRichTextStyleSample; scope: string; epoch: number } | null>(null);
   const compactBoard = useSyncExternalStore(subscribeToCompactBoard, isCompactBoard);
   const [panel, setPanel] = useState<Panel | null>(() => isCompactBoard() ? null : 'outline');
+  const [canvasOnly, setCanvasOnly] = useState(false);
+  const canvasOnlyTrigger = useRef<HTMLButtonElement>(null);
+  const restoreCanvasControlsFocus = useRef(false);
   const selectionContext = useRef({ selectedIds, tool, panel });
   const contextWriteSession = useRef<symbol | undefined>(undefined);
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
@@ -5499,6 +5502,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [cameraCommand]);
 
   const openOutline = useCallback((target: OutlineFocus) => {
+    setCanvasOnly(false);
     setPanel('outline');
     setOutlineFocusRequest({ target });
   }, []);
@@ -5918,7 +5922,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           },
         } : undefined}/>,
     } : undefined;
-  const showBoardPanel = Boolean(panel && !(sharedMode && presenting && panel === 'comments'));
+  const canvasOnlyAvailable = contentReady && status === 'live' && !presenting && !presentationOpen
+    && !boardCallOpen && !recordingOpen && !privateRoundActive && !navigationFrame;
+  const canvasOnlyActive = canvasOnly && canvasOnlyAvailable;
+  const showBoardPanel = Boolean(panel && !canvasOnlyActive && !(sharedMode && presenting && panel === 'comments'));
+  const leaveCanvasOnly = useCallback(() => {
+    restoreCanvasControlsFocus.current = true;
+    setCanvasOnly(false);
+  }, []);
+  useLayoutEffect(() => {
+    if (canvasOnlyActive || !restoreCanvasControlsFocus.current) return;
+    restoreCanvasControlsFocus.current = false;
+    canvasOnlyTrigger.current?.focus({ preventScroll: true });
+  }, [canvasOnlyActive]);
   const canvasObjects = activeShared && presenting ? objects : mindMapView.objects;
   const visibleSlides = useMemo(() => {
     if (!activeShared) return slideFrames;
@@ -9600,7 +9616,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const outlinePageCount = Math.max(1, Math.ceil(outlineObjects.length / outlinePageSize));
   const currentOutlinePage = Math.min(outlinePage, outlinePageCount);
   const outlineSelection = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const activeOutlineResults = contentReady && panel === 'outline' && !navigationFrame
+  const activeOutlineResults = contentReady && showBoardPanel && panel === 'outline' && !navigationFrame
     && Boolean(outlineQuery || searchPattern || activeOutlineType !== 'all' || activeOutlineTag || activeOutlineColor || activeOutlineEditor);
   const outlineResultNavigation = activeOutlineResults && outlineObjects.length > 1;
   const outlineResultIndex = outlineResultNavigation && selectedIds.length === 1
@@ -10777,7 +10793,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       describe={objectLabel} moves={moves} exit={() => closeDiagram(true)}/>;
   }
 
-  return <div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
+  return <div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}${canvasOnlyActive ? ' is-canvas-only' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
     <header className="board-header">
       <div className="board-identity">
         <button type="button" className="home-mark" title="Mes tableaux" aria-label="Mes tableaux" onClick={openLibrary}><Mark/></button>
@@ -10935,6 +10951,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           searchMatchIds={searchMatchIds}
           selectAllIncludesLocked
+          onExitCanvasOnly={canvasOnlyActive ? leaveCanvasOnly : undefined}
           stickyReactionCounts={stickyReactionCounts}
           stickyReactionAction={stickyReactionAction}
           reportStickyReactionViewport={stickyReactionCountsAvailable && stickyReactionConnection && !coverPicking ? reportStickyReactionViewport : undefined}
@@ -11013,7 +11030,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             if (selectAndCenter(id, panel ?? { frame: navigationFrame })) setTool('select');
           }}
-          background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && showMinimap}
+          background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && !canvasOnlyActive && showMinimap}
           onAnnounceObject={object => {
             let text = 'Aucun objet accessible sélectionné.';
             if (object) {
@@ -11028,6 +11045,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <span className="sr-only" aria-live="polite" aria-atomic="true" data-testid="canvas-object-announcement">
           {!accessLost && !loggingOut && canvasObjectAnnouncement && <span key={canvasObjectAnnouncement.attempt}>{canvasObjectAnnouncement.text}</span>}
         </span>
+        {canvasOnlyActive && <IconButton icon="panel" label="Afficher les commandes" className="restore-canvas-controls" onClick={leaveCanvasOnly}/>}
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
           label={boardContext.exportImages ? 'Exporter la sélection en image' : boardContext.shapeTargetSource ? 'Convertir en forme'
@@ -11169,6 +11187,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             <IconButton icon="plus" label="Augmenter le zoom" onClick={() => command('in')}/>
             <span className="zoom-divider"/>
             <IconButton icon="expand" label="Ajuster au contenu (0)" onClick={() => command('fit')}/>
+            {canvasOnlyAvailable && <button ref={canvasOnlyTrigger} type="button" className="icon-button"
+              aria-label="Masquer les commandes" title="Masquer les commandes" onClick={() => {
+                setMenu(false);
+                setAddMenuAnchor(null);
+                setBoardContext(null);
+                setCanvasOnly(true);
+                focusBoardSurface();
+              }}><Icon name="panel" size={18}/></button>}
           </div>
         </div>
         {presenting && (!sharedMode || activeShared) && <Presentation frames={visibleSlides} onFocus={focusPresentationFrame} onExit={closePresentation}

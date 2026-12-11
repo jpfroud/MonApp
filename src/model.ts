@@ -516,6 +516,7 @@ export interface CanvasProps {
   selectedIds: string[];
   searchMatchIds?: ReadonlySet<string>;
   selectAllIncludesLocked?: boolean;
+  onExitCanvasOnly?: () => void;
   selectionToolbar?: ReactNode;
   selectionToolbarFocus?: RefObject<HTMLButtonElement | null>;
   selectionToolbarTopBoundary?: RefObject<HTMLDivElement | null>;

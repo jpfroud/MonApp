@@ -206,6 +206,17 @@ a { color: inherit; }
 
 .board-app { --board-side-panel-width: clamp(245px, 21.5vw, 320px); display: grid; height: 100dvh; min-height: 360px; grid-template-rows: 62px minmax(0, 1fr); overflow: hidden; }
 .board-app.is-presenting { grid-template-rows: minmax(0, 1fr); }
+.board-app.is-canvas-only { grid-template-rows: minmax(0, 1fr); }
+.board-app.is-canvas-only > .board-header,
+.board-app.is-canvas-only :is(.canvas-action-row, .canvas-bottom, .show-panel) { display: none; }
+.board-app .restore-canvas-controls {
+  position: absolute;
+  z-index: 4;
+  inset: 14px 14px auto auto;
+  border: 1px solid var(--border);
+  background: #fff;
+  box-shadow: var(--shadow);
+}
 .is-presenting .board-header, .is-presenting .board-lens, .is-presenting .canvas-action-row,
 .is-presenting .canvas-empty, .is-presenting .canvas-bottom, .is-presenting .show-panel { display: none; }
 .board-header { display: flex; position: relative; z-index: 5; justify-content: space-between; align-items: center; gap: 15px; padding: 0 17px; border-bottom: 1px solid #dce5ed; background: #fff; }

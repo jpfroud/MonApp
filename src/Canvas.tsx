@@ -5777,6 +5777,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.currentTarget.style.cursor = 'grab';
     } else if (event.key === 'Escape') {
       event.preventDefault();
+      if (!selectedIds.length && !interaction.current && !editing.current && current.current.onExitCanvasOnly) {
+        current.current.onExitCanvasOnly();
+        return;
+      }
       reactionPress.current = null;
       if (interaction.current?.kind === 'resize' || interaction.current?.kind === 'duplicate-frame' || interaction.current?.kind === 'duplicate-objects'
         || interaction.current?.kind === 'create' && interaction.current.connector) {
