@@ -199,11 +199,17 @@ test('a guest draws a native pen stroke and can undo and redo it', async ({ brow
   try {
     const f = await fixture(browser, cleanup);
     const grant = await f.issue('contribute');
-    const { visitor: writer } = await f.openGuest(grant);
+    const { visitor: writer, observer } = await f.openGuest(grant);
     const { visitor: peer } = await f.openGuest(grant);
     await writer.bringToFront();
-    await expect(button(writer, 'Stylo')).toBeEnabled();
-    await button(writer, 'Stylo').click();
+    const pen = button(writer, 'Stylo');
+    await expect(pen).toBeEnabled();
+    await expect(pen).toHaveAttribute('aria-keyshortcuts', 'D');
+    await canvas(writer).press('d');
+    await expect(pen).toHaveAttribute('aria-pressed', 'true');
+    await canvas(writer).press('d');
+    await expect(button(writer, 'Sélection')).toHaveAttribute('aria-pressed', 'true');
+    await canvas(writer).press('d');
 
     const start = { x: -80, y: 30 };
     const end = { x: 85, y: 86 };
@@ -231,6 +237,17 @@ test('a guest draws a native pen stroke and can undo and redo it', async ({ brow
     expect((await restoredResponse).status()).toBe(200);
     await expect.poll(() => paintedStroke(peer, center, stroke.color)).toBe(true);
     await expect.poll(async () => (await f.snapshot()).objects.find(item => item.id === stroke.id)).toEqual(stroke);
+
+    const { draftScope, revision } = await f.snapshot();
+    const policy = await f.owner.request.patch(f.path + '/workshop/tools', { headers: f.account,
+      data: { active: true, images: true, drawing: false, expectedVersion: 0, draftScope } });
+    expect(policy.status()).toBe(200);
+    await expect(pen).toBeDisabled();
+    await button(writer, 'Sélection').click();
+    await canvas(writer).press('d');
+    await expect(button(writer, 'Sélection')).toHaveAttribute('aria-pressed', 'true');
+    expect(observer.writes).toHaveLength(3);
+    expect((await f.snapshot()).revision).toBe(revision);
   } finally { await Promise.all(cleanup.map(callback => callback())); }
 });
 

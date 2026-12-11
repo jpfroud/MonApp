@@ -5892,6 +5892,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     const key = event.key.toLowerCase();
     const { onUnlockStickySelection, tool } = current.current;
+    if (key === 'd' && event.target === canvas && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+      && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph') && canEdit
+      && (current.current.notePermissions ? current.current.notePermissions.penEpoch
+        : current.current.keyboardCreation && current.current.workshopCreation?.drawing !== false)
+      && !prototypeLink && !notePlacement && !editing.current && !space.current && !zoomKey.current
+      && activePointer.current === null && !touchGesture.current.navigating) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) onToolChange(tool === 'pen' ? 'select' : 'pen');
+      return;
+    }
     if (key === 'l' && event.shiftKey && event.ctrlKey !== event.metaKey && !event.altKey && !event.defaultPrevented
       && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')
       && onUnlockStickySelection && canEdit && tool === 'select' && !prototypeLink && !notePlacement && !editing.current

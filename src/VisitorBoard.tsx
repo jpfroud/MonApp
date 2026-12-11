@@ -743,7 +743,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
               aria-pressed={tool === 'text'} disabled={!notes.writable || !notes.freeTextWritable} onClick={() => setTool('text')}>
               <Type className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Texte</span>
             </button>}
-            {notes.penAvailable && <button type="button" className="button button-secondary" aria-label="Stylo" title="Stylo"
+            {notes.penAvailable && <button type="button" className="button button-secondary" aria-label="Stylo" title="Stylo (D)" aria-keyshortcuts="D"
               aria-pressed={tool === 'pen'} disabled={!penEpoch} onClick={() => { setTool('pen'); focusCanvas(); }}>
               <Pen className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Stylo</span>
             </button>}

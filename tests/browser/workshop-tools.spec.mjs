@@ -45,6 +45,10 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await canvas.focus();
     await editor.keyboard.press('p');
     await expect(button(editor, 'Crayon (P)')).toHaveAttribute('aria-pressed', 'true');
+    await canvas.press('d');
+    await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+    await canvas.press('d');
+    await expect(button(editor, 'Crayon (P)')).toHaveAttribute('aria-pressed', 'true');
     const bounds = await canvas.boundingBox();
     const start = { x: bounds.x + bounds.width * .72, y: bounds.y + bounds.height * .45 };
     await editor.mouse.move(start.x, start.y);
@@ -58,9 +62,10 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await editor.mouse.up();
     await canvas.focus();
     await editor.keyboard.press('p');
+    await canvas.press('d');
     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
     await expect(button(editor, 'Gomme (E)')).toBeVisible();
-    await button(editor, 'Palette de commandes (Ctrl+K)').click();
+    await canvas.press('Control+k');
     const palette = editor.getByRole('dialog', { name: 'Palette de commandes', exact: true });
     await expect(button(palette, 'Gomme')).toBeVisible();
     await expect(button(palette, 'Crayon')).toHaveCount(0);
@@ -77,8 +82,12 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     expect((await scene()).revision).toBe(before.revision);
     await button(editor, 'Note (N)').click();
     await canvas.click({ position: { x: bounds.width * .72, y: bounds.height * .56 } });
-    await editor.getByTestId('canvas-text-editor').fill('Post-it du participant');
-    await editor.getByTestId('canvas-text-editor').press('Control+Enter');
+    const composer = editor.getByTestId('canvas-text-editor');
+    await composer.fill('Post-it du participant');
+    await composer.press('End');
+    await composer.press('d');
+    await expect(composer).toHaveValue('Post-it du participantd');
+    await composer.press('Control+Enter');
     await expect.poll(async () => (await scene()).objects.filter(item => item.type === 'sticky').length).toBe(2);
 
     await expect(check(form, 'Appliquer les limites de l’atelier')).toBeChecked();

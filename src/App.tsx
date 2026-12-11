@@ -13060,6 +13060,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {dialog === 'shortcuts' && <ShortcutsDialog canReplicateContent={canReplicateContent} canUseStyleClipboard={canReplicateSelection}
       workshopDrawingAllowed={workshopDrawingAllowed} workshopShapesAllowed={workshopShapesAllowed}
       canInsertImages={canEdit && workshopImagesAllowed} canCreateLines={canEdit && workshopShapesAllowed} canReorder={canEdit}
+      canTogglePen={canEdit && workshopDrawingAllowed}
       close={() => setDialog(null)}/>}
     {dialog === 'shapes' && !shapeBeingChanged && canEdit && workshopShapesAllowed && <ShapePicker close={() => setDialog(null)} select={value => {
       setShape(value);
@@ -14687,9 +14688,9 @@ function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, ope
 }
 
 function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDrawingAllowed, workshopShapesAllowed,
-  canInsertImages, canCreateLines, canReorder, close }: {
+  canInsertImages, canCreateLines, canReorder, canTogglePen, close }: {
   canReplicateContent: boolean; canUseStyleClipboard: boolean; workshopDrawingAllowed: boolean; workshopShapesAllowed: boolean;
-  canInsertImages: boolean; canCreateLines: boolean; canReorder: boolean; close: () => void;
+  canInsertImages: boolean; canCreateLines: boolean; canReorder: boolean; canTogglePen: boolean; close: () => void;
 }) {
   const clipboard = canReplicateContent ? { label: 'Copier, couper et coller', key: 'Ctrl / ⌘ + C, X, V' }
     : { label: 'Coller', key: 'Ctrl / ⌘ + V' };
@@ -14711,6 +14712,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Revenir au canevas', key: 'Alt + =' },
     { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
     { label: 'Alterner la main et la sélection', key: 'Alt + M' },
+    ...(canTogglePen ? [{ label: 'Alterner le crayon et la sélection', key: 'D' }] : []),
     { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },
     { label: 'Changer l’ordre de lecture des objets', key: 'Alt + R' },
     { label: 'Alterner le parcours à plat et par niveau', key: 'Alt + N' },
