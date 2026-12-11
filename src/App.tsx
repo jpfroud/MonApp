@@ -999,6 +999,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [sort, setSort] = useState<BoardLibrarySort>('modified');
   const [favoriteRequests, setFavoriteRequests] = useState<Set<string>>(() => new Set());
   const [selectedBoardIds, setSelectedBoardIds] = useState<ReadonlySet<string> | null>(null);
+  const [selectionAnchor, setSelectionAnchor] = useState<string>();
+  const selectionToggle = useRef<HTMLButtonElement>(null);
   const favoriteBatch = useRef<AbortController>(undefined);
   const [favoriteBatchBusy, setFavoriteBatchBusy] = useState(false);
   const [favoriteBatchNotice, setFavoriteBatchNotice] = useState('');
@@ -1007,6 +1009,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [archiveProgress, setArchiveProgress] = useState<{ value?: number } | null>(null);
   const [archiveNotice, setArchiveNotice] = useState('');
   useEffect(() => {
+    setSelectionAnchor(undefined);
     setSelectedBoardIds(null);
     setFavoriteBatchBusy(false);
     setFavoriteBatchNotice('');
@@ -1192,16 +1195,46 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const selectingBoards = selectedBoardIds !== null;
   const selectedBoards = selectedBoardIds ? results.filter(board => selectedBoardIds.has(board.id)) : [];
   const selectionBusy = favoriteBatchBusy || archiveProgress !== null;
+  const anchorIndex = results.findIndex(board => board.id === selectionAnchor);
+  useLayoutEffect(() => {
+    if (selectionAnchor !== undefined && anchorIndex < 0) setSelectionAnchor(undefined);
+  }, [anchorIndex, selectionAnchor]);
 
-  function chooseBoard(boardId: string) {
+  function resetBoardSelection(enabled: boolean) {
+    setSelectionAnchor(undefined);
+    setCardAction(null);
     setFavoriteBatchNotice('');
     setArchiveNotice('');
+    setSelectedBoardIds(enabled ? new Set() : null);
+  }
+
+  function chooseBoard(boardId: string, extend = false) {
+    if (selectionBusy || favoriteBatch.current || archiveBatch.current) return;
+    const targetIndex = results.findIndex(board => board.id === boardId);
+    if (targetIndex < 0) return;
+    setCardAction(null);
+    setFavoriteBatchNotice('');
+    setArchiveNotice('');
+    if (!extend || anchorIndex < 0) setSelectionAnchor(boardId);
+    if (extend) {
+      const start = anchorIndex < 0 ? targetIndex : anchorIndex;
+      const interval = results.slice(Math.min(start, targetIndex), Math.max(start, targetIndex) + 1);
+      setSelectedBoardIds(new Set(interval.map(board => board.id)));
+      return;
+    }
     setSelectedBoardIds(previous => {
-      if (!previous) return previous;
-      const next = new Set(previous);
+      const next = new Set(previous ?? []);
       if (!next.delete(boardId)) next.add(boardId);
       return next;
     });
+  }
+
+  function activateBoard(event: MouseEvent<HTMLButtonElement>, boardId: string) {
+    const pointerClick = event.detail > 0;
+    const extend = pointerClick && event.shiftKey;
+    if (!selectingBoards && !extend && !(pointerClick && (event.ctrlKey || event.metaKey))) return openBoard(boardId);
+    if (pointerClick) event.currentTarget.focus({ preventScroll: true });
+    chooseBoard(boardId, extend);
   }
 
   async function changeSelectedFavorites(desired: boolean) {
@@ -1258,7 +1291,17 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     }
   }
 
-  return <div className="library-page">
+  return <div className="library-page" onKeyDown={event => {
+    const target = event.target;
+    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !selectingBoards
+      || selectionBusy || favoriteBatch.current || archiveBatch.current || !(target instanceof Element)
+      || !event.currentTarget.contains(target) || target.closest('dialog, [role="dialog"], [role="menu"]')) return;
+    event.preventDefault();
+    const card = target.closest('.board-card-select')?.closest('li')?.querySelector<HTMLButtonElement>('.board-card');
+    if (card) card.focus({ preventScroll: true });
+    else if (target.closest('.library-bulk-favorites')) selectionToggle.current?.focus({ preventScroll: true });
+    resetBoardSelection(false);
+  }}>
     <header className="library-header"><div className="auth-brand"><Mark/><strong>Canevif</strong></div><div className="header-actions">
       <InboxButton unread={inbox.unread} open={() => setInboxOpen(true)}/><Avatar name={user.name}/><span className="library-user">{user.name}</span>
       {identity?.enabled && identity.linked && <IconButton className="identity-linked" icon="link" label="Vérifier mon identité d’organisation"
@@ -1294,13 +1337,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         <div className="library-filter-buttons" role="group" aria-label="Filtrer les tableaux">
           <button type="button" className="button button-secondary" aria-pressed={!onlyFavorites} onClick={() => setOnlyFavorites(false)}>Tous les tableaux</button>
           <button type="button" className="button button-secondary" aria-pressed={onlyFavorites} onClick={() => setOnlyFavorites(true)}><Icon name="star" size={15}/> Favoris</button>
-          <button type="button" className="button button-secondary" aria-pressed={selectingBoards} disabled={selectionBusy}
-            onClick={() => {
-              setCardAction(null);
-              setFavoriteBatchNotice('');
-              setArchiveNotice('');
-              setSelectedBoardIds(selectingBoards ? null : new Set());
-            }}>Sélectionner des tableaux</button>
+          <button ref={selectionToggle} type="button" className="button button-secondary" aria-pressed={selectingBoards} disabled={selectionBusy}
+            onClick={() => resetBoardSelection(!selectingBoards)}>Sélectionner des tableaux</button>
         </div>
         <label className="library-select">Filtrer par statut<select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
           <option value="all">Tous les statuts</option><option value="unset">Sans statut</option>
@@ -1341,7 +1379,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       {inSpace.length > 0 && results.length === 0 && <p className="muted" role="status">{onlyFavorites && !query && statusFilter === 'all' && ownership === 'all' ? 'Vous n’avez aucun tableau favori.' : 'Aucun tableau ne correspond aux filtres.'}</p>}
       {results.length > 0 && <ul className="board-grid">{results.map((board, index) => <li key={board.id}><button type="button"
         className="board-card" aria-pressed={selectingBoards ? selectedBoardIds.has(board.id) : undefined}
-        disabled={selectingBoards && selectionBusy} onClick={() => selectingBoards ? chooseBoard(board.id) : openBoard(board.id)}>
+        disabled={selectionBusy} onClick={event => activateBoard(event, board.id)}>
         <span className={`board-thumbnail board-thumbnail-${index % 3}`} aria-hidden="true"><span/><span/><span/>
           {board.coverTag && <img key={board.coverTag} src={boardCoverUrl(board)} alt="" width={480} height={270} loading="lazy" decoding="async"
             onError={event => { event.currentTarget.hidden = true; }}/>}

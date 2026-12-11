@@ -375,6 +375,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 ## Sauvegarder plusieurs tableaux depuis la bibliothèque
 
 - [x] Télécharger un ZIP de sauvegardes natives avec contrôle des droits sur la sélection entière. Vérifier les noms, le réimport, la classification, la révocation, l’atelier privé, la taille et l’annulation suivie de la reprise. [Produit](../../tests/product/library-native-archive-batch.test.mjs) · [Navigateurs](../../tests/browser/library-native-archive-batch.spec.mjs)
+- [x] Sélectionner des cartes avec Ctrl/⌘ et Maj puis quitter avec Échap. Vérifier le point de départ, le filtrage, le focus et les actions groupées en cours. [Navigateurs](../../tests/browser/library-selection-shortcuts.spec.mjs)
 
 ## Dupliquer une grille indépendante
 

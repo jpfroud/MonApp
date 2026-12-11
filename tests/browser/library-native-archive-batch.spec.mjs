@@ -40,7 +40,11 @@ test('cancels a library archive before any download and retries the same selecte
     await first;
     await expect(progress).toBeVisible();
     await expect(select('Cahier Quartz')).toBeDisabled();
-    await panel.getByRole('button', { name: 'Annuler le téléchargement' }).click();
+    const cancel = panel.getByRole('button', { name: 'Annuler le téléchargement' });
+    await cancel.press('Escape');
+    await expect(progress).toBeVisible();
+    await expect(select('Atelier Azur')).toBeChecked();
+    await cancel.click();
     await expect(panel.getByRole('status')).toHaveText('Téléchargement annulé.');
     await expect(progress).toHaveCount(0);
   } finally { release(); }
