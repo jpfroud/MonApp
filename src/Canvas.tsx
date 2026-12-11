@@ -1919,6 +1919,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const activePointer = useRef<number | null>(null);
   const keyboardContainers = useRef<KeyboardContainer[]>([]);
   const keyboardReadingOrder = useRef<keyof typeof readingModes>('layers');
+  const keyboardByLevel = useRef(false);
   const stickySketchDraft = useRef<StickySketchDraft>(undefined);
   const stickySketchBrush = useRef<'pencil' | 'eraser'>('pencil');
   const [stickySketchTool, setStickySketchTool] = useState(stickySketchBrush.current);
@@ -3588,7 +3589,44 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function cycleReadingOrder() {
     const order = readingModes[keyboardReadingOrder.current].next;
     keyboardReadingOrder.current = order;
-    current.current.onReadingOrderChange?.(readingModes[order].announcement);
+    current.current.onKeyboardNavigationAnnouncement?.(readingModes[order].announcement);
+  }
+
+  function toggleKeyboardLevel() {
+    keyboardByLevel.current = !keyboardByLevel.current;
+    current.current.onKeyboardNavigationAnnouncement?.(keyboardByLevel.current ? 'Navigation par niveau.' : 'Navigation à plat.');
+  }
+
+  function keyboardLevelProjection(eligible: BoardObject[]) {
+    const visibleFrames = new Map(eligible.filter(object => object.type === 'frame').map(object => [object.id, object]));
+    const parents = new Map<string, BoardObject>();
+    const groupAnchors = new Map<string, BoardObject>();
+    const groupKey = (object: BoardObject) => JSON.stringify([object.frameParentId ?? null, object.groupId]);
+    const objects = eligible.filter(object => {
+      let parentId = object.frameParentId;
+      let frame: BoardObject | undefined;
+      if (parentId) {
+        const visited = new Set([object.id]);
+        while (parentId && !visited.has(parentId)) {
+          visited.add(parentId);
+          frame = visibleFrames.get(parentId) ?? frame;
+          parentId = objectsById.current.get(parentId)?.frameParentId;
+        }
+      }
+      if (frame && !parentId) {
+        parents.set(object.id, frame);
+        return false;
+      }
+      if (!object.groupId) return true;
+      const key = groupKey(object);
+      if (groupAnchors.has(key)) return false;
+      groupAnchors.set(key, object);
+      return true;
+    });
+    return { objects, anchor(object: BoardObject) {
+      const entry = parents.get(object.id) ?? object;
+      return entry.groupId ? groupAnchors.get(groupKey(entry)) ?? entry : entry;
+    } };
   }
 
   function groupLevelMember(container: Extract<KeyboardContainer, { kind: 'group' }>, object: BoardObject) {
@@ -3641,16 +3679,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const selection = enclosing.filter(object => selected.has(object.id));
     const anchor = selection.find(object => object.id === ids[0]) ?? selection[0];
     if (!anchor) return;
+    const group = anchor.groupId ? { kind: 'group', id: anchor.groupId, parentId: anchor.frameParentId ?? null, anchorId: anchor.id } as const : undefined;
+    const nextGroup = group && selection.every(object => groupLevelMember(group, object))
+      && !keyboardContainers.current.some(container => sameKeyboardContainer(container, group))
+      ? resolveKeyboardContainer(group, eligible, enclosing) : undefined;
+    if (keyboardByLevel.current && nextGroup) return nextGroup;
     const frameRef = { kind: 'frame', id: anchor.id } as const;
     if (selection.length === 1 && anchor.type === 'frame' && !keyboardContainers.current.some(container => sameKeyboardContainer(container, frameRef))) {
       const frame = resolveKeyboardContainer(frameRef, eligible, enclosing);
       if (frame) return frame;
     }
-    if (!anchor.groupId) return;
-    const group = { kind: 'group', id: anchor.groupId, parentId: anchor.frameParentId ?? null, anchorId: anchor.id } as const;
-    if (!selection.every(object => groupLevelMember(group, object))
-      || keyboardContainers.current.some(container => sameKeyboardContainer(container, group))) return;
-    return resolveKeyboardContainer(group, eligible, enclosing);
+    return nextGroup;
   }
 
   function focusContainerObject(target: BoardObject, fit?: BoardObject[], announcement?: string) {
@@ -3705,12 +3744,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useLayoutEffect(() => { keyboardContainers.current = []; }, [props.containerNavigationScope]);
 
   function moveToCanvasObject({ direction, byType }: ObjectNavigationStep) {
-    const { selectedIds, onNavigateToObject } = current.current;
+    const { selectedIds, onNavigateToObject, containerNavigationScope, navigationFrame } = current.current;
     const all = navigableCanvasObjects();
     const container = currentKeyboardContainer(all);
-    const eligible = container?.children ?? all;
+    const level = container?.children ?? all;
+    const projection = keyboardByLevel.current && containerNavigationScope && container?.container.kind !== 'group'
+      ? keyboardLevelProjection(navigationFrame && !container ? level.filter(object => object.id !== navigationFrame.id) : level) : undefined;
+    const eligible = projection?.objects ?? level;
     if (!eligible.length) return;
-    const selected = selectedIds.length === 1 ? eligible.find(object => object.id === selectedIds[0]) : undefined;
+    const selection = selectedIds.length === 1 ? level.find(object => object.id === selectedIds[0] && (!projection || object.id !== navigationFrame?.id))
+      : undefined;
+    const selected = selection && projection ? projection.anchor(selection) : selection;
     const firstOfType = new Map<ObjectType, BoardObject>();
     if (byType) {
       for (const object of eligible) {
@@ -5750,14 +5794,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     const objectStep = objectNavigationShortcuts.get(event.key);
     const announceObject = key === 'd' && current.current.onAnnounceObject;
-    const changeOrder = (event.code === 'KeyR' || key === 'r') && current.current.onReadingOrderChange;
-    if (current.current.containerNavigationScope && current.current.keyboardPan !== false
-      && (event.code === 'KeyH' || key === 'h') && event.altKey && !event.ctrlKey && !event.metaKey
+    const changeOrder = (event.code === 'KeyR' || key === 'r') && current.current.onKeyboardNavigationAnnouncement;
+    const changeContainer = event.code === 'KeyH' || key === 'h';
+    const changeLevel = !event.shiftKey && (event.code === 'KeyN' || key === 'n');
+    if (current.current.containerNavigationScope && current.current.keyboardPan !== false && (changeContainer || changeLevel)
+      && event.altKey && !event.ctrlKey && !event.metaKey
       && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat && !editing.current && !prototypeLink && !notePlacement && !space.current && !zoomKey.current
-        && activePointer.current === null && !touchGesture.current.navigating) changeKeyboardContainer(event.shiftKey);
+        && activePointer.current === null && !touchGesture.current.navigating) {
+        if (changeLevel) toggleKeyboardLevel();
+        else changeKeyboardContainer(event.shiftKey);
+      }
       return;
     }
     if ((objectStep && current.current.onNavigateToObject || announceObject || changeOrder) && current.current.keyboardPan !== false

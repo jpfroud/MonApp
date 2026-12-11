@@ -7,6 +7,7 @@ const item = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type,
 
 function watchBoard(page, path) {
   let view;
+  let workshop;
   const writes = [];
   page.on('websocket', socket => {
     if (new URL(socket.url()).pathname !== path + '/live') return;
@@ -15,8 +16,12 @@ function watchBoard(page, path) {
       if (command.type === 'view') view = command.view;
       if (command.type === 'op' || command.type.startsWith('op-')) writes.push(command.type);
     });
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'breakout-state') workshop = message.session;
+    });
   });
-  return { view: () => view, writes };
+  return { view: () => view, workshop: () => workshop, writes };
 }
 
 test('enters nested frames and groups without moving objects or escaping the visible children', async ({ browser, baseURL, page: owner }) => {
@@ -190,4 +195,130 @@ test('switches reading between layers, position and creation without changing th
   expect(after.revision).toBe(before.revision);
   expect(after.objects).toEqual(before.objects);
   expect(activity.writes).toEqual([]);
+});
+
+test('flat and per-level navigation preserve the reading order for a reader on a bounded board', async ({ page: owner, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(owner, 'Sacha Niveau'), registerByApi(reader, 'Camille Niveau')]);
+    const frame = item('frame', 'Cadre de préparation', -455, -182, 348, 280);
+    const childFrame = item('frame', 'Petit cadre', -421, -145, 161, 130, { frameParentId: frame.id, layer: 5 });
+    const insideChild = item('sticky', 'Idée au deuxième niveau', -408, -110, 115, 77, { frameParentId: childFrame.id, layer: 100 });
+    const onFirstLevel = item('sticky', 'Idée du premier niveau', -248, -106, 113, 62, { frameParentId: frame.id, layer: -4 });
+    const groupId = randomUUID();
+    const groupFirstLayer = item('sticky', 'Premier post-it du groupe', -4, 86, 122, 76, { groupId, layer: -3 });
+    const groupFirstPosition = item('sticky', 'Post-it du groupe en haut', 158, 36, 119, 72, { groupId, layer: 20 });
+    const hidden = item('sticky', 'Groupe masqué', 37, 220, 112, 80, { groupId, layer: 101, opacity: 0 });
+    const outside = item('sticky', 'Groupe hors des limites', 786, 205, 128, 80, { groupId, layer: 999 });
+    const loose = item('sticky', 'Post-it indépendant', 331, -103, 120, 76, { layer: 80 });
+    const imported = await owner.request.post('/api/boards/import', { data: { name: 'Parcours par niveau', objects: [frame, childFrame,
+      insideChild, onFirstLevel, groupFirstLayer, groupFirstPosition, hidden, outside, loose] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    await grantByApi(owner, board.id, email, 'viewer');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    async function scene() {
+      const { revision, draftScope, objects } = await (await owner.request.get(path)).json();
+      return { revision, draftScope, objects };
+    }
+    const { draftScope } = await scene();
+    const bounded = await owner.request.patch(path + '/appearance/canvas-bounds', { headers: { 'X-MonApp-Account': user.id },
+      data: { draftScope, expectedVersion: 0, bounds: { width: 1120, height: 900 } } });
+    expect(bounded.status()).toBe(200);
+    const before = await scene();
+    const activity = watchBoard(reader, path);
+    await reader.goto('/?board=' + board.id);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    const canvas = reader.getByTestId('board-canvas');
+    const announcement = reader.getByTestId('canvas-object-announcement');
+    async function selected(shortcut, target) {
+      for (const key of shortcut ? [shortcut, 'Alt+KeyD'] : ['Alt+KeyD']) await canvas.press(key);
+      await expect(announcement).toHaveText(`${target.type === 'frame' ? 'Cadre' : 'Note'} · ${target.text}`);
+      await expect(canvas).toBeFocused();
+    }
+
+    await selected('Alt+End', insideChild);
+    await canvas.press('Alt+KeyN');
+    await expect(announcement).toHaveText('Navigation par niveau.');
+    await selected(undefined, insideChild);
+    await selected('Alt+ArrowRight', groupFirstLayer);
+    await selected('Alt+ArrowRight', loose);
+    await selected('Alt+Home', frame);
+    await canvas.press('Alt+KeyH');
+    await expect(announcement).toHaveText('Dans le cadre « Cadre de préparation ».');
+    await selected(undefined, childFrame);
+    await selected('Alt+ArrowRight', onFirstLevel);
+    await selected('Alt+ArrowRight', childFrame);
+    await canvas.press('Alt+KeyH');
+    await selected(undefined, insideChild);
+    await canvas.press('Alt+Shift+KeyH');
+    await selected(undefined, childFrame);
+    await canvas.press('Alt+Shift+KeyH');
+    await selected(undefined, frame);
+    await selected('Alt+ArrowRight', groupFirstLayer);
+    await canvas.press('Alt+KeyH');
+    await expect(announcement).toHaveText('Dans le groupe de 2 objets visibles.');
+    await selected('Alt+End', groupFirstPosition);
+    await canvas.press('Alt+Shift+KeyH');
+    await selected(undefined, groupFirstLayer);
+
+    await canvas.press('Alt+KeyR');
+    await expect(announcement).toHaveText('Ordre de lecture par position.');
+    await selected('Alt+ArrowLeft', loose);
+    await selected('Alt+ArrowRight', groupFirstPosition);
+    await canvas.press('Alt+KeyN');
+    await expect(announcement).toHaveText('Navigation à plat.');
+    await selected('Alt+ArrowRight', groupFirstLayer);
+    expect(await scene()).toEqual(before);
+    expect(activity.writes).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('per-level navigation stays inside an assigned and locked workshop frame', async ({ page: owner, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  try {
+    const member = await context.newPage();
+    const memberName = 'Noa Atelier Niveau';
+    const [, email] = await Promise.all([registerByApi(owner, 'Nora Animation Niveau'), registerByApi(member, memberName)]);
+    const frame = item('frame', 'Groupe des retours', 140, 180, 600, 440);
+    const otherFrame = item('frame', 'Autre groupe', 950, 210, 510, 440);
+    const child = item('frame', 'Cadre de synthèse', 185, 220, 251, 198, { frameParentId: frame.id });
+    const grandchild = item('sticky', 'Post-it de synthèse', 205, 255, 156, 95, { frameParentId: child.id, layer: 99 });
+    const direct = item('sticky', 'Post-it du groupe', 530, 290, 143, 82, { frameParentId: frame.id, layer: 40 });
+    const outside = item('sticky', 'Post-it extérieur', 980, 280, 134, 83, { frameParentId: otherFrame.id, layer: 999 });
+    const imported = await owner.request.post('/api/boards/import', { data: { name: 'Atelier borné', objects: [frame, otherFrame, child, grandchild, direct, outside] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    await grantByApi(owner, board.id, email, 'editor');
+    const activity = watchBoard(member, path);
+    const url = '/?board=' + board.id;
+    await Promise.all([owner.goto(url), member.goto(url)]);
+    await Promise.all([owner, member].map(page => expect(page.locator('#connection-status')).toContainText('En direct')));
+    await button(owner, 'Groupes d’atelier').click();
+    const settings = owner.getByRole('dialog', { name: 'Groupes d’atelier' });
+    for (const room of [frame, otherFrame]) await settings.getByRole('checkbox', { name: room.text, exact: true }).check();
+    await settings.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe' }).check();
+    await settings.getByRole('combobox', { name: `Groupe de ${memberName}` }).selectOption(frame.id);
+    await button(settings, 'Démarrer les groupes').click();
+    await expect.poll(activity.workshop).toMatchObject({ frameId: frame.id, lockNavigation: true });
+
+    const canvas = member.getByTestId('board-canvas');
+    const announcement = member.getByTestId('canvas-object-announcement');
+    await canvas.press('Alt+KeyN');
+    await expect(announcement).toHaveText('Navigation par niveau.');
+    for (const [key, expected] of [['Alt+Home', 'Cadre · Cadre de synthèse'], ['Alt+End', 'Note · Post-it du groupe'],
+      ['Alt+ArrowRight', 'Cadre · Cadre de synthèse']]) {
+      await canvas.press(key);
+      await canvas.press('Alt+KeyD');
+      await expect(announcement).toHaveText(expected);
+    }
+    await canvas.press('Alt+KeyH');
+    await canvas.press('Alt+KeyD');
+    await expect(announcement).toHaveText('Note · Post-it de synthèse');
+    expect((await (await owner.request.get(path)).json()).revision).toBe(0);
+    expect(activity.writes).toEqual([]);
+  } finally { await context.close(); }
 });

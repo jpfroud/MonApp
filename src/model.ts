@@ -588,7 +588,7 @@ export interface CanvasProps {
   onUnlockStickySelection?: () => void;
   onNavigateToObject?: (objectId: string, scoped?: { announcement?: string }) => void | boolean;
   containerNavigationScope?: string;
-  onReadingOrderChange?: (announcement: string) => void;
+  onKeyboardNavigationAnnouncement?: (announcement: string) => void;
   onAnnounceObject?: (object?: BoardObject) => void;
   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
   canvasBounds?: NonNullable<CameraCommand['bounds']>;
