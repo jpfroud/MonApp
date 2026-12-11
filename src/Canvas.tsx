@@ -3597,23 +3597,28 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     current.current.onKeyboardNavigationAnnouncement?.(keyboardByLevel.current ? 'Navigation par niveau.' : 'Navigation à plat.');
   }
 
+  function keyboardFrameAncestor(object: BoardObject, visibleFrames: ReadonlyMap<string, BoardObject>, mode: 'nearest' | 'outermost') {
+    let parentId = object.frameParentId;
+    if (!parentId) return;
+    let frame: BoardObject | undefined;
+    const visited = new Set([object.id]);
+    while (parentId && !visited.has(parentId)) {
+      visited.add(parentId);
+      const visible = visibleFrames.get(parentId);
+      if (visible && (!frame || mode === 'outermost')) frame = visible;
+      parentId = objectsById.current.get(parentId)?.frameParentId;
+    }
+    if (!parentId) return frame;
+  }
+
   function keyboardLevelProjection(eligible: BoardObject[]) {
     const visibleFrames = new Map(eligible.filter(object => object.type === 'frame').map(object => [object.id, object]));
     const parents = new Map<string, BoardObject>();
     const groupAnchors = new Map<string, BoardObject>();
     const groupKey = (object: BoardObject) => JSON.stringify([object.frameParentId ?? null, object.groupId]);
     const objects = eligible.filter(object => {
-      let parentId = object.frameParentId;
-      let frame: BoardObject | undefined;
-      if (parentId) {
-        const visited = new Set([object.id]);
-        while (parentId && !visited.has(parentId)) {
-          visited.add(parentId);
-          frame = visibleFrames.get(parentId) ?? frame;
-          parentId = objectsById.current.get(parentId)?.frameParentId;
-        }
-      }
-      if (frame && !parentId) {
+      const frame = keyboardFrameAncestor(object, visibleFrames, 'outermost');
+      if (frame) {
         parents.set(object.id, frame);
         return false;
       }
@@ -3642,7 +3647,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (container.kind === 'frame') {
       const anchor = enclosing.find(object => object.id === container.id && object.type === 'frame');
       if (!anchor || current.current.linkedCopyIds?.has(anchor.id)) return;
-      const children = eligible.filter(object => object.frameParentId === container.id && object.id !== container.id);
+      const visibleFrames = keyboardByLevel.current
+        ? new Map(eligible.filter(object => object.type === 'frame').map(object => [object.id, object])) : undefined;
+      const children = eligible.filter(object => object.id !== container.id && (visibleFrames
+        ? keyboardFrameAncestor(object, visibleFrames, 'nearest')?.id === container.id : object.frameParentId === container.id));
       if (children.length) return { container, anchor, children };
       return;
     }

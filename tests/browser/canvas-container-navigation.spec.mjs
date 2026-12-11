@@ -276,7 +276,7 @@ test('flat and per-level navigation preserve the reading order for a reader on a
   } finally { await context.close(); }
 });
 
-test('per-level navigation stays inside an assigned and locked workshop frame', async ({ page: owner, browser, baseURL }) => {
+test('per-level navigation exposes visible descendants through a hidden frame inside a locked workshop', async ({ page: owner, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
   try {
     const member = await context.newPage();
@@ -285,10 +285,15 @@ test('per-level navigation stays inside an assigned and locked workshop frame', 
     const frame = item('frame', 'Groupe des retours', 140, 180, 600, 440);
     const otherFrame = item('frame', 'Autre groupe', 950, 210, 510, 440);
     const child = item('frame', 'Cadre de synthèse', 185, 220, 251, 198, { frameParentId: frame.id });
-    const grandchild = item('sticky', 'Post-it de synthèse', 205, 255, 156, 95, { frameParentId: child.id, layer: 99 });
-    const direct = item('sticky', 'Post-it du groupe', 530, 290, 143, 82, { frameParentId: frame.id, layer: 40 });
+    const hiddenFrame = item('frame', 'Sous-cadre masqué', 192, 230, 215, 164, { frameParentId: child.id, opacity: 0 });
+    const groupId = randomUUID();
+    const promoted = item('sticky', 'Post-it de synthèse', 205, 245, 145, 52, { frameParentId: hiddenFrame.id, groupId, layer: 51 });
+    const second = item('sticky', 'Autre post-it de synthèse', 205, 310, 142, 58, { frameParentId: hiddenFrame.id, groupId, layer: 99 });
+    const hidden = item('sticky', 'Post-it invisible', 205, 374, 122, 18, { frameParentId: hiddenFrame.id, groupId, opacity: 0, layer: 101 });
+    const direct = item('sticky', 'Post-it du groupe', 530, 290, 143, 82, { frameParentId: frame.id, groupId, layer: 40 });
     const outside = item('sticky', 'Post-it extérieur', 980, 280, 134, 83, { frameParentId: otherFrame.id, layer: 999 });
-    const imported = await owner.request.post('/api/boards/import', { data: { name: 'Atelier borné', objects: [frame, otherFrame, child, grandchild, direct, outside] } });
+    const imported = await owner.request.post('/api/boards/import', { data: { name: 'Atelier borné',
+      objects: [frame, otherFrame, child, hiddenFrame, promoted, second, hidden, direct, outside] } });
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();
     const path = `/api/boards/${board.id}`;
@@ -316,8 +321,26 @@ test('per-level navigation stays inside an assigned and locked workshop frame', 
       await expect(announcement).toHaveText(expected);
     }
     await canvas.press('Alt+KeyH');
+    await expect(announcement).toHaveText('Dans le cadre « Cadre de synthèse ».');
     await canvas.press('Alt+KeyD');
     await expect(announcement).toHaveText('Note · Post-it de synthèse');
+    await canvas.press('Alt+KeyH');
+    await expect(announcement).toHaveText('Dans le groupe de 2 objets visibles.');
+    await canvas.press('Alt+End');
+    await canvas.press('Alt+KeyD');
+    await expect(announcement).toHaveText('Note · Autre post-it de synthèse');
+    await canvas.press('Alt+Shift+KeyH');
+    await expect(announcement).toHaveText('Retour au niveau précédent.');
+    await canvas.press('Alt+Shift+KeyH');
+    await expect(announcement).toHaveText('Retour au niveau précédent.');
+    await canvas.press('Alt+KeyN');
+    await expect(announcement).toHaveText('Navigation à plat.');
+    await canvas.press('Alt+KeyH');
+    await canvas.press('Alt+KeyD');
+    await expect(announcement).toHaveText('Cadre · Cadre de synthèse');
+    await canvas.press('Alt+End');
+    await canvas.press('Alt+KeyD');
+    await expect(announcement).toHaveText('Note · Autre post-it de synthèse');
     expect((await (await owner.request.get(path)).json()).revision).toBe(0);
     expect(activity.writes).toEqual([]);
   } finally { await context.close(); }
