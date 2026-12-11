@@ -150,6 +150,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.canvasBounds && { canvasBounds: store.boardCanvasBounds.read(client.boardId) }),
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
       prototypeBranchAnd: true,
+      objectTypeConversions: true,
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
       ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools) }),

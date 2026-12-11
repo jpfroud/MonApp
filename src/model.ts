@@ -245,6 +245,7 @@ export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: Bo
 type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl' | 'stickySketch'
   | keyof BoardNoteTextStyle | 'color' | 'fill'>>;
 type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & {
+  type?: 'text' | 'sticky'; // Authoritative conversion events only.
   color?: string | null;
   fill?: string | null;
   tableFields?: TableFieldLayout;
@@ -380,7 +381,8 @@ type CommittedOperation = { op: BoardOperation; revision: number; userId: string
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
-    canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; workshopShapeCopy?: true; workshopShapeBatch?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
+    canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; workshopShapeCopy?: true; workshopShapeBatch?: true;
+    objectTypeConversions?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-canvas-bounds'; canvasBounds: BoardCanvasBoundsState }

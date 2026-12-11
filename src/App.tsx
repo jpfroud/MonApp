@@ -77,6 +77,7 @@ import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarg
 import { isWorkshopCopySource, isWorkshopShapeTool, isWorkshopToolsState, workshopShapeBatchLimit, type WorkshopShapeBatchInput,
   type WorkshopShapeBatchReceipt, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt, type WorkshopToolsSelection,
   type WorkshopToolsState } from '../server/workshop-tools.mjs';
+import { isConvertibleTextObject, type BoardObjectConversionInput, type BoardObjectConversionReceipt } from '../server/board-object-conversion.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import { chartSearchText, readBoardChart } from './board-chart-view';
@@ -1450,6 +1451,7 @@ interface HistoryEntry {
   connectedShape?: ConnectedShapeGuard;
   connectorStep?: { requestId: string; draftScope: string };
   workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number };
+  objectConversion?: { requestId: string; draftScope: string; objectId: string; type: 'text' | 'sticky' };
   noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint };
   gridArea?: { draftScope: string; plan: GridAreaPlan; noteChange?: GridAreaNoteChange };
   richText?: { objectId: string; observedRevision: number; draftScope: string; before: RichTextValue; after: RichTextValue };
@@ -1622,6 +1624,7 @@ interface SyncState {
   stickySketchClipboard: boolean;
   workshopShapeCopy: boolean;
   workshopShapeBatch: boolean;
+  objectTypeConversions: boolean;
   frameAppearance: boolean;
   frameObjectDrops: boolean;
   frameObjectDropBatches: boolean;
@@ -3004,7 +3007,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false, stickyAppearance: false,
-    stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false,
+    stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, objectTypeConversions: false,
     frameAppearance: false,
     frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
@@ -3673,6 +3676,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.stickySketchClipboard = false;
       state.workshopShapeCopy = false;
       state.workshopShapeBatch = false;
+      state.objectTypeConversions = false;
       state.richTextFormats = emptyRichTextFormats;
       state.publishedRichTextFormats = emptyRichTextFormats;
       state.richTextLocalCreations.clear();
@@ -3970,6 +3974,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.stickySketchClipboard = false;
         state.workshopShapeCopy = false;
         state.workshopShapeBatch = false;
+        state.objectTypeConversions = false;
         state.frameObjectDrops = false;
         state.frameObjectDropBatches = false;
         state.gridAreas = false;
@@ -4050,7 +4055,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         tableTextFormat?: BoardCellTextFormat | null) {
         if (revision > state.revision) {
           const objectId = operationObjectId(operation);
-          if (operation.kind !== 'update') {
+          if (operation.kind !== 'update' || operation.patch.type === 'text') {
             stickyReactionViewer.current?.retire(objectId, revision);
             if (reactionToggle.current?.objectId === objectId) {
               reactionToggle.current.controller.abort();
@@ -4071,8 +4076,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               }
             }
           }
-          if (operation.kind === 'delete') {
+          if (operation.kind === 'delete' || (operation.kind === 'update' && operation.patch.type === 'text')) {
             setVisitorCommentObjectId(current => current === objectId ? undefined : current);
+          }
+          if (operation.kind === 'delete') {
             setBoardContext(current => current && (current.anchor ? current.selectedIds.includes(objectId) : current.objectId === objectId)
               ? { ...current, invalidated: true } : current);
           }
@@ -4220,6 +4227,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             receiveWorkshopTools(data.workshopTools, true);
             state.workshopShapeCopy = data.workshopShapeCopy === true;
             state.workshopShapeBatch = data.workshopShapeBatch === true;
+            state.objectTypeConversions = data.objectTypeConversions === true;
             state.tableFieldEdits = data.tableFieldEdits === true;
             state.tableRowFormulas = data.tableRowFormulas === true;
             state.tableRowRelations = data.tableRowRelations === true;
@@ -6105,12 +6113,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const shapeCopyAttempt = useRef<{ input: WorkshopShapeCopyInput | WorkshopShapeBatchInput; sourceIds: string[]; order: number } | undefined>(undefined);
   const shapeCopyFlight = useRef<AbortController | undefined>(undefined);
+  const conversionAttempt = useRef<{ input: BoardObjectConversionInput; order: number } | undefined>(undefined);
+  const conversionFlight = useRef<AbortController | undefined>(undefined);
   const [placedShapeCopy, setPlacedShapeCopy] = useState<{
     objectIds: string[]; revision: number; scope: string; epoch: number; selection: typeof selectionContext.current;
   }>();
   useEffect(() => () => {
     shapeCopyAttempt.current = undefined;
     shapeCopyFlight.current?.abort();
+    conversionAttempt.current = undefined;
+    conversionFlight.current?.abort();
   }, []);
   useEffect(() => {
     if (!placedShapeCopy || revision < placedShapeCopy.revision) return;
@@ -6201,15 +6213,98 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [canEdit, navigationFrame, noteClusterPath, presenting, sync, user.id]);
 
+  const convertTextObject = useCallback(async (objectId: string, direction?: 'undo' | 'redo', history?: HistoryEntry) => {
+    const saved = history?.objectConversion;
+    const scope = sync.draftScope;
+    if (!canEdit || !sync.objectTypeConversions || !sync.ready || !sync.writeAllowed || !scope || sync.terminal
+      || cursorChatPrivate.current || navigationFrame || presenting || breakoutNavigation.current || logoutPending.current
+      || !checkOrganizationProof.current() || socket.current?.readyState !== WebSocket.OPEN || (saved && saved.draftScope !== scope)) {
+      setNotice('Rouvrez le tableau en édition pour changer le type de l’objet.');
+      return;
+    }
+    if (shapeCopyFlight.current || conversionFlight.current) return;
+    if (hasRichTextWork() || sync.pendingByObject.has(objectId)) {
+      setNotice('Enregistrez le texte et attendez la synchronisation de l’objet avant de le convertir.');
+      return;
+    }
+    const expectedType = saved?.type ?? 'text';
+    const currentObject = sync.objects.get(objectId);
+    const moveFrom = direction === 'undo' ? setUndoHistory : setRedoHistory;
+    let attempt = conversionAttempt.current;
+    if (attempt?.input.draftScope !== scope) attempt = undefined;
+    if (attempt && (attempt.input.currentObject.id !== objectId || attempt.input.previousId !== saved?.requestId)) {
+      setNotice('Confirmez d’abord la dernière conversion.');
+      return;
+    }
+    if (!attempt) {
+      if (!isConvertibleTextObject(currentObject) || currentObject.type !== expectedType || linkedCopyIds.has(currentObject.id)) {
+        setNotice('L’objet a changé ou ne peut plus être converti.');
+        return;
+      }
+      attempt = { order: ++sync.historyOrder, input: { requestId: crypto.randomUUID(), draftScope: scope,
+        observedRevision: sync.revision, currentObject, currentFormat: sync.richTextFormats.get(objectId) ?? null,
+        target: expectedType === 'text' ? 'sticky' : 'text', ...(saved && { previousId: saved.requestId }) } };
+    }
+    const { input, order } = attempt;
+    const flight = new AbortController();
+    const connection = socket.current;
+    conversionAttempt.current = attempt;
+    conversionFlight.current = flight;
+    const current = () => !flight.signal.aborted && conversionAttempt.current === attempt && sync.draftScope === scope
+      && !sync.terminal && socket.current === connection;
+    try {
+      for (let retry = true; ; retry = false) {
+        try {
+          const { receipt } = await request<{ receipt: BoardObjectConversionReceipt }>(
+            noteClusterPath + '/object-conversion/' + encodeURIComponent(objectId), 'POST', input,
+            AbortSignal.any([flight.signal, AbortSignal.timeout(6500)]), { 'X-MonApp-Account': user.id });
+          if (!current()) return;
+          if (!receipt || receipt.requestId !== input.requestId || receipt.objectId !== objectId || receipt.type !== input.target
+            || !Number.isSafeInteger(receipt.revision) || receipt.revision <= input.observedRevision) {
+            throw new Error('La conversion n’a pas pu être confirmée.');
+          }
+          conversionAttempt.current = undefined;
+          const entry: HistoryEntry = { order, afterRevision: receipt.revision, undo: [], redo: [], atomic: false,
+            objectConversion: { requestId: input.requestId, draftScope: scope, objectId, type: receipt.type } };
+          if (history) moveFrom(entries => entries.filter(item => item !== history));
+          if (direction === 'undo') {
+            if (sync.historyOrder === order) setRedoHistory(entries => [...entries, entry]);
+          } else {
+            setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
+            if (!direction && sync.historyOrder === order) setRedoHistory([]);
+          }
+          return;
+        } catch (error) {
+          if (!current()) return;
+          const definitive = error instanceof ApiRequestError && error.status < 500;
+          if (definitive) {
+            conversionAttempt.current = undefined;
+            const code = error.details && typeof error.details === 'object' && 'code' in error.details ? error.details.code : undefined;
+            if (history && (code === 'object_conversion_changed' || code === 'object_conversion_unavailable')) {
+              moveFrom(entries => entries.filter(item => item !== history));
+            }
+          }
+          if (definitive || !retry) {
+            setNotice(errorText(error));
+            return;
+          }
+        }
+      }
+    } finally {
+      if (conversionFlight.current === flight) conversionFlight.current = undefined;
+    }
+  }, [canEdit, hasRichTextWork, linkedCopyIds, navigationFrame, noteClusterPath, presenting, sync, user.id]);
+
   const performUndo = useCallback(() => {
     const entry = undoHistory.at(-1);
-    if (!canEdit || !entry || shapeCopyFlight.current || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
+    if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('L’annulation du style exige un accès courant à la copie du tableau.');
       return;
     }
     if ((entry.afterRevision ?? 0) > sync.revision) { setNotice('Attendez la synchronisation de l’objet avant d’annuler.'); return; }
+    if (entry.objectConversion) { void convertTextObject(entry.objectConversion.objectId, 'undo', entry); return; }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
@@ -6253,12 +6348,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
+  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory, convertTextObject,
     enqueueOperations, members, sync, undoHistory]);
 
   const performRedo = useCallback(() => {
     const entry = redoHistory.at(-1);
-    if (!canEdit || !entry || shapeCopyFlight.current || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
+    if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('Le rétablissement du style exige un accès courant à la copie du tableau.');
@@ -6270,6 +6365,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'redo'); return; }
+    if (entry.objectConversion) {
+      if ((entry.afterRevision ?? 0) <= sync.revision) void convertTextObject(entry.objectConversion.objectId, 'redo', entry);
+      return;
+    }
     if (entry.workshopShapeCopy) {
       void duplicateWorkshopShape(entry.workshopShapeCopy.sourceIds, entry.workshopShapeCopy.observedRevision, entry);
       return;
@@ -6331,7 +6430,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
-    duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, presenting, privateRoundActive, redoHistory, sync]);
+    convertTextObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, presenting, privateRoundActive, redoHistory, sync]);
 
   async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
     const draftScope = sync.draftScope;
@@ -9276,6 +9375,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id });
   }
 
+  function canConvertParagraph(object: BoardObject | undefined): object is BoardObject {
+    return canEdit && sync.objectTypeConversions && sync.ready && sync.writeAllowed && !privateRoundActive && !navigationFrame
+      && isConvertibleTextObject(object) && object.type === 'text' && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id);
+  }
+
   function contextActions(context: CanvasContextRequest): BoardContextAction[] {
     const selection = context.objectId ? getSelection().filter(object => !mindMapView.hidden.has(object.id)) : [];
     if (context.objectId) {
@@ -9289,6 +9393,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const writable = canEdit && !selectedSyncedCopy && single && !single.locked;
       const noteCommands = canEdit && sticky && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id);
       add('Objet', 'Propriétés', 'settings', () => setPanel('properties'));
+      if (canConvertParagraph(single)) add('Objet', 'Convertir en post-it', 'note', () => void convertTextObject(single.id));
       add('Objet', 'Ajuster à la sélection', 'expand', () => command('selection', selection.map(object => object.id)));
       if (noteCommands) {
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
@@ -9398,6 +9503,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         icon={<Icon name="settings" size={16}/>} busy={sync.pendingByObject.has(toolbarFrame.id)}
         change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>}
       menuAction={<>
+        {selectedIds.length === 1 && canConvertParagraph(formattingTarget) &&
+          <IconButton icon="note" label="Convertir en post-it" onClick={() => {
+            focusBoardSurface();
+            void convertTextObject(formattingTarget.id);
+          }}/>}
         {selectedReactionSummary && selected && <button className="icon-button" type="button" aria-label="Réactions du post-it"
           title={selectedReactionSummary} aria-description={selectedReactionSummary}
           onClick={() => setStickyReactionTarget({ id: selected.id, observedRevision: scene.observedRevision ?? sync.revision })}>

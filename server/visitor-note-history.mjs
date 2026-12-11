@@ -94,8 +94,9 @@ function preimage(field, before, connectorField = null, removeNote = false) {
   throw new TypeError('Invalid confirmed visitor note preimage');
 }
 
-function prepareCompetingWrites(db) {
+export function prepareCompetingWrites(db) {
   const fieldWasTouched = `(:field = 'all' OR json_extract(payload, '$.kind') IS NOT 'update'
+    OR json_type(payload, '$.patch.type') IS NOT NULL
     OR (:field = 'text' AND (json_type(payload, '$.patch.text') IS NOT NULL
       OR json_type(payload, '$.richTextHash') IS NOT NULL OR json_extract(payload, '$.visitorRichText') = 1))
     OR (:field IN ('position', 'bounds') AND (json_type(payload, '$.patch.x') IS NOT NULL OR json_type(payload, '$.patch.y') IS NOT NULL))

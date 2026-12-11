@@ -6,6 +6,7 @@ import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
+import { prepareCompetingWrites } from './visitor-note-history.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
 import { createWorkshopTools, initializeWorkshopTools, isWorkshopCopySource, workshopToolRestriction } from './workshop-tools.mjs';
 import { createStickyReactions, stickyReactionsSchema } from './sticky-reactions.mjs';
@@ -41,6 +42,7 @@ import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageRe
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
+import { isConvertibleTextObject, paragraphNoteStyle } from './board-object-conversion.mjs';
 import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive } from './board-archive.mjs';
 import { boardRetentionSchema, boardUnderRetentionHold, createBoardRetention } from './board-retention.mjs';
 import { boardAttachmentsSchema, createBoardAttachments } from './board-attachments.mjs';
@@ -328,6 +330,11 @@ const schema = `
     payload TEXT NOT NULL, created_at TEXT NOT NULL,
     PRIMARY KEY (board_id, revision), UNIQUE (board_id, user_id, operation_id)
   ) STRICT, WITHOUT ROWID;
+  CREATE UNIQUE INDEX IF NOT EXISTS board_object_conversion_history_step ON board_operations
+    (board_id, user_id, json_extract(payload, '$.objectTypeConversion.previousId'))
+    WHERE json_extract(payload, '$.objectTypeConversion.previousId') IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS board_object_conversion_revision ON board_operations
+    (board_id, json_extract(payload, '$.objectId'), revision) WHERE json_type(payload, '$.objectTypeConversion') = 'object';
   CREATE TABLE IF NOT EXISTS comments (
     id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFERENCES boards(id), object_id TEXT,
     parent_id TEXT REFERENCES comments(id), user_id TEXT NOT NULL REFERENCES users(id),
@@ -578,6 +585,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     deleteObject: "UPDATE board_objects SET payload = '{}', deleted = 1 WHERE board_id = ? AND id = ?",
     operationById: `SELECT revision, payload, NULL AS code FROM board_operations WHERE board_id = ? AND user_id = ? AND operation_id = ?
       UNION ALL SELECT NULL, NULL, code FROM board_operation_rejections WHERE draft_scope = ? AND kind = 'op' AND entry_id = ?`,
+    conversionContinued: `SELECT 1 FROM board_operations WHERE board_id = ? AND user_id = ?
+      AND json_extract(payload, '$.objectTypeConversion.previousId') = ?`,
+    objectTypeConvertedSince: `SELECT 1 FROM board_operations WHERE board_id = ? AND json_extract(payload, '$.objectId') = ?
+      AND revision > ? AND json_type(payload, '$.objectTypeConversion') = 'object' LIMIT 1`,
     batchRejection: "SELECT code FROM board_operation_rejections WHERE draft_scope = ? AND kind = 'batch' AND entry_id = ?",
     activityExportReceipt: `SELECT request_digest, receipt FROM board_activity_materializations
       WHERE board_id = ? AND user_id = ? AND request_id = ?`,
@@ -972,7 +983,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function writeSceneOperation(boardId, userId, operation, revision, time, {
     requireUnlocked = false, validatedFrameBatch = false, validatedFrameDrop = false,
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
-    richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false,
+    richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -1236,6 +1247,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (sketch && storedPatch.stickySketch === null) delete next.stickySketch;
           if (visitorStyleField !== null && storedPatch[visitorStyleField] === null) delete next[visitorStyleField];
           if (visitorRichTextReset) delete next.text;
+          if (objectTypeConversion) {
+            if (storedPatch.fill === null) delete next.fill;
+            if (storedPatch.textColor === null) delete next.textColor;
+          }
           if (hasCardDates(storedPatch)) validateCardDateRange(next);
           if (editsPrototypeControl || linksPrototype) validatePrototypeControl(next);
           if (changesPrototypeBranch && next.prototypeBranch === null) delete next.prototypeBranch;
@@ -1243,7 +1258,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (object.type === 'sticky' && (noteFormatChanged !== undefined || isNoteEditorPatch(storedPatch))) {
             noteLastEditor.remember(boardId, object.id, current.created_revision, revision, noteEditorChanged(object, next, noteFormatChanged));
           }
-          if (object.text !== next.text || object.tags !== next.tags || (object.cardDescription ?? null) !== (next.cardDescription ?? null)
+          if (object.type !== next.type || object.text !== next.text || object.tags !== next.tags || (object.cardDescription ?? null) !== (next.cardDescription ?? null)
             || (object.imageAlt ?? null) !== (next.imageAlt ?? null)) {
             librarySearch.setObject(boardId, next);
           }
@@ -2655,6 +2670,74 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return format ? createHash('sha256').update(signature(format)).digest('hex') : null;
   }
 
+  const competingObjectChanges = prepareCompetingWrites(db);
+  const conversionChanged = () => new RequestError(409, 'object_conversion_changed', 'L’objet a changé. Relisez la sélection avant de la convertir.');
+
+  function convertBoardObject(boardId, userId, objectId, input, principal) {
+    return transaction(() => {
+      requireCurrentSession(userId, principal.sessionHash, Date.now());
+      const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId } = input;
+      const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
+      if (privateWorkshop.isActive(boardId)) {
+        throw new RequestError(409, 'object_conversion_private_workshop', 'Terminez l’atelier privé avant de convertir l’objet.');
+      }
+      if (objectId !== currentObject.id) throw invalid('La cible de la conversion est invalide.');
+      const requestDigest = createHash('sha256').update(signature(input)).digest('hex');
+      const recorded = statement.operationById.get(boardId, userId, requestId, draftScope, requestId);
+      if (recorded) {
+        const proof = recorded.payload && JSON.parse(recorded.payload).objectTypeConversion;
+        if (proof?.requestDigest !== requestDigest) throw conversionChanged();
+        return { receipt: { requestId, objectId, revision: recorded.revision, type: target } };
+      }
+
+      const row = statement.objectById.get(boardId, objectId);
+      if (!row || row.deleted || row.created_revision > observedRevision || observedRevision > board.revision
+        || board.revision - observedRevision > 2048) throw conversionChanged();
+      const original = JSON.parse(row.payload);
+      facilitatorLocks.requireMutable(boardId, objectId);
+      if (original.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez le paragraphe avant de le convertir.');
+      if (!isConvertibleTextObject(original) || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
+        || boardSyncedCopies.isActiveOrigin(boardId, objectId, row.created_revision)) {
+        throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe autonome pour le convertir.');
+      }
+      const format = boardRichText.read(boardId, objectId, row.created_revision);
+      if (signature(original) !== signature(currentObject) || signature(format) !== signature(currentFormat)
+        || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw conversionChanged();
+      if (target === 'text' && (visitorComments.has(boardId, objectId, row.created_revision)
+        || stickyReactions.read(boardId, objectId, row.created_revision, userId, false).reactions.length)) throw conversionChanged();
+
+      const scopeHash = createHash('sha256').update(draftScope).digest('hex');
+      const stateDigest = object => createHash('sha256').update(signature([object, format])).digest('hex');
+      let style = paragraphNoteStyle(original);
+      if (previousId) {
+        const previous = statement.operationById.get(boardId, userId, previousId, draftScope, previousId);
+        const preceding = previous?.payload && JSON.parse(previous.payload);
+        const proof = preceding?.objectTypeConversion;
+        if (!proof || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || proof.generation !== row.created_revision
+          || preceding.patch.type !== original.type || proof.afterDigest !== stateDigest(original)
+          || statement.conversionContinued.get(boardId, userId, previousId)) throw conversionChanged();
+        style = proof.inverseStyle;
+      }
+      const patch = { type: target, ...style };
+      const next = { ...original, ...patch };
+      const inverseStyle = {};
+      for (const field of Object.keys(style)) {
+        inverseStyle[field] = original[field] ?? null;
+        if (next[field] === null) delete next[field];
+      }
+      const approved = boardObjectInput(next);
+      const op = { id: requestId, kind: 'update', objectId, patch };
+      const payload = signature({ ...op, objectTypeConversion: { requestDigest, scopeHash, inverseStyle,
+        generation: row.created_revision, afterDigest: stateDigest(approved), ...(previousId && { previousId }) } });
+      const time = revisionTime();
+      const revision = board.revision + 1;
+      boardRichText.withPermit(boardId, objectId, () =>
+        writeOperation(boardId, userId, op, payload, revision, time, { requireUnlocked: true, objectTypeConversion: true }));
+      statement.updateRevision.run(revision, time, boardId);
+      return { receipt: { requestId, objectId, revision, type: target }, commit: { op, revision, userId } };
+    });
+  }
+
   const workshopCopyConflict = () => new RequestError(409, 'workshop_shape_copy_changed', 'La sélection a changé ou la duplication a déjà été reprise.');
 
   function workshopCopySource(board, { sourceId, observedRevision, objectId }, allowGroup) {
@@ -3066,9 +3149,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const next = normalizeEditableLabelFormat(textFormat, plain.patch.text ?? plain.expectedText, { lists, links });
       const richTextHash = createHash('sha256').update(signature([observedRevision, expected, next])).digest('hex');
       const { payload, previous } = operationEntry(boardId, userId, plain, scope, operationSignature({ ...plain, richTextHash }));
+      const convertedSinceObservation = statement.objectTypeConvertedSince.get(boardId, plain.objectId, observedRevision);
       if (previous) {
         const target = statement.objectById.get(boardId, plain.objectId);
-        const richTextTargetCurrent = Boolean(target && !target.deleted && target.created_revision <= observedRevision);
+        const richTextTargetCurrent = Boolean(target && !target.deleted && target.created_revision <= observedRevision && !convertedSinceObservation);
         return { duplicate: true, revision: previous.revision, richTextTargetCurrent };
       }
 
@@ -3078,7 +3162,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       try {
         const row = statement.objectById.get(boardId, plain.objectId);
         if (!row || row.deleted) throw missingObject();
-        if (row.created_revision > observedRevision || observedRevision > board.revision) throw objectReplaced();
+        if (row.created_revision > observedRevision || observedRevision > board.revision || convertedSinceObservation) throw objectReplaced();
         const object = JSON.parse(row.payload);
         if (!isEditableRichTextLabelType(object.type, shapeLabels)) throw invalid('Sélectionnez un libellé compatible avec le texte enrichi.');
         shapeLabel = richTextShapeLabelTypes.includes(object.type);
@@ -3595,6 +3679,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     workshopTools,
     duplicateWorkshopShape,
     duplicateWorkshopShapeBatch,
+    convertBoardObject,
     boardReadGrants, boardNoteGrants,
     timelineMilestones,
     frameStages,
