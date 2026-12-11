@@ -8,6 +8,8 @@
 
 Une éditrice ouvre le texte d’un post-it, sélectionne « quand même », choisit une famille de caractères, puis souligne cette portion. Elle peut aussi appliquer le gras, l’italique ou le barré. Les autres mots gardent leur apparence, y compris si certains portaient déjà un style différent. Elle sélectionne ensuite plusieurs objets compatibles pour leur appliquer un style de base commun. Les styles déjà choisis sur des portions restent en place. Elle voit le résultat avant la validation, puis le retrouve après rechargement et depuis une seconde session.
 
+Dans le composeur membre, **Couleur du texte** applique une encre à la plage sélectionnée. Les choix tiennent compte du fond du libellé. **Par défaut** retire la couleur explicite de la plage et reprend l’encre de l’objet en conservant ses liens et ses autres marques. [Couleur du texte dans Mural](https://support.mural.co/s/article/Update-text-formatting)
+
 **Essai indépendant** · Sur « C’est quand même pas mal », sélectionner au clavier une plage comprenant un caractère accentué, appliquer deux styles et changer la famille uniquement sur cette plage. Valider, rouvrir, annuler puis rétablir. Vérifier la distinction des styles, le texte exact et le maintien de la taille automatique ou choisie. Refaire une modification avec une composition IME et sélectionner une plage au toucher.
 
 ### US2 · Structurer des listes · P1

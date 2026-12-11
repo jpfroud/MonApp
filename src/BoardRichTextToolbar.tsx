@@ -1,16 +1,18 @@
-import { ArrowRight, Bold, Check, Copy, Italic, Link2, List, ListOrdered, Paintbrush, Strikethrough, Underline } from 'lucide-react';
-import { useId, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { ArrowRight, Bold, Check, Copy, Italic, Link2, List, ListOrdered, Paintbrush, Strikethrough, Type, Underline } from 'lucide-react';
+import { useId, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { BoardLabelTextFormat, BoardRichTextFamily } from '../server/board-rich-text.mjs';
 import { maxObjectLinkLength, normalizeObjectLink } from '../server/object-link.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { applyBoardRichTextSelectionLink, applyBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
+import { canvasInk, colorContrast } from './canvas-object-style';
 import './board-rich-text-fonts.css';
 import './board-rich-text-editor.css';
 
 type TextSelection = { start: number; end: number };
 type Marks = Pick<BoardRichTextSelectionPatch, 'bold' | 'italic' | 'underline' | 'strikethrough'>;
-type FormatControl = keyof Marks | 'family';
+type FormatControl = keyof Marks | 'family' | 'color';
 type BaseMarks = { bold?: boolean; italic?: boolean };
+type TextInkAppearance = { foreground: string; background: string; surface: string };
 export type BoardRichTextLinkSelection = { text: string; format: BoardLabelTextFormat | null; selection: TextSelection };
 type LinkDraft = BoardRichTextLinkSelection & { address: string; removable: boolean };
 
@@ -33,7 +35,40 @@ const families: { value: BoardRichTextFamily; label: string }[] = [
   { value: 'mono', label: 'Monospace' },
 ];
 
+const inkPalette = [
+  { label: 'Ardoise', dark: canvasInk, light: '#ffffff', fallback: '#000000' },
+  { label: 'Bleu', dark: '#174b86', light: '#aad0ff' },
+  { label: 'Vert', dark: '#075957', light: '#a5eed4' },
+  { label: 'Rouge', dark: '#8b2938', light: '#ffbcc6' },
+  { label: 'Prune', dark: '#593789', light: '#ddc5ff' },
+];
+
+function inkBackdrop(background: string, surface: string) {
+  if (colorContrast(canvasInk, background) !== undefined) return background;
+  if (!CSS.supports('color', background)) return;
+  const sample = document.createElement('canvas');
+  sample.width = sample.height = 1;
+  const context = sample.getContext('2d');
+  if (!context) return;
+  context.fillStyle = surface;
+  context.fillRect(0, 0, 1, 1);
+  context.fillStyle = background;
+  context.fillRect(0, 0, 1, 1);
+  const { data } = context.getImageData(0, 0, 1, 1);
+  return '#' + Array.from(data.subarray(0, 3), channel => channel.toString(16).padStart(2, '0')).join('');
+}
+
+function inkChoices(backdrop: string) {
+  return inkPalette.flatMap(({ label, dark, light, fallback }) => {
+    const darkContrast = colorContrast(dark, backdrop) ?? 0;
+    const lightContrast = colorContrast(light, backdrop) ?? 0;
+    if (Math.max(darkContrast, lightContrast) < 4.5) return fallback ? [{ label, value: fallback }] : [];
+    return [{ label, value: darkContrast >= lightContrast ? dark : light }];
+  });
+}
+
 function inherited(format: BoardLabelTextFormat | null, base: BaseMarks, control: FormatControl) {
+  if (control === 'color') return '';
   if (control === 'bold' || control === 'italic') return base[control] ?? false;
   return format?.label.defaults?.[control] ?? (control === 'family' ? '' : false);
 }
@@ -81,7 +116,7 @@ function selectedListState(format: BoardLabelTextFormat | null, text: string, se
 }
 
 export function BoardRichTextToolbar({ selection, text, format, disabled, style, baseMarks = {}, listEnabled, onListChange,
-  onLinkChange, styleClipboard, onChange, onFinish, onContinue, continueDisabled, styleDisabled, finishLabel = 'Terminer' }: {
+  onLinkChange, styleClipboard, onChange, onFinish, onContinue, continueDisabled, styleDisabled, textInk, finishLabel = 'Terminer' }: {
   selection?: TextSelection;
   text: string;
   format: BoardLabelTextFormat | null;
@@ -90,6 +125,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   finishLabel?: string;
   style?: CSSProperties;
   baseMarks?: BaseMarks;
+  textInk?: TextInkAppearance;
   listEnabled?: boolean;
   onListChange?: (kind: ListKind) => void;
   onLinkChange?: (previous: BoardRichTextLinkSelection, next: BoardLabelTextFormat | null) => boolean;
@@ -107,6 +143,15 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   const [linkError, setLinkError] = useState('');
   const available = !disabled && !styleDisabled && !!selection && selection.start < selection.end;
   const family = selectedValue(format, baseMarks, selection, 'family');
+  const color = textInk ? selectedValue(format, baseMarks, selection, 'color') : undefined;
+  const inkBackground = textInk?.background;
+  const inkSurface = textInk?.surface;
+  const colors = useMemo(() => {
+    const backdrop = inkBackground && inkSurface ? inkBackdrop(inkBackground, inkSurface) : undefined;
+    return backdrop ? inkChoices(backdrop) : [];
+  }, [inkBackground, inkSurface]);
+  const colorValue = color === '' ? '' : colors.find(choice => choice.value === color)?.value ?? 'current';
+  const colorPreview = typeof color === 'string' && color.startsWith('#') ? color : textInk?.foreground;
 
   function apply(patch: BoardRichTextSelectionPatch) {
     if (!available || !selection) return;
@@ -155,6 +200,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     data-link-open={Boolean(onLinkChange && linkDraft) || undefined}
     data-continuation={Boolean(onContinue) || undefined}
     data-style-clipboard={Boolean(styleClipboard) || undefined}
+    data-text-color={Boolean(textInk) || undefined}
     style={style} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
     aria-describedby={feedback ? feedbackId : undefined}>
     <select aria-label="Police" title="Police" disabled={!available}
@@ -163,6 +209,19 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
       <option value="">Police</option>
       {families.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
     </select>
+    {textInk && <label className="monapp-rich-text-toolbar__color"
+      style={{ '--rich-text-ink': colorPreview } as CSSProperties}>
+      <Type aria-hidden="true"/>
+      <select aria-label="Couleur du texte" title="Couleur du texte" disabled={!available} value={colorValue}
+        onChange={event => {
+          const value = event.currentTarget.value;
+          if (!value || colors.some(choice => choice.value === value)) apply({ color: value || null });
+        }}>
+        <option value="">Par défaut</option>
+        {colorValue === 'current' && <option value="current" disabled>{color === 'mixed' ? 'Couleurs mélangées' : 'Couleur personnalisée'}</option>}
+        {colors.map(({ label, value }) => <option key={value} value={value}>{label}</option>)}
+      </select>
+    </label>}
     <div className="monapp-rich-text-toolbar__marks">
       {markControls.map(({ key, label, Icon }) => {
         const state = selectedValue(format, baseMarks, selection, key);

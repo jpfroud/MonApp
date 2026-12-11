@@ -1,6 +1,6 @@
 import { boardBackgrounds, type BoardBackground } from './board-background.ts';
 import { isBpmnShape } from './bpmn-shape.ts';
-import { objectBodyFill, orderObjects, renderedLabelColor, textStyle } from './canvas-object-style.ts';
+import { colorContrast, objectBodyFill, orderObjects, renderedLabelColor, textStyle } from './canvas-object-style.ts';
 import { connectionLineBounds, isConnectionLine } from './connection-line.ts';
 import type { GridStyle } from './grid-settings';
 import type { BoardObject } from './model';
@@ -33,7 +33,6 @@ const maximumCellsPerObject = 12;
 const maximumCandidates = 96;
 const maximumPenPoints = 80_000;
 const penPointLimit = 1e8;
-const solidHex = /^#(?:[\da-f]{3}|[\da-f]{6})$/iu;
 const hasTextInk = /[^\s\p{Default_Ignorable_Code_Point}]/u;
 
 function visibleText(value: string | undefined): value is string {
@@ -44,21 +43,6 @@ function textLabel(text: string) {
   const firstLine = text.split('\n').find(visibleText)?.trim() ?? 'Texte';
   const snippet = firstLine.slice(0, 80).replace(/[\uD800-\uDBFF]$/u, '');
   return firstLine.length > 80 ? `${snippet}…` : snippet;
-}
-
-function luminance(hex: string) {
-  if (!solidHex.test(hex)) return;
-  const canonical = hex.length === 4 ? hex.replace(/([\da-f])/giu, '$1$1') : hex;
-  const component = (offset: number) => {
-    const value = Number.parseInt(canonical.slice(offset, offset + 2), 16) / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * component(1) + 0.7152 * component(3) + 0.0722 * component(5);
-}
-
-function contrast(foreground: string, background: string) {
-  const a = luminance(foreground), b = luminance(background);
-  return a === undefined || b === undefined ? undefined : (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
 function intersects(a: Box, b: Box) {
@@ -183,7 +167,7 @@ function textContrast(object: BoardObject, appearance: typeof boardBackgrounds[B
   if (!label || label.w <= 0 || label.h <= 0 || isCovered(label, order, !onSurface)) return;
   const surfaceInk = onSurface && 'ink' in appearance ? appearance.ink : undefined;
   const ink = renderedLabelColor(object, textColor, surfaceInk);
-  const ratio = contrast(ink, onSurface ? appearance.surface : objectBodyFill(object));
+  const ratio = colorContrast(ink, onSurface ? appearance.surface : objectBodyFill(object));
   if (ratio === undefined) return;
   const threshold = fontSize >= 24 || fontWeight === 700 && fontSize * 3 >= 56 ? 3 : 4.5;
   return { ratio, threshold };

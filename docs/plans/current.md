@@ -6,6 +6,8 @@
 
 ## Point de reprise · Interactions du 11 décembre
 
+Le composeur membre permet de changer la couleur d’un passage sans modifier le reste du libellé. **Par défaut** retire l’encre de plage, en conservant le lien et les marques. Les encres du sélecteur tiennent compte du fond clair ou sombre. [Parcours](../../tests/browser/canvas-rich-text-color.spec.mjs) · [Vérifications ciblées](../../.local/couleur-texte-navigateurs.log)
+
 Une image locale glissée depuis l’explorateur se centre au point de relâchement sur le canevas, même après déplacement ou zoom de la vue. L’import conserve sa limite de 12 Mo et son historique. Le survol n’ouvre pas le fichier et le retrait des droits d’atelier pendant le décodage annule l’insertion. Le choix de fichier reste disponible avec **Ctrl+Alt+U**. [Parcours](../../tests/browser/board-image-drop.spec.mjs) · [Vérifications ciblées](../../.local/image-deposee-navigateurs.log)
 
 Déposer un PDF local sur un canevas libre présélectionne le fichier dans **Fichiers du tableau**. L’ajout de la pièce jointe et le placement de ses pages ont chacun leur confirmation. Dans le même dialogue, la première page extraite est centrée au point de dépôt. [Parcours](../../tests/browser/board-pdf-drop.spec.mjs) · [Vérifications ciblées](../../.local/pdf-depose-navigateurs.log)

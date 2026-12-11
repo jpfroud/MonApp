@@ -2,6 +2,21 @@ import type { BoardObject } from './model';
 
 export const canvasInk = '#29263d';
 
+function luminance(hex: string) {
+  if (!/^#(?:[\da-f]{3}|[\da-f]{6})$/iu.test(hex)) return;
+  const canonical = hex.length === 4 ? hex.replace(/([\da-f])/giu, '$1$1') : hex;
+  const component = (offset: number) => {
+    const value = Number.parseInt(canonical.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * component(1) + 0.7152 * component(3) + 0.0722 * component(5);
+}
+
+export function colorContrast(foreground: string, background: string) {
+  const a = luminance(foreground), b = luminance(background);
+  return a === undefined || b === undefined ? undefined : (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
 export function colorInput(value: string | undefined, fallback: string) {
   return value && /^#[\da-f]{6}([\da-f]{2})?$/i.test(value) ? value.slice(0, 7) : fallback;
 }

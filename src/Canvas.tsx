@@ -1562,6 +1562,17 @@ function selectionDamageBox(object: BoardObject, zoom: number, hasHandles: boole
   return { x: area.x - padding, y: area.y - padding, width: area.w + 2 * padding, height: area.h + 2 * padding };
 }
 
+function editorTextInk(object: BoardObject, appearance: typeof boardBackgrounds[keyof typeof boardBackgrounds]) {
+  const bpmn = bpmnObjectGeometry(object);
+  const onBoardSurface = object.type === 'text' || object.type === 'frame' || (bpmn && bpmn.outline !== 'rounded-rectangle');
+  const surfaceInk = onBoardSurface && 'ink' in appearance ? appearance.ink : undefined;
+  return {
+    foreground: renderedLabelColor(object, textStyle(object, Boolean(bpmn)).textColor, surfaceInk),
+    background: onBoardSurface ? appearance.surface : objectBodyFill(object),
+    surface: appearance.surface,
+  };
+}
+
 function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<string, BoardObject>, area: { width: number; height: number },
   draft = object.text ?? '', richShape = false): CSSProperties {
   if (object.type === 'sticky') {
@@ -6186,6 +6197,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             styleDisabled={edit.rich.conflicted} finishLabel={edit.rich.conflicted ? 'Fermer le brouillon' : undefined}
             style={{ left: 0, top: 0, pointerEvents: 'auto' }}
             baseMarks={{ bold: editedObject?.fontWeight === 'bold', italic: editedObject?.fontStyle === 'italic' }}
+            textInk={editedObject && !props.notePermissions && !richTextReadOnly
+              ? editorTextInk(editedObject, boardBackgrounds[props.background ?? defaultBoardBackground]) : undefined}
             styleClipboard={props.textStyleClipboard && !richTextReadOnly ? { hasStyle: props.textStyleClipboard.hasStyle,
               copy: () => transferEditorTextStyle('copy'), apply: () => transferEditorTextStyle('apply') } : undefined}
             listEnabled={props.richTextLists}

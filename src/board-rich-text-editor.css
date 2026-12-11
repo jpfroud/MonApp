@@ -43,6 +43,39 @@
 .monapp-rich-text-toolbar button:focus-visible,
 .monapp-rich-text-toolbar select:focus-visible { outline: 2px solid var(--accent-strong, #006e6c); outline-offset: -1px; }
 .monapp-rich-text-toolbar svg { width: 15px; height: 15px; flex: none; }
+.monapp-rich-text-toolbar__color {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 29px;
+  min-height: 29px;
+  padding-bottom: 4px;
+  border-radius: 5px;
+}
+.monapp-rich-text-toolbar__color::after {
+  position: absolute;
+  bottom: 4px;
+  width: 15px;
+  height: 4px;
+  border: 1px solid #627585;
+  border-radius: 2px;
+  background: var(--rich-text-ink, #29263d);
+  pointer-events: none;
+  content: '';
+}
+.monapp-rich-text-toolbar .monapp-rich-text-toolbar__color select {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  opacity: 0;
+}
+.monapp-rich-text-toolbar__color:has(select:enabled):hover { background: var(--accent-surface, #dff8f5); }
+.monapp-rich-text-toolbar__color:has(select:focus-visible) { outline: 2px solid var(--accent-strong, #006e6c); outline-offset: -1px; }
+.monapp-rich-text-toolbar__color:has(select:disabled) { opacity: .43; }
 .monapp-rich-text-toolbar__completion { display: flex; flex: none; gap: 4px; }
 .monapp-rich-text-toolbar .monapp-rich-text-toolbar__finish,
 .monapp-rich-text-toolbar .monapp-rich-text-toolbar__continue {
@@ -53,7 +86,8 @@
 }
 
 .monapp-rich-text-toolbar[data-continuation],
-.monapp-rich-text-toolbar[data-style-clipboard] { flex-wrap: wrap; }
+.monapp-rich-text-toolbar[data-style-clipboard],
+.monapp-rich-text-toolbar[data-text-color] { flex-wrap: wrap; }
 .monapp-rich-text-toolbar[data-link-open] { flex-wrap: wrap; width: min(390px, calc(100% - 16px)); }
 .monapp-rich-text-link-editor { flex: 1 0 100%; min-width: 0; border-top: 1px solid var(--border, #d6e0e0); padding: 6px; }
 .monapp-rich-text-link-editor label { display: grid; gap: 4px; font-size: .79rem; }
@@ -86,6 +120,7 @@
   .monapp-rich-text-toolbar { gap: 2px; }
   .monapp-rich-text-toolbar__marks { gap: 1px; }
   .monapp-rich-text-toolbar button { min-width: 26px; min-height: 32px; }
+  .monapp-rich-text-toolbar__color { width: 26px; min-height: 32px; }
   .monapp-rich-text-toolbar select { max-width: 81px; }
 }
 
