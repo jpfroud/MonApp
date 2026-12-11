@@ -2819,6 +2819,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const checkOrganizationProof = useRef<() => boolean>(() => true);
   const [tool, setTool] = useState<Tool>('select');
   const [shape, setShape] = useState<ShapeKind>('rounded-rectangle');
+  const [shapeBeingChanged, setShapeBeingChanged] = useState<BoardObject>();
   const [color, setColor] = useState(swatches[0].value);
   const [brushPresets, setBrushPresets] = useState(() => readBrushPresets(user.id));
   const [assistedDrawing, setAssistedDrawing] = useState(false);
@@ -10920,6 +10921,29 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && !object.locked && !linkedCopyIds.has(object.id);
   }
 
+  function canChangeShape(object: BoardObject | undefined): object is BoardObject {
+    return Boolean(object && canEdit && workshopShapesAllowed && !privateRoundActive && isShape(object) && !object.locked
+      && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id));
+  }
+
+  function openShapeChange(object: BoardObject) {
+    if (selected !== object || !canChangeShape(object)) return;
+    setShapeBeingChanged(object);
+    setDialog('shapes');
+  }
+
+  const closeShapeChange = useCallback(() => {
+    setShapeBeingChanged(undefined);
+    setDialog(null);
+    requestAnimationFrame(focusBoardSurface);
+  }, [focusBoardSurface]);
+  const editableShape = dialog === 'shapes' && selected === shapeBeingChanged && canChangeShape(selected) ? selected : undefined;
+  useLayoutEffect(() => {
+    if (!shapeBeingChanged) return;
+    if (dialog !== 'shapes') setShapeBeingChanged(undefined);
+    else if (!editableShape) closeShapeChange();
+  }, [closeShapeChange, dialog, editableShape, shapeBeingChanged]);
+
   function contextActions(context: BoardContext): BoardContextAction[] {
     const selection = context.objectId ? getSelection().filter(object => !mindMapView.hidden.has(object.id)) : [];
     if (context.objectId) {
@@ -10982,6 +11006,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       add('Objet', 'Ajuster à la sélection', 'expand', () => command('selection', selection.map(object => object.id)));
       if (canPackSelected) add('Objet', 'Ranger la sélection', 'boards', () => setBoardContext({ ...context, arrangement: 'packing' }));
       if (canAlignSelected) add('Objet', 'Aligner la sélection', 'move', () => setBoardContext({ ...context, arrangement: 'align' }));
+      if (canChangeShape(single)) add('Objet', 'Changer la forme', 'rectangle', () => openShapeChange(single));
       if (canFormatObjectText(single)) {
         add('Objet', 'Format du texte', 'text', () => setRichTextEditRequest({ id: single.id }));
         add('Objet', 'Alignement du texte', 'alignText', () => setBoardContext({ ...context, textAlignment: true }));
@@ -11199,6 +11224,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         icon={<Icon name="settings" size={16}/>} busy={sync.pendingByObject.has(toolbarFrame.id)}
         change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>}
       menuAction={<>
+        {canChangeShape(formattingTarget) && <IconButton icon="rectangle" label="Changer la forme"
+          onClick={() => openShapeChange(formattingTarget)}/>}
         {canFormatObjectText(formattingTarget) && <SelectionMenuButton label="Alignement du texte" icon="alignText" large={canvasTouchInput}
           expanded={Boolean(boardContext?.anchor && boardContext.textAlignment && selectionContextValid)}
           onActivate={anchor => openSelectionMenu(anchor, 'text-alignment')}/>}
@@ -12181,10 +12208,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {dialog === 'shortcuts' && <ShortcutsDialog canReplicateContent={canReplicateContent} canUseStyleClipboard={canReplicateSelection}
       workshopDrawingAllowed={workshopDrawingAllowed} workshopShapesAllowed={workshopShapesAllowed}
       canInsertImages={canEdit && workshopImagesAllowed} canCreateLines={canEdit && workshopShapesAllowed} close={() => setDialog(null)}/>}
-    {dialog === 'shapes' && canEdit && workshopShapesAllowed && <ShapePicker close={() => setDialog(null)} select={value => {
+    {dialog === 'shapes' && !shapeBeingChanged && canEdit && workshopShapesAllowed && <ShapePicker close={() => setDialog(null)} select={value => {
       setShape(value);
       setTool('rect');
       setDialog(null);
+    }}/>}
+    {editableShape && <ShapePicker current={shapeOf(editableShape)} close={closeShapeChange} select={value => {
+      if (value === shapeOf(editableShape) || updateObject({ shape: value })) closeShapeChange();
     }}/>}
     {dialog === 'wireframe' && canEdit && !presenting && workshopShapesAllowed && <Dialog title="Composants de maquette" icon="frame"
       restoreFocus={wireframeTrigger.current} onClose={() => setDialog(null)}>
@@ -12942,14 +12972,17 @@ function BpmnShapePreview({ shape }: { shape: BpmnShapeKind }) {
   </svg>;
 }
 
-function ShapePicker({ close, select }: { close: () => void; select: (value: ShapeKind) => void }) {
-  return <Dialog title="Choisir une forme" icon="rectangle" onClose={close}>
+function ShapePicker({ close, select, current }: { close: () => void; select: (value: ShapeKind) => void; current?: ShapeKind }) {
+  const currentOption = useRef<HTMLButtonElement>(null);
+  return <Dialog title={current ? 'Changer la forme' : 'Choisir une forme'} icon="rectangle"
+    initialFocus={current ? currentOption : undefined} onClose={close}>
     {shapeGroups.map(group => <fieldset className="shape-group" key={group.label}><legend>{group.label}</legend>
       <div className="shape-options">{group.values.map(value => {
         const bpmn = isBpmnShape(value);
         const points = bpmn ? undefined : shapeVertices[value];
         const clipPath = points && `polygon(${points.map(([x, y]) => `${x * 100}% ${y * 100}%`).join(', ')})`;
-        return <button key={value} type="button" className="button button-secondary" onClick={() => select(value)}>
+        return <button key={value} type="button" className="button button-secondary" ref={current === value ? currentOption : undefined}
+          aria-pressed={current === undefined ? undefined : current === value} onClick={() => select(value)}>
           {bpmn ? <BpmnShapePreview shape={value}/> : <span className={`shape-preview shape-preview-${value}`} style={clipPath ? { clipPath } : undefined} aria-hidden="true"/>}{shapeOptions[value]}
         </button>;
       })}</div>

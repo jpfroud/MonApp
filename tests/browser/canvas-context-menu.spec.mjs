@@ -124,6 +124,32 @@ async function rightAt(canvas, view, point) {
   await canvas.click({ button: 'right', position: await positionAt(canvas, view, point) });
 }
 
+test('changes an existing shape from the context menu or the selection without creating a new object', async ({ page }) => {
+  await registerByApi(page, 'Anne Géométrie');
+  const object = { ...rectangle('Point de décision', -80), fill: '#f9e1a9', linkUrl: 'https://links.example.test/decision' };
+  const id = await makeBoard(page, 'Contours de la sélection', [object]);
+  const { canvas, view } = await openBoard(page, id);
+  const before = await snapshot(page, id);
+  const center = { x: object.x + object.w / 2, y: object.y + object.h / 2 };
+  const chooser = page.getByRole('dialog', { name: 'Changer la forme', exact: true });
+
+  await rightAt(canvas, view(), center);
+  await action(objectActions(page), 'Changer la forme').press('Enter');
+  const current = chooser.getByRole('button', { name: 'Rectangle', exact: true });
+  await expect(current).toHaveAttribute('aria-pressed', 'true');
+  await expect(current).toBeFocused();
+  await chooser.getByRole('button', { name: 'Ellipse', exact: true }).press('Enter');
+  await expect.poll(() => snapshot(page, id)).toEqual({ revision: before.revision + 1, objects: [{ ...before.objects[0], shape: 'ellipse' }] });
+  await expect(chooser).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+  await page.getByRole('button', { name: 'Changer la forme', exact: true }).click();
+  await expect(chooser.getByRole('button', { name: 'Ellipse', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  expect((await snapshot(page, id)).revision).toBe(before.revision + 1);
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+  await expect.poll(() => snapshot(page, id)).toEqual({ revision: before.revision + 2, objects: before.objects });
+});
+
 test('Alt+M lets a reader pan over an object and return to selection without changing the scene', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
