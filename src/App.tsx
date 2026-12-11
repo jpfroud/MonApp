@@ -117,6 +117,7 @@ import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource,
 import { createMindMapBranch, createMindMapRoot, isMindMapNode, mindMapAncestors, mindMapDescendantCount, projectMindMapView, type MindMapNode, type MindMapRelation } from './mind-map';
 import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
 import PresentationOutline, { type PresentationOutlineState } from './PresentationOutline';
+import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
 import { shapeVertices } from './shape-geometry';
 import { stickyTagKey, stickyTagLength } from './sticky-tags';
 import { maximumSummaryNotes } from './note-summary';
@@ -3354,8 +3355,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canEditOutline = outlineAvailable && !remoteOutline && canEdit && canReplicateContent && sync.writeAllowed && !!sync.draftScope;
   const readPresentationOutline = useCallback((signal: AbortSignal) =>
     request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'GET', undefined,
-      AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id }),
+      AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Instructions': '1' }),
   [presentationOutlinePath, user.id]);
+  const readOutlineInstruction = useCallback((id: string, generation: number, signal: AbortSignal) => {
+    const target = new URLSearchParams({ objectId: id, generation: String(generation) });
+    return request<OutlineInstructionRecord>(`${presentationOutlinePath}/instructions?${target}`, 'GET', undefined,
+      AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+  }, [presentationOutlinePath, user.id]);
 
   useLayoutEffect(() => () => { outlineAction.current?.controller.abort(); }, [activeOutlineScope]);
 
@@ -4827,6 +4833,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             clearSharedOutlineCue();
             setOutlineRefresh(value => value + 1);
             return;
+          case 'presentation-outline-instructions-changed':
+            setOutlineRefresh(value => value + 1);
+            return;
           case 'document-suggestions-changed': {
             const subscription = documentSuggestionsRead.current;
             if (subscription?.id === data.objectId) subscription.notify();
@@ -5650,7 +5659,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setOutlineOrderStatus('');
       const { outline } = await request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'PATCH',
         { action: 'move', objectId: id, anchorId, side, expectedVersion, observedRevision, draftScope },
-        AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+        AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Instructions': '1' });
       if (current()) {
         setPresentationOutline(previous => previous?.version === expectedVersion ? outline : previous);
         setOutlineRefresh(value => value + 1);
@@ -5659,6 +5668,30 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setOutlineOrderStatus(status);
       }
     }, error => setOutlineOrderStatus(errorText(error)));
+  }
+
+  async function saveOutlineInstruction(target: OutlineInstructionTarget, current: OutlineInstructionRecord, text: string, signal: AbortSignal) {
+    const scope = outlineScope.current;
+    const draftScope = sync.draftScope;
+    if (!scope || !canEditOutline || !draftScope || !sync.ready || !replication.current.allowed || !checkOrganizationProof.current()
+      || !presentationOutlineNote(target.id) || !scopedOutline?.instructionsSupported) {
+      throw new Error('Rouvrez le Plan avant de modifier cette consigne.');
+    }
+    try {
+      const result = await request<OutlineInstructionRecord>(`${presentationOutlinePath}/instructions`, 'PATCH',
+        { objectId: target.id, generation: target.generation, text, expectedVersion: current.instruction.version,
+          expectedOutlineVersion: current.outlineVersion, observedRevision: sync.revision, draftScope },
+        AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+      signal.throwIfAborted();
+      if (outlineScope.current !== scope) throw new Error('Le Plan actif a changé.');
+      setOutlineRefresh(value => value + 1);
+      return result;
+    } catch (error) {
+      if (!signal.aborted && outlineScope.current === scope && error instanceof ApiRequestError && error.status === 409) {
+        setOutlineRefresh(value => value + 1);
+      }
+      throw error;
+    }
   }
 
   function focusPresentationOutlineNote(id: string, generation: number) {
@@ -11389,11 +11422,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (outlineAction.current?.dialogBound) outlineAction.current.controller.abort();
         setDialog(null);
       }}>
-      <PresentationOutline rows={scopedOutline?.steps.flatMap(step => {
+      <PresentationOutline key={activeOutlineScope} rows={scopedOutline?.steps.flatMap(step => {
         const note = presentationOutlineNote(step.id);
         return note ? [{ ...step, note }] : [];
       }) ?? []} loading={!scopedOutline && !outlineError} busy={outlineBusy} canEdit={canEditOutline} present={remoteOutline}
         orderStatus={outlineOrderStatus} onMove={canEditOutline && sync.presentationOutlineOrder ? movePresentationOutlineStep : undefined}
+        instructionAccess={scopedOutline?.instructionsSupported ? { refresh: outlineRefresh, read: readOutlineInstruction,
+          save: canEditOutline ? saveOutlineInstruction : undefined } : undefined}
         error={outlineError || undefined} onOpen={focusPresentationOutlineNote} onRemove={id => changePresentationOutline('remove', id)}
         onRetry={() => setOutlineRefresh(value => value + 1)}/>
     </Dialog>}

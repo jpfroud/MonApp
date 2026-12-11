@@ -82,6 +82,21 @@
 .presentation-outline-view button { min-height: 30px; }
 .presentation-outline-view button[aria-pressed='true'] { background: var(--accent, #a5f5ee); }
 .presentation-outline-move[aria-disabled='true'] { opacity: .48; cursor: default; }
+.presentation-outline-instruction-preview { flex-basis: 100%; }
+.presentation-outline-instruction {
+  display: grid; gap: 7px; min-width: 0; padding: 9px;
+  border: 1px solid var(--border); border-radius: 7px; background: #f8fbfc;
+}
+.presentation-outline-instruction-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px; }
+.presentation-outline-instruction-heading h3 { margin: 0; font-size: .88rem; overflow-wrap: anywhere; }
+.presentation-outline-instruction form, .presentation-outline-instruction label { display: grid; gap: 7px; }
+.presentation-outline-instruction label { font-size: .82rem; }
+.presentation-outline-instruction button { justify-self: start; }
+.presentation-outline-instruction textarea {
+  width: 100%; min-width: 0; padding: 7px; resize: vertical; color: var(--ink);
+  border: 1px solid var(--border); border-radius: 6px; background: white;
+}
+.presentation-outline-instruction-text { margin: 0; font-size: .86rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .presentation-outline-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 8px; }
 .presentation-outline-tiles li { display: grid; align-content: start; justify-content: stretch; min-width: 0; }
 .presentation-outline-tiles .presentation-sequence-controls { justify-content: flex-end; }

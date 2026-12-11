@@ -213,12 +213,20 @@ test('a recovered post-it has a new generation and does not inherit the deleted 
   const previous = await f.scene(id);
   const { outline: initial } = await status(f.read(id), 200);
   const { outline: added } = await status(f.patch(id, f.owner, command(initial, previous, note)), 200);
+  const instructions = `${outlinePath(id)}/instructions`;
+  const readInstruction = ({ generation }) => f.call(f.owner, `${instructions}?${new URLSearchParams({ objectId: note.id, generation })}`);
+  const [original] = added.steps;
+  const saved = await status(f.call(f.owner, instructions, 'PATCH', { objectId: note.id, generation: original.generation,
+    text: 'Consigne de la note d’origine', expectedVersion: null, expectedOutlineVersion: added.version,
+    observedRevision: previous.revision, draftScope: previous.draftScope }), 200);
+  assert.deepEqual(await status(readInstruction(original), 200), saved);
 
   await f.write(client, { kind: 'update', objectId: note.id, patch: { x: 120, text: 'Note déplacée' } });
   assert.deepEqual(await status(f.read(id), 200), { outline: added });
   const deletion = await f.write(client, { kind: 'delete', objectId: note.id });
   const { outline: afterDelete } = await status(f.read(id), 200);
   assert.deepEqual(afterDelete.steps, []);
+  await status(readInstruction(original), 409, 'presentation_outline_object_changed');
   const recovery = await status(f.call(f.owner, `${boardPath(id)}/history/${deletion.revision}`, 'POST',
     { draftScope: previous.draftScope, operationId: randomUUID() }), 200);
   assert.equal(recovery.op.object.id, note.id);
@@ -230,6 +238,9 @@ test('a recovered post-it has a new generation and does not inherit the deleted 
   const { outline: readded } = await status(f.patch(id, f.owner, command(afterRecovery, fresh, note)), 200);
   assert.deepEqual(readded.steps.map(step => step.id), [note.id]);
   assert.ok(readded.steps[0].generation > added.steps[0].generation);
+  assert.deepEqual(await status(readInstruction(readded.steps[0]), 200), {
+    instruction: { text: null, version: null }, outlineVersion: readded.version,
+  });
 });
 
 test('private workshops suppress the outline and classification reserves changes to a board owner', async t => {

@@ -1500,13 +1500,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }),
     upgrade,
     hasActiveBreakout(boardId) { return Boolean(rooms.get(boardId)?.breakoutSession); },
-    publishPresentationOutline(boardId) {
+    publishPresentationOutline(boardId, { instructionsOnly = false } = {}) {
       const room = rooms.get(boardId);
-      const message = JSON.stringify({ type: 'presentation-outline-changed' });
+      const message = JSON.stringify({ type: instructionsOnly ? 'presentation-outline-instructions-changed' : 'presentation-outline-changed' });
       for (const client of room?.clients ?? []) {
         if (client.presentationOutline && canDeliver(client) && canReceiveContribution(client)) send(client, message);
       }
-      if (room) presentations.outlineChanged(room);
+      if (room && !instructionsOnly) presentations.outlineChanged(room);
     },
     presentationQuizContext(boardId, { presentation, frame, step }) {
       const room = rooms.get(boardId);

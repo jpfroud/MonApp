@@ -61,6 +61,7 @@ import { discoveryReportQuery } from './organization-discovery-report.mjs';
 import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
 import { presentationFramesInput, presentationSequenceBodyLimit, presentationSequenceInput } from './presentation-sequence.mjs';
 import { presentationOutlineInput } from './presentation-outline.mjs';
+import { outlineInstructionBodyLimit, outlineInstructionInput, outlineInstructionTarget } from './presentation-outline-instructions.mjs';
 import { presenterNoteInput } from './presenter-notes.mjs';
 import { privateWorkshopAction } from './private-workshop.mjs';
 import { createPublicIngress, requireCanonicalOrigin } from './public-ingress.mjs';
@@ -2082,16 +2083,36 @@ export function createMonAppServer({
         break;
       }
       case 'presentation-outline': {
-        if (itemId || url.search || (method !== 'GET' && method !== 'PATCH')) break;
+        if ((itemId && itemId !== 'instructions') || (url.search && (itemId !== 'instructions' || method !== 'GET'))
+          || (method !== 'GET' && method !== 'PATCH')) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'presentation_outline_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
+        if (itemId === 'instructions') {
+          if (method === 'GET') {
+            const generation = url.searchParams.get('generation');
+            if (url.searchParams.size !== 2 || !generation || !/^(?:0|-?[1-9]\d*)$/u.test(generation)) {
+              throw invalid('Repère de consigne invalide.');
+            }
+            const target = outlineInstructionTarget(url.searchParams.get('objectId'), Number(generation));
+            requirePrincipalSession(request, principal);
+            return json(response, 200, store.presentationOutline.readInstruction(boardId, user.id, target, principal, live.hasActiveBreakout(boardId)));
+          }
+          const input = outlineInstructionInput(await readJson(request, false, outlineInstructionBodyLimit));
+          requirePrincipalSession(request, principal);
+          const { changed, ...result } = store.presentationOutline.setInstruction(boardId, user.id, input, principal, live.hasActiveBreakout(boardId));
+          if (changed) live.publishPresentationOutline(boardId, { instructionsOnly: true });
+          return json(response, 200, result);
+        }
+        const previewHeaders = request.headersDistinct['x-monapp-outline-instructions'];
+        if (previewHeaders && (previewHeaders.length !== 1 || previewHeaders[0] !== '1')) throw invalid('Format de consigne invalide.');
         const input = method === 'PATCH' ? presentationOutlineInput(await readJson(request, false, 1024)) : undefined;
         requirePrincipalSession(request, principal);
         const breakoutActive = live.hasActiveBreakout(boardId);
-        if (!input) return json(response, 200, { outline: store.presentationOutline.read(boardId, user.id, principal, breakoutActive) });
-        const { outline, changed } = store.presentationOutline.set(boardId, user.id, input, principal, breakoutActive);
+        const includeInstructions = Boolean(previewHeaders);
+        if (!input) return json(response, 200, { outline: store.presentationOutline.read(boardId, user.id, principal, breakoutActive, includeInstructions) });
+        const { outline, changed } = store.presentationOutline.set(boardId, user.id, input, principal, breakoutActive, includeInstructions);
         if (changed) live.publishPresentationOutline(boardId);
         return json(response, 200, { outline });
       }

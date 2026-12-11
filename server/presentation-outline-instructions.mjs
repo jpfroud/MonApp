@@ -1,0 +1,92 @@
+import { randomUUID } from 'node:crypto';
+import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
+
+const textLimit = 2000;
+const previewLimit = 160;
+const boardLimit = 128;
+const instructionVersion = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const controls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
+export const outlineInstructionBodyLimit = 16_384;
+
+export const outlineInstructionSchema = `
+  CREATE TABLE IF NOT EXISTS board_outline_instructions (
+    board_id TEXT NOT NULL REFERENCES board_presentation_outlines(board_id) ON DELETE CASCADE,
+    object_id TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    version TEXT NOT NULL CHECK (length(version) = 36),
+    text TEXT CHECK (text IS NULL OR length(CAST(text AS BLOB)) <= ${textLimit * 3}),
+    PRIMARY KEY (board_id, object_id, generation),
+    FOREIGN KEY (board_id, object_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
+  CREATE TRIGGER IF NOT EXISTS board_outline_instructions_discard_unpinned
+  AFTER UPDATE OF steps ON board_presentation_outlines
+  BEGIN
+    DELETE FROM board_outline_instructions WHERE board_id = NEW.board_id
+      AND (object_id, generation) NOT IN (
+        SELECT json_extract(value, '$.id'), json_extract(value, '$.generation') FROM json_each(NEW.steps)
+      );
+  END;
+  CREATE TRIGGER IF NOT EXISTS board_outline_instructions_discard_deleted_object
+  AFTER UPDATE OF deleted, created_revision ON board_objects
+    WHEN (OLD.deleted = 0 AND NEW.deleted = 1) OR NEW.created_revision <> OLD.created_revision
+  BEGIN
+    DELETE FROM board_outline_instructions WHERE board_id = OLD.board_id AND object_id = OLD.id;
+  END;
+`;
+
+export function outlineInstructionTarget(objectId, generation) {
+  if (!Number.isSafeInteger(generation)) throw invalid('Version de repère invalide.');
+  return { objectId: identifier(objectId), generation };
+}
+
+export function outlineInstructionInput(value) {
+  const { objectId, generation, text, expectedVersion, expectedOutlineVersion, observedRevision, draftScope } = requireRecord(value);
+  if (Object.keys(value).length !== 7 || typeof expectedOutlineVersion !== 'string' || !/^[0-9a-f]{64}$/u.test(expectedOutlineVersion)
+    || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+    || (expectedVersion !== null && (typeof expectedVersion !== 'string' || !instructionVersion.test(expectedVersion)))) {
+    throw invalid('Modification de consigne invalide.');
+  }
+  if (text !== null && (typeof text !== 'string' || text.length > textLimit || !text.isWellFormed() || controls.test(text))) {
+    throw invalid(`La consigne accepte jusqu’à ${textLimit} caractères de texte.`);
+  }
+  return { ...outlineInstructionTarget(objectId, generation), text: text?.replace(/\r\n?/gu, '\n').trim() || null,
+    expectedVersion, expectedOutlineVersion, observedRevision, draftScope: identifier(draftScope) };
+}
+
+export function createOutlineInstructions(db) {
+  const get = db.prepare(`SELECT text, version FROM board_outline_instructions
+    WHERE board_id = ? AND object_id = ? AND generation = ?`);
+  const previews = db.prepare(`SELECT object_id AS id, generation, substr(text, 1, ${previewLimit}) AS preview
+    FROM board_outline_instructions WHERE board_id = ? AND text IS NOT NULL`);
+  const count = db.prepare('SELECT count(*) AS total FROM board_outline_instructions WHERE board_id = ? AND text IS NOT NULL');
+  const put = db.prepare(`INSERT INTO board_outline_instructions (board_id, object_id, generation, version, text)
+    VALUES (?, ?, ?, ?, ?) ON CONFLICT(board_id, object_id, generation) DO UPDATE SET version = excluded.version, text = excluded.text`);
+
+  function read(boardId, objectId, generation) {
+    return get.get(boardId, objectId, generation) ?? { text: null, version: null };
+  }
+
+  return {
+    read,
+    list(boardId, outline) {
+      const byId = new Map(previews.all(boardId).map(row => [row.id, row]));
+      return { ...outline, instructionsSupported: true, steps: outline.steps.map(step => {
+        const row = byId.get(step.id);
+        return row?.generation === step.generation ? { ...step, instructionPreview: row.preview } : step;
+      }) };
+    },
+    change(boardId, { objectId, generation, text, expectedVersion }) {
+      const current = read(boardId, objectId, generation);
+      if (current.version !== expectedVersion) {
+        throw new RequestError(409, 'presentation_outline_instruction_changed', 'La consigne a changé. Relisez-la avant d’enregistrer.');
+      }
+      if (current.text === text) return { instruction: current, changed: false };
+      if (text !== null && current.text === null && count.get(boardId).total >= boardLimit) {
+        throw new RequestError(409, 'presentation_outline_instruction_limit', `Le plan accepte jusqu’à ${boardLimit} consignes.`);
+      }
+      const version = randomUUID();
+      put.run(boardId, objectId, generation, version, text);
+      return { instruction: { text, version }, changed: true };
+    },
+  };
+}

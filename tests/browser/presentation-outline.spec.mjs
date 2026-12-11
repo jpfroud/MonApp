@@ -35,6 +35,98 @@ function watchBoard(page, path) {
   return { view: () => view, writes };
 }
 
+test('shares plain-text outline instructions with readers and preserves a conflicting editor draft', async ({ browser, baseURL, page: owner }, testInfo) => {
+  const readerContext = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  try {
+    const reader = await readerContext.newPage();
+    const [, readerEmail] = await Promise.all([registerByApi(owner, 'Sacha Consignes'), registerByApi(reader, 'Camille Consignes')]);
+    const note = { id: randomUUID(), type: 'sticky', text: 'Étape de préparation', x: 90, y: 30, w: 158, h: 110 };
+    const imported = await owner.request.post('/api/boards/import', { data: { name: 'Consignes de recette', objects: [note] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    const outlinePath = `${path}/presentation-outline`;
+    const instructionPath = `${outlinePath}/instructions`;
+    await grantByApi(owner, board.id, readerEmail, 'viewer');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const headers = { 'X-MonApp-Account': user.id };
+    const scene = async () => {
+      const { revision, draftScope, objects } = await (await owner.request.get(path)).json();
+      return { revision, draftScope, objects };
+    };
+    const before = await scene();
+    const { outline } = await (await owner.request.get(outlinePath, { headers })).json();
+    const pinned = await owner.request.patch(outlinePath, { headers, data: {
+      action: 'add', objectId: note.id, observedRevision: before.revision, expectedVersion: outline.version, draftScope: before.draftScope,
+    } });
+    expect(pinned.status()).toBe(200);
+    const [step] = (await pinned.json()).outline.steps;
+    const readPath = `${instructionPath}?objectId=${step.id}&generation=${step.generation}`;
+    const outlineEvents = [];
+    reader.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== `${path}/live`) return;
+      socket.on('framereceived', ({ payload }) => {
+        const event = JSON.parse(String(payload));
+        if (event.type.startsWith('presentation-outline')) outlineEvents.push(event);
+      });
+    });
+    const url = `/?board=${board.id}`;
+    await Promise.all([owner.goto(url), reader.goto(url)]);
+    await Promise.all([owner, reader].map(page => expect(page.locator('#connection-status')).toContainText('En direct')));
+    const [editorPlan, readerPlan] = await Promise.all([openPlan(owner), openPlan(reader)]);
+
+    const editing = editorPlan.getByRole('region', { name: `Consigne · ${note.text}` });
+    const reading = readerPlan.getByRole('region', { name: `Consigne · ${note.text}` });
+    const add = button(editorPlan, `Ajouter la consigne de ${note.text}`);
+    const read = button(readerPlan, `Lire la consigne de ${note.text}`);
+    const draft = editing.getByRole('textbox', { name: 'Texte de la consigne' });
+    const save = button(editing, 'Enregistrer la consigne');
+    const firstLine = 'Vérifier ensemble les actions de préparation. '.repeat(5).trim();
+    const lastLine = '<b>À confirmer</b> sur https://example.invalid/preparation';
+    const text = `${firstLine}\n${lastLine}`;
+
+    await expect(read).toHaveCount(0);
+    await add.press('Enter');
+    await expect(editing.getByRole('heading')).toBeFocused();
+    await expect(editing.getByText('Les membres qui peuvent lire le Plan voient cette consigne.')).toBeVisible();
+    await draft.fill(text);
+    await save.click();
+    await expect(editing.getByRole('status')).toHaveText('Consigne enregistrée.');
+    await expect.poll(() => outlineEvents).toEqual([{ type: 'presentation-outline-instructions-changed' }]);
+    const preview = readerPlan.locator('.presentation-outline-instruction-preview');
+    await expect(preview).toHaveText(firstLine.slice(0, 160).trim());
+    await expect(readerPlan.getByText(lastLine, { exact: true })).toHaveCount(0);
+    await read.press('Enter');
+    await expect(reading.getByRole('heading')).toBeFocused();
+    await expect(reading.locator('.presentation-outline-instruction-text')).toHaveText(text);
+    await expect(reading.locator('a, b, iframe, img')).toHaveCount(0);
+    await expect(reading.getByRole('textbox')).toHaveCount(0);
+    if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('consigne-plan-lecteur.png') });
+
+    const { instruction, outlineVersion } = await (await owner.request.get(readPath, { headers })).json();
+    const concurrent = 'Consigne modifiée dans une autre session.';
+    const replaced = await owner.request.patch(instructionPath, { headers, data: {
+      objectId: step.id, generation: step.generation, text: concurrent, expectedVersion: instruction.version,
+      expectedOutlineVersion: outlineVersion, observedRevision: before.revision, draftScope: before.draftScope,
+    } });
+    expect(replaced.status()).toBe(200);
+    await expect(reading.getByText(concurrent, { exact: true })).toBeVisible();
+    await button(reading, 'Fermer la consigne').press('Enter');
+    await expect(read).toBeFocused();
+    await draft.fill('Mon brouillon local');
+    await save.click();
+    await expect(editing.getByRole('alert')).toContainText('La consigne a changé');
+    await expect(draft).toHaveValue('Mon brouillon local');
+    await button(editing, 'Remplacer la saisie par la consigne actuelle').click();
+    await expect(draft).toHaveValue(concurrent);
+
+    await button(editorPlan, `Retirer ${note.text}`).click();
+    await expect(editing).toHaveCount(0);
+    await expect(read).toHaveCount(0);
+    expect(await scene()).toEqual(before);
+  } finally { await readerContext.close(); }
+});
+
 async function rightClickNote(page, view, center) {
   const surface = page.getByTestId('board-canvas');
   const bounds = await surface.boundingBox();

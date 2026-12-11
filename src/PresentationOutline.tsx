@@ -1,13 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { objectBodyFill, textStyle } from './canvas-object-style';
 import type { BoardObject } from './model';
+import OutlineInstruction, { type OutlineInstructionAccess, type OutlineInstructionTarget } from './OutlineInstruction';
 import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import { stickyTextLayout } from './sticky-text-layout';
 import './presentation.css';
 
 export type PresentationOutlineState = {
   version: string;
-  steps: { id: string; generation: number }[];
+  instructionsSupported?: boolean;
+  steps: { id: string; generation: number; instructionPreview?: string }[];
 };
 
 type Props = {
@@ -18,6 +20,7 @@ type Props = {
   present?: boolean;
   error?: string;
   orderStatus?: string;
+  instructionAccess?: OutlineInstructionAccess;
   onMove?: (id: string, anchorId: string, side: 'before' | 'after') => void;
   onOpen: (id: string, generation: number) => void;
   onRemove: (id: string) => void;
@@ -58,8 +61,10 @@ function NotePreview({ note, label }: { note: BoardObject; label: string }) {
   </span>;
 }
 
-export default function PresentationOutline({ rows, loading, busy, canEdit, present, error, orderStatus, onMove, onOpen, onRemove, onRetry }: Props) {
+export default function PresentationOutline({ rows, loading, busy, canEdit, present, error, orderStatus, instructionAccess, onMove, onOpen,
+  onRemove, onRetry }: Props) {
   const [tiles, setTiles] = useState(false);
+  const [instruction, setInstruction] = useState<(OutlineInstructionTarget & { trigger: HTMLButtonElement })>();
   const listButton = useRef<HTMLButtonElement>(null);
   const moveFocus = useRef<{ id: string; from: number; trigger: HTMLButtonElement } | undefined>(undefined);
   useLayoutEffect(() => {
@@ -78,6 +83,19 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
     onMove(rows[from].id, anchor.id, offset === -1 ? 'before' : 'after');
   }
 
+  const instructionNote = instruction && rows.find(row => row.id === instruction.id && row.generation === instruction.generation);
+  useLayoutEffect(() => {
+    if (!instruction || instructionNote) return;
+    setInstruction(undefined);
+    if (document.activeElement === document.body) listButton.current?.focus({ preventScroll: true });
+  }, [instruction, instructionNote]);
+
+  function closeInstruction() {
+    setInstruction(undefined);
+    if (instruction?.trigger.isConnected) instruction.trigger.focus({ preventScroll: true });
+    else listButton.current?.focus({ preventScroll: true });
+  }
+
   if (loading) return <p className="field-hint" role="status">Chargement du plan de présentation…</p>;
   if (error) return <div className="presentation-sequence">
     <p className="form-error" role="alert">{error}</p>
@@ -88,6 +106,9 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
   return <div className="presentation-sequence">
     {busy && <p className="field-hint" role="status">Mise à jour du plan…</p>}
     {orderStatus && <p className="field-hint" role="status">{orderStatus}</p>}
+    {instructionAccess && instructionNote && <OutlineInstruction key={JSON.stringify([instructionNote.id, instructionNote.generation])}
+      id={instructionNote.id} generation={instructionNote.generation} label={outlineLabel(instructionNote.note.text)}
+      access={instructionAccess} onClose={closeInstruction}/>}
     {rows.length ? <>
       <div className="presentation-outline-view" role="group" aria-label="Affichage du plan de présentation">
         <button ref={listButton} type="button" className="button button-secondary" aria-pressed={!tiles} onClick={() => setTiles(false)}>Liste</button>
@@ -95,12 +116,15 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
       </div>
       <ol className={tiles ? 'presentation-sequence-list presentation-outline-tiles' : 'presentation-sequence-list'} role="list"
         aria-label="Post-it du plan de présentation" aria-busy={busy}>
-        {rows.map(({ id, generation, note }, index) => {
+        {rows.map(({ id, generation, note, instructionPreview }, index) => {
           const label = outlineLabel(note.text);
+          const instructionAction = instructionAccess?.save ? instructionPreview ? 'Modifier' : 'Ajouter' : 'Lire';
           return <li key={JSON.stringify([id, generation])}>
             {tiles ? <button type="button" className="presentation-outline-tile" aria-label={`${action} ${label}`}
               disabled={busy} onClick={() => onOpen(id, generation)}><NotePreview note={note} label={label}/></button>
-              : <div className="presentation-sequence-name"><strong>{label}</strong></div>}
+              : <div className="presentation-sequence-name"><strong>{label}</strong>
+                {instructionPreview && <span className="presentation-outline-instruction-preview">{instructionPreview}</span>}
+              </div>}
             <div className="presentation-sequence-controls">
               {!tiles && <button type="button" className="button button-secondary" aria-label={`${action} ${label}`}
                 disabled={busy} onClick={() => onOpen(id, generation)}>{action}</button>}
@@ -116,6 +140,11 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
               </>}
               {canEdit && <button type="button" className="button button-secondary" aria-label={`Retirer ${label}`}
                 disabled={busy} onClick={() => onRemove(id)}>Retirer</button>}
+              {instructionAccess && (instructionAccess.save || instructionPreview) &&
+                <button type="button" className="button button-secondary" aria-label={`${instructionAction} la consigne de ${label}`}
+                  disabled={busy} onClick={event => setInstruction({ id, generation, trigger: event.currentTarget })}>
+                  {instructionAccess.save ? 'Consigne' : 'Lire la consigne'}
+                </button>}
             </div>
           </li>;
         })}
