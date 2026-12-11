@@ -333,6 +333,7 @@ export interface Snapshot {
   noteEditorBadges?: boolean;
   stickyInformation?: true;
   imageCropActions?: true;
+  connectorAttachmentActions?: true;
   activityAudience?: boolean;
   audienceQuizRanking?: boolean;
   versionEmbeds?: boolean;
@@ -576,6 +577,10 @@ export interface CanvasProps {
   shapeRotationDrag?: { objectId: string; prepare: (source: BoardObject) => {
     current: () => boolean; place: (angle: number) => void;
   } | undefined };
+  connectorAttachmentDrag?: { objectId: string; prepare: (end: 'from' | 'to') => {
+    current: () => boolean; accepts: (candidateId: string) => boolean; place: (destinationId: string) => void;
+  } | undefined };
+  connectorAttachmentPreview?: { source: BoardObject; patch: Partial<BoardObject> };
   stickySketchMode?: {
     note: BoardObject;
     saving: boolean;

@@ -87,6 +87,7 @@ const selectionOutlinePadding = 5;
 const selectionHandleHalfSize = 3.5;
 const shapeRotationGripOffset = 18;
 const shapeRotationGripRadius = 9;
+const connectorGripRadius = 7;
 const selectionStrokeWidth = 1.45;
 const searchUnmatchedOpacity = 0.30;
 const drawingPointLimit = 1800;
@@ -1345,6 +1346,8 @@ type Interaction =
       current: () => boolean; place: (translation: Point) => void }
   | { kind: 'rotate-shape'; object: BoardObject; center: Vector; start: Vector; angle: number; pointerAngle?: number; moved: boolean;
       current: () => boolean; place: (angle: number) => void }
+  | { kind: 'connector-attachment'; object: BoardObject; edge: 'from' | 'to'; start: Vector; end: Vector; fixed: Vector;
+      targetId?: string; current: () => boolean; accepts: (id: string) => boolean; place: (id: string) => void }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
       lockMoveAxis?: true; axis?: 'x' | 'y'; pointer?: Vector; clickSelection?: string[];
@@ -1999,8 +2002,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function mappedObjects(action: Interaction | null) {
-    const preview = current.current.gridAreaPreview;
-    if (action?.kind !== 'move' && action?.kind !== 'resize' && action?.kind !== 'rotate-shape' && !preview?.size) return objectsById.current;
+    const { gridAreaPreview: preview, connectorAttachmentPreview: attachment } = current.current;
+    const pendingAttachment = attachment && objectsById.current.get(attachment.source.id) === attachment.source ? attachment : undefined;
+    if (action?.kind !== 'move' && action?.kind !== 'resize' && action?.kind !== 'rotate-shape'
+      && action?.kind !== 'connector-attachment' && !pendingAttachment && !preview?.size) return objectsById.current;
     if (action?.kind === 'resize' && action.selection && !stickyResizeSelectionCurrent(action.selection)) return objectsById.current;
     const positions = new Map(objectsById.current);
     reuseConnectionLanes(objectsById.current, positions);
@@ -2033,6 +2038,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       } else if (object) positions.set(object.id, { ...object, ...resized(action) });
     } else if (action?.kind === 'rotate-shape' && action.moved) {
       positions.set(action.object.id, { ...action.object, rotation: action.angle, rotationActive: action.angle !== 0 });
+    } else if (action?.kind === 'connector-attachment' && distance(action.start, action.end) * viewport.current.zoom > contextDragThreshold) {
+      const from = action.edge === 'from' ? action.end : action.fixed;
+      const to = action.edge === 'to' ? action.end : action.fixed;
+      const { x, y, width: w, height: h } = dragBox(from, to);
+      positions.set(action.object.id, { ...action.object, x, y, w, h,
+        [action.edge === 'from' ? 'fromId' : 'toId']: action.targetId,
+        points: [{ x: from.x - x, y: from.y - y }, { x: to.x - x, y: to.y - y }] });
+      invalidateConnectionLanes(positions);
+    }
+    if (pendingAttachment) {
+      positions.set(pendingAttachment.source.id, { ...pendingAttachment.source, ...pendingAttachment.patch });
+      invalidateConnectionLanes(positions);
     }
     return positions;
   }
@@ -2116,6 +2133,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     context.translate(camera.x, camera.y);
     context.scale(camera.zoom, camera.zoom);
     const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape'
+      || action?.kind === 'connector-attachment' || Boolean(current.current.connectorAttachmentPreview)
       || Boolean(current.current.gridAreaPreview?.size);
     let useOverview = !sketch && !searchMatchIds && !previewingPosition && !focusedFrame.current
       && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300;
@@ -2330,6 +2348,22 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (!sketch && selected.size === 1 && canStartShapeRotation(object.id)) {
           const angleLabel = action?.kind === 'rotate-shape' && action.moved ? Number(action.angle.toFixed(1)) : undefined;
           drawShapeRotationGrip(context, shapeRotationGrip(object, camera), angleLabel);
+        }
+        if (!sketch && canStartConnectorAttachment(object.id)) {
+          const positions = connectorScreenGrips(object, objects, camera);
+          if (positions) {
+            context.save();
+            context.strokeStyle = SELECTED;
+            context.fillStyle = '#fff';
+            context.lineWidth = 2;
+            for (const point of positions) {
+              context.beginPath();
+              context.arc(point.x, point.y, connectorGripRadius, 0, Math.PI * 2);
+              context.fill();
+              context.stroke();
+            }
+            context.restore();
+          }
         }
         if (canEdit && selected.size === 1 && !object.locked && isGridArea(object) && current.current.gridAreaControls) {
           const x = paintedBounds.x + paintedBounds.width;
@@ -3102,7 +3136,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape,
     props.richTextFormats, props.textBackgrounds, props.noteEditorLabels, props.stickyReactionCounts, props.stickyReactionAction, props.reportStickyReactionViewport, props.tool,
-    props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, stickyResizeAvailable]);
+    props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId,
+    props.connectorAttachmentDrag?.objectId, props.connectorAttachmentPreview, stickyResizeAvailable]);
 
   useLayoutEffect(() => {
     requestDraw();
@@ -3254,6 +3289,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     refreshResizeCursor(canvas);
   }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects, props.stickyResizeRevision, props.shapeRotationDrag?.objectId,
+    props.connectorAttachmentDrag?.objectId,
     noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation, noteResizeTarget?.objectType,
     noteResizeTarget?.connectionEpoch, basicShapesEpoch, penEpoch, connectorEpoch, props.notePermissions?.connector]);
 
@@ -4804,7 +4840,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const hover = hoverResize.current;
     const target = !space.current && hover && selectedResizeTarget(toWorld(hover.screen, viewport.current), hover.shift, true);
     const cursor = space.current ? 'grab' : zoomKey.current ? (zoomKey.current.out ? 'zoom-out' : 'zoom-in')
-      : hover && rotationGripAt(hover.screen) ? 'grab'
+      : hover && (rotationGripAt(hover.screen) || connectorGripAt(hover.screen)) ? 'grab'
       : target ? resizeTargetCursor(target) : hover && stickyReactionAt(hover.screen) ? 'pointer' : toolCursor(current.current);
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   }
@@ -4848,6 +4884,48 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return shapeRotationDrag?.objectId === id && canEdit && tool === 'select' && !prototypeLink && !notePlacement
       && !editing.current && selectedIds.length === 1 && selectedIds[0] === id;
   }
+
+  function canStartConnectorAttachment(id: string) {
+    const { connectorAttachmentDrag, canEdit, tool, selectedIds, prototypeLink, notePlacement } = current.current;
+    return connectorAttachmentDrag?.objectId === id && canEdit && tool === 'select' && !prototypeLink && !notePlacement
+      && !editing.current && selectedIds.length === 1 && selectedIds[0] === id;
+  }
+
+  function connectorScreenGrips(object: BoardObject, objects: ReadonlyMap<string, BoardObject>, camera: Viewport) {
+    const geometry = connectionGeometry(object, objects);
+    const from = toScreen(geometry.start, camera);
+    const to = toScreen(geometry.end, camera);
+    return distance(from, to) >= connectorGripRadius * 4 ? [from, to] as const : undefined;
+  }
+
+  function connectorGripAt(screen: Vector) {
+    const id = current.current.connectorAttachmentDrag?.objectId;
+    const object = id && canStartConnectorAttachment(id) ? objectsById.current.get(id) : undefined;
+    if (!object) return;
+    const grips = connectorScreenGrips(object, objectsById.current, viewport.current);
+    if (!grips) return;
+    const edge = distance(screen, grips[0]) <= connectorGripRadius + 3 ? 'from'
+      : distance(screen, grips[1]) <= connectorGripRadius + 3 ? 'to' : undefined;
+    if (edge) {
+      const fixed = toWorld(grips[edge === 'from' ? 1 : 0], viewport.current);
+      return { object, edge, fixed } as const;
+    }
+  }
+
+  function cancelConnectorAttachment(canvas: HTMLCanvasElement) {
+    if (interaction.current?.kind !== 'connector-attachment') return;
+    resetCameraGesture(canvas);
+    requestDraw();
+  }
+
+  useLayoutEffect(() => {
+    const canvas = surface.current;
+    const action = interaction.current;
+    if (canvas && action?.kind === 'connector-attachment' && (!canStartConnectorAttachment(action.object.id) || !action.current())) {
+      cancelConnectorAttachment(canvas);
+    }
+  }, [props.connectorAttachmentDrag?.objectId, props.objects, props.canEdit, props.tool, props.selectedIds,
+    props.prototypeLink, props.notePlacement]);
 
   function rotationGripAt(screen: Vector) {
     const id = current.current.shapeRotationDrag?.objectId;
@@ -5130,6 +5208,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       requestDraw();
       return;
     }
+    const connectorGrip = !touching && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey
+      && !event.shiftKey ? connectorGripAt(screen) : undefined;
+    if (connectorGrip) {
+      const prepared = current.current.connectorAttachmentDrag?.prepare(connectorGrip.edge);
+      if (!prepared) { resetCameraGesture(canvas); return; }
+      interaction.current = { kind: 'connector-attachment', ...connectorGrip, start, end: start, ...prepared };
+      canvas.style.cursor = 'grabbing';
+      event.preventDefault();
+      requestDraw();
+      return;
+    }
     const rotationObject = !touching && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey
       ? rotationGripAt(screen) : undefined;
     if (rotationObject) {
@@ -5368,6 +5457,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     const point = toWorld(screen, viewport.current);
+    if (action?.kind === 'connector-attachment') {
+      if (activePointer.current !== event.pointerId) return;
+      if (!canStartConnectorAttachment(action.object.id) || !action.current()) {
+        cancelConnectorAttachment(event.currentTarget);
+        return;
+      }
+      const candidate = hitTest(point, true, false, true);
+      action.end = point;
+      action.targetId = candidate && action.accepts(candidate.id) ? candidate.id : undefined;
+      requestDraw();
+      return;
+    }
     if (action?.kind === 'rotate-shape') {
       if (!canStartShapeRotation(action.object.id) || !action.current()) {
         cancelShapeRotation(event.currentTarget);
@@ -5558,6 +5659,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         const translation = objectDragTranslation(action);
         if (translation) action.place(translation);
         else current.current.onInteractionError?.('Placez toute la copie dans les limites visibles du tableau.');
+      }
+      return;
+    }
+    if (action?.kind === 'connector-attachment') {
+      const screen = localPoint(event, canvas);
+      const { width, height } = dimensions.current;
+      if (save && event.button === 0 && contains({ x: 0, y: 0, width, height }, screen)
+        && canStartConnectorAttachment(action.object.id) && action.current()) {
+        const point = toWorld(screen, viewport.current);
+        const candidate = hitTest(point, true, false, true);
+        if (candidate && action.accepts(candidate.id) && distance(action.start, point) * viewport.current.zoom > contextDragThreshold) {
+          action.place(candidate.id);
+        }
       }
       return;
     }
@@ -5760,6 +5874,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (current.current.selectionToolbarFocus) current.current.selectionToolbarFocus.current = null;
     const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink, notePlacement, onNotePlacementDone } = current.current;
     const canvas = event.currentTarget;
+    if (interaction.current?.kind === 'connector-attachment') {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelConnectorAttachment(canvas);
+      }
+      return;
+    }
     if (interaction.current?.kind === 'rotate-shape') {
       if (event.key === 'Escape') {
         event.preventDefault();

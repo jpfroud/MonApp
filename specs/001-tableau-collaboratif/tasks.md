@@ -375,7 +375,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 ## Reconnecter une extrémité d’un connecteur
 
 - [x] Confirmer, annuler et rétablir le rebranchement au serveur et publier la géométrie existante. Vérifier la concurrence, les droits et l’historique de deux rebranchements successifs. [Contrat](contracts/connector-attachments.md) · [Produit](../../tests/product/connector-attachments.test.mjs)
-- [ ] Raccorder les poignées, l’aperçu au pointeur et l’historique du canevas. Vérifier l’abandon et le retrait d’accès.
+- [x] Raccorder les poignées, le clavier, l’aperçu en attente et l’historique du canevas. Vérifier l’abandon, la forme transparente, la livraison différée de la confirmation et les contrôles de droits du serveur. [Navigateurs](../../tests/browser/canvas-connector-attachments.spec.mjs) · [Produit](../../tests/product/connector-attachments.test.mjs).
 
 ## Sauvegarder plusieurs tableaux depuis la bibliothèque
 

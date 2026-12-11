@@ -67,6 +67,7 @@ import type { SpaceSelection } from './WorkspaceLibrary';
 import { downloadFile, encodeImageCrop, imageFromFile, isLocalImageType, localImageDropBatchLimit, localImageFileLimit, placeImageDropBatch } from './board-files';
 import { ImageCropDialog, type ImageCropRect } from './ImageCropDialog';
 import { isImageCropRect } from './image-crop-geometry';
+import { connectorAttachmentAnchor, connectorAttachmentEligible, connectorAttachmentPatch, connectorAttachmentShape } from '../server/connector-attachments.mjs';
 import { downloadLibraryNativeArchives, libraryArchiveSelectionLimit } from './library-native-archives';
 import { boardSelectionMermaid } from './board-mermaid-export';
 import { boardMindmapSelectionMermaid } from './board-mindmap-mermaid-export';
@@ -1614,8 +1615,12 @@ type ImageCropSource = { originalUrl: string; pixelWidth: number; pixelHeight: n
 type ImageCropCommand = { proof: string; crop: ImageCropRect; outputUrl: string } | { action: 'undo' | 'redo'; previousId: string };
 type ImageCropReceipt = { requestId: string; objectId: string; generation: number; revision: number; version: number | null;
   action: 'crop' | 'undo' | 'redo' };
+type ConnectorAttachmentEnd = 'from' | 'to';
+type ConnectorAttachmentInput = { action: 'reattach'; connectorId: string; observedRevision: number; end: ConnectorAttachmentEnd;
+  destinationId: string; anchor: string } | { action: 'undo' | 'redo'; previousRequestId: string };
+type ConnectorAttachmentReceipt = { requestId: string; connectorId: string; revision: number };
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'sticky-tags' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'image-crop' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'object-link' | 'quick-destination' | 'sticky-tags' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'image-crop' | 'connector-attachment' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type NoteTagsDialog = { id: string; scope: string; connection: WebSocket; epoch: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
@@ -1638,6 +1643,7 @@ const noteClusterNotice: Record<NoteClusterEndpoint, string> = {
 };
 type ConnectorStepIntent = { action: 'insert'; connectorId: string; observedRevision: number; anchor: string }
   | { action: 'undo' | 'redo'; previousRequestId: string };
+type ConnectorAttachmentPreview = { source: BoardObject; patch: Partial<BoardObject> };
 type ConnectorStepReceipt = { requestId: string; connectorId: string; stepId: string; lastRevision: number };
 type BoardCameraCommand = CameraCommand & { propertyFocusFrom?: Element | null; keepRevealedBounds?: boolean };
 type ConnectorStepAttempt = {
@@ -1654,6 +1660,7 @@ interface HistoryEntry {
   copiedStyle?: true;
   connectedShape?: ConnectedShapeGuard;
   connectorStep?: { requestId: string; draftScope: string };
+  connectorAttachment?: { requestId: string; draftScope: string; connectorId: string };
   stickyLockBatch?: { draftScope: string; items: StickyLockTarget[] };
   stickyUnlockAll?: { draftScope: string; requestId: string };
   tableIndependentCopy?: { draftScope: string; requestId: string; objectId: string };
@@ -3303,6 +3310,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [noteEditorBadges, setNoteEditorBadges] = useState<boolean>();
   const [stickyInformationSupported, setStickyInformationSupported] = useState(false);
   const [imageCropSupported, setImageCropSupported] = useState(false);
+  const [connectorAttachmentSupported, setConnectorAttachmentSupported] = useState(false);
   const [stickyInformation, setStickyInformation] = useState<StickyInformationTarget>();
   const [stickyInformationResult, setStickyInformationResult] = useState<{ target: StickyInformationTarget; data?: StickyInformation }>();
   const [replaceVisible, showReplace] = useState(false);
@@ -4971,6 +4979,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setNoteEditorBadges(data.noteEditorBadges);
             setStickyInformationSupported(data.stickyInformation === true);
             setImageCropSupported(data.imageCropActions === true);
+            setConnectorAttachmentSupported(data.connectorAttachmentActions === true);
             setStickyInformation(undefined);
             noteEditorChange.current?.(data.revision);
             backgroundChanges.current++;
@@ -7735,11 +7744,109 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [authorizeImageCrop, captureImageCropLease, sync, writeImageCrop]);
 
+  const [connectorAttachmentPending, setConnectorAttachmentPending] = useState<{ scope: string; revision?: number; preview?: ConnectorAttachmentPreview }>();
+  const [connectorAttachmentError, setConnectorAttachmentError] = useState<string>();
+  const connectorAttachmentFlight = useRef<AbortController | null>(null);
+  const connectorAttachmentRetry = useRef<{ key: string; scope: string; requestId: string } | undefined>(undefined);
+  const connectorAttachmentScope = connectorAttachmentSupported && canEdit && canReplicateContent && workshopShapesAllowed && status === 'live'
+    && sync.ready && sync.writeAllowed && !declaredCanvasBounds && !privateRoundActive && !breakoutSession
+    && !presenting && !sharedCanvas && !sharedPresentation && !presentationOffer && !prototypeLink && !coverPicking
+    ? sync.draftScope : undefined;
+  const connectorAttachmentScopeRef = useRef(connectorAttachmentScope);
+  connectorAttachmentScopeRef.current = connectorAttachmentScope;
+  useLayoutEffect(() => () => { connectorAttachmentFlight.current?.abort(); }, [connectorAttachmentScope]);
+  const connectorAttachmentBusy = Boolean(connectorAttachmentPending && connectorAttachmentPending.scope === connectorAttachmentScope
+    && (connectorAttachmentPending.revision === undefined || connectorAttachmentPending.revision > revision));
+  const connectorAttachmentPreview = connectorAttachmentBusy ? connectorAttachmentPending?.preview : undefined;
+  useLayoutEffect(() => {
+    if (connectorAttachmentPending && !connectorAttachmentBusy) setConnectorAttachmentPending(undefined);
+  }, [connectorAttachmentBusy, connectorAttachmentPending]);
+
+  const connectorAttachmentCurrent = useCallback((scope: string, connection: WebSocket) => {
+    const { local, shared, offerId } = diagramPresentation.current;
+    return connectorAttachmentScopeRef.current === scope && sync.draftScope === scope && !sync.terminal && sync.ready && sync.writeAllowed
+      && socket.current === connection && connection.readyState === WebSocket.OPEN && replication.current.allowed
+      && !logoutPending.current && !cursorChatPrivate.current && !liveBreakoutSession.current && !breakoutNavigation.current
+      && !local && !shared && !offerId && !activeDiagram.current && !prototypeReading.current && !coverPickingRef.current
+      && workshopToolAllowed('shapes') && checkOrganizationProof.current();
+  }, [logoutPending, sync, workshopToolAllowed]);
+
+  const writeConnectorAttachment = useCallback(async (connectorId: string, command: ConnectorAttachmentInput,
+    options: { history?: HistoryEntry; preview?: ConnectorAttachmentPreview } = {}) => {
+    const { history, preview } = options;
+    const scope = connectorAttachmentScopeRef.current;
+    const connection = socket.current;
+    if (!scope || !connection || !connectorAttachmentCurrent(scope, connection) || connectorAttachmentFlight.current || connectorAttachmentBusy
+      || (history && ((history.afterRevision ?? 0) > sync.revision || history.connectorAttachment?.draftScope !== scope))) return;
+    const key = JSON.stringify(command);
+    const previous = connectorAttachmentRetry.current;
+    const attempt = previous?.key === key && previous.scope === scope ? previous : { scope, key, requestId: crypto.randomUUID() };
+    connectorAttachmentRetry.current = attempt;
+    const controller = new AbortController();
+    connectorAttachmentFlight.current = controller;
+    const pending = { scope, preview };
+    setConnectorAttachmentPending(pending);
+    setConnectorAttachmentError(undefined);
+    let confirmed = false;
+    const order = ++sync.historyOrder;
+    const current = () => !controller.signal.aborted && connectorAttachmentCurrent(scope, connection);
+    try {
+      for (let retry = true; ; retry = false) {
+        try {
+          const { receipt } = await request<{ receipt: ConnectorAttachmentReceipt }>(`${noteClusterPath}/connector-attachments`, 'POST',
+            { ...command, draftScope: scope, requestId: attempt.requestId },
+            AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': user.id });
+          if (!current()) return;
+          if (receipt?.requestId !== attempt.requestId || receipt.connectorId !== connectorId || !Number.isSafeInteger(receipt.revision)) {
+            throw new Error('Le raccordement n’a pas pu être confirmé.');
+          }
+          connectorAttachmentRetry.current = undefined;
+          confirmed = true;
+          setConnectorAttachmentPending(previous => previous === pending ? { ...pending, revision: receipt.revision } : previous);
+          const entry: HistoryEntry = { order, afterRevision: receipt.revision, undo: [], redo: [], atomic: false,
+            connectorAttachment: { requestId: receipt.requestId, draftScope: scope, connectorId } };
+          if (command.action === 'undo') {
+            setUndoHistory(entries => entries.filter(item => item !== history));
+            if (sync.historyOrder === order) setRedoHistory(entries => [...entries, entry]);
+          } else {
+            setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
+            if (command.action === 'redo') setRedoHistory(entries => entries.filter(item => item !== history));
+            else if (sync.historyOrder === order) setRedoHistory([]);
+          }
+          return true;
+        } catch (error) {
+          if (!current()) return;
+          const definitive = error instanceof ApiRequestError && error.status < 500;
+          if (definitive) {
+            connectorAttachmentRetry.current = undefined;
+            if (history && error.status === 409 && error.details && typeof error.details === 'object' && 'code' in error.details
+              && error.details.code === 'connector_attachment_changed') {
+              const from = command.action === 'undo' ? setUndoHistory : setRedoHistory;
+              from(entries => entries.filter(item => item !== history));
+            }
+          }
+          if (definitive || !retry) {
+            const message = errorText(error);
+            setConnectorAttachmentError(message);
+            setNotice(message);
+            return;
+          }
+        }
+      }
+    } finally {
+      if (connectorAttachmentFlight.current === controller) {
+        connectorAttachmentFlight.current = null;
+        if (!confirmed) setConnectorAttachmentPending(previous => previous === pending ? undefined : previous);
+      }
+    }
+  }, [connectorAttachmentBusy, connectorAttachmentCurrent, noteClusterPath, sync, user.id]);
+
   const performUndo = useCallback(() => {
     const entry = undoHistory.at(-1);
     if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
       || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
-      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
+      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current || connectorAttachmentFlight.current
+      || connectorAttachmentBusy) return;
     const tableCopy = tableCopyAttempt.current;
     if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
     if (tableCopyLookup.current) return;
@@ -7759,6 +7866,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (entry.imageCrop) { void changeImageCropHistory(entry, 'undo'); return; }
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
+    if (entry.connectorAttachment) {
+      void writeConnectorAttachment(entry.connectorAttachment.connectorId, { action: 'undo', previousRequestId: entry.connectorAttachment.requestId }, { history: entry });
+      return;
+    }
     if (entry.richText) { void changeRichTextHistory(entry, 'undo'); return; }
     if (entry.richCell) { void changeRichCellHistory(entry, 'undo'); return; }
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'undo'); return; }
@@ -7801,14 +7912,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
+    connectorAttachmentBusy,
     changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
-    enqueueOperations, members, sync, undoHistory]);
+    enqueueOperations, members, sync, undoHistory, writeConnectorAttachment]);
 
   const performRedo = useCallback(() => {
     const entry = redoHistory.at(-1);
     if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
       || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
-      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
+      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current || connectorAttachmentFlight.current
+      || connectorAttachmentBusy) return;
     const tableCopy = tableCopyAttempt.current;
     if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
     if (tableCopyLookup.current) return;
@@ -7832,6 +7945,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'redo'); return; }
+    if (entry.connectorAttachment) {
+      void writeConnectorAttachment(entry.connectorAttachment.connectorId, { action: 'redo', previousRequestId: entry.connectorAttachment.requestId }, { history: entry });
+      return;
+    }
     if (entry.objectConversion) {
       if ((entry.afterRevision ?? 0) <= sync.revision) {
         void convertSelectedObject(entry.objectConversion.objectId, entry.objectConversion.type, { direction: 'redo', history: entry });
@@ -7898,8 +8015,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
+    connectorAttachmentBusy,
     changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
-    presenting, privateRoundActive, redoHistory, sync]);
+    presenting, privateRoundActive, redoHistory, sync, writeConnectorAttachment]);
 
   async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
     const draftScope = sync.draftScope;
@@ -10519,7 +10637,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && (gridAreaPreview.revision === undefined || revision < gridAreaPreview.revision) ? gridAreaPreview.changes : undefined;
   const gridAreaSettling = gridAreaBusy || pendingGridPreview !== undefined;
   const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || richCellWriting || noteClusterBusy
-    || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting;
+    || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting || connectorAttachmentBusy;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const zoomLabel = `${zoomPercent}%`;
   const panelTitles: Record<Panel, string> = { outline: 'Plan du tableau', properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', workshop: 'Atelier' };
@@ -11514,6 +11632,65 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id));
   }
 
+  function connectorAttachmentSource(connector?: BoardObject) {
+    if (!connectorAttachmentScope || !connector?.fromId || !connector.toId) return;
+    const from = sync.objects.get(connector.fromId);
+    const to = sync.objects.get(connector.toId);
+    if (!from || !to || !connectorAttachmentEligible(connector, from, to)
+      || [connector, from, to].some(object => sync.objects.get(object.id) !== object || sync.pendingByObject.has(object.id)
+        || linkedCopyIds.has(object.id) || mindMapView.hidden.has(object.id))) return;
+    return { connector, from, to };
+  }
+
+  function connectorAttachmentDestination(id: string, from: BoardObject, to: BoardObject) {
+    const object = sync.objects.get(id);
+    if (!object || object.id === from.id || object.id === to.id || !connectorAttachmentShape(object)
+      || sync.pendingByObject.has(id) || linkedCopyIds.has(id) || mindMapView.hidden.has(id)) return;
+    return object;
+  }
+
+  function prepareConnectorAttachment(connector: BoardObject, end: ConnectorAttachmentEnd) {
+    const source = connectorAttachmentSource(connector);
+    const scope = connectorAttachmentScope;
+    const connection = socket.current;
+    if (!source || !scope || !connection || connectorAttachmentBusy || !connectorAttachmentCurrent(scope, connection)) return;
+    const { from, to } = source;
+    const selection = selectionContext.current;
+    const observedRevision = sync.revision;
+    const confirmedObjects = [connector, from, to];
+    const current = () => selectionContext.current === selection && connectorAttachmentCurrent(scope, connection)
+      && confirmedObjects.every(object => sync.objects.get(object.id) === object && !sync.pendingByObject.has(object.id));
+    const commit = (id: string) => {
+      const destination = current() && connectorAttachmentDestination(id, from, to);
+      if (!destination) return;
+      return writeConnectorAttachment(connector.id, { action: 'reattach', connectorId: connector.id, observedRevision, end,
+        destinationId: destination.id, anchor: connectorAttachmentAnchor(connector, from, to, destination) },
+      { preview: { source: connector, patch: connectorAttachmentPatch(connector, from, to, destination, end).after } });
+    };
+    return { current, accepts: (id: string) => Boolean(connectorAttachmentDestination(id, from, to)),
+      place: (id: string) => { void commit(id); }, commit };
+  }
+
+  const [connectorAttachmentDraft, setConnectorAttachmentDraft] = useState<{ connectorId: string; end: ConnectorAttachmentEnd; destinationId: string }>();
+  const activeAttachment = dialog === 'connector-attachment' && connectorAttachmentDraft?.connectorId === selected?.id
+    ? connectorAttachmentSource(selected) : undefined;
+  const attachmentCandidates = activeAttachment ? objects.filter(object =>
+    connectorAttachmentDestination(object.id, activeAttachment.from, activeAttachment.to)) : [];
+  const closeConnectorAttachment = useCallback(() => {
+    setConnectorAttachmentDraft(undefined);
+    setDialog(mode => mode === 'connector-attachment' ? null : mode);
+  }, []);
+  useLayoutEffect(() => {
+    if (dialog === 'connector-attachment' && !activeAttachment && !connectorAttachmentBusy) closeConnectorAttachment();
+  }, [activeAttachment, closeConnectorAttachment, connectorAttachmentBusy, dialog]);
+
+  function openConnectorAttachment(connector: BoardObject) {
+    if (selected !== connector || connectorAttachmentBusy || !connectorAttachmentSource(connector)) return;
+    setConnectorAttachmentError(undefined);
+    setConnectorAttachmentDraft({ connectorId: connector.id, end: 'to', destinationId: '' });
+    setDialog('connector-attachment');
+  }
+
   function canCropImage(object: BoardObject | undefined): object is BoardObject & { url: string } {
     return Boolean(imageCropScope && object?.type === 'image' && object.url && /^data:image\/(png|webp);base64,/iu.test(object.url)
       && !object.locked && object.opacity !== 0 && !object.frameParentId && !object.groupId && !object.rotationActive
@@ -11667,6 +11844,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if (canChangeShape(single)) add('Objet', 'Changer la forme', 'rectangle', () => openShapeChange(single));
       if (canCropImage(single)) add('Objet', 'Recadrer l’image', 'frame', () => void openImageCrop(single));
+      if (single && connectorAttachmentSource(single) && !connectorAttachmentBusy) {
+        add('Objet', 'Raccorder une extrémité', 'connector', () => openConnectorAttachment(single));
+      }
       if (canFormatObjectText(single)) {
         add('Objet', 'Format du texte', 'text', () => setRichTextEditRequest({ id: single.id }));
         add('Objet', 'Alignement du texte', 'alignText', () => setBoardContext({ ...context, textAlignment: true }));
@@ -11849,7 +12029,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectedReactionSummary = selectedReactionCounts ? selectedReactionCounts.map(({ kind, count }) =>
     `${reactionChoices.find(choice => choice.kind === kind)?.label ?? ''} ${count}`).join(', ') : '';
   const cropToolbarImage = canCropImage(selected) ? selected : undefined;
-  const selectionToolbar = selectionToolbarEnabled && (formattingTarget || toolbarFrame || stickySelectionLock || cropToolbarImage
+  const attachmentToolbar = !connectorAttachmentBusy && connectorAttachmentSource(selected);
+  const selectionToolbar = selectionToolbarEnabled && (formattingTarget || toolbarFrame || stickySelectionLock || cropToolbarImage || attachmentToolbar
     || canFormatStickySelection || packingAvailable || alignmentAvailable || imageSizeAvailable || canvasTouchInput || selectedReactionSummary)
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
@@ -11887,6 +12068,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       menuAction={<>
         {cropToolbarImage && <IconButton icon="frame" label="Recadrer l’image"
           onClick={event => void openImageCrop(cropToolbarImage, event.currentTarget)}/>}
+        {attachmentToolbar && <IconButton icon="connector" label="Raccorder une extrémité"
+          onClick={() => openConnectorAttachment(attachmentToolbar.connector)}/>}
         {canChangeShape(formattingTarget) && <IconButton icon="rectangle" label="Changer la forme"
           onClick={() => openShapeChange(formattingTarget)}/>}
         {canFormatObjectText(formattingTarget) && <SelectionMenuButton label="Alignement du texte" icon="alignText" large={canvasTouchInput}
@@ -12153,6 +12336,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           shapeRotationDrag={selectedIds.length === 1 && canRotateShape(selected) && !declaredCanvasBounds
             && !dialog && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking
             ? { objectId: selected.id, prepare: prepareShapeRotationDrag } : undefined}
+          connectorAttachmentDrag={attachmentToolbar && !dialog ? { objectId: attachmentToolbar.connector.id,
+            prepare: end => prepareConnectorAttachment(attachmentToolbar.connector, end) } : undefined}
+          connectorAttachmentPreview={connectorAttachmentPreview}
           stickySketchMode={canvasSketchScope ? {
             note: canvasSketchScope.note, saving: stickySketchSaving,
             isCurrent: () => currentCanvasStickySketch(canvasSketchScope),
@@ -12981,6 +13167,34 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           restoreFocus={imageCropFocus}>
           <p role={imageCropError ? 'alert' : 'status'}>{imageCropError || 'Chargement de l’image originale…'}</p>
         </Dialog>)}
+    {activeAttachment && connectorAttachmentDraft && <Dialog title="Raccorder une extrémité" icon="connector"
+      onClose={closeConnectorAttachment} dismissible={!connectorAttachmentBusy}
+      restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[data-testid="board-canvas"]')}>
+      <form className="dialog-form" onSubmit={event => {
+        event.preventDefault();
+        const change = prepareConnectorAttachment(activeAttachment.connector, connectorAttachmentDraft.end);
+        void change?.commit(connectorAttachmentDraft.destinationId)?.then(saved => { if (saved) closeConnectorAttachment(); });
+      }}>
+        <label>Extrémité<select value={connectorAttachmentDraft.end} disabled={connectorAttachmentBusy}
+          onChange={event => setConnectorAttachmentDraft({ ...connectorAttachmentDraft,
+            end: event.currentTarget.value === 'from' ? 'from' : 'to', destinationId: '' })}>
+          <option value="from">Départ</option><option value="to">Arrivée</option>
+        </select></label>
+        <label>Nouvelle forme<select value={connectorAttachmentDraft.destinationId} disabled={connectorAttachmentBusy}
+          onChange={event => setConnectorAttachmentDraft({ ...connectorAttachmentDraft, destinationId: event.currentTarget.value })}>
+          <option value="">Sélectionner une forme</option>
+          {attachmentCandidates.map(object => <option value={object.id} key={object.id}>
+            {object.text?.trim() || `${objectLabels[object.type]} (${Math.round(object.x)}, ${Math.round(object.y)})`}
+          </option>)}
+        </select></label>
+        {connectorAttachmentError && <p role="alert">{connectorAttachmentError}</p>}
+        <div className="dialog-actions">
+          <button type="submit" className="button button-primary" disabled={connectorAttachmentBusy || !connectorAttachmentDraft.destinationId}>
+            {connectorAttachmentBusy ? 'Raccordement…' : 'Raccorder'}
+          </button>
+        </div>
+      </form>
+    </Dialog>}
     {quickTagsNote && <Dialog title="Étiquettes du post-it" icon="tag" onClose={closeQuickNoteTags} initialFocus={quickTagsInput}>
       <StickyTags key={quickTagsNote.id} tags={quickTagsNote.tags ?? []} canEdit available={boardTags} update={writeQuickNoteTags}
         inputRef={quickTagsInput} showHeading={false}/>
