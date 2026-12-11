@@ -1763,8 +1763,9 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   return { image, width, height };
 }
 
-export async function renderBoardImage(objects: BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>): Promise<Blob> {
-  return (await renderBoardRaster(objects, 'image/png', 4_096, undefined, objects, formats)).image;
+export async function renderBoardImage(objects: BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
+  referenceScene: readonly BoardObject[] = objects, area?: FrameBounds): Promise<Blob> {
+  return (await renderBoardRaster(objects, 'image/png', 4_096, area, referenceScene, formats)).image;
 }
 
 export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,

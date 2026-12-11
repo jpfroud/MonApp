@@ -368,6 +368,60 @@ test('a reader fits the selection from its menu and Alt+2 without changing the b
   } finally { await context.close(); }
 });
 
+test('a reader exports only the selected scene in PNG and SVG from the context menu', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, acceptDownloads: true });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Célia Export'), registerByApi(reader, 'Ari Lecture')]);
+    const frame = { id: randomUUID(), type: 'frame', text: 'ÉlanBleu', x: 10, y: -60, w: 190, h: 110 };
+    const scene = [
+      { id: randomUUID(), type: 'sticky', text: 'AtlasVert', x: -250, y: -70, w: 175, h: 140 },
+      frame,
+      { id: randomUUID(), type: 'rect', text: 'DansLeCadre', x: 42, y: -28, w: 135, h: 66, frameParentId: frame.id },
+      { id: randomUUID(), type: 'sticky', text: 'TémoinTransparent', x: 49, y: -17, w: 55, h: 40, opacity: 0, frameParentId: frame.id },
+      { id: randomUUID(), type: 'sticky', text: 'TémoinHorsLimites', x: 950, y: -8, w: 100, h: 88, frameParentId: frame.id },
+      { id: randomUUID(), type: 'sticky', text: 'TémoinEnDehors', x: 280, y: 170, w: 180, h: 130 },
+    ];
+    const id = await makeBoard(page, 'Essai de sélection', scene);
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
+    const bounds = await page.request.patch(`/api/boards/${id}/appearance/canvas-bounds`, {
+      headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 1600, height: 900 }, draftScope },
+    });
+    expect(bounds.status()).toBe(200);
+    await grantByApi(page, id, email, 'viewer');
+    const { canvas, view, writes } = await openBoard(reader, id);
+    const before = await snapshot(reader, id);
+    const first = { x: -190, y: -15 };
+    await canvas.click({ position: await positionAt(canvas, view(), first) });
+    await canvas.click({ position: await positionAt(canvas, view(), { x: 12, y: -10 }), modifiers: ['Shift'] });
+
+    async function download(format) {
+      await rightAt(canvas, view(), first);
+      await action(objectActions(reader), 'Exporter la sélection en image').click();
+      const formats = reader.getByRole('menu', { name: 'Exporter la sélection en image' });
+      await expect(action(formats, 'Télécharger en PNG')).toBeFocused();
+      const [file] = await Promise.all([reader.waitForEvent('download'), action(formats, `Télécharger en ${format}`).press('Enter')]);
+      expect(file.suggestedFilename()).toBe(`Essai de sélection-selection.${format.toLowerCase()}`);
+      return readFile(await file.path());
+    }
+
+    const svg = (await download('SVG')).toString('utf8');
+    expect(svg).toContain('AtlasVert');
+    expect(svg).toContain('ÉlanBleu');
+    expect(svg).toContain('DansLeCadre');
+    expect(svg).not.toContain('TémoinTransparent');
+    expect(svg).not.toContain('TémoinHorsLimites');
+    expect(svg).not.toContain('TémoinEnDehors');
+    const png = await download('PNG');
+    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect(png.readUInt32BE(16)).toBeGreaterThan(900);
+    expect(png.readUInt32BE(16)).toBeLessThan(1100);
+    expect(await snapshot(reader, id)).toEqual(before);
+    expect(writes).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('a reader zooms an arbitrary area in and out without changing the board', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {

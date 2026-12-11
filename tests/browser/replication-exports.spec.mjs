@@ -93,10 +93,12 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
       await releaseModule.promise;
       await route.continue();
     });
-    await button(editor, 'Options du tableau').click();
-    await showBoardOptionsGroup(editor, 'Exporter');
+    await canvas.press('Shift+F10');
+    const imageCommand = editor.getByRole('menuitem', { name: 'Exporter la sélection en image', exact: true });
+    await imageCommand.click();
     const [started] = await Promise.all([
-      editor.waitForRequest(request => isSvgModule(new URL(request.url()))), button(editor, svgCommand).click(),
+      editor.waitForRequest(request => isSvgModule(new URL(request.url()))),
+      editor.getByRole('menuitem', { name: 'Télécharger en SVG', exact: true }).click(),
     ]);
     expect(await held.promise).toBe(started.url());
     expect(editorDownloads).toEqual([]);

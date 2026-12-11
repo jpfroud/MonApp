@@ -74,7 +74,7 @@ import { placeExternalBoardPaste, prepareExternalBoardPaste, type ExternalBoardP
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
-import { isLabelRotationType, isShapeRotationTarget, shapeRotationDegrees, type RotatableObject } from '../server/shape-rotation.mjs';
+import { isLabelRotationType, isShapeRotationTarget, rotatedShapeBounds, shapeRotationDegrees, type RotatableObject } from '../server/shape-rotation.mjs';
 import { isWorkshopCopySource, isWorkshopMixedCopyGroup, isWorkshopMixedCopySource, isWorkshopShapeTool, isWorkshopToolsState,
   workshopShapeBatchLimit, type WorkshopShapeBatchInput,
   type WorkshopShapeBatchReceipt, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt, type WorkshopToolsSelection,
@@ -142,7 +142,7 @@ import { frameAppearance, frameAppearanceProperties, type FrameAppearance as Fra
 import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
-type BoardContext = CanvasContextRequest & { invalidated?: boolean; shapeTargetSource?: 'text' | 'sticky' } & ({ anchor?: undefined }
+type BoardContext = CanvasContextRequest & { invalidated?: boolean; shapeTargetSource?: 'text' | 'sticky'; exportImages?: true } & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
 type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; anchor: Point; session: symbol; scope: string; frame?: BoardObject };
 type CanvasModule = typeof import('./Canvas');
@@ -8491,6 +8491,45 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     catch (error) { setNotice(errorText(error)); }
   }
 
+  async function exportSelectionImage(ids: readonly string[], format: 'png' | 'svg') {
+    try {
+      const epoch = requireExportAccess();
+      const roundEpoch = privateRoundEpoch.current;
+      const scope = sync.draftScope;
+      const roomAvailable = () => {
+        const { local, shared, offerId } = diagramPresentation.current;
+        return sync.draftScope === scope && !sync.terminal && !logoutPending.current && privateRoundEpoch.current === roundEpoch
+          && !cursorChatPrivate.current && !breakoutNavigation.current && !local && !shared && !offerId;
+      };
+      if (!roomAvailable()) return;
+      let selection = frameContentSelection(mindMapView.objects, ids).filter(object => object.opacity !== 0);
+      let area: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'> | undefined;
+      if (declaredCanvasBounds && !showOutsideCanvas) {
+        const limits = declaredCanvasBounds;
+        const indexed = new Map(objects.map(object => [object.id, object]));
+        const visible = selection.map(object => ({ object, bounds: isConnectionLine(object)
+          ? connectionLineBounds(object, indexed) : rotatedShapeBounds(object) }))
+          .filter(({ bounds: box }) => box.x <= limits.x + limits.w && box.y <= limits.y + limits.h
+            && box.x + box.w >= limits.x && box.y + box.h >= limits.y);
+        selection = visible.map(({ object }) => object);
+        if (visible.length) {
+          const padding = 32;
+          const x = Math.max(limits.x, Math.min(...visible.map(({ bounds: box }) => box.x)) - padding);
+          const y = Math.max(limits.y, Math.min(...visible.map(({ bounds: box }) => box.y)) - padding);
+          const right = Math.min(limits.x + limits.w, Math.max(...visible.map(({ bounds: box }) => box.x + box.w)) + padding);
+          const bottom = Math.min(limits.y + limits.h, Math.max(...visible.map(({ bounds: box }) => box.y + box.h)) + padding);
+          area = { x, y, w: right - x, h: bottom - y };
+        }
+      }
+      if (!selection.length) throw new Error('Aucun objet visible à exporter.');
+      const image = format === 'svg'
+        ? await (await import('./board-svg')).renderRichBoardSvg(selection, { area, referenceScene: objects }, scene.richTextFormats)
+        : await renderBoardImage(selection, scene.richTextFormats, objects, area);
+      if (!roomAvailable()) throw new Error('Le tableau a changé de mode pendant cet export. Relancez-le depuis le canevas.');
+      downloadBoardContent(epoch, image, `${board.name}-selection.${format}`);
+    } catch (error) { setNotice(errorText(error)); }
+  }
+
   async function exportFrameImage(frame: BoardObject, format: 'jpg' | 'svg' = 'jpg') {
     try {
       const epoch = requireExportAccess();
@@ -9598,8 +9637,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectionToolbarEnabled = contextMenuEnabled && tool === 'select' && selectedIds.length > 0
     && !notePlacement && !menu && !addMenuAnchor && !(compactBoard && showBoardPanel);
   const shapeMenuTarget = boardContext?.shapeTargetSource && boardContext.objectId ? getProjectedObject(sync, boardContext.objectId) : undefined;
+  const canExportSelectionImages = canReplicateContent && !presenting && !presentationOpen && !sharedPresentation && !presentationOffer
+    && !privateRoundActive && !navigationFrame;
   const selectionContextValid = !boardContext || (!boardContext.invalidated
     && (!boardContext.shapeTargetSource || (canConvertToShape(shapeMenuTarget) && shapeMenuTarget.type === boardContext.shapeTargetSource))
+    && (!boardContext.exportImages || canExportSelectionImages)
     && (boardContext.anchor
     ? selectionToolbarEnabled && boardContext.scope === sync.draftScope && boardContext.frameId === navigationFrame?.id
       && boardContext.selectedIds.length === selectedIds.length && boardContext.selectedIds.every((id, index) =>
@@ -9963,6 +10005,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (context.objectId) {
       if (!selection.some(object => object.id === context.objectId)) return [];
       const single = selection.length === 1 ? selection[0] : undefined;
+      if (context.exportImages) {
+        if (!canExportSelectionImages) return [];
+        return (['png', 'svg'] as const).map(format => ({ label: `Télécharger en ${format.toUpperCase()}`,
+          icon: <Icon name="download" size={16}/>, run: () => void exportSelectionImage(selection.map(object => object.id), format) }));
+      }
       if (context.shapeTargetSource) {
         if (!canConvertToShape(single) || single.type !== context.shapeTargetSource) return [];
         return ([['rect', 'Rectangle', 'rectangle'], ['ellipse', 'Ellipse', 'ellipse']] as const).map(([shapeTarget, label, icon]) => ({
@@ -10042,6 +10089,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
       }
       if (single) add('Presse-papiers', 'Copier le lien', 'link', () => void copyContextObjectLink(single.id));
+      if (canExportSelectionImages) add('Export', 'Exporter la sélection en image', 'download', () => setBoardContext({ ...context, exportImages: true }));
       if (canReplicateContent && selection.every(object => object.type === 'sticky')) {
         add('Export', 'Exporter les post-it en CSV', 'download', () => void downloadTextCsv(selection, 'post-it'));
       }
@@ -10398,7 +10446,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         </span>
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
-          label={boardContext.shapeTargetSource ? 'Convertir en forme' : boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
+          label={boardContext.exportImages ? 'Exporter la sélection en image' : boardContext.shapeTargetSource ? 'Convertir en forme'
+            : boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
           actions={availableContextActions} close={closeBoardContext}/>}
         {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <BoardContextMenu
           x={externalPaste.anchor.x} y={externalPaste.anchor.y} label="Collage externe" preview={externalPaste.plan.preview}
