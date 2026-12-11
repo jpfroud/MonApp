@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
-import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, invalid, isFormattingUpdate, operationInput, RequestError, signature, stickyFormattingBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
+import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, invalid, isFormattingUpdate, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { prepareCompetingWrites } from './visitor-note-history.mjs';
@@ -1040,6 +1040,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireUnlocked = false, validatedFrameBatch = false, validatedFrameDrop = false,
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
+    verifiedTableCopyRemoval = false,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -1173,7 +1174,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (object.type === 'frame' && (operation.kind === 'delete' || frameGeometryFields.some(key => Object.hasOwn(operation.patch, key)))
         && frameStages.hasPreparedFrame(boardId, object.id)) throw frameStageProtected();
       if (operation.kind === 'delete') {
-        if (object.type === 'table' && boardRichCells.read(boardId, object.id, current.created_revision)) throw richCellEditRequired();
+        if (object.type === 'table' && !verifiedTableCopyRemoval
+          && boardRichCells.read(boardId, object.id, current.created_revision)) throw richCellEditRequired();
         if (requireUnlocked && operation.expectedCreatedRevision !== undefined && object.locked) {
           throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
         }
@@ -2163,8 +2165,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (cellFormat && (object.type !== 'table' || !layout?.rowLayout)) {
       throw invalid('Un format de cellule doit désigner une grille typée avec des identifiants de lignes.');
     }
-    if (layout) tableFields.write(boardId, object.id, generation, object.text, layout.fields, layout.rowLayout);
+    const written = layout && tableFields.write(boardId, object.id, generation, object.text, layout.fields, layout.rowLayout);
     if (cellFormat) boardRichCells.write(boardId, object.id, generation, cellFormat);
+    return written;
   }
 
   function boardWithObjects(userId, name, payloads, { thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, details, presentationSequence, background,
@@ -3038,6 +3041,148 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (replicationRestricted(board)) {
       throw new RequestError(403, 'board_replication_restricted', 'La classification réserve l’accès aux fichiers au propriétaire du tableau.');
     }
+  }
+
+  const tableCopyConflict = () => new RequestError(409, 'table_copy_changed', 'La grille ou son historique a changé. Relisez le tableau.');
+
+  function tableCopyInput(value) {
+    const { action, id, draftScope, sourceId, sourceGeneration, observedRevision, objectId, previousId } = requireRecord(value);
+    const command = { action, id: identifier(id), draftScope: identifier(draftScope) };
+    if (action === 'copy' && Object.keys(value).length === 7 && Number.isSafeInteger(sourceGeneration)
+      && Number.isSafeInteger(observedRevision) && observedRevision >= 0) {
+      return { ...command, sourceId: identifier(sourceId), sourceGeneration, observedRevision, objectId: identifier(objectId) };
+    }
+    if ((action === 'undo' || action === 'redo') && Object.keys(value).length === 4) {
+      return { ...command, previousId: identifier(previousId) };
+    }
+    throw invalid('Commande de copie de grille invalide.');
+  }
+
+  const tableCopyDigest = value => createHash('sha256').update(signature(value)).digest('hex');
+
+  function tableCopyReceipt(board, userId, id) {
+    const row = statement.operationById.get(board.id, userId, id, board.draft_scope, id);
+    if (!row) return null;
+    const op = row.payload && JSON.parse(row.payload);
+    const proof = op?.tableIndependentCopy;
+    if (proof?.scopeDigest !== tableCopyDigest(board.draft_scope)) throw tableCopyConflict();
+    return { op, proof, receipt: { id, action: proof.action, objectId: op.object?.id ?? op.objectId,
+      generation: proof.generation, revision: row.revision } };
+  }
+
+  function tableCopyState(boardId, object, generation) {
+    const { fields, rowLayout } = tableFields.read(boardId, object.id, generation, object.text);
+    const format = boardRichCells.read(boardId, object.id, generation);
+    if (format && (!rowLayout || !fields
+      || signature(normalizeTableRichCellFormats(format.cells, object.text, fields, rowLayout)) !== signature(format))) throw tableCopyConflict();
+    return { layout: fields ? { fields, ...(rowLayout && { rowLayout }) } : undefined,
+      format, digest: tableCopyDigest([object, fields, rowLayout ?? null, format]) };
+  }
+
+  function activeTableCopyTarget(board, objectId, generation, observedRevision) {
+    const row = statement.objectById.get(board.id, objectId);
+    if (!row || row.deleted || row.created_revision !== generation || generation > observedRevision || observedRevision > board.revision
+      || boardSyncedCopies.isLinked(board.id, objectId, generation)
+      || competingObjectChanges({ boardId: board.id, objectId, revision: observedRevision, field: 'all' }, null)) throw tableCopyConflict();
+    const object = JSON.parse(row.payload);
+    if (object.type !== 'table' || object.frameParentId != null || object.groupId != null || object.rotationActive === true
+      || object.opacity === 0 || object.locked || object.w <= 0 || object.h <= 0) throw tableCopyConflict();
+    facilitatorLocks.requireMutable(board.id, objectId);
+    return object;
+  }
+
+  function requireTableCopyBounds(boardId, object) {
+    const { bounds } = boardCanvasBounds.read(boardId);
+    if (bounds && (object.x < -bounds.width / 2 || object.y < -bounds.height / 2
+      || object.x + object.w > bounds.width / 2 || object.y + object.h > bounds.height / 2)) throw tableCopyConflict();
+  }
+
+  function requireTableCopyRemovable(board, object, generation, fields) {
+    const ids = JSON.stringify([object.id]);
+    const view = tableSharedViews.state(board, object.id, generation, fields);
+    if (view.tag !== null || externalObjectLinks.get({ targets: ids, boardId: board.id, excluded: ids, structures: 1 })
+      || clusterComment.get(board.id, ids) || linkedStep.get(board.id, object.id, generation)
+      || visitorComments.has(board.id, object.id, generation)) throw tableCopyConflict();
+    requireReversibleRemoval(board.id, [object], [{ objectId: object.id, generation }], ids, tableCopyConflict);
+  }
+
+  function changeIndependentTableCopy(boardId, userId, value, principal) {
+    const command = tableCopyInput(value);
+    const { id, action, draftScope, previousId } = command;
+    const commandDigest = tableCopyDigest(command);
+    if (principal?.kind !== 'member' || principal.accountId !== userId || principal.accountPins?.length !== 1
+      || principal.accountPins[0] !== userId) throw new RequestError(403, 'table_copy_account_changed', 'Rouvrez le tableau avec le compte actif.');
+    return transaction(() => {
+      requireCurrentSession(userId, principal.sessionHash, Date.now());
+      const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
+      requireReplication(board);
+      if (privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
+      const replay = tableCopyReceipt(board, userId, id);
+      if (replay) {
+        if (replay.proof.commandDigest !== commandDigest) throw tableCopyConflict();
+        return { receipt: replay.receipt };
+      }
+
+      const revision = board.revision + 1;
+      const previous = previousId && tableCopyReceipt(board, userId, previousId);
+      const origin = action === 'redo' && previous?.proof.action === 'undo'
+        ? tableCopyReceipt(board, userId, previous.proof.creationId) : previous;
+      if (action !== 'copy' && (!origin?.op.object || origin.op.kind !== 'create')) throw tableCopyConflict();
+
+      let object, state, generation, retiredGeneration;
+      if (action === 'copy') {
+        const { sourceId, sourceGeneration, observedRevision, objectId } = command;
+        if (board.revision - observedRevision > 2048 || statement.objectById.get(boardId, objectId)) throw tableCopyConflict();
+        const source = activeTableCopyTarget(board, sourceId, sourceGeneration, observedRevision);
+        requireTableCopyBounds(boardId, source);
+        object = boardObjectInput({ ...source, id: objectId, x: source.x + 28, y: source.y + 28, locked: false });
+        state = tableCopyState(boardId, source, sourceGeneration);
+        generation = revision;
+      } else {
+        object = origin.op.object;
+        const oldGeneration = origin.receipt.generation;
+        if (action === 'undo') {
+          object = activeTableCopyTarget(board, object.id, oldGeneration, origin.receipt.revision);
+          generation = oldGeneration;
+        } else {
+          const row = statement.objectById.get(boardId, object.id);
+          if (previous.proof.action !== 'undo' || previous.receipt.objectId !== object.id || previous.receipt.generation !== oldGeneration
+            || !row?.deleted || row.created_revision !== oldGeneration) throw tableCopyConflict();
+          retiredGeneration = oldGeneration;
+          generation = revision;
+        }
+        state = tableCopyState(boardId, object, oldGeneration);
+        if (state.digest !== origin.proof.snapshotDigest) throw tableCopyConflict();
+      }
+
+      if (action === 'undo') requireTableCopyRemovable(board, object, generation, state.layout?.fields);
+      else requireTableCopyBounds(boardId, object);
+      const op = action === 'undo' ? { id, kind: 'delete', objectId: object.id, expectedCreatedRevision: generation }
+        : { id, kind: 'create', object };
+      const snapshotDigest = tableCopyDigest([object, state.layout?.fields ?? null, state.layout?.rowLayout ?? null, state.format]);
+      const proof = { action, scopeDigest: tableCopyDigest(draftScope), commandDigest, snapshotDigest, generation,
+        ...(action === 'undo' && { creationId: previousId }) };
+      const payload = JSON.stringify({ ...op, tableIndependentCopy: proof });
+      const time = revisionTime();
+      let fields;
+      const write = () => {
+        writeOperation(boardId, userId, op, payload, revision, time,
+          { requireUnlocked: true, captureForRecovery: false, verifiedTableCopyRemoval: action === 'undo' });
+        if (action !== 'undo') {
+          fields = writeTableCellSidecars(boardId, object, generation, state.layout, state.format);
+          if (retiredGeneration !== undefined && state.format) boardRichCells.write(boardId, object.id, retiredGeneration, null);
+        }
+      };
+      if (state.format && action !== 'copy') boardRichText.withPermit(boardId, object.id, write);
+      else write();
+      const commit = { op, revision, userId, ...(fields && { tableFields: fields }) };
+      const tableTextFormat = action === 'undo' ? undefined : state.format ?? undefined;
+      if (Buffer.byteLength(JSON.stringify({ type: 'op', ...commit, tableTextFormat })) > atomicLifecycleMessageLimit) {
+        throw invalid('La grille dépasse la taille disponible pour cette copie.');
+      }
+      statement.updateRevision.run(revision, time, boardId);
+      return { receipt: { id, action, objectId: object.id, generation, revision }, commit, tableTextFormat };
+    });
   }
 
   const stickyReactions = createStickyReactions(db);
@@ -3919,6 +4064,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     workshopTools,
     duplicateWorkshopShape,
     duplicateWorkshopShapeBatch,
+    changeIndependentTableCopy,
     convertBoardObject,
     boardReadGrants, boardNoteGrants,
     timelineMilestones,
