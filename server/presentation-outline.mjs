@@ -224,7 +224,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       };
     },
     pinnedObject(boardId, id, generation, kind) {
-      if (kind !== 'sticky' && kind !== 'text') return null;
+      if (kind !== 'sticky' && kind !== 'text' && kind !== 'frame') return null;
       const row = pinnedObject.get(boardId, id, generation, kind);
       return row && !linkedCopy(boardId, id, generation) ? JSON.parse(row.payload) : null;
     },

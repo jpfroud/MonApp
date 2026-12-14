@@ -190,6 +190,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.presentationOutlineFrames && { presentationOutlineFrames: true }),
       ...(client.presentationOutlineFocus && { presentationOutlineFocus: true }),
       ...(client.presentationOutlineParagraphFocus && { presentationOutlineParagraphFocus: true }),
+      ...(client.presentationOutlineFrameFocus && { presentationOutlineFrameFocus: true }),
       ...(client.objectShapeConversions && { objectShapeConversions: true }),
       ...(client.objectShapeConversionTargets && { objectShapeConversionTargets: true }),
       ...(client.objectShapeParagraphs && { objectShapeParagraphs: true }),
@@ -255,9 +256,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         && hasPresentationSession(client) && Boolean(workshopRights(client));
     },
     resolveOutlineTarget(client, id, generation, kind) {
-      if ((kind !== 'sticky' && kind !== 'text') || !client.presentationOutlineFocus || client.room.privateRoundActive || client.room.breakoutSession
-        || (kind === 'text' && !client.presentationOutlineParagraphFocus)
-        || !hasPresentationSession(client)) return null;
+      if (client.room.privateRoundActive || client.room.breakoutSession || !hasPresentationSession(client)) return null;
       const { user, hash } = client.session;
       const principal = client.ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: hash, accountPins: [user.id] };
       try { return store.resolvePresentationOutlineFocus(client.boardId, user.id, client.draftScope, id, generation, principal, kind); }
@@ -1525,6 +1524,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const presentationOutlineFrames = url.searchParams.getAll('presentationOutlineFrames');
       const presentationOutlineFocus = url.searchParams.getAll('presentationOutlineFocus');
       const presentationOutlineParagraphFocus = url.searchParams.getAll('presentationOutlineParagraphFocus');
+      const presentationOutlineFrameFocus = url.searchParams.getAll('presentationOutlineFrameFocus');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
       const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
       const noteEditors = url.searchParams.getAll('noteEditors');
@@ -1547,6 +1547,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const outlineFrames = outlineParagraphs && presentationOutlineFrames.length === 1 && presentationOutlineFrames[0] === '1';
       const canCreateParentAreas = accounts.length === 1 && parentAreas.length === 1 && parentAreas[0] === '1';
       const outlineFocus = outlineSupported && presentationOutlineFocus.length === 1 && presentationOutlineFocus[0] === '1';
+      const outlineParagraphFocus = outlineParagraphs && outlineFocus && presentationOutlineParagraphFocus.length === 1
+        && presentationOutlineParagraphFocus[0] === '1';
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
         canvasBounds: accounts.length === 1 && canvasBounds.length === 1 && canvasBounds[0] === '1',
@@ -1581,8 +1583,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationOutlineParagraphs: outlineParagraphs,
         presentationOutlineFrames: outlineFrames,
         presentationOutlineFocus: outlineFocus,
-        presentationOutlineParagraphFocus: outlineParagraphs && outlineFocus && presentationOutlineParagraphFocus.length === 1
-          && presentationOutlineParagraphFocus[0] === '1',
+        presentationOutlineParagraphFocus: outlineParagraphFocus,
+        presentationOutlineFrameFocus: outlineFrames && outlineParagraphFocus && presentationOutlineFrameFocus.length === 1
+          && presentationOutlineFrameFocus[0] === '1',
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         objectConversionTagReset: objectConversionTagReset.length === 1 && objectConversionTagReset[0] === '1',

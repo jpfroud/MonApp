@@ -241,6 +241,7 @@ test('shared paragraph focus is negotiated independently and clears when the pin
   const areaTarget = focus(1, { objectId: frame.id, generation: withFrame.steps.at(-1).generation });
   await expectRejection(host, 'outline-focus', areaTarget, 'shared_presentation_outline_unavailable');
   await expectRejection(host, 'outline-paragraph-focus', areaTarget, 'shared_presentation_outline_unavailable');
+  await expectRejection(host, 'outline-frame-focus', areaTarget, 'shared_presentation_outline_unavailable');
   await pin('remove', withFrame.version);
 
   send(host, 'outline-paragraph-focus', focus(1));
@@ -283,4 +284,183 @@ test('shared paragraph focus is negotiated independently and clears when the pin
   assert.equal((await closed)[0], 1008);
   assert.equal((await call(reader, path)).status, 404);
   assert.deepEqual(await scene(), beforeRemove);
+});
+
+const frameFeatures = ['presentationOutline', 'presentationOutlineParagraphs', 'presentationOutlineFrames',
+  'presentationOutlineFocus', 'presentationOutlineParagraphFocus', 'presentationOutlineFrameFocus'];
+
+async function frameFixture(t, withChild = false) {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path, { staticDir: null });
+  const connections = [];
+  t.after(async () => {
+    try { await Promise.all(connections.map(connection => connection.close())); }
+    finally { try { await app.close(); } finally { await database.close(); } }
+  });
+  const [owner, reader] = await Promise.all(['Lou Origine', 'Ari Lecture'].map(name => account(app.url, name)));
+  const headers = { 'X-MonApp-Account': owner.id, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
+  const call = (path, method = 'GET', body) => request(app.url, path, { cookie: owner.cookie, method, body, headers });
+  const start = { id: randomUUID(), type: 'frame', text: 'Départ', x: -610, y: 120, w: 440, h: 270 };
+  const area = { ...start, id: randomUUID(), text: 'Zone à montrer', x: 120 };
+  const paragraph = { id: randomUUID(), type: 'text', text: 'Conclusion', x: 100, y: -200, w: 160, h: 70 };
+  const objects = [start, area, paragraph];
+  if (withChild) objects.push({ ...paragraph, id: randomUUID(), text: 'Contenu de la zone', x: 180, y: 150, frameParentId: area.id });
+  const { board } = await response(call('/api/boards/import', 'POST', { name: 'Zone en présentation', objects }), 201);
+  const path = '/api/boards/' + board.id;
+  await response(call(path + '/share', 'POST', { email: reader.email, role: 'viewer' }));
+  async function connect(actor, features = frameFeatures, pin = true) {
+    const query = features.map(name => [name, '1']);
+    if (pin) query.push(['account', actor.id]);
+    const client = connectBoard(app.url, board.id, actor.cookie, query);
+    connections.push(client);
+    await client.open;
+    return { ...client, snapshot: await client.next(message => message.type === 'snapshot') };
+  }
+  const [host, viewer] = await Promise.all([connect(owner), connect(reader)]);
+  const { draftScope } = host.snapshot;
+  const scene = () => response(call(path));
+  const readOutline = async () => (await response(call(path + '/presentation-outline'))).outline;
+  async function edit(action, object = area) {
+    const { outline } = await response(call(path + '/presentation-outline', 'PATCH', {
+      draftScope, action, objectId: object.id, ...(action === 'add' && { kind: object.type }),
+      expectedVersion: (await readOutline()).version, observedRevision: (await scene()).revision,
+    }));
+    return outline.steps.find(step => step.id === object.id);
+  }
+  async function write(kind, patch) {
+    const op = { id: randomUUID(), objectId: area.id, kind, patch,
+      ...(patch?.frameParentId && { expectedFrameLayout: { x: area.x, y: area.y, parentId: null } }) };
+    host.send({ type: 'op', draftScope, op });
+    const commit = await host.next(message => message.op?.id === op.id || message.opId === op.id);
+    assert.equal(commit.type, 'op', commit.code);
+    return commit.revision;
+  }
+  const target = await edit('add');
+  send(host, 'start');
+  const opened = await presentation(host, 0);
+  assert.deepEqual(opened.frameIds, [start.id, area.id]);
+  const { id } = opened;
+  const focus = (step, pin = target) => ({ id, step, objectId: pin.id, generation: pin.generation });
+  return { host, viewer, owner, reader, connect, edit, write, scene, readOutline, path, call, target, paragraph, id, focus };
+}
+
+test('only fully negotiated clients receive a pinned area and the interlude preserves the current frame', async t => {
+  const { host, viewer, owner, reader, connect, edit, scene, readOutline, target, paragraph, id, focus } = await frameFixture(t, true);
+  assert.equal(host.snapshot.presentationOutlineFrameFocus, true);
+  const legacy = await connect(reader, frameFeatures.slice(0, -1));
+  assert.equal(legacy.snapshot.presentationOutlineFrameFocus, undefined);
+  for (const omitted of frameFeatures.slice(0, -1)) {
+    const partial = await connect(reader, frameFeatures.filter(name => name !== omitted));
+    assert.equal(partial.snapshot.presentationOutlineFrameFocus, undefined);
+    await partial.close();
+  }
+  assert.equal((await connect(reader, frameFeatures, false)).snapshot.presentationOutlineFrameFocus, undefined);
+  const duplicate = await connect(reader, [...frameFeatures, 'presentationOutlineFrameFocus']);
+  assert.equal(duplicate.snapshot.presentationOutlineFrameFocus, undefined);
+  const text = await edit('add', paragraph);
+  const before = await scene();
+  const outline = await readOutline();
+  const initial = await presentation(viewer, 0);
+  const canvas = step => ({ ...initial, canvas: true, step });
+  const unavailable = 'shared_presentation_outline_unavailable';
+  await expectRejection(host, 'outline-frame-focus', focus(0), unavailable);
+  send(host, 'mode', { id, step: 0, mode: 'canvas' });
+  assert.deepEqual(await presentation(viewer, 1), canvas(1));
+  await expectRejection(await connect(owner), 'outline-frame-focus', focus(1), 'shared_presentation_host_required');
+  await expectRejection(viewer, 'outline-frame-focus', { ...focus(1), draftScope: host.snapshot.draftScope }, 'forbidden');
+  await expectRejection(host, 'outline-frame-focus', { ...focus(1), x: 12 }, 'invalid_request');
+  await expectRejection(host, 'outline-frame-focus', { ...focus(1), generation: 1.5 }, 'invalid_request');
+  await expectRejection(host, 'outline-frame-focus', { ...focus(1), generation: target.generation + 1 }, unavailable);
+  await expectRejection(host, 'outline-frame-focus', focus(1, text), unavailable);
+  await expectRejection(host, 'outline-paragraph-focus', focus(1), unavailable);
+  send(host, 'outline-paragraph-focus', focus(1, text));
+  assert.deepEqual((await presentation(legacy, 2)).outlineTarget, { ...text, sourceRevision: before.revision });
+  send(host, 'outline-frame-focus', focus(2));
+  assert.equal(target.kind, 'frame');
+  const focused = { ...canvas(3), outlineTarget: { ...target, sourceRevision: before.revision } };
+  assert.deepEqual(await presentation(viewer, 3), focused);
+  assert.deepEqual(await presentation(host, 3), { ...focused, canControl: true });
+  assert.deepEqual(await presentation(legacy, 3), canvas(3));
+  assert.deepEqual(await presentation(duplicate, 3), canvas(3));
+  await expectRejection(host, 'outline-frame-focus', focus(2), 'shared_presentation_changed');
+  assert.deepEqual(await presentation(await connect(reader), 3), focused);
+  assert.deepEqual(await presentation(await connect(reader, frameFeatures.slice(0, -1)), 3), canvas(3));
+  send(host, 'mode', { id, step: 3, mode: 'frames' });
+  for (const client of [viewer, legacy]) assert.deepEqual(await presentation(client, 4), { ...initial, step: 4 });
+  assert.deepEqual(await readOutline(), outline);
+  assert.deepEqual(await scene(), before);
+});
+
+test('area focus expires on loss of visibility, unpinning, deletion and reuse of its identifier', async t => {
+  const { host, viewer, reader, connect, edit, write, scene, readOutline, path, call, target, id, focus } = await frameFixture(t);
+  const { draftScope } = host.snapshot;
+  send(host, 'mode', { id, step: 0, mode: 'canvas' });
+  const canvas = await presentation(viewer, 1);
+  let step = canvas.step;
+  async function present(pin = target) {
+    send(host, 'outline-frame-focus', focus(step, pin));
+    const shown = await presentation(viewer, ++step);
+    assert.deepEqual(shown.outlineTarget, { ...pin, sourceRevision: (await scene()).revision });
+  }
+  async function cleared(expected = canvas, pin = target) {
+    assert.deepEqual(await presentation(viewer, ++step), { ...expected, step });
+    await expectRejection(host, 'outline-frame-focus', focus(step, pin), 'shared_presentation_outline_unavailable');
+  }
+  await present();
+  await write('update', { opacity: 0 });
+  await cleared();
+  await write('update', { opacity: 1 });
+  await present();
+  await write('update', { w: 0 });
+  await cleared();
+  await write('update', { w: 440 });
+  await present();
+  const setBounds = (expectedVersion, bounds) => response(call(path + '/appearance/canvas-bounds', 'PATCH',
+    { draftScope, expectedVersion, bounds }));
+  await setBounds(0, { width: 1000, height: 900 });
+  await cleared();
+  await setBounds(1, null);
+  await present();
+  await edit('remove');
+  await cleared();
+  await edit('add');
+  await present();
+  const deletion = await write('delete');
+  await cleared({ ...canvas, count: 1 });
+  await response(call(path + '/history/' + deletion, 'POST', { draftScope, operationId: randomUUID() }));
+  assert.deepEqual((await readOutline()).steps, []);
+  const fresh = await edit('add');
+  assert.notEqual(fresh.generation, target.generation);
+  await expectRejection(host, 'outline-frame-focus', focus(step), 'shared_presentation_outline_unavailable');
+  await present(fresh);
+  await write('update', { frameParentId: canvas.frameId });
+  await cleared({ ...canvas, count: 1 }, fresh);
+  assert.deepEqual(await presentation(await connect(reader), step), { ...canvas, step, count: 1 });
+});
+
+test('area focus ends on handoff and a host without frame focus support cannot issue it', async t => {
+  const { host, reader, connect, path, call, id, focus, target } = await frameFixture(t);
+  const grant = role => response(call(path + '/share', 'POST', { email: reader.email, role }));
+  await grant('editor');
+  const legacy = await connect(reader, frameFeatures.slice(0, -1));
+  assert.equal(legacy.snapshot.presentationOutlineFrames, true);
+  assert.equal(legacy.snapshot.presentationOutlineParagraphFocus, true);
+  assert.equal(legacy.snapshot.presentationOutlineFrameFocus, undefined);
+  send(host, 'mode', { id, step: 0, mode: 'canvas' });
+  await presentation(host, 1);
+  send(host, 'outline-frame-focus', focus(1));
+  const shown = await presentation(host, 2);
+  assert.equal(shown.outlineTarget.id, target.id);
+  send(host, 'handoff', { id, step: 2, targetUserId: reader.id });
+  const { offer } = await legacy.next(message => message.type === 'shared-presentation-offer' && message.offer?.sessionId === id);
+  send(legacy, 'accept', { id, offerId: offer.id });
+  const transferred = await presentation(host, 3);
+  assert.equal(transferred.host.id, reader.id);
+  assert.equal(transferred.canvas, true);
+  assert.equal(Object.hasOwn(transferred, 'outlineTarget'), false);
+  await expectRejection(host, 'outline-frame-focus', focus(3), 'shared_presentation_host_required');
+  await expectRejection(legacy, 'outline-frame-focus', focus(3), 'shared_presentation_outline_unavailable');
+  await grant('viewer');
+  await host.next(message => message.type === 'shared-presentation' && message.presentation === null);
+  await expectRejection(legacy, 'outline-frame-focus', focus(3), 'forbidden');
 });
