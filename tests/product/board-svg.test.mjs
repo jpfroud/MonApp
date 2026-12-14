@@ -13,7 +13,7 @@ const hook = registerHooks({
     return nextResolve(useSource ? `${specifier}.ts` : specifier, context);
   },
 });
-const { renderBoardSvg } = await import('../../src/board-svg.ts');
+const { renderBoardSvg, renderRichBoardSvg } = await import('../../src/board-svg.ts');
 hook.deregister();
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvyoAAAAASUVORK5CYII=';
@@ -26,6 +26,17 @@ test('SVG keeps proportional insets on plain text and the existing insets on sha
   assert.match(svg, />A<\/tspan>.*>B<\/tspan>/u);
   const shape = object('rect', 'shape', { w: 240, h: 160, fontSize: 11.5, text: 'A' });
   assert.match(await renderBoardSvg([shape]).text(), /<rect x="15" y="15" width="210" height="130"/u);
+});
+
+test('SVG preserves two rich heading lines at their original and reduced size', async () => {
+  const format = { version: 1, label: { basis: 'A\nB', runs: [{ start: 0, end: 1, underline: true }] } };
+  for (const scale of [1, 0.5]) {
+    const title = object('text', 'title', { w: 240 * scale, h: 86 * scale, fontWeight: 'bold', fontSize: 30 * scale, text: format.label.basis });
+    const blob = await renderRichBoardSvg([title], {}, new Map([[title.id, format]]));
+    const svg = await blob.text();
+    assert.match(svg, />A<\/text>/u);
+    assert.match(svg, />B<\/text>/u);
+  }
 });
 
 test('SVG rotates only adopted shapes and expands their visual bounds', async () => {

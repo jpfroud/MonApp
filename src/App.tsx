@@ -11069,7 +11069,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     if (sync.textResize && selected.type === 'text' && isShapeRotationTarget(selected) && selected.fontSize === undefined
       && patch.fontSize != null && Object.keys(patch).length === 1 && !linkedCopyIds.has(selected.id)) {
-      if (scene.observedRevision === undefined) return false;
+      if (scene.observedRevision === undefined || sync.pendingByObject.has(selected.id)) {
+        setNotice('Attendez la confirmation avant de modifier la taille du texte.');
+        return false;
+      }
       return enqueue(newOperation({ kind: 'update', objectId: selected.id, patch,
         expectedFrameLayout: { ...frameLayoutGuard(selected), textResize: {
           observedRevision: scene.observedRevision, w: selected.w, h: selected.h, fontSize: null,
@@ -14334,11 +14337,11 @@ function ArrangementControls({ selection, pending, packingIssue, run, stepping, 
   </fieldset>;
 }
 
-function StyleNumber({ label, value, min, max, step = 1, update }: { label: string; value: number; min: number; max: number; step?: number; update: (value: number) => void }) {
+function StyleNumber({ label, value, min, max, step = 1, update }: { label: string; value: number; min: number; max: number; step?: number; update: (value: number) => boolean }) {
   return <label>{label}<input key={value} type="number" min={min} max={max} step={step} defaultValue={value} onBlur={event => {
     const next = event.currentTarget.valueAsNumber;
-    if (event.currentTarget.validity.valid && Number.isFinite(next) && next !== value) update(next);
-    else event.currentTarget.value = String(value);
+    if (event.currentTarget.validity.valid && Number.isFinite(next) && next !== value && update(next)) return;
+    event.currentTarget.value = String(value);
   }}/></label>;
 }
 

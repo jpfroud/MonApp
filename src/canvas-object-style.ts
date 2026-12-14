@@ -23,8 +23,9 @@ export function colorInput(value: string | undefined, fallback: string) {
 
 export function textStyle(object: BoardObject, bpmn = false) {
   const fontSize = object.fontSize ?? (object.type === 'text' ? 23 : object.type === 'frame' ? 14 : 17);
-  // Scale the two-unit inset of a standard paragraph with its font so a corner drag preserves the line budget.
-  const padding = object.type === 'text' ? fontSize * 2 / 23 : object.type === 'frame' ? 8 : 15;
+  // Headings start bold at 30, paragraphs at 23. Never grow the original two-unit inset.
+  const textInset = Math.min(2, fontSize * 2 / (object.fontWeight === 'bold' ? 30 : 23));
+  const padding = object.type === 'text' ? textInset : object.type === 'frame' ? 8 : 15;
   const fontWeight = object.fontWeight === 'bold' ? 700 : object.type === 'frame' ? 650 : 550;
   const fontStyle = object.fontStyle ?? 'normal';
   const textAlign = object.textAlign ?? (bpmn || object.type === 'sticky' ? 'center' : 'left');

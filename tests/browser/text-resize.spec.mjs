@@ -33,7 +33,7 @@ async function project(page) {
 async function setup(page, { title = false, multiline = false } = {}) {
   await registerByApi(page, 'Anne Poignées');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const object = { id: randomUUID(), type: 'text', text: multiline ? 'A\nB' : 'Atelier A', x: -120, y: -50, w: 240, h: multiline ? 67 : 100,
+  const object = { id: randomUUID(), type: 'text', text: multiline ? 'A\nB' : 'Atelier A', x: -120, y: -50, w: 240, h: multiline ? (title ? 86 : 67) : 100,
     ...(title && { fontWeight: 'bold', fontSize: 30 }) };
   const textFormats = [{ objectId: object.id, format: { version: 1, label: { basis: object.text,
     runs: [{ start: 0, end: multiline ? 1 : 7, family: 'mono', underline: true }] } } }];
@@ -239,6 +239,12 @@ test('a delayed receipt blocks the next text gesture until the server confirms t
   await page.mouse.move(...screen(180, 0), { steps: 4 });
   await page.mouse.up();
   await expect.poll(() => Boolean(release)).toBe(true);
+  const size = page.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
+  await size.fill('30');
+  await size.blur();
+  expect(await size.inputValue()).toBe('23');
+  await expect(page.getByText('Attendez la confirmation avant de modifier la taille du texte.')).toBeVisible();
+  expect((await archive()).objects[0].fontSize).toBeUndefined();
   await page.mouse.move(...screen(180, 50));
   await expect(surface).toHaveCSS('cursor', 'wait');
   await page.mouse.down();
@@ -284,18 +290,19 @@ test('undoing a manual font size preserves the earlier width history and implici
   await expect.poll(archive).toMatchObject({ objects: [{ ...wider, fontSize: 30 }], textFormats, revision: before.revision + 6 });
 });
 
-test('scaling a two-line rich paragraph preserves both lines in preview, editor and SVG', async ({ page }) => {
-  const { surface, archive, textFormats } = await setup(page, { multiline: true });
+for (const title of [false, true]) test(`scaling a two-line rich ${title ? 'heading' : 'paragraph'} preserves both lines in preview, editor and SVG`, async ({ page }) => {
+  const { surface, archive, textFormats, object } = await setup(page, { multiline: true, title });
+  const originalSize = title ? 30 : 23;
   const screen = await project(page);
   expect((await paint(page)).secondLine).toBe(true);
-  await page.mouse.move(...screen(120, 17));
+  await page.mouse.move(...screen(120, object.y + object.h));
   await expect(surface).toHaveCSS('cursor', 'nwse-resize');
   await page.mouse.down();
-  await page.mouse.move(...screen(0, -16.5), { steps: 4 });
-  await expect.poll(async () => (await paint(page)).size).toBeCloseTo(11.5, 0);
+  await page.mouse.move(...screen(0, object.y + object.h / 2), { steps: 4 });
+  await expect.poll(async () => (await paint(page)).size).toBeCloseTo(originalSize / 2, 0);
   expect((await paint(page)).secondLine).toBe(true);
   await page.mouse.up();
-  await expect.poll(async () => (await archive()).objects[0].fontSize).toBeCloseTo(11.5, 0);
+  await expect.poll(async () => (await archive()).objects[0].fontSize).toBeCloseTo(originalSize / 2, 0);
   const updated = await archive();
   expect(updated.textFormats).toEqual(textFormats);
   await page.reload();
@@ -307,7 +314,7 @@ test('scaling a two-line rich paragraph preserves both lines in preview, editor 
     const style = getComputedStyle(node);
     return { padding: parseFloat(style.paddingTop), lineHeight: parseFloat(style.lineHeight), height: parseFloat(style.height) };
   });
-  expect(layout.padding).toBeCloseTo(updated.objects[0].fontSize * 2 / 23, 1);
+  expect(layout.padding).toBeCloseTo(updated.objects[0].fontSize * 2 / originalSize, 1);
   expect(layout.lineHeight * 2 + layout.padding * 2).toBeLessThanOrEqual(layout.height);
   await input.press('Escape');
   await button(page, 'Options du tableau').click();
