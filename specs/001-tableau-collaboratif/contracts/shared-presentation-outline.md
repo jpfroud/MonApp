@@ -59,4 +59,4 @@ Le même geste **Présenter** doit cadrer une zone du Plan pendant l’interlude
 
 - [x] CP1 et CP2 · Protocole, service et contrôles de génération.
 - [x] CP3 · Plan de l’animateur et cadrage des participants.
-- [ ] CP4 · Revue indépendante et contrôles ciblés.
+- [x] CP4 · Revue indépendante et contrôles ciblés.
