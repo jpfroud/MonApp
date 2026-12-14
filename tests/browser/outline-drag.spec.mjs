@@ -77,7 +77,7 @@ async function dragTo(page, plan, source, target, edge) {
   await page.mouse.move(box.x + x * box.width, box.y + y * box.height, { steps: 8 });
 }
 
-test('glisser en liste puis en tuiles conserve les consignes et synchronise la lecture seule', async ({ browser, baseURL, page }) => {
+test('glisser en liste puis en tuiles conserve les consignes et synchronise la lecture seule', async ({ browser, baseURL, page }, testInfo) => {
   const reader = await browser.newPage({ baseURL, reducedMotion: 'reduce' });
   try {
     const setup = await prepare(page);
@@ -93,6 +93,8 @@ test('glisser en liste puis en tuiles conserve les consignes et synchronise la l
     await expect(handles).toHaveCount(0);
     await dragTo(page, plan, a, c, 'bottom');
     await expectOrder(reading.plan, [a, b, c]);
+    await expect(row(plan, c)).toHaveAttribute('data-insert', 'after');
+    if (testInfo.project.name === 'chromium') await plan.screenshot({ path: testInfo.outputPath('ordre-liste.png') });
     expect(writes).toEqual([]);
     await page.mouse.up();
     for (const panel of [plan, reading.plan]) {
@@ -104,6 +106,8 @@ test('glisser en liste puis en tuiles conserve les consignes et synchronise la l
     await expect(handles).toHaveCount(0);
     const moved = await setup.read();
     await dragTo(page, plan, a, b, 'left');
+    await expect(row(plan, b)).toHaveAttribute('data-insert', 'before');
+    if (testInfo.project.name === 'chromium') await plan.screenshot({ path: testInfo.outputPath('ordre-tuiles.png') });
     expect(writes).toHaveLength(1);
     await page.mouse.up();
     for (const panel of [plan, reading.plan]) await expectOrder(panel, [a, b, c]);
@@ -212,4 +216,77 @@ test('maintenir la poignée au bord fait défiler le plan jusqu’au dernier rep
   await page.mouse.up();
   await expectOrder(plan, [...steps.slice(1), steps[0]]);
   expect(writes).toHaveLength(1);
+});
+
+test('modifier une consigne pendant le glissement annule le geste même quand la version du plan est inchangée', async ({ page }) => {
+  const { open, steps: [a, b, c], outline, endpoint, headers, scope, read } = await prepare(page);
+  const { plan, writes } = await open(page);
+  await dragTo(page, plan, a, c, 'bottom');
+  await expect(row(plan, c)).toHaveAttribute('data-insert', 'after');
+  const text = 'Demander un exemple avant le vote puis noter les questions à reprendre à la prochaine séance.';
+  const edit = await page.request.patch(endpoint + '/instructions', { headers, data: {
+    ...scope, objectId: a.id, generation: outline.steps[0].generation, text, expectedVersion: null, expectedOutlineVersion: outline.version,
+  } });
+  expect(edit.status()).toBe(200);
+  await expect(row(plan, a)).toContainText('Demander un exemple');
+  expect((await read()).version).toBe(outline.version);
+  await page.mouse.up();
+  await expectOrder(plan, [a, b, c]);
+  expect(writes).toEqual([]);
+});
+
+test('après Fin, Échap rend visible la poignée qui porte le focus', async ({ page }) => {
+  const { steps, open } = await prepare(page, 11);
+  const { plan, writes } = await open(page);
+  const first = handle(plan, steps[0]);
+  await first.press('Space');
+  await page.keyboard.press('End');
+  await expect(row(plan, steps.at(-1))).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(first).toBeFocused();
+  await expect(first).toBeInViewport();
+  expect(writes).toEqual([]);
+});
+
+test('une perte de pointeur ou Échap hors de la fenêtre annule sans fermer le plan', async ({ page }) => {
+  const { steps: [a, b, c], open } = await prepare(page);
+  const { plan, writes } = await open(page);
+  const grip = handle(plan, a);
+  await grip.evaluate(element => element.addEventListener('pointerdown', event => {
+    element.dataset.pointer = String(event.pointerId);
+  }, { once: true }));
+  await dragTo(page, plan, a, c, 'bottom');
+  await expect(row(plan, c)).toHaveAttribute('data-insert', 'after');
+  await grip.evaluate(element => element.dispatchEvent(new PointerEvent('pointercancel', {
+    bubbles: true, pointerId: Number(element.dataset.pointer), pointerType: 'mouse', isPrimary: true,
+  })));
+  await expect(grip).toHaveAttribute('aria-pressed', 'false');
+  await page.mouse.up();
+  await expectOrder(plan, [a, b, c]);
+  await dragTo(page, plan, a, c, 'bottom');
+  await page.mouse.move(2, 2);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expectOrder(plan, [a, b, c]);
+  expect(writes).toEqual([]);
+});
+
+test.describe('Plan sur petit écran tactile', () => {
+  test.use({ hasTouch: true, viewport: { width: 340, height: 760 } });
+  test('la poignée reste accessible, le toucher alterne le déplacement sans cadrer la source', async ({ page }) => {
+    const { steps, open } = await prepare(page);
+    const { plan, writes } = await open(page);
+    for (const mode of ['Liste', 'Tuiles']) {
+      await button(plan, mode).tap();
+      const grip = handle(plan, steps[0]);
+      await grip.tap();
+      await expect(grip).toHaveAttribute('aria-pressed', 'true');
+      await expect(plan.getByRole('status').filter({ hasText: 'Position 1 sur 3' })).toBeVisible();
+      await grip.tap();
+      await expect(grip).toHaveAttribute('aria-pressed', 'false');
+      expect(await list(plan).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    }
+    await expectOrder(plan, steps);
+    expect(writes).toEqual([]);
+  });
 });

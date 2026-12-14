@@ -15,8 +15,10 @@ Le [parcours de Mural](https://support.mural.co/s/article/add-content-to-a-mural
 - À l’aperçu, renvoyer en plus des champs habituels `addToOutline: true` et `nestedStepCount` (nombre de repères actifs concernés). Lier au jeton le choix d’ajout au plan et sa version complète avant rattachement. À l’application, relire la liste des repères avant de modifier les racines. Conserver leur ordre et ajouter le nouveau cadre en dernier avec sa génération de création. Réutiliser les contrôles d’écriture du plan et la transaction immédiate du regroupement. Rejeter en bloc toute erreur d’enregistrement. Ne jamais inclure les consignes ou les identifiants des repères cachés dans les réponses supplémentaires.
 - Le reçu de création reste celui du regroupement. Vérifier l’égalité de la demande, y compris l’option. En cas de succès diffuser les opérations confirmées puis l’invalidation du plan. Aucun changement de schéma ni de permissions. La diffusion en direct du cadrage et le plan arborescent restent hors de ce lot.
 
+Une modification reçue pendant l’appui sur la commande ne transforme pas une sélection multiple en épinglage individuel. Une conversion temporaire de note ou de texte conserve sa place, son titre et sa consigne hors de la vue du plan, tant que l’objet garde la même génération. Un nouvel épinglage volontaire au nouveau format remplace ce repère et démarre sans titre ni consigne.
+
 ## Tâches
 
 - [x] SP1 à SP2 · Commande, aperçu, confirmation et reprise.
-- [ ] SP3 à SP4 · Transaction, compatibilité, reprise et historique.
-- [ ] SP1 à SP4 · Contrôles de service, essais ciblés dans les navigateurs et revue indépendante.
+- [x] SP3 à SP4 · Transaction, compatibilité, reprise et historique.
+- [x] SP1 à SP4 · Contrôles de service, essais ciblés dans les navigateurs et revue indépendante.

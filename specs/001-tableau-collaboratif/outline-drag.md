@@ -11,6 +11,6 @@ Le [guide du plan de Mural](https://support.mural.co/s/article/add-content-to-a-
 
 ## Tâches
 
-- [ ] GP1 et GP2 · Poignée et insertion dans la liste et les tuiles, défilement.
-- [ ] GP3 et GP4 · Clavier, annulation et refus en cas de changement.
-- [ ] GP1 à GP4 · Vérifications ciblées des gestes et revue indépendante.
+- [x] GP1 et GP2 · Poignée et insertion dans la liste et les tuiles, défilement.
+- [x] GP3 et GP4 · Clavier, annulation et refus en cas de changement.
+- [x] GP1 à GP4 · Vérifications ciblées des gestes et revue indépendante.

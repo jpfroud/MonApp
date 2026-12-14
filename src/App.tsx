@@ -14196,6 +14196,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           const note = presentationOutlineSource(step.id);
           return note && note.type === (step.kind ?? 'sticky') ? [{ ...step, note }] : [];
         }) ?? []} loading={!scopedOutline && !outlineError} busy={outlineBusy} canEdit={canEditOutline} present={remoteOutline}
+        moveScope={sync.ready && status === 'live' && !renewingSession && !loggingOut && scopedOutline
+          ? JSON.stringify([scopedOutline.version, outlineRefresh]) : undefined}
         orderStatus={outlineOrderStatus} onMove={canEditOutline && sync.presentationOutlineOrder ? movePresentationOutlineStep : undefined}
         instructionAccess={scopedOutline?.instructionsSupported ? { refresh: outlineRefresh, read: readOutlineInstruction,
           save: canEditOutline ? saveOutlineInstruction : undefined } : undefined}
