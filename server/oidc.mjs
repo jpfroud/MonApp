@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import * as client from 'openid-client';
 import { RequestError } from './validation.mjs';
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
@@ -22,10 +24,39 @@ function secureUrl(value) {
   return url;
 }
 
+function externalSecretPath(path) {
+  if (!isAbsolute(path) || path.startsWith('//') || (process.platform === 'win32' && !/^[a-z]:[\\/]/iu.test(path))) return false;
+  const fromApp = relative(resolve(import.meta.dirname, '..'), path);
+  return isAbsolute(fromApp) || fromApp.startsWith('..' + sep);
+}
+
+function mountedClientSecret(path) {
+  try {
+    if (!externalSecretPath(path)) throw new Error();
+    // Kubernetes projects the key through ..data. Pin its target for this startup.
+    const target = realpathSync.native(path);
+    if (!externalSecretPath(target)) throw new Error();
+    const fd = openSync(target, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW | constants.O_NOCTTY);
+    try {
+      const info = fstatSync(fd);
+      if (!info.isFile() || !info.size || info.size > 4096) throw new Error();
+      const buffer = Buffer.alloc(info.size);
+      if (readSync(fd, buffer) !== info.size || fstatSync(fd).size !== info.size) throw new Error();
+      const value = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer).replace(/\r?\n$/u, '');
+      if (!value || value.trim() !== value || /[\p{Cc}\u2028\u2029\ufeff]/u.test(value)) throw new Error();
+      return value;
+    } finally { closeSync(fd); }
+  } catch {
+    throw new Error('OIDC client secret file is invalid or unreadable');
+  }
+}
+
 export function oidcOptions(env, secureCookies, test) {
-  const { MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_OIDC_CLIENT_SECRET: secret, MONAPP_PUBLIC_ORIGIN: origin } = env;
-  if (issuer === undefined && clientId === undefined && secret === undefined && !test) return null;
-  if (!issuer || !clientId || !secret || !origin || !secureCookies) {
+  const { MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_PUBLIC_ORIGIN: origin,
+    MONAPP_OIDC_CLIENT_SECRET: directSecret, MONAPP_OIDC_CLIENT_SECRET_FILE: secretFile } = env;
+  if (issuer === undefined && clientId === undefined && directSecret === undefined && secretFile === undefined && !test) return null;
+  if (directSecret !== undefined && secretFile !== undefined) throw new Error('OIDC requires only one client secret source');
+  if (!issuer || !clientId || (!directSecret && secretFile === undefined) || !origin || !secureCookies) {
     throw new Error('OIDC requires issuer, client ID, client secret, HTTPS public origin and secure cookies');
   }
   const issuerUrl = secureUrl(issuer);
@@ -37,6 +68,7 @@ export function oidcOptions(env, secureCookies, test) {
     || typeof test.fetch !== 'function' || (test.now !== undefined && typeof test.now !== 'function'))) {
     throw new Error('OIDC test transport requires isolated loopback test configuration');
   }
+  const secret = secretFile === undefined ? directSecret : mountedClientSecret(secretFile);
   return {
     issuer, issuerUrl, publicOrigin, clientId, secret,
     fetch: test?.fetch ?? fetch, now: test?.now ?? Date.now,

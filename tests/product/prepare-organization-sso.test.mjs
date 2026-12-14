@@ -107,6 +107,26 @@ test('operator CLI prepares one verified copy and leaves the input bytes and def
   });
 });
 
+test('offline preparation requires one readable OIDC secret source and keeps the same policy fingerprint', async t => {
+  const f = await fixture(t);
+  const before = snapshotHash(f.source);
+  const file = join(dirname(f.source), 'client-secret');
+  const env = { ...settings, MONAPP_OIDC_CLIENT_SECRET: undefined, MONAPP_OIDC_CLIENT_SECRET_FILE: file };
+  const invalid = { code: 'organization_sso_runtime_config_invalid' };
+  await assert.rejects(prepareOrganizationSsoSnapshot(f.options, env), invalid);
+  writeFileSync(file, secret + '\n');
+  await assert.rejects(prepareOrganizationSsoSnapshot(f.options, { ...env, MONAPP_OIDC_CLIENT_SECRET: secret }), invalid);
+  assert.equal(existsSync(f.output), false);
+  assertNoWorkspace(f.source);
+  await prepareOrganizationSsoSnapshot(f.options, env);
+  assert.deepEqual(snapshotHash(f.source), before);
+  readDatabase(f.output, db => {
+    const policy = openOrganizationSsoPolicyRegistry(db, { allowEnforced: true }).read(f.organization.id);
+    assert.equal(policy.profileFingerprint, profile.fingerprint);
+    assert.equal(policy.enforced, 1);
+  }, { readOnly: true });
+});
+
 test('the offline preparation copies committed WAL frames without creating shared memory at the source', async t => {
   const { options, source, output, owner } = await fixture(t, { linked: false });
   // Exit with an open connection so SQLite leaves a committed WAL instead of checkpointing on last close.

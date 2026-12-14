@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { EventEmitter, once } from 'node:events';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -272,6 +272,32 @@ test('a local password and OIDC proof bind an existing account without email ado
   const ended = await call('/api/auth/sessions/' + oidcSession.id, { cookie: passwordCookie, method: 'DELETE' });
   assert.deepEqual(ended.data, { endedCount: 1 });
   assert.equal(proofFor(oidcCookie), null);
+});
+
+test('a projected OIDC client secret authenticates both account linking and login after restart', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.register('Nour');
+  const root = dirname(f.fixtureDatabasePath);
+  const version = join(root, '..2026_12_14');
+  mkdirSync(version);
+  const key = join(version, 'client-secret');
+  writeFileSync(key, environment.MONAPP_OIDC_CLIENT_SECRET + '\r\n');
+  symlinkSync(version, join(root, '..data'), process.platform === 'win32' ? 'junction' : 'dir');
+  const file = process.platform === 'win32' ? join(root, '..data', 'client-secret') : join(root, 'client-secret');
+  if (process.platform !== 'win32') symlinkSync('..data/client-secret', file);
+  await f.restart({ MONAPP_OIDC_CLIENT_SECRET: undefined, MONAPP_OIDC_CLIENT_SECRET_FILE: file });
+  writeFileSync(key, 'unused-until-restart');
+  await linkVerificationAccount(f, owner, 'projected-subject');
+
+  writeFileSync(key, environment.MONAPP_OIDC_CLIENT_SECRET + '\n');
+  await f.restart();
+  const start = await f.callPost(startPath, {});
+  const callback = f.provider.authorize(start.data.authorizationUrl, 'projected-subject');
+  const login = await f.complete(callback, flowCookie(start.cookies));
+  assert.equal(login.location, '/');
+  const cookie = appCookie(login.cookies);
+  assert.deepEqual(f.proofFor(cookie), { issuer, verifiedAt: f.now() });
+  assert.equal((await f.call('/api/auth/me', { cookie })).data.user.id, owner.id);
 });
 
 test('invalid callbacks share one public result and prevent replay, expiry and revoked-session binding', { timeout: 15_000 }, async (t) => {

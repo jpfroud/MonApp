@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createMonAppServer } from '../../server/index.mjs';
+import { oidcOptions } from '../../server/oidc.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint } from '../../server/organization-sso-proof.mjs';
 import { createStore } from '../../server/store.mjs';
@@ -23,7 +25,8 @@ const code = suffix => ({ code: 'organization_sso_' + suffix });
 const fileHash = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 
 function productionStart(path, overrides = {}) {
-  const keys = new Set([...Object.keys(process.env).filter(key => key.startsWith('MONAPP_')), ...Object.keys(common), runtimeFlag, 'NODE_ENV']);
+  const keys = new Set([...Object.keys(process.env).filter(key => key.startsWith('MONAPP_')),
+    ...Object.keys(common), ...Object.keys(overrides), 'NODE_ENV']);
   const previous = new Map([...keys].map(key => [key, process.env[key]]));
   try {
     for (const key of keys) delete process.env[key];
@@ -70,6 +73,46 @@ function bind(db, identityIssuer, accountId, identitySubject) {
   db.prepare('INSERT INTO oidc_identities (issuer, subject, user_id, linked_at) VALUES (?, ?, ?, ?)')
     .run(identityIssuer, identitySubject, accountId, new Date().toISOString());
 }
+
+test('OIDC rejects missing, ambiguous or invalid mounted secrets before opening SQLite without disclosing details', async t => {
+  const { path, close } = await temporaryDatabase();
+  t.after(close);
+  const file = join(dirname(path), 'private-test-file');
+  const mounted = { MONAPP_OIDC_CLIENT_SECRET: undefined, MONAPP_OIDC_CLIENT_SECRET_FILE: file };
+  const refused = error => {
+    assert.match(error.message, /^OIDC /);
+    assert.equal(error.stack.includes('private-test-file'), false);
+    assert.equal(error.stack.includes(secret), false);
+    assert.equal(error.cause, undefined);
+    assert.equal(error.path, undefined);
+    return true;
+  };
+  assert.throws(() => oidcOptions({ MONAPP_OIDC_CLIENT_SECRET_FILE: file }, false), refused);
+  assert.throws(() => productionStart(path, mounted), refused);
+  writeFileSync(file, secret);
+  assert.throws(() => productionStart(path, { MONAPP_OIDC_CLIENT_SECRET_FILE: file }), refused);
+  assert.throws(() => productionStart(path, { ...mounted, MONAPP_OIDC_CLIENT_SECRET: '' }), refused);
+  const fromCwd = relative(process.cwd(), file);
+  const localFile = join(import.meta.dirname, '..', '..', 'starter.project.json');
+  for (const invalid of ['', dirname(file), isAbsolute(fromCwd) ? 'private-test-file' : fromCwd, localFile]) {
+    assert.throws(() => productionStart(path, { ...mounted, MONAPP_OIDC_CLIENT_SECRET_FILE: invalid }), refused);
+  }
+  for (const value of ['', '\n', '   ', secret + ' ', '\ufeff' + secret, secret + '\0', secret + '\r',
+    secret + '\n\n', secret + '\nsecond', Buffer.from([0xff]), 'a'.repeat(4096) + '\n']) {
+    writeFileSync(file, value);
+    assert.throws(() => productionStart(path, mounted), refused);
+  }
+  assert.equal(existsSync(path), false);
+  for (const value of [secret, 'a'.repeat(4096), 'test:foo+bar=/']) {
+    writeFileSync(file, value);
+    assert.equal(oidcOptions({ ...common, ...mounted }, true).secret, value);
+  }
+  seeded(path);
+  const initialHash = fileHash(path);
+  assert.throws(() => productionStart(path, mounted), code('policy_activation_unavailable'));
+  assert.equal(fileHash(path), initialHash);
+  await productionStart(path, { ...mounted, [runtimeFlag]: '1' }).close();
+});
 
 test('explicit organization SSO startup uses the exact production profile before changing an existing database', async t => {
   const { path, close } = await temporaryDatabase();
