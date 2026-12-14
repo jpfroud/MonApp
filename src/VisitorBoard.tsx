@@ -1,4 +1,4 @@
-import { Circle, Hand, Keyboard, MessageSquare, MousePointer2, MoveDiagonal, Palette, Pen, RectangleHorizontal, Redo2, Shapes, StickyNote, Trash2, Type, Undo2, Waypoints } from 'lucide-react';
+import { Circle, Hand, Keyboard, MessageSquare, MousePointer2, MoveDiagonal, Palette, Pen, RectangleHorizontal, Redo2, Shapes, StickyNote, Trash2, Type, Undo2, Waypoints, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentProps, type KeyboardEvent, type Ref } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
@@ -314,7 +314,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const currentMenuComment = menuComment && currentCommentTarget(snapshot, connection, snapshotRead, menuComment.objectId);
   const commentAction = menuComment && currentMenuComment && sameCommentTarget(menuComment, currentMenuComment) ? menuComment : undefined;
   const menuRemoval = noteMenu?.removal;
-  const removalAction = menuRemoval && removalTarget && removalTarget.id === menuRemoval.id
+  const removalAction = notes.writable && menuRemoval && removalTarget && removalTarget.id === menuRemoval.id
     && removalTarget.scope === menuRemoval.scope && removalTarget.epoch === menuRemoval.epoch
     && removalTarget.generation === menuRemoval.generation ? menuRemoval : undefined;
   const noteReadCurrent = Boolean(connection && connection.scope === snapshotRead?.scope && connectionEpoch === snapshotRead.connectionEpoch);
@@ -354,7 +354,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     if (!request.objectId) { closeNoteMenu(false); return; }
     const target = canOpenComments ? currentCommentTarget(snapshot, connection, snapshotRead, request.objectId) : undefined;
     const comment = target && connectionEpoch !== undefined && commentAuthorized(target, connectionEpoch) ? target : undefined;
-    const { removalTarget: removal, formattingTarget: style } = noteTargets(selectedIds.length <= 1 ? request.objectId : undefined);
+    const { removalTarget: removal, formattingTarget: style } = noteTargets(notes.writable && selectedIds.length <= 1 ? request.objectId : undefined);
     const formatting = canFormatNote && connectionEpoch && readyEpoch.current === connectionEpoch && typeof style?.generation === 'number'
       ? { id: style.id, scope: style.scope, generation: style.generation, epoch: connectionEpoch } : undefined;
     if (!comment && !removal && !formatting) { closeNoteMenu(false); return; }
@@ -874,7 +874,11 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           changeDraft={setCommentDraft} retryUntil={commentRetryUntil} isAuthorized={commentAuthorized}
           unavailable={closeComments} close={closeComments} restoreFocus={focusCanvas}/>}
         {(failure || notes.notice || notes.draft !== null || savedConnectorLabel || !commentTarget && savedComment) && <div className="visitor-error">
-          {(failure || notes.notice) && <p role="alert">{failure || notes.notice}</p>}
+          {(failure || notes.notice) && <div className="visitor-error__message">
+            <p role="alert">{failure || notes.notice}</p>
+            {!failure && !notes.retryable && <button type="button" className="icon-button" aria-label="Fermer le message"
+              onClick={() => { notes.reportInteractionError(''); focusCanvas(); }}><X size={15} aria-hidden="true"/></button>}
+          </div>}
           {notes.retryable && <button type="button" className="button button-secondary" disabled={!connection?.writable || notes.retryNeedsFreshProjection}
             onClick={notes.retry}>Réessayer l’enregistrement</button>}
           {notes.draft !== null && <><label>Texte non enregistré<textarea readOnly value={notes.draft}

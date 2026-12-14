@@ -3972,7 +3972,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     const frame = current.current.navigationFrame;
     if (frame && !canvasBoundsContainPoint(frame, point)) return;
-    const screen = toScreen(point, camera);
+    // Guest formatting opens on the selection toolbar. Bring a panned-away sticky back into view first.
+    if (current.current.notePermissions?.stickyEpoch && current.current.onContextMenu && current.current.selectionToolbar
+      && selected.type === 'sticky' && selectedIds.length === 1
+      && !intersects({ ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom },
+        { x: 0, y: 0, width, height })) {
+      setCamera({ ...camera, x: width / 2 - point.x * camera.zoom, y: height / 2 - point.y * camera.zoom });
+    }
+    const screen = toScreen(point, viewport.current);
     const visible = presentedObject(selected, syncedCopies);
     const announce = selectedIds.length === 1 && onAnnounceObject && canvasObjectNavigable(visible) ? announceCanvasObject : undefined;
     showContextMenu(canvas, { x: clamp(screen.x, 0, width - 1), y: clamp(screen.y, 0, height - 1) }, point, selected.id, announce);

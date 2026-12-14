@@ -34,6 +34,8 @@
 .visitor-navigation { display: flex; flex: none; flex-wrap: wrap; gap: 5px; max-width: 100%; margin-inline-start: auto; padding: 4px; border: 1px solid #dde8f2; border-radius: 9px; background: #f9fcff; pointer-events: auto; }
 .visitor-navigation button { min-height: 32px; }
 .visitor-error { position: absolute; top: 8px; right: 12px; display: grid; gap: 7px; max-width: min(320px, calc(100% - 24px)); padding: 7px 9px; border-radius: 7px; background: #fff1e8; color: #853e2e; }
+.visitor-error__message { display: flex; align-items: center; gap: 6px; }
+.visitor-error__message .icon-button { flex: none; color: inherit; }
 .visitor-error p { margin: 0; }
 .visitor-error label { display: grid; gap: 4px; }
 .visitor-error textarea { width: 100%; }
@@ -147,7 +149,10 @@
   .visitor-contribution-history { gap: 4px; padding-inline-start: 4px; }
   .visitor-contribution-history button { min-width: 28px; }
 }
-@media (max-width: 380px) {
+@media (max-width: 359px) {
   .visitor-controls[data-shapes] ~ .visitor-error,
   .visitor-controls[data-connectors] ~ .visitor-error { top: 96px; }
+}
+@media (max-width: 980px) {
+  .visitor-controls:has(.sticky-palette) ~ .visitor-error { top: auto; bottom: 64px; }
 }

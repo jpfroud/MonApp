@@ -160,11 +160,24 @@ test('a guest palette reuses a confirmed size for keyboard and canvas creation',
     const form = guest.getByRole('form', { name: 'Dimensions du post-it', exact: true });
     await form.getByRole('spinbutton', { name: 'Largeur', exact: true }).fill('232');
     await form.getByRole('spinbutton', { name: 'Hauteur', exact: true }).fill('126');
-    await button(form, 'Appliquer la taille').click();
-    await expect(form).toHaveCount(0);
-    await expect.poll(async () => (await scene()).objects).toMatchObject([{ w: 232, h: 126, color: '#d8d2fc' }]);
-    await expect(button(guest, 'Taille du post-it')).toBeEnabled();
-    await canvas.press('n');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    // The board can already expose the new size while the guest is still waiting for its own receipt.
+    const receipt = Promise.withResolvers();
+    await guest.route('**/api/visitors/notes', async route => {
+      const response = await route.fetch();
+      await receipt.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    try {
+      await button(form, 'Appliquer la taille').click();
+      await expect(form).toHaveCount(0);
+      await expect.poll(async () => (await scene()).objects).toMatchObject([{ w: 232, h: 126, color: '#d8d2fc' }]);
+      await expect(button(guest, 'Taille du post-it')).toBeEnabled();
+      await canvas.press('n');
+      await expect(palette).toBeVisible();
+      await expect(button(guest, 'Annuler')).toBeDisabled();
+    } finally { receipt.resolve(); }
+    await expect(button(guest, 'Annuler')).toBeEnabled();
     await button(palette, 'Post-it Menthe').press('ArrowRight');
     await expect(button(palette, 'Post-it Sable')).toBeFocused();
     await guest.keyboard.press('Enter');
@@ -220,6 +233,7 @@ for (const locked of [false, true]) test(locked
   : 'a guest can deposit a free note above a grid without changing its layout', async ({ browser }) => {
   await visit(browser, 'contribute', false, async ({ guest, scene, palette, writes, field }) => {
     const before = await scene();
+    if (locked) await guest.setViewportSize({ width: 390, height: 800 });
     const area = before.objects.find(item => item.gridArea);
     expect(area.x).toBeLessThan(0);
     expect(area.y).toBeLessThan(0);
@@ -228,7 +242,20 @@ for (const locked of [false, true]) test(locked
     await button(guest, 'Post-it').click();
     await button(palette, 'Post-it Bleu').press('Enter');
     if (locked) {
-      await expect(guest.getByText('Cette zone en grille est verrouillée.', { exact: true })).toBeVisible();
+      const alert = guest.getByText('Cette zone en grille est verrouillée.', { exact: true });
+      await expect(alert).toBeVisible();
+      await expect(palette).toBeVisible();
+      for (const width of [390, 360]) {
+        await guest.setViewportSize({ width, height: 800 });
+        await expect.poll(async () => {
+          const message = await guest.locator('.visitor-error').boundingBox();
+          const tools = await palette.boundingBox();
+          return message && tools && (message.y >= tools.y + tools.height || tools.y >= message.y + message.height);
+        }).toBe(true);
+      }
+      await button(guest, 'Fermer le message').click();
+      await expect(alert).toHaveCount(0);
+      await expect(palette).toBeVisible();
       await expect(field).toHaveCount(0);
       expect(writes).toHaveLength(0);
       expect((await scene()).revision).toBe(before.revision);

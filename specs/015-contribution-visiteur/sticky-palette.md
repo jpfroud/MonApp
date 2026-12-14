@@ -10,6 +10,8 @@ Un invité autorisé à contribuer doit pouvoir choisir une couleur avant de dé
 - PV4. La lecture seule et la suspension de l’écriture retirent la palette. L’identité de la connexion délimite le tracé et le dépôt, y compris si la connexion change avant le relâchement.
 - PV5. Entre 360 et 412 pixels, les outils de contribution tiennent sur une ligne avec un sélecteur de forme natif illustré. Les actions d’un post-it, y compris le retrait, occupent une ligne à partir de 320 pixels.
 - PV6. La création au-dessus d’une grille déverrouillée produit une note libre, sans insertion dans la grille. Une grille verrouillée refuse le dépôt avec un message et sans écriture.
+- PV7. Un redimensionnement confirmé après l’ouverture de la palette met à jour les prochaines créations. Une forme choisie manuellement et un glisser déjà commencé restent sous le contrôle de l’invité.
+- PV8. En cas de dépôt refusé, le message se ferme sans retirer la palette. À 360 et 390 pixels de large, la palette et le message sont visibles séparément.
 
 ## Réalisation
 

@@ -223,6 +223,52 @@ async function changeHistory(page, kind, targetOperationId) {
   return confirmed.json();
 }
 
+for (const locked of [false, true]) test(locked
+  ? 'the keyboard menu does not move the camera to a locked note after panning'
+  : 'a guest can open note dimensions from the keyboard after panning the selection out of view', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const cleanup = [];
+  try {
+    const f = await fixture(browser, cleanup);
+    const { page, writes } = await f.guest(await f.issue('contribute', !locked));
+    const note = locked ? f.protectedNote : f.first;
+    await painted(page, f.intact, note);
+    await select(page, note);
+    if (!locked) await expect(button(page, 'Taille du post-it')).toBeVisible();
+    const box = await canvas(page).boundingBox();
+    await page.keyboard.down('Space');
+    try {
+      await page.mouse.move(box.x + box.width - 80, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 40, box.y + box.height / 2, { steps: 10 });
+      await page.mouse.up();
+    } finally { await page.keyboard.up('Space'); }
+    if (locked) {
+      const drawn = () => page.evaluate(() => window.visitorRemovalDraws.join('').replace(/\s/gu, ''));
+      const label = note.text.replace(/\s/gu, '');
+      await expect.poll(drawn).not.toContain(label);
+      await canvas(page).press('Shift+F10');
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      expect(await drawn()).not.toContain(label);
+      expect(writes).toEqual([]);
+      return;
+    }
+    const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+    await expect(toolbar).toHaveCount(1);
+    await expect(toolbar).not.toHaveAttribute('data-positioned', '');
+    await canvas(page).press('Shift+F10');
+    const dimensions = page.getByRole('menuitem', { name: 'Dimensions du post-it', exact: true });
+    await page.keyboard.press('d');
+    await expect(dimensions).toBeFocused();
+    await page.keyboard.press('Enter');
+    const width = page.getByRole('spinbutton', { name: 'Largeur', exact: true });
+    await expect(width).toBeFocused();
+    await expect(width).toHaveValue(String(f.first.w));
+    expect(writes).toEqual([]);
+  } finally { await Promise.all(cleanup.map(fn => fn())); }
+});
+
 test('guest sticky menu opens the existing text, size and color controls without extra writes', async ({ browser }) => {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const cleanup = [];
@@ -491,6 +537,9 @@ test('keyboard removal respects selection, protected notes and a concurrent edit
       await expect.poll(() => intercepted).toMatchObject({
         kind: 'delete', objectId: f.first.id, expectedCreatedRevision: initial.contribution.notes.find(entry => entry.id === f.first.id).createdRevision,
       });
+      const pendingMenu = await openMenu(writer, f.intact);
+      await expect(pendingMenu.getByRole('menuitem')).toHaveText(['Commenter la note']);
+      await writer.keyboard.press('Escape');
       const text = 'Corrigé par le membre';
       const committed = await f.memberEdit({ kind: 'update', objectId: f.first.id, patch: { text } });
       expect(committed).toBeGreaterThan(intercepted.observedRevision);

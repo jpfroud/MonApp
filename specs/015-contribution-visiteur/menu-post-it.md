@@ -7,6 +7,7 @@ Ce complément du [plan](plan.md) réutilise les capacités du [contrat visiteur
 - **M1** Au clic droit sur une note éligible ou avec **Maj+F10** sur sa sélection unique, le menu propose **Format du texte**, **Dimensions du post-it** et **Couleur du post-it** selon chaque capacité. Commenter et supprimer conservent leurs propres conditions. L’absence de ces deux droits laisse accessibles les réglages autorisés.
 - **M2** Les flèches et l’initiale choisissent une action. Entrée ouvre le réglage de la sélection, avec le focus sur le mode du texte, la largeur ou la nuance active (à défaut, la première). Ouvrir ou fermer ne modifie aucune donnée. Échap quitte le panneau vers son bouton, puis la barre vers le canevas. Une modification explicite suit la commande et la confirmation existantes.
 - **M3** Une autre famille d’objets, une note verrouillée ou groupée et une visite en lecture seule n’offrent aucune de ces actions. La perte d’accès pendant l’utilisation retire le menu ou le réglage. Un changement de génération, de portée ou de connexion invalide la cible du menu.
+- **M4** Quand la note sélectionnée est entièrement hors champ après un déplacement de la vue, **Maj+F10** recentre la note au même zoom. Ouvrir les dimensions donne le focus à la largeur sans écrire. Pendant une suppression en attente, le menu d’une autre note permet encore le commentaire si celui-ci est autorisé. Il retire le formatage et la suppression jusqu’à la réponse.
 
 ## Plan et revue technique GStack `plan-eng-review`
 

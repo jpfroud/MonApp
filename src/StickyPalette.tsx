@@ -26,9 +26,12 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
   place: (choice: StickyChoice, position: StickyPointer | undefined, commit: boolean) => Preview | undefined;
   close: () => void;
 }) {
-  const [size] = useState(() => initialSize?.() ?? defaultStickyDimensions);
+  // A visitor can open this palette before the previous resize receipt arrives.
+  const [memberSize] = useState(() => visitorEpoch ? undefined : initialSize?.());
+  const size = (visitorEpoch ? initialSize?.() : memberSize) ?? defaultStickyDimensions;
   const preferred = size.w === size.h ? 'square' : 'rectangle';
-  const [format, setFormat] = useState<StickyFormat>(preferred);
+  const [chosenFormat, setFormat] = useState<StickyFormat>();
+  const format = chosenFormat ?? preferred;
   const dimensions: StickyGeometry = format === preferred ? size
     : { ...stickySize(format, 'original'), ...(format === 'round' && { shape: 'ellipse' }) };
   useImperativeHandle(geometry, () => dimensions);
