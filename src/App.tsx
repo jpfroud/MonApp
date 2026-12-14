@@ -136,6 +136,7 @@ import { maximumSummaryNotes } from './note-summary';
 import { parseTableText, tableFromCsv, tableFromNotes } from './table';
 import { atomicLifecycleMessageLimit, atomicUpdateMessageLimit, detachVideoAttachment } from '../server/validation.mjs';
 import { facilitatorLockV1, facilitatorLockV2, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
+import { SelectionLockHistory } from './selection-lock-history';
 import { isSelectionLockTarget, stickyLockBatchLimit, type StickyLockBatchInput, type StickyLockBatchReceipt } from '../server/sticky-lock-batch.mjs';
 import type { StickyUnlockAllInput, StickyUnlockAllPreview, StickyUnlockAllReceipt } from '../server/sticky-unlock-all.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
@@ -1939,6 +1940,7 @@ interface SyncState {
   batchByOperation: Map<string, string>;
   pendingCompletions: Map<string, PendingCompletion>;
   historyOrder: number;
+  lockHistory: SelectionLockHistory;
   sent: Set<string>;
   retryAt: Map<string, number>;
   draftStatus: Map<string, 'writing' | 'saved'>;
@@ -2672,6 +2674,8 @@ function commitOperation(state: SyncState, operation: BoardOperation, revision: 
   if (revision > state.revision) {
     const { existing, next } = applyIndexedOperation(state.objects, operation);
     const objectId = operationObjectId(operation);
+    if (revision !== state.revision + 1) state.lockHistory.reset(revision);
+    if (operation.kind !== 'update' || 'locked' in operation.patch || 'type' in operation.patch) state.lockHistory.observe(revision, objectId);
     if (next?.type === 'text' && (textBackground === null || isTextBackgroundColor(textBackground))) {
       const backgrounds = new Map(state.textBackgrounds);
       if (textBackground === null) backgrounds.delete(objectId);
@@ -3593,6 +3597,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
+    lockHistory: new SelectionLockHistory(),
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -5164,6 +5169,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               state.objects = objectIndex(data.objects);
               invalidateProjection(state);
               state.revision = data.revision;
+              state.lockHistory.reset(data.revision);
               for (const frameId of presenterDrafts.current.keys()) if (!state.objects.has(frameId)) presenterDrafts.current.delete(frameId);
             } else {
               const assignments = new Map<string, string>();
@@ -7789,6 +7795,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             throw new Error('Le changement de verrou n’a pas pu être confirmé.');
           }
           stickyLockAttempt.current = undefined;
+          sync.lockHistory.confirm(receipt, input.items);
           const entry: HistoryEntry = { order, afterRevision: receipt.lastRevision, atomic: true, undo: [], redo: [],
             stickyLockBatch: { draftScope: scope, items: input.items, selection } };
           if (history) from(entries => entries.filter(item => item !== history));
@@ -7828,8 +7835,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!entry.stickyLockBatch || entry.afterRevision === undefined) return;
     const items = entry.stickyLockBatch.items.map(({ objectId, locked, expectedLocked }) =>
       ({ objectId, locked: expectedLocked, expectedLocked: locked }));
-    void changeSelectionLocks({ items, selection: entry.stickyLockBatch.selection, observedRevision: entry.afterRevision }, entry, direction);
-  }, [changeSelectionLocks]);
+    const observedRevision = sync.lockHistory.guard(entry.afterRevision, items);
+    if (observedRevision === undefined) {
+      setNotice('Attendez la synchronisation des verrous pour reprendre cette action.');
+      return;
+    }
+    void changeSelectionLocks({ items, selection: entry.stickyLockBatch.selection, observedRevision }, entry, direction);
+  }, [changeSelectionLocks, sync]);
 
   const [unlockAllPreview, setUnlockAllPreview] = useState<StickyUnlockAllPreview>();
   const [unlockAllError, setUnlockAllError] = useState('');

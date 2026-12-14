@@ -335,6 +335,55 @@ test('a shared presentation suspends mixed lock undo without consuming it', asyn
   } finally { await peer.close(); }
 });
 
+test('successive mixed lock commands undo and redo through their own confirmed revisions', async ({ page }) => {
+  const { check, commands } = await selectionFixture(page, ['text', 'rect']);
+  const undo = button(page, 'Annuler (Ctrl+Z)');
+  const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
+  await button(page, lockSelection).click();
+  await check(2, [true, true]);
+  await button(page, unlockSelection).click();
+  await check(4, [false, false]);
+  await undo.click();
+  await check(6, [true, true]);
+  await undo.click();
+  await check(8, [false, false]);
+  await redo.click();
+  await check(10, [true, true]);
+  await redo.click();
+  await check(12, [false, false]);
+  expect(commands).toHaveLength(6);
+});
+
+test('overlapping lock history cannot skip a peer changing a target and restoring its previous value', async ({ page }) => {
+  const { before, path, check, commands, canvas, position } = await selectionFixture(page, ['text', 'rect', 'ellipse']);
+  const undo = button(page, 'Annuler (Ctrl+Z)');
+  await button(page, lockSelection).click();
+  await check(3, [true, true, true]);
+  await expect(button(page, unlockSelection)).toBeVisible();
+  await canvas.click({ position: position(2), modifiers: ['Control', 'Shift'] });
+  await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
+  await button(page, unlockSelection).click();
+  await check(5, [false, false, true]);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  for (const [offset, locked] of [[5, false], [6, true]]) {
+    const response = await page.request.post(path + '/object-lock', {
+      headers: { 'X-MonApp-Account': user.id },
+      data: { selection: true, requestId: randomUUID(), draftScope: before.draftScope, observedRevision: before.revision + offset,
+        items: [
+          { objectId: before.objects[0].id, expectedLocked: false, locked: false },
+          { objectId: before.objects[2].id, expectedLocked: !locked, locked },
+        ] },
+    });
+    expect(response.status()).toBe(201);
+  }
+  await undo.click();
+  await check(9, [true, true, true]);
+  await undo.click();
+  await expect(page.getByText('Un objet ou son verrou a changé. Relisez la sélection.', { exact: true })).toBeVisible();
+  expect(commands.at(-1).observedRevision).toBe(before.revision + 3);
+  await check(9, [true, true, true]);
+});
+
 test('ordinary sticky lock batches work from the shortcut, toolbar and menu and round-trip through history', async ({ page }) => {
   await registerByApi(page, 'Anne Verrous groupés');
   const groupId = randomUUID();

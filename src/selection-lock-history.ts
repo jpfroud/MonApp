@@ -1,0 +1,55 @@
+import type { StickyLockBatchReceipt, StickyLockTarget } from '../server/sticky-lock-batch.mjs';
+import { stickyLockBatchLimit } from '../server/sticky-lock-batch.mjs';
+
+// Keep enough evidence for the 50 undo entries and their inverses. A gap or eviction
+// falls back to the original server guard, never to the current board revision.
+const limit = 2 * 50 * stickyLockBatchLimit;
+
+export class SelectionLockHistory {
+  private floor = 0;
+  private changes = new Map<number, { objectId: string; observed: boolean; confirmed: boolean }>();
+
+  reset(revision: number) {
+    this.floor = revision;
+    this.changes.clear();
+  }
+
+  private record(revision: number, objectId: string, source: 'observed' | 'confirmed') {
+    if (revision <= this.floor) return;
+    const change = this.changes.get(revision) ?? { objectId, observed: false, confirmed: false };
+    if (change.objectId !== objectId) return this.reset(Math.max(revision, ...this.changes.keys()));
+    change[source] = true;
+    this.changes.set(revision, change);
+    if (this.changes.size > limit) {
+      const oldest = this.changes.keys().next().value!;
+      this.floor = Math.max(this.floor, oldest);
+      this.changes.delete(oldest);
+    }
+  }
+
+  observe(revision: number, objectId: string) {
+    this.record(revision, objectId, 'observed');
+  }
+
+  confirm(receipt: StickyLockBatchReceipt, items: StickyLockTarget[]) {
+    let revision = receipt.firstRevision;
+    for (const { objectId, locked, expectedLocked } of items) {
+      if (locked !== expectedLocked) this.record(revision++, objectId, 'confirmed');
+    }
+  }
+
+  guard(afterRevision: number, items: StickyLockTarget[]) {
+    if (afterRevision < this.floor) return afterRevision;
+    const targets = new Set(items.map(item => item.objectId));
+    let guard = afterRevision;
+    for (const [revision, change] of this.changes) {
+      if (revision <= afterRevision || !targets.has(change.objectId)) continue;
+      if (!change.observed) return undefined;
+      // The socket includes other tabs of the same account. Only this tab's HTTP
+      // receipt proves an intervening operation belongs to our own history.
+      if (!change.confirmed) return afterRevision;
+      guard = Math.max(guard, revision);
+    }
+    return guard;
+  }
+}
