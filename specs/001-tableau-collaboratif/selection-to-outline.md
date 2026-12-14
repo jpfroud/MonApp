@@ -17,6 +17,6 @@ Le [parcours de Mural](https://support.mural.co/s/article/add-content-to-a-mural
 
 ## Tâches
 
-- [ ] SP1 à SP2 · Commande, aperçu, confirmation et reprise.
+- [x] SP1 à SP2 · Commande, aperçu, confirmation et reprise.
 - [ ] SP3 à SP4 · Transaction, compatibilité, reprise et historique.
 - [ ] SP1 à SP4 · Contrôles de service, essais ciblés dans les navigateurs et revue indépendante.

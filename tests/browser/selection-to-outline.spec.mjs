@@ -207,10 +207,47 @@ test('Maj + F10 donne un aperçu de la zone et des repères concernés que l’o
   const region = form.getByRole('region', { name: 'Aperçu de la zone' });
   await expect(region).toContainText('714 unités');
   await expect(region).toContainText('160 unités');
+  await page.setViewportSize({ width: 320, height: 650 });
+  const confirm = button(form, 'Créer la zone et ajouter au plan');
+  await expect(confirm).toBeVisible();
+  expect(await confirm.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await form.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await button(form, 'Annuler').click();
   await expect(form).toHaveCount(0);
   expect(await scene()).toEqual(before);
   expect(await plan()).toEqual(initial);
+});
+
+test('une suppression pendant l’appui ne transforme pas le regroupement en ajout direct', async ({ page, browser, baseURL }) => {
+  const peer = await browser.newPage({ baseURL });
+  try {
+    const { note, paragraph, outlinePath, scene, before, plan } = await fixture(page, peer, 'editor');
+    const point = (tab, object) => canvas(tab).evaluate((node, obj) => ({
+      x: node.clientWidth / 2 + obj.x + obj.w / 2, y: node.clientHeight / 2 + obj.y + obj.h / 2,
+    }), object);
+    await canvas(page).click({ position: await point(page, note) });
+    await canvas(page).click({ position: await point(page, paragraph), modifiers: ['Control'] });
+    await canvas(page).click({ position: await point(page, paragraph), button: 'right' });
+    const writes = [];
+    page.on('request', request => {
+      if (request.method() === 'PATCH' && new URL(request.url()).pathname === outlinePath) writes.push(request.postDataJSON());
+    });
+    await item(page, add).focus();
+    await page.keyboard.down('Space');
+    await canvas(peer).click({ position: await point(peer, note) });
+    await peer.keyboard.press('Delete');
+    await expect.poll(async () => (await scene()).revision).toBe(before.revision + 1);
+    await expect(item(page, create)).toHaveCount(0);
+    const changed = await plan();
+    await page.keyboard.up('Space');
+    await page.keyboard.press('Escape');
+    await expect(item(page, add)).toHaveCount(0);
+    const panel = await openPlan(page);
+    await expect(button(panel, 'Cadrer ' + paragraph.text)).toHaveCount(0);
+    expect(writes).toEqual([]);
+    expect(await plan()).toEqual(changed);
+    expect((await scene()).revision).toBe(before.revision + 1);
+  } finally { await peer.close(); }
 });
 
 test('le plan réordonné par un autre éditeur rend l’aperçu caduc sans rattachement partiel', async ({ page, browser, baseURL }) => {
@@ -230,33 +267,38 @@ test('le plan réordonné par un autre éditeur rend l’aperçu caduc sans ratt
   } finally { await peer.close(); }
 });
 
-test('après deux réponses perdues la même confirmation retrouve la zone et son unique repère', async ({ page }) => {
-  const { path, plan, scene, before } = await fixture(page);
-  const form = await previewAll(page);
-  const requests = [];
-  await page.route('**' + path + '/note-clusters', async route => {
-    requests.push(route.request().postDataJSON());
-    if (requests.length > 2) return route.continue();
-    const response = await route.fetch();
-    expect(response.status()).toBe(requests.length === 1 ? 201 : 200);
-    await route.abort('failed');
+test.describe('Confirmation interrompue', () => {
+  // Allow Playwright to interrupt the HTTP response even after the offline worker takes control.
+  test.use({ serviceWorkers: 'block' });
+
+  test('après deux réponses perdues la même confirmation retrouve la zone et son unique repère', async ({ page }) => {
+    const { path, plan, scene, before } = await fixture(page);
+    const form = await previewAll(page);
+    const requests = [];
+    await page.route('**' + path + '/note-clusters', async route => {
+      requests.push(route.request().postDataJSON());
+      if (requests.length > 2) return route.continue();
+      const response = await route.fetch();
+      expect(response.status()).toBe(requests.length === 1 ? 201 : 200);
+      await route.abort('failed');
+    });
+    await confirm(form).click();
+    await expect(form.getByRole('alert')).toContainText('La confirmation n’a pas été reçue');
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toMatchObject({ parentArea: true, addToOutline: true, title, previewToken: expect.any(String) });
+    const committed = await scene();
+    const area = committed.objects.find(item => item.text === title);
+    expect(committed.objects).toHaveLength(before.objects.length + 1);
+    expect(area).toMatchObject({ type: 'frame', id: requests[0].requestId });
+    const pinned = await plan();
+    expect(pinned.steps).toMatchObject([{ kind: 'frame', id: area.id }]);
+    await confirm(form).press('Enter');
+    await expect(form).toHaveCount(0);
+    await expect(button(page, 'Apparence de la zone')).toBeVisible();
+    expect(requests).toEqual([requests[0], requests[0], requests[0]]);
+    expect(await scene()).toEqual(committed);
+    expect(await plan()).toEqual(pinned);
   });
-  await confirm(form).click();
-  await expect(form.getByRole('alert')).toContainText('La confirmation n’a pas été reçue');
-  expect(requests).toHaveLength(2);
-  expect(requests[0]).toMatchObject({ parentArea: true, addToOutline: true, title, previewToken: expect.any(String) });
-  const committed = await scene();
-  const area = committed.objects.find(item => item.text === title);
-  expect(committed.objects).toHaveLength(before.objects.length + 1);
-  expect(area).toMatchObject({ type: 'frame', id: requests[0].requestId });
-  const pinned = await plan();
-  expect(pinned.steps).toMatchObject([{ kind: 'frame', id: area.id }]);
-  await confirm(form).press('Enter');
-  await expect(form).toHaveCount(0);
-  await expect(button(page, 'Apparence de la zone')).toBeVisible();
-  expect(requests).toEqual([requests[0], requests[0], requests[0]]);
-  expect(await scene()).toEqual(committed);
-  expect(await plan()).toEqual(pinned);
 });
 
 test('un serveur compatible avec la zone simple conserve ce geste seul sur une sélection multiple', async ({ page }) => {
