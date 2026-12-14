@@ -27,22 +27,22 @@ function cross(ordered: BoardObject[], index: number, direction: 1 | -1, creatio
   for (let size = 1; size <= batchLimit; size++) {
     const next = ordered[index + direction * (size + 1)];
     const upper = next ? rank(next) : Math.min(limit, lower + size + 1);
-    // When the next rank is tied, the selected object might already fit by creation order.
-    if (size === 1) {
-      for (const candidate of [lower + (upper - lower) / 2, lower, upper]) {
-        if (candidate === lower && !precedes(crossed, moving)) continue;
-        if (next && candidate === upper && !precedes(moving, next)) continue;
-        return [{ objectId: moving.id, patch: { layer: direction * candidate } }];
-      }
-    }
-    if (upper > lower && size > 1) {
-      // Only relabel the shortest contiguous run that fits into this gap.
+    if (size === 1 || upper > lower) {
+      // Prefer a gap. Adjacent floating-point ranks may only admit ties at the endpoints.
       const spacing = (upper - lower) / (size + 1);
       const values = block.map((_, i) => lower + (i + 1) * spacing);
-      if (values.every((value, i) => value > (i ? values[i - 1] : lower) && value < upper)) {
-        return block.flatMap((object, i) => values[i] === rank(object) ? []
-          : [{ objectId: object.id, patch: { layer: direction * values[i] } }]);
+      const fits = () => values.every((value, i) => {
+        const previous = i ? values[i - 1] : lower;
+        return value > previous || (value === previous && precedes(i ? block[i - 1] : crossed, block[i]));
+      }) && (values[size - 1] < upper || (values[size - 1] === upper && (!next || precedes(block[size - 1], next))));
+      if (!fits()) {
+        // Keep the longest prefix in creation order at the lower endpoint, then try the upper one.
+        let split = 0;
+        while (split < size && precedes(split ? block[split - 1] : crossed, block[split])) split++;
+        values.fill(lower, 0, split).fill(upper, split);
       }
+      if (fits()) return block.flatMap((object, i) => values[i] === rank(object) ? []
+        : [{ objectId: object.id, patch: { layer: direction * values[i] } }]);
     }
     if (!next || !editable(next)) break;
     block.push(next);

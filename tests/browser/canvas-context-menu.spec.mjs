@@ -279,6 +279,27 @@ test('a letter finds and cycles matching context actions without invoking them',
   expect(writes).toEqual([]);
 });
 
+test('a layer step between adjacent numeric ranks preserves locked neighbors and exact values on undo and redo', async ({ page }) => {
+  await registerByApi(page, 'Anne Précision');
+  const upper = 1 + Number.EPSILON;
+  const objects = [...'ABCD'].map((name, i) => ({
+    ...rectangle(name, i * 185 - 365), layer: i === 3 ? upper : 1, locked: i === 1 || i === 3,
+  }));
+  const boardId = await makeBoard(page, 'Rangs proches', objects);
+  const { canvas, view } = await openBoard(page, boardId);
+  const initial = await snapshot(page, boardId);
+  expect(initial.objects.map(item => item.layer)).toEqual([1, 1, 1, upper]);
+  const after = initial.objects.map(object => object.locked ? object : { ...object, layer: upper });
+  const scene = () => snapshot(page, boardId);
+  await rightAt(canvas, view(), { x: -285, y: 0 });
+  await action(objectActions(page), 'Avancer d’un niveau').click();
+  await expect.poll(scene).toEqual({ revision: initial.revision + 2, objects: after });
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+  await expect.poll(scene).toEqual({ revision: initial.revision + 4, objects: initial.objects });
+  await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
+  await expect.poll(scene).toEqual({ revision: initial.revision + 6, objects: after });
+});
+
 test('a pending layer step keeps the properties buttons in place when only the neighbor changes', async ({ page }) => {
   await registerByApi(page, 'Anne Calques');
   const objects = [...'ABCD'].map((name, i) => ({ ...rectangle(name, i * 185 - 365), layer: 0 }));

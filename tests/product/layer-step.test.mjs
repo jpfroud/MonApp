@@ -11,7 +11,7 @@ const order = (objects, changes = []) => {
 };
 
 test('a step swaps exactly one adjacent pair including tied ranks and coordinate limits', () => {
-  const options = [-1e8, -0.5, 0, 0.1, 1e8];
+  const options = [-1e8, -0.5, -Number.MIN_VALUE, 0, Number.MIN_VALUE, 0.1, 1, 1 + Number.EPSILON, 1 + 2 * Number.EPSILON, 1e8];
   for (let sequence = 0; sequence < options.length ** 4; sequence++) {
     const objects = Array.from('DCBA', (id, i) => object(id, options[Math.floor(sequence / options.length ** i) % options.length]));
     const before = order(objects);
@@ -35,6 +35,20 @@ test('a step swaps exactly one adjacent pair including tied ranks and coordinate
       }
     }
   }
+});
+
+test('adjacent numeric ranks can share an endpoint only when the creation order fits the entire run', () => {
+  const high = 1 + Number.EPSILON;
+  const [a, b, c, d] = [object('A', 1), object('B', 1, { locked: true }), object('C', 1), object('D', high, { locked: true })];
+  const board = [a, b, c, d];
+  const forward = layerSteps(board, a, 1).forward;
+  assert.ok(forward);
+  assert.deepEqual(forward.changes, [{ objectId: 'A', patch: { layer: high } }, { objectId: 'C', patch: { layer: high } }]);
+  assert.deepEqual(order(board, forward.changes), ['B', 'A', 'C', 'D']);
+  const reversed = board.map(item => ({ ...item, layer: -item.layer })).reverse();
+  const backward = layerSteps(reversed, reversed.at(-1), 1).backward;
+  assert.deepEqual(order(reversed, backward.changes), ['D', 'C', 'A', 'B']);
+  assert.equal(layerSteps([d, a, b, c], a, 1).forward, undefined);
 });
 
 test('one target moves across a locked neighbor without changing it or crossing frame boundaries', () => {
