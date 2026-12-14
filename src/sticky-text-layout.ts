@@ -64,8 +64,10 @@ export function fitStickyTextSize(text: string, width: number, height: number, s
 
   const fitted = largestFit(16, Math.floor(maxSize * 4), true);
   if (!fitted?.breaksWord) return fitted?.size ?? 4;
-  // Keep the text readable when a long unbroken token would shrink the entire note.
-  const lower = Math.max(16, Math.ceil(fitted.size * 4 * (2 / 3)));
+  // Allow a larger reduction while a whole word still fits at the default sticky
+  // size. Scale that threshold on wide notes so long tokens cannot shrink the label.
+  const readableSize = Math.max(17, width / 8);
+  const lower = Math.max(16, Math.ceil(Math.min(fitted.size * (2 / 3), readableSize) * 4));
   return largestFit(lower, fitted.size * 4 - 1, false)?.size ?? fitted.size;
 }
 

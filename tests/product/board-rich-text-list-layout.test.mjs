@@ -100,6 +100,15 @@ test('automatic formatted stickies keep a whole word on one line even across sty
   assert.ok(draws.some(({ value, font }) => value === 'Nou' && font.startsWith('normal 700 ')));
 });
 
+test('an automatic sticky keeps a single word together across styles on a standard note', () => {
+  const text = 'Destination';
+  const format = { version: 1, label: { basis: text, runs: [{ start: 0, end: 3, bold: true }] } };
+  const draws = paint(text, format, { width: 129, height: 105, fontSize: undefined, type: 'sticky' });
+  assert.deepEqual(draws.map(({ value }) => value), ['Des', 'tination']);
+  assert.equal(draws[0].y, draws[1].y);
+  assert.ok(draws.every(({ font }) => font.includes('21.25px')));
+});
+
 test('automatic formatted stickies keep line breaks between Han characters', () => {
   const text = '你好世界';
   const draws = paint(text, formatted(text, [], { family: 'sans' }), { width: 82, height: 182, fontSize: undefined, type: 'sticky' });

@@ -48,6 +48,30 @@ test('automatic sizing keeps ordinary words intact and can still wrap an excepti
   assert.equal(withoutWhitespace(manual.lines.join('')), withoutWhitespace(phrase));
 });
 
+test('a single ordinary word stays readable on one line on a standard sticky', () => {
+  const standard = { ...note, w: 152, h: 128 };
+  for (const word of ['Destination', 'Priorisation']) {
+    const layout = stickyTextLayout(standard, word);
+    assert.deepEqual(layout.lines, [word]);
+    assert.ok(layout.size >= 19 && layout.offset > 0);
+  }
+  const phrase = stickyTextLayout(standard);
+  assert.deepEqual(phrase.lines, ['C’est', 'quand même', 'pas mal']);
+  assert.ok(phrase.size >= 23);
+});
+
+test('automatic sizing still wraps when keeping a word whole makes it too small for the note', () => {
+  const small = stickyTextLayout({ ...note, w: 92, h: 80 }, 'Destination');
+  assert.ok(small.lines.length > 1 && small.size >= 20);
+  assert.equal(small.lines.join(''), 'Destination');
+  const word = 'antidisestablishmentarianism';
+  for (const [w, h] of [[152, 128], [350, 250]]) {
+    const long = stickyTextLayout({ ...note, w, h }, word);
+    assert.ok(long.lines.length > 1 && long.size >= 20);
+    assert.equal(long.lines.join(''), word);
+  }
+});
+
 test('automatic sizing keeps the existing line breaks for an unspaced Han label', () => {
   const layout = stickyTextLayout({ ...note, w: 100, h: 200 }, '你好世界');
   assert.deepEqual(layout.lines, ['你好世', '界']);
