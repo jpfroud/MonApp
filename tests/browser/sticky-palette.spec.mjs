@@ -1,0 +1,193 @@
+import { expect, test } from '@playwright/test';
+import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+
+const button = (view, name) => view.getByRole('button', { name, exact: true });
+const palette = page => page.getByRole('group', { name: 'Créer un post-it', exact: true });
+const note = page => button(page, 'Note (N)');
+const editor = page => page.getByTestId('canvas-text-editor');
+const surface = page => page.getByTestId('board-canvas');
+const view = { x: 120, y: -70, zoom: 1.5 };
+
+async function open(page) {
+  await registerByApi(page, 'Anne Palette');
+  const id = await createBoardByApi(page, 'Couleurs de l’atelier');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  await page.addInitScript(({ userId, id }) => {
+    localStorage.setItem(`monapp.sticky-size.v1:${JSON.stringify([userId, id])}`, JSON.stringify({ w: 212, h: 128 }));
+  }, { userId: user.id, id });
+  expect((await page.request.put(`/api/boards/${id}/start-view`, { data: view })).ok()).toBe(true);
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(page.locator('.zoom-percent')).toHaveText('150%');
+  return { id, scene: async () => (await page.request.get(`/api/boards/${id}`)).json() };
+}
+
+async function startDrag(page, color, target) {
+  const box = await button(palette(page), color).boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x, target.y, { steps: 6 });
+}
+
+test('drop a colored note at the pointer using the saved size and current camera, then type immediately', async ({ page }) => {
+  const { scene } = await open(page);
+  const canvas = await surface(page).boundingBox();
+  const target = { x: Math.round(canvas.x + canvas.width / 2 + 150), y: Math.round(canvas.y + canvas.height / 2 - 90) };
+  await note(page).click();
+  await expect(palette(page)).toBeVisible();
+  await expect(palette(page).getByRole('button', { name: /^Post-it / })).toHaveCount(8);
+  await page.screenshot({ path: test.info().outputPath('palette.png') });
+  await startDrag(page, 'Post-it Lilas', target);
+  const preview = page.locator('.sticky-palette-preview');
+  await expect(preview).toBeVisible();
+  const box = await preview.boundingBox();
+  expect(box.width).toBeCloseTo(212 * view.zoom, 0);
+  expect(box.height).toBeCloseTo(128 * view.zoom, 0);
+  expect(box.x + box.width / 2).toBeCloseTo(target.x, 0);
+  expect(box.y + box.height / 2).toBeCloseTo(target.y, 0);
+  expect((await scene()).objects).toEqual([]);
+  await page.mouse.up();
+  await expect(editor(page)).toBeFocused();
+  await expect(palette(page)).toHaveCount(0);
+  await expect(preview).toHaveCount(0);
+  await page.keyboard.insertText('Une idée');
+  await editor(page).press('Control+Enter');
+  await expect.poll(async () => (await scene()).objects).toMatchObject([
+    { type: 'sticky', text: 'Une idée', w: 212, h: 128, color: '#d8d2fc' },
+  ]);
+  const [sticky] = (await scene()).objects;
+  expect(sticky.x + sticky.w / 2).toBeCloseTo(view.x + 100, 0);
+  expect(sticky.y + sticky.h / 2).toBeCloseTo(view.y - 60, 0);
+});
+
+test('keyboard and tap create at the center on a phone, preserving the existing tool and batch shortcuts', async ({ browser, browserName, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    const page = await context.newPage();
+    const { scene } = await open(page);
+    await note(page).press('Enter');
+    await expect(button(palette(page), 'Post-it Menthe')).toBeFocused();
+    const box = await palette(page).boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await button(palette(page), 'Rond').press('Enter');
+    await page.screenshot({ path: test.info().outputPath('palette-mobile.png') });
+    await button(palette(page), 'Post-it Rose').press('Enter');
+    await expect(editor(page)).toBeFocused();
+    await editor(page).press('Escape');
+    await expect.poll(async () => (await scene()).objects).toMatchObject([
+      { type: 'sticky', color: '#f5c8d3', shape: 'ellipse', w: 160, h: 160, x: view.x - 80, y: view.y - 80 },
+    ]);
+    await note(page).tap();
+    await button(palette(page), 'Post-it Bleu').tap();
+    await expect(editor(page)).toBeFocused();
+    await editor(page).press('Escape');
+    await expect.poll(async () => (await scene()).objects[1]).toMatchObject({ color: '#cbdcfa', w: 212, h: 128 });
+    await note(page).tap();
+    await button(palette(page), 'Carré').tap();
+    await surface(page).tap({ position: { x: 56, y: 170 } });
+    await expect(editor(page)).toBeFocused();
+    await editor(page).press('Escape');
+    await expect.poll(async () => (await scene()).objects[2]).toMatchObject({ w: 160, h: 160 });
+    if (browserName === 'chromium') await verifyTouchDrag(page, scene);
+    await button(page, 'Ajouter des notes en série').click();
+    await expect(page.getByRole('dialog', { name: 'Ajouter des notes en série' })).toBeVisible();
+  } finally { await context.close(); }
+});
+
+// Playwright exposes native multi-contact input via Chromium DevTools Protocol.
+async function verifyTouchDrag(page, scene) {
+  await note(page).tap();
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const box = await button(palette(page), 'Post-it Lilas').boundingBox();
+  const source = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 };
+  const target = { x: 176, y: 430, id: 1 };
+  const before = await scene();
+  for (const secondContact of [false, true]) {
+    await send('touchStart', source);
+    await send('touchMove', target);
+    await expect(page.locator('.sticky-palette-preview')).toBeVisible();
+    if (secondContact) await send('touchStart', target, { x: 215, y: 371, id: 2 });
+    await send(secondContact ? 'touchEnd' : 'touchCancel');
+    await expect(page.locator('.sticky-palette-preview')).toHaveCount(0);
+    await expect(editor(page)).toHaveCount(0);
+    expect((await scene()).revision).toBe(before.revision);
+  }
+  await send('touchStart', source);
+  await send('touchMove', target);
+  await send('touchEnd');
+  await expect(editor(page)).toBeFocused();
+  await editor(page).press('Escape');
+  await expect.poll(async () => (await scene()).objects[3]).toMatchObject({ color: '#d8d2fc', w: 212, h: 128 });
+  await cdp.detach();
+}
+
+test('drag into a grid, undo and reject another drop after locking the grid', async ({ page }) => {
+  const { scene } = await open(page);
+  await button(page, 'Ajouter').click();
+  await page.getByRole('menuitem', { name: 'Zone en grille', exact: true }).click();
+  const grid = async () => (await scene()).objects.find(item => item.gridArea);
+  await expect.poll(grid).toMatchObject({ gridArea: { noteIds: [] } });
+  const area = await grid();
+  await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
+  const center = async () => {
+    const box = await surface(page).boundingBox();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  await note(page).click();
+  await button(palette(page), 'Rond').click();
+  await startDrag(page, 'Post-it Citron', await center());
+  await page.mouse.up();
+  await expect(editor(page)).toBeFocused();
+  await editor(page).press('Escape');
+  expect((await scene()).objects.find(item => item.type === 'sticky')).toMatchObject({
+    color: '#e1ecb3', shape: 'ellipse', frameParentId: area.id, x: area.x + 20, y: area.y + 20,
+  });
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(grid).toMatchObject({ gridArea: { noteIds: [] } });
+  await button(page, 'Plan du tableau').click();
+  await page.locator('.outline-list').getByRole('button', { name: /^Zone en grille/ }).click();
+  await page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
+  await expect.poll(grid).toMatchObject({ locked: true });
+  const before = await scene();
+  await note(page).click();
+  await startDrag(page, 'Post-it Sable', await center());
+  await page.mouse.up();
+  await expect(page.getByText('Cette zone en grille est verrouillée.', { exact: true })).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  expect((await scene()).revision).toBe(before.revision);
+});
+
+test('off-canvas release, Escape and a viewer leave the board unchanged', async ({ page, browser, baseURL }) => {
+  const { id, scene } = await open(page);
+  const reader = await browser.newPage({ baseURL });
+  try {
+    await grantByApi(page, id, await registerByApi(reader, 'Camille Lecture'), 'viewer');
+    await reader.goto(`/?board=${id}`);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await expect(note(reader)).toBeDisabled();
+    await surface(reader).press('n');
+    await expect(palette(reader)).toHaveCount(0);
+    const before = await scene();
+    await note(page).click();
+    const point = { x: 450, y: 240 };
+    await startDrag(page, 'Post-it Sable', point);
+    await page.mouse.move(80, 20);
+    await page.mouse.up();
+    await expect(editor(page)).toHaveCount(0);
+    await expect(palette(page)).toBeVisible();
+    await startDrag(page, 'Post-it Rose', point);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(palette(page)).toHaveCount(0);
+    await expect(editor(page)).toHaveCount(0);
+    await surface(page).press('n');
+    await expect(button(palette(page), 'Post-it Menthe')).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(button(palette(page), 'Post-it Gris')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(surface(page)).toBeFocused();
+    expect((await scene()).revision).toBe(before.revision);
+  } finally { await reader.close(); }
+});

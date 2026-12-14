@@ -36,6 +36,7 @@ import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
+import StickyPalette, { type StickyChoice, type StickyGeometry, type StickyPointer } from './StickyPalette';
 import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
   stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import type { SketchPoint, StickySketch } from '../server/sticky-sketch.mjs';
@@ -1986,6 +1987,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const initialViewEstablished = useRef(false);
   const editing = useRef<Edit | null>(null);
   const stickyContinuation = useRef<AbortController | null>(null);
+  const paletteGeometry = useRef<StickyGeometry>(null);
   const shapeRichTextSave = useRef<AbortController | null>(null);
   const stickyToOpen = useRef<{ id: string; receipt?: { revision: number; consume: () => boolean } } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -4112,6 +4114,45 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return true;
   }
 
+  function placePaletteSticky(choice: StickyChoice, position: StickyPointer | undefined, commit: boolean) {
+    const canvas = surface.current;
+    const { tool, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
+      gridStyle, snapToGrid, onToolChange, onInteractionError } = current.current;
+    if (!canvas || tool !== 'sticky' || !canEdit || !keyboardCreation || prototypeLink || notePlacement || stickySketchMode
+      || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating) return;
+    if (position && canvas.ownerDocument.elementFromPoint(position.clientX, position.clientY) !== canvas) return;
+    const camera = viewport.current;
+    const { width, height } = dimensions.current;
+    const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
+    const origin = { x: point.x - choice.w / 2, y: point.y - choice.h / 2 };
+    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
+    const area = gridAreaAt(point);
+    const limit = navigationFrame ?? activeBoardBounds();
+    const corner = spacing ? snapGridPoint(origin, spacing) : origin;
+    if (limit && (!canvasBoundsContainPoint(limit, point) || !area && !canvasBoundsContainTarget(limit, { ...corner, ...choice }))) {
+      if (commit) onInteractionError?.('Déposez le post-it à l’intérieur du canevas.');
+      return;
+    }
+    if (commit) {
+      if (createStickyOnCanvas(point, { ...createCanvasSticky(corner, choice.color), ...choice })) {
+        manualNavigation();
+        // Grid insertion checks the original tool and canvas focus before opening the editor on acknowledgement.
+        if (area) canvas.focus({ preventScroll: true });
+        else onToolChange('select');
+      }
+      return;
+    }
+    let preview = corner;
+    if (area) {
+      if (area.locked) return;
+      const notes = gridAreaNotes(area);
+      const index = gridAreaInsertionIndex(notes, point);
+      notes.splice(index, 0, { ...corner, ...choice, type: 'sticky', id: '' });
+      preview = layoutGridArea(area, notes).placements[index];
+    }
+    return { ...toScreen(preview, camera), width: choice.w * camera.zoom, height: choice.h * camera.zoom };
+  }
+
   function gridAreaNotes(area: GridAreaObject, excludedId?: string) {
     return area.gridArea.noteIds.flatMap(id => {
       const note = id === excludedId ? undefined : objectsById.current.get(id);
@@ -5966,6 +6007,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (type !== 'line') object.fill = '#00000000';
       } else {
         object = makeObject(action.type, action.id, action.start, action.end, color, action.path, click, shape, action.strokeStyle);
+        if (click && action.type === 'sticky' && paletteGeometry.current) {
+          if (createStickyOnCanvas(action.start, { ...object, ...paletteGeometry.current }) && !gridAreaAt(action.start)) {
+            onToolChange('select');
+          }
+          return;
+        }
       }
       if (action.type === 'connector' && !click) {
         const from = hitTest(action.start, true);
@@ -6451,6 +6498,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }}
       />
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
+      {props.tool === 'sticky' && props.canEdit && props.keyboardCreation && !props.prototypeLink && !props.notePlacement
+        && !props.stickySketchMode && !edit && props.selectionToolbarBottomBoundary?.current &&
+        <StickyPalette controls={props.selectionToolbarBottomBoundary.current} initialSize={props.getStickySizeForDoubleClick}
+          geometry={paletteGeometry} place={placePaletteSticky} close={() => {
+            props.onToolChange('select');
+            surface.current?.focus({ preventScroll: true });
+          }}/>}
       {props.stickySketchMode && <div className="monapp-canvas__sticky-sketch" role="group" aria-label="Outils du croquis sur le post-it"
         aria-busy={props.stickySketchMode.saving}>
         <button type="button" className="button button-secondary" aria-pressed={stickySketchTool === 'pencil'}

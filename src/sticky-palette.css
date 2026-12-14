@@ -1,0 +1,63 @@
+.sticky-palette {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  translate: -50% 0;
+  width: min(100%, 336px);
+  padding: 10px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sticky-palette-heading, .sticky-palette-formats { display: flex; align-items: center; gap: 2px; }
+.sticky-palette-heading { gap: 10px; font-size: 14px; }
+.sticky-palette-heading strong { flex: 1; padding-left: 3px; }
+.sticky-palette-formats { border-radius: 9px; padding: 2px; background: #edf2f6; }
+.sticky-palette button {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: #536779;
+}
+.sticky-palette-heading button { width: 32px; height: 28px; }
+.sticky-palette button:focus-visible { outline-offset: 0; }
+.sticky-palette button:hover { color: var(--ink); background: #e2eaf0; }
+.sticky-palette button[aria-pressed='true'] { color: var(--accent-strong); background: white; box-shadow: 0 1px 3px #27394930; }
+.sticky-palette-colors { display: grid; grid-template-columns: repeat(8, 1fr); margin: 6px 0 4px; }
+.sticky-palette-colors button:enabled { height: 40px; cursor: grab; touch-action: none; -webkit-touch-callout: none; }
+.sticky-palette-colors button:active { cursor: grabbing; }
+.sticky-palette-colors span {
+  width: min(78%, 30px);
+  aspect-ratio: 1;
+  border-radius: 4px;
+  border: 1px solid #29384926;
+  box-shadow: 0 2px 3px #1c34451a;
+}
+.sticky-palette-colors[data-format='rectangle'] span { aspect-ratio: 1.28; }
+.sticky-palette-colors[data-format='round'] span { border-radius: 50%; }
+.sticky-palette p { color: #526576; font-size: 12px; text-align: center; text-wrap: balance; }
+.sticky-palette-preview {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
+  opacity: .8;
+  border: 1px solid #26344052;
+  box-shadow: 0 8px 18px #26344024;
+}
+
+.monapp-canvas:has(.sticky-palette-preview) ~ .canvas-empty { visibility: hidden; }
+@media (min-width: 840px) {
+  .sticky-palette { left: max(168px, calc(50% - 175px)); }
+}
+@media (max-width: 839px) {
+  .board-app[data-panel='outline'] .sticky-palette { display: none; }
+}

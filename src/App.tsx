@@ -6647,6 +6647,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!surface || surface.ownerDocument.activeElement !== surface) return;
     const note = sync.objects.get(id);
     if (note?.type !== 'sticky' || note.frameParentId !== areaId || note.locked || note.text !== '' || sync.richTextFormats.has(id)) return;
+    if (selection.tool === 'sticky') setTool('select');
     onSelection([id]);
     setNodeToEdit(id);
   }, [createdGridNote, dialog, gridAreaScope, onSelection, revision, sync]);
