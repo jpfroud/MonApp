@@ -21,7 +21,24 @@ export type PresentationOutlineState = {
   steps: { id: string; generation: number; parentId?: string; kind?: 'text' | 'frame'; instructionPreview?: string; title?: string | null; titleVersion?: string }[];
 };
 
+const tools = {
+  focus: 'M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m13-5v4a1 1 0 0 1-1 1h-4M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0',
+  present: 'M6 4v16l13-8z',
+  up: 'M6 11l6-6 6 6m-6-6v14',
+  down: 'M6 13l6 6 6-6m-6 6V5',
+  edit: 'M4 20l4-1L20 7l-3-3L5 16zM14 7l3 3',
+  instruction: 'M5 3h14v14l-5 4H5zM9 8h6m-6 4h6m-6 4h2',
+  link: 'M10 14l4-4m-5 1-3 3a3 3 0 0 0 4 4l3-3m2-2 3-3a3 3 0 0 0-4-4l-3 3',
+  remove: 'M8 12h8M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0',
+};
+
+function OutlineIcon({ name }: { name: keyof typeof tools }) {
+  return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={tools[name]}/></svg>;
+}
+
 type Props = {
+  stepAddress?: (id: string, generation: number) => string | undefined;
   areaObjects?: BoardObject[];
   rows: OutlineRow[];
   loading: boolean;
@@ -98,7 +115,7 @@ function StepPreview({ note, label, members }: { note: BoardObject; label: strin
   </span>;
 }
 
-export default function PresentationOutline({ areaObjects, rows: sources, loading, busy, canEdit, present, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
+export default function PresentationOutline({ areaObjects, rows: sources, stepAddress, loading, busy, canEdit, present, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
   onRemove, onRetry }: Props) {
   const [tiles, setTiles] = useState(false);
   const [expandedKeys, setExpandedKeys] = useState(() => new Set<string>());
@@ -116,6 +133,33 @@ export default function PresentationOutline({ areaObjects, rows: sources, loadin
       return next;
     });
   }
+  const copyAttempt = useRef<symbol | undefined>(undefined);
+  const [copy, setCopy] = useState<{ key: string; fallback?: string }>();
+  const address = useRef<HTMLInputElement>(null);
+  const showCopy = copy && stepAddress && !tiles && rows.some(row => row.key === copy.key);
+  useLayoutEffect(() => {
+    if (!showCopy && copy) setCopy(undefined);
+    if (showCopy && copy?.fallback) {
+      address.current?.focus();
+      address.current?.select();
+    }
+  }, [showCopy, copy]);
+
+  async function copyLink(target: HTMLButtonElement, key: string, id: string, generation: number) {
+    const token = Symbol();
+    copyAttempt.current = token;
+    setCopy(undefined);
+    const href = stepAddress?.(id, generation);
+    if (!href) return;
+    const stillCurrent = () => token === copyAttempt.current && target.isConnected && !target.disabled;
+    try {
+      await navigator.clipboard.writeText(href);
+      if (stillCurrent()) setCopy({ key });
+    } catch {
+      if (stillCurrent()) setCopy({ key, fallback: href });
+    }
+  }
+
   const [instruction, setInstruction] = useState<(OutlineInstructionTarget & { trigger: HTMLButtonElement })>();
   const [titleTarget, setTitleTarget] = useState<(OutlineInstructionTarget & { trigger: HTMLElement })>();
   const [titleStatus, setTitleStatus] = useState('');
@@ -165,10 +209,9 @@ export default function PresentationOutline({ areaObjects, rows: sources, loadin
   }
 
   const order = useOutlineMove(rows, tiles, busy || loading || error || titleTarget || instruction ? undefined : moveScope,
-    (onMove && canEdit) ? (id, anchorId, side) => {
+    (onMove && canEdit) ? (id, anchorId, side, trigger) => {
       const from = rows.findIndex(row => row.id === id);
-      const trigger = order.list.current?.children[from]?.querySelector<HTMLButtonElement>('.presentation-outline-grip');
-      if (trigger) moveFocus.current = { id, from, trigger };
+      moveFocus.current = { id, from, trigger };
       onMove(id, anchorId, side);
     } : undefined);
   if (loading) return <p className="field-hint" role="status">Chargement du plan de présentation…</p>;
@@ -192,6 +235,11 @@ export default function PresentationOutline({ areaObjects, rows: sources, loadin
     {busy && <p className="field-hint" role="status">Mise à jour du plan…</p>}
     {orderStatus && <p className="field-hint" role="status">{orderStatus}</p>}
     {titleStatus && <p className="field-hint" role="status">{titleStatus}</p>}
+    {showCopy && copy && (copy.fallback ? <div className="outline-address">
+      <label>Adresse du repère<input ref={address} readOnly value={copy.fallback} onFocus={event => event.currentTarget.select()}/></label>
+      <span>Copiez ce lien pour une personne qui a déjà accès au tableau.</span>
+      <button type="button" className="button button-secondary" onClick={() => setCopy(undefined)}>Fermer le lien</button>
+    </div> : <p className="field-hint" role="status">Lien du repère copié.</p>)}
     {titleAccess && titleNote && <OutlineTitleEditor key={JSON.stringify([titleNote.id, titleNote.generation])} target={titleNote}
       sourceLabel={outlineLabel(titleNote.note)} initial={{ title: titleNote.title ?? null, titleVersion: titleNote.titleVersion ?? null,
         outlineVersion: titleAccess.outlineVersion }} access={titleAccess} onClose={closeTitle} onSaved={text => {
@@ -244,28 +292,35 @@ export default function PresentationOutline({ areaObjects, rows: sources, loadin
               </div>}
             <div className="presentation-sequence-controls">
               {tiles && grip}
-              {!tiles && <button type="button" className="button button-secondary" aria-label={`${action} ${label}`}
-                disabled={busy} onClick={() => onOpen(id, generation)}>{action}</button>}
+              {!tiles && <button type="button" className="button button-secondary outline-focus" aria-label={`${action} ${label}`}
+                title={present ? 'Présenter ce repère' : 'Cadrer sur le tableau'} disabled={busy} onClick={() => onOpen(id, generation)}>
+                <OutlineIcon name={present ? 'present' : 'focus'}/>
+              </button>}
               {!tiles && onMove && siblings.length > 1 && <>
                 <button type="button" className="button button-secondary presentation-outline-move" aria-label={`Monter ${label}`}
-                  aria-disabled={busy || rank === 0} onBlur={event => {
+                  title="Monter" aria-disabled={busy || rank === 0} onBlur={event => {
                     if (event.relatedTarget instanceof Node) moveFocus.current = undefined;
-                  }} onClick={event => move(event.currentTarget, index, -1)}>↑</button>
+                  }} onClick={event => move(event.currentTarget, index, -1)}><OutlineIcon name="up"/></button>
                 <button type="button" className="button button-secondary presentation-outline-move" aria-label={`Descendre ${label}`}
-                  aria-disabled={busy || rank === siblings.length - 1} onBlur={event => {
+                  title="Descendre" aria-disabled={busy || rank === siblings.length - 1} onBlur={event => {
                     if (event.relatedTarget instanceof Node) moveFocus.current = undefined;
-                  }} onClick={event => move(event.currentTarget, index, 1)}>↓</button>
+                  }} onClick={event => move(event.currentTarget, index, 1)}><OutlineIcon name="down"/></button>
               </>}
-              {canEdit && <button type="button" className="button button-secondary" aria-label={`Retirer ${label}`}
-                disabled={busy} onClick={() => onRemove(id)}>Retirer</button>}
               {!tiles && titleAccess && <button type="button" className="button button-secondary" aria-label={`Renommer ${label}`}
-                aria-expanded={titleTarget?.id === id && titleTarget.generation === generation}
-                disabled={busy} onClick={event => rename(event.currentTarget)}>Renommer</button>}
+                title="Renommer le repère" aria-expanded={titleTarget?.id === id && titleTarget.generation === generation}
+                disabled={busy} onClick={event => rename(event.currentTarget)}><OutlineIcon name="edit"/></button>}
               {instructionAccess && (instructionAccess.save || instructionPreview) &&
                 <button type="button" className="button button-secondary" aria-label={`${instructionAction} la consigne de ${label}`}
+                  title={`${instructionAction} la consigne`} data-instruction={!!instructionPreview || undefined}
                   disabled={busy} onClick={event => setInstruction({ id, generation, trigger: event.currentTarget })}>
-                  {instructionAccess.save ? 'Consigne' : 'Lire la consigne'}
+                  <OutlineIcon name="instruction"/>
                 </button>}
+              {!tiles && stepAddress && <button type="button" className="button button-secondary" aria-label={`Copier le lien vers ${label}`}
+                title="Copier le lien du repère" disabled={busy} onClick={event => void copyLink(event.currentTarget, key, id, generation)}>
+                <OutlineIcon name="link"/>
+              </button>}
+              {canEdit && <button type="button" className="button button-secondary outline-remove" aria-label={`Retirer ${label}`}
+                title="Retirer du plan et conserver l’objet" disabled={busy} onClick={() => onRemove(id)}><OutlineIcon name="remove"/></button>}
             </div>
           </li>;
         })}

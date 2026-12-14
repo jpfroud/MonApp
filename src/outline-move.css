@@ -75,3 +75,83 @@
   border-bottom: 1px solid #9bb9bb;
   border-end-start-radius: 5px;
 }
+
+/* Keep the canvas visible next to the outline on a large screen. */
+@media (min-width: 900px) {
+  .dialog.dialog-side {
+    margin: 12px 12px auto auto;
+    max-width: 46vw;
+    box-shadow: 0 8px 32px #1a384332;
+  }
+  .dialog.dialog-side::backdrop {
+    backdrop-filter: none;
+    background: #19333b1f;
+  }
+}
+.presentation-outline-view + .presentation-sequence-list {
+  margin: 4px 0 0;
+  gap: 5px;
+  max-height: min(58dvh, 550px);
+  overscroll-behavior: contain;
+}
+.presentation-outline-view + .presentation-sequence-list:not(.presentation-outline-tiles) li {
+  gap: 3px;
+  padding: 6px 5px;
+  background: #fff;
+  border-color: #e0e9ed;
+}
+.presentation-outline-view + .presentation-sequence-list:not(.presentation-outline-tiles) li:is(:hover, :focus-within) {
+  background: #f5fafb;
+  border-color: #b8d3d5;
+}
+.presentation-outline-view + .presentation-sequence-list:not(.presentation-outline-tiles) li[data-outline-source] {
+  background: #e4f6f5;
+  border-color: #428781;
+}
+.presentation-outline-view + .presentation-sequence-list .presentation-sequence-name {
+  flex: 1 1 92px;
+  padding-inline: 3px;
+}
+.presentation-outline-view + .presentation-sequence-list .presentation-sequence-controls {
+  gap: 1px;
+  margin-inline-start: auto;
+  max-width: 100%;
+}
+.presentation-outline-view + .presentation-sequence-list .presentation-sequence-controls .button {
+  background: transparent;
+  color: #466171;
+  min-width: 28px;
+  min-height: 32px;
+  border: none;
+  border-radius: 6px;
+  padding: 4px;
+  box-shadow: none;
+}
+.presentation-outline-view + .presentation-sequence-list .button:is(.outline-focus, [data-instruction]) { color: #096769; background: #e5f5f3; }
+.presentation-outline-view + .presentation-sequence-list .button:hover:not(:disabled, [aria-disabled='true']) {
+  background: #d3efec;
+  color: #014b53;
+}
+.presentation-outline-view + .presentation-sequence-list .button.outline-remove:hover:not(:disabled) {
+  background: #fce9e7;
+  color: #992a27;
+}
+.presentation-outline-view + .presentation-sequence-list .button:focus-visible { outline: 2px solid #287278; outline-offset: -2px; }
+@container (max-width: 365px) {
+  .presentation-sequence-list:not(.presentation-outline-tiles) [data-outline-index] .presentation-sequence-controls {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+}
+@media (pointer: coarse) {
+  .presentation-outline-view + .presentation-sequence-list .presentation-sequence-controls .button,
+  .presentation-outline-view + .presentation-sequence-list :is(.presentation-branch-toggle, .presentation-outline-grip) {
+    min-height: 40px;
+    min-width: 37px;
+  }
+}
+.outline-address { display: grid; gap: 6px; min-width: 0; font-size: .82rem; }
+.outline-address label { display: grid; gap: 4px; min-width: 0; }
+.outline-address input { border: 1px solid var(--border); padding: 7px; border-radius: 6px; min-width: 0; }
+.outline-address span { color: var(--muted); }
+.outline-address button { justify-self: start; }

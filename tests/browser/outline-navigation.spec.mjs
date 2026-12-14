@@ -4,6 +4,8 @@ import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs'
 
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
 
+import { connectBoard } from '../product/support.mjs';
+
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const options = page => button(page, 'Options du tableau');
 const copy = plan => button(plan, 'Copier le lien vers Décision');
@@ -35,7 +37,7 @@ async function fixture(page, baseURL) {
   const url = new URL('/?board=' + id, baseURL).href;
   const link = generation => url + '#step=' + area.id + '&generation=' + generation;
   const generation = pinned.steps[0].generation;
-  return { id, path, endpoint, start, area, note, url, address: link(generation), wrong: link(generation + 1),
+  return { id, path, endpoint, start, area, note, url, headers, draftScope, user, address: link(generation), wrong: link(generation + 1),
     remove: () => change(pinned.version, { action: 'remove' }),
     async nest() {
       const data = { requestId: randomUUID(), draftScope, noteIds: [area.id, note.id],
@@ -173,4 +175,60 @@ test('une lecture en retard ne remplace pas le cadrage demandé entre-temps par 
     await expect(text).toHaveValue(board.note.text);
     await expect(page.getByText(unavailable)).toHaveCount(0);
   } finally { release.resolve(); }
+});
+
+test('le plan reste latéral même après le retrait du dernier repère', async ({ page, baseURL }) => {
+  const board = await fixture(page, baseURL);
+  const plan = await open(page, board.url);
+  await expect(copy(plan)).toBeVisible();
+  const left = (await plan.boundingBox()).x;
+  await button(plan, 'Retirer Décision').click();
+  await expect(plan.getByText('Aucun repère dans le plan de présentation.')).toBeVisible();
+  expect((await plan.boundingBox()).x).toBe(left);
+});
+
+test('la copie suivante retire immédiatement le lien de secours précédent', async ({ page, baseURL }) => {
+  const board = await fixture(page, baseURL);
+  await board.nest();
+  const plan = await open(page, board.url, true);
+  await button(plan, 'Déplier Atelier').click();
+  await copy(plan).click();
+  const address = plan.getByLabel('Adresse du repère');
+  await expect(address).toHaveValue(board.address);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => new Promise(resolve => { window.completeCopy = resolve; });
+  });
+  await button(plan, 'Copier le lien vers Atelier').click();
+  try { await expect(address).toHaveCount(0); }
+  finally { await page.evaluate(() => window.completeCopy()); }
+  await expect(plan.getByText('Lien du repère copié.', { exact: true })).toBeVisible();
+});
+
+test('un ancien lien ne cadre pas la même zone restaurée puis épinglée à nouveau', async ({ page, baseURL }) => {
+  const board = await fixture(page, baseURL);
+  const { headers, draftScope, endpoint, path, area } = board;
+  const session = (await page.context().cookies()).find(cookie => cookie.name === 'monapp_session');
+  const writer = connectBoard(baseURL, board.id, session.name + '=' + session.value, [['account', board.user.id]]);
+  try {
+    await writer.open;
+    await writer.next(message => message.type === 'snapshot');
+    const op = { id: randomUUID(), kind: 'delete', objectId: area.id };
+    writer.send({ type: 'op', op, draftScope });
+    const removed = await writer.next(message => message.op?.id === op.id || message.opId === op.id);
+    expect(removed.type).toBe('op');
+    const restored = await page.request.post(path + '/history/' + removed.revision, { headers,
+      data: { operationId: randomUUID(), draftScope } });
+    expect(restored.status()).toBe(200);
+    const { outline } = await (await page.request.get(endpoint, { headers })).json();
+    expect(outline.steps).toEqual([]);
+    const pinned = await page.request.patch(endpoint, { headers, data: { action: 'add', kind: 'frame',
+      objectId: area.id, observedRevision: removed.revision + 1, expectedVersion: outline.version, draftScope } });
+    expect(pinned.status()).toBe(200);
+    expect((await pinned.json()).outline.steps[0].generation).toBe(removed.revision + 1);
+    const views = watchCamera(page, path);
+    await page.goto(board.address);
+    await expect(page.getByText(unavailable, { exact: true })).toBeVisible();
+    await expect.poll(() => views.at(-1)).toMatchObject(board.start);
+    expect(views.some(view => distance(view, area) < 32)).toBe(false);
+  } finally { await writer.close(); }
 });

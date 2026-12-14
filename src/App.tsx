@@ -300,7 +300,7 @@ function Avatar({ name, color, small = false }: { name: string; color?: string; 
   return <span className={`avatar${small ? ' avatar-small' : ''}`} style={color ? { '--avatar-color': color } as CSSProperties : undefined} title={name} aria-label={name}>{initials}</span>;
 }
 
-function Dialog({ title, icon, onClose, dismissible = true, restoreFocus, initialFocus, wide = false, children }: { title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
+function Dialog({ title, icon, onClose, dismissible = true, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -311,7 +311,7 @@ function Dialog({ title, icon, onClose, dismissible = true, restoreFocus, initia
       if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
     };
   }, [initialFocus, restoreFocus]);
-  return <dialog className={`dialog${wide ? ' dialog-wide' : ''}`} ref={ref} aria-labelledby="active-dialog-title" onCancel={event => { event.preventDefault(); if (dismissible) onClose(); }} onClick={event => { if (dismissible && event.target === event.currentTarget) onClose(); }}>
+  return <dialog className={`dialog${wide ? ' dialog-wide' : ''}${side ? ' dialog-side' : ''}`} ref={ref} aria-labelledby="active-dialog-title" onCancel={event => { event.preventDefault(); if (dismissible) onClose(); }} onClick={event => { if (dismissible && event.target === event.currentTarget) onClose(); }}>
     <div className="dialog-content">
       <div className="dialog-heading"><div>{icon && <span className="dialog-icon"><Icon name={icon}/></span>}<h2 id="active-dialog-title">{title}</h2></div><IconButton icon="close" label="Fermer" disabled={!dismissible} onClick={onClose}/></div>
       {children}
@@ -470,8 +470,16 @@ function invitationFromUrl(): IdentityInvitation | null {
   const organization = fragment.get('organization-invite');
   return organization !== null ? { kind: 'organization' as const, token: organization } : null;
 }
-function objectFromUrl() {
-  const id = new URLSearchParams(window.location.hash.slice(1)).get('object');
+function objectFromUrl(): { id: string; generation?: number } | null {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  if (params.has('step')) {
+    const id = params.get('step');
+    const value = params.get('generation');
+    if (params.size !== 2 || !id || !/^[a-z0-9][a-z0-9_.:-]{0,127}$/i.test(id)
+      || !value || !/^(?:0|-?[1-9]\d*)$/u.test(value) || !Number.isSafeInteger(Number(value))) return null;
+    return { id, generation: Number(value) };
+  }
+  const id = params.get('object');
   return id ? { id } : null;
 }
 function prototypeFromUrl() {
@@ -3480,7 +3488,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const displayZoom = useCallback((zoom: number) => setZoomPercent(Math.round(zoom * 100)), []);
   const [startView, setStartView] = useState<BoardView | null>(initialSnapshot.startView ?? null);
   const [cameraCommand, setCameraCommand] = useState<BoardCameraCommand | undefined>(() =>
-    initialSnapshot.startView && !linkedObject && !linkedComment ? { action: 'start', view: initialSnapshot.startView, token: 0 } : undefined);
+    initialSnapshot.startView && (!linkedObject || linkedObject.generation !== undefined) && !linkedComment ? { action: 'start', view: initialSnapshot.startView, token: 0 } : undefined);
   const showOutsideCanvas = revealOutsideCanvas || Boolean(declaredCanvasBounds && cameraCommand && (
     (cameraCommand.action === 'center' || cameraCommand.action === 'focus') && cameraCommand.bounds
       && !canvasBoundsContainTarget(declaredCanvasBounds, cameraCommand.bounds)
@@ -6312,13 +6320,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     if (opening?.focused && opening.link === linkedObject) return;
-    initialObjectOpening.current = linkedObject
+    initialObjectOpening.current = linkedObject && linkedObject.generation === undefined
       ? { link: linkedObject, open: () => selectAndCenter(linkedObject.id, 'properties', undefined, false) }
       : null;
   }, [contentReady, linkedObject, selectAndCenter]);
 
   useEffect(() => {
-    if (!contentReady || !linkedObject) return;
+    if (!contentReady || !linkedObject || linkedObject.generation !== undefined) return;
     const opening = initialObjectOpening.current;
     if (opening?.focused && opening.link === linkedObject && getProjectedObject(sync, linkedObject.id) === opening.focused.object
       && (!isConnectionLine(opening.focused.object) || (sync.revision === opening.focused.revision && !sync.pending.size))) return;
@@ -6508,6 +6516,72 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!remoteOutline && declaredCanvasBounds && !showOutsideCanvas
       && !canvasBoundsContainPoint(declaredCanvasBounds, { x: note.x + note.w / 2, y: note.y + note.h / 2 })) return;
     return note;
+  }
+
+  const consumedStep = useRef<ObjectLink>(null);
+  useEffect(() => {
+    if (!linkedObject || linkedObject.generation === undefined || consumedStep.current === linkedObject
+      || !contentReady || status !== 'live') return;
+    const link = linkedObject;
+    const scope = activeOutlineScope;
+    const unavailable = 'Ce repère n’est plus disponible dans le plan de présentation.';
+    if (!scope || remoteOutline || dialog || !sync.ready || !checkOrganizationProof.current()) {
+      consumedStep.current = link;
+      if (!dialog) setNotice(unavailable);
+      return;
+    }
+    const controller = new AbortController();
+    const connection = socket.current;
+    const navigationAt = localNavigationAt.current;
+    const invalidation = outlineInvalidation.current;
+    const page = window.location.href;
+    const source = sync.objects.get(link.id);
+    // Opening a link is a single navigation intent. An intervening interaction takes priority.
+    function interrupt() {
+      controller.abort();
+      consumedStep.current = link;
+    }
+    const events = ['pointerdown', 'keydown', 'wheel'];
+    const stopListening = () => {
+      for (const event of events) window.removeEventListener(event, interrupt, true);
+    };
+    for (const event of events) window.addEventListener(event, interrupt, { capture: true, signal: controller.signal });
+    const current = () => !controller.signal.aborted && window.location.href === page && outlineScope.current === scope
+      && socket.current === connection && connection?.readyState === WebSocket.OPEN && sync.ready && !sync.terminal
+      && !replication.current.revoked && !replication.current.renewingSession && !logoutPending.current
+      && !cursorChatPrivate.current && !liveBreakoutSession.current && localNavigationAt.current === navigationAt
+      && checkOrganizationProof.current();
+    void readPresentationOutline(controller.signal).then(({ outline }) => {
+      if (!current()) return;
+      consumedStep.current = link;
+      const step = outlineSources(outline, undefined, outlineFrames, presentationOutlineSource).get(link.id);
+      if (!step || step.generation !== link.generation || !source || source !== step.note
+        || sync.pendingByObject.has(link.id) || invalidation !== outlineInvalidation.current) {
+        setNotice(unavailable);
+        return;
+      }
+      setTool('select');
+      onSelection([link.id]);
+      command('selection', [link.id]);
+      focusBoardSurface();
+    }, () => {
+      if (current()) {
+        consumedStep.current = link;
+        setNotice('Impossible d’ouvrir ce repère. Rouvrez le lien pour réessayer.');
+      }
+    }).finally(stopListening);
+    return () => controller.abort();
+  }, [linkedObject, contentReady, status, activeOutlineScope, remoteOutline, dialog, readPresentationOutline, outlineFrames, sync,
+    onSelection, command, focusBoardSurface]);
+
+  function outlineStepAddress(id: string, generation: number) {
+    const row = outlineRows?.get(id);
+    if (!row || generation !== row.generation || sync.objects.get(id) !== row.note
+      || !replication.current.allowed || !sync.ready || sync.terminal || !checkOrganizationProof.current()
+      || logoutPending.current || cursorChatPrivate.current || liveBreakoutSession.current || outlineScope.current !== activeOutlineScope) return;
+    const url = boardLink(initialBoard.id);
+    url.hash = new URLSearchParams({ step: id, generation: String(generation) }).toString();
+    return url.href;
   }
 
   function openPresentationOutline() {
@@ -14212,7 +14286,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         : sequenceEditorLoadError ? <p className="form-error" role="alert">L’éditeur de présentation n’a pas pu être chargé.</p>
           : !sequenceError && <p className="muted" role="status">Chargement de l’ordre de présentation…</p>}
     </Dialog>}
-    {dialog === 'presentation-outline' && outlineAvailable && <Dialog title="Plan de présentation" icon="layers"
+    {dialog === 'presentation-outline' && outlineAvailable && <Dialog side title="Plan de présentation" icon="layers"
       restoreFocus={remoteOutline ? outlineTrigger.current : boardOptionsButton.current} onClose={() => {
         if (outlineAction.current?.dialogBound) outlineAction.current.controller.abort();
         setDialog(null);
@@ -14224,6 +14298,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         busy={outlineBusy} canEdit={canEditOutline} present={remoteOutline}
         moveScope={sync.ready && status === 'live' && !renewingSession && !loggingOut && scopedOutline
           ? JSON.stringify([scopedOutline.version, outlineRefresh]) : undefined}
+        stepAddress={!remoteOutline && canReplicateContent ? outlineStepAddress : undefined}
         orderStatus={outlineOrderStatus} onMove={canEditOutline && sync.presentationOutlineOrder ? movePresentationOutlineStep : undefined}
         instructionAccess={scopedOutline?.instructionsSupported ? { refresh: outlineRefresh, read: readOutlineInstruction,
           save: canEditOutline ? saveOutlineInstruction : undefined } : undefined}

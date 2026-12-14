@@ -11,6 +11,6 @@ Le [parcours de Mural](https://support.mural.co/s/article/add-content-to-a-mural
 
 ## Tâches
 
-- [ ] LP1 · Plan latéral et commandes compactes.
-- [ ] LP2 et LP3 · Copie et ouverture d’un repère de la bonne génération.
-- [ ] LP4 · Contrôles navigateur et revue.
+- [x] LP1 · Plan latéral et commandes compactes.
+- [x] LP2 et LP3 · Copie et ouverture d’un repère de la bonne génération.
+- [x] LP4 · Contrôles navigateur et revue.
