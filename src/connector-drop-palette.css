@@ -1,0 +1,55 @@
+.connector-drop:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 5px;
+  border: 1px solid var(--border, #dce1ea);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  color: var(--ink, #273448);
+  box-shadow: var(--shadow);
+}
+
+.connector-drop button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  min-width: 34px;
+  padding: 4px 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.connector-drop button:hover,
+.connector-drop button:focus-visible {
+  background: #e8f6f4;
+  color: #005e5c;
+}
+
+.connector-drop button:focus-visible { outline: 2px solid #007c78; }
+.connector-drop button:last-child { font-size: 20px; font-weight: 400; }
+
+.connector-drop span {
+  width: 15px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 1.5px solid #7051a7;
+  border-radius: 2px;
+  background: #f0eafa;
+}
+
+.connector-drop [data-kind='ellipse'] { border-radius: 50%; }
+.connector-drop [data-kind='shape'] { width: 11px; height: 11px; rotate: 45deg; }
+.connector-drop [data-kind='sticky'] { background: #fff1a5; border-color: #9c7412; }

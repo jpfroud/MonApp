@@ -123,7 +123,7 @@ import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGr
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 import { orderGridCutObjects } from '../server/board-grid-cut-order.mjs';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
-import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource,
+import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource, isConnectorDropSource,
   type ConnectedShapeDirection, type ConnectedShapeGuard } from '../server/connected-shape.mjs';
 import { createMindMapBranch, createMindMapRoot, isMindMapNode, mindMapAncestors, mindMapDescendantCount, projectMindMapView, type MindMapNode, type MindMapRelation } from './mind-map';
 import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
@@ -1863,6 +1863,7 @@ interface SyncState {
   editorUnlockNeedsCommit: boolean;
   facilitatorLockShapes: boolean;
   connectedShapeActions: boolean;
+  connectorDropActions: boolean;
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
   stickyFillBatches: boolean;
@@ -3543,7 +3544,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     positionEdits: new Set(), publishedObjects: initialSnapshot.objects,
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
-    editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
+    editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorDropActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
     stickyFillBatches: false, stickyTextSizeBatches: false, stickyTypographyBatches: false, stickyAppearance: false,
     shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
@@ -5019,6 +5020,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.nativeGridAreaArchive = data.nativeGridAreaArchive === true;
             state.facilitatorLockShapes = data.facilitatorLockShapes === true;
             state.connectedShapeActions = data.connectedShapeActions === true;
+            state.connectorDropActions = state.connectedShapeActions && data.connectorDropActions === true;
             state.connectorStepActions = data.connectorStepActions === true;
             state.stickyResizeBatches = data.stickyResizeBatches === true;
             state.stickyFillBatches = data.stickyFillBatches === true;
@@ -5113,8 +5115,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             } else {
               state.textBackgrounds = emptyTextBackgrounds;
             }
-            if (!state.connectedShapeActions) for (const [id, batch] of state.pendingBatches) {
-              if (batch.connectedShape) {
+            if (!state.connectorDropActions) for (const [id, batch] of state.pendingBatches) {
+              if (batch.connectedShape && (!state.connectedShapeActions || batch.connectedShape.drop)) {
                 rejectBatch(state, id);
                 setNotice('Cette version du serveur ne permet pas de prolonger une forme.');
               }
@@ -5823,6 +5825,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     const connectedShape = atomic?.connectedShape;
     if (connectedShape && (!sync.connectedShapeActions || !sync.ready || socket.current?.readyState !== WebSocket.OPEN
+      || connectedShape.drop && !sync.connectorDropActions
       || Array.from(sync.pendingBatches.values()).some(batch => batch.connectedShape))) return false;
     const guardedDocument = operations.some(isDocumentMerge);
     if (guardedDocument && (operations.length !== 1 || atomic || !sync.documentMerges || !sync.ready || !sync.draftScope
@@ -8274,16 +8277,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (connectedShape) {
       const source = sync.objects.get(connectedShape.sourceId);
       if (!sync.connectedShapeActions || !sync.ready || socket.current?.readyState !== WebSocket.OPEN
+        || connectedShape.drop && (!sync.connectorDropActions || !canReplicateContent)
         || presenting || privateRoundActive || navigationFrame) {
         setNotice('Revenez à l’édition du tableau connecté pour rétablir cette forme.');
         return;
       }
-      if (!isConnectedShapeSource(source) || linkedCopyIds.has(source.id) || sync.pendingByObject.has(source.id)) {
+      if (!source || !(connectedShape.drop ? isConnectorDropSource(source) : isConnectedShapeSource(source))
+        || linkedCopyIds.has(source.id) || sync.pendingByObject.has(source.id)) {
         setNotice('La forme d’origine ne peut pas être prolongée.');
         return;
       }
       try {
-        operations = connectedShapePair(source, connectedShape.direction, crypto.randomUUID(), crypto.randomUUID())
+        operations = connectedShapePair(source, connectedShape.drop ?? connectedShape.direction, crypto.randomUUID(), crypto.randomUUID())
           .map(object => newOperation({ kind: 'create', object }));
       } catch (error) { setNotice(errorText(error)); return; }
     } else if (creationBatch) {
@@ -8322,7 +8327,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     connectorAttachmentBusy,
     changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
-    presenting, privateRoundActive, redoHistory, sync, writeConnectorAttachment]);
+    canReplicateContent, presenting, privateRoundActive, redoHistory, sync, writeConnectorAttachment]);
 
   async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
     const draftScope = sync.draftScope;
@@ -10695,6 +10700,40 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     });
   }
 
+  const prepareConnectorDrop: CanvasProps['prepareConnectorDrop'] = canReplicateSelection && workshopShapesAllowed
+    && sync.connectorDropActions && !privateRoundActive ? source => {
+      if (!isConnectorDropSource(source) || linkedCopyIds.has(source.id)) return;
+      const access = selectionReplicationAccess();
+      const session = contextWriteSession.current;
+      const connection = socket.current;
+      const round = privateRoundEpoch.current;
+      const sourceRevision = sync.revision;
+      if (!access || !session) return;
+      const current = () => contextWriteSession.current === session && socket.current === connection
+        && sync.connectorDropActions && sync.draftScope === access.scope && selectionReplicationAccess()?.epoch === access.epoch
+        && privateRoundEpoch.current === round && !cursorChatPrivate.current && workshopToolAllowed('shapes')
+        && sync.objects.get(source.id) === source && !sync.pendingByObject.has(source.id);
+      if (!current()) return;
+      return { source, current, commit: drop => {
+        if (!current()) return false;
+        try {
+          const pair = connectedShapePair(source, drop, crypto.randomUUID(), crypto.randomUUID());
+          const bounds = declaredCanvasBoundsRef.current;
+          if (bounds && !canvasBoundsContainTarget(bounds, pair[0])) {
+            setNotice('Relâchez la liaison plus loin du bord pour placer cet objet dans le tableau.');
+            return false;
+          }
+          const queued = enqueueOperations(pair.map(object => newOperation({ kind: 'create', object })), true, {
+            connectedShape: { sourceId: source.id, sourceRevision, drop },
+            accept: () => { connectedShapeSelection.current = { sourceId: source.id, targetId: pair[0].id, scope: access.scope }; },
+          });
+          if (queued) onSelection([source.id]);
+          else setNotice('Attendez la confirmation de la liaison précédente avant de réessayer.');
+          return queued;
+        } catch (error) { setNotice(errorText(error)); return false; }
+      } };
+    } : undefined;
+
   const canExtendShape = panel === 'properties' && workshopShapesAllowed && canEdit && status === 'live' && sync.connectedShapeActions
     && sync.ready && sync.writeAllowed && !sync.terminal && !presenting && !privateRoundActive && !navigationFrame
     && isConnectedShapeSource(selected) && !linkedCopyIds.has(selected.id) && !sync.pendingByObject.has(selected.id);
@@ -12975,6 +13014,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           keyboardLaser={canLaser && !coverPicking && !dialog && !projectionVeiled && !presentationOffer
             ? presenting ? 'presentation' : 'board' : undefined}
           onTemporaryLaser={setTemporaryLaser}
+          prepareConnectorDrop={prepareConnectorDrop}
           onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}
           keyboardCreation={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
           onCreationShortcut={runCanvasCreationShortcut}

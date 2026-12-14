@@ -1,0 +1,33 @@
+# Prolonger une liaison sur le fond
+
+Complément du [tableau collaboratif](spec.md) et du [maintien de C](connector-hold.md).
+La [leçon officielle de Mural](https://learn.mural.co/lessons/connect-concepts-with-lines-and-arrows) place l’objet du même type et de même apparence en tête des suggestions.
+
+## Critères et clarifications
+
+- **LF1** Un membre en édition connecté glisse avec **C** ou **Connecteur** depuis un post-it, un rectangle ou une ellipse autonomes jusqu’au fond. La liaison reste en aperçu. Le premier choix reprend le type, les dimensions, le fond, le contour et la typographie globale du départ. Les autres choix permettent d’obtenir un post-it ou une forme simple. L’objet arrive vide, centré sur le point visé, sans texte, lien, étiquette, réaction ni croquis de la source.
+- **LF2** Choisir **Garder libre** crée la liaison ordinaire. **Échap**, la perte du contexte ou un clic extérieur abandonnent l’aperçu sans écriture. Les choix sont accessibles par tabulation. Sur objet existant, depuis une source non éligible ou avec un ancien serveur, le geste antérieur reste disponible. Les visiteurs gardent leur parcours.
+- **LF3** Un choix d’objet crée sa liaison attachée et sa cible dans une même action. Une seule annulation retire les deux objets. Le rétablissement reconstruit les deux avec de nouveaux identifiants. Le rejeu du même reçu ne crée aucun doublon.
+- **LF4** Une modification concurrente du départ pendant le geste ou le choix rend la palette inopérante. Un changement sur un objet distinct ne bloque pas la création. Une lecture seule, une restriction des formes, une restriction de réplication, un tour privé ou une source liée ou verrouillée excluent la palette. Le service refuse toute paire périmée ou altérée, même si sa première opération crée une note autorisée.
+
+## Plan et revue GStack
+
+L’ajout de la cible après la création d’une liaison libre imposerait de modifier une liaison déjà visible et de gérer un échec intermédiaire. Le lot existant `op-batch-connected-shape` garantit une transaction et un seul historique. Le serveur annonce `connectorDropActions`. Sa garde contient l’identifiant du départ, la révision observée au début du geste et soit la direction existante, soit `drop` avec le point et la cible. Le service vérifie l’incarnation, les modifications et les droits, puis recalcule les deux objets. La vérification reprend celle de la duplication au glisser. Elle refuse les gestes ou rétablissements vieux de plus de 2 048 révisions. Un serveur antérieur ou un navigateur sans prise en charge des fenêtres contextuelles natives conserve le lâcher libre. Aucun changement de schéma ni de permission.
+
+`Appui → aperçu local → choix → validation du lot → publication des deux objets`
+
+La palette reste près du lâcher dans la zone visible. Les boutons nommés conservent le focus du canevas au pointeur pour continuer avec C. L’absence de choix ne crée rien.
+
+## Tâches et couverture
+
+- [x] T001 [LF1, LF3, LF4] Définir la garde et la géométrie dans `server/connected-shape.mjs`, vérifier les lots dans `server/store.mjs` et tester les refus et le rejeu dans `tests/product/atomic-lifecycle.test.mjs`.
+- [x] T002 [LF1–LF4] Préparer le geste dans `src/App.tsx`, placer les choix dans `src/Canvas.tsx` et `src/ConnectorDropPalette.tsx` puis vérifier les limites du canevas et le rétablissement.
+- [x] T003 [LF1–LF4] Vérifier les gestes, le clavier, les droits et la concurrence dans `tests/browser/connector-drop.spec.mjs` sur trois moteurs. Contrôler le typage et la construction.
+
+## Convergence et recette ciblée du 14 décembre 2026
+
+Les [tests du service](../../tests/product/atomic-lifecycle.test.mjs) couvrent le rejet sans note orpheline, le rejeu, la modification du départ même rétablie, le tour privé et les restrictions d’atelier. Les [essais du canevas](../../tests/browser/connector-drop.spec.mjs) vérifient la palette, le maintien de C, le clavier, les droits et la création sur téléphone. Sur canevas borné, une cible qui dépasserait du tableau est refusée.
+
+La recette a reproduit puis corrigé deux écarts. Le clic qui ferme la palette pouvait créer une liaison libre derrière elle. Sur téléphone, Chromium pouvait omettre le clic juste après le glisser. Le relâchement sur le bouton d’origine permet désormais de valider le choix.
+
+Quatre tests du service, le typage et la construction ont réussi. Les 42 passages d’intégration sur Chromium, Firefox et WebKit incluent les connecteurs existants et la reconnexion. Neuf passages supplémentaires couvrent les limites du canevas et revérifient le repli sur source verrouillée ou ancien serveur. Le glisser tactile natif a été exercé sur Chromium. Les deux autres moteurs ont utilisé un glisser souris puis un appui tactile. Le build conserve les avertissements de Vite sur la taille des fichiers et l’externalisation de `node:crypto` pour les cellules de tableau. Revue indépendante, CI complète et validations humaines restent distinctes de ces vérifications locales.

@@ -8,6 +8,7 @@ import type { LaserOverlay, LaserTrail } from './laser-trail';
 import type { MindMapRelation } from './mind-map';
 import type { BoardBackground } from './board-background';
 import type { BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
+import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import type { WorkshopToolsState } from '../server/workshop-tools.mjs';
 import type { ClassificationLabel } from './board-classification';
 import type { CallRoster, CallSignal, CallTurnCredentials, GroupScreenRequest, OutgoingCallSignal } from './boardCallMedia';
@@ -355,6 +356,7 @@ export interface Snapshot {
   nativeGridAreaArchive?: boolean;
   facilitatorLockShapes?: boolean;
   connectedShapeActions?: boolean;
+  connectorDropActions?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -519,6 +521,12 @@ export type CanvasTextLinkRange = { start: number; end: number; href: string };
 export type BoardRichTextLabelType = 'sticky' | 'text' | 'rect' | 'ellipse';
 export type StickyGeometry = { w: number; h: number; shape?: 'ellipse' };
 
+export interface ConnectorDropDraft {
+  source: BoardObject;
+  current: () => boolean;
+  commit: (drop: ConnectorDrop) => boolean;
+}
+
 export interface CanvasProps {
   stickyReactionCounts?: StickyReactionCounts;
   stickyReactionAction?: { observedRevision: number; activate: (objectId: string, kind: ReactionKind, observedRevision: number) => void };
@@ -608,6 +616,7 @@ export interface CanvasProps {
   keyboardLaser?: 'board' | 'presentation';
   onTemporaryLaser?: (active: boolean) => void;
   onTemporaryConnector?: (active: boolean) => void;
+  prepareConnectorDrop?: (source: BoardObject) => ConnectorDropDraft | undefined;
   toolBeforeConnector?: Tool;
   laserOverlay?: LaserOverlay;
   onLaser?: (points: Point[] | null) => void;

@@ -1,4 +1,4 @@
-import { boardObjectInput, identifier, invalid, requireRecord } from './validation.mjs';
+import { boardObjectInput, coordinate, identifier, invalid, requireRecord } from './validation.mjs';
 
 export const connectedShapeBatchType = 'op-batch-connected-shape';
 const directions = new Map([
@@ -8,21 +8,55 @@ const spacing = 80;
 const maximumCoordinate = 100_000_000;
 const maximumDimension = 1_000_000;
 
+function isAvailableSource(object) {
+  return !Object.hasOwn(object, 'mindMapParentId') && !object.groupId && !object.frameParentId && !object.locked;
+}
+
 export function isConnectedShapeSource(object) {
-  return Boolean(object && (object.type === 'rect' || object.type === 'ellipse')
-    && !Object.hasOwn(object, 'mindMapParentId') && !object.groupId && !object.frameParentId && !object.locked);
+  return Boolean(object && (object.type === 'rect' || object.type === 'ellipse') && isAvailableSource(object));
+}
+
+export function isConnectorDropSource(object) {
+  return Boolean(object && (object.type === 'sticky' ? isAvailableSource(object) : isConnectedShapeSource(object))
+    && !object.prototypeControl && object.opacity !== 0 && object.w > 0 && object.h > 0);
+}
+
+const dropDefaults = new Map([
+  ['sticky', { type: 'sticky', w: 188, h: 160, color: '#fff1a5' }],
+  ['rect', { type: 'rect', shape: 'rectangle', w: 180, h: 106, stroke: '#7051a7', fill: '#f0eafa' }],
+  ['ellipse', { type: 'ellipse', shape: 'ellipse', w: 155, h: 108, stroke: '#7051a7', fill: '#f0eafa' }],
+]);
+const appearance = ['type', 'shape', 'w', 'h', 'color', 'fill', 'stroke', 'strokeWidth', 'opacity',
+  'fontSize', 'textColor', 'fontWeight', 'fontStyle', 'textAlign'];
+
+function dropInput(value) {
+  const { x, y, target } = requireRecord(value);
+  if (Object.keys(value).length !== 3 || (target !== 'same' && !dropDefaults.has(target))) {
+    throw invalid('Choisissez une forme ou un post-it à relier.');
+  }
+  return { x: coordinate(x), y: coordinate(y), target };
 }
 
 export function connectedShapeGuardInput(input) {
-  const { sourceId, sourceRevision, direction } = requireRecord(input);
-  if (!Number.isSafeInteger(sourceRevision) || sourceRevision < 0 || !directions.has(direction)) {
+  const { sourceId, sourceRevision, direction, drop } = requireRecord(input);
+  if (Object.keys(input).length !== 3 || !Number.isSafeInteger(sourceRevision) || sourceRevision < 0
+    || (drop === undefined && !directions.has(direction))) {
     throw invalid('Sélectionnez une forme et une direction de connexion valides.');
   }
-  return { sourceId: identifier(sourceId), sourceRevision, direction };
+  return { sourceId: identifier(sourceId), sourceRevision, ...(drop === undefined ? { direction } : { drop: dropInput(drop) }) };
 }
 
-export function connectedShapePair(source, direction, shapeId, connectorId) {
-  const offset = directions.get(direction);
+export function connectedShapePair(source, placement, shapeId, connectorId) {
+  if (typeof placement === 'object') {
+    if (!isConnectorDropSource(source)) throw invalid('Cet objet ne peut pas être prolongé.');
+    const { x, y, target } = dropInput(placement);
+    const style = target === 'same'
+      ? Object.fromEntries(appearance.filter(key => Object.hasOwn(source, key)).map(key => [key, source[key]]))
+      : dropDefaults.get(target);
+    const object = boardObjectInput({ ...style, id: shapeId, text: '', x: x - style.w / 2, y: y - style.h / 2 });
+    return [object, anchoredConnector(source, object, connectorId)];
+  }
+  const offset = directions.get(placement);
   if (!isConnectedShapeSource(source) || !offset) throw invalid('Cette forme ne peut pas être prolongée.');
   const [horizontal, vertical] = offset;
   const { w, h } = source;

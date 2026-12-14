@@ -2,7 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent } from 'react';
 import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
-  PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
+  ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
+import type { ConnectorDrop } from '../server/connected-shape.mjs';
+import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 import Minimap from './Minimap';
@@ -1369,8 +1371,10 @@ type Interaction =
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
       assistedDrawing?: boolean; stickyEpoch?: symbol; shapeEpoch?: symbol; penEpoch?: symbol; rawLineEnd?: Vector; stickyGeometry?: StickyGeometry;
       connector?: { epoch: symbol; from: VisitorConnectorAnchor; hoveredId?: string; to?: VisitorConnectorAnchor };
+      memberDrop?: ConnectorDropDraft;
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
 
+type ConnectorSuggestion = { draft: ConnectorDropDraft; object: BoardObject; point: Point; screen: Point; temporary: boolean };
 type LaserStroke = Extract<Interaction, { kind: 'laser' }>;
 const laserHoldDelay = 250;
 
@@ -2002,6 +2006,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const zoomKey = useRef<{ code: string; out: boolean } | null>(null);
   const inspectKey = useRef<string | null>(null);
   const connectorKey = useRef<{ code: string; released?: boolean } | null>(null);
+  const [suggestion, setSuggestion] = useState<ConnectorSuggestion>();
+  const pendingSuggestion = useRef<ConnectorSuggestion>(undefined);
+  const closeSuggestion = useCallback(() => setSuggestion(undefined), []);
   const objectPreview = useRef<HTMLCanvasElement>(null);
   const objectPreviewDirty = useRef(false);
   const logicalZCode = useRef('KeyZ');
@@ -2259,7 +2266,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     reportStickyReactionViewport?.(reactionCandidates?.sort() ?? []);
     const dimensionsLabel = shapeDimensionsLabel.current;
     let measuredShape: BoardObject | undefined;
-    if (action?.kind === 'create') {
+    if (pendingSuggestion.current) {
+      context.globalAlpha = 0.72;
+      drawObject(context, { ...pendingSuggestion.current.object, stroke: '#7051a7', lineAnchors: 'outline' }, objects, false, makeImage);
+    } else if (action?.kind === 'create') {
       const from = action.connector && objects.get(action.connector.from.objectId);
       const to = action.connector?.to && objects.get(action.connector.to.objectId);
       const preview = from ? visitorConnectorObject(action.id, from, action.end, to)
@@ -2365,7 +2375,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       context.restore();
     }
     let toolbarAnchor: Box | null = null;
-    const showSelectionToolbar = selectionToolbar.current && !action && !editing.current && !touchGesture.current.navigating;
+    const showSelectionToolbar = selectionToolbar.current && !action && !pendingSuggestion.current && !editing.current && !touchGesture.current.navigating;
     const screen = { x: 0, y: 0, width, height };
     const showStickyResizeHandles = canEdit && current.current.tool === 'select' && !current.current.prototypeLink
       && !current.current.notePlacement && Boolean(stickyResizeSelection());
@@ -2798,6 +2808,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function setCamera(view: Viewport, kind?: CameraMotionKind) {
+    if (pendingSuggestion.current) closeSuggestion();
     const next = limitNavigation(view);
     if (kind && (current.current.navigationFrame || activeBoardBounds())) {
       const target = cameraTarget(kind);
@@ -3094,6 +3105,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       const previous = dimensions.current;
       if (previous.width === width && previous.height === height && previous.ratio === ratio) return;
+      if (pendingSuggestion.current) closeSuggestion();
       dimensions.current = { width, height, ratio };
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
@@ -3515,6 +3527,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
   }, [props.workshopCreation?.drawing, props.workshopCreation?.shapes, props.workshopCreation?.allows,
     props.canEdit, props.keyboardCreation, props.prototypeLink, props.notePlacement, props.stickySketchMode]);
+
+  useLayoutEffect(() => {
+    pendingSuggestion.current = suggestion;
+    requestDraw();
+  }, [suggestion]);
+
+  useLayoutEffect(() => {
+    if (suggestion && !suggestionCurrent(suggestion.draft)) closeSuggestion();
+  });
 
   useLayoutEffect(() => {
     if (!props.prepareFrameShellDrag && interaction.current?.kind === 'duplicate-frame' && surface.current) {
@@ -4947,6 +4968,29 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       && !prototypeLink && !notePlacement && !stickySketchMode;
   }
 
+  function suggestionCurrent(draft: ConnectorDropDraft) {
+    return current.current.prepareConnectorDrop && canHoldConnector() && draft.current()
+      && !current.current.linkedCopyIds?.has(draft.source.id);
+  }
+
+  function chooseSuggestion(target: ConnectorDrop['target'] | 'free') {
+    const chosen = pendingSuggestion.current;
+    closeSuggestion();
+    if (!chosen || !suggestionCurrent(chosen.draft)) return;
+    const { onOperation, onSelection, onToolChange } = current.current;
+    const { object, point, draft, temporary } = chosen;
+    if (hitTest(point, true)) {
+      current.current.onInteractionError?.('Un objet vient d’être placé ici. Reprenez la liaison.');
+      return;
+    }
+    if (target === 'free') {
+      if (onOperation({ id: crypto.randomUUID(), kind: 'create', object }) === false) return;
+      onSelection([object.id]);
+    } else if (!draft.commit({ x: point.x, y: point.y, target })) return;
+    if (!temporary) onToolChange('select');
+    surface.current?.focus({ preventScroll: true });
+  }
+
   function endConnectorKey(canvas: HTMLCanvasElement) {
     if (!connectorKey.current) return;
     connectorKey.current = null;
@@ -5378,6 +5422,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (pendingSuggestion.current) {
+      // The dismissing click must not start another connector or place the previous tool's object.
+      event.preventDefault();
+      temporaryToolClick.current = true;
+      closeSuggestion();
+      event.currentTarget.focus({ preventScroll: true });
+      return;
+    }
     temporaryToolClick.current = Boolean(connectorKey.current);
     if (laserKey.current) {
       if (event.button === 0) {
@@ -5531,14 +5583,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (tool === 'pen' && current.current.notePermissions && !currentPenEpoch) { resetCameraGesture(canvas); return; }
       const guestConnector = tool === 'connector' && current.current.notePermissions;
       const connector = guestConnector ? guestConnector.connector : undefined;
-      const source = connector && hitTest(start, true);
+      const source = tool === 'connector' ? hitTest(start, true) : undefined;
+      const memberDrop = source && !guestConnector && typeof HTMLElement.prototype.showPopover === 'function'
+        ? current.current.prepareConnectorDrop?.(source) : undefined;
       const from = source && connector?.anchor(source.id);
       if (guestConnector && !from) { resetCameraGesture(canvas); return; }
       interaction.current = { kind: 'create', id: crypto.randomUUID(), type: tool, start: origin, end: origin, path: [start], strokeStyle, snap, shapeEpoch,
         ...(tool === 'sticky' && { stickyGeometry: paletteGeometry.current ?? defaultStickyDimensions,
           stickyEpoch: current.current.notePermissions?.stickyEpoch }),
         ...(tool === 'line' || tool === 'arrow' ? { rawLineEnd: start } : {}),
-        penEpoch: currentPenEpoch,
+        penEpoch: currentPenEpoch, memberDrop,
         ...(connector && from && { connector: { epoch: connector.epoch, from } }),
         assistedDrawing: tool === 'pen' && assistedDrawing };
       requestDraw();
@@ -6216,6 +6270,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (from) object.fromId = from.id;
         if (to && to.id !== from?.id) object.toId = to.id;
         if (isBpmnShape(from?.shape) || isBpmnShape(to?.shape)) object.lineAnchors = 'outline';
+        if (action.memberDrop) {
+          if (!suggestionCurrent(action.memberDrop) || from !== action.memberDrop.source) return;
+          const screen = toScreen(action.end, viewport.current);
+          const { width, height } = dimensions.current;
+          if (!to && pointInCanvas(action.end) && contains({ x: 0, y: 0, width, height }, screen)) {
+            setSuggestion({ draft: action.memberDrop, object, point: action.end, screen, temporary: temporaryConnector });
+            return;
+          }
+        }
       }
       const accepted = onOperation({ id: crypto.randomUUID(), kind: 'create', object });
       if (accepted === false && current.current.notePermissions) return;
@@ -6253,6 +6316,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (current.current.selectionToolbarFocus) current.current.selectionToolbarFocus.current = null;
     const { canEdit, selectedIds, onOperation, onSelection, onToolChange, onDeleteSelection, prototypeLink, notePlacement, onNotePlacementDone } = current.current;
     const canvas = event.currentTarget;
+    if (pendingSuggestion.current) {
+      if (event.key === 'Tab' || event.key.toLowerCase() === 'c' && event.repeat) return;
+      closeSuggestion();
+    }
     if (interaction.current?.kind === 'connector-attachment') {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -6596,6 +6663,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   return (
     <div className="monapp-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}
       onKeyDownCapture={event => {
+        if (suggestion && event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          closeSuggestion();
+          if (surface.current) {
+            endConnectorKey(surface.current);
+            surface.current.focus({ preventScroll: true });
+          }
+          return;
+        }
         const sketch = props.stickySketchMode;
         if (!sketch || event.key !== 'Escape') return;
         event.preventDefault();
@@ -6719,6 +6796,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           cancelShapeRotation(event.currentTarget);
         }}
       />
+      <span className="sr-only" role="status">{suggestion && 'Tab pour choisir une arrivée ou garder la liaison libre. Échap pour abandonner.'}</span>
+      {suggestion && surface.current && <ConnectorDropPalette source={suggestion.draft.source} screen={suggestion.screen}
+        canvas={surface.current} choose={chooseSuggestion} close={closeSuggestion}/>}
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
       {props.pictogramPicker && paletteControls && !edit && <PictogramPalette controls={paletteControls}
         place={placePictogram} close={props.pictogramPicker.close}/>}

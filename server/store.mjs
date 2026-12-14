@@ -29,7 +29,7 @@ import { createGridAreaStore, gridAreaNoteUndoField, gridAreaPermitRequired, gri
 import { frameAppearance, omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { gridCutDependencies } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, nativeGridAreasFromObjects, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
-import { anchoredConnector, connectedShapePair, isConnectedShapeSource } from './connected-shape.mjs';
+import { anchoredConnector, connectedShapePair, isConnectedShapeSource, isConnectorDropSource } from './connected-shape.mjs';
 import { connectorStepAnchor, connectorStepEndpointAnchor, connectorStepPlan, connectorStepReason } from './connector-step-layout.mjs';
 import { connectorAttachmentAnchor, connectorAttachmentChanged, connectorAttachmentEligible, connectorAttachmentPatch,
   connectorAttachmentShape } from './connector-attachments.mjs';
@@ -4445,16 +4445,25 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       else if (richCopy) cutRecovery = checkRichCopyCreate(boardId, userId, scope, richCopy, formats);
       if (connectedShape) {
         if (privateWorkshop.isActive(boardId)) throw connectedShapePrivateWorkshop();
-        const { sourceId, sourceRevision, direction } = connectedShape;
+        const { sourceId, sourceRevision, direction, drop } = connectedShape;
         const row = statement.objectById.get(boardId, sourceId);
         if (!row || row.deleted) throw missingObject();
         if (row.created_revision > sourceRevision || sourceRevision > board.revision) throw objectReplaced();
         const source = JSON.parse(row.payload);
-        if (!isConnectedShapeSource(source) || boardSyncedCopies.isLinked(boardId, sourceId, row.created_revision)) {
+        if (drop) {
+          if (replicationRestricted(board)) throw formattingRestricted();
+          facilitatorLocks.requireMutable(boardId, sourceId);
+          if (board.revision - sourceRevision > 2048
+            || competingObjectChanges({ boardId, objectId: sourceId, revision: sourceRevision, field: 'all' }, null)) {
+            throw objectReplaced();
+          }
+        }
+        if (!(drop ? isConnectorDropSource(source) : isConnectedShapeSource(source))
+          || boardSyncedCopies.isLinked(boardId, sourceId, row.created_revision)) {
           throw invalid('Cette forme ne peut plus être prolongée.');
         }
         const [shape, connector] = operations.map(operation => operation.object);
-        const expected = connectedShapePair(source, direction, shape.id, connector.id);
+        const expected = connectedShapePair(source, drop ?? direction, shape.id, connector.id);
         if (signature([shape, connector]) !== signature(expected)) {
           throw new RequestError(409, 'object_replaced', 'La forme a changé. Sélectionnez-la à nouveau pour la prolonger.');
         }
