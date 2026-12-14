@@ -21,15 +21,20 @@ test('container health uses loopback transport and the canonical ingress Host', 
   t.after(() => new Promise(resolve => server.close(resolve)));
 
   const env = {
-    ...process.env, PORT: String(server.address().port), MONAPP_PUBLIC_ORIGIN: 'https://monapp.example.test',
+    ...process.env, MONAPP_ROLLING: '0', PORT: String(server.address().port), MONAPP_PUBLIC_ORIGIN: 'https://monapp.example.test',
   };
   await probe(process.execPath, [script], { env, timeout: 6_000 });
   await assert.rejects(
     probe(process.execPath, [script], { env: { ...env, MONAPP_PUBLIC_ORIGIN: 'https://other.example.test' }, timeout: 6_000 }),
     { code: 1 },
   );
+  await assert.rejects(
+    probe(process.execPath, [script], { env: { ...env, MONAPP_ROLLING: '1' }, timeout: 6_000 }),
+    { code: 1 },
+  );
   assert.deepEqual(seen, [
     { path: '/api/health', host: 'monapp.example.test' },
     { path: '/api/health', host: 'other.example.test' },
+    { path: '/api/ready', host: 'monapp.example.test' },
   ]);
 });
