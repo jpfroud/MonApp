@@ -436,6 +436,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
+    selectionLockBatches?: true;
     stickyUnlockAll?: true;
     imageSizeBatches?: true;
     layerStepBatches?: true;

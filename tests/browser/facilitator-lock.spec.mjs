@@ -152,6 +152,158 @@ test('board-wide sticky unlock recovers its history after two lost confirmations
   await expect.poll(read).toEqual({ revision: revision + 2, locked: true });
 });
 
+const lockSelection = 'Verrouiller la sélection';
+const unlockSelection = 'Déverrouiller la sélection';
+
+async function selectionFixture(page, types, { locked, legacy } = {}) {
+  await registerByApi(page, 'Anne Sélection en atelier');
+  const objects = types.map((type, index) => ({ id: randomUUID(), type, text: 'Repère ' + (index + 1),
+    x: -380 + index * 175, y: -70, w: 145, h: 115, locked: index === locked }));
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Verrous de la sélection', objects } });
+  expect(imported.status()).toBe(201);
+  const { board: { id } } = await imported.json();
+  const path = `/api/boards/${id}`;
+  expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  if (legacy) await page.routeWebSocket(url => url.pathname === path + '/live', socket => {
+    const server = socket.connectToServer();
+    server.onMessage(raw => {
+      const frame = JSON.parse(String(raw));
+      if (frame.type !== 'snapshot') return socket.send(raw);
+      delete frame.selectionLockBatches;
+      socket.send(JSON.stringify(frame));
+    });
+  });
+  const commands = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === path + '/object-lock') commands.push(request.postDataJSON());
+  });
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const bounds = await canvas.boundingBox();
+  const position = index => ({ x: bounds.width / 2 + objects[index].x + 60, y: bounds.height / 2 + objects[index].y + 60 });
+  await canvas.press('Control+Shift+a');
+  await expect(page.getByRole('complementary', { name: 'Propriétés' }).getByText(types.length + ' objets', { exact: true })).toBeVisible();
+  const read = async () => (await page.request.get(path)).json();
+  const before = await read();
+  const check = async (delta, states) => {
+    await expect.poll(async () => {
+      const { revision, objects } = await read();
+      return { revision, objects };
+    }).toEqual({ revision: before.revision + delta, objects: before.objects.map((object, i) => ({ ...object, locked: states[i] })) });
+  };
+  return { canvas, position, check, path, before, commands, menu: page.getByRole('menu', { name: 'Actions de la sélection', exact: true }) };
+}
+
+test('mixed selection locks round-trip through the toolbar, right-click menu and keyboard', async ({ page }, testInfo) => {
+  const { canvas, position, menu, check, commands } = await selectionFixture(page, ['sticky', 'text', 'rect', 'ellipse'], { locked: 1 });
+  const mixed = [false, true, false, false];
+  const closed = [true, true, true, true];
+  const open = [false, false, false, false];
+  await expect(button(page, lockSelection)).toBeVisible();
+  if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('verrou-selection.png') });
+  await button(page, lockSelection).click();
+  await check(3, closed);
+  await expect(button(page, unlockSelection)).toBeVisible();
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await check(6, mixed);
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await check(9, closed);
+  await canvas.click({ position: position(0), button: 'right' });
+  await menu.getByRole('menuitem', { name: unlockSelection, exact: true }).click();
+  await check(13, open);
+  await expect(button(page, lockSelection)).toBeVisible();
+  await canvas.press('Meta+Shift+l');
+  await check(17, closed);
+  await expect(button(page, unlockSelection)).toBeVisible();
+  await canvas.press('Shift+F10');
+  await menu.getByRole('menuitem', { name: unlockSelection, exact: true }).press('Enter');
+  await check(21, open);
+  expect(commands).toHaveLength(6);
+  expect(commands.every(command => command.selection === true && command.items.length === 4)).toBe(true);
+});
+
+test('mixed selection locks use the original intent if a peer locks the selection during a press', async ({ page }) => {
+  const { before, check, path, commands } = await selectionFixture(page, ['text', 'rect'], { locked: 1 });
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const target = button(page, lockSelection);
+  await target.hover();
+  await page.mouse.down();
+  const response = await page.request.post(path + '/object-lock', {
+    headers: { 'X-MonApp-Account': user.id },
+    data: { selection: true, requestId: randomUUID(), draftScope: before.draftScope, observedRevision: before.revision,
+      items: before.objects.map(object => ({ objectId: object.id, expectedLocked: object.locked, locked: true })) },
+  });
+  expect(response.status()).toBe(201);
+  await expect(button(page, unlockSelection)).toBeVisible();
+  await page.mouse.up();
+  await expect(page.getByText('Un objet ou son verrou a changé. Relisez la sélection.', { exact: true })).toBeVisible();
+  expect(commands).toHaveLength(1);
+  expect(commands[0].items.every(item => item.locked)).toBe(true);
+  await check(1, [true, true]);
+  await page.getByTestId('board-canvas').press('Control+Shift+l');
+  await check(3, [false, false]);
+});
+
+test('mixed selection locks require the negotiated capability and leave legacy note batches available', async ({ page }) => {
+  const { canvas, menu, position, check, commands } = await selectionFixture(page, ['sticky', 'text', 'sticky'], { legacy: true });
+  await expect(button(page, lockSelection)).toHaveCount(0);
+  await canvas.press('Shift+F10');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: lockSelection, exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await canvas.press('Meta+Shift+l');
+  await check(0, [false, false, false]);
+  await canvas.click({ position: position(1), modifiers: ['Control'] });
+  await button(page, 'Verrouiller les post-it').click();
+  await check(2, [true, false, true]);
+  expect(commands).toHaveLength(1);
+  expect(commands[0]).not.toHaveProperty('selection');
+});
+
+test('selection locks confirm a lost receipt after deselection without changing the original intent', async ({ page }) => {
+  const { canvas, path, check, commands } = await selectionFixture(page, ['text', 'text'], { locked: 1 });
+  const statuses = [];
+  await page.route(url => url.pathname === path + '/object-lock', async route => {
+    const result = await route.fetch();
+    statuses.push(result.status());
+    if (statuses.length <= 2) await route.abort('failed');
+    else await route.fulfill({ response: result });
+  });
+  await canvas.press('Control+Shift+l');
+  const confirm = button(page, 'Confirmer le changement de verrou');
+  await expect(confirm).toBeVisible();
+  expect(statuses).toEqual([201, 200]);
+  await check(1, [false, false]);
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
+  await canvas.press('Escape');
+  await expect(button(page, lockSelection)).toHaveCount(0);
+  await confirm.click();
+  await expect(confirm).toHaveCount(0);
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+  expect(statuses).toEqual([201, 200, 200]);
+  expect(commands).toEqual([commands[0], commands[0], commands[0]]);
+  await check(1, [false, false]);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await check(2, [false, true]);
+});
+
+test('mixed selection locks never override a facilitator lock, including from the owner toolbar', async ({ page }) => {
+  const { before, path, check } = await selectionFixture(page, ['sticky', 'text']);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id };
+  const lockPath = path + '/object-lock/' + before.objects[1].id;
+  const { generation, token } = await (await page.request.get(lockPath, { headers })).json();
+  expect((await page.request.put(lockPath, { headers, data: {
+    operationId: randomUUID(), draftScope: before.draftScope, expectedGeneration: generation, expectedToken: token, mode: 'facilitator',
+  } })).status()).toBe(200);
+  await expect(page.getByText('La sélection contient un objet verrouillé.', { exact: true })).toBeVisible();
+  await button(page, lockSelection).click();
+  await expect(page.getByText('Le propriétaire doit lever le verrou d’animation dans les propriétés de l’objet.', { exact: true })).toBeVisible();
+  await check(1, [false, true]);
+  expect((await (await page.request.get(lockPath, { headers })).json()).mode).toBe('facilitator');
+});
+
 test('ordinary sticky lock batches work from the shortcut, toolbar and menu and round-trip through history', async ({ page }) => {
   await registerByApi(page, 'Anne Verrous groupés');
   const groupId = randomUUID();

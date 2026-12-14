@@ -60,6 +60,115 @@ async function fixture(t) {
     connect, write, objectState, change, editorRead, async restart() { await stop(); app = await startServer(database.path); } };
 }
 
+test('ordinary selection locks preserve protected objects and reject stale batches without partial writes', async t => {
+  const f = await fixture(t);
+  const scene = async () => (await f.call(f.owner)).data;
+  const apply = (input, actor = f.editor) => f.call(actor, '/object-lock', 'POST', input);
+  const target = (object, locked = true, expectedLocked = false) => ({ objectId: object.id, locked, expectedLocked });
+  const command = (observedRevision, items, actor = f.editorLive) =>
+    ({ selection: true, requestId: randomUUID(), draftScope: actor.scope, observedRevision, items });
+  const items = [f.note, f.rectangle, f.text, f.ellipse].map(object => target(object));
+  const initial = await scene();
+  const lock = command(initial.revision, items);
+  assert.equal((await apply(lock, f.reader)).status, 403);
+  assert.equal((await apply({ ...lock, draftScope: randomUUID() })).data.code, 'write_scope_changed');
+  assert.equal((await apply({ ...lock, selection: false })).status, 400);
+  assert.equal((await apply({ ...lock, facilitator: true })).status, 400);
+  assert.equal((await apply({ ...lock, items: [...items, items[0]] })).status, 400);
+  assert.deepEqual(await scene(), initial);
+
+  const protectedPath = '/object-lock/' + f.ellipse.id;
+  const change = async mode => {
+    const input = f.change(await f.objectState(f.ellipse.id), mode);
+    assert.equal((await f.call(f.owner, protectedPath, 'PUT', input)).status, 200);
+  };
+  await change('facilitator');
+  const held = await scene();
+  for (const actor of [f.editorLive, f.ownerLive]) {
+    const user = actor === f.ownerLive ? f.owner : f.editor;
+    for (const locked of [true, false]) {
+      const proposed = command(held.revision, [target(f.text), target(f.ellipse, locked, true)], actor);
+      assert.equal((await apply(proposed, user)).data.code, 'object_locked');
+    }
+  }
+  assert.deepEqual(await scene(), held);
+  await change('open');
+  assert.equal((await apply(lock)).data.code, 'sticky_lock_changed');
+
+  const observe = async () => command((await scene()).revision, items);
+  const patchShape = async patch => assert.equal((await f.write(f.ownerLive, update(f.rectangle.id, patch))).type, 'op');
+  const beforeGroup = await observe();
+  await patchShape({ groupId: 'regroupement' });
+  const grouped = await scene();
+  assert.equal((await apply(beforeGroup)).data.code, 'sticky_lock_changed');
+  assert.deepEqual(await scene(), grouped);
+  await patchShape({ groupId: null });
+  assert.equal((await apply(beforeGroup)).data.code, 'sticky_lock_changed');
+  await patchShape({ opacity: 0 });
+  assert.equal((await apply(await observe())).data.code, 'sticky_lock_changed');
+  await patchShape({ opacity: 1 });
+  const stale = await observe();
+  await patchShape({ locked: true });
+  await patchShape({ locked: false });
+  const current = await scene();
+  assert.equal((await apply(stale)).data.code, 'sticky_lock_changed');
+  assert.deepEqual(await scene(), current);
+
+  const modern = await f.connect(f.editor, 'selectionLockBatches');
+  assert.equal(modern.snapshot.selectionLockBatches, true);
+  assert.equal(f.ownerLive.snapshot.selectionLockBatches, undefined);
+  const valid = command(current.revision, items);
+  assert.equal((await f.write(f.ownerLive, update(f.text.id, { text: 'Instruction révisée' }))).type, 'op');
+  const ready = await scene();
+  const published = f.ownerLive.next(frame => frame.op?.id === valid.requestId);
+  const [first, repeated] = await Promise.all([apply(valid), apply(valid)]);
+  assert.deepEqual([first.status, repeated.status].sort(), [200, 201]);
+  const receipt = first.data.receipt;
+  assert.deepEqual(receipt, { requestId: valid.requestId, firstRevision: ready.revision + 1, lastRevision: ready.revision + 4 });
+  assert.deepEqual(repeated.data.receipt, receipt);
+  assert.deepEqual((await published).op, update(f.note.id, { locked: true }, valid.requestId));
+  const confirmed = await scene();
+  assert.deepEqual(confirmed.objects, ready.objects.map(object => object.id === f.sibling.id ? object : { ...object, locked: true }));
+  assert.equal((await apply({ ...valid, items: items.slice(0, 3) })).data.code, 'operation_id_conflict');
+  const { selection, ...legacy } = valid;
+  assert.equal((await apply(legacy)).data.code, 'operation_id_conflict');
+  await f.restart();
+  assert.deepEqual((await apply(valid)).data.receipt, receipt);
+  assert.deepEqual(await scene(), confirmed);
+});
+
+test('ordinary selection locks reject unsupported objects, hidden objects and stale generations as a unit', async t => {
+  const f = await fixture(t);
+  const scene = async () => (await f.call(f.owner)).data;
+  const create = async fields => {
+    const object = { ...f.note, id: randomUUID(), ...fields };
+    assert.equal((await f.write(f.ownerLive, { id: randomUUID(), kind: 'create', object })).type, 'op');
+    return object;
+  };
+  const frame = await create({ type: 'frame', w: 600, h: 420 });
+  const child = await create({ type: 'text', frameParentId: frame.id, x: 25, y: 80 });
+  const mindMap = await create({ type: 'rect', mindMapParentId: null });
+  const outside = await create({ type: 'ellipse', x: 2000 });
+  assert.equal((await f.call(f.owner, '/appearance/canvas-bounds', 'PATCH',
+    { draftScope: f.ownerLive.scope, expectedVersion: 0, bounds: { width: 1800, height: 900 } })).status, 200);
+  const before = await scene();
+  const apply = object => f.call(f.editor, '/object-lock', 'POST', {
+    requestId: randomUUID(), draftScope: f.editorLive.scope, selection: true, observedRevision: before.revision,
+    items: [f.rectangle, object].map(({ id }) => ({ objectId: id, expectedLocked: false, locked: true })),
+  });
+  for (const object of [frame, child, mindMap, outside]) {
+    assert.equal((await apply(object)).data.code, 'sticky_lock_changed');
+  }
+  assert.deepEqual(await scene(), before);
+  const removed = await f.write(f.ownerLive, { id: randomUUID(), kind: 'delete', objectId: f.note.id });
+  assert.equal(removed.type, 'op');
+  assert.equal((await f.call(f.owner, `/history/${removed.revision}`, 'POST',
+    { draftScope: f.ownerLive.scope, operationId: randomUUID() })).status, 200);
+  const restored = await scene();
+  assert.equal((await apply(f.note)).data.code, 'sticky_lock_changed');
+  assert.deepEqual(await scene(), restored);
+});
+
 test('ordinary sticky lock batches apply minimally with a durable receipt and preserve every facilitator lock', async t => {
   const f = await fixture(t);
   const reader = await f.connect(f.reader, 'stickyLockBatches');

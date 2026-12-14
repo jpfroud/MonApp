@@ -34,6 +34,7 @@ import { connectorStepAnchor, connectorStepEndpointAnchor, connectorStepPlan, co
 import { connectorAttachmentAnchor, connectorAttachmentChanged, connectorAttachmentEligible, connectorAttachmentPatch,
   connectorAttachmentShape } from './connector-attachments.mjs';
 import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
+import { isSelectionLockTarget } from './sticky-lock-batch.mjs';
 import { createFacilitatorLocks, initializeFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
@@ -2054,6 +2055,26 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const stickyUnlockAll = createStickyUnlockAll(db, {
     canvasBounds: boardCanvasBounds.read, linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
   });
+
+  function requireLockSelection(board, { items, observedRevision, selection }) {
+    const changed = () => new RequestError(409, 'sticky_lock_changed', 'Un objet ou son verrou a changé. Relisez la sélection.');
+    if (observedRevision > board.revision) throw changed();
+    const bounds = selection ? boardCanvasBounds.read(board.id).bounds : undefined;
+    const sources = items.map(({ objectId, expectedLocked }) => {
+      const row = statement.objectById.get(board.id, objectId);
+      if (!row || row.deleted || row.created_revision > observedRevision) throw changed();
+      const source = JSON.parse(row.payload);
+      const eligible = selection ? isSelectionLockTarget(source, bounds) : source.type === 'sticky';
+      if (!eligible || boardSyncedCopies.isLinked(board.id, objectId, row.created_revision)) throw changed();
+      facilitatorLocks.requireMutable(board.id, objectId);
+      if (Boolean(source.locked) !== expectedLocked || statement.stickyLockChangedSince.get(board.id, objectId, observedRevision)) {
+        throw changed();
+      }
+      return source;
+    });
+    requireIndependentCopyGroups(board.id, sources, () =>
+      new RequestError(409, 'sticky_lock_incomplete_group', 'Sélectionnez tous les post-it de chaque groupe.'));
+  }
 
   function requireStickyLockBoard(boardId, userId, scope, principal, breakoutActive) {
     requireFacilitatorLockPrincipal(userId, principal);
@@ -5227,8 +5248,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     changeStickyLocks(boardId, userId, input, principal, breakoutActive) {
-      return transaction(() => {
-        const { requestId, draftScope, observedRevision, items } = input;
+      const result = transaction(() => {
+        const { requestId, draftScope, items } = input;
         const board = requireStickyLockBoard(boardId, userId, draftScope, principal, breakoutActive);
         const digest = createHash('sha256').update(signature(input)).digest('hex');
         const previous = statement.operationById.get(boardId, userId, requestId, draftScope, requestId);
@@ -5236,33 +5257,29 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const firstRevision = previous?.revision ?? board.revision + 1;
         const receipt = { requestId, firstRevision, lastRevision: firstRevision + changes.length - 1 };
         if (previous) {
+          if (input.selection && previous.code) throw previousRejection(previous.code);
           if (previous.code || JSON.parse(previous.payload).stickyLockBatchDigest !== digest) {
             throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
           }
           return { receipt };
         }
-        const changed = () => new RequestError(409, 'sticky_lock_changed', 'Un post-it ou son verrou a changé. Relisez la sélection.');
-        if (observedRevision > board.revision) throw changed();
-        const sources = items.map(({ objectId, expectedLocked }) => {
-          const row = statement.objectById.get(boardId, objectId);
-          if (!row || row.deleted || row.created_revision > observedRevision) throw changed();
-          const source = JSON.parse(row.payload);
-          if (source.type !== 'sticky' || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw changed();
-          facilitatorLocks.requireMutable(boardId, objectId);
-          if (Boolean(source.locked) !== expectedLocked || statement.stickyLockChangedSince.get(boardId, objectId, observedRevision)) {
-            throw changed();
-          }
-          return source;
-        });
-        requireIndependentCopyGroups(boardId, sources, () =>
-          new RequestError(409, 'sticky_lock_incomplete_group', 'Sélectionnez tous les post-it de chaque groupe.'));
+        try {
+          requireLockSelection(board, input);
+        } catch (error) {
+          // No scene writes yet. A retry of a rejected selection must not apply after a later ungroup.
+          if (!input.selection || !(error instanceof RequestError) || error.status !== 409) throw error;
+          statement.rememberRejection.run(draftScope, 'op', requestId, error.code);
+          return { rejection: error.code === 'object_locked'
+            ? new RequestError(409, error.code, 'Le propriétaire doit lever le verrou d’animation dans les propriétés de l’objet.')
+            : error };
+        }
         const time = revisionTime();
         const commits = changes.map(({ locked, objectId }, index) => {
           const revision = firstRevision + index;
           const op = { id: index === 0 ? requestId : randomUUID(), kind: 'update', objectId, patch: { locked } };
           const payload = index === 0 ? operationSignature({ ...op, stickyLockBatchDigest: digest }) : operationSignature(op);
           const entry = operationEntry(boardId, userId, op, draftScope, payload);
-          if (entry.previous) throw changed();
+          if (entry.previous) throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
           writeOperation(boardId, userId, op, entry.payload, revision, time);
           return { op, revision, userId };
         });
@@ -5271,6 +5288,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         requireOrganizationSso(board.organization_id, userId, principal);
         return { receipt, commits };
       });
+      if (result.rejection) throw result.rejection;
+      return result;
     },
     facilitatorLock(boardId, userId, objectId, principal, change, editorDraftScopes) {
       return transaction(() => {
