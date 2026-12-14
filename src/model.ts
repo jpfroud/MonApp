@@ -245,6 +245,7 @@ export interface FrameDropGuard {
 }
 
 export type BoardNoteTextStyle = Pick<BoardObject, 'fontSize' | 'textAlign' | 'fontWeight' | 'fontStyle' | 'textColor'>;
+export type StickyTypographyField = 'fontWeight' | 'fontStyle' | 'textAlign';
 export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: BoardNoteTextStyle[Field] | null };
 
 type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl' | 'stickySketch'
@@ -274,6 +275,7 @@ export type BoardOperation =
         stickyResize?: { w: number; h: number; observedRevision: number };
         stickyFill?: { observedRevision: number; fill: string | null; color: string | null };
         stickyTextSize?: { observedRevision: number; fontSize: number | null };
+        stickyTypography?: { observedRevision: number; field: StickyTypographyField; value: Required<BoardNoteTextStyle>[StickyTypographyField] | null };
         stickyAppearance?: { w: number; h: number; shape: ShapeKind; strokeWidth: number; observedRevision: number };
         stickySketch?: { observedRevision: number; strokes: StickySketch | null };
         frameAppearance?: { observedRevision: number; style: Partial<FrameAppearance> } }; expectedDiagramMove?: DiagramMoveGuard;
@@ -355,6 +357,7 @@ export interface Snapshot {
   stickyAppearance?: boolean;
   stickyFillBatches?: boolean;
   stickyTextSizeBatches?: boolean;
+  stickyTypographyBatches?: boolean;
   shapeRotation?: boolean;
   labelRotation?: boolean;
   presentationOutline?: boolean;

@@ -325,6 +325,13 @@
   background: #e8f4f3;
 }
 
+.selection-formatting__text button[aria-pressed='mixed'] {
+  background: #e8f4f3;
+  color: #155757;
+  outline: 1px dashed #32817c;
+  outline-offset: -3px;
+}
+
 .selection-formatting button:focus-visible {
   outline: 2px solid #087771;
   outline-offset: -2px;

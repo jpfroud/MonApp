@@ -4,14 +4,14 @@ import { registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
-test('changes selected sticky text sizes together and restores their mixed automatic and fixed sizes on undo', async ({ page }) => {
+async function openSelection(page) {
   await page.setViewportSize({ width: 1300, height: 840 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Anne Taille de texte');
   const first = { id: randomUUID(), type: 'sticky', text: 'Première idée', x: -250, y: -79, w: 138, h: 96,
     color: '#bde9e1', fontWeight: 'bold', stickySketch: [[[200, 300], [750, 300]]] };
   const second = { ...first, id: randomUUID(), text: 'Deuxième idée', x: -28, color: '#cbdcfa', fill: '#f5c8d3', fontSize: 22,
-    fontWeight: 'normal', fontStyle: 'italic' };
+    fontWeight: 'normal', fontStyle: 'italic', textAlign: 'left' };
   const created = await page.request.post('/api/boards/import', {
     data: { name: 'Taille du texte de plusieurs post-it', objects: [first, second] },
   });
@@ -57,6 +57,62 @@ test('changes selected sticky text sizes together and restores their mixed autom
   const size = toolbar.getByRole('spinbutton', { name: 'Taille du texte des post-it sélectionnés', exact: true });
   const auto = button(toolbar, 'Ajuster automatiquement la taille du texte');
   const undo = button(page, 'Annuler (Ctrl+Z)');
+  return { pick, first, second, before, undo, canvas, scene, toolbar, size, auto, writes };
+}
+
+test('sticky typography reports mixed styles, aligns text separately and undoes the entire selection', async ({ page }) => {
+  const { pick, first, second, before, undo, canvas, scene, toolbar, writes } = await openSelection(page);
+  await pick(first);
+  await pick(second, true);
+  const bold = button(toolbar, 'Mettre la sélection en gras');
+  const italic = button(toolbar, 'Mettre la sélection en italique');
+  const align = button(toolbar, 'Alignement du texte');
+  const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
+  const menu = page.getByRole('menu', { name: 'Alignement du texte', exact: true });
+  const option = name => menu.getByRole('menuitemradio', { name, exact: true });
+  const expected = (delta, patch = {}) => ({ revision: before.revision + delta,
+    objects: before.objects.map(source => ({ ...source, ...patch })) });
+  await expect(bold).toHaveAttribute('aria-pressed', 'mixed');
+  await expect(italic).toHaveAttribute('aria-pressed', 'mixed');
+  await bold.press('Enter');
+  await expect.poll(scene).toEqual(expected(2, { fontWeight: 'bold' }));
+  await expect(bold).toHaveAttribute('aria-pressed', 'true');
+  await bold.click();
+  await expect.poll(scene).toEqual(expected(4, { fontWeight: 'normal' }));
+  await expect(bold).toHaveAttribute('aria-pressed', 'false');
+  await undo.click();
+  await expect.poll(scene).toEqual(expected(6, { fontWeight: 'bold' }));
+  await undo.click();
+  await expect.poll(scene).toEqual(expected(8));
+  await expect(bold).toHaveAttribute('aria-pressed', 'mixed');
+  await italic.click();
+  await expect.poll(scene).toEqual(expected(10, { fontStyle: 'italic' }));
+  await undo.click();
+  await expect.poll(scene).toEqual(expected(12));
+  await redo.click();
+  await expect.poll(scene).toEqual(expected(14, { fontStyle: 'italic' }));
+  await align.click();
+  await expect(menu.getByRole('menuitemradio')).toHaveCount(3);
+  await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(0);
+  await option('Aligner le texte à droite').press('Enter');
+  await expect.poll(scene).toEqual(expected(16, { fontStyle: 'italic', textAlign: 'right' }));
+  await expect(align).toBeFocused();
+  await canvas.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Alignement du texte', exact: true }).click();
+  await expect(option('Aligner le texte à droite')).toHaveAttribute('aria-checked', 'true');
+  await option('Aligner le texte à droite').click();
+  await undo.click();
+  await expect.poll(scene).toEqual(expected(18, { fontStyle: 'italic' }));
+  expect(writes).toHaveLength(9);
+  for (const packet of writes) {
+    expect(packet.type).toBe('op-batch');
+    expect(packet.operations).toHaveLength(2);
+    expect(new Set(packet.operations.map(op => op.expectedFrameLayout.stickyTypography.field)).size).toBe(1);
+  }
+});
+
+test('changes selected sticky text sizes together and restores their mixed automatic and fixed sizes on undo', async ({ page }) => {
+  const { pick, first, second, before, undo, scene, size, auto, writes } = await openSelection(page);
   const sizes = (fontSize, delta) => ({ revision: before.revision + delta, objects: before.objects.map(source => {
     const object = { ...source };
     if (fontSize === null) delete object.fontSize;

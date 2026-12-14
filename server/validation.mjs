@@ -143,7 +143,8 @@ export function operationInput(input, allowStickyBatch = false) {
         } catch (cause) { throw invalid(cause.message); }
       } else {
         const allowFillReset = allowStickyBatch && isRecord(expectedFrameLayout) && Object.hasOwn(expectedFrameLayout, 'stickyFill');
-        fields = validateObjectFields(patch, currentTags, { allowFontSizeReset: true, allowSketchReset: true, allowFillReset });
+        const allowTypographyReset = allowStickyBatch && isRecord(expectedFrameLayout) && Object.hasOwn(expectedFrameLayout, 'stickyTypography');
+        fields = validateObjectFields(patch, currentTags, { allowFontSizeReset: true, allowSketchReset: true, allowFillReset, allowTypographyReset });
       }
       if (Object.hasOwn(fields, 'mindMapParentId')) throw invalid('Le parent d’un nœud de carte mentale ne peut pas être modifié.');
       if (Object.hasOwn(fields, 'cardDependency')) throw invalid('Une dépendance est définie à la création du connecteur.');
@@ -166,6 +167,9 @@ export function operationInput(input, allowStickyBatch = false) {
       const frameLayout = comparesFrameLayout ? frameLayoutComparison(expectedFrameLayout, allowStickyBatch) : undefined;
       if (frameLayout?.stickyFill && (Object.keys(fields).length !== 1 || !Object.hasOwn(fields, 'fill'))) {
         throw invalid('Indiquez le fond observé avant de modifier uniquement la couleur de fond.');
+      }
+      if (frameLayout?.stickyTypography && (Object.keys(fields).length !== 1 || !Object.hasOwn(fields, frameLayout.stickyTypography.field))) {
+        throw invalid('Modifiez uniquement le style de texte observé sur chaque post-it.');
       }
       if (frameLayout?.stickyTextSize && (Object.keys(fields).length !== 1 || !Object.hasOwn(fields, 'fontSize'))) {
         throw invalid('Indiquez la taille observée avant de modifier uniquement la taille du texte.');
@@ -197,7 +201,7 @@ export function operationInput(input, allowStickyBatch = false) {
         }
       }
       if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance && !frameLayout.stickySketch && !frameLayout.stickyFill && !frameLayout.stickyTextSize
-        && !frameLayout.frameAppearance && !frameLayout.shapeRotation
+        && !frameLayout.stickyTypography && !frameLayout.frameAppearance && !frameLayout.shapeRotation
         && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
       }
@@ -306,11 +310,12 @@ function frameLayoutComparison(input, allowStickyBatch) {
   const drawing = Object.hasOwn(guard, 'stickySketch');
   const filling = Object.hasOwn(guard, 'stickyFill');
   const sizingText = Object.hasOwn(guard, 'stickyTextSize');
+  const stylingText = Object.hasOwn(guard, 'stickyTypography');
   const stylingFrame = Object.hasOwn(guard, 'frameAppearance');
   const rotating = Object.hasOwn(guard, 'shapeRotation');
   const modeCount = Number(resizing) + Number(dropping) + Number(styling) + Number(drawing)
-    + Number(filling) + Number(sizingText) + Number(stylingFrame) + Number(rotating);
-  if (((resizing || filling || sizingText) && !allowStickyBatch) || modeCount > 1
+    + Number(filling) + Number(sizingText) + Number(stylingText) + Number(stylingFrame) + Number(rotating);
+  if (((resizing || filling || sizingText || stylingText) && !allowStickyBatch) || modeCount > 1
     || (allowStickyBatch && (dropping || styling || drawing || stylingFrame || rotating))
     || Object.keys(guard).length !== 3 + modeCount
     || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
@@ -340,6 +345,12 @@ function frameLayoutComparison(input, allowStickyBatch) {
     }
     return { ...layout, stickyFill: { observedRevision, fill: fill === null ? null : color(fill),
       color: fallback === null ? null : color(fallback) } };
+  }
+  if (stylingText) {
+    const { observedRevision, field, value } = requireRecord(guard.stickyTypography);
+    if (Object.keys(guard.stickyTypography).length !== 3 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+      || !stickyTypographyFields.has(field)) throw invalid('Le style de texte observé est invalide.');
+    return { ...layout, stickyTypography: { observedRevision, field, value: value === null ? null : fieldValidators.get(field)(value) } };
   }
   if (sizingText) {
     const { observedRevision, fontSize } = requireRecord(guard.stickyTextSize);
@@ -652,16 +663,21 @@ export function stickyResizeBatchRevision(operations) {
   return observedRevision;
 }
 
+const stickyTypographyFields = new Set(['fontWeight', 'fontStyle', 'textAlign']);
+
 export function stickyFormattingBatch(operations) {
-  const layout = operations.find(operation => operation.expectedFrameLayout?.stickyFill || operation.expectedFrameLayout?.stickyTextSize)?.expectedFrameLayout;
+  const layout = operations.find(({ expectedFrameLayout: expected }) =>
+    expected?.stickyFill || expected?.stickyTextSize || expected?.stickyTypography)?.expectedFrameLayout;
   if (!layout) return undefined;
-  const guard = layout.stickyFill ? 'stickyFill' : 'stickyTextSize';
-  const field = guard === 'stickyFill' ? 'fill' : 'fontSize';
+  const guard = layout.stickyFill ? 'stickyFill' : layout.stickyTextSize ? 'stickyTextSize' : 'stickyTypography';
+  const field = guard === 'stickyFill' ? 'fill' : guard === 'stickyTextSize' ? 'fontSize' : layout.stickyTypography.field;
   const { observedRevision } = layout[guard];
   if (operations.length < 2 || operations.length > 200 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
     || new Set(operations.map(operation => operation.objectId)).size !== operations.length
     || operations.some(operation => operation.kind !== 'update' || operation.expectedFrameLayout?.[guard]?.observedRevision !== observedRevision
+      || guard === 'stickyTypography' && operation.expectedFrameLayout.stickyTypography.field !== field
       || Object.keys(operation.patch).length !== 1 || !Object.hasOwn(operation.patch, field))) {
+    if (guard === 'stickyTypography') throw invalid('Appliquez le même réglage de texte à au moins deux post-it depuis la même révision.');
     throw invalid(guard === 'stickyFill' ? 'Appliquez le fond à au moins deux post-it distincts depuis la même révision.'
       : 'Appliquez la taille de texte à au moins deux post-it distincts depuis la même révision.');
   }
@@ -992,13 +1008,13 @@ const fieldValidators = new Map([
   ['cardAssigneeId', cardAssignee],
 ]);
 
-function validateObjectFields(input, currentTags, { allowFontSizeReset = false, allowSketchReset = false, allowFillReset = false } = {}) {
+function validateObjectFields(input, currentTags, { allowFontSizeReset = false, allowSketchReset = false, allowFillReset = false, allowTypographyReset = false } = {}) {
   const fields = {};
   for (const [key, value] of Object.entries(requireRecord(input))) {
     const validate = fieldValidators.get(key);
     if (!validate) throw invalid('Propriété d’objet invalide.');
     if (value === null && (allowFontSizeReset && key === 'fontSize' || allowSketchReset && key === 'stickySketch'
-      || allowFillReset && key === 'fill')) fields[key] = null;
+      || allowFillReset && key === 'fill' || allowTypographyReset && stickyTypographyFields.has(key))) fields[key] = null;
     else fields[key] = key === 'tags' && currentTags ? tagsInput(value, { existing: currentTags }) : validate(value);
   }
   return fields;

@@ -25,6 +25,14 @@ function textSizeBatch(scene, changes) {
   })) };
 }
 
+function typography(scene, objects, field, values) {
+  return { type: 'op-batch', id: randomUUID(), draftScope: scene.draftScope, operations: objects.map((object, index) => ({
+    id: randomUUID(), kind: 'update', objectId: object.id, patch: { [field]: values[index] },
+    expectedFrameLayout: { x: object.x, y: object.y, parentId: object.frameParentId ?? null,
+      stickyTypography: { observedRevision: scene.revision, field, value: object[field] ?? null } },
+  })) };
+}
+
 async function fixture(t, objects) {
   const database = await temporaryDatabase();
   const options = { staticDir: null, secureCookies: false, authRateLimit: false };
@@ -89,6 +97,70 @@ async function restartWithServer(fixture, serverPath) {
   });
 }
 
+test('sticky typography applies one property at a time and restores implicit values without exposing guards', async t => {
+  const first = note('A', { fontWeight: 'bold', textAlign: 'left', stickySketch: [[[200, 300], [750, 300]]] });
+  const second = note('B', { x: 90, fontStyle: 'italic', fontSize: 24 });
+  const f = await fixture(t, [first, second]);
+  const { client: author, snapshot } = await f.open();
+  const { client: reader } = await f.open(f.reader);
+  assert.equal(snapshot.stickyTypographyBatches, true);
+  for (const [field, value] of [['fontWeight', 'bold'], ['fontStyle', 'italic'], ['textAlign', 'right']]) {
+    const initial = await f.scene();
+    const command = typography(initial, initial.objects, field, [value, value]);
+    const read = command.operations.map(({ id }) => reader.next(message => message.op?.id === id));
+    const result = await commit(author, command, initial.revision);
+    assert.deepEqual(await Promise.all(read), result);
+    author.send(command);
+    for (const [index, operation] of command.operations.entries()) {
+      const ack = await author.next(message => message.type === 'ack' && message.opId === operation.id);
+      assert.equal(ack.revision, initial.revision + index + 1);
+    }
+    await rejected(author, { ...command, id: randomUUID(), operations: command.operations.toReversed() }, 'operation_id_conflict');
+    const changed = await f.scene();
+    assert.deepEqual(changed.objects, initial.objects.map(object => ({ ...object, [field]: value })));
+    const undo = typography(changed, changed.objects, field, initial.objects.map(object => object[field] ?? null));
+    await commit(author, undo, changed.revision);
+    assert.deepEqual((await f.scene()).objects, initial.objects);
+  }
+});
+
+test('sticky typography rejects mixed properties, locks, stale values and read-only access without partial writes', async t => {
+  const first = note('A', {});
+  const second = note('B', { x: 60 });
+  const locked = note('C', { x: 240, locked: true });
+  const paragraph = { ...note('D', { x: 430 }), type: 'text' };
+  const f = await fixture(t, [first, second, locked, paragraph]);
+  const [{ client: author }, { client: remote }, { client: reader }] = await Promise.all([f.open(), f.open(), f.open(f.reader)]);
+  const before = await f.scene();
+  const stale = typography(before, [first, second], 'fontStyle', ['italic', 'italic']);
+  const op = { id: randomUUID(), kind: 'update', objectId: second.id, patch: { fontStyle: 'normal' } };
+  remote.send({ type: 'op', draftScope: before.draftScope, op });
+  await author.next(message => message.op?.id === op.id);
+  const scene = await f.scene();
+  const make = (target = second) => typography(scene, [first, target], 'fontWeight', ['bold', 'bold']);
+  await rejected(author, stale, 'sticky_typography_changed');
+  await rejected(author, stale, 'sticky_typography_changed');
+  await rejected(author, make(locked), 'object_locked');
+  await rejected(author, make(paragraph), 'frame_layout_changed');
+  await rejected(reader, make(), 'write_scope_changed');
+  const unscoped = make();
+  delete unscoped.draftScope;
+  await rejected(author, unscoped, 'invalid_request');
+  await rejected(reader, unscoped, 'forbidden');
+  const mixed = make();
+  mixed.operations[1] = typography(scene, [second], 'textAlign', ['right']).operations[0];
+  await rejected(author, mixed, 'invalid_request');
+  const mismatched = make();
+  mismatched.operations[1].patch = { fontStyle: 'italic' };
+  await rejected(author, mismatched, 'invalid_request');
+  const wrongValue = make();
+  wrongValue.operations[1].expectedFrameLayout.stickyTypography.value = 'italic';
+  await rejected(author, wrongValue, 'invalid_request');
+  await rejected(author, typography(scene, [first, second], 'locked', [true, true]), 'invalid_request');
+  await rejected(author, typography(scene, [first, second], 'fontStyle', [null, 'bold']), 'invalid_request');
+  assert.deepEqual(await f.scene(), scene);
+});
+
 test('one text-size batch sets exact sizes, restores Auto, and replays its receipts', async t => {
   const first = note('Ajustement automatique', { fill: '#f5eff2' });
   const second = note('Taille manuelle', { x: 85, fontSize: 24, textAlign: 'left', textColor: '#29263d' });
@@ -143,6 +215,29 @@ test('text-size batches refuse stale, non-sticky, locked, unscoped and mixed coh
   const mixed = textSizeBatch(current, [[first, 42], [currentSecond, 42]]);
   mixed.operations[1] = batch(current, [[currentSecond, '#fceed8']]).operations[0];
   await rejected(author, mixed, 'invalid_request');
+  assert.deepEqual(await f.scene(), current);
+});
+
+const previousTypography = process.env.MONAPP_STICKY_TYPOGRAPHY_PREVIOUS_SERVER;
+test('the previous server reads mixed typography including a reset and refuses a guarded batch', {
+  skip: previousTypography ? false : 'Set MONAPP_STICKY_TYPOGRAPHY_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
+}, async t => {
+  const f = await fixture(t, [note('A', { fontStyle: 'italic' }), note('B', { x: 90 })]);
+  const { client } = await f.open();
+  const before = await f.scene();
+  await commit(client, typography(before, before.objects, 'fontStyle', [null, 'italic']), before.revision);
+  const current = await f.scene();
+  await restartWithServer(f, previousTypography);
+  const legacy = await f.open();
+  const { stickyTypographyBatches, ...legacyScene } = current;
+  assert.equal(stickyTypographyBatches, true);
+  assert.equal(legacy.snapshot.stickyTypographyBatches, undefined);
+  assert.deepEqual(legacy.snapshot.objects, current.objects);
+  assert.deepEqual(await f.scene(), legacyScene);
+  const command = typography(current, current.objects, 'fontWeight', ['bold', 'bold']);
+  await rejected(legacy.client, command, 'invalid_request');
+  assert.deepEqual(await f.scene(), legacyScene);
+  await f.restart();
   assert.deepEqual(await f.scene(), current);
 });
 

@@ -175,6 +175,7 @@ const frameLayoutChanged = () => new RequestError(409, 'frame_layout_changed', '
 const frameDropPrivateWorkshop = () => new RequestError(409, 'frame_drop_private_workshop', 'Quittez l’atelier privé pour modifier ce rattachement.');
 const stickyAppearanceWorkshop = () => new RequestError(409, 'sticky_appearance_private_workshop', 'Quittez l’atelier privé pour modifier l’apparence de ce post-it.');
 const stickyFillChanged = () => new RequestError(409, 'sticky_fill_changed', 'Le fond d’un post-it a changé. Vérifiez la sélection avant de réessayer.');
+const stickyTypographyChanged = () => new RequestError(409, 'sticky_typography_changed', 'Le style de texte d’un post-it a changé. Vérifiez la sélection avant de réessayer.');
 const stickyTextSizeChanged = () => new RequestError(409, 'sticky_text_size_changed', 'La taille de texte d’un post-it a changé. Vérifiez la sélection avant de réessayer.');
 const stickySketchChanged = () => new RequestError(409, 'sticky_sketch_changed', 'Le croquis de ce post-it a changé. Rouvrez l’éditeur pour le modifier.');
 const stickySketchWorkshop = () => new RequestError(409, 'sticky_sketch_private_workshop', 'Quittez l’atelier privé pour modifier le croquis du post-it.');
@@ -894,6 +895,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'frame_drop_private_workshop') return frameDropPrivateWorkshop();
     if (code === 'sticky_appearance_private_workshop') return stickyAppearanceWorkshop();
     if (code === 'sticky_fill_changed') return stickyFillChanged();
+    if (code === 'sticky_typography_changed') return stickyTypographyChanged();
     if (code === 'sticky_text_size_changed') return stickyTextSizeChanged();
     if (code === 'text_background_changed') return new RequestError(409, code, 'L’arrière-plan du texte a changé.');
     if (code === 'sticky_sketch_changed') return stickySketchChanged();
@@ -1040,6 +1042,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (stickyFormat.guard === 'stickyFill') {
           const { fill, color } = operation.expectedFrameLayout.stickyFill;
           if ((object.fill ?? null) !== fill || (object.color ?? null) !== color) throw stickyFillChanged();
+        } else if (stickyFormat.guard === 'stickyTypography') {
+          const { field, value } = operation.expectedFrameLayout.stickyTypography;
+          if ((object[field] ?? null) !== value) throw stickyTypographyChanged();
         } else if ((object.fontSize ?? null) !== operation.expectedFrameLayout.stickyTextSize.fontSize) {
           throw stickyTextSizeChanged();
         }
@@ -1140,7 +1145,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || appearance.observedRevision > previousBoardRevision)) throw objectReplaced();
       const stickyFill = operation.expectedFrameLayout?.stickyFill;
       const stickyTextSize = operation.expectedFrameLayout?.stickyTextSize;
-      if ((stickyFill || stickyTextSize) && !validatedFrameBatch) throw invalid('Appliquez le format par le lot de post-it.');
+      const stickyTypography = operation.expectedFrameLayout?.stickyTypography;
+      if ((stickyFill || stickyTextSize || stickyTypography) && !validatedFrameBatch) throw invalid('Appliquez le format par le lot de post-it.');
       const sketch = operation.expectedFrameLayout?.stickySketch;
       if (sketch && (!current || current.deleted || current.created_revision > sketch.observedRevision
         || sketch.observedRevision > previousBoardRevision)) throw objectReplaced();
@@ -1250,7 +1256,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const imageAltPatch = Object.hasOwn(operation.patch, 'imageAlt');
         if (imageAltPatch && object.type !== 'image') throw invalid('Le texte alternatif est réservé aux images.');
         const lineStylePatch = validateLineStyleTarget(object.type, operation.patch);
-        if (requireUnlocked && visitorStyleField === null && !stickyFill && !stickyTextSize) validateGroupedFormattingTarget(object, operation.patch);
+        if (requireUnlocked && visitorStyleField === null && !stickyFill && !stickyTextSize && !stickyTypography) validateGroupedFormattingTarget(object, operation.patch);
         const comparesText = operation.expectedText !== undefined;
         const textPatch = Object.hasOwn(operation.patch, 'text');
         if (!richTextEdit && textPatch && operation.patch.text !== object.text
@@ -1349,6 +1355,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (resetsFontSize) delete next.fontSize;
           if (sketch && storedPatch.stickySketch === null) delete next.stickySketch;
           if (stickyFill && storedPatch.fill === null) delete next.fill;
+          if (stickyTypography && storedPatch[stickyTypography.field] === null) delete next[stickyTypography.field];
           if (visitorStyleField !== null && storedPatch[visitorStyleField] === null) delete next[visitorStyleField];
           if (visitorRichTextReset) delete next.text;
           if (objectTypeConversion) {
@@ -4351,7 +4358,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const imageSizeBatchHash = imageSizeBatch && createHash('sha256').update(signature([id, scope, imageSizeBatch])).digest('hex');
       const layerStepBatchHash = layerStepBatch && createHash('sha256').update(signature([id, scope, layerStepBatch])).digest('hex');
       const stickyFormatHash = stickyFormat && {
-        [stickyFormat.guard === 'stickyFill' ? 'stickyFillBatchHash' : 'stickyTextSizeBatchHash']:
+        [`${stickyFormat.guard}BatchHash`]:
           createHash('sha256').update(signature([id, operations])).digest('hex'),
       };
       const formats = richCopy && new Map(richCopy.textFormats.map(({ objectId, format }) => [objectId, format]));
@@ -4506,6 +4513,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       stickyResizeBatches: true,
       stickyFillBatches: true,
       stickyTextSizeBatches: true,
+      stickyTypographyBatches: true,
       stickyAppearance: true,
       stickySketches: true,
       frameAppearance: true,
