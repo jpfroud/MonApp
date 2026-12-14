@@ -7,7 +7,8 @@ import { encodeBoardDocument } from '../../server/board-document.mjs';
 // Native Node tests resolve the extensionless Vite imports used by the SVG renderer.
 const hook = registerHooks({
   resolve(specifier, context, nextResolve) {
-    const useSource = ['./table', './mind-map', './connection-line', './sticky-tag-badge', './shape-geometry', './code-block', './board-document-preview', './board-chart-geometry', './board-chart-view', './board-video-tile'].includes(specifier)
+    const useSource = specifier === './sticky-appearance' && context.parentURL?.endsWith('/src/sticky-sketch.ts')
+      || ['./table', './mind-map', './connection-line', './sticky-tag-badge', './shape-geometry', './code-block', './board-document-preview', './board-chart-geometry', './board-chart-view', './board-video-tile'].includes(specifier)
       && context.parentURL?.endsWith('/src/board-svg.ts');
     return nextResolve(useSource ? `${specifier}.ts` : specifier, context);
   },
@@ -17,6 +18,15 @@ hook.deregister();
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvyoAAAAASUVORK5CYII=';
 const object = (type, id, settings = {}) => ({ type, id, x: 0, y: 0, w: 200, h: 100, ...settings });
+
+test('SVG keeps proportional insets on plain text and the existing insets on shape labels', async () => {
+  const paragraph = object('text', 'paragraph', { w: 120, h: 33.5, fontSize: 11.5, text: 'A\nB' });
+  const svg = await renderBoardSvg([paragraph]).text();
+  assert.match(svg, /<rect x="1" y="1" width="118" height="31.5"/u);
+  assert.match(svg, />A<\/tspan>.*>B<\/tspan>/u);
+  const shape = object('rect', 'shape', { w: 240, h: 160, fontSize: 11.5, text: 'A' });
+  assert.match(await renderBoardSvg([shape]).text(), /<rect x="15" y="15" width="210" height="130"/u);
+});
 
 test('SVG rotates only adopted shapes and expands their visual bounds', async () => {
   const legacy = object('rect', 'legacy', { w: 160, h: 40, rotation: 90 });

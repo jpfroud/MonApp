@@ -1159,6 +1159,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || zoneAppearance.observedRevision > previousBoardRevision)) throw objectReplaced();
       if (!current || current.deleted) throw missingObject();
       const object = JSON.parse(current.payload);
+      const textResize = operation.expectedFrameLayout?.textResize;
+      if (textResize) {
+        if (current.created_revision > textResize.observedRevision || textResize.observedRevision > previousBoardRevision) throw objectReplaced();
+        if (object.type !== 'text' || !isShapeRotationTarget(object) || boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)) {
+          throw invalid('Le redimensionnement doit viser un texte autonome.');
+        }
+        if (object.w !== textResize.w || object.h !== textResize.h || (object.fontSize ?? null) !== textResize.fontSize
+          || (object.rotation ?? 0) !== textResize.rotation || (object.rotationActive === true) !== textResize.active) throw frameLayoutChanged();
+      }
       const shapeRotation = operation.expectedFrameLayout?.shapeRotation;
       if (shapeRotation) {
         if (current.created_revision > shapeRotation.observedRevision || shapeRotation.observedRevision > previousBoardRevision) throw objectReplaced();
@@ -1241,7 +1250,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         const resetsFontSize = operation.patch.fontSize === null;
         const restoresShapeSize = objectTypeConversion && object.type === 'text' && isConversionShapeType(operation.patch.type);
-        if (resetsFontSize && object.type !== 'sticky' && !restoresShapeSize) throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
+        if (resetsFontSize && object.type !== 'sticky' && !restoresShapeSize && !textResize) throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
         const changesNoteFontSize = object.type === 'sticky' && operation.patch.fontSize !== undefined;
         const updatesTableFields = Object.hasOwn(operation.patch, 'tableFields');
         if (updatesTableFields && (object.type !== 'table' || operation.expectedText === undefined || !operation.expectedTableFields ||

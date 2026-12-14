@@ -1863,6 +1863,7 @@ interface SyncState {
   stickyAppearance: boolean;
   shapeRotation: boolean;
   labelRotation: boolean;
+  textResize: boolean;
   presentationOutline: boolean;
   presentationOutlineOrder: boolean;
   presentationOutlineParagraphs: boolean;
@@ -2418,6 +2419,10 @@ function isShapeRotation(operation: BoardOperation | OperationBody | undefined) 
   return operation?.kind === 'update' && operation.expectedFrameLayout?.shapeRotation !== undefined;
 }
 
+function isTextResize(operation: BoardOperation | OperationBody | undefined) {
+  return operation?.kind === 'update' && operation.expectedFrameLayout?.textResize !== undefined;
+}
+
 function isTextBackgroundEdit(operation: BoardOperation | OperationBody | undefined) {
   return operation?.kind === 'update' && operation.expectedTextBackground !== undefined;
 }
@@ -2736,6 +2741,15 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   if (operation.kind === 'create') return { kind: 'delete', objectId: operation.object.id };
   if (!previous) return null;
   if (operation.kind === 'delete') return { kind: 'create', object: previous };
+  if (operation.expectedFrameLayout?.textResize) {
+    const { x, y, textResize } = operation.expectedFrameLayout;
+    const { w, h, fontSize } = textResize;
+    const next = operation.patch;
+    return { kind: 'update', objectId: operation.objectId,
+      patch: { ...(next.w !== undefined && { x, y, w, h }), ...(next.fontSize !== undefined && { fontSize }) },
+      expectedFrameLayout: { x: next.x ?? x, y: next.y ?? y, parentId: null, textResize: { ...textResize,
+        w: next.w ?? w, h: next.h ?? h, fontSize: next.fontSize === undefined ? fontSize : next.fontSize } } };
+  }
   if (operation.expectedImageSizing) {
     const { observedRevision, images } = operation.expectedImageSizing;
     return { kind: 'update', objectId: operation.objectId, patch: { w: previous.w, h: previous.h },
@@ -2879,6 +2893,7 @@ function confirmsSingleOperation(operation: BoardOperation, previous?: BoardObje
     || isFrameDrop(operation)
     || isStickyAppearance(operation)
     || isShapeRotation(operation)
+    || isTextResize(operation)
     || isTextBackgroundEdit(operation)
     || isStickySketchEdit(operation)
     || isFrameAppearance(operation)
@@ -3507,7 +3522,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
     stickyFillBatches: false, stickyTextSizeBatches: false, stickyTypographyBatches: false, stickyAppearance: false,
-    shapeRotation: false, labelRotation: false, presentationOutline: false, presentationOutlineOrder: false,
+    shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
     presentationOutlineParagraphs: false, presentationOutlineFocus: false, presentationOutlineParagraphFocus: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false,
@@ -4111,6 +4126,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         refresh();
         continue;
       }
+      if (isTextResize(op) && !state.textResize) {
+        const message = 'Reconnectez le tableau à un serveur compatible avec le redimensionnement du texte.';
+        finishPending(state, op.id, undefined, message, 'text_resize_unavailable');
+        setNotice(message);
+        refresh();
+        continue;
+      }
       if (isTextBackgroundEdit(op) && !state.textBackgroundEdits) {
         const message = 'Reconnectez le tableau à un serveur compatible avec le fond du texte.';
         finishPending(state, op.id, undefined, message, 'text_background_unavailable');
@@ -4318,6 +4340,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.objectShapeParagraphs = false;
       state.shapeRotation = false;
       state.labelRotation = false;
+      state.textResize = false;
       state.presentationOutline = false;
       state.presentationOutlineOrder = false;
       state.presentationOutlineParagraphs = false;
@@ -4402,7 +4425,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         tableIndependentCopies: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
-        textBackgrounds: '1',
+        textBackgrounds: '1', textResize: '1',
         richTextCellLinks: '1',
         richCopy: '1', objectDragCopies: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
         noteStyleResets: '1', noteTextStyleResets: '1', objectConversionTagReset: '1', objectShapeConversions: '1',
@@ -4638,6 +4661,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.shapeRotation = false;
         state.textBackgroundEdits = false;
         state.labelRotation = false;
+        state.textResize = false;
         state.presentationOutline = false;
         state.presentationOutlineOrder = false;
         state.presentationOutlineParagraphs = false;
@@ -4964,8 +4988,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.presentationOutlineFocus = state.presentationOutline && data.presentationOutlineFocus === true;
             state.presentationOutlineParagraphFocus = state.presentationOutlineFocus && state.presentationOutlineParagraphs
               && data.presentationOutlineParagraphFocus === true;
-            if (!state.labelRotation) {
-              const compatible = (entry: HistoryEntry) => [...entry.undo, ...entry.redo].every(op => !isUnsupportedRotation(state, op));
+            state.textResize = data.textResize === true;
+            if (!state.labelRotation || !state.textResize) {
+              const compatible = (entry: HistoryEntry) => [...entry.undo, ...entry.redo].every(op =>
+                !isUnsupportedRotation(state, op) && (state.textResize || !isTextResize(op)));
               setUndoHistory(entries => entries.filter(compatible));
               setRedoHistory(entries => entries.filter(compatible));
             }
@@ -5635,6 +5661,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     const stickyAppearance = operations.some(isStickyAppearance);
     const shapeRotation = operations.some(isShapeRotation);
+    const textResize = operations.some(isTextResize);
     const textBackgroundEdit = operations.some(isTextBackgroundEdit);
     const sizedOperation = operations.find(isImageSizeEdit);
     const imageSizing = sizedOperation?.kind === 'update' ? sizedOperation.expectedImageSizing : undefined;
@@ -5647,9 +5674,24 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || (zoneAppearance ? !sync.frameAppearance : !sync.stickyAppearance) || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
       || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
-    if (shapeRotation && (operations.length !== 1 || atomic || !sync.ready || !sync.draftScope
+    if (textResize && !sync.textResize) return false;
+    if ((shapeRotation || textResize) && (operations.length !== 1 || atomic || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
       || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
+    const first = operations[0];
+    if (first.kind === 'update' && first.expectedFrameLayout?.textResize) {
+      const current = sync.objects.get(first.objectId);
+      const { x, y, textResize: expected } = first.expectedFrameLayout;
+      if (current?.type !== 'text' || !isShapeRotationTarget(current) || current.locked || linkedCopyIds.has(current.id)
+        || current.x !== x || current.y !== y || current.w !== expected.w || current.h !== expected.h
+        || (current.fontSize ?? null) !== expected.fontSize || (current.rotation ?? 0) !== expected.rotation
+        || (current.rotationActive === true) !== expected.active) {
+        const message = 'Le texte a changé. La dernière version confirmée reste en place.';
+        single?.reject?.(message, 'frame_layout_changed');
+        setNotice(message);
+        return false;
+      }
+    }
     if (imageSizing && (!atomic || !sync.imageSizeBatches || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || cursorChatPrivate.current || liveBreakoutSession.current
       || presentationOpen || sharedPresentation || presentationOffer
@@ -5749,7 +5791,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const redo: OperationBody[] = [];
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
     const outbox = layerStep || connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
-      || stickyAppearance || stickySketch || stickySelectionFormat || zoneAppearance || richSelection || frameDrop || shapeRotation || textBackgroundEdit || imageSizing
+      || stickyAppearance || stickySketch || stickySelectionFormat || zoneAppearance || richSelection || frameDrop || shapeRotation || textResize || textBackgroundEdit || imageSizing
       ? null : sync.outbox;
     let confirmed = Boolean(single);
     for (const operation of operations) {
@@ -5769,7 +5811,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
       }
       addPending(sync, operation, previous, Boolean(layerStep || diagramOperation || connectedShape || guardedDocument || compoundPrototype
-        || richSelection || stickySelectionFormat || textBackgroundEdit || imageSizing || atomic?.waitForCommit || single?.waitForCommit));
+        || richSelection || stickySelectionFormat || textBackgroundEdit || textResize && !track || imageSizing || atomic?.waitForCommit || single?.waitForCommit));
       if (outbox) sync.draftStatus.set(operation.id, 'writing');
     }
     const entry: HistoryEntry | null = undo.length ? { undo: undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder,
@@ -8064,7 +8106,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
     const stickyResize = operations.some(isStickyResize);
     const guardedLayout = stickyResize || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
-      || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isImageSizeEdit);
+      || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isImageSizeEdit) || operations.some(isTextResize);
     const retireOnConflict = guarded || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = retireOnConflict || entry.connectedShape ? (_message?: string, code?: string) => {
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable') return;
@@ -8185,7 +8227,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     };
     const stickyResize = operations.some(isStickyResize);
     const guardedLayout = stickyResize || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
-      || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isImageSizeEdit);
+      || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isImageSizeEdit) || operations.some(isTextResize);
     const retireOnConflict = guarded || Boolean(connectedShape) || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = retireOnConflict ? (_message?: string, code?: string) => {
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable') return;
@@ -11025,6 +11067,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (!movement.ok) { setNotice(movement.error.message); return false; }
       return enqueueAtomic(movement.operations.map(newOperation));
     }
+    if (sync.textResize && selected.type === 'text' && isShapeRotationTarget(selected) && selected.fontSize === undefined
+      && patch.fontSize != null && Object.keys(patch).length === 1 && !linkedCopyIds.has(selected.id)) {
+      if (scene.observedRevision === undefined) return false;
+      return enqueue(newOperation({ kind: 'update', objectId: selected.id, patch,
+        expectedFrameLayout: { ...frameLayoutGuard(selected), textResize: {
+          observedRevision: scene.observedRevision, w: selected.w, h: selected.h, fontSize: null,
+          rotation: selected.rotation ?? 0, active: selected.rotationActive === true,
+        } } }));
+    }
     const expectedText = (isConnectionLine(selected) || isCard(selected) || selected.type === 'code' || selected.type === 'document' || selected.type === 'chart')
       && patch.text !== undefined ? selected.text ?? null : undefined;
     return enqueue(newOperation({ kind: 'update', objectId: selected.id, patch, ...(expectedText !== undefined && { expectedText }),
@@ -12724,6 +12775,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onRichTextDraftChange={onRichTextDraftChange}
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={workshopShapesAllowed ? addMindMapBranch : undefined} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined}
           stickyResizeRevision={sync.stickyResizeBatches ? scene.observedRevision : undefined}
+          textResizeRevision={sync.textResize ? scene.observedRevision : undefined}
+          textResizeBusy={sync.textResize && (!sync.ready || !sync.writeAllowed || !!selected && sync.pendingByObject.has(selected.id))}
           onDropLocalImage={contextMenuEnabled && canEdit && status === 'live' && workshopImagesAllowed && !privateRoundActive
             && !navigationFrame?.locked ? (file, point) => void dropLocalImages([file], point) : undefined}
           onDropLocalImageBatch={contextMenuEnabled && canEdit && status === 'live' && workshopImagesAllowed && !privateRoundActive

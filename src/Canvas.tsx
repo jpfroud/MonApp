@@ -27,7 +27,8 @@ import { frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropG
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
 import { frameAppearance, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
-import { rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
+import { isShapeRotationTarget, rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
+import { resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { isLocalImageType, localImageDropBatchLimit } from './board-files';
@@ -1312,7 +1313,7 @@ type Corner = 'nw' | 'ne' | 'sw' | 'se';
 type ResizeHandle = Corner | 'n' | 's' | 'w' | 'e';
 type StickyResizeSelection = { objects: BoardObject[]; observedRevision: number };
 type ResizeTarget = { object: BoardObject; handle: ResizeHandle; anchor: Vector; grip: Vector; selection?: StickyResizeSelection;
-  keepProportions?: boolean };
+  keepProportions?: boolean; textRevision?: number };
 const resizeCursor: Record<ResizeHandle, string> = {
   nw: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', se: 'nwse-resize',
   n: 'ns-resize', s: 'ns-resize', w: 'ew-resize', e: 'ew-resize',
@@ -1490,7 +1491,8 @@ function isRichShapeEdit(edit: Edit) {
   return Boolean(edit.rich && (edit.object.type === 'rect' || edit.object.type === 'ellipse'));
 }
 
-function resized({ anchor, end, handle, object, keepProportions }: Extract<Interaction, { kind: 'resize' }>): Partial<FrameBounds> {
+function resized({ anchor, end, grip, handle, object, keepProportions, textRevision }: Extract<Interaction, { kind: 'resize' }>): Partial<FrameBounds> & { fontSize?: number } {
+  if (textRevision !== undefined && handle !== 'n' && handle !== 's') return resizeText(object, handle, grip, end);
   if (shapeRotationDegrees(object)) {
     const fixed = rotateShapePoint(object, anchor, true);
     const local = rotateShapePoint(object, end, true);
@@ -1586,7 +1588,12 @@ function stickyResizePatch(object: BoardObject, { dx, dy, dw, dh }: ReturnType<t
   };
 }
 
-function drawSelection(context: CanvasRenderingContext2D, box: Box, handles: boolean) {
+function textHandles(box: Box): Record<TextGrip, Vector> {
+  const { x, y, width, height } = box;
+  return { ...corners(box), w: { x, y: y + height / 2 }, e: { x: x + width, y: y + height / 2 } };
+}
+
+function drawSelection(context: CanvasRenderingContext2D, box: Box, handles: boolean, text = false) {
   const padding = selectionOutlinePadding;
   const outline = { x: box.x - padding, y: box.y - padding, width: box.width + 2 * padding, height: box.height + 2 * padding };
   context.lineWidth = selectionStrokeWidth;
@@ -1596,7 +1603,7 @@ function drawSelection(context: CanvasRenderingContext2D, box: Box, handles: boo
   if (!handles) return;
   context.fillStyle = '#fff';
   const halfSize = selectionHandleHalfSize;
-  for (const point of Object.values(corners(outline))) {
+  for (const point of Object.values(text ? textHandles(outline) : corners(outline))) {
     roundedRect(context, { x: point.x - halfSize, y: point.y - halfSize, width: 2 * halfSize, height: 2 * halfSize }, 1.7);
     context.fill();
     context.stroke();
@@ -1664,15 +1671,16 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
   const inset = labelArea.bounded ? Math.min(padding, box.width * 0.1, box.height * 0.1) : padding;
   const title = object.type === 'frame' ? frameTitleBox(object, fontSize) : undefined;
   const point = toScreen(title ?? box, viewport);
+  const matchCanvas = richShape || (object.type === 'text' && fontSize * viewport.zoom >= 7);
   return {
     left: point.x,
     top: point.y,
-    width: Math.max(bpmn || richShape ? 1 : 80, (title?.width ?? box.width) * viewport.zoom),
-    height: Math.max(bpmn || richShape ? 1 : 30, (title?.height ?? box.height) * viewport.zoom),
-    ...(bpmn || richShape ? { minWidth: 0, minHeight: 0 } : {}),
-    padding: title ? 0 : richShape ? inset * viewport.zoom : clamp(inset * viewport.zoom, bpmn ? 0 : 3, 35),
-    fontSize: richShape ? Math.max(1, fontSize * viewport.zoom) : clamp(fontSize * viewport.zoom, 11, 72),
-    ...(richShape && { lineHeight: `${Math.max(1, fontSize * 1.35 * viewport.zoom)}px` }),
+    width: Math.max(bpmn || matchCanvas ? 1 : 80, (title?.width ?? box.width) * viewport.zoom),
+    height: Math.max(bpmn || matchCanvas ? 1 : 30, (title?.height ?? box.height) * viewport.zoom),
+    ...(bpmn || matchCanvas ? { minWidth: 0, minHeight: 0 } : {}),
+    padding: title ? 0 : matchCanvas ? inset * viewport.zoom : clamp(inset * viewport.zoom, bpmn ? 0 : 3, 35),
+    fontSize: matchCanvas ? Math.max(1, fontSize * viewport.zoom) : clamp(fontSize * viewport.zoom, 11, 72),
+    ...(matchCanvas && { lineHeight: `${Math.max(1, fontSize * 1.35 * viewport.zoom)}px` }),
     fontWeight,
     fontStyle,
     textAlign,
@@ -1885,6 +1893,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const chosenTool = props.toolBeforeConnector ?? props.tool;
   const noteResizeTarget = props.notePermissions?.resize?.target;
   const stickyResizeAvailable = props.stickyResizeRevision !== undefined;
+  const textResizeAvailable = props.textResizeRevision !== undefined;
   const freeTextAvailable = props.notePermissions?.freeTextAvailable;
   const noteScope = props.notePermissions?.scope;
   const stickyEpoch = props.notePermissions?.stickyEpoch;
@@ -2364,6 +2373,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (intersects(box, view)) {
         const paintedBounds = { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom };
         const handles = !sketch && (showStickyResizeHandles || (canEdit && selected.size === 1
+          && !(current.current.textResizeBusy && canResizeText(object))
           && !gridAreaParent(object) && !isGridArea(object) && canResizeSelection(object, current.current.notePermissions)));
         const angle = shapeRotationDegrees(object);
         if (angle) {
@@ -2372,9 +2382,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const height = object.h * camera.zoom;
           context.save();
           rotateContext(context, x + width / 2, y + height / 2, angle);
-          drawSelection(context, { x, y, width, height }, handles);
+          drawSelection(context, { x, y, width, height }, handles, canResizeText(object));
           context.restore();
-        } else drawSelection(context, paintedBounds, handles);
+        } else drawSelection(context, paintedBounds, handles, canResizeText(object));
         if (!sketch && selected.size === 1 && canStartShapeRotation(object.id)) {
           const angleLabel = action?.kind === 'rotate-shape' && action.moved ? Number(action.angle.toFixed(1)) : undefined;
           drawShapeRotationGrip(context, shapeRotationGrip(object, camera), angleLabel);
@@ -3177,7 +3187,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape,
     props.richTextFormats, props.textBackgrounds, props.noteEditorLabels, props.stickyReactionCounts, props.stickyReactionAction, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId,
-    props.connectorAttachmentDrag?.objectId, props.connectorAttachmentPreview, stickyResizeAvailable]);
+    props.connectorAttachmentDrag?.objectId, props.connectorAttachmentPreview, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy]);
 
   useLayoutEffect(() => {
     requestDraw();
@@ -3318,6 +3328,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const obsoleteResize = active?.kind === 'resize' && active.note
       && (!props.canEdit || props.tool !== 'select' || !sameNoteResizeTarget(active.note, noteResizeTarget));
     const obsoleteStickyResize = active?.kind === 'resize' && active.selection && !stickyResizeSelectionCurrent(active.selection);
+    const obsoleteTextResize = active?.kind === 'resize' && active.textRevision !== undefined && !textResizeCurrent(active.object);
     const obsoleteStickyCreation = active?.kind === 'create' && active.type === 'sticky'
       && (!props.canEdit || props.tool !== 'sticky' || active.stickyEpoch !== stickyEpoch || active.stickyGeometry?.shape && !roundNotes);
     const obsoleteShape = active?.kind === 'create' && active.shapeEpoch && active.shapeEpoch !== basicShapesEpoch
@@ -3326,13 +3337,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const obsoleteConnector = active?.kind === 'create' && active.connector
       && (!props.canEdit || props.tool !== 'connector' || !connectorGestureCurrent(active.connector));
     const obsoletePen = active?.kind === 'create' && active.penEpoch && active.penEpoch !== penEpoch;
-    if (obsoleteResize || obsoleteStickyResize || obsoleteStickyCreation || obsoleteShape || obsoleteConnector || obsoletePen) {
+    if (obsoleteResize || obsoleteStickyResize || obsoleteTextResize || obsoleteStickyCreation || obsoleteShape || obsoleteConnector || obsoletePen) {
       resetCameraGesture(canvas);
+      if (obsoleteTextResize && props.canEdit) props.onInteractionError?.('Le texte a changé. Reprenez le redimensionnement.');
       if (obsoleteStickyResize && props.canEdit) props.onInteractionError?.('La sélection a changé pendant le redimensionnement. Réessayez.');
       requestDraw();
     }
     refreshResizeCursor(canvas);
-  }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects, props.stickyResizeRevision, props.shapeRotationDrag?.objectId,
+  }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects, props.stickyResizeRevision, props.textResizeRevision, props.textResizeBusy, props.linkedCopyIds, props.shapeRotationDrag?.objectId,
     props.connectorAttachmentDrag?.objectId,
     noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation, noteResizeTarget?.objectType,
     noteResizeTarget?.connectionEpoch, stickyEpoch, roundNotes, basicShapesEpoch, penEpoch, connectorEpoch, props.notePermissions?.connector]);
@@ -4963,6 +4975,42 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       && selection.objects.every((object, index) => latest.objects[index] === object);
   }
 
+  function canResizeText(object: BoardObject) {
+    const { textResizeRevision, notePermissions, linkedCopyIds } = current.current;
+    return textResizeRevision !== undefined && !notePermissions && object.type === 'text' && !object.locked
+      && isShapeRotationTarget(object) && !linkedCopyIds?.has(object.id);
+  }
+
+  function textResizeCurrent(source: BoardObject) {
+    const { selectedIds, canEdit, tool, prototypeLink, notePlacement } = current.current;
+    // During layout, the drawing index still describes the previous scene.
+    const object = current.current.objects.find(item => item.id === source.id);
+    return canEdit && tool === 'select' && !prototypeLink && !notePlacement && selectedIds.length === 1 && selectedIds[0] === source.id
+      && !current.current.textResizeBusy && object && canResizeText(object) && object.x === source.x && object.y === source.y && object.w === source.w && object.h === source.h
+      && object.fontSize === source.fontSize && object.rotation === source.rotation && object.rotationActive === source.rotationActive;
+  }
+
+  function textResizeTargetAt(point: Vector, object: BoardObject): ResizeTarget | undefined {
+    const local = rotateShapePoint(object, point, true);
+    const zoom = viewport.current.zoom;
+    const padding = selectionOutlinePadding / zoom;
+    const outline = textHandles({ x: object.x - padding, y: object.y - padding, width: object.w + padding * 2, height: object.h + padding * 2 });
+    const handles = textHandles(bounds(object));
+    let nearest: TextGrip | undefined;
+    let closest = 10 / zoom;
+    for (const handle of Object.keys(outline) as TextGrip[]) {
+      const gap = distance(local, outline[handle]);
+      if (gap <= closest) {
+        closest = gap;
+        nearest = handle;
+      }
+    }
+    if (!nearest) return;
+    const opposite = nearest === 'w' ? 'e' : nearest === 'e' ? 'w' : oppositeCorner[nearest];
+    return { object, handle: nearest, anchor: rotateShapePoint(object, handles[opposite]), grip: rotateShapePoint(object, handles[nearest]),
+      textRevision: current.current.textResizeRevision };
+  }
+
   function resizeTargetAt(point: Vector, object: BoardObject): ResizeTarget | undefined {
     const handles = corners(bounds(object));
     if (shapeRotationDegrees(object)) {
@@ -5024,6 +5072,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const object = objectsById.current.get(selectedIds[0]);
     if (!object || gridAreaParent(object) || (isGridArea(object) && !current.current.gridAreaControls)
       || !canResizeSelection(object, notePermissions)) return;
+    if (canResizeText(object)) return textResizeTargetAt(point, object);
     const proportionalResize = !notePermissions && (object.type === 'image' || basicShape(object.type) || object.type === 'frame' && !isGridArea(object))
       && !object.groupId && !linkedCopyIds?.has(object.id)
       && object.w >= 16 && object.h >= 16;
@@ -5063,6 +5112,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const cursor = laserKey.current && laserKey.current.timer === undefined ? 'crosshair'
       : space.current ? 'grab' : zoomKey.current ? (zoomKey.current.out ? 'zoom-out' : 'zoom-in')
       : hover && (rotationGripAt(hover.screen) || connectorGripAt(hover.screen)) ? 'grab'
+      : target && target.textRevision !== undefined && current.current.textResizeBusy ? 'wait'
       : target ? resizeTargetCursor(target) : hover && stickyReactionAt(hover.screen) ? 'pointer' : toolCursor(current.current);
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   }
@@ -5470,6 +5520,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     const resizeTarget = selectedResizeTarget(start, event.shiftKey);
     if (resizeTarget) {
+      if (resizeTarget.textRevision !== undefined && current.current.textResizeBusy) {
+        resetCameraGesture(canvas);
+        current.current.onInteractionError?.('Attendez la confirmation avant de redimensionner ce texte.');
+        return;
+      }
       const target = current.current.notePermissions?.resize?.target;
       const { x, y, w, h } = resizeTarget.object;
       const note = target && { ...target, geometry: { x, y, w, h } };
@@ -5776,7 +5831,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const rotated = shapeRotationDegrees(object) !== 0;
       const dx = !rotated && (handle === 'n' || handle === 's') ? 0 : point.x - start.x;
       const dy = !rotated && (handle === 'w' || handle === 'e') ? 0 : point.y - start.y;
-      const anchoredToGrip = object.type === 'sticky' || isGridArea(object) || Boolean(action.note?.objectType) || rotated;
+      const anchoredToGrip = action.textRevision !== undefined || object.type === 'sticky' || isGridArea(object) || Boolean(action.note?.objectType) || rotated;
       const end = anchoredToGrip ? { x: grip.x + dx, y: grip.y + dy } : point;
       action.end = (anchoredToGrip || spacing) && Math.hypot(dx, dy) * viewport.current.zoom <= 3 ? grip
         : spacing ? snapGridPoint(end, spacing) : end;
@@ -6048,6 +6103,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const { x = object.x, y = object.y, w = object.w, h = object.h } = patch;
       const sizeChanged = object.w !== w || object.h !== h;
       if (!sizeChanged && object.x === x && object.y === y) return;
+      if (action.textRevision !== undefined) {
+        if (!textResizeCurrent(action.object)) return;
+        const accepted = onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
+          expectedFrameLayout: { ...frameLayoutGuard(object), textResize: {
+            observedRevision: action.textRevision, w: object.w, h: object.h, fontSize: object.fontSize ?? null,
+            rotation: object.rotation ?? 0, active: object.rotationActive === true,
+          } } });
+        if (accepted === false) current.current.onInteractionError?.('Le redimensionnement a été refusé. Vérifiez le texte et réessayez.');
+        return;
+      }
       const rememberSize = object.type === 'sticky' && action.object.type === 'sticky'
         && !current.current.linkedCopyIds?.has(object.id) && sizeChanged;
       onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch }, rememberSize ? 'sticky-resize' : undefined);

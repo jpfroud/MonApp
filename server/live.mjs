@@ -171,6 +171,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
       ...(client.imageSizeBatches && { imageSizeBatches: true }),
+      ...(client.textResize && { textResize: true }),
       ...(client.layerStepBatches && { layerStepBatches: true }),
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
       prototypeBranchAnd: true,
@@ -1081,6 +1082,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         ...(result.richTextTargetCurrent !== undefined && { richTextTargetCurrent: result.richTextTargetCurrent }),
         ...(result.richCellTargetCurrent !== undefined && { richCellTargetCurrent: result.richCellTargetCurrent,
           richCellPreviousRevision: result.richCellPreviousRevision }) }));
+    } else if (operation.expectedFrameLayout?.textResize && operation.patch.fontSize === null) {
+      // Older clients ignore a font reset on plain text. Resynchronize them from the snapshot.
+      const commit = { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id };
+      broadcastOperationBatch(client.room, [commit], (room, message) => broadcastNoteStyleReset(room, message, 'textResize'));
+      publishNotifications(result.notificationRecipients, client.boardId);
     } else if (result.textBackground !== undefined) {
       flushOperations(client.room);
       const applied = { type: 'op', op: operation, revision: result.revision, userId: client.session.user.id };
@@ -1385,6 +1391,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
       if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
       const operation = operationInput(input.op);
+      if (operation.expectedFrameLayout?.textResize && !client.textResize) throw invalid('Redimensionnement du texte indisponible.');
       if (queueCanvasWrite(client, operation, scope, raw.length)) return;
       publishSingleOperation(client, operation,
         store.applyOperation(client.boardId, client.session.user.id, operation, scope, client.ssoPrincipal));
@@ -1443,6 +1450,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const stickyLockBatches = url.searchParams.getAll('stickyLockBatches');
       const stickyUnlockAll = url.searchParams.getAll('stickyUnlockAll');
       const imageSizeBatches = url.searchParams.getAll('imageSizeBatches');
+      const textResize = url.searchParams.getAll('textResize');
       const layerStepBatches = url.searchParams.getAll('layerStepBatches');
       const tableIndependentCopies = url.searchParams.getAll('tableIndependentCopies');
       const canUseWorkshopTools = accounts.length === 1 && workshopTools.length === 1 && workshopTools[0] === '1';
@@ -1506,6 +1514,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           && workshopShapePaste.length === 1 && workshopShapePaste[0] === '1',
         stickyLockBatches: accounts.length === 1 && stickyLockBatches.length === 1 && stickyLockBatches[0] === '1',
         stickyUnlockAll: accounts.length === 1 && stickyUnlockAll.length === 1 && stickyUnlockAll[0] === '1',
+        textResize: accounts.length === 1 && textResize.length === 1 && textResize[0] === '1',
         imageSizeBatches: accounts.length === 1 && imageSizeBatches.length === 1 && imageSizeBatches[0] === '1',
         layerStepBatches: accounts.length === 1 && layerStepBatches.length === 1 && layerStepBatches[0] === '1',
         tableIndependentCopyPrincipal: cellLists && cellLinks && tableIndependentCopies.length === 1 && tableIndependentCopies[0] === '1'

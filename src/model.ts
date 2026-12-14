@@ -269,6 +269,7 @@ export type BoardOperation =
       expectedTextBackground?: { observedRevision: number; expectedColor: string | null; color: string | null };
       expectedImageSizing?: ImageSizeGuard;
       expectedFrameLayout?: { x: number; y: number; parentId: string | null;
+        textResize?: { observedRevision: number; w: number; h: number; fontSize: number | null; rotation: number; active: boolean };
         shapeRotation?: { observedRevision: number; w: number; h: number; type: 'rect' | 'ellipse' | 'sticky' | 'text'; shape: ShapeKind | null;
           rotation: number; active: boolean };
         drop?: FrameDropGuard;
@@ -360,6 +361,7 @@ export interface Snapshot {
   stickyTypographyBatches?: boolean;
   shapeRotation?: boolean;
   labelRotation?: boolean;
+  textResize?: boolean;
   presentationOutline?: boolean;
   presentationOutlineOrder?: boolean;
   presentationOutlineParagraphs?: boolean;
@@ -569,6 +571,8 @@ export interface CanvasProps {
   onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize') => boolean | void;
   getStickySizeForDoubleClick?: () => StickyGeometry | undefined;
   stickyResizeRevision?: number;
+  textResizeRevision?: number;
+  textResizeBusy?: boolean;
   frameDropRevision?: number;
   frameDropBatches?: boolean;
   gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => boolean; busy: boolean; createNote: boolean; roundNotes: boolean };
@@ -652,8 +656,8 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     ...(color != null && { color }), ...(fill != null && { fill }), ...(shape != null && { shape }), ...(stroke != null && { stroke }),
     ...(strokeWidth != null && { strokeWidth }), ...(stickySketch != null && { stickySketch }) };
   if (updated.rotationActive === false) delete updated.rotationActive;
+  if (fontSize === null && (object.type === 'sticky' || object.type === 'text' || patch.type !== undefined)) delete updated.fontSize;
   if (object.type === 'sticky' || patch.type !== undefined) {
-    if (fontSize === null) delete updated.fontSize;
     if (textAlign === null) delete updated.textAlign;
     if (fontWeight === null) delete updated.fontWeight;
     if (fontStyle === null) delete updated.fontStyle;

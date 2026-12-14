@@ -3,7 +3,7 @@ import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { frameAppearance, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor } from '../server/text-background.mjs';
-import { textBackgroundInk } from './canvas-object-style';
+import { textBackgroundInk, textStyle } from './canvas-object-style.ts';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
@@ -219,9 +219,8 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
   if (frame && object.frameTitleHidden) return '';
   const textOnly = object.type === 'text';
   const fallbackInk = textBackground ? textBackgroundInk(textBackground) : ink;
-  const size = object.fontSize ?? (textOnly ? 23 : frame ? 14 : 17);
+  const { fontSize: size, padding } = textStyle(object);
   const { box, bounded } = shapeLabelArea(object, bpmnLabel);
-  const padding = textOnly ? 2 : frame ? 8 : 15;
   const inset = bounded ? Math.min(padding, box.w * 0.1, box.h * 0.1) : padding;
   const title = frame ? frameTitleBox(object, size) : undefined;
   const labelBox = title ? { x: title.x, y: title.y, w: title.width, h: title.height }

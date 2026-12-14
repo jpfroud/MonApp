@@ -165,6 +165,29 @@ export function operationInput(input, allowStickyBatch = false) {
       }
       if (assignsFrame && !comparesFrameLayout) throw invalid('Indiquez le cadre et la position actuels avant de modifier le rattachement.');
       const frameLayout = comparesFrameLayout ? frameLayoutComparison(expectedFrameLayout, allowStickyBatch) : undefined;
+      if (frameLayout?.textResize && Object.keys(fields).length === 1 && fields.fontSize !== undefined) {
+        // A manual size replacing the implicit size, or its guarded inverse.
+        const { fontSize } = frameLayout.textResize;
+        if ((fontSize === null) === (fields.fontSize === null) || (fields.fontSize !== null && (fields.fontSize < 8 || fields.fontSize > 128))) {
+          throw invalid('Réglage de la taille implicite du texte invalide.');
+        }
+      } else if (frameLayout?.textResize) {
+        const { w, h, fontSize } = frameLayout.textResize;
+        const scalesFont = fields.fontSize !== undefined;
+        if (!['x', 'y', 'w', 'h'].every(key => Object.hasOwn(fields, key))
+          || Object.keys(fields).length !== (scalesFont ? 5 : 4)
+          || !w || !h || !fields.w || !fields.h || fields.w === w || (!scalesFont && fields.h !== h)) {
+          throw invalid('Redimensionnement du texte invalide.');
+        }
+        if (scalesFont) {
+          // A reset is the inverse of scaling a paragraph whose implicit size was 23.
+          const scale = fields.w / w;
+          const matches = (before, after) => Math.abs(after / before - scale) <= 1e-8 * scale;
+          if (!Number.isFinite(scale) || !matches(h, fields.h) || !matches(fontSize ?? 23, fields.fontSize ?? 23)) {
+            throw invalid('La taille de police doit suivre les proportions du texte.');
+          }
+        }
+      }
       if (frameLayout?.stickyFill && (Object.keys(fields).length !== 1 || !Object.hasOwn(fields, 'fill'))) {
         throw invalid('Indiquez le fond observé avant de modifier uniquement la couleur de fond.');
       }
@@ -201,7 +224,7 @@ export function operationInput(input, allowStickyBatch = false) {
         }
       }
       if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance && !frameLayout.stickySketch && !frameLayout.stickyFill && !frameLayout.stickyTextSize
-        && !frameLayout.stickyTypography && !frameLayout.frameAppearance && !frameLayout.shapeRotation
+        && !frameLayout.stickyTypography && !frameLayout.frameAppearance && !frameLayout.shapeRotation && !frameLayout.textResize
         && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
       }
@@ -313,15 +336,23 @@ function frameLayoutComparison(input, allowStickyBatch) {
   const stylingText = Object.hasOwn(guard, 'stickyTypography');
   const stylingFrame = Object.hasOwn(guard, 'frameAppearance');
   const rotating = Object.hasOwn(guard, 'shapeRotation');
+  const resizingText = Object.hasOwn(guard, 'textResize');
   const modeCount = Number(resizing) + Number(dropping) + Number(styling) + Number(drawing)
-    + Number(filling) + Number(sizingText) + Number(stylingText) + Number(stylingFrame) + Number(rotating);
+    + Number(filling) + Number(sizingText) + Number(stylingText) + Number(stylingFrame) + Number(rotating) + Number(resizingText);
   if (((resizing || filling || sizingText || stylingText) && !allowStickyBatch) || modeCount > 1
-    || (allowStickyBatch && (dropping || styling || drawing || stylingFrame || rotating))
+    || (allowStickyBatch && (dropping || styling || drawing || stylingFrame || rotating || resizingText))
     || Object.keys(guard).length !== 3 + modeCount
     || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
     throw invalid('Position de cadre attendue invalide.');
   }
   const layout = { x: coordinate(guard.x), y: coordinate(guard.y), parentId: guard.parentId === null ? null : identifier(guard.parentId) };
+  if (resizingText) {
+    const { observedRevision, w, h, fontSize, rotation, active } = requireRecord(guard.textResize);
+    if (Object.keys(guard.textResize).length !== 6 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+      || typeof active !== 'boolean' || layout.parentId !== null) throw invalid('Dimensions observées du texte invalides.');
+    return { ...layout, textResize: { observedRevision, w: dimension(w), h: dimension(h),
+      fontSize: fontSize === null ? null : dimension(fontSize), rotation: coordinate(rotation), active } };
+  }
   if (rotating) {
     const { observedRevision, w, h, type, shape, rotation, active } = requireRecord(guard.shapeRotation);
     if (Object.keys(guard.shapeRotation).length !== 7 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
