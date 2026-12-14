@@ -2514,6 +2514,11 @@ function waitForStickyCreation(state: SyncState, operationId: string, signal: Ab
   });
 }
 
+function pendingLayerStep(state: SyncState) {
+  // A step can change only the neighbor, leaving the selected object out of pendingByObject.
+  for (const batch of state.pendingBatches.values()) if (batch.layerStep) return batch.layerStep;
+}
+
 function rejectBatch(state: SyncState, id: string, message?: string, code?: string) {
   const batch = state.pendingBatches.get(id);
   if (!batch) return;
@@ -8318,7 +8323,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   const executeArrangement = useCallback((action: Arrangement) => {
-    if (!canEdit || !selectedIds.length) return;
+    if (!canEdit || !selectedIds.length || pendingLayerStep(sync)) return;
     const boardObjects = projectObjects(sync);
     const selection = selectionWithGroups(boardObjects, selectedIds);
     if (selection.length > 200) { setNotice('Sélectionnez au maximum 200 objets pour les organiser.'); return; }
@@ -10834,7 +10839,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
   const arrangementSelection = useMemo(() => canEdit && (panel === 'properties' || selectedIds.length > 1)
     ? selectionWithGroups(objects, selectedIds) : [], [canEdit, objects, panel, selectedIds]);
-  const arrangementPending = arrangementSelection.some(object => sync.pendingByObject.has(object.id));
+  const pendingStep = pendingLayerStep(sync);
+  const arrangementPending = !!pendingStep || arrangementSelection.some(object => sync.pendingByObject.has(object.id));
   const packingLayout = arrangementSelection.some(object => object.type === 'frame')
     ? frameMoveSelection(objects, arrangementSelection.map(object => object.id)) : undefined;
   const canClusterNotes = canEdit && status === 'live' && !presenting && !navigationFrame && !noteClusterBusy &&
@@ -12142,7 +12148,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         add('Objet', show ? 'Afficher le dernier éditeur' : 'Masquer le dernier éditeur', 'people',
           () => void changeNoteEditorBadges(selection.map(object => object.id), show));
       }
-      if (canEdit && selection.every(object => !object.locked)) {
+      if (canEdit && !pendingStep && selection.every(object => !object.locked)) {
         const { forward, backward } = steps;
         if (single && forward) add('Ordre', 'Avancer d’un niveau', 'layers', () => executeLayerStep(forward));
         if (single && backward) add('Ordre', 'Reculer d’un niveau', 'layers', () => executeLayerStep(backward));
@@ -13108,6 +13114,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             cancelCanvasLink={prototypeLink ? () => finishPrototypeLink(prototypeLink) : undefined}/> : null}
           arrangement={arrangementSelection.length ? <>
             <ArrangementControls selection={arrangementSelection} pending={arrangementPending}
+              stepping={!!pendingStep && pendingStep.guard.objectId === selected?.id}
               forward={steps.forward} backward={steps.backward} step={executeLayerStep}
               packingIssue={packingLayout?.ok === false ? packingLayout.error.message : undefined} run={executeArrangement}/>
             {canClusterNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
@@ -14147,8 +14154,8 @@ const packingCommands: ReadonlyArray<[PackingArrangement, string]> = [
   ['pack-grid', 'Ranger en grille'], ['pack-type', 'Ranger par type'],
 ];
 
-function ArrangementControls({ selection, pending, packingIssue, run, forward, backward, step }: {
-  forward?: LayerStep; backward?: LayerStep; step: (plan: LayerStep) => void;
+function ArrangementControls({ selection, pending, packingIssue, run, stepping, forward, backward, step }: {
+  stepping: boolean; forward?: LayerStep; backward?: LayerStep; step: (plan: LayerStep) => void;
   selection: BoardObject[]; pending: boolean; packingIssue?: string; run: (command: Arrangement) => void;
 }) {
   const units = arrangementUnitCount(selection);
@@ -14178,7 +14185,7 @@ function ArrangementControls({ selection, pending, packingIssue, run, forward, b
       <button type="button" className="button button-secondary" onClick={() => run('spread-y')}>Espacer verticalement</button>
     </div>}
     <div className="arrangement-buttons" role="group" aria-label="Ordre des calques">
-      {(forward || backward) && <>
+      {(stepping || forward || backward) && <>
         <button type="button" className="button button-secondary" disabled={!forward} onClick={() => forward && step(forward)}>Avancer d’un niveau</button>
         <button type="button" className="button button-secondary" disabled={!backward} onClick={() => backward && step(backward)}>Reculer d’un niveau</button>
       </>}

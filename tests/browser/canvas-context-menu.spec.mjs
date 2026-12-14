@@ -279,6 +279,52 @@ test('a letter finds and cycles matching context actions without invoking them',
   expect(writes).toEqual([]);
 });
 
+test('a pending layer step keeps the properties buttons in place when only the neighbor changes', async ({ page }) => {
+  await registerByApi(page, 'Anne Calques');
+  const objects = [...'ABCD'].map((name, i) => ({ ...rectangle(name, i * 185 - 365), layer: 0 }));
+  const boardId = await makeBoard(page, 'Accusé de changement de niveau', objects);
+  const initial = await snapshot(page, boardId);
+  const batches = [];
+  let release;
+  await page.routeWebSocket(url => url.pathname === `/api/boards/${boardId}/live`, client => {
+    const server = client.connectToServer();
+    client.onMessage(wire => {
+      const command = JSON.parse(String(wire));
+      if (command.type.startsWith('op-batch')) batches.push(command);
+      server.send(wire);
+    });
+    server.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      const first = batches[0]?.operations[0]?.id;
+      if (first && (message.op?.id === first || message.operations?.some(item => item.op.id === first))) {
+        release = () => client.send(wire);
+      } else client.send(wire);
+    });
+  });
+  const { canvas, view } = await openBoard(page, boardId);
+  await rightAt(canvas, view(), { x: -285, y: 0 });
+  await action(objectActions(page), 'Propriétés').click();
+  const order = page.getByRole('group', { name: 'Ordre des calques' });
+  const advance = order.getByRole('button', { name: 'Avancer d’un niveau' });
+  await advance.scrollIntoViewIfNeeded();
+  const box = await advance.boundingBox();
+  const clickAgain = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await clickAgain();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  expect(batches[0].operations.map(op => op.objectId)).toEqual([objects[1].id]);
+  await clickAgain();
+  await expect(order.getByRole('button')).toHaveCount(4);
+  await expect(order.locator('button:disabled')).toHaveCount(4);
+  expect(await advance.boundingBox()).toEqual(box);
+  await canvas.press('Control+]');
+  release();
+  await expect(advance).toBeEnabled();
+  expect(batches.map(batch => batch.type)).toEqual(['op-batch-layer-step']);
+  const changed = await snapshot(page, boardId);
+  expect(changed.revision).toBe(initial.revision + 1);
+  expect(changed.objects.sort((a, b) => a.layer - b.layer).map(object => object.text).join('')).toBe('BACD');
+});
+
 test('a single layer step preserves ties through properties, undo, redo and a concurrent edit', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {

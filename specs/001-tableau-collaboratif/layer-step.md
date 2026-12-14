@@ -4,7 +4,7 @@ Ce complément du [tableau collaboratif](spec.md) reprend le [parcours d’ordre
 
 ## Critères d’acceptation
 
-- **CO1** Au clic droit et dans Propriétés, un membre en édition choisit **Avancer d’un niveau** ou **Reculer d’un niveau** pour un seul objet autonome. Les extrêmes existants restent disponibles. Une direction sans voisin ne produit aucune écriture.
+- **CO1** Au clic droit et dans Propriétés, un membre en édition choisit **Avancer d’un niveau** ou **Reculer d’un niveau** pour un seul objet autonome. Les extrêmes existants restent disponibles. Une direction sans voisin ne produit aucune écriture. En attendant l’accusé, les quatre boutons de Propriétés gardent leur place et restent désactivés, même si seul le voisin change de rang. Les raccourcis d’ordre et le menu empêchent aussi une seconde commande.
 - **CO2** Seule la paire voisine change d’ordre. Le tri est stable selon la création à rang égal. Les cadres restent derrière le contenu. Aucun changement de géométrie, de groupe ou de cadre parent. Une sélection multiple, groupée, contenue, liée, masquée ou verrouillée ne peut pas lancer la commande.
 - **CO3** La commande privilégie le changement du seul rang de la cible. Un ex æquo peut imposer d’ajuster des rangs voisins sans changer leur ordre relatif. Un verrou peut être franchi sans être modifié. Si un groupe, un verrou, la borne de rang ou la limite du lot empêche ce résultat, aucune écriture partielle.
 - **CO4** Un lecteur ou une connexion sans la capacité négociée ne peut pas envoyer le lot. Une modification simultanée avant validation entraîne un refus explicite. Rejouer le même lot accepté ne crée aucune révision.
