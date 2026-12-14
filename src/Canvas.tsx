@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent } from 'react';
 import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
-  PrototypeCanvasLink, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
+  PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 import Minimap from './Minimap';
@@ -36,7 +36,7 @@ import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
-import StickyPalette, { type StickyChoice, type StickyGeometry, type StickyPointer } from './StickyPalette';
+import StickyPalette, { type StickyChoice, type StickyPointer } from './StickyPalette';
 import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
   stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import type { SketchPoint, StickySketch } from '../server/sticky-sketch.mjs';
@@ -1374,7 +1374,7 @@ function drawnPaletteSticky({ id, start, end }: Extract<Interaction, { kind: 'cr
   geometry: StickyGeometry, color: string, click: boolean): BoardObject {
   const note = makeObject('sticky', id, start, end, color, [], click);
   if (click || (start.x === end.x && start.y === end.y)) return { ...note, ...geometry };
-  if (geometry.w !== geometry.h) return note;
+  if (geometry.w !== geometry.h && geometry.shape !== 'ellipse') return note;
   const side = Math.max(note.w, note.h);
   return { ...note, ...geometry, w: side, h: side,
     x: end.x < start.x ? start.x - side : start.x, y: end.y < start.y ? start.y - side : start.y };
@@ -1858,6 +1858,7 @@ type CanvasNotePermissions = {
   freeTextAvailable: boolean;
   freeTextWritable: boolean;
   stickyEpoch?: symbol;
+  roundNotes: boolean;
   basicShapesEpoch?: symbol;
   penEpoch?: symbol;
   connector?: {
@@ -1886,6 +1887,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const freeTextAvailable = props.notePermissions?.freeTextAvailable;
   const noteScope = props.notePermissions?.scope;
   const stickyEpoch = props.notePermissions?.stickyEpoch;
+  const roundNotes = !props.notePermissions || props.notePermissions.roundNotes;
   const basicShapesEpoch = props.notePermissions?.basicShapesEpoch;
   const penEpoch = props.notePermissions?.penEpoch;
   const connectorEpoch = props.notePermissions?.connector?.epoch;
@@ -3310,7 +3312,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       && (!props.canEdit || props.tool !== 'select' || !sameNoteResizeTarget(active.note, noteResizeTarget));
     const obsoleteStickyResize = active?.kind === 'resize' && active.selection && !stickyResizeSelectionCurrent(active.selection);
     const obsoleteStickyCreation = active?.kind === 'create' && active.type === 'sticky'
-      && (!props.canEdit || props.tool !== 'sticky' || active.stickyEpoch !== stickyEpoch);
+      && (!props.canEdit || props.tool !== 'sticky' || active.stickyEpoch !== stickyEpoch || active.stickyGeometry?.shape && !roundNotes);
     const obsoleteShape = active?.kind === 'create' && active.shapeEpoch && active.shapeEpoch !== basicShapesEpoch
       || active?.kind === 'move' && active.observations && [...active.observations.values()].some(observed =>
         observed.objectType && observed.connectionEpoch !== basicShapesEpoch);
@@ -3326,7 +3328,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects, props.stickyResizeRevision, props.shapeRotationDrag?.objectId,
     props.connectorAttachmentDrag?.objectId,
     noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation, noteResizeTarget?.objectType,
-    noteResizeTarget?.connectionEpoch, stickyEpoch, basicShapesEpoch, penEpoch, connectorEpoch, props.notePermissions?.connector]);
+    noteResizeTarget?.connectionEpoch, stickyEpoch, roundNotes, basicShapesEpoch, penEpoch, connectorEpoch, props.notePermissions?.connector]);
 
   useLayoutEffect(() => {
     if (current.current.notePermissions) requestDraw();
@@ -4152,7 +4154,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { tool, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
       gridStyle, snapToGrid, onToolChange, onInteractionError } = current.current;
     const visitor = current.current.notePermissions;
-    const allowed = visitor ? visitor.stickyEpoch && visitor.stickyEpoch === stickyEpoch && !choice.shape : keyboardCreation;
+    const allowed = visitor ? visitor.stickyEpoch && visitor.stickyEpoch === stickyEpoch && (!choice.shape || visitor.roundNotes) : keyboardCreation;
     if (!allowed) return;
     if (!canvas || tool !== 'sticky' || !canEdit || prototypeLink || notePlacement || stickySketchMode
       || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating) return;
@@ -6023,7 +6025,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const click = isCreationClick(action, viewport.current.zoom);
       if (action.type === 'sticky') {
         if (current.current.tool !== 'sticky' || action.stickyEpoch !== permissions?.stickyEpoch
-          || permissions && (!permissions.stickyEpoch || action.stickyGeometry?.shape)) return;
+          || permissions && (!permissions.stickyEpoch || action.stickyGeometry?.shape && !permissions.roundNotes)) return;
         // The raw pointer chooses the grid. Snapping affects only the note's free position and size.
         const point = action.snap?.pointer ?? action.start;
         const note = drawnPaletteSticky(action, action.stickyGeometry ?? defaultStickyDimensions, color, click);
@@ -6545,7 +6547,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
       {props.tool === 'sticky' && props.canEdit && (props.keyboardCreation || stickyEpoch) && !props.prototypeLink && !props.notePlacement
         && !props.stickySketchMode && !edit && paletteControls &&
-        <StickyPalette controls={paletteControls} visitorEpoch={stickyEpoch} initialSize={props.getStickySizeForDoubleClick}
+        <StickyPalette controls={paletteControls} visitorEpoch={stickyEpoch} roundNotes={roundNotes}
+          initialSize={props.getStickySizeForDoubleClick}
           geometry={paletteGeometry} place={placePaletteSticky} close={() => {
             props.onToolChange('select');
             surface.current?.focus({ preventScroll: true });

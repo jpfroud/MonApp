@@ -255,12 +255,12 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const connectorEpoch = notes.writable && notes.connectorsWritable ? connectionEpoch : undefined;
   const penEpoch = notes.penWritable ? connectionEpoch : undefined;
   const negotiatedEpoch = notes.freeTextAvailable || notes.basicShapesAvailable || notes.connectorsAvailable
-    || notes.connectorStylesAvailable || noteCommentsAvailable || notes.noteRemovalAvailable || notes.penAvailable
+    || notes.connectorStylesAvailable || noteCommentsAvailable || notes.noteRemovalAvailable || notes.penAvailable || snapshot?.contribution?.roundNotes
     ? connectionEpoch : undefined;
   const scopedContribution = Boolean(snapshot?.contribution?.history || snapshot?.contribution?.noteColor
     || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle || snapshot?.contribution?.noteRichText
     || notes.freeTextAvailable || notes.basicShapesAvailable || notes.connectorsAvailable || notes.connectorStylesAvailable
-    || noteCommentsAvailable || notes.noteRemovalAvailable || notes.penAvailable);
+    || noteCommentsAvailable || notes.noteRemovalAvailable || notes.penAvailable || snapshot?.contribution?.roundNotes);
   const richTextScope = snapshot?.contribution?.noteRichText || notes.freeTextAvailable ? connectedScope ?? snapshotRead?.scope : undefined;
   const hasBoard = snapshot !== null;
   const hasReadable = useMemo(() => Boolean(snapshot?.objects.some(isReadable)), [snapshot]);
@@ -436,6 +436,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     let advertisedNoteComments = false;
     let advertisedNoteRemoval = false;
     let advertisedPen = false;
+    let advertisedRoundNotes = false;
 
     async function load() {
       if (controller.signal.aborted || document.hidden) return;
@@ -474,7 +475,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
             || advertisedConnectorStyles && !connectorStyles
             || advertisedNoteComments && !data.contribution?.noteComments
             || advertisedNoteRemoval && !data.contribution?.noteRemoval
-            || advertisedPen && !data.contribution?.pen;
+            || advertisedPen && !data.contribution?.pen
+            || advertisedRoundNotes && !data.contribution?.roundNotes;
           if (removesNegotiatedCapability && (!currentEpoch || read.connectionEpoch !== currentEpoch)) {
             // Only a read from the current socket can remove an advertised editing capability.
             if (currentEpoch) { fullSnapshot = true; queued = true; }
@@ -489,6 +491,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           advertisedNoteComments = data.contribution?.noteComments === true;
           advertisedNoteRemoval = Boolean(data.contribution?.noteRemoval);
           advertisedPen = Boolean(data.contribution?.pen);
+          advertisedRoundNotes = data.contribution?.roundNotes === true;
           if (before === null) {
             const view = data.startView;
             setCameraCommand(view ? { action: 'start', view, token: 0 } : { action: 'fit', token: 0 });
@@ -750,6 +753,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
             richTextWritable: notes.richTextWritable, freeTextAvailable: notes.freeTextAvailable, freeTextWritable: notes.freeTextWritable,
             scope: connectedScope ?? snapshotRead?.scope, stickyEpoch: notes.writable ? connectionEpoch : undefined,
+            roundNotes: notes.roundNotesWritable,
             basicShapesEpoch: notes.basicShapesWritable ? connectionEpoch : undefined, penEpoch,
             connector: connectorEpoch ? { epoch: connectorEpoch, anchor: id => notes.connectorAnchors.get(id), commit: notes.connect } : undefined,
             connectorLabel: {

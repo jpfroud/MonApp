@@ -3,7 +3,7 @@ import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { CanvasNoteGeneration, CanvasNoteGeometry, CanvasNoteObservation, CanvasNoteResizeObservation, CanvasNoteResizeTarget } from './Canvas';
 import { objectBodyFill } from './canvas-object-style';
 import { applyOperation, type BoardNoteTextStylePatch, type BoardObject, type BoardOperation, type CanvasProps,
-  type CanvasRichTextResult } from './model';
+  type CanvasRichTextResult, type StickyGeometry } from './model';
 import { boardColorSwatches } from './SelectionColorSwatches';
 import { visitorConnectorObject } from './visitor-connector';
 import { VisitorRequestError, visitorRequest, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
@@ -21,20 +21,20 @@ type NoteStyleCapability = 'noteColor' | 'noteTextStyle';
 type NoteStyleTarget = { id: string; scope: string; generation: CanvasNoteGeneration };
 export type VisitorNoteRemovalTarget = { id: string; scope: string; epoch: symbol; generation: number; revision: number };
 export type VisitorShapeTarget = CanvasNoteResizeTarget & { objectType: VisitorBasicShapeType; connectionEpoch: symbol };
-type ConfirmedStickySize = { boardId: string; scope: string; size: Pick<BoardObject, 'w' | 'h'> };
+type ConfirmedStickySize = { boardId: string; scope: string; size: StickyGeometry };
 type VisitorCreation = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'> &
-  (({ text: string } & ({ type: 'sticky'; color?: string } | { type: 'text' }))
+  (({ text: string } & ({ type: 'sticky'; color?: string; shape?: 'ellipse' } | { type: 'text' }))
     | { type: VisitorBasicShapeType; stroke: string; fill: string; shape?: BoardObject['shape'] }
     | { type: 'pen'; points: NonNullable<BoardObject['points']>; color: string; strokeWidth: number });
 type VisitorCommandTarget = { objectType?: VisitorObjectType; shapeColor?: VisitorShapeColor; connectorField?: VisitorConnectorField; removeNote?: true };
-type NegotiatedCapability = 'freeText' | 'basicShapes' | 'shapeColors' | 'connectors' | 'connectorStyles' | 'noteRemoval' | 'pen';
+type NegotiatedCapability = 'freeText' | 'basicShapes' | 'shapeColors' | 'connectors' | 'connectorStyles' | 'noteRemoval' | 'pen' | 'roundNotes';
 type NoteCommand = { id: string; kind: 'create'; object: VisitorCreation }
   | ({ id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch } & VisitorCommandTarget);
 type RichTextCommand = { id: string; kind: 'rich-text'; objectId: string; expectedCreatedRevision: number;
   observedRevision: number; expectedText: string | null; text: string | null; textFormat: BoardLabelTextFormat | null; objectType?: 'text' };
 type NoteReceipt = { operationId: string; objectId: string; createdRevision: number; revision: number };
 type LocalCreation = Exclude<CanvasNoteGeneration, number>;
-type PendingOperation = { scope: string; receipt?: NoteReceipt; uncertain?: true } & VisitorCommandTarget;
+type PendingOperation = { scope: string; receipt?: NoteReceipt; uncertain?: true; roundCreation?: true } & VisitorCommandTarget;
 type PendingHistory = PendingOperation & {
   kind: 'history';
   command: { id: string; kind: VisitorNoteHistoryAction; targetOperationId: string } & VisitorCommandTarget;
@@ -43,7 +43,7 @@ type PendingNote = PendingOperation & {
   kind: 'note';
   operation: Exclude<BoardOperation, { kind: 'delete' }>;
   objectId: string;
-  original?: { values: NoteExpected; patch: NotePatch; generation: CanvasNoteGeneration };
+  original?: { values: NoteExpected; patch: NotePatch; generation: CanvasNoteGeneration; round?: boolean };
   textStyle?: true;
   creation?: LocalCreation;
   command?: NoteCommand;
@@ -91,6 +91,7 @@ const emptyObjects: BoardObject[] = [];
 
 function hasCapability(snapshot: VisitorSnapshot | null, capability: NegotiatedCapability) {
   const contribution = snapshot?.contribution;
+  if (capability === 'roundNotes') return contribution?.roundNotes === true;
   return Boolean(contribution?.[capability] && (capability !== 'shapeColors' || contribution.basicShapes)
     && (capability !== 'connectorStyles' || contribution.connectors));
 }
@@ -107,7 +108,8 @@ function objectCapability(objectType: VisitorObjectType) {
   return objectType === 'text' ? 'freeText' : 'basicShapes';
 }
 
-function commandCapability({ objectType, shapeColor, connectorField, removeNote }: VisitorCommandTarget): NegotiatedCapability | undefined {
+function commandCapability({ objectType, shapeColor, connectorField, removeNote, roundCreation }: VisitorCommandTarget & { roundCreation?: true }): NegotiatedCapability | undefined {
+  if (roundCreation) return 'roundNotes';
   if (removeNote) return 'noteRemoval';
   if (connectorField) return 'connectorStyles';
   return shapeColor ? 'shapeColors' : objectType && objectCapability(objectType);
@@ -296,6 +298,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   const connectorsWritable = writable && freshCapability(snapshot, connection, snapshotRead, 'connectors');
   const connectorStylesWritable = writable && freshCapability(snapshot, connection, snapshotRead, 'connectorStyles');
   const noteRemovalWritable = writable && freshCapability(snapshot, connection, snapshotRead, 'noteRemoval');
+  const roundNotesWritable = writable && freshCapability(snapshot, connection, snapshotRead, 'roundNotes');
   const penAvailable = hasCapability(snapshot, 'pen');
   const penWritable = writable && snapshot?.contribution?.pen?.writable === true && freshCapability(snapshot, connection, snapshotRead, 'pen');
 
@@ -473,8 +476,13 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       const { id, type, x, y, w, h, text, color, stroke, fill, shape, points, strokeWidth } = operation.object;
       const bounds = { id, x, y, w, h };
       let object: VisitorCreation;
-      if (type === 'sticky') object = { ...bounds, type, text: text ?? '', ...(color && { color }) };
-      else if (type === 'text') object = { ...bounds, type, text: text ?? '' };
+      if (type === 'sticky') {
+        if (shape === 'ellipse') {
+          if (!canWriteCapability('roundNotes')) return false;
+          pending.roundCreation = true;
+        }
+        object = { ...bounds, type, text: text ?? '', ...(color && { color }), ...(shape === 'ellipse' && { shape }) };
+      } else if (type === 'text') object = { ...bounds, type, text: text ?? '' };
       else if ((type === 'rect' || type === 'ellipse') && stroke && fill) object = { ...bounds, type, stroke, fill, shape };
       else if (type === 'pen' && points?.length && color && strokeWidth === 2.5) object = { ...bounds, type, points, color, strokeWidth };
       else return false;
@@ -589,15 +597,18 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       || (w !== expected.w && w < 16) || (h !== expected.h && h < 16)
       || (expected.x === x && expected.y === y && expected.w === w && expected.h === h)) return false;
     const operation = { id: crypto.randomUUID(), kind: 'update' as const, objectId: observed.id, patch };
+    const round = !objectType && state.snapshot?.objects.find(item => item.id === observed.id)?.shape === 'ellipse';
     return enqueue({ kind: 'note', operation, objectId: observed.id, scope: observed.scope, objectType,
-      original: { generation: observed.generation, values: expected, patch } });
+      original: { generation: observed.generation, values: expected, patch, round } });
   }
 
   function stickyCreationSize() {
-    const state = runtime.current;
-    const saved = state.confirmedSize;
-    return saved && state.snapshot?.contribution?.noteResize === true && state.snapshot.board.id === saved.boardId
-      && state.snapshotRead?.scope === saved.scope && writeScope() === saved.scope ? saved.size : undefined;
+    const saved = runtime.current.confirmedSize;
+    if (!saved || snapshot?.contribution?.noteResize !== true || snapshot.board.id !== saved.boardId
+      || snapshotRead?.scope !== saved.scope || connection?.scope !== saved.scope || writeScope() !== saved.scope) return;
+    // Use this render's capability. The connection ref is refreshed after the palette renders.
+    const { w, h, shape } = saved.size;
+    return shape && !roundNotesWritable ? { w, h } : saved.size;
   }
 
   function historyAction(kind: VisitorNoteHistoryAction) {
@@ -732,7 +743,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
         && (resize.values.w !== resize.patch.w || resize.values.h !== resize.patch.h)
         && state.connection?.scope === entry.scope && state.snapshotRead?.scope === entry.scope && state.snapshot?.linkId === live.linkId
         && state.snapshot.contribution?.noteResize === true) {
-        state.confirmedSize = { boardId: live.board.id, scope: entry.scope, size: { w: resize.patch.w, h: resize.patch.h } };
+        state.confirmedSize = { boardId: live.board.id, scope: entry.scope, size: { w: resize.patch.w, h: resize.patch.h,
+          ...(resize.round && { shape: 'ellipse' }) } };
       }
       reconcile();
       publish();
@@ -798,7 +810,9 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const label = latestPendingConnectorLabel(discarded);
     if (label !== undefined) setConnectorDraft(label);
     for (const entry of discarded) if (entry.kind === 'rich-text') entry.complete('conflict');
-    setNotice(discarded.some(entry => entry.removeNote)
+    setNotice(discarded.some(entry => entry.roundCreation)
+      ? 'La création de post-it ronds n’est plus disponible.'
+      : discarded.some(entry => entry.removeNote)
       ? 'La suppression des post-it n’est plus disponible.'
       : discarded.some(entry => entry.connectorField)
       ? 'Les réglages du connecteur ne sont plus disponibles.'
@@ -858,7 +872,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (connection) state.scope = connection.scope;
     const length = state.entries.length;
     if (!snapshot?.contribution?.freeText || !snapshot?.contribution?.basicShapes || !snapshot.contribution.shapeColors
-      || state.entries.some(entry => entry.objectType === 'connector' || entry.objectType === 'pen' || entry.removeNote)) discardUnavailableWrites();
+      || state.entries.some(entry => entry.objectType === 'connector' || entry.objectType === 'pen' || entry.removeNote || entry.roundCreation)) discardUnavailableWrites();
     reconcile();
     if (length !== state.entries.length || !state.entries.length && entries.length) publish();
     void drain();
@@ -892,6 +906,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (capability === 'connectors') return connectorsWritable;
     if (capability === 'connectorStyles') return connectorStylesWritable;
     if (capability === 'noteRemoval') return noteRemovalWritable;
+    if (capability === 'roundNotes') return roundNotesWritable;
     if (capability === 'pen') return penWritable;
     return capability !== 'freeText' || freeTextWritable;
   }
@@ -902,7 +917,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     connectorStylesAvailable, connectorStyleTarget, changeConnectorStyle, connectorDraft,
     preserveConnectorDraft: setConnectorDraft, clearConnectorDraft: () => setConnectorDraft(null),
     noteRemovalAvailable, noteRemovalTarget, removeNote,
-    penAvailable, penWritable,
+    penAvailable, penWritable, roundNotesWritable,
     history, historyAction, canUndo: canUseHistory && Boolean(history?.undo) && targetReady(historyTarget(snapshot, 'undo')),
     canRedo: canUseHistory && Boolean(history?.redo) && targetReady(historyTarget(snapshot, 'redo')),
     noteStyleTarget, chooseColor, changeTextStyle,

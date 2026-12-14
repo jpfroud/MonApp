@@ -513,6 +513,7 @@ export type CanvasContextRequest = {
 export type CanvasRichTextResult = boolean | 'conflict';
 export type CanvasTextLinkRange = { start: number; end: number; href: string };
 export type BoardRichTextLabelType = 'sticky' | 'text' | 'rect' | 'ellipse';
+export type StickyGeometry = { w: number; h: number; shape?: 'ellipse' };
 
 export interface CanvasProps {
   stickyReactionCounts?: StickyReactionCounts;
@@ -566,7 +567,7 @@ export interface CanvasProps {
   onContextMenu?: (request: CanvasContextRequest) => void;
   onToolChange: (tool: Tool) => void;
   onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize') => boolean | void;
-  getStickySizeForDoubleClick?: () => Pick<BoardObject, 'w' | 'h'> | undefined;
+  getStickySizeForDoubleClick?: () => StickyGeometry | undefined;
   stickyResizeRevision?: number;
   frameDropRevision?: number;
   frameDropBatches?: boolean;

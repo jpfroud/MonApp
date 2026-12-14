@@ -166,6 +166,10 @@ export function visitorPenCapability(request) {
   return visitorCapability(request, 'x-monapp-visitor-pen');
 }
 
+export function visitorRoundNotesCapability(request) {
+  return visitorCapability(request, 'x-monapp-visitor-round-notes');
+}
+
 const contributionScope = sessionHash => hash('contribution-continuity', sessionHash);
 
 export function visitorSessionHash(request) {
@@ -247,7 +251,8 @@ function portableObject(canonical) {
 
 function projectionCapabilities(options) {
   return [options?.freeText === true, options?.basicShapes === true, options?.shapeColors === true,
-    options?.connectors === true, options?.connectorStyles === true, options?.noteRemoval === true, options?.pen === true];
+    options?.connectors === true, options?.connectorStyles === true, options?.noteRemoval === true, options?.pen === true,
+    options?.roundNotes === true];
 }
 
 function touchedProjectionObjects(rows, after, through) {
@@ -409,7 +414,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
   }
 
   function snapshotContext(session, sessionHash, supportsFreeText, supportsBasicShapes, supportsShapeColors, supportsConnectors,
-    supportsConnectorStyles, supportsNoteRemoval, supportsPen) {
+    supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes) {
     const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
     const background = readBackground(id);
     const startView = readStartView(id);
@@ -418,6 +423,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         supportsShapeColors, supportsConnectors, supportsConnectors && supportsConnectorStyles, supportsNoteRemoval, supportsPen) : null;
     const writable = history ? !privateRound(id) : false;
     const contribution = history ? { writable, noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
+      ...(supportsRoundNotes && { roundNotes: true }),
       ...(writable && session.note_comments && { noteComments: true }),
       history: history.heads } : null;
     const freeText = history?.text ? { objects: [], history: history.text } : null;
@@ -616,9 +622,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       });
     },
     snapshot(sessionHash, cachedVersion, linkPin = null, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,
-      supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false) {
+      supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false, supportsRoundNotes = false) {
       return readSnapshot(sessionHash, cachedVersion, linkPin, [supportsFreeText, supportsBasicShapes, supportsShapeColors,
-        supportsConnectors, supportsConnectorStyles, supportsNoteRemoval, supportsPen]);
+        supportsConnectors, supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes]);
     },
     projectionSnapshot(sessionHash, linkId, capabilities) {
       if (!linkId) throw accessUnavailable();

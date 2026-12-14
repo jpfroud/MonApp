@@ -1,9 +1,9 @@
 import { Circle, RectangleHorizontal, Square, X } from 'lucide-react';
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref } from 'react';
+import { useCallback, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { boardColorSwatches } from './SelectionColorSwatches';
 import { defaultStickyDimensions, stickySize, type StickyFormat } from './sticky-appearance';
-import type { BoardObject, Point } from './model';
+import type { Point, StickyGeometry } from './model';
 import './sticky-palette.css';
 
 const formats = [
@@ -12,30 +12,36 @@ const formats = [
   { id: 'round', label: 'Rond', Icon: Circle },
 ] as const;
 
-export type StickyGeometry = { w: number; h: number; shape?: 'ellipse' };
 export type StickyChoice = StickyGeometry & { color: string };
 export type StickyPointer = Pick<PointerEvent, 'clientX' | 'clientY'>;
 type Preview = Point & { width: number; height: number };
 type Drag = StickyPointer & { id: number; moved: boolean; choice: StickyChoice };
 
-export default function StickyPalette({ controls, initialSize, geometry, place, close, visitorEpoch }: {
+export default function StickyPalette({ controls, initialSize, geometry, place, close, visitorEpoch, roundNotes }: {
   visitorEpoch?: symbol;
+  roundNotes: boolean;
   controls: HTMLElement;
-  initialSize?: () => Pick<BoardObject, 'w' | 'h'> | undefined;
+  initialSize?: () => StickyGeometry | undefined;
   geometry: Ref<StickyGeometry>;
   place: (choice: StickyChoice, position: StickyPointer | undefined, commit: boolean) => Preview | undefined;
   close: () => void;
 }) {
   // A visitor can open this palette before the previous resize receipt arrives.
   const [memberSize] = useState(() => visitorEpoch ? undefined : initialSize?.());
-  const size = (visitorEpoch ? initialSize?.() : memberSize) ?? defaultStickyDimensions;
-  const preferred = size.w === size.h ? 'square' : 'rectangle';
+  const size: StickyGeometry = (visitorEpoch ? initialSize?.() : memberSize) ?? defaultStickyDimensions;
+  const preferred = size.shape === 'ellipse' ? 'round' : size.w === size.h ? 'square' : 'rectangle';
   const [chosenFormat, setFormat] = useState<StickyFormat>();
-  const format = chosenFormat ?? preferred;
+  const format = chosenFormat === 'round' && !roundNotes ? preferred : chosenFormat ?? preferred;
   const dimensions: StickyGeometry = format === preferred ? size
     : { ...stickySize(format, 'original'), ...(format === 'round' && { shape: 'ellipse' }) };
   useImperativeHandle(geometry, () => dimensions);
   const firstColor = useRef<HTMLButtonElement>(null);
+  const roundButton = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (button === document.activeElement) firstColor.current?.focus({ preventScroll: true });
+    };
+  }, []);
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
   const [preview, setPreview] = useState<Preview & { choice: StickyChoice }>();
@@ -46,6 +52,10 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
     suppressClick.current = true;
     setPreview(undefined);
   }
+
+  useLayoutEffect(() => {
+    if (!roundNotes && drag.current?.choice.shape === 'ellipse') cancel();
+  }, [roundNotes]);
 
   useLayoutEffect(() => {
     cancel();
@@ -90,8 +100,9 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
       <div className="sticky-palette-heading">
         <strong>Post-it</strong>
         <div className="sticky-palette-formats" role="group" aria-label="Format du post-it">
-          {formats.filter(({ id }) => !visitorEpoch || id !== 'round').map(({ id, label, Icon }) => <button key={id} type="button" aria-label={label}
-            title={label} aria-pressed={format === id} onClick={() => setFormat(id)}><Icon aria-hidden="true" size={16}/></button>)}
+          {formats.filter(({ id }) => roundNotes || id !== 'round').map(({ id, label, Icon }) => <button key={id} type="button" aria-label={label}
+            ref={id === 'round' ? roundButton : undefined} title={label} aria-pressed={format === id}
+            onClick={() => setFormat(id)}><Icon aria-hidden="true" size={16}/></button>)}
         </div>
         <button type="button" aria-label="Quitter l’outil Note" title="Quitter l’outil Note (Échap)" onClick={close}>
           <X size={16} aria-hidden="true"/>

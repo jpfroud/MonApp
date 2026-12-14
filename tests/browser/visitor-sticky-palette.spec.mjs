@@ -82,7 +82,7 @@ test('a guest drags one square colored note, types immediately and the member se
     await canvas.press('n');
     await expect(button(palette, 'Post-it Menthe')).toBeFocused();
     await expect(palette.getByRole('button', { name: /^Post-it /u })).toHaveCount(8);
-    await expect(button(palette, 'Rond')).toHaveCount(0);
+    await expect(button(palette, 'Rond')).toBeVisible();
     await button(palette, 'Carré').click();
     const box = await canvas.boundingBox();
     const target = { x: box.x + box.width / 2 - 140, y: box.y + Math.floor(box.height / 2) - 80 };
@@ -280,5 +280,172 @@ for (const locked of [false, true]) test(locked
       await owner.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
       await expect.poll(grid).toMatchObject({ locked: true });
     }
+  });
+});
+
+test('a guest round note keeps its confirmed geometry for the palette and double-click', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ guest, canvas, scene, palette, writes, field }) => {
+    await canvas.press('n');
+    await button(palette, 'Rond').click();
+    const box = await canvas.boundingBox();
+    const target = { x: box.x + 242, y: box.y + 190 };
+    const preview = await dragColor(guest, palette, target);
+    expect([preview.width, preview.height]).toEqual([160, 160]);
+    await expect(guest.locator('.sticky-palette-preview')).toHaveCSS('border-radius', '50%');
+    await guest.mouse.up();
+    await expect(field).toBeFocused();
+    await field.fill('Réserver une salle');
+    await field.press('Control+Enter');
+    const note = { type: 'sticky', shape: 'ellipse', w: 160, h: 160, text: 'Réserver une salle', color: '#f5c8d3' };
+    await expect.poll(async () => (await scene()).objects).toMatchObject([note]);
+    await button(guest, 'Taille du post-it').click();
+    const form = guest.getByRole('form', { name: 'Dimensions du post-it', exact: true });
+    await form.getByRole('spinbutton', { name: 'Largeur', exact: true }).fill('228');
+    await form.getByRole('spinbutton', { name: 'Hauteur', exact: true }).fill('124');
+    await button(form, 'Appliquer la taille').click();
+    await expect(form).toHaveCount(0);
+    const size = { type: 'sticky', shape: 'ellipse', w: 228, h: 124 };
+    await expect.poll(async () => (await scene()).objects).toMatchObject([{ ...note, ...size }]);
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await canvas.press('n');
+    await expect(button(palette, 'Rond')).toHaveAttribute('aria-pressed', 'true');
+    await button(palette, 'Post-it Sable').press('Enter');
+    await expect(field).toBeFocused();
+    await field.press('Escape');
+    await expect.poll(async () => (await scene()).objects).toMatchObject([
+      size, { ...size, color: '#f9e1a9', x: -114, y: -62 },
+    ]);
+    await canvas.dblclick({ position: { x: 875, y: 170 } });
+    await expect(field).toBeFocused();
+    await field.press('Escape');
+    await expect.poll(async () => (await scene()).objects).toMatchObject([size, size, size]);
+    expect(writes.filter(entry => entry.kind === 'create')).toHaveLength(3);
+    await guest.reload();
+    await button(guest, 'Post-it').click();
+    await expect(button(palette, 'Rond')).toBeVisible();
+    await expect(button(palette, 'Rectangle')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+test('a guest can draw a round note, undo and redo it without changing the saved format', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ guest, canvas, scene, palette, field }) => {
+    await canvas.press('n');
+    await button(palette, 'Rond').press('Enter');
+    const box = await canvas.boundingBox();
+    await guest.mouse.move(box.x + 240, box.y + 174);
+    await guest.mouse.down();
+    await guest.mouse.move(box.x + 436, box.y + 260, { steps: 4 });
+    await guest.mouse.up();
+    await expect(field).toBeFocused();
+    await field.press('Escape');
+    const note = { type: 'sticky', shape: 'ellipse', w: 196, h: 196 };
+    await expect.poll(async () => (await scene()).objects).toMatchObject([note]);
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => (await scene()).objects).toEqual([]);
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene()).objects).toMatchObject([note]);
+    await button(guest, 'Post-it').click();
+    await expect(button(palette, 'Rectangle')).toHaveAttribute('aria-pressed', 'true');
+    await button(palette, 'Rond').click();
+    await canvas.click({ position: { x: 840, y: 180 } });
+    await expect(field).toBeFocused();
+    await field.press('Escape');
+    await expect.poll(async () => (await scene()).objects).toMatchObject([note, { ...note, w: 160, h: 160 }]);
+  });
+});
+
+async function withoutRoundNotes(route) {
+  const headers = { ...route.request().headers() };
+  delete headers['x-monapp-visitor-round-notes'];
+  await route.continue({ headers });
+}
+
+async function visitWithMember(browser, run) {
+  let member;
+  await visit(browser, 'contribute', false, context => run({ ...context, member }), async (owner, path) => {
+    member = owner;
+    await owner.goto('/?board=' + path.split('/').at(-1));
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+  });
+}
+
+test('a guest loses the round option during a drag and can still use the legacy palette', async ({ browser }) => {
+  await visitWithMember(browser, async ({ guest, canvas, scene, palette, writes, field, member }) => {
+    await canvas.press('n');
+    await button(palette, 'Rond').click();
+    const box = await canvas.boundingBox();
+    await dragColor(guest, palette, { x: box.x + 243, y: box.y + 165 });
+    await guest.route('**/api/visitors/board*', withoutRoundNotes);
+    await member.getByTestId('board-canvas').dblclick({ position: { x: 140, y: 165 } });
+    await expect.poll(async () => (await scene()).objects).toHaveLength(1);
+    await expect(button(palette, 'Rond')).toHaveCount(0);
+    await expect(guest.locator('.sticky-palette-preview')).toHaveCount(0);
+    await guest.mouse.up();
+    expect(writes).toHaveLength(0);
+    await button(palette, 'Carré').click();
+    await button(palette, 'Post-it Menthe').click();
+    await expect(field).toBeFocused();
+    await field.press('Escape');
+    await expect.poll(async () => (await scene()).objects).toHaveLength(2);
+    expect(writes[0].object).toMatchObject({ type: 'sticky', w: 160, h: 160 });
+    expect(writes[0].object.shape).toBeUndefined();
+  });
+});
+
+test('a round resize confirmed without the option is remembered when it returns in the same visit', async ({ browser }) => {
+  await visitWithMember(browser, async ({ guest, canvas, scene, palette, field, member }) => {
+    await canvas.press('n');
+    await button(palette, 'Rond').click();
+    await button(palette, 'Post-it Rose').press('Enter');
+    await expect(field).toBeFocused();
+    await field.press('Escape');
+    await expect.poll(async () => (await scene()).objects).toMatchObject([{ type: 'sticky', shape: 'ellipse' }]);
+    await guest.route('**/api/visitors/board*', withoutRoundNotes);
+    await member.getByTestId('board-canvas').dblclick({ position: { x: 140, y: 165 } });
+    await member.getByTestId('canvas-text-editor').press('Escape');
+    await canvas.press('n');
+    await expect(palette).toBeVisible();
+    await expect(button(palette, 'Rond')).toHaveCount(0);
+    await button(palette, 'Post-it Menthe').press('Escape');
+    await canvas.click();
+    await button(guest, 'Taille du post-it').click();
+    const form = guest.getByRole('form', { name: 'Dimensions du post-it', exact: true });
+    await form.getByRole('spinbutton', { name: 'Largeur', exact: true }).fill('218');
+    await form.getByRole('spinbutton', { name: 'Hauteur', exact: true }).fill('116');
+    await button(form, 'Appliquer la taille').click();
+    const size = { type: 'sticky', shape: 'ellipse', w: 218, h: 116 };
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject(size);
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await canvas.press('n');
+    await expect(palette).toBeVisible();
+    await expect(button(palette, 'Rond')).toHaveCount(0);
+    await expect(button(palette, 'Rectangle')).toHaveAttribute('aria-pressed', 'true');
+    await guest.unroute('**/api/visitors/board*', withoutRoundNotes);
+    await member.getByTestId('board-canvas').dblclick({ position: { x: 450, y: 165 } });
+    await expect(button(palette, 'Rond')).toBeVisible();
+    await expect.soft(button(palette, 'Rond')).toHaveAttribute('aria-pressed', 'true');
+    await button(palette, 'Post-it Menthe').press('Escape');
+    await canvas.dblclick({ position: { x: 913, y: 205 } });
+    await expect(field).toBeFocused();
+    await field.press('Escape');
+    await expect.poll(async () => (await scene()).objects.at(3)).toMatchObject(size);
+  });
+});
+
+for (const format of ['Carré', 'Rond']) test('losing round notes preserves keyboard access after choosing ' + format, async ({ browser }) => {
+  await visitWithMember(browser, async ({ guest, canvas, palette, member, writes }) => {
+    await canvas.press('n');
+    await button(palette, format).press('Enter');
+    if (format === 'Carré') await button(palette, 'Post-it Menthe').press('ArrowRight');
+    const focused = button(palette, format === 'Carré' ? 'Post-it Sable' : 'Post-it Menthe');
+    await guest.route('**/api/visitors/board*', withoutRoundNotes);
+    await member.getByTestId('board-canvas').dblclick({ position: { x: 140, y: 165 } });
+    await expect(button(palette, 'Rond')).toHaveCount(0);
+    await expect.soft(button(palette, format === 'Carré' ? 'Carré' : 'Rectangle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(focused).toBeFocused();
+    await guest.keyboard.press('Escape');
+    await expect(palette).toHaveCount(0);
+    await expect(canvas).toBeFocused();
+    expect(writes).toHaveLength(0);
   });
 });

@@ -197,6 +197,74 @@ async function guestConnectorFixture(t, additionalScene = {}) {
     importBoard, ownerCall, memberCall, member, issue, connect, get, post, anchor, command };
 }
 
+test('guest round notes negotiate creation only and keep native history, projection and access checks', { timeout: 15_000 }, async t => {
+  const f = await guestConnectorFixture(t);
+  const guest = await f.issue('contribute');
+  const active = await f.connect(guest);
+  const caps = { 'X-MonApp-Visitor-Round-Notes': '1' };
+  const submit = (body, extra = caps) => f.post(guest, active.ready.scope, body, extra);
+  const snapshot = async (extra = caps, version) => (await f.get(guest, extra, version)).data;
+  const legacy = await snapshot({});
+  assert.equal(legacy.contribution.roundNotes, undefined);
+  const current = await snapshot(caps, legacy.version);
+  assert.equal(current.contribution.roundNotes, true);
+  assert.notEqual(current.version, legacy.version);
+  assert.equal((await snapshot({}, current.version)).version, legacy.version);
+  const object = note(randomUUID(), { shape: 'ellipse', w: 160, color: '#cbdcfa' });
+  const create = { id: randomUUID(), kind: 'create', object };
+  assert.equal((await f.post(guest, '0'.repeat(64), create, caps)).status, 401);
+  for (const value of [undefined, '0', ['1', '1']]) {
+    assert.equal((await submit(create, value ? { 'X-MonApp-Visitor-Round-Notes': value } : {})).status, 400);
+  }
+  for (const fields of [{ shape: 'rectangle' }, { shape: null }, { locked: true }, { frameParentId: f.nested.frameParentId },
+    { type: 'text', color: undefined }, { type: 'ellipse' }]) {
+    assert.equal((await submit({ ...create, object: { ...object, ...fields } }, { ...caps, 'X-MonApp-Visitor-Free-Text': '1' })).status, 400);
+  }
+  assert.equal((await snapshot()).revision, current.revision);
+  const created = await submit(create);
+  assert.equal(created.status, 200, created.data.code);
+  assert.deepEqual((await submit(create)).data, { ...created.data, duplicate: true });
+  assert.equal((await submit({ ...create, object: { ...object, shape: undefined } })).status, 409);
+  const projected = await snapshot({ ...caps, 'X-MonApp-Visit-Projection-Channel': active.ready.projectionChannel });
+  assert.equal(projected.contribution.roundNotes, true);
+  assert.equal(projected.contribution.history.undo, create.id);
+  assert.deepEqual(projected.objects.find(item => item.id === object.id), object);
+  active.send({ type: 'projection-base', basis: projected.projectionBasis });
+  const update = { id: randomUUID(), kind: 'update', objectId: object.id, expectedCreatedRevision: created.data.createdRevision };
+  assert.equal((await submit({ ...update, expected: { shape: 'ellipse' }, patch: { shape: 'rectangle' } })).status, 400);
+  const expected = { x: 0, y: 0, w: 160, h: 160 };
+  const patch = { ...expected, w: 224, h: 120 };
+  const resized = await submit({ ...update, expected, patch });
+  assert.equal(resized.status, 200);
+  const delta = await active.next(message => message.type === 'projection-delta' && message.revision === resized.data.revision);
+  assert.deepEqual(delta.objects, [{ ...object, ...patch }]);
+  active.send({ type: 'projection-applied', ack: delta.ack });
+  const step = async (kind, targetOperationId) => {
+    const result = await submit({ id: randomUUID(), kind, targetOperationId }, {});
+    assert.equal(result.status, 200, result.data.code);
+  };
+  await step('undo', update.id);
+  await step('undo', create.id);
+  assert.equal((await snapshot()).objects.some(item => item.id === object.id), false);
+  await step('redo', create.id);
+  await step('redo', update.id);
+  const restored = await snapshot({});
+  assert.deepEqual(restored.objects.find(item => item.id === object.id), { ...object, ...patch });
+  const generation = restored.contribution.notes.find(item => item.id === object.id).createdRevision;
+  const member = await f.member();
+  await member.write({ kind: 'update', objectId: object.id, patch: { locked: true } });
+  const locked = await submit({ ...update, id: randomUUID(), expectedCreatedRevision: generation, expected: patch, patch: expected });
+  assert.equal(locked.data.code, 'object_locked');
+  assert.equal((await snapshot()).contribution.notes.some(item => item.id === object.id), false);
+  const before = (await f.memberCall()).data;
+  assert.equal((await f.memberCall('/visitor-link/' + guest.link.id, { method: 'DELETE' })).status, 200);
+  assert.equal((await submit(create)).status, 401);
+  const reader = await f.issue('read');
+  assert.equal((await f.get(reader, caps)).data.contribution, undefined);
+  assert.equal((await f.post(reader, active.ready.scope, create, caps)).status, 403);
+  assert.equal((await f.memberCall()).data.revision, before.revision);
+});
+
 const removalCapability = { 'X-MonApp-Visitor-Note-Removal': '1' };
 
 test('guest note removal restores native rich text and fences stale commands and receipts', { timeout: 20_000 }, async t => {

@@ -180,7 +180,7 @@ function visitorPen(object) {
 }
 
 export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,
-  supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false) {
+  supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false, supportsRoundNotes = false) {
   const operation = requireRecord(input);
   if (operation.kind === 'delete' || Object.hasOwn(operation, 'removeNote')) return noteRemovalOperation(operation, supportsNoteRemoval);
   if (Object.hasOwn(operation, 'connectorField')) return connectorStyleOperation(operation, supportsConnectors && supportsConnectorStyles);
@@ -232,14 +232,17 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
       return { id: operationId(operation.id), kind: 'create', object: basicShape(object) };
     }
     const hasColor = Object.hasOwn(object, 'color');
+    const round = supportsRoundNotes && object.type === 'sticky' && object.shape === 'ellipse';
+    const fields = hasColor ? [...createFields, 'color'] : createFields;
     const allowed = object.type === 'sticky' || (object.type === 'text' && supportsFreeText && !hasColor);
-    if (!allowed || !exactFields(object, hasColor ? [...createFields, 'color'] : createFields)) {
+    if (!allowed || !exactFields(object, round ? [...fields, 'shape'] : fields)) {
       throw invalid('Création de note invalide.');
     }
     const id = operationId(operation.id);
     const validated = boardObjectInput({ ...object, id: operationId(object.id), text: noteText(object.text) });
     const { id: objectId, type, x, y, w, h, text, color } = validated;
-    return { id, kind: 'create', object: { id: objectId, type, x, y, w, h, text, ...(hasColor && { color }) } };
+    return { id, kind: 'create', object: { id: objectId, type, x, y, w, h, text, ...(hasColor && { color }),
+      ...(round && { shape: 'ellipse' }) } };
   }
 
   if (operation.kind !== 'update' || !matches(updateFields)) throw invalid('Opération de note invalide.');
