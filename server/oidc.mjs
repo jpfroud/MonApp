@@ -107,6 +107,7 @@ function flowCookie(token, age) {
 // successor or return the same envelope to the source if cutover is aborted.
 function rollingTransfer(config, pending) {
   const maxEncodedSize = 4 * 1024 * 1024;
+  const gcmTagBytes = 16;
   const incompatible = () => new Error('Invalid or incompatible OIDC handoff');
   let canImport = true;
   let rollback;
@@ -132,7 +133,7 @@ function rollingTransfer(config, pending) {
           session: session && { hash: session.hash, user: { id: session.user.id } } }]);
       }
       const iv = randomBytes(12);
-      const cipher = createCipheriv('aes-256-gcm', key(), iv);
+      const cipher = createCipheriv('aes-256-gcm', key(), iv, { authTagLength: gcmTagBytes });
       const ciphertext = cipher.update(JSON.stringify(rows), 'utf8');
       packet.sealed = Buffer.concat([iv, ciphertext, cipher.final(), cipher.getAuthTag()]).toString('base64url');
       if (packet.sealed.length > maxEncodedSize) throw incompatible();
@@ -150,10 +151,10 @@ function rollingTransfer(config, pending) {
         || (!canImport && rollback !== digest(JSON.stringify({ version, sealed })))) throw incompatible();
       if (config) {
         const bytes = Buffer.from(sealed, 'base64url');
-        if (bytes.toString('base64url') !== sealed) throw incompatible();
-        const decipher = createDecipheriv('aes-256-gcm', key(), bytes.subarray(0, 12));
-        decipher.setAuthTag(bytes.subarray(-16));
-        const rows = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]).toString());
+        if (bytes.length <= 12 + gcmTagBytes || bytes.toString('base64url') !== sealed) throw incompatible();
+        const decipher = createDecipheriv('aes-256-gcm', key(), bytes.subarray(0, 12), { authTagLength: gcmTagBytes });
+        decipher.setAuthTag(bytes.subarray(-gcmTagBytes));
+        const rows = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(12, -gcmTagBytes)), decipher.final()]).toString());
         const time = config.now();
         if (!Array.isArray(rows) || rows.length > maxPending || new Map(rows).size !== rows.length) throw incompatible();
         for (const [hash, entry] of rows) {
