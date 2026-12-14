@@ -40,8 +40,14 @@ function render(values, required = true) {
 try {
   writeFileSync(empty, '', { flag: 'wx' });
   writeFileSync(path, marker, { mode: 0o600, flag: 'wx' });
-  for (const runtime of ['0', '1']) {
-    const config = render(runtime === '0' ? profile : { ...profile, MONAPP_ORGANIZATION_SSO_RUNTIME: runtime });
+  for (const options of [
+    {},
+    { MONAPP_OIDC_AUTO_LOGIN: '0' },
+    { MONAPP_OIDC_AUTO_LOGIN: '1' },
+    { MONAPP_ORGANIZATION_SSO_RUNTIME: '1' },
+    { MONAPP_ORGANIZATION_SSO_RUNTIME: '1', MONAPP_OIDC_AUTO_LOGIN: '1' },
+  ]) {
+    const config = render({ ...profile, ...options });
     const service = config.services.monapp;
     assert.equal(service.build, undefined);
     assert.equal(service.image, profile.CANEVIF_IMAGE);
@@ -56,14 +62,21 @@ try {
     assert.deepEqual(service.environment, {
       MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: profile.MONAPP_PUBLIC_ORIGIN,
       MONAPP_OIDC_ISSUER: profile.MONAPP_OIDC_ISSUER, MONAPP_OIDC_CLIENT_ID: profile.MONAPP_OIDC_CLIENT_ID,
-      MONAPP_OIDC_CLIENT_SECRET_FILE: '/run/secrets/canevif-oidc', MONAPP_ORGANIZATION_SSO_RUNTIME: runtime,
+      MONAPP_OIDC_CLIENT_SECRET_FILE: '/run/secrets/canevif-oidc',
+      MONAPP_OIDC_AUTO_LOGIN: options.MONAPP_OIDC_AUTO_LOGIN ?? '0',
+      MONAPP_ORGANIZATION_SSO_RUNTIME: options.MONAPP_ORGANIZATION_SSO_RUNTIME ?? '0',
     });
     assert.equal(service.secrets.length, 1);
     assert.equal(service.secrets[0].source, 'canevif-oidc');
     assert.equal(resolve(config.secrets['canevif-oidc'].file), resolve(path));
   }
+  // Do not turn invalid settings into a default. The server rejects them on startup.
+  for (const value of ['', 'true']) {
+    const config = render({ ...profile, MONAPP_OIDC_AUTO_LOGIN: value });
+    assert.equal(config.services.monapp.environment.MONAPP_OIDC_AUTO_LOGIN, value);
+  }
   for (const key of Object.keys(profile)) render({ ...profile, [key]: '' }, false);
-  console.log('Docker Compose OIDC · 2 modes validés et 5 configurations incomplètes refusées.');
+  console.log('Docker Compose OIDC · 5 rendus validés, 2 valeurs invalides conservées pour validation au démarrage et 5 configurations incomplètes refusées.');
 } finally {
   rmSync(fixture, { recursive: true, force: true });
 }

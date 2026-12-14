@@ -76,8 +76,9 @@ function validateResources(resources, secretName) {
   return { pod, app, publicOrigin: env('MONAPP_PUBLIC_ORIGIN') };
 }
 
-export function renderOidc(resources, { issuer, clientId, secretName, requireOrganizationSso = false } = {}) {
+export function renderOidc(resources, { issuer, clientId, secretName, autoLogin = false, requireOrganizationSso = false } = {}) {
   requireShape(typeof secretName === 'string' && dnsName.test(secretName), 'Un nom de Secret OIDC local est requis.');
+  requireShape(typeof autoLogin === 'boolean', 'La connexion automatique doit être un booléen.');
   requireShape(typeof requireOrganizationSso === 'boolean', 'Le mode obligatoire doit être un booléen.');
   const rendered = structuredClone(resources);
   const { pod, app, publicOrigin } = validateResources(rendered, secretName);
@@ -93,6 +94,7 @@ export function renderOidc(resources, { issuer, clientId, secretName, requireOrg
     { name: 'MONAPP_OIDC_ISSUER', value: issuer },
     { name: 'MONAPP_OIDC_CLIENT_ID', value: clientId },
     { name: 'MONAPP_OIDC_CLIENT_SECRET_FILE', value: mountPath + '/client-secret' },
+    { name: 'MONAPP_OIDC_AUTO_LOGIN', value: autoLogin ? '1' : '0' },
   );
   // The server checks the active registry and its profile against the mounted database on startup.
   if (requireOrganizationSso) app.env.push({ name: 'MONAPP_ORGANIZATION_SSO_RUNTIME', value: '1' });
@@ -102,7 +104,7 @@ export function renderOidc(resources, { issuer, clientId, secretName, requireOrg
 async function main() {
   const options = {
     issuer: { type: 'string' }, 'client-id': { type: 'string' }, 'secret-name': { type: 'string' },
-    'require-organization-sso': { type: 'boolean' },
+    'auto-login': { type: 'boolean' }, 'require-organization-sso': { type: 'boolean' },
   };
   const { values, tokens } = parseArgs({ options, tokens: true });
   requireShape(new Set(tokens.map(token => token.name)).size === tokens.length, 'Les options doivent être uniques.');
@@ -116,7 +118,7 @@ async function main() {
   const input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
   const rendered = renderOidc(input, {
     issuer: values.issuer, clientId: values['client-id'], secretName: values['secret-name'],
-    requireOrganizationSso: values['require-organization-sso'],
+    autoLogin: values['auto-login'], requireOrganizationSso: values['require-organization-sso'],
   });
   process.stdout.write(JSON.stringify(rendered, null, 2) + '\n');
 }

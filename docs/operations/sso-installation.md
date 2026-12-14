@@ -1,6 +1,19 @@
 # Canevif avec le SSO de votre organisation
 
-Cette installation utilise un fournisseur **OpenID Connect** par instance. Commencer dans un projet de préproduction avec une base dédiée et deux comptes de test. L’activation de la connexion fédérée laisse le mot de passe local disponible. Pour imposer une preuve SSO récente sur les ressources d’une organisation précise, préparer ensuite sa politique sur une copie de la base.
+Canevif utilise un fournisseur **OpenID Connect** par instance. Commencer en préproduction avec une base dédiée, un compte local de test et des identités de test chez le fournisseur. Enregistrer le client puis suivre la procédure de votre plateforme.
+
+## Choisir le mode de connexion
+
+| Mode | Docker Compose | OpenShift | À l’ouverture de Canevif sans session |
+|---|---|---|---|
+| Manuel, par défaut | `MONAPP_OIDC_AUTO_LOGIN=0` ou variable absente | Sans `--auto-login` | Choix entre le mot de passe et le bouton SSO. La connexion SSO exige une association préalable. |
+| Automatique | `MONAPP_OIDC_AUTO_LOGIN=1` | Ajouter `--auto-login` au rendu OIDC | Redirection vers le fournisseur. Sa session existante peut suffire pour revenir à **Mes tableaux**. Un premier accès peut créer un compte. |
+
+**Avant d’activer le mode automatique**, limiter chez le fournisseur les personnes autorisées à utiliser ce client. Le bouton SSO du mode automatique utilise les mêmes règles de création de compte que la redirection. Prévoir un essai du mot de passe local sur `https://tableau.example.test/?login=local` en remplaçant l’hôte par le vôtre.
+
+Si vos utilisateurs possèdent déjà des comptes locaux et que les adresses diffèrent ou manquent chez le fournisseur, effectuer d’abord les associations en mode manuel depuis la bibliothèque pour éviter de créer des comptes distincts.
+
+Les deux modes conservent les mots de passe locaux et les droits en place. Une politique de **SSO obligatoire** pour les ressources d’une organisation est un réglage indépendant, décrit à la fin de ce guide.
 
 Le raccordement concerne un client web confidentiel OIDC. Si votre organisation propose uniquement SAML, il faut lui demander une application OIDC ou un fournisseur intermédiaire compatible. Aucun rôle Canevif n’est déduit automatiquement de l’adresse électronique, du domaine ou des groupes.
 
@@ -11,7 +24,9 @@ Le raccordement concerne un client web confidentiel OIDC. Si votre organisation 
 | Origine publique de Canevif | URL HTTPS sans chemin, par exemple `https://tableau.example.test` |
 | URL de retour exacte | `https://tableau.example.test/api/auth/oidc/callback` en remplaçant le nom d’hôte et le port éventuel |
 | Profil du client | Application web confidentielle, code d’autorisation, PKCE S256, authentification `client_secret_basic` |
-| Identité | Jeton d’identité RS256, sujet stable, prise en charge de `max_age=0` et de la valeur `auth_time` |
+| Portées | `openid email profile` pour la connexion en mode automatique. `openid` pour le mode manuel, la liaison depuis la bibliothèque et la vérification renforcée. |
+| Identité | Jeton d’identité RS256, sujet stable (`sub`). Pour renseigner une adresse réelle à la création, fournir `email` et le booléen `email_verified=true` dans ce jeton. |
+| Réauthentification | Prendre en charge `max_age=0` et `auth_time` pour l’association depuis la bibliothèque et la vérification renforcée. La connexion automatique laisse le fournisseur décider des étapes à présenter. |
 | Émetteur | Valeur HTTPS exacte du champ `issuer` du document de découverte, chemin d’organisation ou de realm compris |
 
 Les points d’autorisation, d’échange du code et de clés doivent être sur la même origine HTTPS que l’émetteur. Vérifier la découverte et les autorités de certification depuis le conteneur. Si le fournisseur utilise une autorité interne, installer sa chaîne publique approuvée dans la confiance du client Node avant le démarrage. Ne pas désactiver la validation TLS. Réserver la même URL canonique au navigateur, à la Route ou au proxy et au serveur. Préserver le `Host`, accepter WSS et exclure les paramètres de retour OIDC des journaux, y compris au niveau du proxy. Une seule réplique dessert le flux temporaire de cinq minutes.
@@ -23,6 +38,8 @@ Le secret du client reste dans le coffre de l’organisation. Le faire livrer pa
 Partir du modèle et du répertoire `openshift` de la **même préversion** que l’image Linux amd64. Utiliser Node 24 pour le rendu. Le guide de la préversion décrit le transfert vers le registre et la récupération du digest. Le projet cible doit posséder un Secret Opaque, par exemple `canevif-oidc`, avec la clé **client-secret**. Son nom doit être distinct des Secrets d’appels. L’équipe d’exploitation le provisionne indépendamment des manifestes.
 
 Depuis le répertoire contenant `openshift/` et `server/`, fournir dans le shell les variables non sensibles suivantes. `IMAGE_REPOSITORY` désigne le dépôt sans tag, `IMAGE_SHA256` le digest du registre sans son préfixe, `ROUTE_HOST` le nom DNS sans schéma, `STORAGE_CLASS` la classe du PVC, `OIDC_ISSUER` et `OIDC_CLIENT_ID` les valeurs enregistrées. Les exemples utilisent Bash. Contrôler le projet actif avant l’admission.
+
+La commande ci-dessous prépare le **mode manuel**. Pour le **mode automatique**, ajouter `--auto-login` juste après `--secret-name canevif-oidc`, avant la barre de continuation. Le script écrit `MONAPP_OIDC_AUTO_LOGIN` dans le Deployment avec la valeur `0` ou `1`. La variable du shell ne pilote pas le rendu OpenShift.
 
 ```bash
 set -euo pipefail
@@ -45,31 +62,59 @@ Le rendu ajoute un seul montage en lecture seule sur le conteneur `monapp`. La c
 oc apply -f canevif-oidc.json
 oc rollout status deployment/monapp
 curl --fail --silent --show-error "https://$ROUTE_HOST/api/health"
+curl --fail --silent --show-error "https://$ROUTE_HOST/api/auth/oidc/config"
 ```
 
 ## 3. Déployer avec Docker Compose
 
 Charger l’image de la préversion et vérifier son identifiant avec le reçu. Utiliser une version récente de Compose qui gère [la suppression de la construction héritée avec `!reset`](https://docs.docker.com/reference/compose-file/merge/). L’instance écoute sur `127.0.0.1:4173`. Prévoir un proxy HTTPS sur cet hôte. Conserver le nom du projet Compose existant si une instance doit retrouver son volume. Pour un essai isolé, choisir un nom dédié.
 
-Définir `CANEVIF_IMAGE` avec le tag local chargé, `MONAPP_PUBLIC_ORIGIN`, `MONAPP_OIDC_ISSUER`, `MONAPP_OIDC_CLIENT_ID` et `CANEVIF_OIDC_SECRET_PATH`. Cette dernière variable est le **chemin absolu** du fichier fourni par le coffre sur l’hôte. Vérifier aussi sa cible réelle hors dépôt et hors contexte de construction. Elle doit être lisible par l’UID 1000 ou son groupe 0 et protégée des autres utilisateurs. Le [secret Compose](https://docs.docker.com/compose/how-tos/use-secrets/) est monté dans `/run/secrets/canevif-oidc`. Depuis le dossier des deux fichiers Compose, lancer les commandes suivantes.
+Dans Bash, exporter `CANEVIF_IMAGE` avec le tag local chargé, `MONAPP_PUBLIC_ORIGIN`, `MONAPP_OIDC_ISSUER`, `MONAPP_OIDC_CLIENT_ID` et `CANEVIF_OIDC_SECRET_PATH`. Cette dernière variable est le **chemin absolu** du fichier fourni par le coffre sur l’hôte. Vérifier aussi sa cible réelle hors dépôt et hors contexte de construction. Elle doit être lisible par l’UID 1000 ou son groupe 0 et protégée des autres utilisateurs. Le [secret Compose](https://docs.docker.com/compose/how-tos/use-secrets/) est monté dans `/run/secrets/canevif-oidc`.
+
+Dans le même shell, choisir le mode **avant** de lancer Compose. Vérifier également les valeurs fournies par le fichier `.env`, s’il existe.
+
+- **Automatique** — exécuter `export MONAPP_OIDC_AUTO_LOGIN=1`.
+- **Manuel** — exécuter `export MONAPP_OIDC_AUTO_LOGIN=0`.
+
+Depuis le dossier des deux fichiers Compose, lancer les commandes suivantes.
 
 ```bash
 docker compose -f compose.yaml -f compose.oidc.yaml config --quiet
-docker compose -f compose.yaml -f compose.oidc.yaml up -d --no-build --pull never
+docker compose -f compose.yaml -f compose.oidc.yaml up -d --wait --no-build --pull never
 docker compose -f compose.yaml -f compose.oidc.yaml ps
 curl --fail --silent --show-error "$MONAPP_PUBLIC_ORIGIN/api/health"
+curl --fail --silent --show-error "$MONAPP_PUBLIC_ORIGIN/api/auth/oidc/config"
 ```
 
-Le préchargement du volume peut créer un fichier de base vide sur un volume neuf. Le serveur refuse une configuration OIDC incomplète avant d’ouvrir SQLite. Au démarrage, une erreur sur le fichier invite à en vérifier le chemin, le montage, le format et les droits, sans afficher son contenu.
+Le préchargement du volume peut créer un fichier de base vide sur un volume neuf. La commande `config --quiet` contrôle le rendu Compose. Le serveur valide `MONAPP_OIDC_AUTO_LOGIN` avant d’ouvrir SQLite. Il refuse toute valeur explicite autre que `0` ou `1`, y compris une chaîne vide. Une configuration OIDC incomplète ou le mode automatique sans OIDC bloque également le démarrage. Au démarrage, une erreur sur le fichier invite à en vérifier le chemin, le montage, le format et les droits, sans afficher son contenu.
 
 ## 4. Vérifier la connexion et les droits
 
+Après le démarrage, `/api/health` contrôle le service. Sur `/api/auth/oidc/config`, vérifier que `enabled` vaut `true` et que `autoLogin` apparaît avec la valeur `true` uniquement en mode automatique. Ces contrôles ne contactent pas le fournisseur. Poursuivre les essais dans des profils de navigateur distincts.
+
+### Essai du mode automatique
+
+1. **Nouvelle identité.** Avec une session ouverte chez le fournisseur mais aucune session Canevif, ouvrir la racine du site. Vérifier l’arrivée sur **Mes tableaux**. Le nouveau compte n’a aucun mot de passe Canevif. Aucune invitation, appartenance ou attribution de rôle ne découle de la connexion. Sans adresse vérifiée exploitable et en l’absence de conflit, le compte reçoit un identifiant aléatoire en `@oidc.invalid`. Cette adresse ne reçoit aucun message.
+2. **Identité connue.** Revenir avec le même émetteur et le même sujet (`iss`, `sub`). Vérifier que les tableaux et les droits sont identiques, même si le nom ou l’adresse a changé chez le fournisseur. Un compte suspendu reste inaccessible.
+3. **Adresse déjà utilisée.** Essayer une identité encore inconnue dont l’adresse correspond au compte local. Canevif demande de confirmer l’association avec l’adresse et le mot de passe de ce compte, sur l’origine Canevif, dans le navigateur qui vient de réussir le SSO. Vérifier le refus d’un autre compte et la possibilité d’annuler. Recommencer puis confirmer. Les tableaux et les droits existants restent attachés au même compte, accessible par SSO et par mot de passe. Une adresse identique seule ne permet jamais une fusion.
+4. **Retour et annulation.** Vérifier qu’une session Canevif active reste ouverte. Essayer une invitation et un lien visiteur. Ils doivent garder leur parcours, sans transmettre le lien au fournisseur. Annuler la connexion, revenir en arrière ou se déconnecter volontairement. L’écran de connexion doit rester accessible sans nouvelle redirection automatique.
+
+### Essai du mode manuel
+
 1. Sur l’origine HTTPS, ouvrir un compte Canevif de test existant et utiliser **Associer une identité d’organisation** depuis la bibliothèque. Confirmer le mot de passe Canevif, choisir **Associer mon identité** et terminer la réauthentification chez le fournisseur.
 2. Fermer la session. Dans un autre profil de navigateur, choisir **Se connecter avec mon organisation**. Vérifier l’identité retrouvée et les tableaux autorisés. Avec une identité non associée, vérifier le refus de connexion. En cas d’échec, vérifier l’émetteur exact, le retour déclaré, la stabilité du sujet et les paramètres de réauthentification.
-3. Vérifier qu’un lecteur reste lecteur, qu’un membre non invité ne voit pas un tableau privé, que les mises à jour WSS arrivent en direct et qu’un lien visiteur respecte les droits du tableau. Les paramètres des liens sans compte restent distincts de ceux du SSO.
-4. Si le fournisseur ou le secret est indisponible, la seule réponse de `/api/health` ne prouve pas une connexion réussie. Refaire le parcours utilisateur après chaque rotation. Recréer le conteneur Compose ou redémarrer le Deployment après le remplacement du secret. Conserver l’ancienne version dans le coffre jusqu’à la confirmation du nouveau parcours.
 
-## 5. Rendre le SSO obligatoire pour une organisation
+Dans les deux modes, vérifier qu’un lecteur reste lecteur, qu’un utilisateur sans accès ne voit pas un tableau privé, que les mises à jour WSS arrivent en direct et qu’un lien visiteur respecte les droits du tableau.
+
+## 5. Récupérer l’accès et revenir au mode manuel
+
+- **Fournisseur indisponible ou tentative interrompue.** Ouvrir `/?login=local` sur le site Canevif pour utiliser un mot de passe existant. Ce chemin ne donne aucun mot de passe à un compte créé par SSO et ne contourne aucune politique obligatoire. Pour un compte exclusivement SSO, rétablir l’accès chez le fournisseur avec le même émetteur et le même sujet, puis utiliser **Se connecter avec mon organisation**.
+- **Association impossible.** La tentative entière expire après cinq minutes ou lors d’un redémarrage. Vérifier l’identité sélectionnée, fermer toute autre session Canevif de ce navigateur et recommencer depuis le bouton SSO. En cas de compte géré, suspendu ou déjà associé à un autre sujet, faire vérifier la situation par l’administrateur. Ne jamais modifier les associations directement en base.
+- **Erreur de connexion ou rotation du secret.** Vérifier le profil OIDC, le retour HTTPS exact, l’heure et la confiance TLS. Après un remplacement du secret, recréer le conteneur avec `up -d --wait --force-recreate --no-build --pull never` en conservant les deux options `-f`, ou redémarrer le Deployment OpenShift. Refaire le parcours utilisateur avant de retirer l’ancienne version du coffre. Exclure des diagnostics les URL de retour complètes, cookies, mots de passe, codes et jetons.
+
+**Pour arrêter la connexion automatique**, garder le même profil OIDC, la base et la politique d’organisation éventuelle. Sur Compose, définir `export MONAPP_OIDC_AUTO_LOGIN=0` puis reprendre la procédure `config` et `up` ci-dessus. Sur OpenShift, refaire le rendu à partir du manifeste de base sans `--auto-login`, vérifier puis appliquer le nouveau manifeste. Vérifier l’absence du champ `autoLogin` et tester le bouton SSO avec un compte déjà lié. Cette opération conserve les comptes et les associations sans migration. Retirer entièrement OIDC empêcherait les comptes exclusivement SSO de se reconnecter.
+
+## 6. Rendre le SSO obligatoire pour une organisation
 
 Ne pas activer ce mode sur une base neuve. Vérifier d’abord la liaison du propriétaire, la récupération d’une preuve récente et le [précontrôle de la politique](runbook.md#démarrage-avec-une-politique-sso-obligatoire-déjà-préparée). La préparation se fait hors ligne sur une copie indépendante, après arrêt des écrivains et sauvegarde vérifiée. Le script est livré dans l’image et dans les sources. [Préparer le registre](runbook.md#préparer-le-registre-sur-une-nouvelle-copie-hors-ligne)
 
