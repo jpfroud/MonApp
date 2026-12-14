@@ -2076,12 +2076,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       new RequestError(409, 'sticky_lock_incomplete_group', 'Sélectionnez tous les post-it de chaque groupe.'));
   }
 
-  function requireStickyLockBoard(boardId, userId, scope, principal, breakoutActive) {
+  function requireStickyLockBoard(boardId, userId, scope, principal, contextBlocked) {
     requireFacilitatorLockPrincipal(userId, principal);
     requireCurrentSession(userId, principal.sessionHash, Date.now());
     const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
-    if (privateWorkshop.isActive(boardId) || breakoutActive) {
-      throw new RequestError(409, 'sticky_lock_workshop', 'Terminez le tour privé ou l’atelier en sous-groupes pour modifier ces verrous.');
+    if (privateWorkshop.isActive(boardId) || contextBlocked) {
+      throw new RequestError(409, 'sticky_lock_workshop', 'Terminez le tour privé, la présentation ou les sous-groupes pour modifier ces verrous.');
     }
     return board;
   }
@@ -5247,10 +5247,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { receipt, commits };
       });
     },
-    changeStickyLocks(boardId, userId, input, principal, breakoutActive) {
+    changeStickyLocks(boardId, userId, input, principal, contextBlocked) {
       const result = transaction(() => {
         const { requestId, draftScope, items } = input;
-        const board = requireStickyLockBoard(boardId, userId, draftScope, principal, breakoutActive);
+        const board = requireStickyLockBoard(boardId, userId, draftScope, principal, contextBlocked);
         const digest = createHash('sha256').update(signature(input)).digest('hex');
         const previous = statement.operationById.get(boardId, userId, requestId, draftScope, requestId);
         const changes = items.filter(({ locked, expectedLocked }) => locked !== expectedLocked);

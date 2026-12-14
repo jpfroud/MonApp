@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { connectBoard } from '../product/support.mjs';
 import { grantByApi, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -302,6 +303,36 @@ test('mixed selection locks never override a facilitator lock, including from th
   await expect(page.getByText('Le propriétaire doit lever le verrou d’animation dans les propriétés de l’objet.', { exact: true })).toBeVisible();
   await check(1, [false, true]);
   expect((await (await page.request.get(lockPath, { headers })).json()).mode).toBe('facilitator');
+});
+
+test('a shared presentation suspends mixed lock undo without consuming it', async ({ page, context, baseURL }) => {
+  const { before, path, commands, check, canvas, position } = await selectionFixture(page, ['text', 'rect', 'frame']);
+  const session = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const peer = connectBoard(baseURL, path.split('/').at(-1), session.name + '=' + session.value);
+  try {
+    await peer.open;
+    const { draftScope } = await peer.next(message => message.type === 'snapshot');
+    await canvas.press('Escape');
+    await canvas.click({ position: position(0) });
+    await canvas.click({ position: position(1), modifiers: ['Control'] });
+    await expect(button(page, lockSelection)).toBeVisible();
+    await button(page, lockSelection).click();
+    await check(2, [true, true, false]);
+    await expect(button(page, unlockSelection)).toBeVisible();
+    peer.send({ type: 'shared-presentation-start', draftScope });
+    const { presentation } = await peer.next(message => message.type === 'shared-presentation' && message.presentation);
+    await expect(button(page, 'Rejoindre la présentation')).toBeVisible();
+    await expect(button(page, unlockSelection)).toHaveCount(0);
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect(page.getByText('Terminez la présentation avant de modifier les verrous de la sélection.', { exact: true })).toBeVisible();
+    expect(commands).toHaveLength(1);
+    await check(2, [true, true, false]);
+    peer.send({ type: 'shared-presentation-stop', draftScope, id: presentation.id });
+    await expect(button(page, unlockSelection)).toBeVisible();
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await check(4, [false, false, false]);
+    expect(commands[1].observedRevision).toBe(before.revision + 2);
+  } finally { await peer.close(); }
 });
 
 test('ordinary sticky lock batches work from the shortcut, toolbar and menu and round-trip through history', async ({ page }) => {

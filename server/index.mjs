@@ -1438,7 +1438,8 @@ export function createMonAppServer({
           requireFacilitatorLockPrincipal(user.id, principal);
           const input = stickyLockBatchInput(await readJson(request, false, 8192));
           requirePrincipalSession(request, principal);
-          const { receipt, commits } = store.changeStickyLocks(boardId, user.id, input, principal, live.hasActiveBreakout(boardId));
+          const blocked = input.selection ? live.nativeObjectEditContextBlocked(boardId) : live.hasActiveBreakout(boardId);
+          const { receipt, commits } = store.changeStickyLocks(boardId, user.id, input, principal, blocked);
           if (commits) live.publishOperations(boardId, commits);
           return json(response, commits ? 201 : 200, { receipt });
         }

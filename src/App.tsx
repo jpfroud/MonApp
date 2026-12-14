@@ -7725,6 +7725,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const changeSelectionLocks = useCallback(async (batch: Omit<StickyLockBatchInput, 'requestId' | 'draftScope'>,
     history?: HistoryEntry, direction?: 'undo' | 'redo') => {
     const { items, selection } = batch;
+    const blockedByPresentation = () => selection && (diagramPresentation.current.local
+      || diagramPresentation.current.shared || diagramPresentation.current.offerId);
+    if (blockedByPresentation()) {
+      setNotice('Terminez la présentation avant de modifier les verrous de la sélection.');
+      return;
+    }
     const scope = sync.draftScope;
     const connection = socket.current;
     if (!canEdit || !(selection ? sync.selectionLockBatches : sync.stickyLockBatches) || !scope || !sync.ready || !sync.writeAllowed || sync.terminal
@@ -7758,6 +7764,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     try {
       for (let retry = true; ; retry = false) {
         try {
+          if (!current() || blockedByPresentation()) return;
           const { receipt } = await request<{ receipt: StickyLockBatchReceipt }>(noteClusterPath + '/object-lock', 'POST', input,
             AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]), { 'X-MonApp-Account': user.id });
           if (!current()) return;

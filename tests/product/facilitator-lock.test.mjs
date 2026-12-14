@@ -169,6 +169,28 @@ test('ordinary selection locks reject unsupported objects, hidden objects and st
   assert.deepEqual(await scene(), restored);
 });
 
+test('a shared presentation starting after selection rejects the whole mixed lock batch', async t => {
+  const f = await fixture(t);
+  const object = { ...f.note, id: randomUUID(), type: 'frame', w: 600, h: 420 };
+  assert.equal((await f.write(f.ownerLive, { id: randomUUID(), kind: 'create', object })).type, 'op');
+  const scene = async () => (await f.call(f.owner)).data;
+  const before = await scene();
+  const input = {
+    requestId: randomUUID(), draftScope: f.editorLive.scope, selection: true, observedRevision: before.revision,
+    items: [f.text, f.rectangle].map(({ id }) => ({ objectId: id, expectedLocked: false, locked: true })),
+  };
+  const submit = () => f.call(f.editor, '/object-lock', 'POST', input);
+  f.ownerLive.send({ type: 'shared-presentation-start', draftScope: f.ownerLive.scope });
+  const { presentation } = await f.editorLive.next(message => message.type === 'shared-presentation' && message.presentation);
+  const result = await submit();
+  assert.equal(result.status, 409);
+  assert.equal(result.data.code, 'sticky_lock_workshop');
+  assert.deepEqual(await scene(), before);
+  f.ownerLive.send({ type: 'shared-presentation-stop', draftScope: f.ownerLive.scope, id: presentation.id });
+  await f.editorLive.next(message => message.type === 'shared-presentation' && !message.presentation);
+  assert.equal((await submit()).status, 201);
+});
+
 test('ordinary sticky lock batches apply minimally with a durable receipt and preserve every facilitator lock', async t => {
   const f = await fixture(t);
   const reader = await f.connect(f.reader, 'stickyLockBatches');
