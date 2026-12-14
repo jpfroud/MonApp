@@ -23,3 +23,5 @@ Le menu membre identifie la sélection visible et confirmée. Au geste, le clien
 Sous Node.js 24.22.3, le typage et le build Vite ont réussi. Les 21 tests produit des fichiers `board-plain-text`, `frame-clipboard`, `board-rich-text-clipboard`, `board-text-csv` et `table-csv` sont passés. Les cinq parcours Playwright dédiés sont passés dans Chromium, Firefox et WebKit. Cinq régressions Chromium de `canvas-context-menu.spec.mjs` couvrent aussi le retrait du droit d’édition, la navigation par initiale, le CSV, le focus et le collage natif.
 
 Le collage réel dans un champ d’un autre onglet a été vérifié sur Chromium. Les autres contrôles de la nouvelle commande interceptent l’écriture avec des données synthétiques. Le rendu dans Word et dans les différents tableurs reste à vérifier en recette. Ces essais ciblés ne couvrent pas la CI complète ni la revue indépendante.
+
+Si plusieurs objets produisent un texte dont la première ligne vaut exactement `MonApp/1`, la copie ajoute aussi une apostrophe au début. Le collage ne peut alors pas interpréter les lignes suivantes comme des objets natifs. La copie d’une note unique et les autres lignes restent inchangées.

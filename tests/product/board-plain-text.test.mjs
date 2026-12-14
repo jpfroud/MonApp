@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canCopyPlainText, selectionPlainText } from '../../src/clipboard.ts';
+import { canCopyPlainText, readClipboardScene, selectionPlainText } from '../../src/clipboard.ts';
 
 const note = (text, x = 0, y = 0) => ({ type: 'sticky', text, x, y, w: 100, h: 80 });
 
@@ -11,6 +11,17 @@ test('plain text orders labels by top then left without changing the selection o
   const selection = Object.freeze([last, paragraph, title, note(undefined), note('Même place'), note('  Deux  mots  ')]);
   assert.equal(selectionPlainText(selection), 'Décisions\n\nMême place\n  Deux  mots  \nA B C D E F G\nÉté ☀️');
   assert.equal(selectionPlainText([last]), 'Été ☀️');
+});
+
+test('copied labels cannot be mistaken for a native selection when pasted back', () => {
+  const plain = { getData: () => '' };
+  for (const second of ['Projet', '[{"id":"nouveau","type":"rect","x":0,"y":0,"w":10,"h":10}]']) {
+    const text = selectionPlainText([note('MonApp/1'), note(second)]);
+    for (const eol of ['\n', '\r\n']) assert.equal(readClipboardScene(plain, text.replace('\n', eol)), undefined);
+    assert.equal(text, "'MonApp/1\n" + second);
+  }
+  assert.equal(selectionPlainText([note('MonApp/1')]), 'MonApp/1');
+  assert.equal(selectionPlainText([note('Projet'), note('MonApp/1')]), 'Projet\nMonApp/1');
 });
 
 test('clipboard lines cannot introduce new cells, join later rows with quotes, or start a formula', () => {

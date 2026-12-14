@@ -89,7 +89,9 @@ export function selectionPlainText(objects: readonly BoardObject[]): string {
     const visible = line.replace(/^[\s\p{Cf}]+/u, '');
     return requiresCsvFormulaEscape(visible) || visible.startsWith('"') ? "'" + line : line;
   });
-  const text = rows.join('\n');
+  // A pair of labels can otherwise look like the native object clipboard payload.
+  const plain = rows.join('\n');
+  const text = plain.startsWith(prefix) ? "'" + plain : plain;
   if (text.length > lengthLimit) throw new Error('La sélection dépasse la taille disponible dans le presse-papiers.');
   return text;
 }
