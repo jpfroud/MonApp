@@ -109,18 +109,16 @@ export function isWorkshopCopySource(object, allowGroup = false) {
 }
 
 export function isWorkshopMixedCopySource(object) {
-  if (!isLocalCopySource(object) || !object.groupId || object.rotation || object.rotationActive) return false;
+  if (!isLocalCopySource(object) || object.rotation || object.rotationActive) return false;
   if (object.type === 'sticky') return !object.stickySketch?.length;
   if (object.type === 'text') return true;
   if (object.type === 'rect') return object.shape == null || ['rectangle', 'rounded-rectangle'].includes(object.shape);
   return object.type === 'ellipse' && (object.shape == null || object.shape === 'ellipse');
 }
 
-export function isWorkshopMixedCopyGroup(objects) {
-  const groupId = objects[0]?.groupId;
-  return Boolean(groupId && objects.every(object => object.groupId === groupId)
-    && objects.some(({ type }) => type === 'rect' || type === 'ellipse')
-    && objects.some(({ type }) => type === 'sticky' || type === 'text'));
+export function hasWorkshopMixedTypes(objects) {
+  return objects.some(({ type }) => type === 'rect' || type === 'ellipse')
+    && objects.some(({ type }) => type === 'sticky' || type === 'text');
 }
 
 export function workshopShapeCopyInput(value) {

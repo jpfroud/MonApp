@@ -509,7 +509,7 @@ test('workshop duplication preserves one complete mixed group and refuses incomp
   assert.equal((await copy({ ...input, observedRevision: 0 })).data.code, 'workshop_shape_copy_changed');
   assert.equal((await copy({ ...input, items: items([rectangle, note]) })).data.code, 'rich_copy_referenced');
   assert.equal((await copy({ ...input, items: items([note, paragraph]) })).data.code, 'workshop_shape_copy_unavailable');
-  assert.equal((await copy({ ...input, items: items([...sources, loose]) })).data.code, 'workshop_shape_copy_unavailable');
+  assert.equal((await copy({ ...input, items: items([rectangle, loose]) })).data.code, 'rich_copy_referenced');
   assert.equal((await copy({ ...input, items: items([triangle, triangleNote]) })).data.code, 'workshop_shape_copy_unavailable');
   assert.equal((await copy({ ...input, items: items([sketchShape, sketchNote]) })).data.code, 'workshop_shape_copy_unavailable');
   assert.deepEqual(await f.scene(), before);
@@ -576,4 +576,58 @@ test('workshop duplication preserves one complete mixed group and refuses incomp
   assert.deepEqual(restoredObjects, objects.map((item, index) => ({
     ...item, id: restoredObjects[index].id, groupId: restoredObjects[0].groupId,
   })));
+});
+
+test('a mixed workshop selection keeps loose objects and distinct complete groups in a single transaction', async t => {
+  const f = await fixture(t);
+  const [owner, editor] = await Promise.all([f.open(f.owner, 'duplicate-mixed'), f.open(f.editor, 'duplicate-mixed')]);
+  const groupA = randomUUID();
+  const groupB = randomUUID();
+  const loose = [object('rect'), object('sticky', { text: 'Note libre', tags: ['idée'] }), object('text', { text: 'Texte libre' })];
+  const groupedNote = object('sticky', { groupId: groupB });
+  const sources = [...loose, object('ellipse', { groupId: groupA }), object('text', { groupId: groupA }),
+    object('rect', { groupId: groupB }), groupedNote,
+    ...Array.from({ length: 25 }, (_, i) => object('sticky', { x: 400 * (i + 1) }))];
+  const incompatible = [object('line'), object('rect', { shape: 'triangle' }), object('rect', { rotation: 20 }),
+    object('sticky', { stickySketch: [[[200, 300], [720, 340]]] })];
+  for (const source of [...sources, ...incompatible]) assert.equal((await f.send(owner, create(source))).type, 'op');
+  const original = object('sticky', { text: 'Source externe' });
+  const imported = await f.call(f.owner, '/api/boards/import', 'POST', { name: 'Source privée de recette', objects: [original] });
+  assert.equal(imported.status, 201);
+  const linked = await f.call(f.owner, f.endpoint.replace(/workshop\/tools$/, 'synced-copies'), 'POST', {
+    id: randomUUID(), draftScope: owner.snapshot.draftScope, sourceBoardId: imported.data.board.id, sourceObjectId: original.id, x: 120, y: 440,
+  });
+  assert.equal(linked.status, 201);
+  const disabled = { ...allowed, active: true, shapes: false };
+  assert.equal((await f.saveShapes(f.owner, owner.snapshot.draftScope, 0, disabled)).status, 200);
+  const before = await f.scene();
+  const command = objects => ({ draftScope: editor.snapshot.draftScope, observedRevision: before.revision, workshopVersion: 1,
+    mixed: true, items: objects.map(({ id }) => ({ sourceId: id, requestId: randomUUID(), objectId: randomUUID() })) });
+  const copy = (data, actor = f.editor) => f.call(actor, f.endpoint.replace(/tools$/, 'duplicate-shapes'), 'POST', data);
+  const input = command(sources);
+  assert.equal((await copy(input, f.viewer)).status, 403);
+  assert.equal((await copy(command([...sources, f.image]))).status, 400);
+  assert.equal((await copy(command(sources.filter(source => source !== groupedNote)))).data.code, 'rich_copy_referenced');
+  for (const source of [...incompatible, f.image, { id: linked.data.copyId }]) {
+    assert.equal((await copy(command([...loose, source]))).data.code, 'workshop_shape_copy_unavailable');
+  }
+  assert.deepEqual(await f.scene(), before);
+
+  const result = await copy(input);
+  assert.equal(result.status, 201);
+  const { receipt } = result.data;
+  const after = await f.scene();
+  assert.equal(after.revision, before.revision + 32);
+  const copies = receipt.objectIds.map(id => after.objects.find(item => item.id === id));
+  const groups = new Map([groupA, groupB].map(groupId => [groupId, copies[sources.findIndex(item => item.groupId === groupId)].groupId]));
+  assert.ok(groups.get(groupA) && groups.get(groupB));
+  assert.equal(new Set([groupA, groupB, ...groups.values()]).size, 4);
+  assert.deepEqual(copies, sources.map(({ id, groupId }, i) => {
+    const source = before.objects.find(item => item.id === id);
+    return { ...source, id: input.items[i].objectId, x: source.x + 28, y: source.y + 28, locked: false,
+      ...(groupId && { groupId: groups.get(groupId) }) };
+  }));
+  await f.restart();
+  assert.deepEqual((await copy(input)).data.receipt, receipt);
+  assert.deepEqual(await f.scene(), after);
 });

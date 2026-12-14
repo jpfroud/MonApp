@@ -8,7 +8,7 @@ import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoA
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { prepareCompetingWrites } from './visitor-note-history.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
-import { createWorkshopTools, initializeWorkshopTools, isWorkshopCopySource, isWorkshopMixedCopyGroup,
+import { createWorkshopTools, hasWorkshopMixedTypes, initializeWorkshopTools, isWorkshopCopySource,
   isWorkshopMixedCopySource, workshopToolRestriction } from './workshop-tools.mjs';
 import { createStickyReactions, stickyReactionsSchema } from './sticky-reactions.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
@@ -2994,7 +2994,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const compatible = mode === 'mixed' ? isWorkshopMixedCopySource(source) : isWorkshopCopySource(source, mode === 'batch');
     if (!compatible || boardSyncedCopies.isLinked(boardId, sourceId, current.created_revision)) {
       throw new RequestError(409, 'workshop_shape_copy_unavailable', mode === 'mixed'
-        ? 'Sélectionnez un groupe de rectangles, d’ellipses, de post-it sans croquis et de paragraphes simples.'
+        ? 'Sélectionnez des rectangles, des ellipses, des post-it sans croquis ou des paragraphes simples.'
         : 'Sélectionnez des rectangles ou des ellipses sans rattachement externe.');
     }
     return { source, generation: current.created_revision };
@@ -3086,8 +3086,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
       const origins = items.map(item => workshopCopySource(board, { ...item, observedRevision }, mixed ? 'mixed' : 'batch'));
       const sources = origins.map(({ source }) => source);
-      if (mixed && !isWorkshopMixedCopyGroup(sources)) {
-        throw new RequestError(409, 'workshop_shape_copy_unavailable', 'Sélectionnez un seul groupe mixte complet.');
+      if (mixed && !hasWorkshopMixedTypes(sources)) {
+        throw new RequestError(409, 'workshop_shape_copy_unavailable', 'Sélectionnez au moins une forme simple et un post-it ou un paragraphe.');
       }
       requireIndependentCopyGroups(boardId, sources);
       const newGroups = new Map();

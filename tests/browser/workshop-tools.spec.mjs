@@ -304,20 +304,26 @@ test('the menu and shortcut duplicate an existing shape while its creation tool 
   } finally { await context.close(); }
 });
 
-for (const mixed of [false, true]) test(`a participant duplicates and undoes a complete ${mixed ? 'mixed' : 'shape'} group while the shape tool is withdrawn`, async ({ browser, baseURL, page }) => {
+for (const [scenario, shapesGrouped, textPlacement] of [
+  ['a complete shape group', true, 'none'],
+  ['a complete mixed group', true, 'grouped'],
+  ['a loose mixed selection', false, 'loose'],
+  ['a group and loose text objects', true, 'loose'],
+]) test(`a participant duplicates and undoes ${scenario} while the shape tool is withdrawn`, async ({ browser, baseURL, page }) => {
   const context = await browser.newContext({ baseURL });
   try {
     const editor = await context.newPage();
     const [, email] = await Promise.all([registerByApi(page, 'Noa Atelier groupe'), registerByApi(editor, 'Jo Atelier groupe')]);
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const groupId = randomUUID();
-    const rectangle = { id: randomUUID(), groupId, type: 'rect', text: 'Repère groupé', x: -250, y: -70, w: 200, h: 140 };
-    const ellipse = { id: randomUUID(), groupId, type: 'ellipse', text: 'Autre repère', x: 70, y: -70, w: 160, h: 100 };
+    const shapeGroup = shapesGrouped ? { groupId: randomUUID() } : {};
+    const textGroup = textPlacement === 'grouped' ? shapeGroup : {};
+    const rectangle = { id: randomUUID(), ...shapeGroup, type: 'rect', text: 'Premier repère', x: -250, y: -70, w: 200, h: 140 };
+    const ellipse = { id: randomUUID(), ...shapeGroup, type: 'ellipse', text: 'Autre repère', x: 70, y: -70, w: 160, h: 100 };
     const url = 'https://example.test/repere';
-    const textObjects = mixed ? [
-      { id: randomUUID(), groupId, type: 'sticky', text: 'Post-it de groupe', x: -250, y: 120, w: 200, h: 140,
+    const textObjects = textPlacement !== 'none' ? [
+      { id: randomUUID(), ...textGroup, type: 'sticky', text: 'Post-it de groupe', x: -250, y: 120, w: 200, h: 140,
         fill: '#ddf4a0', textAlign: 'center', linkUrl: url },
-      { id: randomUUID(), groupId, type: 'text', text: 'Paragraphe de groupe', x: 70, y: 120, w: 200, h: 110, fontSize: 26 },
+      { id: randomUUID(), ...textGroup, type: 'text', text: 'Paragraphe de groupe', x: 70, y: 120, w: 200, h: 110, fontSize: 26 },
     ] : [];
     const sources = [rectangle, ellipse, ...textObjects];
     const textFormats = [rectangle, ...textObjects].map(({ id, text }) =>
@@ -347,35 +353,43 @@ for (const mixed of [false, true]) test(`a participant duplicates and undoes a c
     const canvas = editor.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
     const position = { x: bounds.width / 2 + rectangle.x + 12, y: bounds.height / 2 + rectangle.y + 12 };
-    await canvas.click({ position });
-    await editor.keyboard.press('Control+d');
-    await expect.poll(async () => (await scene()).objects.length).toBe(sources.length * 2);
-    const copied = (await scene()).objects.filter(item => item.groupId !== groupId);
-    expect(copied[0].groupId).toBeTruthy();
-    for (const source of sources) expect(copied.find(({ type }) => type === source.type)).toMatchObject({
-      ...source, id: expect.any(String), groupId: copied[0].groupId, x: source.x + 28, y: source.y + 28,
-    });
-    const expectFormats = async (group) => {
+    const expectCopies = async () => {
+      await expect.poll(async () => (await scene()).objects.length).toBe(sources.length * 2);
+      const copies = (await scene()).objects.filter(item => !sources.some(source => source.id === item.id));
+      const groupId = copies.find(item => item.type === 'rect').groupId;
+      if (shapesGrouped) {
+        expect(groupId).toBeTruthy();
+        expect(groupId).not.toBe(shapeGroup.groupId);
+      }
+      for (const { groupId: originalGroup, ...source } of sources) {
+        const copy = copies.find(item => item.type === source.type);
+        expect(copy).toMatchObject({ ...source, id: expect.any(String), x: source.x + 28, y: source.y + 28 });
+        expect(copy.groupId).toBe(originalGroup ? groupId : undefined);
+      }
       const archive = await readFormats();
       for (const { objectId, format } of textFormats) {
         const type = sources.find(item => item.id === objectId).type;
-        expect(archive).toContainEqual({ objectId: group.find(item => item.type === type).id, format });
+        expect(archive).toContainEqual({ objectId: copies.find(item => item.type === type).id, format });
       }
+      return copies;
     };
-    await expectFormats(copied);
+    const selectAll = textPlacement === 'loose';
+    if (selectAll) await canvas.press('Control+a');
+    else await canvas.click({ position });
+    await editor.keyboard.press(shapesGrouped ? 'Control+d' : 'Meta+d');
+    const copied = await expectCopies();
 
     await button(editor, 'Annuler (Ctrl+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
     await button(editor, 'Rétablir (Ctrl+Maj+Z)').click();
-    await expect.poll(async () => (await scene()).objects.length).toBe(sources.length * 2);
-    const restored = (await scene()).objects.filter(item => item.groupId !== groupId);
-    expect(new Set(restored.map(({ groupId }) => groupId)).size).toBe(1);
-    expect(restored[0].groupId).not.toBe(copied[0].groupId);
-    await expectFormats(restored);
+    const restored = await expectCopies();
+    expect(restored.some(item => copied.some(copy => item.id === copy.id))).toBe(false);
+    if (shapesGrouped) expect(restored.find(item => item.groupId).groupId).not.toBe(copied.find(item => item.groupId).groupId);
 
+    if (selectAll) await canvas.press('Control+a');
     await canvas.click({ button: 'right', position });
     const menu = editor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
     await menu.getByRole('menuitem', { name: 'Dupliquer', exact: true }).click();
-    await expect.poll(async () => (await scene()).objects.length).toBe(sources.length * 3);
+    await expect.poll(async () => (await scene()).objects.length).toBe(sources.length * (selectAll ? 4 : 3));
   } finally { await context.close(); }
 });

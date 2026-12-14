@@ -8,6 +8,6 @@ export type WorkshopShapeBatchReceipt = { requestId: string; objectIds: string[]
 export const workshopShapeBatchLimit: number;
 export function isWorkshopCopySource(object: unknown, allowGroup?: boolean): boolean;
 export function isWorkshopMixedCopySource(object: unknown): boolean;
-export function isWorkshopMixedCopyGroup(objects: { type: string; groupId?: string | null }[]): boolean;
+export function hasWorkshopMixedTypes(objects: { type: string }[]): boolean;
 export function isWorkshopShapeTool(type: unknown): boolean;
 export function isWorkshopToolsState(value: unknown): value is WorkshopToolsState;

@@ -83,7 +83,7 @@ import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarg
 import { isLabelRotationType, isShapeRotationTarget, rotatedShapeBounds, shapeRotationDegrees, type RotatableObject } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor, isTextBackgroundTarget } from '../server/text-background.mjs';
 import { imageSizeBatchType, imageSizeWithinCanvas, isImageSizeTarget, proportionalImageSize, type ImageSizeGuard } from '../server/image-sizing.mjs';
-import { isWorkshopCopySource, isWorkshopMixedCopyGroup, isWorkshopMixedCopySource, isWorkshopShapeTool, isWorkshopToolsState,
+import { hasWorkshopMixedTypes, isWorkshopCopySource, isWorkshopMixedCopySource, isWorkshopShapeTool, isWorkshopToolsState,
   workshopShapeBatchLimit, type WorkshopShapeBatchInput,
   type WorkshopShapeBatchReceipt, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt, type WorkshopToolsSelection,
   type WorkshopToolsState } from '../server/workshop-tools.mjs';
@@ -8748,14 +8748,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const mixed = retry && 'items' in attempt.input ? attempt.input.mixed === true
         : selection.some(({ type }) => type === 'sticky' || type === 'text');
       if (mixed && !sync.workshopShapeBatchMixed) {
-        setNotice('La duplication d’un groupe mixte demande une version du serveur compatible.');
+        setNotice('La duplication d’une sélection mixte demande une version du serveur compatible.');
         return;
       }
       if (!selectionReplicationAccess() || selection.length > workshopShapeBatchLimit
-        || (mixed && !isWorkshopMixedCopyGroup(selection))
+        || (mixed && !hasWorkshopMixedTypes(selection))
         || selection.some(object => !(mixed ? isWorkshopMixedCopySource(object) : isWorkshopCopySource(object, selection.length > 1))
           || linkedCopyIds.has(object.id) || sync.pendingByObject.has(object.id))) {
-        setNotice(mixed ? 'Sélectionnez le groupe complet, avec des formes et des textes simples ou des post-it sans croquis.'
+        setNotice(mixed ? 'Sélectionnez des formes simples, des paragraphes ou des post-it sans croquis, avec tous les membres de chaque groupe.'
           : 'Sélectionnez des rectangles ou des ellipses déverrouillés, avec tous les membres de leur groupe.');
         return;
       }
