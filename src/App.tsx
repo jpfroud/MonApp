@@ -11741,6 +11741,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const imageSizeReference = sizeableImages?.find(image => image.id === selectedIds[0]);
   const imageSizeAvailable = !!imageSizeReference && imageSizeChoices(imageSizeReference).length > 0;
   const lockSelection = getSelection();
+  const workshopLockChoices = panel === 'workshop' && board.role === 'owner' && canPlaceNote && status === 'live'
+    && sync.selectionLockBatches && !presentationOpen && !sharedPresentation && !presentationOffer && !breakoutSession
+    && !pendingSelectionLock && sync.draftScope;
+  function workshopLockTargets() {
+    if (!workshopLockChoices || sync.draftScope !== workshopLockChoices || !sync.ready || !sync.writeAllowed) return [];
+    const result: BoardObject[] = [];
+    for (const { id } of mindMapView.objects) {
+      const current = sync.objects.get(id);
+      if (current && !linkedCopyIds.has(id) && !mindMapView.hidden.has(id) && !sync.pendingByObject.has(id)
+        && isSelectionLockTarget(current, canvasBounds?.bounds)) result.push(current);
+    }
+    return result;
+  }
   const canFormatStickySelection = canPlaceNote && canReplicateContent && (sync.stickyFillBatches || sync.stickyTextSizeBatches || sync.stickyTypographyBatches)
     && !breakoutSession && !sharedPresentation && !presentationOffer && lockSelection.length >= 2 && lockSelection.length <= 200
     && lockSelection.length === selectedIds.length && arrangementSelection.length === selectedIds.length
@@ -13528,6 +13541,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {panel === 'workshop' && !loggingOut && (BoardWorkshop ? <BoardWorkshop key={`${board.id}/${user.id}`} boardId={board.id}
           role={board.role} accountId={user.id} privateRevision={privateWorkshopRevision}
           allowActivityAudience={allowActivityAudience && board.role === 'owner'} activityAudienceOrganization={Boolean(board.organizationId)}
+          locks={workshopLockChoices ? {
+            read: workshopLockTargets, selected: lockSelection,
+            select: items => {
+              setTool('select');
+              setPlacingNote(null);
+              onSelection(items.map(item => item.id));
+              if (items.length === 1) setPanel(compactBoard ? null : 'properties');
+            },
+            apply: (items, locked) => {
+              if (workshopLockChoices !== sync.draftScope || !sync.selectionLockBatches || items.length !== selectedIds.length
+                || items.some((item, index) => selectedIds[index] !== item.id || sync.objects.get(item.id) !== item || sync.pendingByObject.has(item.id))) return;
+              void changeSelectionLocks({ observedRevision: sync.revision, selection: true,
+                items: items.map(item => ({ objectId: item.id, locked, expectedLocked: Boolean(item.locked) })) });
+            },
+          } : undefined}
           tools={workshopTools && { state: workshopTools, canSet: board.role === 'owner' && canEdit && status === 'live', save: changeWorkshopTools }}
           draftScope={canEdit && status === 'live' ? sync.draftScope : undefined} attemptCache={activityResultAttempts}
           getCenter={getViewCenter} onInserted={onSelection}/>
