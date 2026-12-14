@@ -41,6 +41,7 @@ import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { deletedObjectRestoreInput, historyFilter } from './deleted-objects.mjs';
 import { documentSuggestionBodyLimit, documentSuggestionInput } from './document-suggestions.mjs';
 import { facilitatorLockChange, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
+import { facilitatorLockBatchInput } from './facilitator-lock-batches.mjs';
 import { stickyLockBatchInput } from './sticky-lock-batch.mjs';
 import { stickyUnlockAllInput } from './sticky-unlock-all.mjs';
 import { frameStageBodyLimit, frameStageRevealInput, frameStageSaveInput } from './frame-stages.mjs';
@@ -1417,6 +1418,17 @@ export function createMonAppServer({
         return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels, cellFormats }));
       }
       case 'object-lock': {
+        if (!itemId && url.search === '?facilitator=1' && (method === 'POST' || method === 'PUT')) {
+          const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+          requireFacilitatorLockPrincipal(user.id, principal);
+          const input = facilitatorLockBatchInput(await readJson(request, false, 8192), method === 'PUT');
+          requirePrincipalSession(request, principal);
+          const blocked = live.nativeObjectEditContextBlocked(boardId);
+          const { preview, receipt, commits } = store.facilitatorLockBatch(boardId, user.id, input, principal, blocked);
+          if (preview) return json(response, 200, { preview });
+          if (commits) live.publishOperations(boardId, commits);
+          return json(response, commits ? 201 : 200, { receipt });
+        }
         if (!itemId && url.search === '?all=1' && (method === 'GET' || method === 'POST')) {
           const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
           requireFacilitatorLockPrincipal(user.id, principal);

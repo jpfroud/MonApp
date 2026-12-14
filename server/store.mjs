@@ -36,6 +36,7 @@ import { connectorAttachmentAnchor, connectorAttachmentChanged, connectorAttachm
 import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
 import { isSelectionLockTarget } from './sticky-lock-batch.mjs';
 import { createFacilitatorLocks, initializeFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
+import { createFacilitatorLockBatches } from './facilitator-lock-batches.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
@@ -629,7 +630,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ${visitorObjectFormats}
       WHERE object.board_id = :boardId AND object.id = touched.value AND object.deleted = 0`,
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
-    stickyClearChangedSince: `WITH targets AS (SELECT value AS id FROM json_each(:ids))
+    objectsChangedSince: `WITH targets AS (SELECT value AS id FROM json_each(:ids))
       SELECT 1 FROM board_operations WHERE board_id = :boardId AND revision > :revision
         AND coalesce(json_extract(payload, '$.objectId'), json_extract(payload, '$.object.id')) IN (SELECT id FROM targets)
       UNION ALL SELECT 1 FROM board_visitor_operations WHERE board_id = :boardId AND revision > :revision
@@ -2063,6 +2064,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardCanvasBounds = createBoardCanvasBounds(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const stickyUnlockAll = createStickyUnlockAll(db, {
     canvasBounds: boardCanvasBounds.read, linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
+  });
+  const prepareFacilitatorLockBatch = createFacilitatorLockBatches({
+    canvasBounds: boardCanvasBounds.read,
+    changedSince: (boardId, revision, ids) => statement.objectsChangedSince.get({ boardId, revision, ids: JSON.stringify(ids) }),
+    previousOperation: (boardId, userId, id, scope) => statement.operationById.get(boardId, userId, id, scope, id),
+    readTarget(boardId, objectId, bounds) {
+      const row = statement.objectById.get(boardId, objectId);
+      if (!row || row.deleted || !isSelectionLockTarget(JSON.parse(row.payload), bounds)
+        || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) return null;
+      return facilitatorLocks.state(boardId, objectId, row);
+    },
   });
 
   function requireLockSelection(board, { items, observedRevision, selection }) {
@@ -4469,7 +4481,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function checkStickyClearBatch(board, { direction, observedRevision, items }) {
     const boardId = board.id;
     const ids = JSON.stringify(items.map(item => item.objectId));
-    if (observedRevision > board.revision || statement.stickyClearChangedSince.get({ boardId, revision: observedRevision, ids })) {
+    if (observedRevision > board.revision || statement.objectsChangedSince.get({ boardId, revision: observedRevision, ids })) {
       throw stickyClearChanged();
     }
     const bounds = boardCanvasBounds.read(boardId).bounds;
@@ -5396,6 +5408,34 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
       if (result.rejection) throw result.rejection;
       return result;
+    },
+    facilitatorLockBatch(boardId, userId, input, principal, contextBlocked) {
+      return transaction(() => {
+        const { requestId, draftScope, mode } = input;
+        const board = requireStickyLockBoard(boardId, userId, draftScope, principal, contextBlocked);
+        if (board.role !== 'owner' || board.owner_id !== userId) throw forbidden();
+        const { preview, receipt, changes, proof } = prepareFacilitatorLockBatch(board, userId, input);
+        if (preview) return { preview };
+        if (!changes) return { receipt };
+        const time = revisionTime();
+        const locked = mode === 'facilitator';
+        const commits = changes.map((state, index) => {
+          const { objectId } = state;
+          const revision = receipt.firstRevision + index;
+          const op = { id: index === 0 ? requestId : randomUUID(), kind: 'update', objectId, patch: { locked } };
+          const payload = operationSignature(index === 0 ? { ...op, facilitatorLockBatch: proof } : op);
+          const entry = operationEntry(boardId, userId, op, draftScope, payload);
+          if (entry.previous) throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
+          if (!locked) facilitatorLocks.release(boardId, objectId, state);
+          writeOperation(boardId, userId, op, entry.payload, revision, time);
+          if (locked) facilitatorLocks.place(boardId, objectId, state.generation);
+          return { op, revision, userId };
+        });
+        statement.updateRevision.run(receipt.lastRevision, time, boardId);
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        requireOrganizationSso(board.organization_id, userId, principal);
+        return { receipt, commits };
+      }, input.requestId ? 'IMMEDIATE' : 'DEFERRED');
     },
     facilitatorLock(boardId, userId, objectId, principal, change, editorDraftScopes) {
       return transaction(() => {
