@@ -5027,6 +5027,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.workshopShapePaste = data.workshopShapePaste === true;
             state.stickyLockBatches = data.stickyLockBatches === true;
             state.selectionLockBatches = data.selectionLockBatches === true;
+            if (!state.selectionLockBatches || !state.stickyLockBatches) {
+              // Unsupported lock batches cannot be replayed as a different request on an older server.
+              const supported = (selection?: true) => selection ? data.selectionLockBatches === true : data.stickyLockBatches === true;
+              const compatible = (entry: HistoryEntry) => !entry.stickyLockBatch || supported(entry.stickyLockBatch.selection);
+              setUndoHistory(entries => entries.filter(compatible));
+              setRedoHistory(entries => entries.filter(compatible));
+              if (stickyLockAttempt.current && !supported(stickyLockAttempt.current.input.selection)) {
+                stickyLockAttempt.current = undefined;
+                stickyLockFlight.current?.abort();
+                stickyLockFlight.current = undefined;
+                setPendingSelectionLock(undefined);
+              }
+            }
             state.stickyUnlockAll = data.stickyUnlockAll === true;
             state.imageSizeBatches = data.imageSizeBatches === true;
             state.pictogramColors = data.pictogramColors === true;

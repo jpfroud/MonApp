@@ -384,6 +384,83 @@ test('overlapping lock history cannot skip a peer changing a target and restorin
   await check(9, [true, true, true]);
 });
 
+async function downgradeOnReconnect(page) {
+  let firstSocket;
+  let legacySnapshot = false;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    firstSocket ??= socket;
+    const server = socket.connectToServer();
+    server.onMessage(raw => {
+      const frame = JSON.parse(String(raw));
+      if (frame.type !== 'snapshot' || socket === firstSocket) return socket.send(raw);
+      delete frame.selectionLockBatches;
+      legacySnapshot = frame.stickyLockBatches === true;
+      socket.send(JSON.stringify(frame));
+    });
+  });
+  return async () => {
+    await firstSocket.close({ code: 4001, reason: 'Changement de connexion' });
+    await expect.poll(() => legacySnapshot).toBe(true);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+  };
+}
+
+test('reconnecting without mixed locks retires only unsupported undo and redo entries', async ({ page }) => {
+  const downgrade = await downgradeOnReconnect(page);
+  const { canvas, position, check, commands } = await selectionFixture(page, ['sticky', 'sticky', 'text', 'rect']);
+  const undo = button(page, 'Annuler (Ctrl+Z)');
+  const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
+  await canvas.press('Escape');
+  await canvas.click({ position: position(0) });
+  await canvas.click({ position: position(1), modifiers: ['Control'] });
+  await expect(button(page, 'Verrouiller les post-it')).toBeVisible();
+  await button(page, 'Verrouiller les post-it').click();
+  await check(2, [true, true, false, false]);
+  await expect(button(page, 'Déverrouiller les post-it')).toBeVisible();
+  await canvas.press('Escape');
+  await canvas.click({ position: position(2) });
+  await canvas.click({ position: position(3), modifiers: ['Control'] });
+  await expect(button(page, lockSelection)).toBeVisible();
+  await button(page, lockSelection).click();
+  await check(4, [true, true, true, true]);
+  await button(page, unlockSelection).click();
+  await check(6, [true, true, false, false]);
+  await undo.click();
+  await check(8, [true, true, true, true]);
+  await expect(redo).toBeEnabled();
+  await downgrade();
+  await expect(redo).toBeDisabled();
+  await expect(undo).toBeEnabled();
+  await canvas.press('Control+z');
+  await check(10, [false, false, true, true]);
+  expect(commands.map(command => Boolean(command.selection))).toEqual([false, true, true, true, false]);
+});
+
+test('reconnecting without mixed locks lets notes proceed after two lost acknowledgements', async ({ page }) => {
+  const downgrade = await downgradeOnReconnect(page);
+  const { canvas, path, position, check, commands } = await selectionFixture(page, ['text', 'rect', 'sticky', 'sticky']);
+  await canvas.press('Escape');
+  await canvas.click({ position: position(0) });
+  await canvas.click({ position: position(1), modifiers: ['Control'] });
+  await page.route(url => url.pathname === path + '/object-lock', async route => {
+    if (!route.request().postDataJSON().selection) return route.continue();
+    await route.fetch();
+    await route.abort('failed');
+  });
+  await expect(button(page, lockSelection)).toBeVisible();
+  await button(page, lockSelection).click();
+  const confirm = button(page, 'Confirmer le changement de verrou');
+  await expect(confirm).toBeVisible();
+  await check(2, [true, true, false, false]);
+  await downgrade();
+  await expect(confirm).toHaveCount(0);
+  await canvas.press('Control+a');
+  await expect(button(page, 'Verrouiller les post-it')).toBeVisible();
+  await button(page, 'Verrouiller les post-it').click();
+  await check(4, [true, true, true, true]);
+  expect(commands.map(command => Boolean(command.selection))).toEqual([true, true, false]);
+});
+
 test('ordinary sticky lock batches work from the shortcut, toolbar and menu and round-trip through history', async ({ page }) => {
   await registerByApi(page, 'Anne Verrous groupés');
   const groupId = randomUUID();
