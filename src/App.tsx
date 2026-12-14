@@ -2953,6 +2953,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const organizationProofDeadline = useRef<{ monotonic: number; wall: number } | undefined>(undefined);
   const checkOrganizationProof = useRef<() => boolean>(() => true);
   const [tool, setTool] = useState<Tool>('select');
+  const [temporaryLaser, setTemporaryLaser] = useState(false);
   const [shape, setShape] = useState<ShapeKind>('rounded-rectangle');
   const [shapeBeingChanged, setShapeBeingChanged] = useState<BoardObject>();
   const [color, setColor] = useState(swatches[0].value);
@@ -9476,6 +9477,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (event.key === '=' || event.key === '+') { event.preventDefault(); command('in'); return; }
       if (event.key === '-') { event.preventDefault(); command('out'); return; }
       const next = commandTools.find(item => item.shortcut?.toLowerCase() === event.key.toLowerCase());
+      if (next?.id === 'hand' && (event.repeat || event.isComposing || event.shiftKey || event.getModifierState('AltGraph'))) return;
       if (next && workshopCreationAllowed(next.id) && (canEdit || next.id === 'select' || next.id === 'hand')) {
         if (next.id === 'rect') setShape('rounded-rectangle');
         setTool(next.id);
@@ -12451,6 +12453,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           selectionToolbarBottomBoundary={canvasControls}
           wheelMode={presenting || sharedCanvas ? undefined : canvasWheelMode}
           keyboardPan={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
+          keyboardLaser={canLaser && !coverPicking && !dialog && !projectionVeiled && !presentationOffer
+            ? presenting ? 'presentation' : 'board' : undefined}
+          onTemporaryLaser={setTemporaryLaser}
           keyboardCreation={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
           onCreationShortcut={runCanvasCreationShortcut}
           containerNavigationScope={containerNavigationScope}
@@ -12581,7 +12586,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             {tools.filter(item => workshopCanvasToolVisible(item.id, workshopDrawingAllowed, workshopShapesAllowed)).map((item, index) => <span className={index === 2 ? 'dock-separator' : 'dock-item'} key={item.id}><IconButton icon={item.icon} label={`${item.label} (${item.shortcut})`} onClick={() => {
               if (item.id === 'rect') setShape('rounded-rectangle');
               setTool(item.id);
-            }} active={tool === item.id} disabled={!canEdit && item.id !== 'select' && item.id !== 'hand'}/>
+            }} active={!temporaryLaser && tool === item.id} disabled={!canEdit && item.id !== 'select' && item.id !== 'hand'}/>
               {item.id === 'rect' && canEdit && <IconButton icon="chevron" label="Choisir une forme" className="shape-picker-button" onClick={() => setDialog('shapes')}/>}
               {item.id === 'pen' && canEdit && <IconButton icon="chevron" label="Choisir un outil de dessin" className="shape-picker-button" onClick={() => setDialog('brushes')}/>}
               {item.id === 'sticky' && canEdit && !presenting && <button ref={stickyBatchTrigger} type="button" className="icon-button shape-picker-button"
@@ -12590,7 +12595,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               </button>}
             </span>)}
             {canEdit && !workshopDrawingAllowed && <span className="dock-item"><IconButton icon="eraser" label="Gomme (E)"
-              active={tool === 'eraser'} onClick={() => setTool('eraser')}/></span>}
+              active={!temporaryLaser && tool === 'eraser'} onClick={() => setTool('eraser')}/></span>}
             {canEdit && !presenting && <span className="dock-item">
               <button type="button" className={`icon-button dock-add${addMenuAnchor ? ' is-active' : ''}`}
                 title="Ajouter" aria-label="Ajouter" aria-haspopup="menu" aria-expanded={Boolean(addMenuEnabled && addMenuAnchor)}
@@ -12653,7 +12658,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               step: activeShared.step, moderator: canEdit, audienceRankingEnabled,
               canPublishAudienceRanking: board.role === 'owner' && canDriveShared,
               audienceOrganization: Boolean(board.organizationId) } : undefined}
-          laserActive={tool === 'laser'} onLaser={canLaser ? () => setTool(current => current === 'laser' ? 'select' : 'laser') : undefined}/>}
+          laserActive={temporaryLaser || tool === 'laser'} onLaser={canLaser ? () => setTool(current => current === 'laser' ? 'select' : 'laser') : undefined}/>}
       </div>
       {showBoardPanel && panel && <aside className="side-panel" aria-label={panelTitles[panel]}>
         <div className="panel-header"><div><Icon name={panelIcons[panel]} size={16}/><h2 ref={panelHeadingRef} tabIndex={panelHeadingRef ? -1 : undefined}>{panelTitles[panel]}</h2></div><IconButton icon="close" label="Fermer le volet" onClick={() => {
@@ -13147,7 +13152,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {dialog === 'shortcuts' && <ShortcutsDialog canReplicateContent={canReplicateContent} canUseStyleClipboard={canReplicateSelection}
       workshopDrawingAllowed={workshopDrawingAllowed} workshopShapesAllowed={workshopShapesAllowed}
       canInsertImages={canEdit && workshopImagesAllowed} canCreateLines={canEdit && workshopShapesAllowed} canReorder={canEdit}
-      canTogglePen={canEdit && workshopDrawingAllowed}
+      canTogglePen={canEdit && workshopDrawingAllowed} canLaser={canLaser}
       close={() => setDialog(null)}/>}
     {dialog === 'shapes' && !shapeBeingChanged && canEdit && workshopShapesAllowed && <ShapePicker close={() => setDialog(null)} select={value => {
       setShape(value);
@@ -14764,9 +14769,9 @@ function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, ope
 }
 
 function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDrawingAllowed, workshopShapesAllowed,
-  canInsertImages, canCreateLines, canReorder, canTogglePen, close }: {
+  canInsertImages, canCreateLines, canReorder, canTogglePen, canLaser, close }: {
   canReplicateContent: boolean; canUseStyleClipboard: boolean; workshopDrawingAllowed: boolean; workshopShapesAllowed: boolean;
-  canInsertImages: boolean; canCreateLines: boolean; canReorder: boolean; canTogglePen: boolean; close: () => void;
+  canInsertImages: boolean; canCreateLines: boolean; canReorder: boolean; canTogglePen: boolean; canLaser: boolean; close: () => void;
 }) {
   const clipboard = canReplicateContent ? { label: 'Copier, couper et coller', key: 'Ctrl / ⌘ + C, X, V' }
     : { label: 'Coller', key: 'Ctrl / ⌘ + V' };
@@ -14790,6 +14795,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Revenir au canevas', key: 'Alt + =' },
     { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
     { label: 'Alterner la main et la sélection', key: 'Alt + M' },
+    ...(canLaser ? [{ label: 'Pointeur laser temporaire', key: 'Maintenir H et survoler' }] : []),
     ...(canTogglePen ? [{ label: 'Alterner le crayon et la sélection', key: 'D' }] : []),
     { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },
     { label: 'Changer l’ordre de lecture des objets', key: 'Alt + R' },

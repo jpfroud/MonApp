@@ -594,6 +594,8 @@ export interface CanvasProps {
   onPrototypeLinkFinish?: (link: PrototypeCanvasLink, result?: BoardObject | 'changed') => void;
   onEraseStrokes?: (ids: string[]) => void | boolean;
   canLaser?: boolean;
+  keyboardLaser?: 'board' | 'presentation';
+  onTemporaryLaser?: (active: boolean) => void;
   laserOverlay?: LaserOverlay;
   onLaser?: (points: Point[] | null) => void;
   nodeToEdit?: string | null;

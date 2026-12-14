@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register, share } from './support.mjs';
+import { createBoardByApi, grantByApi, register, registerByApi, share } from './support.mjs';
 
 function pointRange(points) {
   return {
@@ -139,10 +139,119 @@ test('the presenter points on the shared canvas and the reader sees only tempora
     await pointer.click();
     await expect(pointer).toHaveAttribute('aria-pressed', 'false');
     await expect.poll(painted).toBe(false);
+    mark('keyboard-hover');
+    await page.getByRole('region', { name: 'Commandes de présentation' }).focus();
+    await page.mouse.move(stage.x + localX - 90, y);
+    await page.keyboard.down('h');
+    await expect(pointer).toHaveAttribute('aria-pressed', 'true');
+    await Promise.all([observeInk(), page.mouse.move(stage.x + localX + 90, y, { steps: 12 })]);
+    mark('keyboard-clear');
+    await page.keyboard.up('h');
+    await expect(pointer).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(painted).toBe(false);
+    await page.keyboard.down('h');
+    await expect(pointer).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+    await page.keyboard.up('h');
+    await expect(pointer).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('board-canvas')).toHaveCSS('cursor', 'grab');
     expect(await snapshot()).toBe(revision);
   } finally {
     try {
       await testInfo.attach('laser-diagnostics', { body: JSON.stringify(diagnostic), contentType: 'application/json' });
     } finally { await receiverContext.close(); }
   }
+});
+
+test('holding H temporarily replaces the current tool and cancels without changing the board', async ({ page }) => {
+  await registerByApi(page, 'Anne Pointeur');
+  const id = await createBoardByApi(page, 'Laser et raccourcis');
+  const sent = [];
+  traceLaser(page, `/api/boards/${id}/live`, 'framesent', message => sent.push(message.type));
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const help = page.getByRole('button', { name: 'Raccourcis clavier' });
+  await help.click();
+  await expect(page.getByText('Maintenir H et survoler')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await canvas.press('h');
+  await expect(canvas).toHaveCSS('cursor', 'grab');
+  await canvas.press('Alt+KeyM');
+  await expect(canvas).toHaveCSS('cursor', 'default');
+  await canvas.press('t');
+  await expect(canvas).toHaveCSS('cursor', 'text');
+  await canvas.dispatchEvent('keydown', { key: 'h', code: 'KeyH', isComposing: true });
+  await canvas.dispatchEvent('keyup', { key: 'h', code: 'KeyH', isComposing: true });
+  await expect(canvas).toHaveCSS('cursor', 'text');
+  const box = await canvas.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  expect(sent).toEqual([]);
+  await page.keyboard.down('h');
+  await page.mouse.down();
+  await page.mouse.move(x + 85, y);
+  await expect(canvas).toHaveCSS('cursor', 'crosshair');
+  await expect.poll(() => sent).toEqual(['laser', 'laser']);
+  await page.keyboard.up('h');
+  await page.mouse.up();
+  await expect(canvas).toHaveCSS('cursor', 'text');
+  await expect.poll(() => sent.at(-1)).toBe('laser-clear');
+
+  for (const interrupt of [
+    () => page.keyboard.press('Escape'),
+    () => help.focus(),
+    () => page.evaluate(() => window.dispatchEvent(new Event('blur'))),
+    () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))),
+    () => canvas.dispatchEvent('pointercancel'),
+  ]) {
+    await canvas.focus();
+    await page.keyboard.down('h');
+    await expect(canvas).toHaveCSS('cursor', 'crosshair');
+    await interrupt();
+    await expect(canvas).toHaveCSS('cursor', 'text');
+    await page.keyboard.down('h');
+    await page.keyboard.up('h');
+    await expect(canvas).toHaveCSS('cursor', 'text');
+  }
+  await canvas.focus();
+  await page.keyboard.down('h');
+  await help.focus();
+  await page.keyboard.up('h');
+  await expect(canvas).toHaveCSS('cursor', 'text');
+  expect((await (await page.request.get(`/api/boards/${id}`)).json()).revision).toBe(0);
+});
+
+test('an editor loses the temporary laser when access is reduced to reading', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const editor = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Sacha Tableau'), registerByApi(editor, 'Lou Laser')]);
+    const id = await createBoardByApi(page, 'Laser et droits');
+    await grantByApi(page, id, email, 'editor');
+    const sent = [];
+    traceLaser(editor, `/api/boards/${id}/live`, 'framesent', message => sent.push(message.type));
+    await editor.goto(`/?board=${id}`);
+    await expect(editor.locator('#connection-status')).toContainText('En direct');
+    const canvas = editor.getByTestId('board-canvas');
+    await canvas.focus();
+    await canvas.hover();
+    await editor.keyboard.down('h');
+    await expect.poll(() => sent).toContain('laser');
+    await grantByApi(page, id, email, 'viewer');
+    await expect(editor.getByText('Lecture seule', { exact: true })).toBeVisible();
+    await expect(canvas).toHaveCSS('cursor', 'default');
+    await editor.keyboard.up('h');
+    const count = sent.length;
+    await canvas.focus();
+    await editor.keyboard.down('h');
+    await expect(canvas).toHaveCSS('cursor', 'grab');
+    await canvas.hover({ position: { x: 200, y: 180 } });
+    await editor.keyboard.up('h');
+    await editor.getByRole('button', { name: 'Raccourcis clavier' }).click();
+    await expect(editor.getByRole('dialog', { name: 'Raccourcis clavier' })).toBeVisible();
+    await expect(editor.getByText('Maintenir H et survoler')).toHaveCount(0);
+    expect(sent.slice(count)).not.toContain('laser');
+    expect((await (await page.request.get(`/api/boards/${id}`)).json()).revision).toBe(0);
+  } finally { await context.close(); }
 });

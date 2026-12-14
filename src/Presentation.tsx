@@ -254,7 +254,7 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
         <button className="presentation__button" type="button" title="Cadre suivant (→)" aria-label="Cadre suivant" disabled={!canNavigate || !active || activeIndex >= frames.length - 1} onClick={() => chooseFrame(frames[activeIndex + 1].id)}><Icon name="next"/></button>
         <span className="presentation__divider" aria-hidden="true"/>
         {onReact && <button className="presentation__button" type="button" title="Réagir" aria-label="Réagir" onClick={event => onReact(event.currentTarget)}><Icon name="react"/></button>}
-        {onLaser && <button className="presentation__button" type="button" title="Pointeur laser" aria-label="Pointeur laser" aria-pressed={laserActive} disabled={veiled} onClick={onLaser}><Icon name="laser"/></button>}
+        {onLaser && <button className="presentation__button" type="button" title="Pointeur laser (maintenir H)" aria-label="Pointeur laser" aria-pressed={laserActive} disabled={veiled} onClick={onLaser}><Icon name="laser"/></button>}
         {active && renderNotes && <button ref={notesButton} className="presentation__button" type="button" title="Notes du présentateur" aria-label="Notes du présentateur" aria-expanded={!veiled && notesOpen} disabled={veiled} onClick={() => { setOpenCommentsKey(undefined); setNotesOpen(open => !open); }}><Icon name="notes"/></button>}
         {comments?.onAvailabilityChange && !veiled && <button className="presentation__button" type="button"
           title="Commentaires des participants" aria-label="Commentaires des participants" aria-pressed={comments.available}
