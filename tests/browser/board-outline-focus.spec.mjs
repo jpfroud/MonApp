@@ -231,3 +231,37 @@ test.describe('touch', () => {
     await expect(hand).toHaveAttribute('aria-pressed', 'true');
   });
 });
+
+test('Plan search actions stay distinct on one row and announce their state on desktop and phone', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openBoard(page);
+  for (const width of [1280, 350]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.getByTestId('board-canvas').press('Control+f');
+    await expect(boardSearch(page)).toBeFocused();
+    const filters = button(plan(page), 'Filtres');
+    const replace = button(plan(page), 'Remplacer du texte');
+    const audit = button(plan(page), 'Vérifier l’accessibilité');
+    await expect(audit).toBeVisible();
+    if (testInfo.project.name === 'chromium') await plan(page).screenshot({ path: testInfo.outputPath('plan-' + width + '.png') });
+    const boxes = await Promise.all([filters, replace, audit].map(item => item.boundingBox()));
+    for (const [index, box] of boxes.entries()) {
+      expect(box.height).toBeGreaterThanOrEqual(width === 350 ? 40 : 32);
+      expect(Math.abs(box.y - boxes[0].y)).toBeLessThan(2);
+      if (index) expect(box.x - boxes[index - 1].x - boxes[index - 1].width).toBeGreaterThanOrEqual(4);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+    await filters.press('Enter');
+    await expect(filters).toHaveAttribute('aria-pressed', 'true');
+    await expect(plan(page).getByRole('group', { name: 'Filtres de recherche' })).toBeVisible();
+    await filters.press('Enter');
+    await replace.press('Enter');
+    await expect(replace).toHaveAttribute('aria-pressed', 'true');
+    await replace.press('Enter');
+    await audit.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Accessibilité du tableau' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(audit).toBeFocused();
+    await button(plan(page), 'Fermer le volet').click();
+  }
+});

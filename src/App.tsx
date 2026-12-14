@@ -1,5 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
+import { Accessibility, ListFilter, Replace } from 'lucide-react';
 import { connectorStepAnchor, connectorStepReason } from '../server/connector-step-layout.mjs';
 import { normalizeTableFieldArchive, normalizeTableFieldState, portableTableFields,
   type PortableTableFieldArchive, type TableFieldState } from '../server/table-field-data.mjs';
@@ -12754,17 +12755,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             if (replacing || !compactBoard) selectAndCenter(id, replacing ? 'outline' : 'properties');
             else revealOutlineResult(id);
           }}/></label>
-          <div className="outline-search-actions">
-            <button type="button" className="text-button" aria-pressed={outlineFilters} onClick={() => showOutlineFilters(current => !current)}>Filtres</button>
-            {canEdit && <button type="button" className="text-button" aria-pressed={replacing} onClick={() => {
-              showReplace(current => !current);
-              setOutlinePage(1);
-            }}>Remplacer du texte</button>}
+          <div className="outline-search-actions" role="group" aria-label="Outils du plan">
+            <button type="button" className="button button-secondary" aria-pressed={outlineFilters}
+              onClick={() => showOutlineFilters(current => !current)}>
+              <ListFilter aria-hidden="true" size={15}/> Filtres
+            </button>
+            {canEdit && <button type="button" className="button button-secondary" aria-pressed={replacing}
+              aria-label="Remplacer du texte" title="Remplacer du texte" onClick={() => {
+                showReplace(current => !current);
+                setOutlinePage(1);
+              }}>
+              <Replace aria-hidden="true" size={15}/> Remplacer
+            </button>}
+            {contentReady && <button type="button" className="button button-secondary" aria-label="Vérifier l’accessibilité"
+              title="Vérifier l’accessibilité" aria-haspopup="dialog" onClick={event => {
+                accessibilityOrigin.current = event.currentTarget;
+                setDialog('accessibility');
+              }}>
+              <Accessibility aria-hidden="true" size={17}/>
+            </button>}
           </div>
-          {contentReady && <button type="button" className="text-button" onClick={event => {
-            accessibilityOrigin.current = event.currentTarget;
-            setDialog('accessibility');
-          }}>Vérifier l’accessibilité</button>}
           {outlineFilters && <fieldset className="outline-search-options">
             <legend className="sr-only">Filtres de recherche</legend>
             <label>Type d’objet<select value={outlineType} onChange={event => {

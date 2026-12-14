@@ -407,3 +407,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Ctrl ou ⌘ maintenu pendant un déplacement suspend les guides d’alignement sur les autres objets. Tester le changement en cours de glissement, le retour aux repères, la position partagée et l’annulation sans modifier les préférences ni les règles de rattachement.
 
 [Gestes et groupes](../../tests/browser/canvas-select-locks.spec.mjs) · [Guides en mouvement](../../tests/browser/alignment-guides.spec.mjs) · [Changement de groupe pendant le dépôt](../../tests/browser/sticky-frame-drop.spec.mjs)
+
+## Commandes du Plan
+
+- [x] Séparer Filtres, Remplacer et la vérification d’accessibilité en trois boutons alignés sous la recherche. Vérifier la lisibilité à 350 et 1280 pixels, les états actifs, le retour au clavier et les droits en lecture. [Plan](../../tests/browser/board-outline-focus.spec.mjs) · [Remplacement](../../tests/browser/find-replace.spec.mjs)

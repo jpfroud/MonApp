@@ -354,7 +354,14 @@ a { color: inherit; }
 .panel-body { min-height: 0; padding: 14px; overflow: auto; scrollbar-width: thin; }
 .panel-search { gap: 7px; padding: 0 8px; background: #f8fafc; }
 .panel-search input { min-height: 33px; font-size: 12px; }
-.outline-search-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.outline-search-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.outline-search-actions .button { min-height: 32px; padding-inline: 8px; gap: 5px; font-size: 12px; font-weight: 600; border-radius: 7px; }
+.outline-search-actions [aria-pressed] { flex: 1 1 auto; }
+.outline-search-actions .button[aria-pressed="true"] { border-color: #8ed5d0; background: var(--accent-surface); color: var(--accent-strong); }
+.outline-search-actions [aria-haspopup="dialog"] { min-width: 34px; }
+@media (max-width: 760px), (pointer: coarse) {
+  .outline-search-actions .button { min-height: 40px; min-width: 40px; }
+}
 .outline-search-options { display: grid; gap: 6px; min-width: 0; margin-block: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; color: var(--muted); font-size: .74rem; }
 .outline-search-options label:first-of-type:not(.checkbox-field), .outline-tag-filter, .outline-color-filter { display: grid; gap: 4px; }
 .outline-search-options select, .outline-search-options input:not([type='checkbox']) { min-width: 0; width: 100%; padding: 5px; border: 1px solid var(--border); border-radius: 5px; background: #fff; }
