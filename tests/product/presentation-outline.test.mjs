@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -50,7 +51,7 @@ async function fixture(t) {
     assert.equal(result.type, 'op', result.code);
     return result;
   }
-  return { owner, editor, reader, outsider, call, importBoard, share, read, patch, scene, open, write,
+  return { owner, editor, reader, outsider, call, importBoard, share, read, patch, scene, open, write, dbPath: database.path,
     async restart() { await stop(); app = await startServer(database.path, options); } };
 }
 
@@ -289,4 +290,167 @@ test('private workshops suppress the outline and classification reserves changes
   await status(f.patch(id, f.owner, command(accepted, ownerScene, note, 'remove')), 409, 'presentation_outline_workshop');
   await status(f.call(f.owner, workshopPath, 'POST', { action: 'close', roundId: round.id }), 200);
   assert.deepEqual(await status(f.read(id), 200), { outline: accepted });
+});
+
+const flat = { ...frames, 'X-MonApp-Outline-Titles': '1', 'X-MonApp-Outline-Instructions': '1' };
+const nested = { ...flat, 'X-MonApp-Outline-Nesting': '1' };
+const ids = outline => outline.steps.map(step => step.id);
+
+async function nestedFixture(t) {
+  const f = await fixture(t);
+  const { owner, reader, editor } = f;
+  const objects = ['chapter', 'root', 'leaf', 'other', 'sibling', 'deep', 'sticky', 'text', 'extra']
+    .map(id => object(id === 'text' || id === 'sticky' ? id : 'frame', id, { id }));
+  const id = await f.importBoard(objects);
+  await Promise.all([f.share(id, editor, 'editor'), f.share(id, reader, 'viewer')]);
+  const path = outlinePath(id);
+  const get = (headers = nested) => f.call(reader, path, 'GET', undefined, reader.id, headers);
+  const read = async headers => (await status(get(headers), 200)).outline;
+  const scene = () => f.scene(id, editor);
+  const initial = await scene();
+  const patch = (outline, action, objectId, fields = {}, headers = nested, actor = editor) =>
+    f.patch(id, actor, { ...command(outline, initial, { id: objectId }, action), ...fields }, headers);
+  const edit = async (...args) => (await status(patch(...args), 200)).outline;
+  let pins = await read(flat);
+  for (const { id, type } of objects) pins = await edit(pins, 'add', id, { kind: type }, flat);
+  const client = await f.open(id, owner);
+  const update = (objectId, patch, expectedFrameLayout) => f.write(client, { kind: 'update', objectId, patch, expectedFrameLayout });
+  const attach = (objectId, frameParentId, parentId = null) => update(objectId, { frameParentId }, { x: 20, y: 30, parentId });
+  const instruction = ({ id, generation }, headers = nested) => f.call(reader,
+    path + '/instructions?' + new URLSearchParams({ objectId: id, generation }), 'GET', undefined, reader.id, headers);
+  return { ...f, id, path, pins, get, read, scene, patch, edit, update, attach, instruction, client };
+}
+
+test('nesting requires HTTP negotiation and only projects two generations of eligible pinned areas', async t => {
+  const f = await nestedFixture(t);
+  for (const headers of [{ 'X-MonApp-Outline-Nesting': '1' }, { ...flat, 'X-MonApp-Outline-Nesting': '0' },
+    { ...flat, 'X-MonApp-Outline-Nesting': '1, 1' }]) {
+    await status(f.get(headers), 400);
+    await status(f.instruction(f.pins.steps[0], headers), 400);
+  }
+  assert.deepEqual(await f.read(), { ...f.pins, nestingSupported: true });
+  for (const [id, parent] of [['deep', 'leaf'], ['leaf', 'chapter'], ['chapter', 'root'], ['sibling', 'root'],
+    ['text', 'root'], ['sticky', 'root'], ['extra', 'other']]) await f.attach(id, parent);
+  const [chapter, root, leaf, other, sibling, , , , extra] = f.pins.steps;
+  const roots = await f.read(flat);
+  assert.deepEqual(roots.steps, [root, other]);
+  assert.equal(roots.nestingSupported, undefined);
+  const outline = await f.read();
+  assert.deepEqual(outline.steps, [root, { ...chapter, parentId: 'root' }, { ...leaf, parentId: 'chapter' },
+    { ...sibling, parentId: 'root' }, other, { ...extra, parentId: 'other' }]);
+  assert.notEqual(outline.version, roots.version);
+  await status(f.patch(outline, 'add', 'chapter', { kind: 'frame' }), 409, 'presentation_outline_object_changed');
+  await status(f.patch(outline, 'add', 'deep', { kind: 'frame' }), 409, 'presentation_outline_object_changed');
+  await status(f.patch(outline, 'remove', 'deep'), 409, 'presentation_outline_object_changed');
+  await f.attach('deep', 'root', 'leaf');
+  const sameOrder = await f.read();
+  await f.attach('leaf', 'root', 'chapter');
+  const changed = await f.read();
+  assert.deepEqual(ids(changed), ids(sameOrder));
+  assert.notEqual(changed.version, sameOrder.version);
+  await status(f.patch(sameOrder, 'remove', 'deep'), 409, 'presentation_outline_changed');
+});
+
+test('outline moves compare only siblings, preserve unrelated ranks and reject cross-branch anchors', async t => {
+  const f = await nestedFixture(t);
+  await f.attach('chapter', 'root');
+  await f.attach('leaf', 'chapter');
+  await f.attach('sibling', 'root');
+  await f.attach('extra', 'other');
+  const before = await f.scene();
+  const outline = await f.read();
+  const move = (outline, id, anchorId, side = 'before') => f.patch(outline, 'move', id, { anchorId, side });
+  assert.deepEqual(await status(move(outline, 'chapter', 'sibling'), 200), { outline });
+  assert.deepEqual(await status(move(outline, 'root', 'other'), 200), { outline });
+  for (const anchor of ['extra', 'leaf', 'root']) {
+    await status(move(outline, 'chapter', anchor), 409, 'presentation_outline_object_changed');
+  }
+  const { outline: moved } = await status(move(outline, 'chapter', 'sibling', 'after'), 200);
+  assert.deepEqual(ids(moved), ['root', 'sibling', 'chapter', 'leaf', 'other', 'extra', 'deep', 'sticky', 'text']);
+  const { outline: reordered } = await status(move(moved, 'other', 'root'), 200);
+  assert.deepEqual(ids(reordered), ['other', 'extra', 'root', 'sibling', 'chapter', 'leaf', 'deep', 'sticky', 'text']);
+  const db = new DatabaseSync(f.dbPath, { readOnly: true });
+  try {
+    const stored = JSON.parse(db.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?').get(f.id).steps);
+    assert.deepEqual(stored, [4, 3, 2, 1, 0, 5, 6, 7, 8].map(rank => f.pins.steps[rank]));
+  } finally { db.close(); }
+  assert.deepEqual(await f.scene(), before);
+});
+
+test('outline descendants retain titles and instructions while their parents are hidden or unpinned by a flat client', async t => {
+  const f = await nestedFixture(t);
+  await f.attach('chapter', 'root');
+  await f.attach('leaf', 'chapter');
+  const outline = await f.read();
+  const [root, chapter, leaf] = outline.steps;
+  assert.equal(leaf.parentId, chapter.id);
+  const fields = { generation: leaf.generation, text: 'Étape de conclusion', expectedTitleVersion: null };
+  await status(f.patch(outline, 'rename', leaf.id, fields, nested, f.reader), 403);
+  await status(f.patch(outline, 'rename', leaf.id, { ...fields, generation: chapter.generation }), 409, 'presentation_outline_object_changed');
+  const renamed = await f.edit(outline, 'rename', leaf.id, fields);
+  const { draftScope, revision } = await f.scene();
+  const input = { draftScope, observedRevision: revision, expectedOutlineVersion: renamed.version, objectId: leaf.id,
+    generation: leaf.generation, expectedVersion: null, text: 'Relire la décision.' };
+  const write = (actor, body) => f.call(actor, f.path + '/instructions', 'PATCH', body, actor.id, nested);
+  await status(write(f.reader, input), 403);
+  const saved = await status(write(f.editor, input), 200);
+  assert.deepEqual(await status(f.instruction(leaf), 200), saved);
+  await status(f.instruction(leaf, flat), 409, 'presentation_outline_object_changed');
+  const annotated = (await f.read()).steps[2];
+  assert.deepEqual(annotated, { ...leaf, title: fields.text, titleVersion: renamed.steps[2].titleVersion, instructionPreview: input.text });
+  await f.update(root.id, { opacity: 0 });
+  const masked = await f.read();
+  assert.doesNotMatch(JSON.stringify(masked), /root|chapter|leaf|conclusion|décision/u);
+  await status(f.instruction(leaf), 409, 'presentation_outline_object_changed');
+  await status(write(f.editor, input), 409, 'presentation_outline_changed');
+  await f.update(root.id, { opacity: 1 });
+  const legacy = await f.read(flat);
+  await status(f.patch(legacy, 'remove', leaf.id, {}, flat), 409, 'presentation_outline_object_changed');
+  const moved = await f.edit(legacy, 'move', root.id, { anchorId: 'other', side: 'after' }, flat);
+  const removed = await f.edit(moved, 'remove', root.id, {}, flat);
+  assert.deepEqual(await f.read(), masked);
+  await status(f.instruction(leaf), 409, 'presentation_outline_object_changed');
+  await f.edit(removed, 'add', root.id, { kind: 'frame' }, flat);
+  await f.restart();
+  const restored = await f.read();
+  assert.deepEqual(restored.steps.at(-1), annotated);
+  assert.deepEqual(await status(f.instruction(leaf), 200), { ...saved, outlineVersion: restored.version });
+  const withoutChapter = await f.edit(restored, 'remove', chapter.id);
+  assert.equal(withoutChapter.steps.at(-1).id, root.id);
+  await status(f.instruction(leaf), 409, 'presentation_outline_object_changed');
+});
+
+test('a restored nested area must be detached and pinned again under its new generation', async t => {
+  const f = await nestedFixture(t);
+  await f.attach('chapter', 'root');
+  const previous = await f.read();
+  const chapter = previous.steps[1];
+  const deletion = await f.write(f.client, { kind: 'delete', objectId: chapter.id });
+  await status(f.call(f.owner, `${boardPath(f.id)}/history/${deletion.revision}`, 'POST',
+    { draftScope: f.client.snapshot.draftScope, operationId: randomUUID() }), 200);
+  const after = await f.read();
+  assert.equal(ids(after).includes(chapter.id), false);
+  await status(f.instruction(chapter), 409, 'presentation_outline_object_changed');
+  await status(f.patch(previous, 'remove', chapter.id), 409, 'presentation_outline_changed');
+  const add = async () => f.patch(after, 'add', chapter.id, { kind: 'frame', observedRevision: (await f.scene()).revision });
+  await status(add(), 409, 'presentation_outline_object_changed');
+  await f.attach(chapter.id, null, 'root');
+  await status(f.patch(after, 'add', chapter.id, { kind: 'frame' }), 409, 'presentation_outline_object_changed');
+  const { outline } = await status(add(), 200);
+  assert.ok(outline.steps.at(-1).generation > chapter.generation);
+});
+
+test('malformed frame chains never promote a descendant or expose an invalid parent', async t => {
+  const f = await nestedFixture(t);
+  // The scene API blocks cycles and non-frame parents. Exercise the reader against invalid stored data.
+  const db = new DatabaseSync(f.dbPath);
+  try {
+    const parent = db.prepare("UPDATE board_objects SET payload = json_set(payload, '$.frameParentId', ?) WHERE board_id = ? AND id = ?");
+    for (const [child, id] of [['root', 'chapter'], ['chapter', 'root'], ['leaf', 'chapter'], ['other', 'missing'],
+      ['sibling', 'text'], ['extra', 'sticky'], ['deep', 'deep']]) parent.run(id, f.id, child);
+  } finally { db.close(); }
+  const invalid = await f.read();
+  assert.deepEqual(invalid.steps, f.pins.steps.slice(6, 8));
+  assert.deepEqual(invalid, { ...await f.read(flat), nestingSupported: true });
+  await status(f.instruction(f.pins.steps[2]), 409, 'presentation_outline_object_changed');
 });

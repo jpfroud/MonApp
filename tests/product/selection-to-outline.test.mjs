@@ -138,6 +138,9 @@ test('one commit preserves mixed pins and hidden metadata, replays once and requ
   assert.equal(packets[0].operations.length, 4);
   assert.deepEqual(packets[1], { type: 'presentation-outline-changed' });
   assert.deepEqual((await read()).steps, [original.steps[1], { id: input.requestId, generation: receipt.firstRevision, kind: 'frame' }]);
+  const tree = await read({ ...outlineHeaders, 'X-MonApp-Outline-Nesting': '1' });
+  assert.deepEqual(tree.steps, [original.steps[1], { id: input.requestId, generation: receipt.firstRevision, kind: 'frame' },
+    { ...original.steps[3], parentId: input.requestId }]);
   assert.deepEqual((await read({})).steps, [original.steps[1]]);
   const { addToOutline, ...plain } = confirmation;
   await status(cluster(plain), 409, 'note_cluster_request_changed');

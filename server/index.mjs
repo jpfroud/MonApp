@@ -2193,7 +2193,11 @@ export function createMonAppServer({
         if (frameHeaders && (!paragraphHeaders || frameHeaders.length !== 1 || frameHeaders[0] !== '1')) {
           throw invalid('Les repères de zone exigent la prise en charge des paragraphes.');
         }
-        const kinds = { paragraphs: Boolean(paragraphHeaders), frames: Boolean(frameHeaders) };
+        const nestingHeaders = request.headersDistinct['x-monapp-outline-nesting'];
+        if (nestingHeaders && (!frameHeaders || nestingHeaders.length !== 1 || nestingHeaders[0] !== '1')) {
+          throw invalid('L’imbrication du plan exige la prise en charge des zones.');
+        }
+        const kinds = { paragraphs: Boolean(paragraphHeaders), frames: Boolean(frameHeaders), nesting: Boolean(nestingHeaders) };
         if (itemId === 'instructions') {
           if (method === 'GET') {
             const generation = url.searchParams.get('generation');
