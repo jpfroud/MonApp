@@ -1,0 +1,129 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { usePressAction } from './use-press-action';
+import './facilitator-selection.css';
+
+type Preview = { open: number; ordinary: number; facilitator: number; version: string };
+type Change = { mode: 'open' | 'facilitator'; version: string; requestId: string };
+export type PendingProtection = {
+  boardId: string; userId: string;
+  input: { draftScope: string; observedRevision: number; objectIds: string[] };
+  preview: Preview;
+  change: Change;
+};
+export type ProtectionIntent = {
+  size: number;
+  observedRevision: number;
+  resume?: PendingProtection;
+  current: () => boolean;
+  read: (signal: AbortSignal) => Promise<{ preview: Preview }>;
+  write: (change: Change, preview: Preview, signal: AbortSignal) => Promise<{
+    receipt: { requestId: string; changed: number; firstRevision: number; lastRevision: number };
+  }>;
+  refused: (failure: unknown) => string | undefined;
+};
+
+const stale = 'La sélection a changé. Rouvrez le verrou d’animation.';
+
+function validPreview(preview: Preview, total: number) {
+  return preview && typeof preview.version === 'string' && /^[a-f0-9]{64}$/.test(preview.version)
+    && [preview.open, preview.ordinary, preview.facilitator].every(value => Number.isSafeInteger(value) && value >= 0)
+    && preview.open + preview.ordinary + preview.facilitator === total;
+}
+
+export default function FacilitatorSelection({ intent, complete, close, render }: {
+  intent: ProtectionIntent;
+  complete: (message: string) => void;
+  close: () => void;
+  render: (content: ReactNode, busy: boolean) => ReactNode;
+}) {
+  const [preview, setPreview] = useState<Preview | undefined>(intent.resume?.preview);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState<Change | undefined>(intent.resume?.change);
+  const [busy, setBusy] = useState(false);
+  const flight = useRef<AbortController | null>(null);
+  const press = usePressAction();
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function read() {
+      try {
+        if (!intent.current()) { setError(stale); return; }
+        const data = await intent.read(AbortSignal.any([signal, AbortSignal.timeout(6500)]));
+        if (signal.aborted) return;
+        if (!intent.current()) setError(stale);
+        else if (!validPreview(data?.preview, intent.size)) setError('Le décompte des verrous est illisible.');
+        else setPreview(data.preview);
+      } catch (failure) {
+        if (!signal.aborted) setError(intent.refused(failure) ?? 'Impossible de vérifier les verrous. Rouvrez la sélection.');
+      } finally {
+        if (flight.current === controller) flight.current = null;
+      }
+    }
+    if (!intent.resume) { flight.current = controller; void read(); }
+    return () => { controller.abort(); flight.current?.abort(); flight.current = null; };
+  }, [intent]);
+
+  async function apply(mode: Change['mode']) {
+    if (!preview || flight.current || busy || error) return;
+    if (!retry && !intent.current()) { setError(stale); return; }
+    // A broadcast can arrive before the HTTP receipt. Only the original request may be replayed.
+    const input = retry ?? { mode, version: preview.version, requestId: crypto.randomUUID() };
+    const count = input.mode === 'facilitator' ? preview.open : preview.facilitator;
+    const controller = new AbortController();
+    flight.current = controller;
+    setBusy(true);
+    try {
+      const result = await intent.write(input, preview, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]));
+      if (controller.signal.aborted) return;
+      const receipt = result?.receipt;
+      if (receipt?.requestId !== input.requestId || receipt.changed !== count
+        || !Number.isSafeInteger(receipt.firstRevision) || !Number.isSafeInteger(receipt.lastRevision)
+        || receipt.firstRevision <= intent.observedRevision || receipt.lastRevision - receipt.firstRevision + 1 !== count) {
+        throw new Error('Reçu incohérent.');
+      }
+      const plural = count > 1 ? 's' : '';
+      complete(input.mode === 'facilitator' ? `${count} objet${plural} protégé${plural} pour l’animation.`
+        : `Protection retirée sur ${count} objet${plural}.`);
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      const refusal = intent.refused(failure);
+      if (refusal) { setRetry(undefined); setError(refusal); }
+      else setRetry(input);
+    } finally {
+      if (flight.current === controller) {
+        flight.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  const affected = preview && retry ? retry.mode === 'facilitator' ? preview.open : preview.facilitator : 0;
+  const warning = error || (!retry && !busy && !intent.current() ? stale : '');
+  return render(<div className="facilitator-selection stack-form">
+    {warning ? <p role="alert" className="form-error">{warning}</p>
+      : retry ? <p role="alert">La réponse manque. Reprenez la demande initiale pour {retry.mode === 'facilitator'
+        ? 'protéger' : 'retirer la protection de'} {affected} objet{affected > 1 ? 's' : ''}.</p>
+      : !preview ? <p role="status">Vérification des verrous…</p>
+      : <>
+        <p>Seul le propriétaire du tableau peut retirer cette protection.</p>
+        <dl>{([['Libres', preview.open], ['Verrous ordinaires', preview.ordinary], ['Protégés', preview.facilitator]] as const)
+          .map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
+        {preview.ordinary > 0 && <p className="field-hint">Les verrous ordinaires restent en place.</p>}
+        {preview.open + preview.facilitator > 0 && <p className="field-hint">Chaque action concerne tous les objets indiqués. Pour agir sur une partie du lot, sélectionnez-la séparément.</p>}
+      </>}
+    {busy && <p role="status">Confirmation en cours…</p>}
+    <div className="dialog-actions">
+      <button type="button" className="button button-secondary" disabled={busy} onClick={close}>
+        {warning || retry || preview?.ordinary === intent.size ? 'Fermer' : 'Annuler'}
+      </button>
+      {retry && <button type="button" className="button button-primary" disabled={busy}
+        {...press(() => void apply(retry.mode), busy)}>Reprendre la confirmation</button>}
+      {preview && !warning && !retry && <>
+        {preview.facilitator > 0 && <button type="button" disabled={busy} className="button button-secondary"
+          {...press(() => void apply('open'), busy)}>Retirer la protection ({preview.facilitator})</button>}
+        {preview.open > 0 && <button type="button" disabled={busy} className="button button-primary"
+          {...press(() => void apply('facilitator'), busy)}>Protéger ({preview.open})</button>}
+      </>}
+    </div>
+  </div>, busy);
+}

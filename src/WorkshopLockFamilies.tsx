@@ -11,6 +11,7 @@ export type LockFamiliesProps = {
   read: () => BoardObject[];
   selected: BoardObject[];
   select: (objects: BoardObject[]) => void;
+  protect?: (filter: (object: BoardObject) => boolean) => void;
   apply: (objects: BoardObject[], locked: boolean) => void;
 };
 
@@ -21,7 +22,7 @@ function quantity(count: number) {
   return count + (count === 1 ? ' objet' : ' objets');
 }
 
-function LockForm({ read, selected, select, apply }: LockFamiliesProps) {
+function LockForm({ read, selected, select, apply, protect }: LockFamiliesProps) {
   const [checked, setChecked] = useState<Family[]>(() => families.map(([type]) => type));
   const [prepared, setPrepared] = useState<BoardObject[]>();
   // Return keyboard focus to a live control if an acknowledgement or a peer retires the active action.
@@ -77,7 +78,9 @@ function LockForm({ read, selected, select, apply }: LockFamiliesProps) {
       <p className="field-hint" role="status">{quantity(items.length)} dans la sélection. Tout membre éditeur peut retirer un verrou ordinaire.</p>
       {free > 0 && <button ref={actionRef} type="button" className="button button-primary" onClick={() => submit(true)}>Verrouiller {quantity(free)}</button>}
       {locked > 0 && <button ref={actionRef} type="button" className="button button-secondary" onClick={() => submit(false)}>Déverrouiller {quantity(locked)}</button>}
-      <p className="field-hint">Un verrou d’animation empêche de modifier le lot entier.</p>
+      {protect ? <button ref={actionRef} type="button" className="button button-secondary"
+        onClick={() => { if (matches(prepared, read().filter(filter))) protect(filter); }}>Verrou d’animation</button>
+        : <p className="field-hint">Un verrou d’animation empêche de modifier le lot entier.</p>}
     </div> : <button ref={actionRef} type="button" className="button button-secondary" disabled={!items.length || tooMany}
       onPointerDown={() => { pressed.current = items; }}
       onPointerCancel={() => { pressed.current = null; }}

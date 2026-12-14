@@ -35,6 +35,7 @@ import CommentMentionField, { type CommentMention } from './CommentMentionField'
 import type { CommentFollowPreferences } from './CommentNotificationPreferences';
 import CommentRevisionActions from './CommentRevisionActions';
 import MemberVisitorNoteComments from './MemberVisitorNoteComments';
+import FacilitatorSelection, { type PendingProtection, type ProtectionIntent } from './FacilitatorSelection';
 import FacilitatorLock, { EditorOrdinaryUnlock, type EditorUnlockTransport, type FacilitatorLockTransport } from './FacilitatorLock';
 import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
 import { forgetIdentityInvitation, forgetIdentityVerification, IdentityLinkForm, IdentitySignIn, IdentityVerificationForm,
@@ -231,12 +232,13 @@ function useBoardModule<T>(open: boolean, load: () => Promise<T>) {
   return [module, failed] as const;
 }
 
-type IconName = 'boards' | 'chevron' | 'chevrons' | 'plus' | 'minus' | 'close' | 'undo' | 'redo' | 'share' | 'more' | 'select' | 'hand' | 'note' | 'text' | 'alignText' | 'rectangle' | 'ellipse' | 'connector' | 'pen' | 'comment' | 'discussion' | 'frame' | 'layers' | 'settings' | 'history' | 'search' | 'expand' | 'keyboard' | 'arrow' | 'link' | 'logout' | 'check' | 'trash' | 'download' | 'upload' | 'copy' | 'edit' | 'people' | 'spark' | 'panel' | 'play' | 'star' | 'map' | 'bell' | 'marker' | 'eraser' | 'laser' | 'code' | 'document' | 'chart' | 'video' | 'ruler' | 'move' | 'lock' | 'unlock' | 'tag';
+type IconName = 'boards' | 'chevron' | 'chevrons' | 'plus' | 'minus' | 'close' | 'undo' | 'redo' | 'share' | 'more' | 'select' | 'hand' | 'note' | 'text' | 'alignText' | 'rectangle' | 'ellipse' | 'connector' | 'pen' | 'comment' | 'discussion' | 'frame' | 'layers' | 'settings' | 'history' | 'search' | 'expand' | 'keyboard' | 'arrow' | 'link' | 'logout' | 'check' | 'trash' | 'download' | 'upload' | 'copy' | 'edit' | 'people' | 'spark' | 'panel' | 'play' | 'star' | 'map' | 'bell' | 'marker' | 'eraser' | 'laser' | 'code' | 'document' | 'chart' | 'video' | 'ruler' | 'move' | 'shield' | 'lock' | 'unlock' | 'tag';
 
 const iconPaths: Record<IconName, ReactNode> = {
   tag: <><path d="M4 4h7l9 9-7 7-9-9V4Z"/><circle cx="7.5" cy="7.5" r="1"/></>,
   move: <path d="M12 3v18M3 12h18M9 6l3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/>,
   alignText: <path d="M4 5h16M4 10h10M4 15h16M4 20h10"/>,
+  shield: <><path d="M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5Z"/><path d="m8.5 11 2.5 2.5 5-5"/></>,
   lock: <><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v2"/></>,
   unlock: <><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2m-3.5 9v2"/></>,
   code: <path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/>,
@@ -1896,6 +1898,7 @@ interface SyncState {
   workshopShapePaste: boolean;
   stickyLockBatches: boolean;
   selectionLockBatches: boolean;
+  facilitatorLockBatches: boolean;
   parentAreas: boolean;
   stickyUnlockAll: boolean;
   imageSizeBatches: boolean;
@@ -3107,7 +3110,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [tableCopyBusy, setTableCopyBusy] = useState(false);
   const tableCopyReply = useRef<(result: TableIndependentCopyReceipt | { code: string; message: string }) => void>(() => {});
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
-  const [dialog, setDialog] = useState<DialogMode | 'sticky-unlock-all' | 'facilitator-lock' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
+  const [dialog, setDialog] = useState<DialogMode | 'sticky-unlock-all' | 'facilitator-lock' | 'facilitator-batch' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
   const [canvasStickySketch, setCanvasStickySketch] = useState<{
     note: BoardObject; scope: string; observedRevision: number; connection: WebSocket;
@@ -3585,7 +3588,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
     presentationOutlineParagraphs: false, presentationOutlineFrames: false, presentationOutlineFocus: false, presentationOutlineParagraphFocus: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
-    stickyLockBatches: false, selectionLockBatches: false, parentAreas: false,
+    stickyLockBatches: false, selectionLockBatches: false, facilitatorLockBatches: false, parentAreas: false,
     pictogramColors: false, pictogramSeries: new Map(),
     stickyUnlockAll: false, imageSizeBatches: false, layerStepBatches: false, stickyClearBatches: false, tableIndependentCopies: false,
     objectTypeConversions: false,
@@ -4415,6 +4418,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.workshopShapePaste = false;
       state.stickyLockBatches = false;
       state.selectionLockBatches = false;
+      state.facilitatorLockBatches = false;
       state.parentAreas = false;
       state.stickyUnlockAll = false;
       state.imageSizeBatches = false;
@@ -4511,7 +4515,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const liveQuery = new URLSearchParams({
         canvasBounds: '1',
         workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
-        stickyLockBatches: '1', selectionLockBatches: '1', stickyClearBatches: '1', parentAreas: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
+        stickyLockBatches: '1', selectionLockBatches: '1', facilitatorLockBatches: '1', stickyClearBatches: '1', parentAreas: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
         tableIndependentCopies: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
@@ -4766,6 +4770,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.workshopShapePaste = false;
         state.stickyLockBatches = false;
         state.selectionLockBatches = false;
+        state.facilitatorLockBatches = false;
         state.parentAreas = false;
         state.stickyUnlockAll = false;
         state.imageSizeBatches = false;
@@ -5053,6 +5058,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.workshopShapePaste = data.workshopShapePaste === true;
             state.stickyLockBatches = data.stickyLockBatches === true;
             state.selectionLockBatches = data.selectionLockBatches === true;
+            state.facilitatorLockBatches = data.facilitatorLockBatches === true;
             state.parentAreas = data.parentAreas === true;
             if (!state.selectionLockBatches || !state.stickyLockBatches) {
               // Unsupported lock batches cannot be replayed as a different request on an older server.
@@ -11946,7 +11952,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     sendStickyClear(clearIntent);
   }
-  const workshopLockChoices = panel === 'workshop' && board.role === 'owner' && canPlaceNote && status === 'live'
+  const workshopLockChoices = panel === 'workshop' && board.role === 'owner' && (canPlaceNote || dialog === 'facilitator-batch') && status === 'live'
     && sync.selectionLockBatches && !presentationOpen && !sharedPresentation && !presentationOffer && !breakoutSession
     && !pendingSelectionLock && sync.draftScope;
   function workshopLockTargets() {
@@ -11960,6 +11966,96 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     return result;
   }
+  const [protection, setProtection] = useState<ProtectionIntent>();
+  const [unconfirmedProtection, setUnconfirmedProtection] = useState<PendingProtection>();
+  const protectionScope = contentReady && !accessLost && !loggingOut && canEdit && board.role === 'owner' && status === 'live'
+    && facilitatorReady && facilitatorSocket && sync.facilitatorLockBatches && !presentationOpen && !presenting
+    && !sharedPresentation && !sharedCanvas && !presentationOffer && !privateRoundActive && !navigationFrame && !breakoutSession
+    && !coverPicking && !prototypeLink && !pendingSelectionLock && facilitatorScope;
+  const protectionTargets = protectionScope && lockSelection.length === selectedIds.length && lockSelection.length >= 2
+    && lockSelection.length <= stickyLockBatchLimit && lockSelection.every(object =>
+      isRootFacilitatorLockTarget(object, sync.facilitatorLockShapes) && isSelectionLockTarget(object, canvasBounds?.bounds)
+      && !linkedCopyIds.has(object.id) && !mindMapView.hidden.has(object.id)
+      && sync.objects.get(object.id) === object && !sync.pendingByObject.has(object.id));
+  const activeProtection = useRef({ scope: protectionScope, eligible: protectionTargets, read: workshopLockTargets });
+  activeProtection.current = { scope: protectionScope, eligible: protectionTargets, read: workshopLockTargets };
+  const closeProtection = useCallback(() => {
+    setUnconfirmedProtection(undefined);
+    setProtection(undefined);
+    setDialog(mode => mode === 'facilitator-batch' ? null : mode);
+  }, []);
+  useLayoutEffect(() => {
+    // Drop the transport on disconnect. Keep only the exact pending request for a freshly authorized socket.
+    if (unconfirmedProtection && (accessLost || loggingOut || board.role !== 'owner' || sync.terminal
+      || unconfirmedProtection.boardId !== board.id || unconfirmedProtection.userId !== user.id
+      || (sync.ready && sync.draftScope && unconfirmedProtection.input.draftScope !== sync.draftScope))) {
+      closeProtection();
+    } else if (protection && (!protectionScope || dialog !== 'facilitator-batch')) {
+      setProtection(undefined);
+      setDialog(mode => mode === 'facilitator-batch' ? null : mode);
+    } else if (unconfirmedProtection && !dialog && protectionScope && !protection) {
+      openProtection(undefined, unconfirmedProtection);
+    }
+  });
+
+  function openProtection(family?: (object: BoardObject) => boolean, resume?: PendingProtection) {
+    if ((!protectionTargets && !resume) || !protectionScope || !facilitatorSocket || dialog) return;
+    const authorityEpoch = replication.current.epoch;
+    const privateEpoch = privateRoundEpoch.current;
+    const input = resume?.input ?? {
+      draftScope: protectionScope, observedRevision: scene.observedRevision ?? revision,
+      objectIds: lockSelection.map(object => object.id),
+    };
+    const path = '/boards/' + encodeURIComponent(board.id) + '/object-lock?facilitator=1';
+    const headers = { 'X-MonApp-Account': user.id };
+    function authorized() {
+      const { local, shared, offerId } = diagramPresentation.current;
+      return activeProtection.current.scope === protectionScope && socket.current === facilitatorSocket
+        && facilitatorSocket?.readyState === WebSocket.OPEN && !sync.terminal && sync.ready && sync.writeAllowed
+        && sync.draftScope === protectionScope && sync.facilitatorLockBatches && replication.current.role === 'owner'
+        && !replication.current.renewingSession && !replication.current.revoked && replication.current.epoch === authorityEpoch
+        && organizationProofDeadline.current === facilitatorProof && privateRoundEpoch.current === privateEpoch
+        && !cursorChatPrivate.current && !liveBreakoutSession.current && !breakoutNavigation.current && !local && !shared && !offerId;
+    }
+    function current() {
+      if (!authorized() || !activeProtection.current.eligible || selectionContext.current.selectedIds !== selectedIds
+        || lockSelection.some(object => sync.objects.get(object.id) !== object || sync.pendingByObject.has(object.id))) return false;
+      if (!family) return true;
+      const items = activeProtection.current.read().filter(family);
+      return items.length === lockSelection.length && items.every((object, index) => lockSelection[index] === object);
+    }
+    function requireAccess(signal: AbortSignal) {
+      signal.throwIfAborted();
+      if (!authorized() || !checkOrganizationProof.current()) {
+        throw new ApiRequestError(403, 'La session ou vos droits ont changé. Rouvrez le tableau.');
+      }
+    }
+    if (!resume && !current()) { setNotice('La sélection a changé. Rouvrez le verrou d’animation.'); return; }
+    if (resume && (input.draftScope !== protectionScope || !authorized())) return;
+    setProtection({
+      current, resume, size: input.objectIds.length, observedRevision: input.observedRevision,
+      read(signal) {
+        requireAccess(signal);
+        return request(path, 'POST', input, signal, headers);
+      },
+      async write(change, preview, signal) {
+        requireAccess(signal);
+        setUnconfirmedProtection({ boardId: board.id, userId: user.id, input, change, preview });
+        const result = await request<Awaited<ReturnType<ProtectionIntent['write']>>>(path, 'PUT', { ...input, ...change }, signal, headers);
+        signal.throwIfAborted();
+        if (!authorized() || !checkOrganizationProof.current()) throw new Error('Connexion interrompue après la demande.');
+        return result;
+      },
+      refused(failure) {
+        if (failure instanceof ApiRequestError && failure.status < 500 && failure.status !== 408) {
+          setUnconfirmedProtection(undefined);
+          return failure.message;
+        }
+      },
+    });
+    setDialog(mode => mode ?? 'facilitator-batch');
+  }
+  const protectSelection = protectionTargets && canPlaceNote ? () => openProtection() : undefined;
   const canFormatStickySelection = canPlaceNote && canReplicateContent && (sync.stickyFillBatches || sync.stickyTextSizeBatches || sync.stickyTypographyBatches)
     && !breakoutSession && !sharedPresentation && !presentationOffer && lockSelection.length >= 2 && lockSelection.length <= 200
     && lockSelection.length === selectedIds.length && arrangementSelection.length === selectedIds.length
@@ -12780,6 +12876,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         actions.push({ group: 'Objet', label: 'Vider le contenu', icon: <Icon name="eraser" size={16}/>,
           run: clearStickyContent, captureOnPress: true });
       }
+      if (protectSelection && selection.length === selectedIds.length) {
+        actions.push({ group: 'Objet', label: 'Verrou d’animation', icon: <Icon name="shield" size={16}/>,
+          run: protectSelection, captureOnPress: true });
+      }
       const locks = selectionLockAction(selection);
       if (locks) actions.push({ ...locks, group: 'Objet', icon: <Icon name={locks.icon} size={16}/>, captureOnPress: true });
       if (resumeUnlockAll) add('Objet', 'Reprendre le déverrouillage global', 'unlock', openStickyUnlockAll);
@@ -12926,9 +13026,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     ? toolbarNote ? () => void toggleNoteLock(toolbarNote) : selectionLockAction(lockSelection, !lockSelection.some(note => note.locked))?.run
     : undefined;
   const toolbarNoteActions = selectionLock
-    ? <SelectionActionButton key={JSON.stringify(selectedIds)} className="icon-button" label={selectionLock.label} change={selectionLock.run}>
-      <Icon name={selectionLock.icon}/>
-    </SelectionActionButton>
+    ? <Fragment key={JSON.stringify(selectedIds)}>
+      <SelectionActionButton className="icon-button" label={selectionLock.label} change={selectionLock.run}>
+        <Icon name={selectionLock.icon}/>
+      </SelectionActionButton>
+      {protectSelection && <SelectionActionButton className="icon-button" label="Verrou d’animation" change={protectSelection}>
+        <Icon name="shield"/>
+      </SelectionActionButton>}
+    </Fragment>
     : toolbarNote && <>
     {toolbarNoteSize !== undefined && <>
       {([-2, 2] as const).map(step => {
@@ -13317,7 +13422,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
           onClearStickyContent={clearIntent ? clearStickyContent : undefined}
           onToggleStickyLock={toggleStickyLock}
-          onFacilitatorLock={selectionToolbarEnabled && !boardContext ? openFacilitatorLock : undefined}
+          onFacilitatorLock={selectionToolbarEnabled && !boardContext ? protectSelection ?? openFacilitatorLock : undefined}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}
           onChartRequest={presenting ? undefined : openTextFormat} onVideoRequest={presenting ? undefined : openVideo} onInteractionError={setNotice}
           onPresence={presenting ? ignorePresence : handlePresence} onViewCenter={rememberViewCenter} onManualNavigate={() => {
@@ -13807,7 +13912,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           role={board.role} accountId={user.id} privateRevision={privateWorkshopRevision}
           allowActivityAudience={allowActivityAudience && board.role === 'owner'} activityAudienceOrganization={Boolean(board.organizationId)}
           locks={workshopLockChoices ? {
-            read: workshopLockTargets, selected: lockSelection,
+            read: workshopLockTargets, selected: lockSelection, protect: protectSelection ? openProtection : undefined,
             select: items => {
               setTool('select');
               setPlacingNote(null);
@@ -14121,6 +14226,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       </label>}
       <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => { setTool(brushTool); setDialog(null); }}>{brushTool === 'highlight' ? 'Utiliser le surligneur' : 'Utiliser le crayon'}</button></div>
     </Dialog>}
+    {dialog === 'facilitator-batch' && protection && protectionScope && <FacilitatorSelection intent={protection}
+      close={closeProtection} complete={message => { setNotice(message); closeProtection(); }}
+      render={(content, busy) => <Dialog title="Verrou d’animation" icon="shield" onClose={closeProtection} dismissible={!busy}
+        restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}>{content}</Dialog>}/>}
     {dialog === 'facilitator-lock' && quickLockCurrent && <FacilitatorLock locked={Boolean(quickLock.object.locked)}
       transport={quickLock.transport} quick={{
         current: () => activeFacilitatorTransport.current === quickLock.transport && sync.objects.get(quickLock.object.id) === quickLock.object,

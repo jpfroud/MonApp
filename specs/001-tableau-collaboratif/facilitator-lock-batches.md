@@ -4,10 +4,10 @@ Le propriétaire prépare plusieurs supports sans qu’un éditeur puisse les d�
 
 ## Choix et critères d’acceptation
 
-- **VA1** Pour 2 à 32 objets compatibles, le propriétaire ouvre **Verrou d’animation** par la barre, le clic droit ou Ctrl/⌘+Maj+S sur le canevas. Le volet **Atelier** offre la même commande après préparation par type. Conserver les gestes ordinaires et ceux d’un objet seul. Sans capacité négociée, en tour privé, présentation, sous-groupe, lecture seule ou si une seule cible est incompatible, retirer la commande. Seulement post-it, textes et ellipses visibles confirmés, autonomes sans relation ni copie liée, dans les limites du tableau. Les rectangles conservent le verrou ordinaire. Ne jamais tronquer.
-- **VA2** Afficher la boîte **Verrou d’animation** avec le décompte des objets libres, ordinaires et protégés. Boutons **Protéger (N)** pour les libres, **Retirer la protection (N)** pour les protégés, visibles si N est positif. Préserver les verrous ordinaires dans les deux sens. Annuler ne modifie rien. Le geste inverse requiert une nouvelle confirmation, sans entrée dans l’historique ordinaire.
+- **VA1** Pour 2 à 32 objets compatibles, le propriétaire ouvre **Verrou d’animation** par la barre, le clic droit ou Ctrl/⌘+Maj+S sur le canevas. Le volet **Atelier** offre la même commande après préparation par type. Conserver les gestes ordinaires et ceux d’un objet seul. Sans capacité négociée, en tour privé, présentation, sous-groupe, lecture seule ou si une seule cible est incompatible, retirer la commande. Seulement post-it, textes et ellipses visibles confirmés, autonomes hors groupe, cadre, branche de carte mentale, attributs de prototype et copie liée, dans les limites du tableau. Les rectangles conservent le verrou ordinaire. Ne jamais tronquer.
+- **VA2** Afficher la boîte **Verrou d’animation** avec le décompte des objets libres, ordinaires et protégés. Boutons **Protéger (N)** pour les libres, **Retirer la protection (N)** pour les protégés, visibles si N est positif. Préserver les verrous ordinaires dans les deux sens. Annuler ne modifie rien. Chaque action porte sur tous les objets du mode indiqué. Pour ne modifier qu’une partie des protections, resélectionner les objets visés. Aucun ajout à l’historique ordinaire.
 - **VA3** Vérifier les références de la sélection et des familles pendant les appuis et à la confirmation. Comparer les générations, modes, jetons et mutations depuis la révision observée, même annulées. Refuser toute action périmée ou partielle. Valider à nouveau compte, session, SSO, propriétaire effectif, portée, visibilité et contexte à l’écriture. Ne publier que les opérations après validation de la transaction.
-- **VA4** Le reçu de la commande exacte peut être retrouvé après une réponse perdue ou un redémarrage. Vérifier l’identité de la demande, sans réappliquer les changements. Sans confirmation, proposer **Reprendre la confirmation**. Les droits, la sélection ou la connexion peuvent changer sans qu’une nouvelle demande soit créée à la place de l’ancienne.
+- **VA4** Le reçu de la commande exacte peut être retrouvé après une réponse perdue ou un redémarrage. Vérifier l’identité de la demande, sans réappliquer les changements. Sans confirmation, proposer **Reprendre la confirmation**, y compris après reconnexion dans le même onglet et la même portée. Un rechargement volontaire de la page ou une fermeture explicite supprime la demande en mémoire. Les droits, la sélection ou la connexion peuvent changer sans qu’une nouvelle demande soit créée à la place de l’ancienne.
 
 ## Plan technique et revue
 
@@ -19,6 +19,8 @@ Le serveur négocie `facilitatorLockBatches=1` et renvoie `facilitatorLockBatche
 
 ## Tâches
 
-- [ ] VA1 et VA2 · Ouvrir depuis la sélection et les familles, présenter le choix et préserver les autres verrous.
-- [ ] VA3 et VA4 · Aperçu serveur, écriture atomique et reprise idempotente.
-- [ ] VA1 à VA4 · Vérifications ciblées du service et des gestes, revue indépendante et revue des droits.
+- [x] VA1 et VA2 · Ouvrir depuis la sélection et les familles, présenter le choix et préserver les autres verrous.
+- [x] VA3 et VA4 · Aperçu serveur, écriture atomique et reprise idempotente.
+- [x] VA1 à VA4 · Vérifications ciblées du service et des gestes, revue indépendante et revue des droits.
+
+Les six scénarios du service et les dix scénarios de gestes couvrent notamment le refus avant toute écriture, le changement de cible pendant l’appui, la réponse perdue et la reconnexion du même onglet. La revue a conduit à conserver la demande pendant la reconnexion et à expliquer la portée de chaque action sur une sélection mixte.
