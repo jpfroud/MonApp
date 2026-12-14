@@ -38,8 +38,9 @@ import MemberVisitorNoteComments from './MemberVisitorNoteComments';
 import FacilitatorSelection, { type PendingProtection, type ProtectionIntent } from './FacilitatorSelection';
 import FacilitatorLock, { EditorOrdinaryUnlock, type EditorUnlockTransport, type FacilitatorLockTransport } from './FacilitatorLock';
 import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
-import { forgetIdentityInvitation, forgetIdentityVerification, IdentityLinkForm, IdentitySignIn, IdentityVerificationForm,
-  rememberIdentityInvitation, takeIdentityInvitation, takeIdentityVerification } from './IdentityConnection';
+import { AutomaticIdentitySignIn, canStartAutomaticLogin, completeIdentityLogin, forgetIdentityInvitation, forgetIdentityVerification,
+  IdentityAssociation, IdentityLinkForm, IdentitySignIn, IdentityVerificationForm, keepLocalLogin, rememberIdentityInvitation,
+  takeIdentityInvitation, takeIdentityVerification } from './IdentityConnection';
 import { identityInvitationForReturn, invitationDestination, isIdentityInvitation, isOrganizationSsoClosure, isOrganizationSsoDenial,
   isVerificationBoardId, sameInvitation, verifiedBoardDestination, type IdentityInvitation, type IdentityInvitationIntent } from './identity-verification-intent';
 import InboxAssignmentPreferences from './InboxAssignmentPreferences';
@@ -365,13 +366,23 @@ function formatDate(value: string) {
 }
 
 type IdentityOutcome = 'linked' | 'error' | null;
-type IdentityConfig = { enabled: boolean; linked: boolean };
+type IdentityConfig = { enabled: boolean; linked: boolean; autoLogin?: true };
 type InvitationRecovery = { accountId: string; invitation: IdentityInvitation; reason: 'proof' | 'interrupted'; identityFailed?: boolean };
 const identityError = 'La connexion avec votre organisation n’a pas pu être confirmée.';
 
 function identityFromUrl(): IdentityOutcome {
   const state = new URLSearchParams(window.location.search).get('oidc');
   return state === 'linked' || state === 'error' ? state : null;
+}
+
+function AuthShell({ children }: { children: ReactNode }) {
+  return <main className="auth-shell">
+    <section className="auth-main" aria-labelledby="auth-title">
+      <div className="auth-brand"><Mark large/><strong>Canevif</strong></div>
+      <div className="auth-form-wrap">{children}</div>
+    </section>
+    <section className="auth-showcase" aria-label="Aperçu du tableau d’exemple"><AuthPreview/><span className="showcase-caption">Aperçu du tableau d’exemple</span></section>
+  </main>;
 }
 
 function AuthScreen({ onUser, onDemo, invitationPending, participationId, replayDestination, identityEnabled, identityFailed }: {
@@ -423,37 +434,31 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
     finally { setWorking(null); }
   }
 
-  return <main className="auth-shell">
-    <section className="auth-main" aria-labelledby="auth-title">
-      <div className="auth-brand"><Mark large/><strong>Canevif</strong></div>
-      <div className="auth-form-wrap">
-        <h1 id="auth-title">{mode === 'login' ? 'Ouvrez votre espace' : 'Créez votre compte'}</h1>
-        <p>{participationId ? 'Identifiez-vous pour participer à l’atelier.' : replayDestination ? 'Identifiez-vous pour lire le parcours partagé.' : invitationPending ? 'Identifiez-vous pour accepter l’invitation.' : mode === 'login' ? 'Retrouvez vos tableaux et votre équipe.' : 'Créez un tableau et invitez votre équipe.'}</p>
-        <form className="stack-form" onSubmit={submit} key={mode}>
-          {mode === 'register' && <label>Nom<input name="name" placeholder="Camille Martin" autoComplete="name" required maxLength={100}/></label>}
-          <label>Adresse e-mail<input name="email" type="email" placeholder="vous@exemple.fr" autoComplete="email" required maxLength={254}/></label>
-          <label>Mot de passe<input name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 8 : undefined} maxLength={256} required/>{mode === 'register' && <span className="field-hint">Au moins 8 caractères.</span>}</label>
-          {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="button button-primary auth-submit" disabled={!!working || workingIdentity}>{working === 'form' ? 'Connexion en cours…' : mode === 'login' ? 'Se connecter' : 'Créer mon compte'}<Icon name="arrow" size={17}/></button>
-        </form>
-        {mode === 'login' && identityFailed && <p className="form-error" role="alert">{identityError}</p>}
-        {mode === 'login' && identityEnabled && <IdentitySignIn disabled={!!working} onBusyChange={setWorkingIdentity}
-          beforeRedirect={participationId ? () => {
-            forgetReplayIntent();
-            return rememberParticipationIntent(participationId);
-          } : replayDestination ? () => {
-            forgetParticipationIntent();
-            return rememberReplayIntent(replayDestination.boardId, replayDestination.replayId);
-          } : undefined}/>}
-        <div className="auth-switch">
-          {mode === 'login' ? 'Vous découvrez Canevif ? ' : 'Déjà un compte ? '}
-          <button type="button" className="text-button" onClick={() => { setError(''); setMode(mode === 'login' ? 'register' : 'login'); }} disabled={!!working || workingIdentity}>{mode === 'login' ? 'Créer un compte' : 'Se connecter'}</button>
-        </div>
-        {!invitationPending && !participationId && !replayDestination && <button id="demo-entry" type="button" className="button button-demo" onClick={() => void enterDemo()} disabled={!!working || workingIdentity}><Icon name="spark" size={16}/>{working === 'demo' ? 'Création du tableau…' : 'Essayer avec un tableau exemple'}</button>}
-      </div>
-    </section>
-    <section className="auth-showcase" aria-label="Aperçu du tableau d’exemple"><AuthPreview/><span className="showcase-caption">Aperçu du tableau d’exemple</span></section>
-  </main>;
+  return <AuthShell>
+    <h1 id="auth-title">{mode === 'login' ? 'Ouvrez votre espace' : 'Créez votre compte'}</h1>
+    <p>{participationId ? 'Identifiez-vous pour participer à l’atelier.' : replayDestination ? 'Identifiez-vous pour lire le parcours partagé.' : invitationPending ? 'Identifiez-vous pour accepter l’invitation.' : mode === 'login' ? 'Retrouvez vos tableaux et votre équipe.' : 'Créez un tableau et invitez votre équipe.'}</p>
+    <form className="stack-form" onSubmit={submit} key={mode}>
+      {mode === 'register' && <label>Nom<input name="name" placeholder="Camille Martin" autoComplete="name" required maxLength={100}/></label>}
+      <label>Adresse e-mail<input name="email" type="email" placeholder="vous@exemple.fr" autoComplete="email" required maxLength={254}/></label>
+      <label>Mot de passe<input name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 8 : undefined} maxLength={256} required/>{mode === 'register' && <span className="field-hint">Au moins 8 caractères.</span>}</label>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <button className="button button-primary auth-submit" disabled={!!working || workingIdentity}>{working === 'form' ? 'Connexion en cours…' : mode === 'login' ? 'Se connecter' : 'Créer mon compte'}<Icon name="arrow" size={17}/></button>
+    </form>
+    {mode === 'login' && identityFailed && <p className="form-error" role="alert">{identityError}</p>}
+    {mode === 'login' && identityEnabled && <IdentitySignIn disabled={!!working} onBusyChange={setWorkingIdentity}
+      beforeRedirect={participationId ? () => {
+        forgetReplayIntent();
+        return rememberParticipationIntent(participationId);
+      } : replayDestination ? () => {
+        forgetParticipationIntent();
+        return rememberReplayIntent(replayDestination.boardId, replayDestination.replayId);
+      } : undefined}/>}
+    <div className="auth-switch">
+      {mode === 'login' ? 'Vous découvrez Canevif ? ' : 'Déjà un compte ? '}
+      <button type="button" className="text-button" onClick={() => { setError(''); setMode(mode === 'login' ? 'register' : 'login'); }} disabled={!!working || workingIdentity}>{mode === 'login' ? 'Créer un compte' : 'Se connecter'}</button>
+    </div>
+    {!invitationPending && !participationId && !replayDestination && <button id="demo-entry" type="button" className="button button-demo" onClick={() => void enterDemo()} disabled={!!working || workingIdentity}><Icon name="spark" size={16}/>{working === 'demo' ? 'Création du tableau…' : 'Essayer avec un tableau exemple'}</button>}
+  </AuthShell>;
 }
 
 function boardFromUrl() { return new URLSearchParams(window.location.search).get('board'); }
@@ -529,6 +534,8 @@ export default function App() {
   const [checking, setChecking] = useState(true);
   const [identityConfig, setIdentityConfig] = useState<{ userId: string | undefined; config: IdentityConfig } | null>(null);
   const [identityOutcome, setIdentityOutcome] = useState(identityFromUrl);
+  const [automaticLogin, setAutomaticLogin] = useState<'pending' | 'start'>();
+  const [associationId, setAssociationId] = useState<string>();
   const [identityVerification, setIdentityVerification] = useState<{ accountId: string; verified: boolean; boardId?: string }>();
   const [boardVerification, setBoardVerification] = useState<{ accountId: string; boardId: string }>();
   const [participation, setParticipation] = useState(() => participationBoard());
@@ -579,6 +586,8 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
     const landing = new URL(initialUrl.current);
+    const plainEntry = landing.pathname === '/' && !landing.hash && !landing.search;
+    const completeReturn = landing.pathname === '/' && !landing.hash && landing.search === '?oidc=complete';
     const failedSignIn = landing.searchParams.size === 1 && landing.searchParams.get('oidc') === 'error';
     const verificationReturn = landing.pathname === '/' && !landing.hash &&
       landing.searchParams.size === 1 && landing.searchParams.get('oidc') === 'verify';
@@ -595,8 +604,22 @@ export default function App() {
       setPendingInvitation(redeem ? undefined : { accountId, invitation, reason: 'proof', identityFailed });
     }
 
-    async function accept(account: User | null) {
+    async function accept(account: User | null, sessionRead: boolean) {
       if (controller.signal.aborted) return;
+      if (plainEntry && account === null && canStartAutomaticLogin()) {
+        if (sessionRead) setAutomaticLogin('pending');
+        else keepLocalLogin();
+      }
+      if (completeReturn && window.location.href === landing.href) {
+        const result = sessionRead && account === null
+          ? await completeIdentityLogin(controller.signal).catch(() => undefined) : undefined;
+        if (controller.signal.aborted) return;
+        if (window.location.href === landing.href) {
+          if (result?.user) account = result.user;
+          else if (result?.associationId) setAssociationId(result.associationId);
+          else setIdentityOutcome('error');
+        }
+      }
       const outcome = verificationReturn ? 'verify' : linkedReturn ? 'linked' : failedSignIn && mayResume ? 'error' : undefined;
       const invitationIntent = outcome && window.location.href === landing.href ? takeIdentityInvitation() : undefined;
       const returningInvitation = outcome ? identityInvitationForReturn(invitationIntent, account?.id, outcome) : undefined;
@@ -637,7 +660,7 @@ export default function App() {
       if (invitationIntent && !returningInvitation) setInvitationError('Rouvrez l’invitation avec le compte utilisé pour la vérification.');
       const intent = takeParticipationIntent();
       const replay = takeReplayIntent();
-      if (mayResume && (account || failedSignIn) && window.location.href === landing.href) {
+      if ((completeReturn || (mayResume && (account || failedSignIn))) && window.location.href === landing.href) {
         if (intent) {
           const destination = participationLink(intent);
           window.history.replaceState(window.history.state, '', destination);
@@ -655,16 +678,20 @@ export default function App() {
       setChecking(false);
     }
 
-    void request<{ user: User | null }>('/auth/me', 'GET', undefined, controller.signal)
-      .then(({ user }) => accept(user), () => accept(null));
+    void request<{ user: User | null }>('/auth/me', 'GET', undefined,
+      AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]))
+      .then(result => accept(result?.user ?? null, result?.user !== undefined), () => accept(null, false));
     return () => controller.abort();
   }, []);
 
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (url.searchParams.has('oidc') && participationBoard(url) !== null) {
-      url.searchParams.delete('oidc');
-      window.history.replaceState(window.history.state, '', url);
+    if ((url.searchParams.has('oidc') || url.searchParams.get('login') === 'local') && participationBoard(url) !== null) {
+      // Keep only an explicit board destination. Never copy callback data to a board URL.
+      const board = url.searchParams.get('board');
+      url.search = '';
+      if (board) url.searchParams.set('board', board);
+      keepLocalLogin(url);
       activeUrl.current = url.href;
     }
   }, []);
@@ -674,14 +701,36 @@ export default function App() {
   useEffect(() => {
     if (checking || participation === null || (inParticipation && identityUserId)) return;
     const controller = new AbortController();
-    void request<IdentityConfig>('/auth/oidc/config', 'GET', undefined, controller.signal).then(config => {
-      if (!controller.signal.aborted) setIdentityConfig({ userId: identityUserId, config });
-    }).catch(() => {});
+    void request<IdentityConfig>('/auth/oidc/config', 'GET', undefined,
+      AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)])).then(config => {
+      if (controller.signal.aborted) return;
+      setIdentityConfig({ userId: identityUserId, config });
+      setAutomaticLogin(current => current === 'pending' && config?.enabled === true && config.autoLogin === true ? 'start' : undefined);
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      if (!identityUserId && canStartAutomaticLogin()) keepLocalLogin();
+      setAutomaticLogin(undefined);
+    });
     return () => controller.abort();
   }, [checking, identityUserId, inParticipation, participation, verificationBlocked, invitationRecovery?.reason]);
 
   useEffect(() => {
+    if (!checking && automaticLogin !== 'pending') return;
+    function resume(event: PageTransitionEvent) {
+      // A cached page can resume while the session or configuration request is still in flight.
+      if (event.persisted) {
+        keepLocalLogin();
+        window.location.reload();
+      }
+    }
+    window.addEventListener('pageshow', resume);
+    return () => window.removeEventListener('pageshow', resume);
+  }, [checking, automaticLogin]);
+
+  useEffect(() => {
     const navigate = () => {
+      setAutomaticLogin(undefined);
+      setAssociationId(undefined);
       const nextParticipation = participationBoard();
       const target = nextParticipation === undefined ? boardFromUrl() : null;
       const token = nextParticipation === undefined ? invitationFromUrl() : null;
@@ -894,13 +943,23 @@ export default function App() {
       await request('/auth/logout', 'POST');
       endCurrentSession();
       openBoard(null);
+      keepLocalLogin();
     } finally {
       logoutPending.current = false;
       setLoggingOut(false);
     }
   }
 
-  if (checking) return <main className="loading-page"><Mark large/><p role="status">Ouverture de Canevif…</p></main>;
+  function returnToLogin(failed: boolean) {
+    setAutomaticLogin(undefined);
+    setAssociationId(undefined);
+    setIdentityOutcome(failed ? 'error' : null);
+  }
+
+  if (checking || automaticLogin === 'pending') return <main className="loading-page"><Mark large/><p role="status">Ouverture de Canevif…</p></main>;
+  if (!user && automaticLogin === 'start') return <main className="loading-page"><Mark large/><AutomaticIdentitySignIn onReturn={returnToLogin}/></main>;
+  if (!user && associationId) return <AuthShell><IdentityAssociation associationId={associationId} onReturn={returnToLogin}
+    onUser={account => { setAssociationId(undefined); setUser(account); }}/></AuthShell>;
   if (participation === null) return <main className="loading-page"><Mark large/><p role="alert">Ce lien de participation est invalide.</p>
     <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button></main>;
   if (!user) return <AuthScreen invitationPending={invitationToken !== null} participationId={participation}

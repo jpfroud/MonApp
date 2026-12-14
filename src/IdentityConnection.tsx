@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { getApiError } from './model';
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
+import { getApiError, type User } from './model';
 import { identityVerificationLifetime, isVerificationBoardId, readIdentityInvitationIntent, readIdentityVerificationIntent,
   type IdentityInvitationIntent, type IdentityVerificationIntent } from './identity-verification-intent';
 import './identity-connection.css';
@@ -78,6 +78,45 @@ function retryDelay(response: Response) {
   return Number.isFinite(delay) ? Math.min(2_147_483_647, Math.max(0, delay)) : retryFallback;
 }
 
+// Suppress retries on this history entry only. A new visit can still use SSO.
+export function keepLocalLogin(url = new URL(window.location.href)) {
+  window.history.replaceState({ ...window.history.state, canevifManualLogin: true }, '', url);
+}
+
+export function canStartAutomaticLogin() {
+  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+  return window.location.href === new URL('/', window.location.origin).href &&
+    !window.history.state?.canevifManualLogin && navigation?.type !== 'back_forward';
+}
+
+type IdentityAction = 'start' | 'link' | 'verify' | 'complete-login' | 'associate' | 'cancel';
+
+function postIdentity(action: IdentityAction, body: string, signal: AbortSignal, accountId?: string) {
+  // The default fetch mode preserves Origin with the document's no-referrer policy.
+  const endpoint = new URL(`/api/auth/oidc/${action}`, window.location.origin);
+  return fetch(endpoint, {
+    method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', ...(accountId && { 'X-MonApp-Account': accountId }) }, signal, body,
+  });
+}
+
+function isAccount(value: unknown): value is User {
+  return !!value && typeof value === 'object' && 'id' in value && typeof value.id === 'string' && !!value.id &&
+    'email' in value && typeof value.email === 'string' && 'name' in value && typeof value.name === 'string';
+}
+
+export async function completeIdentityLogin(signal: AbortSignal) {
+  const response = await postIdentity('complete-login', '{}', AbortSignal.any([signal, AbortSignal.timeout(requestBudget)]));
+  if (!response.ok) return;
+  const data: unknown = await response.json();
+  if (!data || typeof data !== 'object') return;
+  if ('associationRequired' in data && data.associationRequired === true &&
+    'associationId' in data && typeof data.associationId === 'string' && data.associationId) {
+    return { associationId: data.associationId };
+  }
+  if ('user' in data && isAccount(data.user)) return { user: data.user };
+}
+
 function useIdentityFlow(onBusyChange?: (working: boolean) => void) {
   const request = useRef<AbortController | null>(null);
   const cooldown = useRef(0);
@@ -91,7 +130,7 @@ function useIdentityFlow(onBusyChange?: (working: boolean) => void) {
 
   useEffect(() => {
     function resume(event: PageTransitionEvent) {
-      if (event.persisted && redirecting.current) window.location.reload();
+      if (event.persisted && (redirecting.current || request.current)) window.location.reload();
     }
     window.addEventListener('pageshow', resume);
     return () => window.removeEventListener('pageshow', resume);
@@ -117,12 +156,8 @@ function useIdentityFlow(onBusyChange?: (working: boolean) => void) {
     setError('');
     reportBusy.current?.(true);
     try {
-      // The default fetch mode preserves Origin with the document's no-referrer policy.
-      const endpoint = new URL(`/api/auth/oidc/${action}`, window.location.origin);
-      const responsePending = fetch(endpoint, {
-        method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', ...(accountId && { 'X-MonApp-Account': accountId }) }, signal, body,
-      });
+      if (action === 'start') keepLocalLogin();
+      const responsePending = postIdentity(action, body, signal, accountId);
       body = '';
       const response = await responsePending;
       const data: unknown = await response.json().catch(() => null);
@@ -175,6 +210,102 @@ function useIdentityFlow(onBusyChange?: (working: boolean) => void) {
   }
 
   return { begin, cancel, busy, throttled, navigating, error };
+}
+
+export function AutomaticIdentitySignIn({ onReturn }: { onReturn: (failed: boolean) => void }) {
+  const flow = useIdentityFlow();
+  const start = useEffectEvent(() => {
+    if (!canStartAutomaticLogin()) return onReturn(false);
+    void flow.begin('start', '{}', () => {
+      if (window.location.href !== new URL('/', window.location.origin).href) throw new Error('Navigation annulée.');
+      return undefined;
+    });
+  });
+  useEffect(() => {
+    // Strict Mode can unmount and immediately remount effects before the first request.
+    let active = true;
+    queueMicrotask(() => { if (active) start(); });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => { if (flow.error) onReturn(true); }, [flow.error, onReturn]);
+
+  return <>
+    <p role="status">Connexion avec votre organisation…</p>
+    <button type="button" className="button button-secondary" disabled={flow.navigating}
+      onClick={() => { if (flow.cancel()) onReturn(false); }}>Utiliser mon mot de passe</button>
+  </>;
+}
+
+export function IdentityAssociation({ associationId, onUser, onReturn }: {
+  associationId: string; onUser: (user: User) => void; onReturn: (failed: boolean) => void;
+}) {
+  const email = useRef<HTMLInputElement>(null);
+  const password = useRef<HTMLInputElement>(null);
+  const operation = useRef<AbortController | null>(null);
+  const [pending, setPending] = useState<'associate' | 'cancel'>();
+  const [retry, setRetry] = useState(false);
+
+  useEffect(() => {
+    const input = password.current;
+    function leave() {
+      if (input) input.value = '';
+      operation.current?.abort();
+    }
+    function resume(event: PageTransitionEvent) {
+      if (event.persisted) window.location.reload();
+    }
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('pageshow', resume);
+    return () => {
+      leave();
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pageshow', resume);
+    };
+  }, []);
+  useEffect(() => { if (retry) password.current?.focus(); }, [retry]);
+
+  async function finish(action: 'associate' | 'cancel') {
+    const input = password.current;
+    if (operation.current || !input || !email.current) return;
+    const controller = new AbortController();
+    operation.current = controller;
+    setPending(action);
+    setRetry(false);
+    try {
+      const result = postIdentity(action, JSON.stringify(action === 'cancel' ? { associationId } :
+        { associationId, email: email.current.value.trim(), password: input.value }),
+        AbortSignal.any([controller.signal, AbortSignal.timeout(requestBudget)]));
+      input.value = '';
+      const response = await result;
+      if (controller.signal.aborted) return;
+      if (action === 'cancel') return onReturn(!response.ok);
+      if (response.status === 401) {
+        operation.current = null;
+        setPending(undefined);
+        setRetry(true);
+        return;
+      }
+      const data = response.ok ? await response.json() : null;
+      if (controller.signal.aborted) return;
+      if (isAccount(data?.user)) return onUser(data.user);
+    } catch {
+      if (controller.signal.aborted) return;
+    }
+    onReturn(true);
+  }
+
+  return <>
+    <h1 id="auth-title">Associer mon compte</h1>
+    <p>Votre adresse est déjà utilisée sur Canevif. Saisissez les identifiants de ce compte pour y associer votre identité d’organisation et retrouver vos tableaux.</p>
+    <form className="stack-form" method="post" aria-busy={!!pending}
+      onSubmit={event => { event.preventDefault(); void finish('associate'); }}>
+      <label>Adresse e-mail<input ref={email} type="email" autoComplete="username" required maxLength={254} disabled={!!pending}/></label>
+      <label>Mot de passe<input ref={password} type="password" autoComplete="current-password" required maxLength={256} disabled={!!pending}/></label>
+      {retry && <p className="form-error" role="alert">Adresse e-mail ou mot de passe incorrect.</p>}
+      <button className="button button-primary" type="submit" disabled={!!pending}>{pending === 'associate' ? 'Association en cours…' : 'Associer et se connecter'}</button>
+      <button className="button button-secondary" type="button" disabled={!!pending} onClick={() => void finish('cancel')}>{pending === 'cancel' ? 'Annulation en cours…' : 'Annuler'}</button>
+    </form>
+  </>;
 }
 
 export function IdentitySignIn({ disabled = false, onBusyChange, beforeRedirect }: {
