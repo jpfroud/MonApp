@@ -6,6 +6,7 @@ import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
+import { stickyClearBatchInput, stickyClearBatchType, stickyClearUnavailable } from './sticky-clear.mjs';
 import { layerStepBatchInput, layerStepBatchType } from './layer-step.mjs';
 import { editableRichTextLabelTypes, projectEditableLabelFormat, richTextShapeLabelTypes } from './board-rich-text.mjs';
 import { projectTableRichCellFormat } from './board-rich-table-cells.mjs';
@@ -86,11 +87,11 @@ export function publicOperation(operation) {
   if (operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedTags !== undefined || operation.expectedCardDates !== undefined
     || operation.expectedCardDetails !== undefined || operation.expectedFrameLayout !== undefined || operation.expectedPrototypeTargetId !== undefined
     || operation.expectedPrototypeBranch !== undefined || operation.expectedPrototypeRevision !== undefined || operation.prototypeBranchVersion !== undefined
-    || operation.expectedDocumentRevision !== undefined || operation.stickyFillBatchHash !== undefined
+    || operation.expectedDocumentRevision !== undefined || operation.stickyFillBatchHash !== undefined || operation.stickyClearBatchHash !== undefined
     || operation.stickyTextSizeBatchHash !== undefined || operation.stickyTypographyBatchHash !== undefined) {
     const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedPrototypeTargetId,
       expectedPrototypeBranch, expectedPrototypeRevision, prototypeBranchVersion, expectedDocumentRevision,
-      stickyFillBatchHash, stickyTextSizeBatchHash, stickyTypographyBatchHash, ...applied } = operation;
+      stickyFillBatchHash, stickyTextSizeBatchHash, stickyTypographyBatchHash, stickyClearBatchHash, ...applied } = operation;
     return applied;
   }
   if (operation.expectedCreatedRevision !== undefined) {
@@ -175,6 +176,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
       ...(client.imageSizeBatches && { imageSizeBatches: true }),
       ...(client.textResize && { textResize: true }),
+      ...(client.stickyClearBatches && { stickyClearBatches: true }),
       ...(client.layerStepBatches && { layerStepBatches: true }),
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
       prototypeBranchAnd: true,
@@ -875,7 +877,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (room.breakoutSession && operations.some(({ op }) => breakouts.affects(room, op))) refreshBreakouts(room, operations);
   }
 
-  function broadcastRichCopy(room, operations, formats) {
+  function broadcastRichBatch(room, operations, formats) {
     const byId = new Map(formats.map(({ objectId, format }) => [objectId, format]));
     broadcastOperationBatch(room, operations, (currentRoom, frame) => {
       const byCapability = new Map();
@@ -887,16 +889,17 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           continue;
         }
         const features = client.richTextFeatures;
+        const grouped = client.richCopy || (client.stickyClearBatches && operations[0].op.kind === 'update');
         const key = Number(features.lists) + 2 * Number(features.links)
-          + 4 * Number(client.richCopy) + 8 * Number(features.shapeLabels);
+          + 4 * Number(grouped) + 8 * Number(features.shapeLabels);
         let payloads = byCapability.get(key);
         if (!payloads) {
           const entries = frame.operations.map(entry => {
             if (!features.shapeLabels && richTextShapeLabelTypes.includes(entry.op.object?.type)) return entry;
-            const format = byId.get(entry.op.object?.id);
-            return format ? { ...entry, textFormat: projectEditableLabelFormat(format, features) } : entry;
+            const format = byId.get(entry.op.object?.id ?? entry.op.objectId);
+            return format === undefined ? entry : { ...entry, textFormat: projectEditableLabelFormat(format, features) };
           });
-          payloads = client.richCopy
+          payloads = grouped
             ? [JSON.stringify({ type: 'ops', operations: entries })]
             : entries.map(entry => JSON.stringify({ type: 'op', ...entry }));
           byCapability.set(key, payloads);
@@ -993,10 +996,16 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const frameDrop = input.type === frameDropBatchType;
     const imageSize = input.type === imageSizeBatchType;
     const layerStep = input.type === layerStepBatchType;
-    const scope = writeScope(client, lifecycleKind || frameDrop || imageSize || layerStep ? identifier(input.draftScope) : input.draftScope);
+    const stickyClear = input.type === stickyClearBatchType;
+    const explicitScope = lifecycleKind || frameDrop || imageSize || layerStep || stickyClear;
+    const scope = writeScope(client, explicitScope ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
     const byteLimit = lifecycleKind || frameDrop ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
     if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
+    if (stickyClear !== Object.hasOwn(input, 'stickyClear') || (stickyClear && !client.stickyClearBatches)) {
+      throw invalid('Cette connexion ne prend pas en charge le vidage des post-it.');
+    }
+    if (stickyClear && (client.room.breakoutSession || client.room.sharedPresentation)) throw stickyClearUnavailable();
     if (layerStep !== Object.hasOwn(input, 'layerStep') || (layerStep && !client.layerStepBatches)) {
       throw invalid('Cette connexion ne prend pas en charge les changements de niveau.');
     }
@@ -1022,8 +1031,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         sketchCut, dragNotes: input.type === noteDragBatchType, includeSimpleDragObjects: client.objectDragCopies });
     const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
     const imageSizeBatch = imageSize ? imageSizeBatchInput(input.operations) : undefined;
+    const stickyClearBatch = stickyClear ? stickyClearBatchInput(input) : undefined;
     const layerStepBatch = layerStep ? layerStepBatchInput(input) : undefined;
     const operations = richCopy?.operations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
+      ?? stickyClearBatch?.operations
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations));
     const stickyFillBatch = operations[0].expectedFrameLayout?.stickyFill !== undefined;
     const stickyTextSizeBatch = operations[0].expectedFrameLayout?.stickyTextSize !== undefined;
@@ -1051,6 +1062,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       result = store.applyRichCopyBatch(client.boardId, userId, richCopy, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (frameDropBatch) {
       result = store.applyFrameDropBatch(client.boardId, userId, frameDropBatch, id, scope, client.session.hash, client.ssoPrincipal);
+    } else if (stickyClearBatch) {
+      result = store.applyStickyClearBatch(client.boardId, userId, stickyClearBatch, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (layerStepBatch) {
       result = store.applyLayerStepBatch(client.boardId, userId, layerStepBatch, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (imageSizeBatch) {
@@ -1071,8 +1084,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         op: publicOperation(op), revision: revisions[index], userId,
         ...(tableFields?.[index] && { tableFields: tableFields[index] }),
       }));
-      if (richCopyKind === 'create' && richCopy.textFormats.length) broadcastRichCopy(client.room, commits, richCopy.textFormats);
-      else broadcastOperationBatch(client.room, commits);
+      if (richCopyKind === 'create' && richCopy.textFormats.length) broadcastRichBatch(client.room, commits, richCopy.textFormats);
+      else if (stickyClearBatch) {
+        broadcastRichBatch(client.room, commits, stickyClearBatch.items.map(({ objectId, textFormat }) =>
+          ({ objectId, format: stickyClearBatch.direction === 'clear' ? null : textFormat })));
+      } else broadcastOperationBatch(client.room, commits);
       publishNotifications(notificationRecipients, client.boardId);
     }
   }
@@ -1314,7 +1330,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
-      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType || input.type === imageSizeBatchType || input.type === layerStepBatchType) {
+      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType
+        || input.type === imageSizeBatchType || input.type === layerStepBatchType || input.type === stickyClearBatchType) {
         batchId = identifier(input.id);
         if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
         if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
@@ -1469,6 +1486,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const pictogramColors = url.searchParams.getAll('pictogramColors');
       const imageSizeBatches = url.searchParams.getAll('imageSizeBatches');
       const textResize = url.searchParams.getAll('textResize');
+      const stickyClearBatches = url.searchParams.getAll('stickyClearBatches');
       const layerStepBatches = url.searchParams.getAll('layerStepBatches');
       const tableIndependentCopies = url.searchParams.getAll('tableIndependentCopies');
       const canUseWorkshopTools = accounts.length === 1 && workshopTools.length === 1 && workshopTools[0] === '1';
@@ -1538,6 +1556,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         pictogramColorPrincipal: accounts.length === 1 && pictogramColors.length === 1 && pictogramColors[0] === '1'
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         imageSizeBatches: accounts.length === 1 && imageSizeBatches.length === 1 && imageSizeBatches[0] === '1',
+        stickyClearBatches: lists && links && stickyClearBatches.length === 1 && stickyClearBatches[0] === '1',
         layerStepBatches: accounts.length === 1 && layerStepBatches.length === 1 && layerStepBatches[0] === '1',
         tableIndependentCopyPrincipal: cellLists && cellLinks && tableIndependentCopies.length === 1 && tableIndependentCopies[0] === '1'
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
@@ -1724,7 +1743,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       commitOperation(room, commit);
     },
     publishWorkshopShapeBatch(boardId, operations, formats) {
-      broadcastRichCopy(rooms.get(boardId), operations, formats);
+      broadcastRichBatch(rooms.get(boardId), operations, formats);
     },
     publishOperations(boardId, operations) { broadcastOperationBatch(rooms.get(boardId), operations); },
     publishContributionOperations(boardId, operations) {

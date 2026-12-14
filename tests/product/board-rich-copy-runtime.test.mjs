@@ -557,3 +557,27 @@ test('undoing a rich copy protects dependencies added by another editor while al
   assert.deepEqual(remaining.objects, [independent]);
   assert.deepEqual(remaining.textFormats, []);
 });
+
+test('sticky clear honors the replication policy of the current member', async t => {
+  const f = await fixture(t, true);
+  const capabilities = [...full, 'stickyClearBatches'];
+  const [owner, editor] = await Promise.all([f.connect(f.owner, capabilities, true), f.connect(f.reader, capabilities, true)]);
+  const start = create([note]);
+  send(owner, start);
+  await published(owner, start);
+  const before = await f.archive();
+  const clear = () => ({
+    type: 'op-batch-sticky-clear', id: randomUUID(),
+    operations: [{ id: randomUUID(), kind: 'update', objectId: note.id, patch: { text: '', tags: [], linkUrl: null } }],
+    stickyClear: { direction: 'clear', observedRevision: before.revision,
+      items: [{ objectId: note.id, text: note.text, tags: [], linkUrl: null, textFormat: format }] },
+  });
+  const denied = clear();
+  send(editor, denied);
+  assert.equal((await rejection(editor, denied)).code, 'board_replication_restricted');
+  assert.deepEqual(await f.archive(), before);
+  const permitted = clear();
+  send(owner, permitted);
+  await published(owner, permitted);
+  assert.equal((await f.archive()).objects[0].text, '');
+});
