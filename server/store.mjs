@@ -2591,6 +2591,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     AND json_extract(payload, '$.groupId') IN (SELECT value FROM json_each(?)) LIMIT 1`);
   const rankedParentArea = db.prepare(`SELECT 1 FROM board_presentation_sequences manifest JOIN json_each(manifest.frames) rank
     WHERE manifest.board_id = ? AND json_extract(rank.value, '$.id') = ? AND json_extract(rank.value, '$.generation') = ? LIMIT 1`);
+  const pinnedClusterFrame = db.prepare(`SELECT 1 FROM board_presentation_outlines outline
+    JOIN json_each(outline.steps) rank
+    JOIN board_objects item ON item.board_id = outline.board_id AND item.id = json_extract(rank.value, '$.id')
+      AND item.created_revision = json_extract(rank.value, '$.generation')
+    WHERE outline.board_id = ? AND json_extract(rank.value, '$.kind') = 'frame'
+      AND item.id IN (SELECT value FROM json_each(?)) LIMIT 1`);
+
+  function requireUnpinnedClusterFrames(boardId, ids) {
+    if (pinnedClusterFrame.get(boardId, JSON.stringify(ids))) {
+      throw new RequestError(409, 'note_cluster_referenced', 'Retirez la zone du plan de présentation avant d’annuler le regroupement.');
+    }
+  }
+
   const gridCutProtectedMetadata = db.prepare(`WITH targets AS (SELECT value AS id FROM json_each(@targets))
     SELECT 1 WHERE EXISTS (
       SELECT 1 FROM targets JOIN board_document_suggestions proposal ON proposal.board_id = @boardId AND proposal.object_id = targets.id
@@ -2854,6 +2867,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         signature(JSON.parse(row.payload)) !== signature(frame)) throw noteClusterChanged();
       return { id: randomUUID(), kind: 'delete', objectId: frame.id, expectedCreatedRevision: row.created_revision };
     });
+    requireUnpinnedClusterFrames(board.id, previous.receipt.frameIds);
     if (clusterObjectsReferenced(board.id, previous.receipt.frameIds)) {
       throw new RequestError(409, 'note_cluster_referenced', 'Un cadre est utilisé par un lien, un connecteur ou un commentaire. Retirez cette référence avant d’annuler le regroupement.');
     }
@@ -6359,6 +6373,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (previous.parentArea && rankedParentArea.get(boardId, frame.id, row.created_revision)) {
             throw new RequestError(409, 'note_cluster_referenced', 'La séquence de présentation utilise cette zone. Son ordre et sa visibilité sont protégés.');
           }
+          requireUnpinnedClusterFrames(boardId, [frame.id]);
           if (clusterObjectsReferenced(boardId, [frame.id])) {
             throw new RequestError(409, 'note_cluster_referenced', 'Le cadre est utilisé par un lien, un connecteur ou un commentaire. Retirez cette référence avant d’annuler le regroupement.');
           }

@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const previous = process.env.MONAPP_OUTLINE_INSTRUCTIONS_PREVIOUS_SERVER;
 const previousParagraphs = process.env.MONAPP_OUTLINE_PARAGRAPHS_PREVIOUS_SERVER;
+const previousFrames = process.env.MONAPP_OUTLINE_FRAMES_PREVIOUS_SERVER;
 const negotiated = { 'X-MonApp-Outline-Instructions': '1' };
 const mixed = { 'X-MonApp-Outline-Paragraphs': '1' };
+const frameHeader = { 'X-MonApp-Outline-Frames': '1' };
+const allKinds = { ...mixed, ...frameHeader, ...negotiated, 'X-MonApp-Outline-Titles': '1' };
 
 async function status(promise, expected, code) {
   const result = await promise;
@@ -17,7 +21,7 @@ async function status(promise, expected, code) {
   return result.data;
 }
 
-async function fixture(t, withParagraph = false) {
+async function fixture(t, withParagraph = false, extraObjects = [], gridAreas = []) {
   const database = await temporaryDatabase();
   const options = { staticDir: null, secureCookies: false, authRateLimit: false };
   let app = await startServer(database.path, options);
@@ -32,8 +36,10 @@ async function fixture(t, withParagraph = false) {
   }));
   const paragraph = withParagraph ? { id: randomUUID(), type: 'text', text: 'Préparer le compte rendu', x: -210, y: 0, w: 190, h: 90 } : undefined;
   const hidden = withParagraph ? { ...paragraph, id: randomUUID(), text: 'Hors du Plan', opacity: 0 } : undefined;
+  const objects = [...notes, ...(paragraph ? [paragraph, hidden] : []), ...extraObjects];
   const { board } = await status(call(owner, '/api/boards/import', 'POST', {
-    name: 'Consignes de recette', objects: paragraph ? [...notes, paragraph, hidden] : notes,
+    name: 'Consignes de recette', ...(gridAreas.length
+      ? { format: 'canevif-board', version: 3, scene: { objects, gridAreas, textFormats: [] } } : { objects }),
   }), 201);
   const path = '/api/boards/' + board.id;
   await Promise.all([[editor, 'editor'], [viewer, 'viewer']].map(([actor, role]) =>
@@ -81,7 +87,7 @@ async function fixture(t, withParagraph = false) {
   }
   const updateObject = (objectId, patch) => applyOperation({ kind: 'update', objectId, patch });
   return { owner, editor, viewer, outsider, outline, editorScene, paragraph, hidden, call, scene, outlineCommand, readOutline, read,
-    change, instruction, restart, updateObject, applyOperation, path };
+    change, instruction, restart, updateObject, applyOperation, path, dbPath: database.path, boardId: board.id };
 }
 
 async function oldServer(path) {
@@ -264,4 +270,166 @@ test('historical server can edit the scene while an atomic database guard protec
   const after = await f.scene(editor);
   assert.equal(after.revision, editorScene.revision + 1);
   assert.equal(after.objects.find(item => item.id === paragraph.id).text, 'Paragraphe édité sous le binaire précédent');
+});
+
+const area = { id: 'area', type: 'frame', text: 'Étape', x: -610, y: 30, w: 340, h: 230 };
+
+test('only negotiated free root frames are pinned, versioned and annotated without affecting the scene or sequence', async t => {
+  const nested = { ...area, id: 'nested', frameParentId: area.id };
+  const hidden = { ...area, id: 'hidden', opacity: 0 };
+  const grid = { ...area, id: 'grid', h: 80 };
+  const prototype = { ...area, id: 'hotspot', type: 'sticky', prototypeTargetId: area.id };
+  const f = await fixture(t, true, [area, nested, hidden, grid, prototype], [{ objectId: grid.id, noteIds: [] }]);
+  const { editor, viewer, editorScene } = f;
+  const sequence = () => status(f.call(viewer, f.path + '/presentation-sequence'), 200);
+  const before = await sequence();
+  const read = async headers => (await status(f.readOutline(viewer, headers), 200)).outline;
+  const initial = await read(allKinds);
+  assert.deepEqual(initial, { ...f.outline, paragraphsSupported: true, framesSupported: true,
+    titlesSupported: true, instructionsSupported: true });
+  const add = (object, headers = allKinds, actor = editor) =>
+    f.outlineCommand(actor, editorScene, initial, 'add', object.id, { kind: object.type }, headers);
+  for (const headers of [frameHeader, { ...mixed, 'X-MonApp-Outline-Frames': '0' }]) {
+    await status(f.readOutline(viewer, headers), 400);
+    await status(add(area, headers), 400);
+  }
+  await status(add(area, mixed), 400);
+  await status(add(area, allKinds, viewer), 403);
+  for (const object of [nested, hidden, grid, prototype, { ...area, type: 'sticky' }]) {
+    await status(add(object), 409, 'presentation_outline_object_changed');
+  }
+  const { outline: pinned } = await status(add(area), 200);
+  const step = pinned.steps.at(-1);
+  assert.deepEqual(step, { id: area.id, generation: step.generation, kind: 'frame' });
+  assert.ok(Number.isSafeInteger(step.generation));
+  assert.notEqual(pinned.version, initial.version);
+  assert.deepEqual(await read(mixed), { ...f.outline, paragraphsSupported: true });
+  const change = (manifest, action, fields, headers = allKinds, actor = editor) =>
+    f.outlineCommand(actor, editorScene, manifest, action, area.id, fields, headers);
+  assert.deepEqual(await status(change(pinned, 'add', { kind: 'frame' }), 200), { outline: pinned });
+  const title = { generation: step.generation, expectedTitleVersion: null, text: 'Accueil' };
+  const legacy = { ...mixed, ...negotiated, 'X-MonApp-Outline-Titles': '1' };
+  await status(change(initial, 'rename', title, legacy), 409, 'presentation_outline_object_changed');
+  await status(change(initial, 'remove', {}, mixed), 409, 'presentation_outline_object_changed');
+  await status(change(pinned, 'rename', title, allKinds, viewer), 403);
+  await status(change(pinned, 'rename', title), 200);
+  await status(change(pinned, 'rename', title), 409, 'presentation_outline_title_changed');
+  const input = f.instruction(step, 'Consigne de zone', null, pinned);
+  await status(f.change(editor, { ...input, expectedOutlineVersion: initial.version }, mixed), 409, 'presentation_outline_object_changed');
+  await status(f.change(viewer, input, allKinds), 403);
+  await status(f.change(editor, input, frameHeader), 400);
+  const saved = await status(f.change(editor, input, allKinds), 200);
+  await status(f.read(viewer, step, frameHeader), 400);
+  await status(f.read(viewer, step, mixed), 409, 'presentation_outline_object_changed');
+  await status(f.read(f.outsider, step, allKinds), 404);
+  assert.deepEqual(await status(f.read(viewer, step, allKinds), 200), saved);
+  const annotated = (await read(allKinds)).steps.at(-1);
+  assert.equal(annotated.title, title.text);
+  assert.equal(annotated.instructionPreview, input.text);
+  assert.deepEqual((await read(legacy)).steps, f.outline.steps);
+  const [first, second] = f.outline.steps;
+  const raced = await Promise.all([first, second].map(anchor => change(pinned, 'move', { anchorId: anchor.id, side: 'before' })));
+  assert.deepEqual(raced.map(r => r.status).sort(), [200, 409]);
+  assert.equal(raced.find(r => r.status === 409).data.code, 'presentation_outline_changed');
+  const moved = raced.find(r => r.status === 200).data.outline;
+  assert.ok(moved.steps.findIndex(s => s.id === area.id) < 2);
+  assert.deepEqual(await read(allKinds), moved);
+  await status(f.change(editor, input, allKinds), 409, 'presentation_outline_changed');
+  const { outline: removed } = await status(change(moved, 'remove', {}), 200);
+  assert.deepEqual(removed, initial);
+  assert.deepEqual((await status(add(area), 200)).outline, pinned);
+  assert.deepEqual(await f.scene(editor), editorScene);
+  assert.deepEqual(await sequence(), before);
+});
+
+test('older projections preserve temporarily hidden pins, their titles and instructions, but never revive a deleted frame', async t => {
+  const f = await fixture(t, true, [area]);
+  const { editor, viewer, editorScene, paragraph } = f;
+  const [first, second] = f.outline.steps;
+  const read = async headers => (await status(f.readOutline(viewer, headers), 200)).outline;
+  const add = (object, manifest, scene = editorScene) =>
+    f.outlineCommand(editor, scene, manifest, 'add', object.id, { kind: object.type }, allKinds);
+  const { outline: mixedPlan } = await status(add(paragraph, f.outline), 200);
+  const { outline: pinned } = await status(add(area, mixedPlan), 200);
+  const step = pinned.steps.at(-1);
+  const saved = await status(f.change(editor, f.instruction(step, 'À lire', null, pinned), allKinds), 200);
+  const { outline: annotated } = await status(f.outlineCommand(editor, editorScene, pinned, 'rename', area.id,
+    { generation: step.generation, expectedTitleVersion: null, text: 'Ensemble' }, allKinds), 200);
+  const frame = annotated.steps.at(-1);
+  const legacy = await read(mixed);
+  await status(f.outlineCommand(editor, editorScene, legacy, 'move', first.id, { anchorId: step.id, side: 'after' }, mixed),
+    409, 'presentation_outline_object_changed');
+  await status(f.outlineCommand(editor, editorScene, legacy, 'move', second.id, { anchorId: first.id, side: 'before' }, mixed), 200);
+  assert.deepEqual((await read(allKinds)).steps, [second, first, mixedPlan.steps.at(-1), frame]);
+  for (const object of [area, paragraph, first]) await f.updateObject(object.id, { opacity: 0 });
+  await status(f.read(viewer, step, allKinds), 409, 'presentation_outline_object_changed');
+  const masked = await read(allKinds);
+  assert.deepEqual(masked.steps, [second]);
+  const now = await f.scene(editor);
+  await status(f.outlineCommand(editor, now, masked, 'remove', second.id), 200);
+  assert.deepEqual((await read(allKinds)).steps, []);
+  for (const object of [area, paragraph, first]) await f.updateObject(object.id, { opacity: 1 });
+  await f.restart();
+  assert.deepEqual((await read(allKinds)).steps, [first, mixedPlan.steps.at(-1), frame]);
+  assert.deepEqual((await status(f.read(viewer, step, allKinds), 200)).instruction, saved.instruction);
+  const deletion = await f.applyOperation({ kind: 'delete', objectId: area.id });
+  const { draftScope } = await f.scene(f.owner);
+  await status(f.call(f.owner, f.path + '/history/' + deletion.revision, 'POST', { draftScope, operationId: randomUUID() }), 200);
+  const recovered = await read(allKinds);
+  assert.deepEqual(recovered.steps, [first, mixedPlan.steps.at(-1)]);
+  await status(f.read(viewer, step, allKinds), 409, 'presentation_outline_object_changed');
+  await status(add(area, recovered, now), 409, 'presentation_outline_object_changed');
+  const { outline: fresh } = await status(add(area, recovered, await f.scene(editor)), 200);
+  const repinned = fresh.steps.at(-1);
+  assert.deepEqual(repinned, { id: area.id, generation: repinned.generation, kind: 'frame' });
+  assert.ok(repinned.generation > step.generation);
+  assert.deepEqual((await status(f.read(viewer, repinned, allKinds), 200)).instruction, { text: null, version: null });
+});
+
+test('the frame guard survives restart and refuses a rollback writer holding only the paragraph permit', async t => {
+  const f = await fixture(t, false, [area]);
+  const { outline } = await status(f.outlineCommand(f.editor, f.editorScene, f.outline, 'add', area.id, { kind: 'frame' }, allKinds), 200);
+  const step = outline.steps.at(-1);
+  const saved = await status(f.change(f.editor, f.instruction(step, 'Préserver', null, outline), allKinds), 200);
+  await f.restart();
+  const db = new DatabaseSync(f.dbPath);
+  try {
+    const permit = db.prepare('INSERT INTO board_presentation_outline_frame_writes (board_id) VALUES (?)');
+    assert.throws(() => permit.run(f.boardId), /FOREIGN KEY/);
+    db.exec('BEGIN IMMEDIATE');
+    db.prepare('INSERT INTO board_presentation_outline_paragraph_writes (board_id) VALUES (?)').run(f.boardId);
+    for (const sql of [
+      "UPDATE board_presentation_outlines SET steps = '[]' WHERE board_id = ?",
+      'DELETE FROM board_presentation_outlines WHERE board_id = ?',
+      "INSERT OR REPLACE INTO board_presentation_outlines (board_id, steps) VALUES (?, '[]')",
+    ]) {
+      assert.throws(() => db.prepare(sql).run(f.boardId), /presentation_outline_frame_client_required/);
+    }
+    db.exec('ROLLBACK');
+    assert.equal(db.prepare('SELECT count(*) AS total FROM board_presentation_outline_frame_writes').get().total, 0);
+  } finally { db.close(); }
+  assert.deepEqual(await status(f.read(f.viewer, step, allKinds), 200), saved);
+  const expected = { ...outline, steps: [...f.outline.steps, { ...step, instructionPreview: saved.instruction.text }] };
+  assert.deepEqual((await status(f.readOutline(f.viewer, allKinds), 200)).outline, expected);
+});
+
+test('rolling back to the paragraph server cannot overwrite a frame pin or its metadata', {
+  skip: previousFrames ? false : 'Set MONAPP_OUTLINE_FRAMES_PREVIOUS_SERVER to the 25bd757 server/index.mjs.',
+}, async t => {
+  const f = await fixture(t, false, [area]);
+  const { editor, viewer, editorScene } = f;
+  const { outline } = await status(f.outlineCommand(editor, editorScene, f.outline, 'add', area.id, { kind: 'frame' }, allKinds), 200);
+  const step = outline.steps.at(-1);
+  const saved = await status(f.change(editor, f.instruction(step, 'Consigne à conserver', null, outline), allKinds), 200);
+  const named = await status(f.outlineCommand(editor, editorScene, outline, 'rename', area.id,
+    { generation: step.generation, expectedTitleVersion: null, text: 'Préparer' }, allKinds), 200);
+  await f.restart(await oldServer(previousFrames));
+  const [first, second] = f.outline.steps;
+  assert.deepEqual((await status(f.readOutline(viewer, mixed), 200)).outline, { ...f.outline, paragraphsSupported: true });
+  await status(f.outlineCommand(editor, editorScene, f.outline, 'move', first.id, { anchorId: second.id, side: 'after' }, mixed), 500);
+  await f.updateObject(area.id, { text: 'Nouvelle zone' });
+  await f.restart();
+  assert.deepEqual(await status(f.readOutline(viewer, allKinds), 200), named);
+  assert.deepEqual(await status(f.read(viewer, step, allKinds), 200), saved);
+  assert.equal((await f.scene(editor)).objects.find(item => item.id === area.id).text, 'Nouvelle zone');
 });

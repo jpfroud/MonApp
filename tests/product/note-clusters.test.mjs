@@ -623,3 +623,26 @@ test('undo preserves a parent area another editor omitted from the presentation'
   assert.equal((await change(saved.data.sequence.version, false)).status, 200);
   assert.equal((await undo()).status, 200);
 });
+
+test('undo of a newly created area waits for removal of its outline pin', async t => {
+  const f = await fixture(t);
+  const { draftScope } = await f.open(f.editor);
+  const input = areaIntent(draftScope, [first, second]);
+  const { frame, token } = await preview(f, input);
+  assert.equal((await f.cluster(f.editor, { ...input, previewToken: token })).status, 201);
+  const before = await f.snapshot();
+  const headers = { 'X-MonApp-Account': f.editor.id, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
+  const path = '/presentation-outline';
+  const edit = (action, expectedVersion) => f.call(f.editor, path, { method: 'PATCH', headers, body: {
+    action, expectedVersion, observedRevision: before.revision, draftScope, objectId: frame.id, ...(action === 'add' && { kind: 'frame' }),
+  } });
+  const initial = await f.call(f.editor, path, { headers });
+  const added = await edit('add', initial.data.outline.version);
+  assert.equal(added.status, 200);
+  const undo = () => f.cluster(f.editor, history(draftScope, input.requestId, 'undo'), { action: 'history' });
+  assertError(await undo(), 409, 'note_cluster_referenced');
+  assert.deepEqual(await f.snapshot(), before);
+  assert.deepEqual((await f.call(f.editor, path, { headers })).data, added.data);
+  assert.equal((await edit('remove', added.data.outline.version)).status, 200);
+  assert.equal((await undo()).status, 200);
+});

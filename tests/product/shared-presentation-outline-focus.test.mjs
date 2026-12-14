@@ -232,6 +232,17 @@ test('shared paragraph focus is negotiated independently and clears when the pin
   await expectRejection(host, 'outline-paragraph-focus', focus(1, { objectId: unpinned.id }), 'shared_presentation_outline_unavailable');
   await expectRejection(host, 'outline-paragraph-focus', focus(1, { generation: generation + 10 }), 'shared_presentation_outline_unavailable');
 
+  const frames = { ...paragraphsHeader, 'X-MonApp-Outline-Frames': '1' };
+  const pin = (action, expectedVersion) => response(call(owner, outlinePath, 'PATCH', {
+    action, expectedVersion, observedRevision: initialScene.revision,
+    objectId: frame.id, draftScope: host.snapshot.draftScope, ...(action === 'add' && { kind: 'frame' }),
+  }, frames));
+  const { outline: withFrame } = await pin('add', pinned.version);
+  const areaTarget = focus(1, { objectId: frame.id, generation: withFrame.steps.at(-1).generation });
+  await expectRejection(host, 'outline-focus', areaTarget, 'shared_presentation_outline_unavailable');
+  await expectRejection(host, 'outline-paragraph-focus', areaTarget, 'shared_presentation_outline_unavailable');
+  await pin('remove', withFrame.version);
+
   send(host, 'outline-paragraph-focus', focus(1));
   const blank = { id: opened.id, step: 2, frameId: frame.id, index: 0, count: 1, canvas: true, host: opened.host };
   const target = { id: paragraph.id, generation, sourceRevision: initialScene.revision, kind: 'text' };

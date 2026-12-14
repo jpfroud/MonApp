@@ -26,13 +26,13 @@ async function fixture(t) {
   }
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, editor, reader, outsider] = await Promise.all(['Lou', 'Jo', 'Ari', 'Robin'].map(name => account(app.url, name)));
-  const call = (actor, path, method = 'GET', body, pin = actor?.id) => request(app.url, path,
-    { cookie: actor?.cookie, method, body, headers: pin ? { 'X-MonApp-Account': pin } : {} });
+  const call = (actor, path, method = 'GET', body, pin = actor?.id, headers = {}) => request(app.url, path,
+    { cookie: actor?.cookie, method, body, headers: { ...(pin && { 'X-MonApp-Account': pin }), ...headers } });
   const importBoard = async objects => (await status(call(owner, '/api/boards/import', 'POST',
     { name: 'Plan de présentation', objects }), 201)).board.id;
   const share = (id, actor, role) => status(call(owner, `${boardPath(id)}/share`, 'POST', { email: actor.email, role }), 200);
   const read = (id, actor = owner) => call(actor, outlinePath(id));
-  const patch = (id, actor, body) => call(actor, outlinePath(id), 'PATCH', body);
+  const patch = (id, actor, body, headers) => call(actor, outlinePath(id), 'PATCH', body, actor.id, headers);
   const scene = (id, actor = owner) => status(call(actor, boardPath(id)), 200);
   async function open(id, actor = owner, supportsOutline = true, supportsOrder = false) {
     const features = [...(supportsOutline ? [['presentationOutline', '1']] : []),
@@ -53,6 +53,8 @@ async function fixture(t) {
   return { owner, editor, reader, outsider, call, importBoard, share, read, patch, scene, open, write,
     async restart() { await stop(); app = await startServer(database.path, options); } };
 }
+
+const frames = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
 
 function command(outline, { draftScope, revision }, source, action = 'add') {
   return { action, objectId: source.id, observedRevision: revision, expectedVersion: outline.version, draftScope };
@@ -139,12 +141,19 @@ test('a pinned editor registers notes in their own CAS outline without changing 
   await status(f.call(f.owner, `${boardPath(id)}/synced-copies`, 'POST', {
     id: linked.id, draftScope: (await f.scene(id)).draftScope, sourceBoardId, sourceObjectId: origin.id, x: 320, y: 190,
   }), 201);
+  const linkedFrame = { id: randomUUID() };
+  const frameBoardId = await f.importBoard([firstFrame]);
+  await status(f.call(f.owner, `${boardPath(id)}/synced-copies`, 'POST', {
+    id: linkedFrame.id, draftScope: (await f.scene(id)).draftScope, sourceBoardId: frameBoardId, sourceObjectId: firstFrame.id, x: -800, y: 120,
+  }), 201);
   await Promise.all([f.share(id, f.editor, 'editor'), f.share(id, f.reader, 'viewer')]);
   const before = await f.scene(id, f.editor);
   const frameSequence = (await status(f.call(f.owner, `${boardPath(id)}/presentation-sequence`), 200)).sequence;
   const { outline: initial } = await status(f.read(id, f.reader), 200);
   assert.deepEqual(initial.steps, []);
   const proposed = command(initial, before, first);
+  await status(f.patch(id, f.editor, { ...command(initial, before, linkedFrame), kind: 'frame' }, frames),
+    409, 'presentation_outline_object_changed');
   await status(f.read(id, null), 401);
   await status(f.read(id, f.outsider), 404);
   await status(f.call(f.editor, outlinePath(id), 'GET', undefined, null), 403);
@@ -259,7 +268,9 @@ test('private workshops suppress the outline and classification reserves changes
   const id = board.id;
   const client = await f.open(id);
   const note = object('sticky', 'Note publique du tableau');
+  const area = object('frame', 'Zone du tableau');
   await f.write(client, { kind: 'create', object: note });
+  await f.write(client, { kind: 'create', object: area });
   const ownerScene = await f.scene(id);
   const editorScene = await f.scene(id, f.editor);
   assert.equal(editorScene.board.classification.restrictReplication, true);
@@ -267,9 +278,14 @@ test('private workshops suppress the outline and classification reserves changes
   await status(f.patch(id, f.editor, command(initial, editorScene, note)), 403, 'presentation_outline_replication_restricted');
   const { outline: accepted } = await status(f.patch(id, f.owner, command(initial, ownerScene, note)), 200);
 
+  const addArea = scene => ({ ...command(accepted, scene, area), kind: 'frame' });
+  await status(f.patch(id, f.editor, addArea(editorScene), frames), 403, 'presentation_outline_replication_restricted');
+  const { outline: full } = await status(f.patch(id, f.owner, addArea(ownerScene), frames), 200);
+
   const workshopPath = `${boardPath(id)}/private-workshop`;
   const { round } = await status(f.call(f.owner, workshopPath, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false }), 200);
   await status(f.read(id), 409, 'presentation_outline_workshop');
+  await status(f.patch(id, f.owner, command(full, ownerScene, area, 'remove'), frames), 409, 'presentation_outline_workshop');
   await status(f.patch(id, f.owner, command(accepted, ownerScene, note, 'remove')), 409, 'presentation_outline_workshop');
   await status(f.call(f.owner, workshopPath, 'POST', { action: 'close', roundId: round.id }), 200);
   assert.deepEqual(await status(f.read(id), 200), { outline: accepted });

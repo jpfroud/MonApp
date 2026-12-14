@@ -30,14 +30,49 @@ export const presentationOutlineSchema = `
   BEGIN
     SELECT RAISE(ABORT, 'presentation_outline_paragraph_client_required');
   END;
+  CREATE TABLE IF NOT EXISTS board_presentation_outline_frame_fence (
+    id INTEGER PRIMARY KEY CHECK (id = 0)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS board_presentation_outline_frame_writes (
+    board_id TEXT PRIMARY KEY REFERENCES boards(id) ON DELETE CASCADE,
+    transaction_only INTEGER NOT NULL DEFAULT 1 CHECK (transaction_only = 1),
+    FOREIGN KEY (transaction_only) REFERENCES board_presentation_outline_frame_fence(id) DEFERRABLE INITIALLY DEFERRED
+  ) STRICT, WITHOUT ROWID;
+  CREATE TRIGGER IF NOT EXISTS board_outline_guard_frame_update
+  BEFORE UPDATE ON board_presentation_outlines
+  WHEN NOT EXISTS (SELECT 1 FROM board_presentation_outline_frame_writes WHERE board_id = OLD.board_id)
+    AND EXISTS (SELECT 1 FROM json_each(OLD.steps) WHERE json_extract(value, '$.kind') = 'frame')
+  BEGIN
+    SELECT RAISE(ABORT, 'presentation_outline_frame_client_required');
+  END;
+  CREATE TRIGGER IF NOT EXISTS board_outline_guard_frame_delete
+  BEFORE DELETE ON board_presentation_outlines
+  WHEN EXISTS (SELECT 1 FROM boards WHERE id = OLD.board_id)
+    AND NOT EXISTS (SELECT 1 FROM board_presentation_outline_frame_writes WHERE board_id = OLD.board_id)
+    AND EXISTS (SELECT 1 FROM json_each(OLD.steps) WHERE json_extract(value, '$.kind') = 'frame')
+  BEGIN
+    SELECT RAISE(ABORT, 'presentation_outline_frame_client_required');
+  END;
+  CREATE TRIGGER IF NOT EXISTS board_outline_guard_frame_replace
+  BEFORE INSERT ON board_presentation_outlines
+  WHEN NOT EXISTS (SELECT 1 FROM board_presentation_outline_frame_writes WHERE board_id = NEW.board_id)
+    AND EXISTS (SELECT 1 FROM board_presentation_outlines plan JOIN json_each(plan.steps) step
+      WHERE plan.board_id = NEW.board_id AND json_extract(step.value, '$.kind') = 'frame')
+  BEGIN
+    SELECT RAISE(ABORT, 'presentation_outline_frame_client_required');
+  END;
 ` + outlineInstructionSchema + outlineTitleSchema;
 
-export function presentationOutlineInput(value, paragraphs = false, titles = false) {
+function supportsKind(kind, { paragraphs, frames }) {
+  return kind === 'sticky' || (paragraphs && (kind === 'text' || (frames && kind === 'frame')));
+}
+
+export function presentationOutlineInput(value, options = {}) {
   const { expectedVersion, draftScope, observedRevision, objectId, action, anchorId, side, kind } = requireRecord(value);
-  const typedAdd = paragraphs && action === 'add';
-  const rename = titles && action === 'rename';
+  const typedAdd = options.paragraphs && action === 'add';
+  const rename = options.showTitles && action === 'rename';
   if (Object.keys(value).length !== (rename ? 8 : action === 'move' ? 7 : typedAdd ? 6 : 5)
-    || (typedAdd && kind !== 'sticky' && kind !== 'text') || typeof expectedVersion !== 'string' || !/^[0-9a-f]{64}$/u.test(expectedVersion)
+    || (typedAdd && !supportsKind(kind, options)) || typeof expectedVersion !== 'string' || !/^[0-9a-f]{64}$/u.test(expectedVersion)
     || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || (!rename && !['add', 'remove', 'move'].includes(action))) {
     throw invalid('Modification du plan de présentation invalide.');
   }
@@ -50,19 +85,21 @@ export function presentationOutlineInput(value, paragraphs = false, titles = fal
   return { ...command, anchorId: anchor, side };
 }
 
-function publicOutline(boardId, steps, paragraphs) {
-  const visible = paragraphs ? steps : steps.filter(step => step.kind !== 'text');
+function publicOutline(boardId, steps, options) {
+  const visible = steps.filter(step => supportsKind(step.kind ?? 'sticky', options));
   const references = visible.map(({ id, generation, kind }) => kind ? [id, generation, kind] : [id, generation]);
   const version = createHash('sha256').update(JSON.stringify([boardId, references])).digest('hex');
-  return { version, steps: visible, ...(paragraphs && { paragraphsSupported: true }) };
+  return { version, steps: visible, ...(options.paragraphs && { paragraphsSupported: true }),
+    ...(supportsKind('frame', options) && { framesSupported: true }) };
 }
 
 const objectType = `json_extract(item.payload, '$.type')`;
 const stepType = `COALESCE(json_extract(rank.value, '$.kind'), 'sticky')`;
-const stepColumns = `item.id, item.created_revision AS generation, CASE WHEN ${objectType} = 'text' THEN 'text' END AS kind`;
+const stepColumns = `item.id, item.created_revision AS generation, NULLIF(${objectType}, 'sticky') AS kind`;
 const eligibleObject = `
   item.deleted = 0 AND (${objectType} = 'sticky' OR (${objectType} = 'text'
-    AND json_type(item.payload, '$.mindMapParentId') IS NULL))
+    AND json_type(item.payload, '$.mindMapParentId') IS NULL)
+    OR (${objectType} = 'frame' AND json_type(item.payload, '$.gridArea') IS NULL))
   AND json_extract(item.payload, '$.opacity') IS NOT 0
   AND json_extract(item.payload, '$.groupId') IS NULL
   AND json_extract(item.payload, '$.frameParentId') IS NULL
@@ -106,6 +143,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
   const stored = db.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?');
   const grantWrite = db.prepare('INSERT INTO board_presentation_outline_paragraph_writes (board_id) VALUES (?)');
   const endWrite = db.prepare('DELETE FROM board_presentation_outline_paragraph_writes WHERE board_id = ?');
+  const grantFrameWrite = db.prepare('INSERT INTO board_presentation_outline_frame_writes (board_id) VALUES (?)');
+  const endFrameWrite = db.prepare('DELETE FROM board_presentation_outline_frame_writes WHERE board_id = ?');
   const instructions = createOutlineInstructions(db);
   const titles = createOutlineTitles(db);
 
@@ -126,12 +165,16 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
   }
 
   function saveOutline(boardId, steps) {
-    // Historical binaries rewrite their filtered list. The persistent guard preserves paragraph data across rollback.
+    // Older binaries only hold the paragraph permit. A deferred FK prevents committing a frame permit.
     grantWrite.run(boardId);
+    grantFrameWrite.run(boardId);
     try {
       if (steps.length) write.run(boardId, JSON.stringify(steps));
       else clear.run(boardId);
-    } finally { endWrite.run(boardId); }
+    } finally {
+      endFrameWrite.run(boardId);
+      endWrite.run(boardId);
+    }
   }
 
   function writeBoard(boardId, userId, draftScope, principal, breakoutActive) {
@@ -154,6 +197,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
 
   return {
     pinnedObject(boardId, id, generation, kind) {
+      if (kind !== 'sticky' && kind !== 'text') return null;
       const row = pinnedObject.get(boardId, id, generation, kind);
       return row && !linkedCopy(boardId, id, generation) ? JSON.parse(row.payload) : null;
     },
@@ -161,22 +205,22 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       return transaction(() => {
         requireBoard(boardId, userId, undefined, principal);
         requireAvailable(boardId, breakoutActive);
-        return projectedOutline(boardId, publicOutline(boardId, activeSteps(boardId), options.paragraphs), options);
+        return projectedOutline(boardId, publicOutline(boardId, activeSteps(boardId), options), options);
       }, 'DEFERRED');
     },
-    readInstruction(boardId, userId, target, principal, breakoutActive, paragraphs) {
+    readInstruction(boardId, userId, target, principal, breakoutActive, options = {}) {
       return transaction(() => {
         requireBoard(boardId, userId, undefined, principal);
         requireAvailable(boardId, breakoutActive);
-        const outline = publicOutline(boardId, activeSteps(boardId), paragraphs);
+        const outline = publicOutline(boardId, activeSteps(boardId), options);
         requireOutlinedStep(outline, target);
         return { instruction: instructions.read(boardId, target.objectId, target.generation), outlineVersion: outline.version };
       }, 'DEFERRED');
     },
-    setInstruction(boardId, userId, input, principal, breakoutActive, paragraphs) {
+    setInstruction(boardId, userId, input, principal, breakoutActive, options = {}) {
       return transaction(() => {
         const board = writeBoard(boardId, userId, input.draftScope, principal, breakoutActive);
-        const outline = publicOutline(boardId, activeSteps(boardId), paragraphs);
+        const outline = publicOutline(boardId, activeSteps(boardId), options);
         if (outline.version !== input.expectedOutlineVersion) throw outlineChanged();
         requireOutlinedStep(outline, input);
         if (input.generation > input.observedRevision || input.observedRevision > board.revision) throw outlineObjectChanged();
@@ -185,21 +229,21 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     },
     set(boardId, userId, input, principal, breakoutActive, options = {}) {
       const { expectedVersion, draftScope, observedRevision, objectId, action, anchorId, side, kind } = input;
-      const { paragraphs, showTitles } = options;
+      const { showTitles } = options;
       return transaction(() => {
         const board = writeBoard(boardId, userId, draftScope, principal, breakoutActive);
         const live = liveSteps(boardId);
         const active = live.filter(step => step.eligible).map(reference);
-        const current = publicOutline(boardId, active, paragraphs);
+        const current = publicOutline(boardId, active, options);
         if (current.version !== expectedVersion) throw outlineChanged();
         const result = (changed, outline = current) => ({ outline: projectedOutline(boardId, outline, options), changed });
         const save = steps => {
           saveOutline(boardId, steps);
-          return result(true, publicOutline(boardId, activeSteps(boardId), paragraphs));
+          return result(true, publicOutline(boardId, activeSteps(boardId), options));
         };
         const candidate = oneStep.get(boardId, objectId);
         if (!candidate || candidate.generation > observedRevision || observedRevision > board.revision
-          || (!paragraphs && candidate.kind) || (kind && kind !== (candidate.kind ?? 'sticky'))
+          || !supportsKind(candidate.kind ?? 'sticky', options) || (kind && kind !== (candidate.kind ?? 'sticky'))
           || linkedCopy(boardId, objectId, candidate.generation)) {
           throw outlineObjectChanged();
         }
@@ -208,8 +252,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
           requireOutlinedStep(current, input);
           return result(titles.change(boardId, input));
         }
-        // A live paragraph can be temporarily hidden or nested. Preserve its pin and instruction while editing other steps.
-        const steps = live.filter(step => step.eligible || step.kind === 'text').map(reference);
+        // Edit the full live order. Hidden, nested and unnegotiated steps keep their metadata.
+        const steps = live.map(reference);
         if (action === 'move') {
           const visibleFrom = current.steps.findIndex(step => step.id === objectId);
           const visibleAnchor = current.steps.findIndex(step => step.id === anchorId && step.generation <= observedRevision);

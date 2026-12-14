@@ -2162,7 +2162,11 @@ export function createMonAppServer({
         }
         const paragraphHeaders = request.headersDistinct['x-monapp-outline-paragraphs'];
         if (paragraphHeaders && (paragraphHeaders.length !== 1 || paragraphHeaders[0] !== '1')) throw invalid('Format de repère invalide.');
-        const paragraphs = Boolean(paragraphHeaders);
+        const frameHeaders = request.headersDistinct['x-monapp-outline-frames'];
+        if (frameHeaders && (!paragraphHeaders || frameHeaders.length !== 1 || frameHeaders[0] !== '1')) {
+          throw invalid('Les repères de zone exigent la prise en charge des paragraphes.');
+        }
+        const kinds = { paragraphs: Boolean(paragraphHeaders), frames: Boolean(frameHeaders) };
         if (itemId === 'instructions') {
           if (method === 'GET') {
             const generation = url.searchParams.get('generation');
@@ -2172,12 +2176,12 @@ export function createMonAppServer({
             const target = outlineInstructionTarget(url.searchParams.get('objectId'), Number(generation));
             requirePrincipalSession(request, principal);
             return json(response, 200, store.presentationOutline.readInstruction(boardId, user.id, target, principal,
-              live.hasActiveBreakout(boardId), paragraphs));
+              live.hasActiveBreakout(boardId), kinds));
           }
           const input = outlineInstructionInput(await readJson(request, false, outlineInstructionBodyLimit));
           requirePrincipalSession(request, principal);
           const { changed, ...result } = store.presentationOutline.setInstruction(boardId, user.id, input, principal,
-            live.hasActiveBreakout(boardId), paragraphs);
+            live.hasActiveBreakout(boardId), kinds);
           if (changed) live.publishPresentationOutline(boardId, 'instructions');
           return json(response, 200, result);
         }
@@ -2186,10 +2190,10 @@ export function createMonAppServer({
         const titleHeaders = request.headersDistinct['x-monapp-outline-titles'];
         if (titleHeaders && (titleHeaders.length !== 1 || titleHeaders[0] !== '1')) throw invalid('Format de titre invalide.');
         const showTitles = Boolean(titleHeaders);
-        const input = method === 'PATCH' ? presentationOutlineInput(await readJson(request, false, showTitles ? 2048 : 1024), paragraphs, showTitles) : undefined;
+        const outlineOptions = { ...kinds, showInstructions: Boolean(previewHeaders), showTitles };
+        const input = method === 'PATCH' ? presentationOutlineInput(await readJson(request, false, showTitles ? 2048 : 1024), outlineOptions) : undefined;
         requirePrincipalSession(request, principal);
         const breakoutActive = live.hasActiveBreakout(boardId);
-        const outlineOptions = { showInstructions: Boolean(previewHeaders), paragraphs, showTitles };
         if (!input) return json(response, 200, { outline: store.presentationOutline.read(boardId, user.id, principal, breakoutActive, outlineOptions) });
         const { outline, changed } = store.presentationOutline.set(boardId, user.id, input, principal, breakoutActive, outlineOptions);
         if (changed) live.publishPresentationOutline(boardId, input.action === 'rename' ? 'titles' : undefined);
