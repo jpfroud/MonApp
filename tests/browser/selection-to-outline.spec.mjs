@@ -1,0 +1,276 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+
+const add = 'Ajouter au plan de présentation';
+const create = 'Créer une zone autour de la sélection';
+const title = 'Décisions du groupe';
+const instruction = 'Recueillir les avis avant le vote.';
+const button = (where, name) => where.getByRole('button', { name, exact: true });
+const item = (page, name) => page.getByRole('menuitem', { name, exact: true });
+const canvas = page => page.getByTestId('board-canvas');
+const confirm = form => button(form, 'Créer la zone et ajouter au plan');
+
+async function load(page, id) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?board=' + id);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(page.locator('.zoom-percent')).toHaveText('100%');
+}
+
+async function fixture(page, peer, role = 'viewer') {
+  await registerByApi(page, 'Anne Atelier');
+  const box = (type, text, x) => ({ id: randomUUID(), type, text, x, y: -48, w: 120, h: 96 });
+  const frame = box('frame', 'Séance', -350);
+  const note = box('sticky', 'Options', -180);
+  const paragraph = box('text', 'Décider', 0);
+  const summary = box('sticky', 'Bilan', 180);
+  const objects = [frame, note, paragraph, summary];
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Les étapes', objects } });
+  expect(imported.status()).toBe(201);
+  const { board: { id } } = await imported.json();
+  const path = '/api/boards/' + id;
+  const outlinePath = path + '/presentation-outline';
+  expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBe(true);
+  if (peer) await grantByApi(page, id, await registerByApi(peer, 'Camille Atelier'), role);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Paragraphs': '1',
+    'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Instructions': '1' };
+  const scene = async () => {
+    const response = await page.request.get(path);
+    expect(response.status()).toBe(200);
+    const { revision, draftScope, objects } = await response.json();
+    return { revision, draftScope, objects };
+  };
+  const plan = async () => {
+    const response = await page.request.get(outlinePath, { headers });
+    expect(response.status()).toBe(200);
+    return (await response.json()).outline;
+  };
+  const before = await scene();
+  const scope = { observedRevision: before.revision, draftScope: before.draftScope };
+  // Deliberately different from canvas order, with one of the two selected roots pinned.
+  let outline = await plan();
+  const order = [summary, note, frame];
+  for (const object of order) {
+    const response = await page.request.patch(outlinePath, { headers, data: {
+      ...scope, action: 'add', expectedVersion: outline.version, objectId: object.id, kind: object.type,
+    } });
+    expect(response.status()).toBe(200);
+    ({ outline } = await response.json());
+  }
+  const saved = await page.request.patch(outlinePath + '/instructions', { headers, data: {
+    ...scope, objectId: note.id, generation: outline.steps[1].generation, text: instruction,
+    expectedVersion: null, expectedOutlineVersion: outline.version,
+  } });
+  expect(saved.status()).toBe(200);
+  if (peer) await load(peer, id);
+  await load(page, id);
+  return { path, outlinePath, scene, plan, before, order, summary, note, paragraph, frame };
+}
+
+async function openPlan(page) {
+  await button(page, 'Options du tableau').click();
+  const views = await showBoardOptionsGroup(page, 'Vues et présentation');
+  await button(views, 'Plan de présentation').click();
+  const panel = page.getByRole('dialog', { name: 'Plan de présentation', exact: true });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+async function expectOrder(panel, objects) {
+  const rows = panel.getByRole('list', { name: 'Repères du plan de présentation' });
+  const entries = rows.getByRole('button', { name: /^Cadrer / });
+  await expect(entries).toHaveCount(objects.length);
+  for (const [index, object] of objects.entries()) {
+    await expect(entries.nth(index)).toHaveAccessibleName('Cadrer ' + object.text);
+  }
+}
+
+async function keyboardMenu(page) {
+  await canvas(page).press('Control+a');
+  await canvas(page).press('Shift+F10');
+  await expect(item(page, 'Ajuster à la sélection')).toBeVisible();
+}
+
+async function preview(page) {
+  const form = page.getByRole('dialog', { name: add, exact: true });
+  const field = form.getByLabel('Titre de la zone');
+  await expect(field).toHaveValue('Nouvelle zone');
+  await expect(confirm(form)).toHaveCount(0);
+  await field.fill(title);
+  await button(form, 'Prévisualiser la zone').press('Enter');
+  const region = form.getByRole('region', { name: 'Aperçu de la zone' });
+  await expect(region).toContainText(title);
+  await expect(form).toContainText('fin du plan');
+  await expect(confirm(form)).toBeEnabled();
+  return form;
+}
+
+async function previewAll(page) {
+  await keyboardMenu(page);
+  await expect(item(page, create)).toBeVisible();
+  await item(page, add).press('Enter');
+  return preview(page);
+}
+
+test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et de retrouver les repères et la consigne', async ({ browser, baseURL, page }) => {
+  const reader = await browser.newPage({ baseURL });
+  try {
+    const { outlinePath, scene, plan, before, order, summary, note, paragraph, frame } = await fixture(page, reader);
+    const initial = await plan();
+    await keyboardMenu(reader);
+    await expect(item(reader, add)).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+    const remote = await openPlan(reader);
+    await expectOrder(remote, order);
+    await expect(remote).toContainText(instruction);
+
+    const surface = canvas(page);
+    const point = object => surface.evaluate((node, obj) => ({
+      x: node.clientWidth / 2 + obj.x + obj.w / 2, y: node.clientHeight / 2 + obj.y + obj.h / 2,
+    }), object);
+    await surface.click({ position: await point(note) });
+    await surface.click({ position: await point(paragraph), modifiers: ['Control'] });
+    await surface.click({ position: await point(paragraph), button: 'right' });
+    await expect(item(page, create)).toBeVisible();
+    await item(page, add).click();
+    const form = await preview(page);
+    await expect(form).toContainText('2 objets');
+    await expect(form).toContainText('1 repère ne sera plus affiché séparément.');
+    await expect(form).not.toContainText(instruction);
+    await confirm(form).click();
+    await expect(form).toHaveCount(0);
+    await expect(button(page, 'Apparence de la zone')).toBeVisible();
+    const grouped = await scene();
+    const area = grouped.objects.find(object => object.text === title);
+    expect(area).toMatchObject({ type: 'frame', x: -212, y: -80, w: 364, h: 160 });
+    expect(grouped.objects).toHaveLength(before.objects.length + 1);
+    for (const object of [note, paragraph]) {
+      expect(grouped.objects.find(item => item.id === object.id)).toMatchObject({ ...object, frameParentId: area.id });
+    }
+    await expectOrder(remote, [summary, frame, area]);
+    await expect(remote).not.toContainText(instruction);
+    await expect(button(remote, 'Retirer ' + title)).toHaveCount(0);
+
+    // The single-object command must still be idempotent on this already pinned area.
+    const pinned = await plan();
+    await surface.press('Shift+F10');
+    const [repeated] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'PATCH' && new URL(r.url()).pathname === outlinePath),
+      item(page, add).press('Enter'),
+    ]);
+    expect(repeated.status()).toBe(200);
+    expect(await plan()).toEqual(pinned);
+
+    const undo = button(page, 'Annuler (Ctrl+Z)');
+    await undo.click();
+    const conflict = page.locator('.toast').filter({ hasText: /Retirez la zone du plan de présentation avant d’annuler/ });
+    await expect(conflict).toBeVisible();
+    expect(await scene()).toEqual(grouped);
+    expect(await plan()).toEqual(pinned);
+    await button(conflict, 'Fermer').click();
+    const panel = await openPlan(page);
+    await button(panel, 'Retirer ' + title).click();
+    await expectOrder(panel, [summary, frame]);
+    await expectOrder(remote, [summary, frame]);
+    expect(await scene()).toEqual(grouped);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await undo.click();
+    await expectOrder(remote, order);
+    await expect(remote).toContainText(instruction);
+    expect(await plan()).toEqual(initial);
+    const detached = await scene();
+    expect(detached.objects).toHaveLength(before.objects.length);
+    for (const object of [note, paragraph]) {
+      const current = detached.objects.find(item => item.id === object.id);
+      expect(current).toMatchObject(object);
+      expect(current.frameParentId ?? null).toBeNull();
+    }
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(async () => (await scene()).objects.find(item => item.text === title)?.id).toEqual(expect.any(String));
+    const restored = (await scene()).objects.find(item => item.text === title);
+    expect(restored.id).not.toBe(area.id);
+    await expectOrder(remote, [summary, frame]);
+    expect((await plan()).steps.map(step => step.id)).toEqual([summary.id, frame.id]);
+  } finally { await reader.close(); }
+});
+
+test('Maj + F10 donne un aperçu de la zone et des repères concernés que l’on peut annuler sans écrire', async ({ page }) => {
+  const { scene, plan, before } = await fixture(page);
+  const initial = await plan();
+  const form = await previewAll(page);
+  await expect(form).toContainText('4 objets');
+  await expect(form).toContainText('pages indépendantes');
+  await expect(form).toContainText('3 repères ne seront plus affichés séparément.');
+  const region = form.getByRole('region', { name: 'Aperçu de la zone' });
+  await expect(region).toContainText('714 unités');
+  await expect(region).toContainText('160 unités');
+  await button(form, 'Annuler').click();
+  await expect(form).toHaveCount(0);
+  expect(await scene()).toEqual(before);
+  expect(await plan()).toEqual(initial);
+});
+
+test('le plan réordonné par un autre éditeur rend l’aperçu caduc sans rattachement partiel', async ({ page, browser, baseURL }) => {
+  const peer = await browser.newPage({ baseURL });
+  try {
+    const { scene, plan, before, note, summary, frame } = await fixture(page, peer, 'editor');
+    const form = await previewAll(page);
+    const panel = await openPlan(peer);
+    await button(panel, 'Monter ' + note.text).click();
+    await expectOrder(panel, [note, summary, frame]);
+    const changed = await plan();
+    await confirm(form).click();
+    await expect(form.getByRole('alert')).toContainText('Le plan ou la sélection a changé');
+    await expect(confirm(form)).toHaveCount(0);
+    expect(await scene()).toEqual(before);
+    expect(await plan()).toEqual(changed);
+  } finally { await peer.close(); }
+});
+
+test('après deux réponses perdues la même confirmation retrouve la zone et son unique repère', async ({ page }) => {
+  const { path, plan, scene, before } = await fixture(page);
+  const form = await previewAll(page);
+  const requests = [];
+  await page.route('**' + path + '/note-clusters', async route => {
+    requests.push(route.request().postDataJSON());
+    if (requests.length > 2) return route.continue();
+    const response = await route.fetch();
+    expect(response.status()).toBe(requests.length === 1 ? 201 : 200);
+    await route.abort('failed');
+  });
+  await confirm(form).click();
+  await expect(form.getByRole('alert')).toContainText('La confirmation n’a pas été reçue');
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toMatchObject({ parentArea: true, addToOutline: true, title, previewToken: expect.any(String) });
+  const committed = await scene();
+  const area = committed.objects.find(item => item.text === title);
+  expect(committed.objects).toHaveLength(before.objects.length + 1);
+  expect(area).toMatchObject({ type: 'frame', id: requests[0].requestId });
+  const pinned = await plan();
+  expect(pinned.steps).toMatchObject([{ kind: 'frame', id: area.id }]);
+  await confirm(form).press('Enter');
+  await expect(form).toHaveCount(0);
+  await expect(button(page, 'Apparence de la zone')).toBeVisible();
+  expect(requests).toEqual([requests[0], requests[0], requests[0]]);
+  expect(await scene()).toEqual(committed);
+  expect(await plan()).toEqual(pinned);
+});
+
+test('un serveur compatible avec la zone simple conserve ce geste seul sur une sélection multiple', async ({ page }) => {
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    const server = socket.connectToServer();
+    server.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.type !== 'snapshot') return socket.send(raw);
+      delete message.parentAreaOutline;
+      socket.send(JSON.stringify(message));
+    });
+  });
+  await fixture(page);
+  await keyboardMenu(page);
+  await expect(item(page, create)).toBeVisible();
+  await expect(item(page, add)).toHaveCount(0);
+});
