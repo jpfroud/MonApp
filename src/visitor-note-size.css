@@ -1,6 +1,12 @@
 .selection-formatting.visitor-note-actions {
   display: grid;
-  grid-template-columns: max-content max-content max-content;
+  grid-template-columns: repeat(4, max-content);
+  column-gap: 3px;
+}
+
+.selection-formatting.visitor-note-actions > button {
+  grid-column: 4;
+  grid-row: 1;
 }
 
 .visitor-note-size,

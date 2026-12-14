@@ -1,4 +1,4 @@
-import { Hand, Keyboard, MessageSquare, MousePointer2, Pen, Redo2, StickyNote, Trash2, Type, Undo2, Waypoints } from 'lucide-react';
+import { Circle, Hand, Keyboard, MessageSquare, MousePointer2, Pen, RectangleHorizontal, Redo2, Shapes, StickyNote, Trash2, Type, Undo2, Waypoints } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentProps, type KeyboardEvent, type Ref } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
@@ -701,7 +701,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           selectionToolbarBottomBoundary={toolsAtTop ? navigationBar : controlsBar}
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
             richTextWritable: notes.richTextWritable, freeTextAvailable: notes.freeTextAvailable, freeTextWritable: notes.freeTextWritable,
-            scope: connectedScope ?? snapshotRead?.scope, basicShapesEpoch: notes.basicShapesWritable ? connectionEpoch : undefined, penEpoch,
+            scope: connectedScope ?? snapshotRead?.scope, stickyEpoch: notes.writable ? connectionEpoch : undefined,
+            basicShapesEpoch: notes.basicShapesWritable ? connectionEpoch : undefined, penEpoch,
             connector: connectorEpoch ? { epoch: connectorEpoch, anchor: id => notes.connectorAnchors.get(id), commit: notes.connect } : undefined,
             connectorLabel: {
               request: connectorLabelRequest, target: notes.connectorStyleTarget, preserve: notes.preserveConnectorDraft,
@@ -723,6 +724,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
               || (next === 'rect' || next === 'ellipse') && notes.writable && notes.basicShapesWritable) setTool(next);
           }}
           onContextMenu={!commentTarget && !openedObject && (canOpenComments || notes.noteRemovalAvailable && notes.writable) ? showNoteMenu : undefined}
+          onInteractionError={notes.reportInteractionError}
           onOperation={operation => notes.send(operation)} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>
         <div ref={controlsBar} className="visitor-controls" data-contribution={Boolean(contributionLink) || undefined}
           data-shapes={notes.basicShapesAvailable || undefined} data-connectors={notes.connectorsAvailable || undefined}>
@@ -735,7 +737,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
               aria-pressed={tool === 'hand'} onClick={() => setTool('hand')}>
               <Hand className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Main</span>
             </button>
-            <button type="button" className="button button-secondary" aria-label="Post-it" title="Post-it" aria-pressed={tool === 'sticky'}
+            <button type="button" className="button button-secondary" aria-label="Post-it" title="Post-it (N)" aria-keyshortcuts="N" aria-pressed={tool === 'sticky'}
               disabled={!notes.writable} onClick={() => setTool('sticky')}>
               <StickyNote className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Post-it</span>
             </button>
@@ -747,17 +749,21 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
               aria-pressed={tool === 'pen'} disabled={!penEpoch} onClick={() => { setTool('pen'); focusCanvas(); }}>
               <Pen className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Stylo</span>
             </button>}
-            {notes.basicShapesAvailable && <select className="button button-secondary visitor-shapes-picker" aria-label="Formes"
-              value={shapeTool ?? ''} data-active={shapeTool !== undefined} disabled={!notes.writable || !notes.basicShapesWritable}
-              onChange={event => {
-                const next = event.currentTarget.value;
-                if (next === 'rect' || next === 'ellipse') setTool(next);
-                else setTool('select');
-              }}>
-              <option value="">Formes</option>
-              <option value="rect">Rectangle</option>
-              <option value="ellipse">Ellipse</option>
-            </select>}
+            {notes.basicShapesAvailable && <div className="visitor-shapes-control">
+              {shapeTool === 'rect' ? <RectangleHorizontal aria-hidden="true" size={16}/> : shapeTool === 'ellipse'
+                ? <Circle aria-hidden="true" size={16}/> : <Shapes aria-hidden="true" size={16}/>}
+              <select className="button button-secondary visitor-shapes-picker" aria-label="Formes"
+                value={shapeTool ?? ''} data-active={shapeTool !== undefined} disabled={!notes.writable || !notes.basicShapesWritable}
+                onChange={event => {
+                  const next = event.currentTarget.value;
+                  if (next === 'rect' || next === 'ellipse') setTool(next);
+                  else setTool('select');
+                }}>
+                <option value="">Formes</option>
+                <option value="rect">Rectangle</option>
+                <option value="ellipse">Ellipse</option>
+              </select>
+            </div>}
             {notes.connectorsAvailable && <>
               <button type="button" className="button button-secondary" aria-label="Connecteur" aria-pressed={tool === 'connector'}
                 aria-keyshortcuts="L" title="Connecteur (L)" disabled={!connectorEpoch}

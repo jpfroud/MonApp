@@ -18,7 +18,8 @@ export type StickyPointer = Pick<PointerEvent, 'clientX' | 'clientY'>;
 type Preview = Point & { width: number; height: number };
 type Drag = StickyPointer & { id: number; moved: boolean; choice: StickyChoice };
 
-export default function StickyPalette({ controls, initialSize, geometry, place, close }: {
+export default function StickyPalette({ controls, initialSize, geometry, place, close, visitorEpoch }: {
+  visitorEpoch?: symbol;
   controls: HTMLElement;
   initialSize?: () => Pick<BoardObject, 'w' | 'h'> | undefined;
   geometry: Ref<StickyGeometry>;
@@ -44,6 +45,7 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
   }
 
   useLayoutEffect(() => {
+    cancel();
     if (controls.contains(document.activeElement) || document.activeElement instanceof HTMLCanvasElement) {
       firstColor.current?.focus({ preventScroll: true });
     }
@@ -59,7 +61,7 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
       window.removeEventListener('pointerdown', anotherContact, true);
       window.removeEventListener('blur', cancel);
     };
-  }, [controls]);
+  }, [controls, visitorEpoch]);
 
   function track(event: ReactPointerEvent<HTMLButtonElement>, release: boolean) {
     const active = drag.current;
@@ -85,7 +87,7 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
       <div className="sticky-palette-heading">
         <strong>Post-it</strong>
         <div className="sticky-palette-formats" role="group" aria-label="Format du post-it">
-          {formats.map(({ id, label, Icon }) => <button key={id} type="button" aria-label={label}
+          {formats.filter(({ id }) => !visitorEpoch || id !== 'round').map(({ id, label, Icon }) => <button key={id} type="button" aria-label={label}
             title={label} aria-pressed={format === id} onClick={() => setFormat(id)}><Icon aria-hidden="true" size={16}/></button>)}
         </div>
         <button type="button" aria-label="Quitter l’outil Note" title="Quitter l’outil Note (Échap)" onClick={close}>

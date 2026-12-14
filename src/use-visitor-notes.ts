@@ -896,7 +896,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     return capability !== 'freeText' || freeTextWritable;
   }
   const retryNeedsFreshProjection = !targetReady(entries.find(entry => !entry.receipt));
-  return { objects, writable: writable && !retryable && !confirmingDestructiveWrite, send, canMove, canEditText, generation, retry, retryable, notice, draft,
+  return { objects, writable: writable && !retryable && !confirmingDestructiveWrite, send, canMove, canEditText, generation, retry, retryable, notice, draft, reportInteractionError: setNotice,
     freeTextAvailable, freeTextWritable, basicShapesAvailable, basicShapesWritable, shapeColorsAvailable, retryNeedsFreshProjection, richTextWritable, beginRichText,
     connectorsAvailable, connectorsWritable, connectorAnchors, connect,
     connectorStylesAvailable, connectorStyleTarget, changeConnectorStyle, connectorDraft,

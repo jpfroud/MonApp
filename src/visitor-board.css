@@ -20,6 +20,8 @@
 .visitor-contribution-tools button, .visitor-contribution-tools select { min-height: 32px; }
 .visitor-command-icon { display: none; }
 .visitor-contribution-tools [aria-pressed='true'], .visitor-shapes-picker[data-active='true'] { color: #155757; background: #e2f5f2; border-color: #9cbfbd; }
+.visitor-shapes-control { display: grid; }
+.visitor-shapes-control > svg { display: none; }
 .visitor-shapes-picker { max-width: 112px; padding-inline: 8px; }
 .visitor-shapes-picker:disabled { opacity: .48; }
 .visitor-connector-picker__trigger { gap: 5px; }
@@ -111,6 +113,33 @@
 @media (max-width: 640px) {
   .visitor-controls[data-connectors] .visitor-command-icon { display: block; }
   .visitor-controls[data-connectors] .visitor-command-label { display: none; }
+  .visitor-controls[data-connectors] .visitor-contribution-tools {
+    --visitor-tool-width: clamp(30px, calc(10vw - 6px), 36px);
+    gap: 2px;
+  }
+  .visitor-controls[data-connectors] .visitor-contribution-history { gap: 2px; padding-inline-start: 3px; }
+  .visitor-controls[data-connectors] .visitor-contribution-tools .button {
+    min-width: 0;
+    width: var(--visitor-tool-width);
+    min-height: 34px;
+    padding: 0;
+  }
+  .visitor-controls[data-connectors] .visitor-shapes-control { position: relative; }
+  .visitor-controls[data-connectors] .visitor-shapes-control > svg {
+    display: block;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    color: #334253;
+    pointer-events: none;
+  }
+  .visitor-controls[data-connectors] .visitor-shapes-control:has(:disabled) > svg { opacity: .48; }
+  .visitor-controls[data-connectors] .visitor-shapes-picker {
+    appearance: none;
+    color: transparent;
+  }
+  .visitor-controls[data-connectors] .visitor-shapes-picker option { color: CanvasText; background: Canvas; }
 }
 @media (max-width: 430px) {
   .visitor-contribution-tools { gap: 4px; }

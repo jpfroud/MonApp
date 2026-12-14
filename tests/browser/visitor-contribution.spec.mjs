@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { makeVisitorApp } from './visitor-app.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { createBoardByApi, registerByApi } from './support.mjs';
 
@@ -17,22 +17,6 @@ const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 const canvas = page => page.getByTestId('board-canvas');
 
 test.use({ trace: 'off', screenshot: 'off' });
-
-function makeVisitorApp(origin, dbPath) {
-  const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
-    MONAPP_TRUSTED_PROXY_IPS: undefined, MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined };
-  const before = Object.fromEntries(Object.keys(settings).map(name => [name, process.env[name]]));
-  function apply(values) {
-    for (const [name, value] of Object.entries(values)) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  }
-  try {
-    apply(settings);
-    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false });
-  } finally { apply(before); }
-}
 
 async function observeGuest(page) {
   const events = [];
