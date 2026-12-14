@@ -616,7 +616,8 @@ export interface CanvasProps {
   keyboardPan?: boolean;
   keyboardCreation?: boolean;
   onCreationShortcut?: (action: CanvasCreationShortcut, point: Point) => void;
-  onUnlockStickySelection?: () => void;
+  onToggleStickyLock?: () => void;
+  onFacilitatorLock?: () => void;
   onNavigateToObject?: (objectId: string, scoped?: { announcement?: string }) => void | boolean;
   containerNavigationScope?: string;
   onKeyboardNavigationAnnouncement?: (announcement: string) => void;

@@ -197,6 +197,15 @@ test('ordinary sticky lock batches work from the shortcut, toolbar and menu and 
   await expect.poll(lockState).toEqual([false, false, true]);
   expect((await read()).objects).toEqual(objects.map(object =>
     object.groupId === groupId ? { ...object, locked: false } : object));
+  const beforeToggle = (await read()).revision;
+  await expect(button(page, 'Verrouiller les post-it')).toBeVisible();
+  await canvas.press('Meta+Shift+l');
+  await expect(button(page, 'Déverrouiller les post-it')).toBeVisible();
+  await expect.poll(lockState).toEqual([true, true, true]);
+  await canvas.press('Control+Shift+l');
+  await expect(button(page, 'Verrouiller les post-it')).toBeVisible();
+  await expect.poll(lockState).toEqual([false, false, true]);
+  expect((await read()).revision).toBe(beforeToggle + 4);
 });
 
 test('the canvas unlock shortcut respects focus and the facilitator lock of a single post-it', async ({ page, browser, baseURL }) => {

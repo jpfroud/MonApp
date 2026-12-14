@@ -182,7 +182,7 @@ test('right-click gives each account the permitted sticky actions and comments t
     const target = await open(commenter, boardId);
     await at(target, center(sticky), 'right');
     await expect(item(commenter, 'Commenter la note')).toBeVisible();
-    for (const name of ['Déplacer la note', 'Verrouiller la note', 'Couper', 'Coller ici', 'Dupliquer', 'Supprimer']) {
+    for (const name of ['Déplacer la note', 'Verrouiller la note', 'Verrouiller pour l’animation', 'Couper', 'Coller ici', 'Dupliquer', 'Supprimer']) {
       await expect(item(commenter, name)).toHaveCount(0);
     }
     await item(commenter, 'Commenter la note').click();
@@ -234,4 +234,153 @@ test('cut waits for the clipboard and the shared object menu keeps controls scop
     .getByRole('menuitem', { name: 'Coller ici', exact: true }).click();
   await expect.poll(async () => (await scene(page, boardId)).objects.some(object => object.type === 'sticky'
     && object.id !== sticky.id && object.text === sticky.text)).toBe(true);
+});
+
+test('facilitator lock from the note menu and keyboard verifies the target and restores canvas focus', async ({ page, browser, baseURL }) => {
+  const other = await browser.newContext({ baseURL });
+  try {
+    const editor = await other.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Animation directe'), registerByApi(editor, 'Participation directe')]);
+    const sticky = note();
+    const id = await install(page, [sticky]);
+    await grantByApi(page, id, email, 'editor');
+    const [canvas, second] = await Promise.all([open(page, id), open(editor, id)]);
+    const snapshot = () => scene(page, id);
+    const { revision } = await snapshot();
+    const commands = [];
+    for (const view of [page, editor]) view.on('request', request => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === '/api/boards/' + id + '/object-lock/' + sticky.id) {
+        commands.push(request.postDataJSON().mode);
+      }
+    });
+    const label = 'Verrouiller pour l’animation';
+    const dialog = page.getByRole('dialog', { name: 'Verrou d’animation', exact: true });
+    const confirm = button(dialog, 'Confirmer le verrouillage');
+    await at(second, center(sticky), 'right');
+    await expect(item(editor, 'Verrouiller la note')).toBeVisible();
+    await expect(item(editor, label)).toHaveCount(0);
+    await editor.keyboard.press('Escape');
+    await second.press('Control+Shift+s');
+    await expect(editor.getByRole('dialog')).toHaveCount(0);
+    await at(canvas, center(sticky), 'right');
+    await item(page, label).click();
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(canvas).toBeFocused();
+    expect((await snapshot()).revision).toBe(revision);
+    expect(commands).toEqual([]);
+
+    await canvas.press('Control+Shift+s');
+    await expect(confirm).toBeFocused();
+    await confirm.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect(canvas).toBeFocused();
+    await expect(toolbar(editor, true)).toBeVisible();
+    expect((await snapshot()).revision).toBe(revision + 1);
+    expect(commands).toEqual(['facilitator']);
+
+    await button(toolbar(page, true), 'Déverrouiller la note').click();
+    await expect(button(dialog, 'Confirmer le déverrouillage')).toBeEnabled();
+    await button(dialog, 'Annuler').click();
+    await expect(canvas).toBeFocused();
+    await canvas.press('Meta+Shift+s');
+    await button(dialog, 'Confirmer le déverrouillage').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(toolbar(editor)).toBeVisible();
+    expect((await snapshot()).revision).toBe(revision + 2);
+    expect(commands).toEqual(['facilitator', 'open']);
+
+    await canvas.press('Control+Shift+l');
+    await expect(toolbar(editor, true)).toBeVisible();
+    await canvas.press('Control+Shift+s');
+    await expect(dialog.getByText('Cet objet porte un verrou ordinaire.', { exact: true })).toBeVisible();
+    await expect(button(dialog, 'Confirmer le déverrouillage')).toHaveCount(0);
+    await button(dialog, 'Annuler').click();
+    await canvas.press('Meta+Shift+l');
+    await expect(toolbar(editor)).toBeVisible();
+    expect((await snapshot()).revision).toBe(revision + 4);
+    expect(commands).toEqual(['facilitator', 'open']);
+
+    await button(toolbar(page), 'Plus d’actions pour la note').click();
+    await item(page, label).click();
+    await expect(confirm).toBeFocused();
+    await button(toolbar(editor), 'Verrouiller la note').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(toolbar(page, true)).toBeVisible();
+    expect((await snapshot()).revision).toBe(revision + 5);
+    expect(commands).toEqual(['facilitator', 'open']);
+  } finally { await other.close(); }
+});
+
+test('a late lock inspection cannot replace a newer export dialog', async ({ page }) => {
+  await registerByApi(page, 'Consigne protégée');
+  const sticky = note();
+  const id = await install(page, [sticky]);
+  const canvas = await open(page, id);
+  await at(canvas, center(sticky));
+  await canvas.press('Control+Shift+s');
+  const dialog = page.getByRole('dialog', { name: 'Verrou d’animation', exact: true });
+  await button(dialog, 'Confirmer le verrouillage').click();
+  await expect(toolbar(page, true)).toBeVisible();
+
+  const path = '/api/boards/' + id + '/object-lock/' + sticky.id;
+  // Hold a real response after decoding so all engines can release it even when fetch has been aborted.
+  await page.evaluate(lockPath => {
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (new URL(response.url).pathname !== lockPath) return response;
+      window.fetch = original;
+      const read = response.json.bind(response);
+      response.json = async () => {
+        const value = await read();
+        await new Promise(resolve => {
+          window.releaseLockReading = () => {
+            resolve();
+            return args[1].signal.aborted;
+          };
+        });
+        return value;
+      };
+      return response;
+    };
+  }, path);
+  await button(toolbar(page, true), 'Déverrouiller la note').click();
+  await page.waitForFunction(() => typeof window.releaseLockReading === 'function');
+  const exporting = page.getByRole('dialog', { name: 'Exporter', exact: true });
+  await canvas.press('Control+KeyE');
+  await expect(exporting.getByRole('searchbox')).toBeFocused();
+  expect(await page.evaluate(() => window.releaseLockReading())).toBe(true);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(exporting.getByRole('searchbox')).toBeFocused();
+  await expect(dialog).toHaveCount(0);
+  expect((await placed(page, id, sticky)).locked).toBe(true);
+});
+
+test('quick facilitator lock supports root text and ellipses and skips framed content', async ({ page }) => {
+  await registerByApi(page, 'Animation et formes');
+  const paragraph = { id: randomUUID(), x: -250, y: -120, w: 165, h: 110, type: 'text', text: 'Départ' };
+  const oval = { id: randomUUID(), x: -250, y: 80, w: 170, h: 110, type: 'ellipse' };
+  const frame = { id: randomUUID(), x: 40, y: -130, w: 260, h: 300, type: 'frame', text: 'Arrivée' };
+  const nested = { ...note(), x: 75, y: -70, frameParentId: frame.id };
+  const id = await install(page, [paragraph, oval, frame, nested]);
+  const canvas = await open(page, id);
+  const dialog = page.getByRole('dialog', { name: 'Verrou d’animation', exact: true });
+  for (const target of [paragraph, oval]) {
+    await at(canvas, center(target), 'right');
+    await item(page, 'Verrouiller pour l’animation').click();
+    await button(dialog, 'Confirmer le verrouillage').click();
+    await expect.poll(async () => (await placed(page, id, target)).locked).toBe(true);
+    await at(canvas, center(target), 'right');
+    await item(page, 'Verrou d’animation').click();
+    await button(dialog, 'Confirmer le déverrouillage').click();
+    await expect.poll(async () => (await placed(page, id, target)).locked).toBe(false);
+  }
+  await at(canvas, center(nested), 'right');
+  await expect(item(page, 'Verrouiller la note')).toBeVisible();
+  await expect(item(page, 'Verrouiller pour l’animation')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await canvas.press('Control+Shift+s');
+  await expect(dialog).toHaveCount(0);
 });

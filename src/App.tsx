@@ -2978,7 +2978,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [tableCopyBusy, setTableCopyBusy] = useState(false);
   const tableCopyReply = useRef<(result: TableIndependentCopyReceipt | { code: string; message: string }) => void>(() => {});
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
-  const [dialog, setDialog] = useState<DialogMode | 'sticky-unlock-all' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
+  const [dialog, setDialog] = useState<DialogMode | 'sticky-unlock-all' | 'facilitator-lock' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
   const [canvasStickySketch, setCanvasStickySketch] = useState<{
     note: BoardObject; scope: string; observedRevision: number; connection: WebSocket;
@@ -10341,8 +10341,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       });
     } catch (error) { setNotice(errorText(error)); }
   }
-  const facilitatorTargetId = (panel === 'properties' || selected?.type === 'sticky' && selected.locked)
-    && canEdit && board.role === 'owner' && status === 'live'
+  const facilitatorTargetId = canEdit && board.role === 'owner' && status === 'live' && !selectedSyncedCopy
     && !presenting && !privateRoundActive && !navigationFrame && isRootFacilitatorLockTarget(selected, sync.facilitatorLockShapes)
     && !sync.pendingByObject.has(selected.id) ? selected.id : undefined;
   const facilitatorScope = sync.draftScope;
@@ -10401,6 +10400,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return transport;
   }, [board.id, facilitatorTargetId, facilitatorProof, facilitatorReady, facilitatorScope, facilitatorSocket, user.id]);
   activeFacilitatorTransport.current = facilitatorTransport;
+  const [quickLock, setQuickLock] = useState<{ object: BoardObject; transport: FacilitatorLockTransport } | null>(null);
+  const closeQuickLock = useCallback(() => {
+    setQuickLock(null);
+    setDialog(mode => mode === 'facilitator-lock' ? null : mode);
+  }, []);
+  const quickLockCurrent = quickLock && quickLock.transport === facilitatorTransport && quickLock.object === selected
+    && sync.objects.get(quickLock.object.id) === quickLock.object && !breakoutSession && !sharedCanvas;
+  useLayoutEffect(() => {
+    if (quickLock && (dialog !== 'facilitator-lock' || !quickLockCurrent)) closeQuickLock();
+  }, [closeQuickLock, dialog, quickLock, quickLockCurrent]);
   const editorLockObject = board.role === 'editor' && isRootFacilitatorLockTarget(selected, sync.facilitatorLockShapes) && selected.locked ? selected : undefined;
   const confirmedEditorLock = editorLockObject && (panel === 'properties' || editorLockObject.type === 'sticky') && canEdit && status === 'live'
     && !presenting && !privateRoundActive && !navigationFrame ? sync.objects.get(editorLockObject.id) : undefined;
@@ -11303,7 +11312,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setDialog(current => current === 'quick-destination' ? null : current);
     }
   }, [destinationObject, quickDestination]);
-  useEffect(() => () => noteLockRequest.current?.abort(), []);
+  useLayoutEffect(() => () => {
+    noteLockRequest.current?.abort();
+    noteLockRequest.current = null;
+  }, [dialog, selected]);
   useEffect(() => {
     if (!addMenuEnabled) setAddMenuAnchor(null);
   }, [addMenuEnabled]);
@@ -11488,6 +11500,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setPanel('comments');
   }
 
+  const openFacilitatorLock = canPlaceNote && !breakoutSession && facilitatorTransport && selected
+    && sync.objects.get(selected.id) === selected && !mindMapView.hidden.has(selected.id) ? () => {
+      if (activeFacilitatorTransport.current !== facilitatorTransport || sync.objects.get(selected.id) !== selected
+        || sync.pendingByObject.has(selected.id)) return;
+      setQuickLock({ object: selected, transport: facilitatorTransport });
+      setDialog(mode => mode ?? 'facilitator-lock');
+    } : undefined;
+
   async function toggleNoteLock(note: BoardObject) {
     if (!canEdit || !sync.ready || !sync.writeAllowed || sync.objects.get(note.id) !== note || sync.pendingByObject.has(note.id)) return;
     if (!note.locked || !isRootFacilitatorLockTarget(note, sync.facilitatorLockShapes)) {
@@ -11508,7 +11528,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const ordinary = observed === true || observed === undefined
         || (typeof observed === 'object' && observed !== null && 'mode' in observed && observed.mode === 'ordinary');
       if (ordinary) updateObject({ locked: false });
-      else {
+      else if (openFacilitatorLock && typeof observed === 'object' && observed !== null && 'mode' in observed && observed.mode === 'facilitator') {
+        openFacilitatorLock();
+      } else {
         setNotice('Le verrou d’animation se gère dans les propriétés.');
         setPanel('properties');
       }
@@ -11879,6 +11901,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
         add('Objet', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleNoteLock(sticky));
       }
+      if (single && openFacilitatorLock && (!sticky || !sticky.locked)) {
+        add('Objet', single.locked ? 'Verrou d’animation' : 'Verrouiller pour l’animation', 'lock', openFacilitatorLock);
+      }
       const locks = stickySelectionLockAction(selection);
       if (locks) add('Objet', locks.label, locks.icon, locks.run);
       if (resumeUnlockAll) add('Objet', 'Reprendre le déverrouillage global', 'unlock', openStickyUnlockAll);
@@ -12026,8 +12051,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       onClick={() => applyStickySelectionTextSize(null)}>Auto</button>
   </>;
   const stickySelectionLock = stickySelectionLockAction(lockSelection);
-  const unlockStickySelection = canPlaceNote && !boardContext && !breakoutSession
-    ? toolbarNote?.locked ? () => void toggleNoteLock(toolbarNote) : stickySelectionLockAction(lockSelection, false)?.run
+  const toggleStickyLock = canPlaceNote && !boardContext && !breakoutSession
+    ? toolbarNote ? () => void toggleNoteLock(toolbarNote) : stickySelectionLockAction(lockSelection, !lockSelection.some(note => note.locked))?.run
     : undefined;
   const toolbarNoteActions = stickySelectionLock
     ? <IconButton icon={stickySelectionLock.icon} label={stickySelectionLock.label} onClick={stickySelectionLock.run}/>
@@ -12402,7 +12427,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           } : undefined}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
-          onUnlockStickySelection={unlockStickySelection}
+          onToggleStickyLock={toggleStickyLock}
+          onFacilitatorLock={selectionToolbarEnabled && !boardContext ? openFacilitatorLock : undefined}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}
           onChartRequest={presenting ? undefined : openTextFormat} onVideoRequest={presenting ? undefined : openVideo} onInteractionError={setNotice}
           onPresence={presenting ? ignorePresence : handlePresence} onViewCenter={rememberViewCenter} onManualNavigate={() => {
@@ -12731,7 +12757,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
                 aria-disabled={extendingShape} onClick={() => extendShape(selected.id, direction)}>{label}</button>)}
             </div>
           </fieldset> : null}
-          lockControl={facilitatorTransport && selected ? <FacilitatorLock key={selected.id + ':' + facilitatorScope}
+          lockControl={dialog === 'facilitator-lock' ? <p role="status">Confirmation du verrou en cours.</p>
+            : facilitatorTransport && selected ? <FacilitatorLock key={selected.id + ':' + facilitatorScope}
             locked={Boolean(selected.locked)} transport={facilitatorTransport} onOrdinaryLock={locked => updateObject({ locked })}/>
             : editorLockObject ? <EditorOrdinaryUnlock key={editorLockObject.id} transport={editorUnlockTransport}
               pending={sync.pendingByObject.has(editorLockObject.id)} unlock={completion => {
@@ -13144,6 +13171,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       </label>}
       <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => { setTool(brushTool); setDialog(null); }}>{brushTool === 'highlight' ? 'Utiliser le surligneur' : 'Utiliser le crayon'}</button></div>
     </Dialog>}
+    {dialog === 'facilitator-lock' && quickLockCurrent && <FacilitatorLock locked={Boolean(quickLock.object.locked)}
+      transport={quickLock.transport} quick={{
+        current: () => activeFacilitatorTransport.current === quickLock.transport && sync.objects.get(quickLock.object.id) === quickLock.object,
+        close: closeQuickLock,
+        render: (content, busy) => <Dialog title="Verrou d’animation" icon="lock" onClose={closeQuickLock} dismissible={!busy}
+          restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}>{content}</Dialog>,
+      }}/>}
     {dialog === 'sticky-unlock-all' && unlockAllScope && <Dialog title="Déverrouiller tous les post-it" icon="unlock"
       dismissible={!unlockAllBusy} onClose={() => setDialog(null)}>
       {unlockAllPreview && <div className="stack-form">
@@ -14789,7 +14823,8 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Placer une copie des post-it sélectionnés', key: 'Alt + glisser' },
     { label: 'Grouper', key: 'Ctrl / ⌘ + G' },
     { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' },
-    { label: 'Déverrouiller les post-it sélectionnés', key: 'Ctrl / ⌘ + Maj + L' },
+    { label: 'Verrouiller ou déverrouiller les post-it', key: 'Ctrl / ⌘ + Maj + L' },
+    { label: 'Verrou d’animation du propriétaire', key: 'Ctrl / ⌘ + Maj + S' },
     { label: 'Annuler', key: 'Ctrl / ⌘ + Z' },
     { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' },
     { label: 'Supprimer la sélection', key: 'Suppr' },

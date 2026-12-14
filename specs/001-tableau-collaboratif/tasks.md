@@ -393,3 +393,10 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 ## Accéder directement aux étiquettes d’un post-it
 
 - [x] Ouvrir le contrôle d’étiquettes depuis la barre du post-it et réutiliser la confirmation et les droits des propriétés. Vérifier ajout, retrait, réemploi, lecture distante et retour du focus. [Navigateur](../../tests/browser/sticky-tags-quick.spec.mjs)
+
+## Verrouiller sans quitter le canevas
+
+- [x] Depuis le clic droit ou le menu de la sélection, proposer au propriétaire le verrou d’animation d’un post-it, d’un paragraphe ou d’une ellipse autonome. Accepter Ctrl/⌘ + Maj + S depuis le canevas. Relire le verrou et confirmer une seule transition sur l’objet observé, sans écriture sur annulation, changement de cible ou perte de droit.
+- [x] Utiliser Ctrl/⌘ + Maj + L pour verrouiller les post-it libres. Conserver la levée des verrous ordinaires pour une sélection incluant déjà un post-it verrouillé. Vérifier les deux sens, le menu d’un éditeur, le focus et la concurrence.
+
+[Commandes de la sélection](../../tests/browser/sticky-quick-actions.spec.mjs) · [Verrous et historique](../../tests/browser/facilitator-lock.spec.mjs)

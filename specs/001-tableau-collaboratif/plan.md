@@ -157,3 +157,13 @@ Convertir les coordonnées du pointeur dans la vue en cours au relâchement. Con
 ## Déposer un PDF local sur le canevas
 
 Préremplir la sélection du dialogue des pièces jointes à partir du dépôt d’un seul fichier PDF. Réutiliser la confirmation d’envoi, les quotas, le choix des pages et le reçu d’insertion. Dans le même dialogue, associer le point de dépôt au fichier dans la liste confirmée et l’utiliser comme centre de la première page. Revalider la session, les droits, le mandat et le contexte avant l’envoi du fichier et celui des pages. L’extraction actuelle pose des cadres racines. Le geste de dépôt est donc disponible sur le canevas libre hors groupes d’atelier.
+
+## Commandes de verrouillage depuis le canevas
+
+La sélection expose deux intentions distinctes. Le verrou ordinaire passe par les commandes du post-it et du lot existantes. Pour le verrou d’animation, le menu de la sélection et le clavier ouvrent la même confirmation. Seul le propriétaire peut l’utiliser, dans le périmètre que le serveur annonce pour cette connexion. Les objets liés, contenus dans un cadre ou groupés restent exclus de la protection d’animation.
+
+    Sélection confirmée → Vérifier l’objet et la session → Lire le verrou
+      → État concordant → Confirmation → Transition avec génération et jeton → Révision partagée
+      → État ordinaire ou incompatible → Aucune transition d’animation
+
+Réutiliser le transport et la lecture de FacilitatorLock. Aucun appel de lecture supplémentaire au simple survol ou à la sélection. Fermer sur changement d’objet, de session ou de droit. Si la réponse manque, relire avant une nouvelle confirmation. Éviter qu’un raccourci répété, un champ de texte ou un glissement actif déclenche une écriture. Les tests croisent le menu et le clavier, un deuxième compte, les verrous ordinaires, le focus et un changement simultané. Le protocole, le stockage et les habilitations demeurent identiques.
