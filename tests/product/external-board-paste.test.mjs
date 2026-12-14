@@ -41,6 +41,29 @@ test('spreadsheet hints require a table, a real marker and one cell in both repr
   assert.equal(readSpreadsheetPaste(' \r\n', excel), undefined);
 });
 
+test('one populated row in a spreadsheet range keeps its choices, blank rows and frame', () => {
+  for (const [html, raw, rows] of [
+    [excel.replace('</tr>', '</tr><tr><td></td></tr>'), 'A\r\n\r\n', [['A'], ['']]],
+    [excel.replace('<td>', '<td colspan=2>'), 'A', [['A']]],
+  ]) {
+    const plan = prepareExternalBoardPaste(raw, readSpreadsheetPaste(raw, html));
+    assert.ok(plan);
+    assert.deepEqual(parseTableText(place(plan, 'table').objects[0].text), rows);
+    const frame = { id: 'groupe', x: 100, y: 200, w: 600, h: 500 };
+    assert.equal(place(plan, 'row-notes', frame).objects[0].frameParentId, frame.id);
+    assert.equal(prepareExternalBoardPaste(raw), undefined);
+  }
+});
+
+test('a vertical spreadsheet range decodes an embedded quoted newline without changing ordinary text', () => {
+  const raw = 'A\r\n"B\r\nC"\r\n';
+  const range = readSpreadsheetPaste(raw, excel.replace('</tr>', '</tr><tr><td>B<br>C</td></tr>'));
+  const plan = prepareExternalBoardPaste(raw, range);
+  assert.deepEqual(parseTableText(place(plan, 'table').objects[0].text), [['A'], ['B\r\nC']]);
+  assert.deepEqual(place(plan, 'row-notes').objects.map(note => note.text), ['A', 'B\r\nC']);
+  assert.deepEqual(place(prepareExternalBoardPaste(raw), 'row-notes').objects.map(note => note.text), ['A', '"B', 'C"']);
+});
+
 test('one cell fits the editable note limit or fails explicitly without truncation', () => {
   const full = 'é'.repeat(8192);
   assert.equal(readSpreadsheetPaste(full + '\r\n', excel).text, full);

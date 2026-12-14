@@ -9605,6 +9605,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     });
   }, [duplicateWorkshopShape, selectionReplicationAccess, sync, workshopToolAllowed]);
 
+  const isCurrentPasteFrame = useCallback((frame?: BoardObject) => {
+    const breakout = liveBreakoutSession.current;
+    const assigned = breakout?.lockNavigation ? breakout.frameId : null;
+    if (!assigned) return !frame && !navigationFrame;
+    return frame?.id === assigned && navigationFrame?.id === assigned && frame.type === 'frame' && !frame.locked
+      && !sync.pendingByObject.has(assigned) && sync.objects.get(assigned) === frame;
+  }, [navigationFrame, sync]);
+
   const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean, anchor?: Point) => {
     const text = data.getData('text/plain');
     setExternalPaste(undefined);
@@ -9639,7 +9647,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return true;
       }
       if (!text.trim()) return false;
-      const plan = spreadsheet?.kind === 'cell' ? spreadsheet : prepareExternalBoardPaste(text);
+      const plan = spreadsheet?.kind === 'cell' ? spreadsheet : prepareExternalBoardPaste(text, spreadsheet);
       if (plan) {
         const session = contextWriteSession.current;
         const scope = sync.draftScope;
@@ -9647,8 +9655,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           throw new Error('Rouvrez le tableau en édition pour choisir un format de collage.');
         }
         if (cursorChatPrivate.current) throw new Error('Terminez la réflexion privée avant de coller des données dans le tableau.');
-        const frame = navigationFrame ? sync.objects.get(navigationFrame.id) : undefined;
-        if (navigationFrame && (frame?.type !== 'frame' || frame.locked)) throw new Error('Le cadre d’atelier ne peut pas recevoir ce collage.');
+        const frame = navigationFrame;
+        if (!isCurrentPasteFrame(frame)) throw new Error('Le cadre d’atelier ne peut pas recevoir ce collage.');
         if ('kind' in plan) {
           const note = placeExternalBoardPaste({ kind: 'row-notes', texts: [plan.text] }, point, color, frame);
           createObjects(note.objects);
@@ -9670,7 +9678,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice(errorText(error));
     }
     return true;
-  }, [canInsertSyncedCopy, color, createObjects, navigationFrame, pasteWorkshopSelection, readImage, sync, workshopToolAllowed]);
+  }, [canInsertSyncedCopy, color, createObjects, isCurrentPasteFrame, navigationFrame, pasteWorkshopSelection, readImage, sync, workshopToolAllowed]);
 
   const authorizeTextLink = useCallback<NonNullable<CanvasProps['authorizeTextLink']>>((objectId, range) => {
     if (accessLost || logoutPending.current || replication.current.revoked || sync.terminal || !checkOrganizationProof.current()) return false;
@@ -12077,7 +12085,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function applyExternalPaste(draft: ExternalPasteDraft, mode: ExternalBoardPaste['modes'][number]) {
     const stillCurrent = () => contextWriteSession.current === draft.session && sync.draftScope === draft.scope
       && sync.ready && sync.writeAllowed && !cursorChatPrivate.current && checkOrganizationProof.current()
-      && (!draft.frame || sync.objects.get(draft.frame.id) === draft.frame);
+      && isCurrentPasteFrame(draft.frame);
     if (!stillCurrent()) {
       setNotice('Le tableau ou le cadre a changé. Collez de nouveau après vérification.');
       return;

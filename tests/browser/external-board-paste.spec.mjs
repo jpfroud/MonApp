@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
 import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
@@ -166,6 +167,97 @@ test('one Excel cell pastes as a sticky with the literal plain text and undoes i
   await expect(page.getByText('Le texte dépasse les 8 192 caractères disponibles par objet.', { exact: true })).toBeVisible();
   expect((await snapshot(page, id)).objects).toHaveLength(2);
   expect(requested).toEqual([]);
+});
+
+test('a sparse or merged Excel range always requires confirmation and is blocked during a private round', async ({ page }) => {
+  await registerByApi(page, 'Jules Plage');
+  const { id, canvas } = await openEmptyBoard(page, 'Plage avec une valeur');
+  const sparse = excelHtml.replace('</tr>', '</tr><tr><td></td></tr>');
+  const merged = excelHtml.replace('<td>', '<td colspan=2>');
+  const initial = await snapshot(page, id);
+  for (const [html, text] of [[sparse, 'A\r\n\r\n'], [merged, 'A']]) {
+    expect(await paste(canvas, text, { html, image: true })).toBe(true);
+    await expect(menuOf(page)).toBeVisible();
+    expect((await snapshot(page, id)).revision).toBe(initial.revision);
+    await page.keyboard.press('Escape');
+    await expect(menuOf(page)).toHaveCount(0);
+  }
+  await page.getByRole('button', { name: 'Atelier', exact: true }).click();
+  await page.getByRole('button', { name: 'Ouvrir le tour privé', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Clore le tour', exact: true })).toBeVisible();
+  expect(await paste(canvas, 'A', { html: merged })).toBe(true);
+  await expect(page.getByText('Terminez la réflexion privée avant de coller des données dans le tableau.', { exact: true })).toBeVisible();
+  await expect(menuOf(page)).toHaveCount(0);
+  expect((await snapshot(page, id)).objects).toEqual([]);
+});
+
+test('a vertical Excel range keeps quoted lines in one note or one grid cell', async ({ page }) => {
+  await registerByApi(page, 'Jules Colonne');
+  const { id, canvas } = await openEmptyBoard(page, 'Colonne de tableur');
+  const html = excelHtml.replace('</tr>', '</tr><tr><td>B<br>C</td></tr>');
+  const input = 'A\r\n"B\r\nC"\r\n';
+  expect(await paste(canvas, input, { html })).toBe(true);
+  await menuOf(page).getByRole('menuitem', { name: 'Un post-it par ligne', exact: true }).click();
+  await expect.poll(async () => (await snapshot(page, id)).objects.map(note => note.text)).toEqual(['A', 'B\r\nC']);
+  expect(await paste(canvas, input, { html })).toBe(true);
+  await menuOf(page).getByRole('menuitem', { name: 'Coller en grille', exact: true }).click();
+  await expect.poll(async () => (await snapshot(page, id)).objects.map(object => object.type)).toEqual(['sticky', 'sticky', 'table']);
+  expect(parseTableText((await snapshot(page, id)).objects[2].text)).toEqual([['A'], ['B\r\nC']]);
+});
+
+test('Excel paste waits for the assigned workshop frame before creating notes or confirming ranges', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  try {
+    const editor = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Jules Animation'), registerByApi(editor, 'Lou Tableur')]);
+    const frames = ['Matin', 'Soir'].map((text, index) => ({
+      id: randomUUID(), type: 'frame', text, x: 4000 + 5000 * index, y: 1200, w: 1100, h: 800,
+    }));
+    const response = await page.request.post('/api/boards/import', { data: { name: 'Collage en atelier', objects: frames } });
+    expect(response.status()).toBe(201);
+    const { board } = await response.json();
+    await grantByApi(page, board.id, email, 'editor');
+    // Paste in the same event as the real assignment, before React publishes the new navigation frame.
+    await editor.addInitScript(html => {
+      const add = WebSocket.prototype.addEventListener;
+      WebSocket.prototype.addEventListener = function (type, listen, ...args) {
+        if (type !== 'message' || !this.url.includes('/live')) return add.call(this, type, listen, ...args);
+        return add.call(this, type, function (event) {
+          listen.call(this, event);
+          const message = JSON.parse(event.data);
+          if (message.type !== 'breakout-state' || !message.session?.frameId || window.earlyPaste !== undefined) return;
+          const clipboardData = new DataTransfer();
+          clipboardData.setData('text/plain', 'Trop tôt');
+          clipboardData.setData('text/html', html);
+          const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+          if (paste.clipboardData !== clipboardData) Object.defineProperty(paste, 'clipboardData', { value: clipboardData });
+          document.querySelector('[data-testid=board-canvas]').dispatchEvent(paste);
+          window.earlyPaste = paste.defaultPrevented;
+        }, ...args);
+      };
+    }, excelHtml);
+    await Promise.all([page, editor].map(async participant => {
+      await participant.goto(`/?board=${board.id}`);
+      await expect(participant.locator('#connection-status')).toContainText('En direct');
+    }));
+    await page.getByRole('button', { name: 'Groupes d’atelier', exact: true }).click();
+    const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
+    for (const frame of frames) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
+    await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();
+    await groups.getByRole('combobox', { name: 'Groupe de Lou Tableur', exact: true }).selectOption(frames[0].id);
+    await groups.getByRole('button', { name: 'Démarrer les groupes', exact: true }).click();
+    await expect(editor.getByText('Navigation limitée au cadre du groupe.', { exact: true })).toBeVisible();
+    expect(await editor.evaluate(() => window.earlyPaste)).toBe(true);
+    const notes = async () => (await snapshot(page, board.id)).objects.filter(object => object.type === 'sticky')
+      .map(({ text, frameParentId }) => [text, frameParentId]);
+    const canvas = canvasOf(editor);
+    expect(await paste(canvas, 'Cellule', { html: excelHtml })).toBe(true);
+    await expect.poll(notes).toEqual([['Cellule', frames[0].id]]);
+    const sparse = excelHtml.replace('</tr>', '</tr><tr><td></td></tr>');
+    expect(await paste(canvas, 'Plage\r\n\r\n', { html: sparse })).toBe(true);
+    await menuOf(editor).getByRole('menuitem', { name: 'Un post-it par ligne', exact: true }).click();
+    await expect.poll(notes).toEqual([['Cellule', frames[0].id], ['Plage', frames[0].id]]);
+  } finally { await context.close(); }
 });
 
 test('Paste here reads spreadsheet metadata from the plain text item and keeps the contextual point', async ({ page }) => {

@@ -89,11 +89,12 @@ function prepareTable(rows: string[][], columns: number): ExternalPasteOption | 
   }
 }
 
-export function prepareExternalBoardPaste(raw: string): ExternalBoardPaste | undefined {
-  if (!/[\t\r\n\u2028\u2029]/u.test(raw) || !raw.trim()) return;
+export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'range' }): ExternalBoardPaste | undefined {
+  if ((!spreadsheet && !/[\t\r\n\u2028\u2029]/u.test(raw)) || !raw.trim()) return;
   if (raw.length > stickyBatchLimits.inputLength) throw new Error('Le collage dépasse 65 536 caractères. Choisissez une plage plus petite.');
   const text = raw.replace(/^\uFEFF/u, '');
-  const tabular = text.includes('\t');
+  // A single column is still TSV. Quoted newlines belong to the cell, even without any tabs.
+  const tabular = spreadsheet?.kind === 'range' || text.includes('\t');
   const rows = tabular ? readDelimitedRows(text, '\t') : text.split(lineBreak).map(line => [line]);
   if (!tabular && rows?.at(-1)?.[0] === '') rows.pop();
   const populated = rows?.filter(row => row.some(cell => cell.trim())) ?? [];
