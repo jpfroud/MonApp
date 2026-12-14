@@ -441,6 +441,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     stickyUnlockAll?: true;
     imageSizeBatches?: true;
     layerStepBatches?: true;
+    stickyClearBatches?: true;
     tableIndependentCopies?: true;
     objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
@@ -626,6 +627,7 @@ export interface CanvasProps {
   nodeToEdit?: string | null;
   onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean;
   onDeleteSelection?: () => void;
+  onClearStickyContent?: () => void;
   onImageRequest?: (object: BoardObject) => void;
   onDropLocalImage?: (file: File, point: Point) => void;
   onDropLocalImageBatch?: (files: readonly File[], point: Point) => void;

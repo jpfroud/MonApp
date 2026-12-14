@@ -111,6 +111,7 @@ import { cardMirrorSource, isCardMirror, isPlanningCard, mirroredCardFields, res
 import { BoardOutbox, clearBoardDrafts, forgetDraftKey, usesRowFormula, usesRowRelations, type DraftEntry } from './board-outbox';
 import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLocalDataKey } from './board-local-data-key';
 import { layerSteps, type LayerStep, type LayerStepGuard } from './layer-step';
+import { stickyClearFits, stickyClearIntent, stickyClearMessage, stickyClearOperations, type StickyClear } from './sticky-clear';
 import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
 import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, copyObjects, detachExternalLinks, matchesClipboardScene,
   readClipboardScene, selectionPlainText, writeClipboardScene, type ClipboardScene } from './clipboard';
@@ -1665,6 +1666,7 @@ type ConnectorStepAttempt = {
 type LayerStepCommand = { guard: LayerStepGuard; draftScope: string; pair: [number, number] };
 
 interface HistoryEntry {
+  stickyClear?: StickyClear;
   layerStep?: LayerStepCommand;
   redo: OperationBody[];
   undo: OperationBody[];
@@ -1813,6 +1815,7 @@ type RichSelectionBatch = ({ kind: 'create'; scene: ClipboardScene; expectedDele
   localRecovery?: true; cutSketch?: true;
 };
 interface PendingBatch extends PendingCompletion {
+  stickyClear?: StickyClear;
   layerStep?: LayerStepCommand;
   operations: BoardOperation[];
   connectedShape?: ConnectedShapeGuard;
@@ -1823,7 +1826,8 @@ interface PendingBatch extends PendingCompletion {
 }
 
 function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope?: string, connectedShape?: ConnectedShapeGuard,
-  richSelection?: RichSelectionBatch, layerStep?: LayerStepCommand) {
+  richSelection?: RichSelectionBatch, layerStep?: LayerStepCommand, stickyClear?: StickyClear) {
+  if (stickyClear) return stickyClearMessage(id, operations, stickyClear);
   if (layerStep) return JSON.stringify({ type: 'op-batch-layer-step', id, draftScope, operations, layerStep: layerStep.guard });
   const gridAreas = richSelection?.scene.gridAreas;
   if (richSelection?.kind === 'create') return JSON.stringify({
@@ -1897,6 +1901,7 @@ interface SyncState {
   pictogramColors: boolean;
   pictogramSeries: Map<string, PictogramSeries>;
   layerStepBatches: boolean;
+  stickyClearBatches: boolean;
   tableIndependentCopies: boolean;
   objectTypeConversions: boolean;
   objectShapeConversions: boolean;
@@ -3580,7 +3585,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false, selectionLockBatches: false, parentAreas: false,
     pictogramColors: false, pictogramSeries: new Map(),
-    stickyUnlockAll: false, imageSizeBatches: false, layerStepBatches: false, tableIndependentCopies: false,
+    stickyUnlockAll: false, imageSizeBatches: false, layerStepBatches: false, stickyClearBatches: false, tableIndependentCopies: false,
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
@@ -4167,6 +4172,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         refresh();
         continue;
       }
+      if (batchId && atomic?.stickyClear && (!state.stickyClearBatches || atomic.stickyClear.draftScope !== state.draftScope)) {
+        const message = 'Reconnectez le tableau en édition à un serveur compatible avec le vidage des post-it.';
+        rejectBatch(state, batchId, message, 'sticky_clear_unavailable');
+        setNotice(message);
+        refresh();
+        continue;
+      }
       if (batchId && atomic?.layerStep && (!state.layerStepBatches || atomic.layerStep.draftScope !== state.draftScope)) {
         const message = 'Reconnectez le tableau en édition à un serveur compatible avec les changements de niveau.';
         rejectBatch(state, batchId, message, 'layer_step_unavailable');
@@ -4239,7 +4251,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         break;
       }
       if (batchId && atomic) {
-        connection.send(atomicBatchMessage(batchId, atomic.operations, state.draftScope, atomic.connectedShape, atomic.richSelection, atomic.layerStep));
+        connection.send(atomicBatchMessage(batchId, atomic.operations, state.draftScope, atomic.connectedShape, atomic.richSelection, atomic.layerStep, atomic.stickyClear));
         if (gridSelection) atomic.gridCopySent = true;
         for (const operation of atomic.operations) {
           if (state.pending.has(operation.id)) {
@@ -4403,6 +4415,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.pictogramColors = false;
       state.pictogramSeries.clear();
       state.layerStepBatches = false;
+      state.stickyClearBatches = false;
       state.tableIndependentCopies = false;
       state.objectTypeConversions = false;
       state.objectShapeConversions = false;
@@ -4491,7 +4504,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const liveQuery = new URLSearchParams({
         canvasBounds: '1',
         workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
-        stickyLockBatches: '1', selectionLockBatches: '1', parentAreas: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
+        stickyLockBatches: '1', selectionLockBatches: '1', stickyClearBatches: '1', parentAreas: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
         tableIndependentCopies: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
@@ -4750,6 +4763,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.imageSizeBatches = false;
         state.pictogramColors = false;
         state.layerStepBatches = false;
+        state.stickyClearBatches = false;
         state.tableIndependentCopies = false;
         state.objectTypeConversions = false;
         state.objectShapeConversions = false;
@@ -5119,6 +5133,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.richTextTypes = richTextTypes;
             state.richTextLists = richTextLists;
             state.richTextLinks = richTextLinks;
+            state.stickyClearBatches = richTextLists && richTextLinks && richTextTypes.includes('sticky') && data.stickyClearBatches === true;
+            if (!state.stickyClearBatches) {
+              setUndoHistory(entries => entries.filter(entry => !entry.stickyClear));
+              setRedoHistory(entries => entries.filter(entry => !entry.stickyClear));
+            }
             state.richCopyBatches = richTextLists && richTextLinks && data.richText?.createBatch === true;
             state.richDeleteBatches = state.richCopyBatches && data.richText?.deleteBatch === true;
             state.noteDragCopies = state.richDeleteBatches && data.noteDragCopies === true;
@@ -5697,7 +5716,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [reactions]);
 
   const enqueueOperations = useCallback((operations: BoardOperation[], track = true, atomic?: PendingCompletion & {
-    layerStep?: LayerStepCommand; styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; richSelection?: RichSelectionBatch; waitForCommit?: boolean;
+    stickyClear?: StickyClear; layerStep?: LayerStepCommand; styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; richSelection?: RichSelectionBatch; waitForCommit?: boolean;
   }, single?: PendingCompletion) => {
     if (!canEdit || replication.current.renewingSession || !sync.writeAllowed || !operations.length
       || !checkOrganizationProof.current()) return false;
@@ -5705,6 +5724,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ? !workshopCreationAllowed(op.object.type) || op.object.type === 'image' && !workshopToolAllowed('images')
       : op.kind === 'update' && Object.hasOwn(op.patch, 'url') && getProjectedObject(sync, op.objectId)?.type === 'image' && !workshopToolAllowed('images'))) {
       setNotice(workshopToolUnavailable);
+      return false;
+    }
+    const stickyClear = atomic?.stickyClear;
+    if (stickyClear && (!sync.stickyClearBatches || !sync.ready || !sync.draftScope || sync.draftScope !== stickyClear.draftScope
+      || !replication.current.allowed || sync.pending.size || sync.richTextWrite || sync.richTextAttempt || richTextDraftDirty.current
+      || socket.current?.readyState !== WebSocket.OPEN || cursorChatPrivate.current || liveBreakoutSession.current
+      || presentationOpen || sharedPresentation || presentationOffer || operations.some(operation => linkedCopyIds.has(operationObjectId(operation))))) {
+      setNotice('Revenez au tableau synchronisé en édition pour modifier le contenu des post-it.');
       return false;
     }
     const layerStep = atomic?.layerStep;
@@ -5852,7 +5879,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice('Revenez à l’édition du tableau connecté pour modifier ce rattachement.');
       return false;
     }
-    if (operations.some(op => op.kind === 'update' && op.patch.text !== undefined
+    if (!stickyClear && operations.some(op => op.kind === 'update' && op.patch.text !== undefined
       && (sync.richTextFormats.has(op.objectId) || sync.richTextWrite?.attempt.op.objectId === op.objectId)
       && op.patch.text !== sync.objects.get(op.objectId)?.text)) {
       setNotice('Modifiez ce libellé dans l’éditeur de texte enrichi.');
@@ -5899,7 +5926,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return false;
       }
       const limit = kind === 'update' && !frameDrop ? atomicUpdateMessageLimit : atomicLifecycleMessageLimit;
-      if (new TextEncoder().encode(atomicBatchMessage(batchId, operations, sync.draftScope, connectedShape, richSelection, layerStep)).byteLength > limit) {
+      if (stickyClear ? !stickyClearFits(batchId, stickyClear, limit)
+        : new TextEncoder().encode(atomicBatchMessage(batchId, operations, sync.draftScope, connectedShape, richSelection, layerStep)).byteLength > limit) {
         setNotice('Le lot dépasse la taille autorisée. Réduisez le nombre d’objets.');
         return false;
       }
@@ -5915,7 +5943,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const undo: OperationBody[] = [];
     const redo: OperationBody[] = [];
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
-    const outbox = layerStep || connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
+    const outbox = stickyClear || layerStep || connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
       || stickyAppearance || stickySketch || stickySelectionFormat || zoneAppearance || richSelection || frameDrop || shapeRotation || textResize || textBackgroundEdit || imageSizing || pictogram
       ? null : sync.outbox;
     let confirmed = Boolean(single);
@@ -5935,7 +5963,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           redo.push(forward);
         }
       }
-      addPending(sync, operation, previous, Boolean(layerStep || diagramOperation || connectedShape || guardedDocument || compoundPrototype
+      addPending(sync, operation, previous, Boolean(stickyClear || layerStep || diagramOperation || connectedShape || guardedDocument || compoundPrototype
         || richSelection || stickySelectionFormat || textBackgroundEdit || textResize && !track || imageSizing || pictogram || atomic?.waitForCommit || single?.waitForCommit));
       if (outbox) sync.draftStatus.set(operation.id, 'writing');
     }
@@ -5955,7 +5983,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     };
     if (batchId && atomic) {
       sync.pendingBatches.set(batchId, {
-        operations, remaining: operations.length, connectedShape, richSelection, layerStep,
+        operations, remaining: operations.length, connectedShape, richSelection, layerStep, stickyClear,
         accept: revision => { record(revision); atomic.accept?.(revision); }, reject: atomic.reject,
       });
       for (const operation of operations) sync.batchByOperation.set(operation.id, batchId);
@@ -8192,6 +8220,38 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [connectorAttachmentBusy, connectorAttachmentCurrent, noteClusterPath, sync, user.id]);
 
+  const sendStickyClear = useCallback((stickyClear: StickyClear, previous?: HistoryEntry) => {
+    const restoring = stickyClear.guard.direction === 'restore';
+    const from = restoring ? setUndoHistory : setRedoHistory;
+    const retire = () => { if (previous) from(history => history.filter(candidate => candidate !== previous)); };
+    if (stickyClear.draftScope !== sync.draftScope || !sync.stickyClearBatches) {
+      retire();
+      setNotice('Le tableau ne permet plus de modifier cette sélection de post-it.');
+      return;
+    }
+    const order = restoring ? sync.historyOrder : ++sync.historyOrder;
+    enqueueOperations(stickyClearOperations(stickyClear), false, {
+      stickyClear,
+      accept: afterRevision => {
+        retire();
+        const entry: HistoryEntry = { order: restoring && previous ? previous.order : order, undo: [], redo: [], atomic: true,
+          afterRevision, stickyClear: { ...stickyClear, guard: { ...stickyClear.guard, observedRevision: afterRevision } } };
+        if (restoring) {
+          if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
+          setNotice('Contenu des post-it rétabli.');
+        } else {
+          setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
+          if (!previous) setRedoHistory([]);
+          setNotice('Contenu vidé. Les croquis, commentaires et réactions restent en place.');
+        }
+      },
+      reject: (message, code) => {
+        if (code === 'sticky_clear_changed' || code === 'object_locked' || code === 'sticky_clear_unavailable') retire();
+        setNotice(message || 'Les post-it ont changé. La sélection est restée en place.');
+      },
+    });
+  }, [enqueueOperations, sync]);
+
   const changeLayerStepHistory = useCallback((entry: HistoryEntry, action: 'undo' | 'redo') => {
     const command = entry.layerStep;
     if (!command || !sync.ready || sync.pending.size) return;
@@ -8243,6 +8303,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if ((entry.afterRevision ?? 0) > sync.revision) { setNotice('Attendez la synchronisation de l’objet avant d’annuler.'); return; }
     if (entry.objectConversion) {
       void convertSelectedObject(entry.objectConversion.objectId, entry.objectConversion.type, { direction: 'undo', history: entry });
+      return;
+    }
+    if (entry.stickyClear) {
+      sendStickyClear({ ...entry.stickyClear, guard: { ...entry.stickyClear.guard, direction: 'restore' } }, entry);
       return;
     }
     if (entry.layerStep) { changeLayerStepHistory(entry, 'undo'); return; }
@@ -8299,7 +8363,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
+  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, sendStickyClear, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     connectorAttachmentBusy,
     changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
     enqueueOperations, members, sync, undoHistory, writeConnectorAttachment]);
@@ -8315,6 +8379,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (tableCopyLookup.current) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('Le rétablissement du style exige un accès courant à la copie du tableau.');
+      return;
+    }
+    if (entry.stickyClear) {
+      sendStickyClear({ ...entry.stickyClear, guard: { ...entry.stickyClear.guard, direction: 'clear' } }, entry);
       return;
     }
     if (entry.layerStep) { changeLayerStepHistory(entry, 'redo'); return; }
@@ -8415,7 +8483,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
+  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, sendStickyClear, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     connectorAttachmentBusy,
     changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
     canReplicateContent, presenting, privateRoundActive, redoHistory, sync, writeConnectorAttachment]);
@@ -11846,6 +11914,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const imageSizeReference = sizeableImages?.find(image => image.id === selectedIds[0]);
   const imageSizeAvailable = !!imageSizeReference && imageSizeChoices(imageSizeReference).length > 0;
   const lockSelection = getSelection();
+  const clearIntent = contextMenuEnabled && canReplicateSelection && sync.stickyClearBatches && sync.draftScope
+    && sync.ready && sync.writeAllowed && !sync.terminal && !historyBusy && !privateRoundActive
+    && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer && !sync.richTextAttempt
+    && !sync.pending.size && lockSelection.length === selectedIds.length && lockSelection.length > 0
+    && lockSelection.every(note => !linkedCopyIds.has(note.id) && !mindMapView.hidden.has(note.id))
+    ? stickyClearIntent(lockSelection, sync.objects, sync.richTextFormats, sync.draftScope, scene.observedRevision ?? revision)
+    : undefined;
+  function clearStickyContent() {
+    if (!clearIntent) return;
+    if (selectionContext.current.selectedIds !== selectedIds || lockSelection.some(note => sync.objects.get(note.id) !== note
+      || (sync.richTextFormats.get(note.id) ?? null) !== (scene.richTextFormats?.get(note.id) ?? null))) {
+      setNotice('La sélection a changé. Vérifiez le contenu avant de réessayer.');
+      return;
+    }
+    sendStickyClear(clearIntent);
+  }
   const workshopLockChoices = panel === 'workshop' && board.role === 'owner' && canPlaceNote && status === 'live'
     && sync.selectionLockBatches && !presentationOpen && !sharedPresentation && !presentationOffer && !breakoutSession
     && !pendingSelectionLock && sync.draftScope;
@@ -12676,6 +12760,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (single && openFacilitatorLock && (!sticky || !sticky.locked)) {
         add('Objet', single.locked ? 'Verrou d’animation' : 'Verrouiller pour l’animation', 'lock', openFacilitatorLock);
       }
+      if (clearIntent && selection.length === selectedIds.length) {
+        actions.push({ group: 'Objet', label: 'Vider le contenu', icon: <Icon name="eraser" size={16}/>,
+          run: clearStickyContent, captureOnPress: true });
+      }
       const locks = selectionLockAction(selection);
       if (locks) actions.push({ ...locks, group: 'Objet', icon: <Icon name={locks.icon} size={16}/>, captureOnPress: true });
       if (resumeUnlockAll) add('Objet', 'Reprendre le déverrouillage global', 'unlock', openStickyUnlockAll);
@@ -13211,6 +13299,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           canReuseStickyPaper={() => !cursorChatPrivate.current && !!selectionReplicationAccess()}
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
+          onClearStickyContent={clearIntent ? clearStickyContent : undefined}
           onToggleStickyLock={toggleStickyLock}
           onFacilitatorLock={selectionToolbarEnabled && !boardContext ? openFacilitatorLock : undefined}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}
@@ -13980,7 +14069,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       onSaved={() => { setVersionListRevision(value => value + 1); setDialog(null); setNotice('Version enregistrée.'); }}
       openBoard={openBoard}
     />}
-    {dialog === 'shortcuts' && <ShortcutsDialog canReplicateContent={canReplicateContent} canUseStyleClipboard={canReplicateSelection}
+    {dialog === 'shortcuts' && <ShortcutsDialog canClearNotes={canReplicateSelection && sync.stickyClearBatches} canReplicateContent={canReplicateContent} canUseStyleClipboard={canReplicateSelection}
       workshopDrawingAllowed={workshopDrawingAllowed} workshopShapesAllowed={workshopShapesAllowed}
       canInsertImages={canEdit && workshopImagesAllowed} canCreateLines={canEdit && workshopShapesAllowed} canReorder={canEdit}
       canTogglePen={canEdit && workshopDrawingAllowed} canLaser={canLaser}
@@ -15612,9 +15701,9 @@ function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, ope
   </Dialog>;
 }
 
-function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDrawingAllowed, workshopShapesAllowed,
+function ShortcutsDialog({ canClearNotes, canReplicateContent, canUseStyleClipboard, workshopDrawingAllowed, workshopShapesAllowed,
   canInsertImages, canCreateLines, canReorder, canTogglePen, canLaser, close }: {
-  canReplicateContent: boolean; canUseStyleClipboard: boolean; workshopDrawingAllowed: boolean; workshopShapesAllowed: boolean;
+  canClearNotes: boolean; canReplicateContent: boolean; canUseStyleClipboard: boolean; workshopDrawingAllowed: boolean; workshopShapesAllowed: boolean;
   canInsertImages: boolean; canCreateLines: boolean; canReorder: boolean; canTogglePen: boolean; canLaser: boolean; close: () => void;
 }) {
   const clipboard = canReplicateContent ? { label: 'Copier, couper et coller', key: 'Ctrl / ⌘ + C, X, V' }
@@ -15686,6 +15775,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     { label: 'Verrou d’animation du propriétaire', key: 'Ctrl / ⌘ + Maj + S' },
     { label: 'Annuler', key: 'Ctrl / ⌘ + Z' },
     { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' },
+    ...(canClearNotes ? [{ label: 'Vider le contenu des post-it sélectionnés', key: 'Ctrl / ⌘ + Retour arrière' }] : []),
     { label: 'Supprimer la sélection', key: 'Suppr' },
   ];
   return <Dialog title="Raccourcis clavier" icon="keyboard" onClose={close}><dl className="shortcut-list">{shortcuts.map(shortcut => <div key={shortcut.label}><dt>{shortcut.label}</dt><dd><kbd>{shortcut.key}</kbd></dd></div>)}</dl></Dialog>;

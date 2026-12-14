@@ -6386,6 +6386,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       } else onToolChange(visitorNoteKey ? 'sticky' : tool === 'pen' ? 'select' : 'pen');
       return;
     }
+    // A modified Backspace reserved for clearing notes must never fall through to deletion.
+    if (event.key === 'Backspace' && (event.ctrlKey || event.metaKey) && event.target === canvas) {
+      const handled = event.defaultPrevented;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!handled && canEdit && tool === 'select' && !prototypeLink && !notePlacement && !editing.current
+        && !space.current && !zoomKey.current && activePointer.current === null && !touchGesture.current.navigating
+        && !interaction.current && !event.repeat && !event.altKey && !event.shiftKey && event.ctrlKey !== event.metaKey
+        && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) current.current.onClearStickyContent?.();
+      return;
+    }
     const lockAction = key === 'l' ? onToggleStickyLock : key === 's' ? onFacilitatorLock : undefined;
     if (lockAction && event.target === canvas && event.shiftKey && event.ctrlKey !== event.metaKey && !event.altKey && !event.defaultPrevented
       && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')
