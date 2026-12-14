@@ -80,7 +80,7 @@ import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, ta
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import { matchesObjectText, replaceObjectText, searchableObjectTypes, stickySearchColor, textSearchPattern, type TextSearchType } from './board-find';
 import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
-import { placeExternalBoardPaste, prepareExternalBoardPaste, type ExternalBoardPaste } from './external-board-paste';
+import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste } from './external-board-paste';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
@@ -9620,8 +9620,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         createObjects(pasted.objects, pasted.textFormats, pasted.gridAreas);
         return true;
       }
+      const spreadsheet = readSpreadsheetPaste(text, data.getData('text/html'));
       const image = Array.from(data.files).find(file => file.type.startsWith('image/'));
-      if (image) {
+      if (image && !spreadsheet) {
         if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return true; }
         void readImage(image, point).then(object => {
           if (!stillCurrent || stillCurrent()) createObjects([object]);
@@ -9638,7 +9639,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return true;
       }
       if (!text.trim()) return false;
-      const plan = prepareExternalBoardPaste(text);
+      const plan = spreadsheet?.kind === 'cell' ? spreadsheet : prepareExternalBoardPaste(text);
       if (plan) {
         const session = contextWriteSession.current;
         const scope = sync.draftScope;
@@ -9648,6 +9649,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (cursorChatPrivate.current) throw new Error('Terminez la réflexion privée avant de coller des données dans le tableau.');
         const frame = navigationFrame ? sync.objects.get(navigationFrame.id) : undefined;
         if (navigationFrame && (frame?.type !== 'frame' || frame.locked)) throw new Error('Le cadre d’atelier ne peut pas recevoir ce collage.');
+        if ('kind' in plan) {
+          const note = placeExternalBoardPaste({ kind: 'row-notes', texts: [plan.text] }, point, color, frame);
+          createObjects(note.objects);
+          return true;
+        }
         const area = canvasArea.current?.getBoundingClientRect();
         setBoardContext(null);
         setAddMenuAnchor(null);
@@ -9664,7 +9670,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice(errorText(error));
     }
     return true;
-  }, [canInsertSyncedCopy, createObjects, navigationFrame, pasteWorkshopSelection, readImage, sync, workshopToolAllowed]);
+  }, [canInsertSyncedCopy, color, createObjects, navigationFrame, pasteWorkshopSelection, readImage, sync, workshopToolAllowed]);
 
   const authorizeTextLink = useCallback<NonNullable<CanvasProps['authorizeTextLink']>>((objectId, range) => {
     if (accessLost || logoutPending.current || replication.current.revoked || sync.terminal || !checkOrganizationProof.current()) return false;
@@ -12041,6 +12047,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         const items = await navigator.clipboard.read();
         const text = items.find(item => item.types.includes('text/plain'));
         if (text) data.setData('text/plain', await (await text.getType('text/plain')).text());
+        if (text?.types.includes('text/html')) {
+          try {
+            const html = await text.getType('text/html');
+            if (html.size <= spreadsheetHtmlLimit) data.setData('text/html', await html.text());
+          } catch {
+            // Optional hint. Clipboard permissions may expose only the plain representation.
+          }
+        }
         const image = items.find(item => item.types.some(type => type.startsWith('image/')));
         const imageType = image?.types.find(type => type.startsWith('image/'));
         if (image && imageType) data.items.add(new File([await image.getType(imageType)], 'image', { type: imageType }));

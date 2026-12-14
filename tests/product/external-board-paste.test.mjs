@@ -1,10 +1,52 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseTableText, tableToCsv } from '../../src/table.ts';
-import { prepareExternalBoardPaste, placeExternalBoardPaste } from '../../src/external-board-paste.ts';
+import { prepareExternalBoardPaste, placeExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit } from '../../src/external-board-paste.ts';
 
 const option = (plan, kind) => plan.modes.find(mode => mode.kind === kind);
 const place = (plan, kind, frame) => placeExternalBoardPaste(option(plan, kind), { x: 0, y: 0 }, '#ffdd88', frame);
+
+const sheet = '<table><tr><td>Valeur non retenue</td></tr></table>';
+const excel = '<meta name=Generator content="Microsoft Excel 16">' + sheet;
+
+test('a single spreadsheet cell uses only plain text, accepts TSV quoting and preserves meaningful whitespace', () => {
+  for (const html of [
+    excel,
+    '<HTML xmlns:x="urn:schemas-microsoft-com:office:excel"><!--StartFragment-->' + sheet + '<!--EndFragment--></HTML>',
+    sheet.replace('<td>', '<td x:num="32">'),
+    sheet.replace('<td>', '<td style=\'height:14px;mso-number-format:"0.00";\'>'),
+    sheet.replace('<td>', '<td data-sheets-value="{&quot;1&quot;:2}">'),
+    sheet.replace('<tr>', '<col style="mso-width-alt:2000"><tr>'),
+  ]) {
+    assert.deepEqual(readSpreadsheetPaste('\uFEFF  =1+2  \r\n', html), { kind: 'cell', text: '  =1+2  ' });
+    assert.deepEqual(readSpreadsheetPaste('Écran 24"', html), { kind: 'cell', text: 'Écran 24"' });
+    assert.deepEqual(readSpreadsheetPaste('"Une\t""idée""\r\nSuite"\n', html), { kind: 'cell', text: 'Une\t"idée"\r\nSuite' });
+  }
+});
+
+test('spreadsheet hints require a table, a real marker and one cell in both representations', () => {
+  for (const html of [
+    '', sheet, '<meta name=Generator content="Microsoft Excel">', '<!--' + excel + '-->' + sheet,
+    '<script>' + excel + '</script>' + sheet, '<style>' + excel + '</style>' + sheet,
+    sheet.replace('<td>', '<td title="x:num=1">'), sheet.replace('<td>', '<td data-x:num="1">'),
+    sheet.replace('Valeur', 'Microsoft Excel'), excel.padEnd(spreadsheetHtmlLimit + 1),
+  ]) assert.equal(readSpreadsheetPaste('Une idée\n', html), undefined);
+  for (const html of [
+    excel.replace('</td>', '</td><td></td>'), excel.replace('<td>', '<td rowspan="2">'),
+    excel.replace('<td>', '<td colspan=3>'), excel.replace('</tr>', '</tr><tr><td></td></tr>'),
+  ]) assert.equal(readSpreadsheetPaste('Une idée', html).kind, 'range');
+  for (const text of ['A\tB', 'A\nB', 'A\t', 'A\n\n', '"A\tB']) {
+    assert.equal(readSpreadsheetPaste(text, excel).kind, 'range');
+  }
+  assert.equal(readSpreadsheetPaste(' \r\n', excel), undefined);
+});
+
+test('one cell fits the editable note limit or fails explicitly without truncation', () => {
+  const full = 'é'.repeat(8192);
+  assert.equal(readSpreadsheetPaste(full + '\r\n', excel).text, full);
+  assert.throws(() => readSpreadsheetPaste(full + 'a', excel), /8 192/u);
+  assert.throws(() => readSpreadsheetPaste('a'.repeat(65537), excel), /65[ \s]536/u);
+});
 
 test('external tabular paste offers native modes and keeps cells, quotes, and formula text literal', () => {
   const input = '\uFEFFTitre\tValeur\tAutre\r\n"Idée\r\nSuite"\t\t=SUM(1,2)\r\n\t"Haut\tBas"\t"Un ""mot"""';

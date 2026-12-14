@@ -16,6 +16,68 @@ export type ExternalBoardPaste = { modes: ExternalPasteOption[]; preview: string
 const lineBreak = /\r\n|[\r\n\u2028\u2029]/u;
 const maxCaption = 120;
 
+export const spreadsheetHtmlLimit = 64 * 1024;
+
+function hasSpreadsheetMarker(tag: string, attrs: Map<string, string>) {
+  switch (tag) {
+    case 'html':
+    case 'table': return attrs.get('xmlns:x') === 'urn:schemas-microsoft-com:office:excel';
+    case 'meta': return attrs.get('name') === 'generator' && /^microsoft excel(?:\s|$)/u.test(attrs.get('content') ?? '');
+    case 'col': return /(?:^|;)\s*mso-width-alt\s*:/u.test(attrs.get('style') ?? '');
+    case 'td': return attrs.has('x:num') || attrs.get('data-sheets-value')?.startsWith('{')
+      || /(?:^|;)\s*mso-number-format\s*:/u.test(attrs.get('style') ?? '');
+    default: return false;
+  }
+}
+
+// Treat HTML only as a bounded format hint. Parsing it into a DOM could fetch embedded resources.
+function spreadsheetShape(html: string) {
+  if (!html || html.length > spreadsheetHtmlLimit) return;
+  const source = html.toLowerCase();
+  const tags = /<!--|<(\/?)(html|meta|style|script|table|col|tr|th|td)(?=[\s>])([^<>]*)>/gu;
+  const layout: string[] = [];
+  let spreadsheet = false;
+  let merged = false;
+  for (let tag; (tag = tags.exec(source));) {
+    const [token, closing, name, attributes] = tag;
+    if (token === '<!--' || name === 'style' || name === 'script') {
+      const end = token === '<!--' ? '-->' : '</' + name + '>';
+      const index = source.indexOf(end, tags.lastIndex);
+      if (index < 0) return;
+      tags.lastIndex = index + end.length;
+      continue;
+    }
+    if (name === 'table' || name === 'tr' || name === 'td' || name === 'th') layout.push(closing + name);
+    if (closing) continue;
+    const attrs = new Map<string, string>();
+    for (const attr of attributes.matchAll(/\s([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?/gu)) {
+      attrs.set(attr[1], attr[2] ?? attr[3] ?? attr[4] ?? '');
+    }
+    spreadsheet ||= hasSpreadsheetMarker(name, attrs);
+    if (name === 'td' && ['colspan', 'rowspan'].some(key => attrs.has(key) && attrs.get(key) !== '1')) merged = true;
+  }
+  if (!spreadsheet || !layout.includes('td') || layout[0] !== 'table' || layout.at(-1) !== '/table') return;
+  return !merged && layout.join(' ') === 'table tr td /td /tr /table' ? 'cell' : 'range';
+}
+
+export function readSpreadsheetPaste(raw: string, html: string) {
+  const shape = spreadsheetShape(html);
+  if (!shape || !raw.trim()) return;
+  if (raw.length > stickyBatchLimits.inputLength) throw new Error('Le collage dépasse 65 536 caractères. Choisissez une plage plus petite.');
+  if (shape === 'range') return { kind: 'range' } as const;
+
+  const input = raw.replace(/^\uFEFF/u, '');
+  let text = input.replace(/(?:\r\n|[\r\n])$/u, '');
+  if (/[\t\r\n]/u.test(text)) {
+    const rows = readDelimitedRows(input, '\t');
+    if (rows?.length !== 1 || rows[0].length !== 1) return { kind: 'range' } as const;
+    text = rows[0][0];
+  }
+  if (!text.trim()) return;
+  if (text.length > tableTextLimit) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
+  return { kind: 'cell', text } as const;
+}
+
 function prepareTable(rows: string[][], columns: number): ExternalPasteOption | undefined {
   if (!columns || columns > tableColumnLimit || !rows.length || rows.length > tableRowLimit) return;
   const rectangular = rows.map(row => [...row, ...Array<string>(columns - row.length).fill('')]);
