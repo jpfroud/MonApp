@@ -1,0 +1,367 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApi } from './support.mjs';
+
+test.use({ serviceWorkers: 'block' });
+
+const label = 'Verrou d’animation';
+const button = (view, name) => view.getByRole('button', { name, exact: true });
+const dialog = page => page.getByRole('dialog', { name: label, exact: true });
+const menu = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+const action = page => menu(page).getByRole('menuitem', { name: label, exact: true });
+const undo = page => button(page, 'Annuler (Ctrl+Z)');
+
+async function fixture(page, types = ['sticky', 'text'], ordinary = -1) {
+  await registerByApi(page, 'Animation des consignes');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id };
+  const objects = types.map((type, i) => ({
+    id: randomUUID(), type, text: 'Repère ' + (i + 1), locked: i === ordinary,
+    x: -315 + (i % 5) * 156, y: -70 + Math.floor(i / 5) * 137, w: 138, h: 105,
+  }));
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Préparer les supports', objects } });
+  expect(imported.status()).toBe(201);
+  const { board: { id } } = await imported.json();
+  const path = '/api/boards/' + id;
+  expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  const read = async () => {
+    const response = await page.request.get(path, { headers });
+    expect(response.status()).toBe(200);
+    return response.json();
+  };
+  const before = await read();
+  const isBatch = url => url.pathname === path + '/object-lock' && url.searchParams.get('facilitator') === '1';
+  const calls = [];
+  page.on('request', request => {
+    if (isBatch(new URL(request.url()))) calls.push({ method: request.method(), data: request.postDataJSON() });
+  });
+  async function check(delta, modes) {
+    const current = await read();
+    expect(current.revision).toBe(before.revision + delta);
+    expect(current.objects).toEqual(before.objects.map((object, i) => ({ ...object, locked: modes[i] !== 'open' })));
+    for (const [i, object] of before.objects.entries()) {
+      if (object.type === 'rect') continue;
+      const response = await page.request.get(path + '/object-lock/' + object.id, { headers });
+      expect(response.status()).toBe(200);
+      expect((await response.json()).mode).toBe(modes[i]);
+    }
+  }
+  return { id, path, objects, before, read, isBatch, calls, check };
+}
+
+async function selectAll(page, { id, objects }) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?board=' + id);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  await canvas.press('Control+Shift+a');
+  await expect(page.getByRole('complementary', { name: 'Propriétés' })
+    .getByText(objects.length + ' objets', { exact: true })).toBeVisible();
+  return canvas;
+}
+
+async function clickFirst(canvas, board, button = 'left') {
+  const box = await canvas.boundingBox();
+  const { x, y, w, h } = board.objects[0];
+  await canvas.click({ button, position: { x: box.width / 2 + x + w / 2, y: box.height / 2 + y + h / 2 } });
+}
+
+async function preview(page, free, ordinary, protectedCount) {
+  const box = dialog(page);
+  await expect(box.locator('dl dt')).toHaveText(['Libres', 'Verrous ordinaires', 'Protégés']);
+  await expect(box.locator('dl dd')).toHaveText([free, ordinary, protectedCount].map(String));
+  if (free) await expect(button(box, 'Protéger (' + free + ')')).toBeEnabled();
+  else await expect(box.getByRole('button', { name: /^Protéger/u })).toHaveCount(0);
+  if (protectedCount) await expect(button(box, 'Retirer la protection (' + protectedCount + ')')).toBeEnabled();
+  else await expect(box.getByRole('button', { name: /^Retirer la protection/u })).toHaveCount(0);
+}
+
+async function checkOrdinaryOnly(page, canvas) {
+  await expect(button(page, 'Verrouiller la sélection')).toBeVisible();
+  await expect(button(page, label)).toHaveCount(0);
+  await canvas.press('Shift+F10');
+  await expect(menu(page)).toBeVisible();
+  await expect(action(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await canvas.press('Control+Shift+s');
+  await expect(dialog(page)).toHaveCount(0);
+}
+
+async function families(page) {
+  await button(page, 'Atelier').click();
+  await page.getByText('Verrouillage par type', { exact: true }).click();
+  return page.getByRole('group', { name: 'Objets à sélectionner', exact: true });
+}
+
+test('barre, menu et clavier protègent trois types sans modifier le verrou ordinaire ni l’historique', async ({ page, browser, baseURL }, testInfo) => {
+  const board = await fixture(page, ['sticky', 'text', 'ellipse', 'sticky'], 3);
+  const editor = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await grantByApi(page, board.id, await registerByApi(editor, 'Édition des supports'), 'editor');
+    const remote = await selectAll(editor, board);
+    await checkOrdinaryOnly(editor, remote);
+    await page.bringToFront();
+    const canvas = await selectAll(page, board);
+    const toolbar = button(page, label);
+    await expect(toolbar).toHaveAttribute('title', label);
+    await expect(toolbar).toHaveAttribute('aria-label', label);
+    await toolbar.click();
+    await preview(page, 3, 1, 0);
+    await button(dialog(page), 'Annuler').click();
+    await expect(dialog(page)).toHaveCount(0);
+    await board.check(0, ['open', 'open', 'open', 'ordinary']);
+    expect(board.calls.map(call => call.method)).toEqual(['POST']);
+
+    await clickFirst(canvas, board, 'right');
+    await action(page).click();
+    await preview(page, 3, 1, 0);
+    if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('protection-selection.png') });
+    await button(dialog(page), 'Protéger (3)').press('Enter');
+    await expect(dialog(page)).toHaveCount(0);
+    const release = button(editor, 'Déverrouiller la sélection');
+    await expect(release).toBeVisible();
+    await expect(button(editor, label)).toHaveCount(0);
+    await release.click();
+    await expect(editor.getByText('Le propriétaire doit lever le verrou d’animation dans les propriétés de l’objet.', { exact: true })).toBeVisible();
+    await board.check(3, ['facilitator', 'facilitator', 'facilitator', 'ordinary']);
+    await expect(undo(page)).toBeDisabled();
+
+    await canvas.press('Meta+Shift+s');
+    await preview(page, 0, 1, 3);
+    await button(dialog(page), 'Retirer la protection (3)').click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(button(editor, 'Verrouiller la sélection')).toBeVisible();
+    await board.check(6, ['open', 'open', 'open', 'ordinary']);
+    await expect(undo(page)).toBeDisabled();
+    expect(board.calls.map(({ method, data }) => data.mode ?? method)).toEqual(['POST', 'POST', 'facilitator', 'POST', 'open']);
+  } finally { await editor.close(); }
+});
+
+test('la famille complète exclut la commande si un rectangle reste sélectionné et garde les trois états après filtrage', async ({ page }) => {
+  const board = await fixture(page, ['sticky', 'text', 'ellipse', 'rect'], 1);
+  const canvas = await selectAll(page, board);
+  await checkOrdinaryOnly(page, canvas);
+  await canvas.press('Escape');
+  await clickFirst(canvas, board);
+  await canvas.press('Control+Shift+s');
+  await button(dialog(page), 'Confirmer le verrouillage').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(button(page, 'Déverrouiller la note')).toBeVisible();
+
+  const group = await families(page);
+  await button(group, 'Sélectionner 4 objets').click();
+  await expect(button(group, 'Verrouiller 2 objets')).toBeVisible();
+  await expect(button(group, label)).toHaveCount(0);
+  await group.getByRole('checkbox', { name: 'Rectangles et formes' }).uncheck();
+  await button(group, 'Sélectionner 3 objets').press('Enter');
+  await button(group, label).press('Space');
+  await preview(page, 1, 1, 1);
+  await button(dialog(page), 'Protéger (1)').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await board.check(2, ['facilitator', 'ordinary', 'facilitator', 'open']);
+  expect(board.calls.map(call => call.method)).toEqual(['POST', 'PUT']);
+  expect(board.calls[0].data.objectIds).toEqual(board.objects.slice(0, 3).map(object => object.id));
+});
+
+test('un ajout dans la famille pendant l’appui oblige à préparer à nouveau la sélection', async ({ page, browser, baseURL }) => {
+  const board = await fixture(page);
+  const editor = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await grantByApi(page, board.id, await registerByApi(editor, 'Ajout en atelier'), 'editor');
+    const remote = await selectAll(editor, board);
+    await remote.press('Escape');
+    await page.bringToFront();
+    await selectAll(page, board);
+    const group = await families(page);
+    await button(group, 'Sélectionner 2 objets').click();
+    await button(group, label).hover();
+    await page.mouse.down();
+    try {
+      await remote.dblclick({ position: { x: 140, y: 120 } });
+      await expect(editor.getByTestId('canvas-text-editor')).toBeFocused();
+      await editor.keyboard.press('Escape');
+      await expect(button(group, 'Sélectionner 3 objets')).toBeEnabled();
+    } finally { await page.mouse.up(); }
+    await expect(button(group, label)).toHaveCount(0);
+    await expect(dialog(page)).toHaveCount(0);
+    expect(board.calls).toEqual([]);
+    expect((await board.read()).objects.map(object => Boolean(object.locked))).toEqual([false, false, false]);
+    await button(group, 'Sélectionner 3 objets').click();
+    await button(group, label).click();
+    await preview(page, 3, 0, 0);
+  } finally { await editor.close(); }
+});
+
+test('un serveur antérieur garde le verrou ordinaire dans la sélection et dans l’atelier', async ({ page }) => {
+  const board = await fixture(page);
+  let removed = false;
+  await page.routeWebSocket(url => url.pathname === board.path + '/live', socket => {
+    const server = socket.connectToServer();
+    server.onMessage(raw => {
+      const frame = JSON.parse(String(raw));
+      if (frame.type !== 'snapshot') return socket.send(raw);
+      removed = frame.facilitatorLockBatches === true;
+      delete frame.facilitatorLockBatches;
+      socket.send(JSON.stringify(frame));
+    });
+  });
+  const canvas = await selectAll(page, board);
+  expect(removed).toBe(true);
+  await checkOrdinaryOnly(page, canvas);
+  const group = await families(page);
+  await button(group, 'Sélectionner 2 objets').click();
+  await expect(button(group, label)).toHaveCount(0);
+  await button(group, 'Verrouiller 2 objets').click();
+  await expect.poll(async () => (await board.read()).revision).toBe(board.before.revision + 2);
+  await board.check(2, ['ordinary', 'ordinary']);
+  expect(board.calls).toEqual([]);
+});
+
+test('la sélection de 33 objets reste entière et le filtre permet de protéger les 32 textes', async ({ page }) => {
+  const board = await fixture(page, ['sticky', ...Array(32).fill('text')]);
+  const canvas = await selectAll(page, board);
+  await expect(button(page, label)).toHaveCount(0);
+  await canvas.press('Control+Shift+s');
+  await expect(dialog(page)).toHaveCount(0);
+  const group = await families(page);
+  await expect(button(group, 'Sélectionner 33 objets')).toBeDisabled();
+  await group.getByRole('checkbox', { name: 'Post-it', exact: true }).uncheck();
+  await button(group, 'Sélectionner 32 objets').click();
+  await button(group, label).click();
+  await preview(page, 32, 0, 0);
+  await button(dialog(page), 'Protéger (32)').click();
+  await expect(dialog(page)).toHaveCount(0);
+  expect(board.calls.map(call => call.method)).toEqual(['POST', 'PUT']);
+  const { revision, objects } = await board.read();
+  expect(revision).toBe(board.before.revision + 32);
+  expect(objects).toEqual(board.before.objects.map(object => ({ ...object, locked: object.type === 'text' })));
+});
+
+async function prepareEditor(page, request, board) {
+  await grantByApi(page, board.id, await registerByApi({ request }, 'Édition simultanée'), 'editor');
+  const { user } = await (await request.get('/api/auth/me')).json();
+  const { draftScope } = await (await request.get(board.path)).json();
+  return async locked => {
+    const { revision } = await board.read();
+    const response = await request.post(board.path + '/object-lock', {
+      headers: { 'X-MonApp-Account': user.id },
+      data: { selection: true, requestId: randomUUID(), draftScope, observedRevision: revision,
+        items: board.objects.map(object => ({ objectId: object.id, expectedLocked: !locked, locked })) },
+    });
+    expect(response.status()).toBe(201);
+  };
+}
+
+for (const source of ['barre', 'menu']) {
+  test(source + ' · poser puis lever les verrous pendant l’appui invalide le geste', async ({ page, request }) => {
+    const board = await fixture(page);
+    const change = await prepareEditor(page, request, board);
+    const canvas = await selectAll(page, board);
+    await button(page, 'Historique').click();
+    const activity = delta => page.getByRole('heading', { name: 'Activité · Révision ' + (board.before.revision + delta), exact: true });
+    await expect(activity(0)).toBeVisible();
+    if (source === 'menu') await canvas.press('Shift+F10');
+    const control = source === 'menu' ? action(page) : button(page, label);
+    await control.hover();
+    await page.mouse.down();
+    try {
+      await change(true);
+      await expect(activity(2)).toBeVisible();
+      await change(false);
+      await expect(activity(4)).toBeVisible();
+      await expect(control).toBeVisible();
+    } finally { await page.mouse.up(); }
+    await expect(page.getByText('La sélection a changé. Rouvrez le verrou d’animation.', { exact: true })).toBeVisible();
+    await expect(dialog(page)).toHaveCount(0);
+    expect(board.calls).toEqual([]);
+    await board.check(4, ['open', 'open']);
+    await canvas.press('Control+Shift+s');
+    await preview(page, 2, 0, 0);
+    expect(board.calls[0].data.observedRevision).toBe(board.before.revision + 4);
+  });
+}
+
+test('la confirmation refuse une cible modifiée puis rétablie après l’aperçu', async ({ page, request }) => {
+  const board = await fixture(page);
+  const change = await prepareEditor(page, request, board);
+  const canvas = await selectAll(page, board);
+  await canvas.press('Control+Shift+s');
+  await preview(page, 2, 0, 0);
+  await page.route(board.isBatch, async route => {
+    if (route.request().method() === 'PUT') {
+      await change(true);
+      await change(false);
+    }
+    await route.continue();
+  });
+  const result = page.waitForResponse(response => board.isBatch(new URL(response.url())) && response.request().method() === 'PUT');
+  await button(dialog(page), 'Protéger (2)').click();
+  expect((await result).status()).toBe(409);
+  expect(board.calls.map(call => call.method)).toEqual(['POST', 'PUT']);
+  expect(board.calls[1].data.observedRevision).toBe(board.before.revision);
+  await board.check(4, ['open', 'open']);
+  await expect(button(page, 'Reprendre la confirmation')).toHaveCount(0);
+  await expect(undo(page)).toBeDisabled();
+});
+
+for (const disconnect of [false, true]) {
+  const loss = disconnect ? 'réponse et connexion perdues' : 'réponse perdue';
+  test(loss + ' · la reprise retrouve le reçu exact sans rejouer les opérations', async ({ page }) => {
+    const board = await fixture(page);
+    const snapshots = [];
+    let firstSocket;
+    if (disconnect) {
+      await page.routeWebSocket(url => url.pathname === board.path + '/live', socket => {
+        firstSocket ??= socket;
+        const server = socket.connectToServer();
+        server.onMessage(raw => {
+          const frame = JSON.parse(String(raw));
+          // La mise à jour n’arrive que dans l’instantané de la nouvelle connexion.
+          if (socket === firstSocket && (frame.type === 'op' || frame.type === 'ops')) return;
+          if (frame.type === 'snapshot') snapshots.push({ revision: frame.revision, role: frame.board.role, scope: frame.draftScope });
+          socket.send(raw);
+        });
+      });
+    }
+    const receipts = [];
+    let resume = false;
+    await page.route(board.isBatch, async route => {
+      if (route.request().method() !== 'PUT') return route.continue();
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      receipts.push((await response.json()).receipt);
+      if (firstSocket && receipts.length === 1) await firstSocket.close({ code: 4001, reason: 'Connexion interrompue' });
+      if (!resume) return route.abort('failed');
+      await route.fulfill({ response });
+    });
+    const canvas = await selectAll(page, board);
+    await canvas.press('Control+Shift+s');
+    await preview(page, 2, 0, 0);
+    await button(dialog(page), 'Protéger (2)').click();
+    if (disconnect) {
+      await expect.poll(() => snapshots).toHaveLength(2);
+      expect(snapshots[1]).toEqual({ revision: board.before.revision + 2, role: 'owner', scope: snapshots[0].scope });
+      await expect(page.locator('#connection-status')).toContainText('En direct');
+    }
+    const retry = button(page, 'Reprendre la confirmation');
+    await expect(retry).toBeEnabled();
+    await board.check(2, ['facilitator', 'facilitator']);
+    const lost = receipts.length;
+    expect(lost).toBeGreaterThan(0);
+    resume = true;
+    await retry.click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(retry).toHaveCount(0);
+    expect(receipts).toHaveLength(lost + 1);
+    const [previewCall, written, ...retries] = board.calls;
+    expect(previewCall.method).toBe('POST');
+    expect(written.method).toBe('PUT');
+    expect(written.data).toEqual({ ...previewCall.data, mode: 'facilitator', version: expect.stringMatching(/^[a-f0-9]{64}$/u),
+      requestId: expect.any(String) });
+    expect(retries).toEqual(Array(lost).fill(written));
+    expect(receipts).toEqual(Array(lost + 1).fill({ requestId: written.data.requestId, changed: 2,
+      firstRevision: board.before.revision + 1, lastRevision: board.before.revision + 2 }));
+    await board.check(2, ['facilitator', 'facilitator']);
+    await expect(undo(page)).toBeDisabled();
+  });
+}
