@@ -186,6 +186,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.workshopShapeCopy && { workshopShapeCopy: true }),
       ...(client.workshopShapeBatch && { workshopShapeBatch: true }),
       ...(client.workshopShapeBatchMixed && { workshopShapeBatchMixed: true }),
+      ...(client.workshopShapePaste && { workshopShapePaste: true }),
       ...(client.richCopy && { noteDragCopies: true }),
       ...(client.objectDragCopies && { objectDragCopies: true }),
       ...(client.stickySketchClipboard && { stickySketchClipboard: true }),
@@ -1421,6 +1422,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const workshopShapeCopy = url.searchParams.getAll('workshopShapeCopy');
       const workshopShapeBatch = url.searchParams.getAll('workshopShapeBatch');
       const workshopShapeBatchMixed = url.searchParams.getAll('workshopShapeBatchMixed');
+      const workshopShapePaste = url.searchParams.getAll('workshopShapePaste');
       const stickyLockBatches = url.searchParams.getAll('stickyLockBatches');
       const stickyUnlockAll = url.searchParams.getAll('stickyUnlockAll');
       const imageSizeBatches = url.searchParams.getAll('imageSizeBatches');
@@ -1479,6 +1481,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         workshopShapeCopy: canUseWorkshopTools && workshopShapeCopy.length === 1 && workshopShapeCopy[0] === '1',
         workshopShapeBatch: canUseWorkshopShapeBatch,
         workshopShapeBatchMixed: canUseWorkshopShapeBatch && workshopShapeBatchMixed.length === 1 && workshopShapeBatchMixed[0] === '1',
+        workshopShapePaste: canUseWorkshopShapeBatch && workshopShapeTools.length === 1 && workshopShapeTools[0] === '1'
+          && workshopShapePaste.length === 1 && workshopShapePaste[0] === '1',
         stickyLockBatches: accounts.length === 1 && stickyLockBatches.length === 1 && stickyLockBatches[0] === '1',
         stickyUnlockAll: accounts.length === 1 && stickyUnlockAll.length === 1 && stickyUnlockAll[0] === '1',
         imageSizeBatches: accounts.length === 1 && imageSizeBatches.length === 1 && imageSizeBatches[0] === '1',

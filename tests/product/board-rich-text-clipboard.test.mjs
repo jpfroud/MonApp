@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { copyClipboardScene, readClipboardScene, readSelection, writeClipboardScene, writeSelection } from '../../src/clipboard.ts';
+import { copyClipboardScene, matchesClipboardScene, readClipboardScene, readSelection, writeClipboardScene, writeSelection } from '../../src/clipboard.ts';
 
 const mime = 'application/x-monapp-selection';
 const first = { id: 'z-auto', type: 'sticky', x: 30, y: 40, w: 150, h: 90, text: 'été\nsuite', frameParentId: 'frame' };
@@ -22,6 +22,19 @@ function clipboard(initial = []) {
 function encode(payload) {
   return `MonApp/1\n${JSON.stringify(payload)}`;
 }
+
+test('a same-tab paste accepts the native CRLF header but rejects empty or conflicting clipboard variants', () => {
+  const data = clipboard();
+  const encoded = writeClipboardScene(data, scene);
+  assert.equal(matchesClipboardScene(data, encoded), true);
+  assert.equal(matchesClipboardScene(clipboard(), encoded), false);
+  assert.equal(matchesClipboardScene(clipboard([['text/plain', encoded.replace('\n', '\r\n')]]), encoded), true);
+  data.setData('text/plain', encoded.replace('été', 'autre'));
+  assert.equal(matchesClipboardScene(data, encoded), false);
+  data.setData('text/plain', encoded);
+  data.setData(mime, encoded.replace('été', 'autre'));
+  assert.equal(matchesClipboardScene(data, encoded), false);
+});
 
 test('a selection with a sketch uses V2 even without styled text and remaps only object identities', () => {
   const stickySketch = [[[50, 180], [620, 480]], [[1000, 1000]]];

@@ -37,9 +37,10 @@ async function fixture(t, factory = startServer) {
   for (const [member, role] of [[editor, 'editor'], [viewer, 'viewer']]) {
     assert.equal((await call(owner, `${board}/share`, 'POST', { email: member.email, role })).status, 200);
   }
-  async function open(actor, capable = true) {
+  async function open(actor, capable = true, paste = false) {
     const connection = connectBoard(app.url, id, actor.cookie, capable ? [['account', actor.id], ['workshopTools', '1'],
       ...(capable === 'background' ? [['textBackgrounds', '1']] : []),
+      ...(paste ? [['workshopShapePaste', '1']] : []),
       ...(['shapes', 'duplicate', 'duplicate-batch', 'duplicate-mixed'].includes(capable) ? [['workshopShapeTools', '1']] : []),
       ...(['duplicate', 'duplicate-batch', 'duplicate-mixed'].includes(capable)
         ? [['workshopShapeCopy', '1'], ['richText', '1'], ['richTextShapeLabels', '1']] : []),
@@ -223,6 +224,7 @@ test('the previous workshop binary still enforces shape restrictions and preserv
 const previousDuplicate = process.env.MONAPP_WORKSHOP_DUPLICATE_PREVIOUS;
 const previousBatch = process.env.MONAPP_WORKSHOP_SHAPE_BATCH_PREVIOUS;
 const previousMixed = process.env.MONAPP_WORKSHOP_SHAPE_MIXED_PREVIOUS;
+const previousPaste = process.env.MONAPP_WORKSHOP_PASTE_PREVIOUS;
 
 test('a pinned member duplicates exactly one confirmed shape and can redo its original marks', async t => {
   const f = await fixture(t);
@@ -599,6 +601,8 @@ test('workshop duplication and undo refuse to discard the separate text backgrou
   await background(sources[1].id, null, '#bde9e1');
   const before = await f.scene();
   assert.equal((await copy()).data.code, 'workshop_text_background');
+  const preparation = { draftScope: input.draftScope, observedRevision: before.revision, mixed: true, preparePaste: sources.map(({ id }) => id) };
+  assert.equal((await f.call(f.editor, f.endpoint.replace(/tools$/, 'duplicate-shapes'), 'POST', preparation)).data.code, 'workshop_text_background');
   assert.deepEqual(await f.scene(), before);
   await background(sources[1].id, '#bde9e1', null);
   const { data: { receipt } } = await copy();
@@ -668,4 +672,74 @@ test('a mixed workshop selection keeps loose objects and distinct complete group
   await f.restart();
   assert.deepEqual((await copy(input)).data.receipt, receipt);
   assert.deepEqual(await f.scene(), after);
+});
+
+test('workshop paste checks the confirmed sources, placement, rights and receipt without accepting clipboard content', async t => {
+  const f = await fixture(t);
+  const [owner, editor] = await Promise.all([f.open(f.owner, 'duplicate-mixed'), f.open(f.editor, 'duplicate-mixed', true)]);
+  assert.equal(editor.snapshot.workshopShapePaste, true);
+  assert.equal(owner.snapshot.workshopShapePaste, undefined);
+  const shape = object('rect', { x: -220, y: -70, text: 'Source' });
+  const note = object('sticky', { x: 20, y: -70, text: 'Idée' });
+  for (const source of [shape, note]) assert.equal((await f.send(owner, create(source))).type, 'op');
+  const before = await f.scene();
+  const post = (body, actor = f.editor) => f.call(actor, f.endpoint.replace(/tools$/, 'duplicate-shapes'), 'POST', body);
+  const base = { draftScope: editor.snapshot.draftScope, observedRevision: before.revision, mixed: true };
+  const prepare = { ...base, preparePaste: [shape.id, note.id] };
+  assert.equal((await post(prepare, f.viewer)).status, 403);
+  assert.equal((await post({ ...prepare, draftScope: randomUUID() })).status, 403);
+  assert.equal((await post({ ...prepare, object: shape })).status, 400);
+  const confirmation = await post(prepare);
+  assert.equal(confirmation.status, 200);
+  const { proof } = confirmation.data;
+  assert.match(proof, /^[a-f0-9]{64}$/u);
+  const items = () => [shape, note].map(({ id }) => ({ sourceId: id, requestId: randomUUID(), objectId: randomUUID() }));
+  const paste = { x: 85, y: -100, proof };
+  const input = { ...base, workshopVersion: 1, items: items(), paste };
+  assert.equal((await post(input)).data.code, 'workshop_tools_changed');
+  assert.equal((await f.saveShapes(f.owner, owner.snapshot.draftScope, 0, { ...allowed, active: true, shapes: false })).status, 200);
+  assert.equal((await f.call(f.owner, f.endpoint.replace(/workshop\/tools$/, 'appearance/canvas-bounds'), 'PATCH',
+    { draftScope: owner.snapshot.draftScope, expectedVersion: 0, bounds: { width: 640, height: 480 } })).status, 200);
+  assert.equal((await post(input, f.viewer)).status, 403);
+  assert.equal((await post({ ...input, paste: true })).status, 400);
+  assert.equal((await post({ ...input, paste: { ...paste, object: shape } })).status, 400);
+  assert.equal((await post({ ...input, paste: { ...paste, proof: '0'.repeat(64) } })).data.code, 'workshop_paste_changed');
+  assert.equal((await post({ ...input, items: items().reverse() })).data.code, 'workshop_paste_changed');
+  assert.equal((await post({ ...input, paste: { ...paste, x: 101 } })).status, 400);
+  assert.deepEqual(await f.scene(), before);
+
+  const accepted = await post(input);
+  assert.equal(accepted.status, 201);
+  const after = await f.scene();
+  assert.equal(after.revision, before.revision + 2);
+  const copies = accepted.data.receipt.objectIds.map(id => after.objects.find(obj => obj.id === id));
+  assert.deepEqual(copies.map(({ x, y, text }) => [x, y, text]), [[-135, -170, shape.text], [105, -170, note.text]]);
+  assert.equal((await post({ ...input, paste: { ...paste, y: 0 } })).status, 409);
+  const update = x => f.send(owner, { id: randomUUID(), kind: 'update', objectId: shape.id, patch: { x } });
+  assert.equal((await update(shape.x + 10)).type, 'op');
+  assert.equal((await update(shape.x)).type, 'op');
+  const changed = await f.scene();
+  assert.equal((await post({ ...input, items: items() })).data.code, 'workshop_paste_changed');
+  assert.equal((await post(prepare)).data.code, 'workshop_paste_changed');
+  assert.deepEqual(await f.scene(), changed);
+  const fresh = await post({ ...prepare, observedRevision: changed.revision });
+  assert.equal(fresh.status, 200);
+  const next = { ...input, observedRevision: changed.revision, items: items(), paste: { ...paste, proof: fresh.data.proof } };
+  if (previousPaste) {
+    await f.restart((dbPath, options) => startPrevious(previousPaste, dbPath, options));
+    const old = await f.open(f.editor, 'duplicate-mixed', true);
+    assert.equal(old.snapshot.workshopShapeBatchMixed, true);
+    assert.equal(old.snapshot.workshopShapePaste, undefined);
+    assert.equal((await post(prepare)).status, 400);
+    assert.equal((await post(next)).status, 400);
+    assert.deepEqual(await f.scene(), changed);
+  }
+  await f.restart();
+  assert.deepEqual((await post(input)).data, accepted.data);
+  assert.equal((await post(next)).data.code, 'workshop_paste_changed');
+  assert.deepEqual(await f.scene(), changed);
+  assert.equal((await f.call(f.owner, f.endpoint.replace(/workshop\/tools$/, 'private-workshop'), 'POST',
+    { action: 'start', anonymous: true, allowOthersToClose: false })).status, 200);
+  assert.equal((await post(prepare)).data.code, 'rich_copy_private_workshop');
+  assert.equal((await post(input)).data.code, 'rich_copy_private_workshop');
 });

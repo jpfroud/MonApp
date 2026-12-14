@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -49,7 +49,7 @@ import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageRe
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
-import { isShapeRotationTarget, rotatedShapeBounds, shapeRotationSchema } from './shape-rotation.mjs';
+import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
@@ -2990,7 +2990,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function requireWorkshopCopyBackground(boardId, object, generation) {
     if (object.type === 'text' && visibleTextBackground(boardId, object.id, generation)) {
-      throw new RequestError(409, 'workshop_text_background', 'Le fond d’un paragraphe empêche de dupliquer ou d’annuler cette sélection en atelier.');
+      throw new RequestError(409, 'workshop_text_background', 'Le fond d’un paragraphe empêche de dupliquer, coller ou annuler cette sélection en atelier.');
     }
   }
 
@@ -2998,7 +2998,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const { id: boardId } = board;
     const current = statement.objectById.get(boardId, sourceId);
     if (!current || current.deleted || current.created_revision > observedRevision || observedRevision > board.revision
-      || statement.objectById.get(boardId, objectId)) throw workshopCopyConflict();
+      || (objectId !== undefined && statement.objectById.get(boardId, objectId))) throw workshopCopyConflict();
     const source = JSON.parse(current.payload);
     facilitatorLocks.requireMutable(boardId, sourceId);
     if (source.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez les objets avant de les dupliquer.');
@@ -3073,14 +3073,62 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
+  function workshopBatchBoard(boardId, userId, draftScope, principal) {
+    requireCurrentSession(userId, principal.sessionHash, Date.now());
+    const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
+    requireReplication(board);
+    if (privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
+    return board;
+  }
+
+  function workshopBatchSources(board, { items, observedRevision, mixed }) {
+    const mode = mixed ? 'mixed' : items.length === 1 ? 'single' : 'batch';
+    const origins = items.map(item => workshopCopySource(board, { ...item, observedRevision }, mode));
+    const sources = origins.map(({ source }) => source);
+    if (mixed && !hasWorkshopMixedTypes(sources)) {
+      throw new RequestError(409, 'workshop_shape_copy_unavailable', 'Sélectionnez au moins une forme simple et un post-it ou un paragraphe.');
+    }
+    requireIndependentCopyGroups(board.id, sources);
+    return origins;
+  }
+
+  // Like the linked-copy validator, this proof only lives as long as this server process.
+  const workshopPasteKey = randomBytes(32);
+  const pasteChanged = () => new RequestError(409, 'workshop_paste_changed', 'La sélection a changé ou la copie a expiré. Copiez-la de nouveau.');
+  function workshopPasteProof(boardId, userId, principal, { draftScope, observedRevision, mixed }, origins) {
+    const content = origins.map(({ source, generation }) => {
+      if (competingObjectChanges({ boardId, objectId: source.id, revision: observedRevision, field: 'all' }, null)) throw pasteChanged();
+      return [source, generation, boardRichText.read(boardId, source.id, generation)];
+    });
+    return createHmac('sha256', workshopPasteKey).update(signature([boardId, userId, principal.sessionHash,
+      draftScope, observedRevision, Boolean(mixed), content])).digest();
+  }
+
+  function prepareWorkshopShapePaste(boardId, userId, input, principal) {
+    return transaction(() => {
+      const board = workshopBatchBoard(boardId, userId, input.draftScope, principal);
+      const items = input.preparePaste.map(sourceId => ({ sourceId }));
+      const origins = workshopBatchSources(board, { ...input, items });
+      return { proof: workshopPasteProof(boardId, userId, principal, input, origins).toString('hex') };
+    }, 'DEFERRED');
+  }
+
+  function requireWorkshopPasteBounds(bounds, object) {
+    const { x, y, w, h } = rotatedShapeBounds(object);
+    coordinate(x);
+    coordinate(y);
+    coordinate(x + w);
+    coordinate(y + h);
+    if (bounds && (x < -bounds.width / 2 || y < -bounds.height / 2 || x + w > bounds.width / 2 || y + h > bounds.height / 2)) {
+      throw invalid('Collez toute la sélection à l’intérieur du canevas.');
+    }
+  }
+
   function duplicateWorkshopShapeBatch(boardId, userId, input, principal) {
     return transaction(() => {
-      requireCurrentSession(userId, principal.sessionHash, Date.now());
-      const { draftScope, items, previousId, observedRevision, workshopVersion, mixed } = input;
+      const { draftScope, items, previousId, workshopVersion, mixed, paste } = input;
       const { requestId } = items[0];
-      const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
-      requireReplication(board);
-      if (privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
+      const board = workshopBatchBoard(boardId, userId, draftScope, principal);
       const digest = createHash('sha256').update(signature(input)).digest('hex');
       const existing = workshopTools.shapeBatchReceipt(boardId, userId, requestId);
       const firstRevision = existing?.firstRevision ?? board.revision + 1;
@@ -3096,12 +3144,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const previous = previousId && workshopTools.shapeBatchReceipt(boardId, userId, previousId);
       if (previousId && (!previous || previous.draftScope !== draftScope || previous.size !== items.length)) throw workshopCopyConflict();
 
-      const origins = items.map(item => workshopCopySource(board, { ...item, observedRevision }, mixed ? 'mixed' : 'batch'));
-      const sources = origins.map(({ source }) => source);
-      if (mixed && !hasWorkshopMixedTypes(sources)) {
-        throw new RequestError(409, 'workshop_shape_copy_unavailable', 'Sélectionnez au moins une forme simple et un post-it ou un paragraphe.');
+      const origins = workshopBatchSources(board, input);
+      const bounds = paste && boardCanvasBounds.read(boardId).bounds;
+      let dx = 28;
+      let dy = 28;
+      if (paste && !previous) {
+        const proof = workshopPasteProof(boardId, userId, principal, input, origins);
+        if (!timingSafeEqual(proof, Buffer.from(paste.proof, 'hex'))) throw pasteChanged();
+        const center = clipboardSelectionCenter(origins.map(({ source }) => source));
+        dx = paste.x - center.x;
+        dy = paste.y - center.y;
       }
-      requireIndependentCopyGroups(boardId, sources);
       const newGroups = new Map();
       const copies = items.map((item, index) => {
         const { source, generation } = origins[index];
@@ -3110,15 +3163,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const priorId = prior?.user_id === userId ? JSON.parse(prior.payload).id : undefined;
         if (previous && !priorId) throw workshopCopyConflict();
         // Keep receipts specific to their mode, including on server rollback.
-        const entry = { ...item, sourceId: `batch/${mixed ? 'mixed/' : ''}${item.sourceId}`, draftScope, previousId: priorId };
+        const entry = { ...item, sourceId: `${paste ? 'paste' : 'batch'}/${mixed ? 'mixed/' : ''}${item.sourceId}`, draftScope, previousId: priorId };
         const { object, textFormat } = previous ? restoreWorkshopCopy(boardId, userId, priorId, entry, generation, { ...previous, revision }) : {
-          object: { ...source, id: item.objectId, x: source.x + 28, y: source.y + 28, locked: false },
+          object: { ...source, id: item.objectId, x: source.x + dx, y: source.y + dy, locked: false },
           textFormat: boardRichText.read(boardId, source.id, generation),
         };
         if (object.groupId) {
           if (!newGroups.has(object.groupId)) newGroups.set(object.groupId, randomUUID());
           object.groupId = newGroups.get(object.groupId);
         }
+        if (paste) requireWorkshopPasteBounds(bounds, object);
         return { entry, generation, object: boardObjectInput(object), textFormat };
       });
       const formats = copies.flatMap(({ object, textFormat }) => textFormat ? [{ objectId: object.id, format: textFormat }] : []);
@@ -4494,6 +4548,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     boardCanvasBounds,
     workshopTools,
     duplicateWorkshopShape,
+    prepareWorkshopShapePaste,
     duplicateWorkshopShapeBatch,
     changeIndependentTableCopy,
     readImageCropSource,

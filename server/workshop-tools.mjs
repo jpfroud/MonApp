@@ -1,4 +1,4 @@
-import { identifier, invalid, requireRecord, RequestError } from './validation.mjs';
+import { coordinate, identifier, invalid, requireRecord, RequestError } from './validation.mjs';
 
 const shapeTools = ['rect', 'ellipse', 'line', 'arrow', 'connector'];
 export const workshopShapeBatchLimit = 32;
@@ -132,12 +132,27 @@ export function workshopShapeCopyInput(value) {
 }
 
 export function workshopShapeBatchInput(value) {
-  const { draftScope, observedRevision, workshopVersion, items, previousId, mixed } = requireRecord(value);
+  const { draftScope, observedRevision, workshopVersion, items, previousId, mixed, preparePaste, paste } = requireRecord(value);
   if (!Number.isSafeInteger(observedRevision) || observedRevision < 0
-    || !Number.isSafeInteger(workshopVersion) || workshopVersion < 0
-    || !Array.isArray(items) || items.length < 2 || items.length > workshopShapeBatchLimit
-    || (Object.hasOwn(value, 'mixed') && mixed !== true)
-    || Object.keys(value).length !== 4 + Number(previousId !== undefined) + Number(mixed === true)) {
+    || (Object.hasOwn(value, 'mixed') && mixed !== true)) throw invalid('La commande de duplication est invalide.');
+  const source = { draftScope: identifier(draftScope), observedRevision, ...(mixed && { mixed: true }) };
+  if (Object.hasOwn(value, 'preparePaste')) {
+    if (!Array.isArray(preparePaste) || !preparePaste.length || preparePaste.length > workshopShapeBatchLimit
+      || new Set(preparePaste).size !== preparePaste.length || Object.keys(value).length !== 3 + Number(mixed === true)) {
+      throw invalid('La sélection à copier est invalide.');
+    }
+    return { ...source, preparePaste: preparePaste.map(identifier) };
+  }
+  const placing = Object.hasOwn(value, 'paste');
+  if (placing && previousId === undefined) {
+    const { x, y, proof } = requireRecord(paste);
+    if (Object.keys(paste).length !== 3 || typeof proof !== 'string' || !/^[a-f0-9]{64}$/u.test(proof)) throw invalid('Collage invalide.');
+    coordinate(x);
+    coordinate(y);
+  } else if (placing && paste !== true) throw invalid('Rétablissement du collage invalide.');
+  if (!Number.isSafeInteger(workshopVersion) || workshopVersion < 0
+    || !Array.isArray(items) || items.length < (placing ? 1 : 2) || items.length > workshopShapeBatchLimit
+    || Object.keys(value).length !== 4 + Number(previousId !== undefined) + Number(mixed === true) + Number(placing)) {
     throw invalid('La commande de duplication est invalide.');
   }
   const normalized = items.map(item => {
@@ -147,8 +162,8 @@ export function workshopShapeBatchInput(value) {
   });
   if (new Set(normalized.flatMap(({ requestId, sourceId, objectId }) => [requestId, sourceId, objectId])).size !== 3 * items.length
     || normalized.some(({ requestId }) => requestId === previousId)) throw invalid('La commande de duplication est invalide.');
-  return { draftScope: identifier(draftScope), observedRevision, workshopVersion, items: normalized,
-    ...(previousId === undefined ? {} : { previousId: identifier(previousId) }), ...(mixed && { mixed: true }) };
+  return { ...source, workshopVersion, items: normalized, ...(placing && { paste }),
+    ...(previousId === undefined ? {} : { previousId: identifier(previousId) }) };
 }
 
 export function workshopToolRestriction() {

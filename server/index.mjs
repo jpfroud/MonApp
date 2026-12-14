@@ -2318,6 +2318,7 @@ export function createMonAppServer({
           if (itemId === 'duplicate-shapes') {
             const input = workshopShapeBatchInput(await readJson(request, false, 16_384));
             requirePrincipalSession(request, principal);
+            if (input.preparePaste) return json(response, 200, store.prepareWorkshopShapePaste(boardId, user.id, input, principal));
             const { receipt, commits, formats } = store.duplicateWorkshopShapeBatch(boardId, user.id, input, principal);
             if (commits) live.publishWorkshopShapeBatch(boardId, commits, formats);
             return json(response, commits ? 201 : 200, { receipt });

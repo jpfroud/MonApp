@@ -84,7 +84,7 @@ import { isLabelRotationType, isShapeRotationTarget, rotatedShapeBounds, shapeRo
 import { isTextBackgroundColor, isTextBackgroundTarget } from '../server/text-background.mjs';
 import { imageSizeBatchType, imageSizeWithinCanvas, isImageSizeTarget, proportionalImageSize, type ImageSizeGuard } from '../server/image-sizing.mjs';
 import { hasWorkshopMixedTypes, isWorkshopCopySource, isWorkshopMixedCopySource, isWorkshopShapeTool, isWorkshopToolsState,
-  workshopShapeBatchLimit, type WorkshopShapeBatchInput,
+  workshopShapeBatchLimit, type WorkshopShapeBatchInput, type WorkshopShapePaste,
   type WorkshopShapeBatchReceipt, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt, type WorkshopToolsSelection,
   type WorkshopToolsState } from '../server/workshop-tools.mjs';
 import { isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, type BoardObjectConversionInput, type BoardObjectConversionReceipt,
@@ -107,7 +107,7 @@ import { cardMirrorSource, isCardMirror, isPlanningCard, mirroredCardFields, res
 import { BoardOutbox, clearBoardDrafts, forgetDraftKey, usesRowFormula, usesRowRelations, type DraftEntry } from './board-outbox';
 import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLocalDataKey } from './board-local-data-key';
 import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
-import { clipboardSelectionCenter, containsStickySketch, copyClipboardScene, copyObjects, detachExternalLinks, readClipboardScene, writeClipboardScene, type ClipboardScene } from './clipboard';
+import { clipboardSelectionCenter, containsStickySketch, copyClipboardScene, copyObjects, detachExternalLinks, matchesClipboardScene, readClipboardScene, writeClipboardScene, type ClipboardScene } from './clipboard';
 import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { readCanvasWheelMode, saveCanvasWheelMode } from './canvas-navigation-settings';
@@ -1665,7 +1665,7 @@ interface HistoryEntry {
   stickyUnlockAll?: { draftScope: string; requestId: string };
   tableIndependentCopy?: { draftScope: string; requestId: string; objectId: string };
   imageCrop?: { draftScope: string; requestId: string; objectId: string };
-  workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number; mixed?: true };
+  workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number; mixed?: true; paste?: true };
   objectConversion?: { requestId: string; draftScope: string; objectId: string; type: ConversionObject['type'];
     previousType: ConversionObject['type']; shapeTargetConversion?: true };
   noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint };
@@ -1864,6 +1864,7 @@ interface SyncState {
   workshopShapeCopy: boolean;
   workshopShapeBatch: boolean;
   workshopShapeBatchMixed: boolean;
+  workshopShapePaste: boolean;
   stickyLockBatches: boolean;
   stickyUnlockAll: boolean;
   imageSizeBatches: boolean;
@@ -3443,7 +3444,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     stickyFillBatches: false, stickyTextSizeBatches: false, stickyAppearance: false,
     shapeRotation: false, labelRotation: false, presentationOutline: false, presentationOutlineOrder: false,
     presentationOutlineParagraphs: false, presentationOutlineFocus: false, presentationOutlineParagraphFocus: false,
-    stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false,
+    stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false,
     stickyUnlockAll: false, imageSizeBatches: false, tableIndependentCopies: false,
     objectTypeConversions: false,
@@ -4225,6 +4226,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.workshopShapeCopy = false;
       state.workshopShapeBatch = false;
       state.workshopShapeBatchMixed = false;
+      state.workshopShapePaste = false;
       state.stickyLockBatches = false;
       state.stickyUnlockAll = false;
       state.imageSizeBatches = false;
@@ -4312,7 +4314,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
         canvasBounds: '1',
-        workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1',
+        workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
         stickyLockBatches: '1', stickyUnlockAll: '1', imageSizeBatches: '1',
         tableIndependentCopies: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
@@ -4562,6 +4564,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.workshopShapeCopy = false;
         state.workshopShapeBatch = false;
         state.workshopShapeBatchMixed = false;
+        state.workshopShapePaste = false;
         state.stickyLockBatches = false;
         state.stickyUnlockAll = false;
         state.imageSizeBatches = false;
@@ -4839,6 +4842,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.workshopShapeCopy = data.workshopShapeCopy === true;
             state.workshopShapeBatch = data.workshopShapeBatch === true;
             state.workshopShapeBatchMixed = data.workshopShapeBatchMixed === true;
+            state.workshopShapePaste = data.workshopShapePaste === true;
             state.stickyLockBatches = data.stickyLockBatches === true;
             state.stickyUnlockAll = data.stickyUnlockAll === true;
             state.imageSizeBatches = data.imageSizeBatches === true;
@@ -7262,12 +7266,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [initialBoard.id, linkedCopyIds, sendTableCopy, sync, tableCopyScope, user.id]);
 
   const duplicateWorkshopShape = useCallback(async (sourceIds: string[], observedRevision: number,
-    { redo, mixedSelection = false }: { redo?: HistoryEntry; mixedSelection?: boolean } = {}) => {
+    { redo, mixedSelection = false, placement }: { redo?: HistoryEntry; mixedSelection?: boolean; placement?: WorkshopShapePaste } = {}) => {
     const history = redo?.workshopShapeCopy;
     const mixed = history ? history.mixed === true : mixedSelection;
     const draftScope = sync.draftScope;
-    const batch = sourceIds.length > 1;
+    const paste = history?.paste ?? placement;
+    const batch = Boolean(paste) || sourceIds.length > 1;
     const workshopVersion = workshopToolsRef.current?.version;
+    if (paste && !sync.workshopShapePaste) {
+      setNotice('Le collage de formes en atelier demande une version du serveur compatible.');
+      return;
+    }
     const supported = batch ? sync.workshopShapeBatch && sync.richDeleteBatches && workshopVersion !== undefined
       && (!mixed || sync.workshopShapeBatchMixed) : sync.workshopShapeCopy;
     if (!canEdit || !supported || !sync.ready || !sync.writeAllowed || !draftScope || sync.terminal
@@ -7279,6 +7288,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (shapeCopyFlight.current) return;
     let attempt = shapeCopyAttempt.current;
     if (attempt?.input.draftScope !== draftScope) attempt = undefined;
+    const pendingPaste = attempt && 'items' in attempt.input ? attempt.input.paste : undefined;
+    if (attempt && (Boolean(paste) !== Boolean(pendingPaste) || (placement && (pendingPaste === true
+      || pendingPaste?.proof !== placement.proof || pendingPaste.x !== placement.x || pendingPaste.y !== placement.y)))) {
+      setNotice('Confirmez d’abord la dernière duplication ou le dernier collage au même emplacement.');
+      return;
+    }
     if (attempt && (attempt.sourceIds.length !== sourceIds.length || attempt.sourceIds.some(id => !sourceIds.includes(id))
       || attempt.input.previousId !== history?.requestId)) {
       setNotice('Confirmez d’abord la dernière duplication.');
@@ -7288,7 +7303,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const items = sourceIds.map(sourceId => ({ requestId: crypto.randomUUID(), sourceId, objectId: crypto.randomUUID() }));
       const scope = { draftScope, observedRevision, ...(history && { previousId: history.requestId }) };
       const input = batch && workshopVersion !== undefined
-        ? { ...scope, items, workshopVersion, ...(mixed && { mixed: true as const }) } : { ...scope, ...items[0] };
+        ? { ...scope, items, workshopVersion, ...(mixed && { mixed: true as const }), ...(paste && { paste }) } : { ...scope, ...items[0] };
       attempt = { order: ++sync.historyOrder, sourceIds, input };
     }
     const { input, order } = attempt;
@@ -7324,7 +7339,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             ({ kind: 'delete', objectId, expectedCreatedRevision: firstRevision + index })),
             redo: [], order, afterRevision, atomic: batch,
             workshopShapeCopy: { requestId, draftScope, sourceIds: attempt.sourceIds, observedRevision: input.observedRevision,
-              ...('items' in input && input.mixed && { mixed: true }) } };
+              ...('items' in input && input.mixed && { mixed: true }), ...('items' in input && input.paste && { paste: true }) } };
           setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
           if (redo) setRedoHistory(entries => entries.filter(item => item !== redo));
           else if (sync.historyOrder === order) setRedoHistory([]);
@@ -9034,7 +9049,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       .map(stroke => newOperation({ kind: 'delete', objectId: stroke.id })));
   }, [canEdit, enqueueOperations, sync]);
 
-  const writeBoardSelection = useCallback((data: DataTransfer, selection: BoardObject[]) => {
+  const workshopClipboard = useRef<{
+    session: symbol; scope: string; epoch: number; round: number; sourceIds: string[]; observedRevision: number;
+    mixed: boolean; encoded: string; written: boolean; confirmation: Promise<{ proof: string } | { error: string }>;
+  } | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!canReplicateSelection || privateRoundActive) workshopClipboard.current = undefined;
+  }, [canReplicateSelection, privateRoundActive]);
+  const writeBoardSelection = useCallback((data: DataTransfer, selection: BoardObject[], cut: boolean) => {
+    workshopClipboard.current = undefined;
     if (!replication.current.allowed || !checkOrganizationProof.current()) {
       throw new Error('Vérifiez votre accès au tableau avant de copier la sélection.');
     }
@@ -9043,9 +9066,25 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (content.some(isGridArea) && gridAreaWriting.current) {
       throw new Error('Attendez la synchronisation de la zone en grille avant de la copier.');
     }
-    writeClipboardScene(data, selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync),
+    const encoded = writeClipboardScene(data, selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync),
       { shapeLabels: supportsShapeLabels(sync) });
-  }, [sync]);
+    if (cut || !sync.workshopShapePaste || replication.current.role !== 'editor' || cursorChatPrivate.current
+      || content.length > workshopShapeBatchLimit || !content.some(({ type }) => type === 'rect' || type === 'ellipse')) return;
+    const access = selectionReplicationAccess();
+    const session = contextWriteSession.current;
+    const mixed = hasWorkshopMixedTypes(content);
+    if (!session || !access || (mixed && !sync.workshopShapeBatchMixed)
+      || content.some(object => sync.objects.get(object.id) !== object || sync.pendingByObject.has(object.id) || linkedCopyIds.has(object.id)
+        || !(mixed ? isWorkshopMixedCopySource(object) : isWorkshopCopySource(object, content.length > 1)))) return;
+    const sourceIds = content.map(object => object.id);
+    const observedRevision = sync.revision;
+    const confirmation = request<{ proof: string }>(noteClusterPath + '/workshop/duplicate-shapes', 'POST',
+      { draftScope: access.scope, observedRevision, preparePaste: sourceIds, ...(mixed && { mixed: true }) },
+      AbortSignal.timeout(6500), { 'X-MonApp-Account': user.id }).catch(error => ({ error: errorText(error) }));
+    const saved = { ...access, session, round: privateRoundEpoch.current, sourceIds, observedRevision, mixed, encoded, written: false, confirmation };
+    workshopClipboard.current = saved;
+    return () => { saved.written = true; };
+  }, [linkedCopyIds, noteClusterPath, selectionReplicationAccess, sync, user.id]);
 
   const cutRichSelection = useCallback(async (selection: BoardObject[]) => {
     const cutSketch = containsStickySketch(selection);
@@ -9084,7 +9123,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (cutSketch && new TextEncoder().encode(atomicBatchMessage(operations[0].id, operations, scope, undefined, richSelection)).byteLength
         > atomicLifecycleMessageLimit) throw new Error('La coupe dépasse 512 Kio. Réduisez la sélection.');
       const clipboard = new DataTransfer();
-      writeBoardSelection(clipboard, selection);
+      writeBoardSelection(clipboard, selection, true);
       await navigator.clipboard.writeText(clipboard.getData('text/plain'));
       if (!stillCurrent() || !matchesSelection()) {
         setNotice('La sélection a changé. La copie est dans le presse-papiers et le tableau est intact.');
@@ -9167,6 +9206,29 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     finally { gridCutWriting.current = false; }
   }, [enqueueOperations, gridAreaScope, linkedCopyIds, sync]);
 
+  const pasteWorkshopSelection = useCallback(async (data: DataTransfer, point: Point) => {
+    if (!sync.workshopShapePaste) {
+      setNotice('Le collage de formes en atelier demande une version du serveur compatible.');
+      return;
+    }
+    const saved = workshopClipboard.current;
+    const recopy = 'Pour coller des formes pendant l’atelier, copiez-les de nouveau dans cet onglet.';
+    if (!saved?.written || !matchesClipboardScene(data, saved.encoded)) { setNotice(recopy); return; }
+    const confirmation = await saved.confirmation;
+    if (workshopClipboard.current !== saved || contextWriteSession.current !== saved.session) return;
+    const access = selectionReplicationAccess();
+    if (access?.scope !== saved.scope || access.epoch !== saved.epoch || saved.round !== privateRoundEpoch.current
+      || cursorChatPrivate.current || workshopToolAllowed('shapes') || saved.sourceIds.some(id => sync.pendingByObject.has(id))) {
+      setNotice(recopy);
+      return;
+    }
+    if ('error' in confirmation) { setNotice(confirmation.error); return; }
+    if (!confirmation.proof) { setNotice(recopy); return; }
+    await duplicateWorkshopShape(saved.sourceIds, saved.observedRevision, {
+      mixedSelection: saved.mixed, placement: { x: point.x, y: point.y, proof: confirmation.proof },
+    });
+  }, [duplicateWorkshopShape, selectionReplicationAccess, sync, workshopToolAllowed]);
+
   const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean, anchor?: Point) => {
     const text = data.getData('text/plain');
     setExternalPaste(undefined);
@@ -9174,6 +9236,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const clipboardOptions = { shapeLabels: supportsShapeLabels(sync) };
       const selection = readClipboardScene(data, text, clipboardOptions);
       if (selection) {
+        if (!workshopToolAllowed('shapes') && selection.objects.some(({ type }) => isWorkshopShapeTool(type))) {
+          void pasteWorkshopSelection(data, point);
+          return true;
+        }
         const pasted = copyClipboardScene(selection, point, clipboardOptions);
         createObjects(pasted.objects, pasted.textFormats, pasted.gridAreas);
         return true;
@@ -9222,7 +9288,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice(errorText(error));
     }
     return true;
-  }, [canInsertSyncedCopy, createObjects, navigationFrame, readImage, sync, workshopToolAllowed]);
+  }, [canInsertSyncedCopy, createObjects, navigationFrame, pasteWorkshopSelection, readImage, sync, workshopToolAllowed]);
 
   const authorizeTextLink = useCallback<NonNullable<CanvasProps['authorizeTextLink']>>((objectId, range) => {
     if (accessLost || logoutPending.current || replication.current.revoked || sync.terminal || !checkOrganizationProof.current()) return false;
@@ -9269,6 +9335,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
 
     function copy(event: ClipboardEvent) {
+      workshopClipboard.current = undefined;
       if (editingField(event) || !event.clipboardData || event.isTrusted && document.getSelection()?.isCollapsed === false) return;
       const selection = getSelection();
       if (!selection.length) return;
@@ -9297,7 +9364,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return;
       }
       try {
-        writeBoardSelection(event.clipboardData, selection);
+        writeBoardSelection(event.clipboardData, selection, cut)?.();
         if (cut) removeSelected();
       } catch (error) { setNotice(errorText(error)); }
     }
@@ -9306,6 +9373,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const data = event.clipboardData;
       if (!canEdit || editingField(event) || !data) return;
       if (pasteBoardContent(data, viewCenter.current)) event.preventDefault();
+      else if (workshopClipboard.current?.written && !workshopToolAllowed('shapes')) {
+        setNotice('Le navigateur n’a pas transmis la sélection. Essayez « Coller ici » dans le menu du tableau.');
+      }
     }
 
     window.addEventListener('copy', copy);
@@ -9317,7 +9387,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       window.removeEventListener('paste', paste);
     };
   }, [authorizeTextClipboardCopy, canEdit, coverPicking, cutGridSelection, cutRichSelection, dialog, getSelection, pasteBoardContent,
-    presenting, removeSelected, sync, writeBoardSelection]);
+    presenting, removeSelected, sync, workshopToolAllowed, writeBoardSelection]);
 
   const insertCanvasObject = useCallback((point: Point, variant: CanvasPlacementKind) => {
     if (!canEdit || sharedCanvas || prototypeLink || accessLost || loggingOut) return;
@@ -11329,7 +11399,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useLayoutEffect(() => {
     setExternalPaste(undefined);
     contextWriteSession.current = contextMenuEnabled && canEdit ? Symbol() : undefined;
-    return () => { contextWriteSession.current = undefined; };
+    return () => { contextWriteSession.current = undefined; workshopClipboard.current = undefined; };
   }, [contextMenuEnabled, canEdit, status, navigationFrame?.id, sync.draftScope]);
   useLayoutEffect(() => {
     if (privateRoundActive) setExternalPaste(undefined);
@@ -11355,6 +11425,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   async function copyBoardContext(cut = false) {
+    workshopClipboard.current = undefined;
     const selection = getSelection();
     if (!selection.length || !replication.current.allowed) return;
     if (cut && selection.some(isGridArea)) { await cutGridSelection(selection); return; }
@@ -11366,8 +11437,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (cut && (formatted || containsStickySketch(selection))) { await cutRichSelection(selection); return; }
     try {
       const data = new DataTransfer();
-      writeBoardSelection(data, selection);
+      const confirmWrite = writeBoardSelection(data, selection, cut);
       await navigator.clipboard.writeText(data.getData('text/plain'));
+      confirmWrite?.();
       if (cut) {
         if (contextWriteSession.current !== activeSession || !sync.writeAllowed || !replication.current.allowed
           || getProjectedObject(sync, forCut.id) !== forCut || !checkOrganizationProof.current()) return;

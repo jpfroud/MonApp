@@ -2,7 +2,7 @@ import { nativeGridAreasFromObjects, normalizeNativeGridAreas, type NativeGridAr
 import { normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
-import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
+import { clipboardSelectionCenter } from '../server/shape-rotation.mjs';
 import { boardObjectInput, detachVideoAttachment, isPrototypeBranch, stripCardAssignee } from '../server/validation.mjs';
 import { normalizeMindMapArchive } from '../server/mind-map.mjs';
 import { validateFrameHierarchyArchive } from '../server/frame-hierarchy.mjs';
@@ -126,6 +126,7 @@ function writeSelectionPayload(data: DataTransfer, payload: BoardObject[]
   // The text representation allows browser engines to pass the selection between tabs.
   data.setData('text/plain', encoded);
   data.setData(format, encoded);
+  return encoded;
 }
 
 export function writeSelection(data: DataTransfer, selection: BoardObject[]) {
@@ -158,8 +159,15 @@ export function writeClipboardScene(data: DataTransfer, scene: ClipboardScene, o
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects, options);
   const gridAreas = clipboardGridAreas(scene, objects);
   // The legacy reader recognizes the header and rejects an object payload before its plain-text fallback.
-  writeSelectionPayload(data, gridAreas ? { version: 3, objects, textFormats, gridAreas }
+  return writeSelectionPayload(data, gridAreas ? { version: 3, objects, textFormats, gridAreas }
     : textFormats.length || containsStickySketch(objects) ? { version: 2, objects, textFormats } : objects);
+}
+
+export function matchesClipboardScene(data: DataTransfer, encoded: string) {
+  const custom = data.getData(format);
+  const text = data.getData('text/plain');
+  const matches = (raw: string) => (raw.startsWith(windowsPrefix) ? prefix + raw.slice(windowsPrefix.length) : raw) === encoded;
+  return Boolean(custom || text) && (!custom || matches(custom)) && (!text || matches(text));
 }
 
 function readSelectionPayload(encoded: string): unknown {
@@ -211,14 +219,7 @@ export function readClipboardScene(data: DataTransfer, text: string, options?: C
 
 type CopyOptions = { restoreExternalFrameParents?: boolean };
 
-export function clipboardSelectionCenter(objects: readonly BoardObject[]): Point {
-  const areas = objects.map(object => rotatedShapeBounds(object));
-  const left = Math.min(...areas.map(({ x }) => x));
-  const right = Math.max(...areas.map(({ x, w }) => x + w));
-  const top = Math.min(...areas.map(({ y }) => y));
-  const bottom = Math.max(...areas.map(({ y, h }) => y + h));
-  return { x: (left + right) / 2, y: (top + bottom) / 2 };
-}
+export { clipboardSelectionCenter };
 
 export function copyObjects(selection: BoardObject[], point?: Point, options?: CopyOptions): BoardObject[] {
   withinObjectLimit(selection.length);

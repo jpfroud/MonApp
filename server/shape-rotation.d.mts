@@ -9,4 +9,5 @@ export function isShapeRotationTarget(object: BoardObject | undefined): object i
 export function shapeRotationDegrees(object: Pick<BoardObject, 'rotation' | 'rotationActive'>): number;
 export function rotateShapePoint(object: RotationShape, point: Point, inverse?: boolean): Point;
 export function rotatedShapeBounds(object: RotationShape, box?: Rectangle): Rectangle;
+export function clipboardSelectionCenter(objects: readonly RotationShape[]): Point;
 export const shapeRotationSchema: string;

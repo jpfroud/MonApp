@@ -304,6 +304,104 @@ test('the menu and shortcut duplicate an existing shape while its creation tool 
   } finally { await context.close(); }
 });
 
+test('workshop paste centers a mixed keyboard copy and places a single rich shape at the menu pointer', async ({ browser, baseURL, page, browserName }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin });
+    const editor = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Noa Atelier collage'), registerByApi(editor, 'Jo Atelier collage')]);
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const shape = { id: randomUUID(), type: 'rect', text: 'Repère à coller', x: -320, y: -90, w: 140, h: 80 };
+    const note = { id: randomUUID(), type: 'sticky', text: 'Idée à coller', x: -90, y: 70, w: 150, h: 100 };
+    const format = { version: 1, label: { basis: shape.text, runs: [{ start: 0, end: 6, bold: true }] } };
+    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1' };
+    const imported = await page.request.post('/api/boards/import', { headers, data: {
+      format: 'canevif-board', version: 2, name: 'Collage en atelier',
+      scene: { objects: [shape, note], textFormats: [{ objectId: shape.id, format }] },
+    } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    await grantByApi(page, board.id, email, 'editor');
+    expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await open(editor, board.id);
+    const scene = async () => (await page.request.get(path)).json();
+    const before = await scene();
+    const activate = await page.request.patch(path + '/workshop/tools?shapeTools=1', { headers: { 'X-MonApp-Account': user.id },
+      data: { draftScope: before.draftScope, expectedVersion: 0, active: true, images: true, drawing: true, shapes: false } });
+    expect(activate.status()).toBe(200);
+    await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
+    const canvas = editor.getByTestId('board-canvas');
+    const undo = async () => {
+      await button(editor, 'Annuler (Ctrl+Z)').click();
+      await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+    };
+    const expectPaste = async (count, x, y) => {
+      await expect.poll(async () => (await scene()).objects.length).toBe(count + 2);
+      const copies = (await scene()).objects.filter(item => item.id !== shape.id && item.id !== note.id);
+      const copy = copies.find(item => item.type === 'rect');
+      expect(copy).toMatchObject({ text: shape.text, w: shape.w, h: shape.h });
+      expect(Math.abs(copy.x - x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(copy.y - y)).toBeLessThanOrEqual(1);
+      if (count === 2) expect(copies.find(item => item.type === 'sticky')).toMatchObject({
+        text: note.text, x: copy.x + 230, y: copy.y + 160,
+      });
+      const archive = await page.request.get(path + '/native-archive', { headers: { ...headers, 'X-MonApp-Native-Archive-Version': '2' } });
+      expect((await archive.json()).textFormats).toContainEqual({ objectId: copy.id, format });
+      return copy.id;
+    };
+    await canvas.press('Control+a');
+    if (browserName === 'webkit') await editor.evaluate(() => {
+      // Playwright WebKit on Windows dispatches paste with an empty text/plain payload.
+      // Supply the bytes actually written by Ctrl+C when the native bridge drops them.
+      const clipboard = new DataTransfer();
+      window.addEventListener('copy', event => clipboard.setData('text/plain', event.clipboardData.getData('text/plain')), { once: true });
+      window.addEventListener('paste', event => {
+        if (!event.clipboardData.getData('text/plain')) Object.defineProperty(event, 'clipboardData', { value: clipboard });
+      }, { once: true, capture: true });
+    });
+    const prepared = editor.waitForResponse(response => response.url().endsWith('/workshop/duplicate-shapes'));
+    await canvas.press('Control+c');
+    expect((await prepared).status()).toBe(200);
+    await canvas.press('Control+v');
+    const first = await expectPaste(2, -190, -130);
+    await undo();
+    await button(editor, 'Rétablir (Ctrl+Maj+Z)').click();
+    expect(await expectPaste(2, -190, -130)).not.toBe(first);
+    await undo();
+
+    if (browserName !== 'chromium') await editor.evaluate(() => {
+      let text;
+      Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async value => { text = value; } });
+      Object.defineProperty(navigator.clipboard, 'read', { configurable: true, value: async () => [{
+        types: ['text/plain'], getType: () => new Blob([text], { type: 'text/plain' }),
+      }] });
+    });
+    const bounds = await canvas.boundingBox();
+    const right = (x, y) => canvas.click({ button: 'right', position: { x: bounds.width / 2 + x, y: bounds.height / 2 + y } });
+    await right(-250, -50);
+    await editor.getByRole('menuitem', { name: 'Copier', exact: true }).click();
+    await expect(editor.getByText('Sélection copiée.', { exact: true })).toBeVisible();
+    await right(204, -61);
+    await editor.getByRole('menuitem', { name: 'Coller ici', exact: true }).click();
+    const second = await expectPaste(1, 134, -101);
+    await undo();
+    await button(editor, 'Rétablir (Ctrl+Maj+Z)').click();
+    expect(await expectPaste(1, 134, -101)).not.toBe(second);
+
+    const revision = (await scene()).revision;
+    await canvas.evaluate((element, source) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', 'MonApp/1\n' + JSON.stringify([{ ...source, text: 'Contenu étranger' }]));
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      element.dispatchEvent(event);
+    }, shape);
+    await expect(editor.getByText(/copiez-les de nouveau dans cet onglet/u)).toBeVisible();
+    expect((await scene()).revision).toBe(revision);
+  } finally { await context.close(); }
+});
+
 for (const [scenario, shapesGrouped, textPlacement] of [
   ['a complete shape group', true, 'none'],
   ['a complete mixed group', true, 'grouped'],

@@ -29,6 +29,15 @@ export function rotateShapePoint(object, point, inverse = false) {
   return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
 }
 
+export function clipboardSelectionCenter(objects) {
+  const areas = objects.map(object => rotatedShapeBounds(object));
+  const left = Math.min(...areas.map(({ x }) => x));
+  const right = Math.max(...areas.map(({ x, w }) => x + w));
+  const top = Math.min(...areas.map(({ y }) => y));
+  const bottom = Math.max(...areas.map(({ y, h }) => y + h));
+  return { x: (left + right) / 2, y: (top + bottom) / 2 };
+}
+
 export function rotatedShapeBounds(object, box = object) {
   const angle = shapeRotationDegrees(object);
   if (!angle) return { x: box.x, y: box.y, w: box.w, h: box.h };
