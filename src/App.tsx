@@ -111,7 +111,8 @@ import { BoardOutbox, clearBoardDrafts, forgetDraftKey, usesRowFormula, usesRowR
 import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLocalDataKey } from './board-local-data-key';
 import { layerSteps, type LayerStep, type LayerStepGuard } from './layer-step';
 import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
-import { clipboardSelectionCenter, containsStickySketch, copyClipboardScene, copyObjects, detachExternalLinks, matchesClipboardScene, readClipboardScene, writeClipboardScene, type ClipboardScene } from './clipboard';
+import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, copyObjects, detachExternalLinks, matchesClipboardScene,
+  readClipboardScene, selectionPlainText, writeClipboardScene, type ClipboardScene } from './clipboard';
 import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { readCanvasWheelMode, saveCanvasWheelMode } from './canvas-navigation-settings';
@@ -159,6 +160,7 @@ import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs'
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
 type BoardContext = CanvasContextRequest & {
+  textSources?: readonly BoardObject[];
   invalidated?: boolean; shapeTargetSource?: 'text' | 'sticky'; exportImages?: true; arrangement?: 'packing' | 'align' | 'image-size'; textAlignment?: readonly string[];
 } & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
@@ -11741,7 +11743,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectionToolbarEnabled = contextMenuEnabled && tool === 'select' && selectedIds.length > 0
     && !notePlacement && !menu && !addMenuAnchor && !pictogramSession && !(compactBoard && showBoardPanel);
   const shapeMenuTarget = boardContext?.shapeTargetSource && boardContext.objectId ? getProjectedObject(sync, boardContext.objectId) : undefined;
-  const canExportSelectionImages = canReplicateContent && !presenting && !presentationOpen && !sharedPresentation && !presentationOffer
+  const canExportCanvasSelection = canReplicateContent && !presenting && !presentationOpen && !sharedPresentation && !presentationOffer
     && !privateRoundActive && !navigationFrame;
   const layerStepEnabled = contextMenuEnabled && canEdit && status === 'live' && sync.ready && sync.writeAllowed
     && sync.layerStepBatches && !sync.terminal && !sync.pending.size && !privateRoundActive && !breakoutSession
@@ -11851,7 +11853,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const selectionContextValid = !boardContext || (!boardContext.invalidated
     && (!boardContext.shapeTargetSource || (canConvertToShape(shapeMenuTarget) && shapeMenuTarget.type === boardContext.shapeTargetSource))
-    && (!boardContext.exportImages || canExportSelectionImages)
+    && (!boardContext.exportImages || canExportCanvasSelection)
     && (boardContext.arrangement !== 'packing' || canPackSelected)
     && (boardContext.arrangement !== 'align' || canAlignSelected)
     && (boardContext.arrangement !== 'image-size' || !!sizeableImages?.some(image => image.id === boardContext.objectId
@@ -11956,14 +11958,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function openBoardContext(request: CanvasContextRequest) {
     const object = request.objectId ? getProjectedObject(sync, request.objectId) : undefined;
+    let textSources: BoardObject[] | undefined;
     if (!object) onSelection([]);
     else if (!selectedIds.includes(object.id)) {
       const group = object.groupId;
-      onSelection(group ? canvasObjects.filter(candidate => candidate.groupId === group).map(candidate => candidate.id) : [object.id]);
-    }
+      textSources = group ? canvasObjects.filter(candidate => candidate.groupId === group) : [object];
+      onSelection(textSources.map(candidate => candidate.id));
+    } else textSources = getSelection();
     setMenu(false);
     setAddMenuAnchor(null);
-    setBoardContext(request);
+    setBoardContext({ ...request, textSources });
   }
 
   function openWireframe(anchor: HTMLButtonElement | null = null) {
@@ -11971,6 +11975,40 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     wireframeTrigger.current = anchor;
     setWireframeError('');
     setDialog('wireframe');
+  }
+
+  function canCopySelectionText(selection: readonly BoardObject[]) {
+    const { local, shared, offerId } = diagramPresentation.current;
+    // Keep the exact objects seen when the menu opened. A remote edit must not change the pasted text.
+    return canExportCanvasSelection && status === 'live' && sync.ready && !sync.terminal && !logoutPending.current
+      && socket.current?.readyState === WebSocket.OPEN && !richTextDraftDirty.current
+      && !cursorChatPrivate.current && !liveBreakoutSession.current && !breakoutNavigation.current && !local && !shared && !offerId
+      && selection.length === selectedIds.length && canCopyPlainText(selection)
+      && selection.every((object, index) => selectedIds[index] === object.id && sync.objects.get(object.id) === object
+        && !mindMapView.hidden.has(object.id) && !linkedCopyIds.has(object.id)
+        && !sync.pendingByObject.has(object.id) && sync.richTextAttempt?.op.objectId !== object.id);
+  }
+
+  async function copySelectionText(selection: readonly BoardObject[]) {
+    if (!authorizeTextClipboardCopy()) return;
+    if (!canCopySelectionText(selection)) {
+      setNotice('La sélection a changé. Rouvrez le menu pour copier le texte.');
+      return;
+    }
+    let text: string;
+    let epoch: number;
+    try {
+      epoch = requireExportAccess();
+      text = selectionPlainText(selection);
+    } catch (error) { setNotice(errorText(error)); return; }
+    const previous = workshopClipboard.current;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (workshopClipboard.current === previous) workshopClipboard.current = undefined;
+      if (replication.current.epoch === epoch) setNotice('Texte copié.');
+    } catch {
+      if (replication.current.epoch === epoch) setNotice('Impossible de copier le texte. Vérifiez l’accès au presse-papiers dans votre navigateur.');
+    }
   }
 
   async function copyBoardContext(cut = false) {
@@ -12196,7 +12234,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setMenu(false);
     setAddMenuAnchor(null);
     const bounds = anchor.getBoundingClientRect();
-    setBoardContext({ objectId: first.id, point,
+    setBoardContext({ objectId: first.id, point, textSources: selection,
       clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id,
       ...(category === 'shape' && canConvertToShape(first) && { shapeTargetSource: first.type }),
       ...((category === 'packing' || category === 'align' || category === 'image-size') && { arrangement: category }),
@@ -12520,7 +12558,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         label, icon: <Icon name="expand" size={16}/>, run: () => applyImageSize(guard),
       }));
       if (context.exportImages) {
-        if (!canExportSelectionImages) return [];
+        if (!canExportCanvasSelection) return [];
         return (['png', 'svg'] as const).map(format => ({ label: `Télécharger en ${format.toUpperCase()}`,
           icon: <Icon name="download" size={16}/>, run: () => void exportSelectionImage(selection.map(object => object.id), format) }));
       }
@@ -12618,6 +12656,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (url) add('Échanges', 'Ouvrir le lien associé', 'link', () => { window.open(url, '_blank', 'noopener,noreferrer'); });
       }
       if (canReplicateContent) add('Presse-papiers', 'Copier', 'copy', () => void copyBoardContext());
+      const { textSources } = context;
+      if (textSources && canCopySelectionText(textSources)) {
+        add('Presse-papiers', 'Copier le texte', 'text', () => void copySelectionText(textSources));
+      }
       const gridCut = canEdit && canReplicateContent && sync.gridAreaCutBatches && selection.some(isGridArea)
         && selection.every(object => !object.locked);
       if (gridCut || writable && !single.groupId && canReplicateContent && (sticky || (richTextLabel(single) && sync.richTextFormats.has(single.id)))) {
@@ -12632,7 +12674,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
       }
       if (single) add('Presse-papiers', 'Copier le lien', 'link', () => void copyContextObjectLink(single.id));
-      if (canExportSelectionImages) add('Export', 'Exporter la sélection en image', 'download', () => setBoardContext({ ...context, exportImages: true }));
+      if (canExportCanvasSelection) add('Export', 'Exporter la sélection en image', 'download', () => setBoardContext({ ...context, exportImages: true }));
       if (canReplicateContent && selection.every(object => object.type === 'sticky')) {
         add('Export', 'Exporter les post-it en CSV', 'download', () => void downloadTextCsv(selection, 'post-it'));
       }

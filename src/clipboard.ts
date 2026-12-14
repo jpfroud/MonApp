@@ -10,6 +10,7 @@ import { validateCardDependencyArchive } from '../server/card-dependencies.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { detachCardMirror, isCardMirror, isPlanningCard } from './card-mirrors.ts';
 import { staticGridArea } from './grid-area.ts';
+import { requiresCsvFormulaEscape } from './table.ts';
 import type { BoardObject, Point } from './model';
 
 const format = 'application/x-monapp-selection';
@@ -72,6 +73,25 @@ export function detachExternalLinks(selection: BoardObject[], byId: (id: string)
 
 function withinObjectLimit(count: number) {
   if (count > objectLimit) throw new Error(`Sélectionnez au maximum ${objectLimit} objets à la fois.`);
+}
+
+export function canCopyPlainText(objects: readonly BoardObject[]) {
+  return objects.every(object => (object.type === 'sticky' || object.type === 'text') && object.opacity !== 0)
+    && objects.some(object => object.text?.trim());
+}
+
+export function selectionPlainText(objects: readonly BoardObject[]): string {
+  withinObjectLimit(objects.length);
+  if (!canCopyPlainText(objects)) throw new Error('Sélectionnez des post-it, paragraphes ou titres avec du texte.');
+  const rows = [...objects].sort((a, b) => a.y - b.y || a.x - b.x).map(object => {
+    // Keep a single spreadsheet cell per label, including when a quote would start a multiline field.
+    const line = (object.text ?? '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ');
+    const visible = line.replace(/^[\s\p{Cf}]+/u, '');
+    return requiresCsvFormulaEscape(visible) || visible.startsWith('"') ? "'" + line : line;
+  });
+  const text = rows.join('\n');
+  if (text.length > lengthLimit) throw new Error('La sélection dépasse la taille disponible dans le presse-papiers.');
+  return text;
 }
 
 function normalizeSelectionLinks(objects: BoardObject[]): BoardObject[] {
