@@ -119,7 +119,7 @@ import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type Grid
 import { readCanvasWheelMode, saveCanvasWheelMode } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
 import { colorInput, objectBodyFill } from './canvas-object-style';
-import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation } from './frame-layout';
+import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
@@ -1683,7 +1683,7 @@ interface HistoryEntry {
   workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number; mixed?: true; paste?: true };
   objectConversion?: { requestId: string; draftScope: string; objectId: string; type: ConversionObject['type'];
     previousType: ConversionObject['type']; shapeTargetConversion?: true };
-  noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint };
+  noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint; parentArea?: true };
   gridArea?: { draftScope: string; plan: GridAreaPlan; noteChange?: GridAreaNoteChange };
   richText?: { objectId: string; observedRevision: number; draftScope: string; before: RichTextValue; after: RichTextValue };
   richCell?: { draftScope: string; op: BoardRichCellOperation; originalRevision: number; previousRevision?: number };
@@ -1891,6 +1891,7 @@ interface SyncState {
   workshopShapePaste: boolean;
   stickyLockBatches: boolean;
   selectionLockBatches: boolean;
+  parentAreas: boolean;
   stickyUnlockAll: boolean;
   imageSizeBatches: boolean;
   pictogramColors: boolean;
@@ -3229,6 +3230,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [noteClusterModule, noteClusterLoadError] = useBoardModule(dialog === 'note-cluster', loadNoteCluster);
   const NoteClusterDialog = noteClusterModule?.default;
   const [noteClusterIds, setNoteClusterIds] = useState<string[]>([]);
+  const [parentArea, setParentArea] = useState<{ roots: BoardObject[]; members: BoardObject[]; scope: string }>();
+  useEffect(() => { if (dialog !== 'note-cluster') setParentArea(undefined); }, [dialog]);
   const [noteSummary, setNoteSummary] = useState<NoteSummaryBinding>();
   const noteSummaryOrigin = useRef<HTMLElement | null>(null);
   const [noteSummaryModule, noteSummaryLoadError] = useBoardModule(dialog === 'note-summary', loadNoteSummary);
@@ -3575,7 +3578,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
     presentationOutlineParagraphs: false, presentationOutlineFocus: false, presentationOutlineParagraphFocus: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
-    stickyLockBatches: false, selectionLockBatches: false,
+    stickyLockBatches: false, selectionLockBatches: false, parentAreas: false,
     pictogramColors: false, pictogramSeries: new Map(),
     stickyUnlockAll: false, imageSizeBatches: false, layerStepBatches: false, tableIndependentCopies: false,
     objectTypeConversions: false,
@@ -4394,6 +4397,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.workshopShapePaste = false;
       state.stickyLockBatches = false;
       state.selectionLockBatches = false;
+      state.parentAreas = false;
       state.stickyUnlockAll = false;
       state.imageSizeBatches = false;
       state.pictogramColors = false;
@@ -4487,7 +4491,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const liveQuery = new URLSearchParams({
         canvasBounds: '1',
         workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
-        stickyLockBatches: '1', selectionLockBatches: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
+        stickyLockBatches: '1', selectionLockBatches: '1', parentAreas: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
         tableIndependentCopies: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
@@ -4741,6 +4745,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.workshopShapePaste = false;
         state.stickyLockBatches = false;
         state.selectionLockBatches = false;
+        state.parentAreas = false;
         state.stickyUnlockAll = false;
         state.imageSizeBatches = false;
         state.pictogramColors = false;
@@ -5025,6 +5030,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.workshopShapePaste = data.workshopShapePaste === true;
             state.stickyLockBatches = data.stickyLockBatches === true;
             state.selectionLockBatches = data.selectionLockBatches === true;
+            state.parentAreas = data.parentAreas === true;
             if (!state.selectionLockBatches || !state.stickyLockBatches) {
               // Unsupported lock batches cannot be replayed as a different request on an older server.
               const supported = (selection?: true) => selection ? data.selectionLockBatches === true : data.stickyLockBatches === true;
@@ -7060,6 +7066,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
     const previousRequestId = group.requestId;
     const previousAttempt = noteClusterRetry.current;
+    const { local, shared, offerId } = diagramPresentation.current;
+    if (group.parentArea && previousAttempt?.previousRequestId !== previousRequestId
+      && (!sync.parentAreas || cursorChatPrivate.current || liveBreakoutSession.current || local || shared || offerId)) {
+      setNotice('Le regroupement de cette zone est indisponible pendant cette session.');
+      return;
+    }
     const requestId = previousAttempt?.previousRequestId === previousRequestId && previousAttempt.direction === direction && previousAttempt.endpoint === group.endpoint
       ? previousAttempt.requestId : crypto.randomUUID();
     noteClusterRetry.current = { previousRequestId, direction, requestId, endpoint: group.endpoint };
@@ -8538,15 +8550,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (notes.some(note => note.id === id) && selectAndCenter(id)) closeNoteSummary();
   }
 
-  function openNoteCluster(origin?: HTMLButtonElement) {
-    noteClusterOrigin.current = origin ?? boardOptionsButton.current;
+  function openNoteCluster(origin?: HTMLButtonElement, roots?: BoardObject[]) {
+    const scope = sync.draftScope;
+    if (roots && (!scope || !sync.parentAreas || !sync.writeAllowed || !sync.ready || cursorChatPrivate.current
+      || selectionContext.current.selectedIds !== selectedIds || roots.some(root => sync.objects.get(root.id) !== root))) {
+      setNotice('La sélection a changé. Sélectionnez de nouveau les objets à réunir.');
+      return;
+    }
+    noteClusterOrigin.current = origin ?? (roots ? canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]') ?? null : boardOptionsButton.current);
     noteClusterPreviewBinding.current = undefined;
-    setNoteClusterIds([...selectedIds]);
+    setParentArea(roots && scope ? { roots, members: areaMembers, scope } : undefined);
+    setNoteClusterIds(roots ? roots.map(root => root.id) : [...selectedIds]);
     setDialog('note-cluster');
   }
 
   function noteClusterScope() {
     const scope = sync.draftScope;
+    if (parentArea && (parentArea.scope !== scope || !sync.parentAreas || cursorChatPrivate.current || liveBreakoutSession.current
+      || presentationOpen || sharedPresentation || presentationOffer)) {
+      throw new ApiRequestError(409, 'La création de cette zone est indisponible.');
+    }
     if (!canEdit || !scope || !sync.writeAllowed || status !== 'live' || presenting || navigationFrame ||
       noteClusterIds.some(id => sync.pendingByObject.has(id))) {
       throw new Error('Attendez la synchronisation des notes sélectionnées.');
@@ -8556,9 +8579,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   async function previewNoteCluster<E extends NoteClusterEndpoint>(endpoint: E, input: NoteClusterTransport[E]['input'], signal: AbortSignal) {
     const draftScope = noteClusterScope();
+    function checkAreaSelection() {
+      if (!parentArea) return;
+      const branch = frameMoveSelection(Array.from(sync.objects.values()), noteClusterIds);
+      if (endpoint !== 'note-clusters' || !branch.ok || !sameAreaMembers(parentArea.members, branch.objects)
+        || parentArea.members.some(object => sync.pendingByObject.has(object.id) || sync.objects.get(object.id) !== object)) {
+        throw new ApiRequestError(409, 'La sélection a changé. Rouvrez la création de zone.');
+      }
+    }
+    checkAreaSelection();
     const { preview } = await request<{ preview: NoteClusterTransport[E]['preview'] }>(`${noteClusterPath}/${endpoint}/preview`, 'POST',
       { ...input, draftScope, noteIds: noteClusterIds }, signal, { 'X-MonApp-Account': user.id });
     signal.throwIfAborted();
+    checkAreaSelection();
+    if (parentArea && (!('members' in preview) || !sameAreaMembers(parentArea.members, preview.members))) {
+      throw new ApiRequestError(409, 'Le contenu de la zone a changé.');
+    }
     noteClusterPreviewBinding.current = { requestId: input.requestId, draftScope, endpoint };
     return preview;
   }
@@ -8573,11 +8609,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const receipt = await writeNoteCluster(endpoint, '', { ...input, noteIds: noteClusterIds }, draftScope);
     if (sync.draftScope !== draftScope || sync.terminal) return;
     const entry: HistoryEntry = { undo: [], redo: [], atomic: false, order, afterRevision: receipt.lastRevision,
-      noteCluster: { requestId: receipt.requestId, draftScope, endpoint } };
+      noteCluster: { requestId: receipt.requestId, draftScope, endpoint, ...(parentArea && { parentArea: true as const }) } };
     setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
     setRedoHistory([]);
     setPlacedNoteCluster(receipt);
-    setNotice(noteClusterNotice[endpoint]);
+    setNotice(parentArea ? 'Zone créée autour de la sélection.' : noteClusterNotice[endpoint]);
   }
 
   const executeArrangement = useCallback((action: Arrangement) => {
@@ -11761,12 +11797,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     });
   }
   const arrangementUnits = arrangementUnitCount(arrangementSelection);
-  const canArrangeSelected = contextMenuEnabled && canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
+  const eligibleSelection = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
     && !privateRoundActive && !navigationFrame
     && arrangementSelection.length === selectedIds.length && arrangementSelection.length <= 200
     && arrangementUnits > 1
     && arrangementSelection.every(object => !object.locked && object.opacity !== 0
       && !mindMapView.hidden.has(object.id) && !linkedCopyIds.has(object.id));
+  const canArrangeSelected = contextMenuEnabled && eligibleSelection;
+  const areaMembers = packingLayout ? (packingLayout.ok ? packingLayout.objects : []) : arrangementSelection;
+  // Keep the properties button mounted while its dialog is open, so Escape returns focus to it.
+  const areaRoots = eligibleSelection && (contextMenuEnabled || (dialog === 'note-cluster' && parentArea))
+    && sync.parentAreas && !presentationOpen && !sharedPresentation && !presentationOffer
+    && !breakoutSession && !noteClusterBusy && !arrangementPending
+    && areaMembers.every(object => !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id)
+      && sync.objects.get(object.id) === object) ? parentAreaRoots(areaMembers) : undefined;
   const packingAvailable = canArrangeSelected && packingLayout?.ok !== false;
   const alignmentAvailable = canArrangeSelected
     && arrangementSelection.every(object => object.type !== 'frame' && object.frameParentId == null && !isConnectionLine(object));
@@ -12596,6 +12640,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (context.enterContainer) add('Objet', context.enterContainer.kind === 'frame' ? 'Entrer dans le cadre' : 'Entrer dans le groupe',
         'keyboard', context.enterContainer.run);
       if (context.leaveContainer) add('Objet', 'Sortir du conteneur', 'keyboard', context.leaveContainer);
+      if (areaRoots && selection.length === selectedIds.length) {
+        add('Objet', 'Créer une zone autour de la sélection', 'frame', () => openNoteCluster(undefined, areaRoots));
+      }
       if (canEditOutline && single && presentationOutlineSource(single.id) && !sync.pendingByObject.has(single.id)) {
         add('Objet', 'Ajouter au plan de présentation', 'layers', () => changePresentationOutline('add', single.id));
       }
@@ -13617,6 +13664,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               stepping={!!pendingStep && pendingStep.guard.objectId === selected?.id}
               forward={steps.forward} backward={steps.backward} step={executeLayerStep}
               packingIssue={packingLayout?.ok === false ? packingLayout.error.message : undefined} run={executeArrangement}/>
+            {areaRoots && <button type="button" className="button button-secondary" aria-haspopup="dialog"
+              onClick={event => openNoteCluster(event.currentTarget, areaRoots)}><Icon name="frame" size={15}/> Créer une zone autour de la sélection</button>}
             {canClusterNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
               onClick={event => openNoteCluster(event.currentTarget)}><Icon name="frame" size={15}/> Regrouper dans un cadre</button>}
             {canSummarizeNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
@@ -14011,8 +14060,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               : dialog === 'board-drawio' ? 'Chargement de l’insertion Draw.io…' : 'Chargement de l’import Mermaid…'}</p>}
       </Dialog>}
     {dialog === 'note-cluster' && editorRole && !accessLost && !loggingOut && !presenting &&
-      <Dialog title="Regrouper des notes" icon="frame" restoreFocus={noteClusterOrigin.current} dismissible={!noteClusterBusy} onClose={() => setDialog(null)}>
-        {NoteClusterDialog ? <NoteClusterDialog noteCount={noteClusterIds.length} canEdit={canEdit && status === 'live' && !navigationFrame}
+      <Dialog title={parentArea ? "Créer une zone autour de la sélection" : "Regrouper des notes"} icon="frame" restoreFocus={noteClusterOrigin.current} dismissible={!noteClusterBusy} onClose={() => setDialog(null)}>
+        {NoteClusterDialog ? <NoteClusterDialog noteCount={noteClusterIds.length}
+          parentArea={!!parentArea} includesFrames={parentArea?.roots.some(root => root.type === 'frame')}
+          canEdit={canEdit && status === 'live' && !navigationFrame && (!parentArea || (sync.parentAreas && sync.draftScope === parentArea.scope
+            && !privateRoundActive && !breakoutSession && !sharedPresentation && !presentationOffer))}
           onPreview={(input, signal) => previewNoteCluster('note-clusters', input, signal)}
           onApply={input => applyNoteCluster('note-clusters', input)}
           onColorPreview={(input, signal) => previewNoteCluster('note-color-clusters', input, signal)}

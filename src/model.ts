@@ -437,6 +437,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
     selectionLockBatches?: true;
+    parentAreas?: true;
     stickyUnlockAll?: true;
     imageSizeBatches?: true;
     layerStepBatches?: true;

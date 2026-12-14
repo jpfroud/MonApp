@@ -1,11 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardObject } from './model';
+import type { AreaMember } from './frame-layout';
 import './note-cluster-dialog.css';
 
 type Frame = Pick<BoardObject, 'id' | 'type' | 'x' | 'y' | 'w' | 'h' | 'text'>;
-export type NoteClusterInput = { title: string; requestId: string };
-export type NoteClusterPreview = { frame: Frame; noteCount: number; token: string };
+export type NoteClusterInput = { title: string; requestId: string; parentArea?: true };
+export type NoteClusterPreview = { frame: Frame; noteCount: number; token: string; members?: AreaMember[] };
 type ColorTitle = { color: string; title: string };
 export type NoteColorClusterInput = { requestId: string; titles: ColorTitle[] | null };
 type ColorClusterGroup = { color: string; frame: Frame; noteCount: number };
@@ -27,6 +28,8 @@ export type NoteKeywordClusterPreview = PartitionPreview<PartitionGroup & { keyw
 type ApplyInput<T> = T & { previewToken: string };
 type Props = {
   noteCount: number;
+  parentArea?: boolean;
+  includesFrames?: boolean;
   canEdit: boolean;
   onPreview: (input: NoteClusterInput, signal: AbortSignal) => Promise<NoteClusterPreview>;
   onApply: (input: ApplyInput<NoteClusterInput>) => Promise<void>;
@@ -192,8 +195,16 @@ function ClusterLayout({ frames, notes }: { frames: Frame[]; notes: Array<Placem
   </div>;
 }
 
-function explainFailure(error: unknown, kind: Activity['kind'], mode: ClusterMode) {
+function explainFailure(error: unknown, kind: Activity['kind'], mode: ClusterMode, parentArea?: boolean) {
   const { status, code } = errorDetails(error);
+  if (parentArea) {
+    if (code === 'parent_area_out_of_bounds') return 'Il manque de la place autour des objets. Laissez au moins 32 unités entre la sélection et chaque bord du canevas.';
+    if (code === 'object_locked') return 'Un objet est verrouillé. Vérifiez aussi le contenu des cadres.';
+    if (code === 'parent_area_workshop') return 'Attendez la fin des sous-groupes ou de la présentation avant de créer une zone.';
+    if (code === 'frame_drop_private_workshop') return 'Terminez la réflexion privée avant de créer une zone.';
+    if (status === 409) return 'Les objets ou leurs cadres ont changé. Fermez la fenêtre et sélectionnez-les à nouveau.';
+    if (status === 400 && error instanceof Error) return error.message;
+  }
   if (code === 'object_locked') return 'Une note est verrouillée. Déverrouillez-la ou choisissez d’autres notes, puis créez un nouvel aperçu.';
   if (status === 409) return 'La sélection ou l’aperçu a changé. Prévisualisez de nouveau le regroupement.';
   if (mode === 'tag' && code === 'board_replication_restricted') return 'La création de copies est réservée au propriétaire de ce tableau.';
@@ -205,10 +216,10 @@ function explainFailure(error: unknown, kind: Activity['kind'], mode: ClusterMod
   return kind === 'preview' ? 'L’aperçu du cadre n’a pas pu être chargé. Réessayez.' : 'La création du cadre a été refusée. Prévisualisez de nouveau le regroupement.';
 }
 
-export default function NoteClusterDialog({ noteCount, canEdit, onPreview, onApply, onColorPreview, onColorApply,
+export default function NoteClusterDialog({ noteCount, parentArea, includesFrames, canEdit, onPreview, onApply, onColorPreview, onColorApply,
   onTagPreview, onTagApply, onAuthorPreview, onAuthorApply, onKeywordPreview, onKeywordApply, onClose }: Props) {
   const [mode, setMode] = useState<ClusterMode>('manual');
-  const [title, setTitle] = useState('Notes regroupées');
+  const [title, setTitle] = useState(parentArea ? 'Nouvelle zone' : 'Notes regroupées');
   const [colorTitles, setColorTitles] = useState<ColorTitle[] | null>(null);
   const [colorGroups, setColorGroups] = useState<ColorClusterGroup[]>([]);
   const [publishNames, setPublishNames] = useState(false);
@@ -258,7 +269,7 @@ export default function NoteClusterDialog({ noteCount, canEdit, onPreview, onApp
     try {
       let next: Prepared;
       if (mode === 'manual') {
-        const input = { title: normalizedTitle, requestId };
+        const input = { title: normalizedTitle, requestId, ...(parentArea && { parentArea: true as const }) };
         const preview = checkPreview(await onPreview(input, signal), input, noteCount);
         next = { mode, input: { ...input, previewToken: preview.token }, preview };
       } else if (mode === 'color') {
@@ -286,7 +297,7 @@ export default function NoteClusterDialog({ noteCount, canEdit, onPreview, onApp
       }
       setPrepared(next);
     } catch (error) {
-      if (active.current === operation) setIssue(explainFailure(error, 'preview', mode));
+      if (active.current === operation) setIssue(explainFailure(error, 'preview', mode, parentArea));
     } finally {
       if (active.current === operation) {
         active.current = null;
@@ -317,7 +328,7 @@ export default function NoteClusterDialog({ noteCount, canEdit, onPreview, onApp
         setIssue('La confirmation n’a pas été reçue. Réessayez la même création pour vérifier son résultat.');
       } else {
         setPrepared(null);
-        setIssue(explainFailure(error, 'apply', mode));
+        setIssue(explainFailure(error, 'apply', mode, parentArea));
       }
     } finally {
       if (active.current === operation) {
@@ -344,10 +355,10 @@ export default function NoteClusterDialog({ noteCount, canEdit, onPreview, onApp
   const authorPreview = review?.mode === 'author' ? review.preview : null;
   const keywordPreview = review?.mode === 'keyword' ? review.preview : null;
   const groupCount = review && review.mode !== 'manual' ? review.preview.groups.length : 1;
-  const confirmLabel = groupCount === 1 ? 'Créer le cadre'
+  const confirmLabel = parentArea ? 'Créer la zone' : groupCount === 1 ? 'Créer le cadre'
     : tagPreview?.copies.length ? 'Créer les cadres et les copies' : 'Créer les cadres';
   return <form className="stack-form note-cluster-dialog" onSubmit={event => { event.preventDefault(); void makePreview(); }}>
-    <label>Répartition des notes
+    {!parentArea && <label>Répartition des notes
       <select ref={modeInput} value={mode} disabled={pending !== null || uncertain} onChange={event => {
         const selected = event.currentTarget.value;
         if (selected !== 'manual' && selected !== 'color' && selected !== 'tag' && selected !== 'author' && selected !== 'keyword') return;
@@ -362,8 +373,11 @@ export default function NoteClusterDialog({ noteCount, canEdit, onPreview, onApp
         <option value="author">Par auteur</option>
         <option value="keyword">Par mots-clés</option>
       </select>
-    </label>
-    <p className="dialog-subtitle">{explanations[mode](noteCount)}</p>
+    </label>}
+    <p className="dialog-subtitle">{parentArea
+      ? `La zone entourera les ${noteCount} objets sélectionnés sans les déplacer.`
+      : explanations[mode](noteCount)}</p>
+    {parentArea && includesFrames && <p className="field-hint">Les cadres inclus conservent leur contenu. Ils ne seront plus des pages indépendantes du plan de présentation.</p>}
     {mode === 'author' && <div className="note-author-options">
       <label className="note-author-publish">
         <input type="checkbox" checked={publishNames} disabled={pending !== null || uncertain} aria-describedby={publishNamesHint}
@@ -376,7 +390,7 @@ export default function NoteClusterDialog({ noteCount, canEdit, onPreview, onApp
       </label>
       <p id={publishNamesHint} className="field-hint">Les noms inscrits dans les titres seront visibles dans les exports et les vues de lecture.</p>
     </div>}
-    {mode === 'manual' && <label htmlFor={titleField}>Titre du cadre
+    {mode === 'manual' && <label htmlFor={titleField}>{parentArea ? 'Titre de la zone' : 'Titre du cadre'}
       <input ref={titleInput} id={titleField} autoFocus required maxLength={titleLimit} value={title} readOnly={pending !== null || uncertain} onChange={event => {
         setTitle(event.currentTarget.value);
         setPrepared(null);
@@ -384,10 +398,10 @@ export default function NoteClusterDialog({ noteCount, canEdit, onPreview, onApp
       }}/>
     </label>}
     {review?.mode === 'manual' && <section className="note-cluster-preview" aria-labelledby={previewHeadingId}>
-      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu du cadre</h3>
+      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>{parentArea ? 'Aperçu de la zone' : 'Aperçu du cadre'}</h3>
       <strong>{review.preview.frame.text || review.input.title}</strong>
       <dl>
-        <div><dt>Notes à rattacher</dt><dd>{review.preview.noteCount}</dd></div>
+        <div><dt>{parentArea ? 'Objets à rattacher' : 'Notes à rattacher'}</dt><dd>{review.preview.noteCount}</dd></div>
         <div><dt>Largeur</dt><dd>{dimensions.format(review.preview.frame.w)} unités</dd></div>
         <div><dt>Hauteur</dt><dd>{dimensions.format(review.preview.frame.h)} unités</dd></div>
       </dl>
@@ -461,7 +475,7 @@ export default function NoteClusterDialog({ noteCount, canEdit, onPreview, onApp
       {review ? <button ref={confirmButton} type="button" className="button button-primary" disabled={pending !== null || !canEdit || !selectionReady}
         onClick={() => void apply()}>{confirmLabel}</button>
         : <button type="submit" className="button button-primary" disabled={pending !== null || !canEdit || !selectionReady || !validTitles || uncertain}>
-          Prévisualiser le regroupement
+          {parentArea ? 'Prévisualiser la zone' : 'Prévisualiser le regroupement'}
         </button>}
     </div>
   </form>;

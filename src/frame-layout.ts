@@ -224,6 +224,40 @@ export function frameMoveSelection(objects: readonly BoardObject[], selectedIds:
   return { ok: true, objects: ordered, populated };
 }
 
+// The selection includes every descendant via frameMoveSelection. Only the roots
+// receive a new parent and a branch must still fit with one extra level.
+export function parentAreaRoots(members: readonly BoardObject[]): BoardObject[] | undefined {
+  if (members.length < 2 || members.length >= memberLimit) return;
+  const index = frameIndex(members);
+  if (index.objects.size !== members.length) return;
+  const roots: BoardObject[] = [];
+  for (const object of members) {
+    if (object.locked || object.rotationActive || object.gridArea) return;
+    if (object.frameParentId != null) {
+      const current = ancestry(index, object);
+      if (!current || current.depth >= depthLimit) return;
+      continue;
+    }
+    if (!['frame', 'sticky', 'text', 'rect', 'ellipse', 'image'].includes(object.type)
+      || object.groupId != null || object.fromId != null || object.toId != null || Object.hasOwn(object, 'mindMapParentId')
+      || object.opacity === 0 || object.w <= 0 || object.h <= 0) return;
+    roots.push(object);
+  }
+  return roots.length >= 2 ? roots : undefined;
+}
+
+export type AreaMember = Pick<BoardObject, 'id' | 'type' | 'x' | 'y' | 'w' | 'h' | 'frameParentId'>;
+
+export function sameAreaMembers(expected: readonly AreaMember[], current: readonly AreaMember[] | undefined) {
+  if (!Array.isArray(current) || expected.length !== current.length) return false;
+  const byId = new Map(current.map(member => [member?.id, member]));
+  return expected.every(before => {
+    const member = byId.get(before.id);
+    return member?.type === before.type && (member.frameParentId ?? null) === (before.frameParentId ?? null)
+      && member.x === before.x && member.y === before.y && member.w === before.w && member.h === before.h;
+  });
+}
+
 export function frameLayoutGuard(object: Pick<BoardObject, 'x' | 'y' | 'frameParentId'>): FrameLayoutGuard {
   return { x: object.x, y: object.y, parentId: object.frameParentId ?? null };
 }
