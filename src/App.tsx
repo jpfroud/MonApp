@@ -7338,6 +7338,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           return;
         } catch (error) {
           if (!current()) return;
+          // A private round blocks receipt lookup even when the previous call committed.
+          if ((resuming || !retry) && error instanceof ApiRequestError && error.status === 409
+            && error.details && typeof error.details === 'object' && 'code' in error.details
+            && error.details.code === 'rich_copy_private_workshop') {
+            setNotice(errorText(error));
+            return;
+          }
           const definitive = error instanceof ApiRequestError && error.status < 500;
           if (definitive) shapeCopyAttempt.current = undefined;
           if (definitive || !retry) {

@@ -478,6 +478,57 @@ test('workshop paste resumes the original request after two lost replies and a d
   });
 });
 
+for (const paste of [true, false]) test(`a private round defers confirmation of a committed ${paste ? 'paste' : 'duplication'}`, async ({ browser, baseURL, page, browserName }) => {
+  await workshopPasteFixture({ browser, baseURL, page, browserName, serviceWorkers: 'block' }, async ({
+    before, scene, editor, path, headers, right, prepareMenuClipboard,
+  }) => {
+    const workshop = data => page.request.post(path + '/private-workshop', { headers, data });
+    const requests = [];
+    const statuses = [];
+    let roundId;
+    await editor.route(`**/workshop/duplicate-shape${paste ? 's' : ''}`, async route => {
+      const input = route.request().postDataJSON();
+      if (input.preparePaste || input.previousId) return route.continue();
+      requests.push(input);
+      if (requests.length === 2) {
+        const started = await workshop({ action: 'start', anonymous: true, allowOthersToClose: false });
+        expect(started.status()).toBe(200);
+        roundId = (await started.json()).round.id;
+      }
+      const response = await route.fetch();
+      statuses.push(response.status());
+      if (requests.length === 1) return route.abort();
+      if (requests.length === 2) expect((await response.json()).code).toBe('rich_copy_private_workshop');
+      await route.fulfill({ response });
+    });
+    if (paste) await prepareMenuClipboard();
+    await right(-250, -50);
+    if (paste) {
+      await editor.getByRole('menuitem', { name: 'Copier', exact: true }).click();
+      await expect(editor.getByText('Sélection copiée.', { exact: true })).toBeVisible();
+      await right(204, -61);
+    }
+    await editor.getByRole('menuitem', { name: paste ? 'Coller ici' : 'Dupliquer', exact: true }).click();
+    await expect(editor.getByText('Terminez le tour privé avant de modifier cette sélection.', { exact: true })).toBeVisible();
+    expect(statuses).toEqual([201, 409]);
+    const once = await scene();
+    expect(once.privateRoundActive).toBe(true);
+    expect(once.revision).toBe(before.revision + 1);
+    const resume = button(editor, paste ? 'Confirmer le collage' : 'Confirmer la duplication');
+    await expect(resume).toHaveCount(0);
+    expect((await workshop({ action: 'close', roundId })).status()).toBe(200);
+    await expect(resume).toBeEnabled();
+    await resume.click();
+    await expect(button(editor, 'Annuler (Ctrl+Z)')).toBeEnabled();
+    expect(statuses).toEqual([201, 409, 200]);
+    expect(requests[2]).toEqual(requests[0]);
+    expect(await scene()).toEqual({ ...once, privateRoundActive: false });
+    await button(editor, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+    await expect(button(editor, 'Annuler (Ctrl+Z)')).toBeDisabled();
+  });
+});
+
 for (const [scenario, shapesGrouped, textPlacement] of [
   ['a complete shape group', true, 'none'],
   ['a complete mixed group', true, 'grouped'],
