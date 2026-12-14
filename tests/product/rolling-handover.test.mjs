@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { fork } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { connect } from 'node:net';
@@ -10,10 +12,17 @@ import { test } from 'node:test';
 import { createStore } from '../../server/store.mjs';
 import { account, connectBoard, request, temporaryDatabase } from './support.mjs';
 
+async function distribution(dbPath) {
+  const dist = join(dirname(dbPath), 'dist');
+  await mkdir(join(dist, 'assets'), { recursive: true });
+  return dist;
+}
+
 test('Linux handover keeps existing sessions, forwards the old origin and replays one pending operation once',
   { skip: process.platform !== 'linux', timeout: 30000 }, async t => {
   const db = await temporaryDatabase();
   createStore(db.path).close();
+  const dist = await distribution(db.path);
   const children = new Set();
   const clients = [];
   t.after(async () => {
@@ -26,19 +35,18 @@ test('Linux handover keeps existing sessions, forwards the old origin and replay
     await db.close();
   });
   async function launch() {
-    const child = spawn(process.execPath, ['server/index.mjs'], {
-      env: { PATH: process.env.PATH, HOST: '127.0.0.1', PORT: '0', MONAPP_DB: db.path, MONAPP_ROLLING: '1' },
-      stdio: ['ignore', 'pipe', 'inherit'],
+    const child = fork(new URL('../support/rolling-release-worker.mjs', import.meta.url), [db.path, dist], {
+      env: { PATH: process.env.PATH },
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
     });
     children.add(child);
     child.once('exit', () => children.delete(child));
-    const url = await new Promise((resolve, reject) => {
-      child.stdout.on('data', chunk => {
-        const match = /http:\/\/127\.0\.0\.1:\d+/.exec(chunk.toString());
-        if (match) resolve(match[0]);
-      });
+    const { port } = await new Promise((resolve, reject) => {
+      child.once('message', resolve);
+      child.once('error', reject);
       child.once('exit', code => reject(new Error('Launch failed ' + code)));
     });
+    const url = 'http://127.0.0.1:' + port;
     assert.equal((await request(url, '/api/ready')).status, 200);
     return { child, url };
   }
@@ -92,9 +100,10 @@ test('Linux rejects a failed transfer, resumes admission and fences incomplete h
     }
     await db.close();
   });
-  const rollingAsset = await publishRollingAssets('dist', db.path);
+  const staticDir = await distribution(db.path);
+  const rollingAsset = await publishRollingAssets(staticDir, db.path);
   async function launch(fail = false, profile) {
-    const app = createMonAppServer({ dbPath: db.path, rollingAsset });
+    const app = createMonAppServer({ dbPath: db.path, staticDir, rollingAsset });
     if (profile) app.handoverProfile = profile;
     running.push(app);
     if (fail) app.importPending = () => { throw new Error('Rejected candidate'); };
