@@ -1923,7 +1923,8 @@ export function createMonAppServer({
             response.off('close', disconnected);
           }
         }
-        const result = options[action](boardId, user.id, hash, input, principal, prepared);
+        const context = options.mode === 'manual' ? live.nativeObjectEditContextBlocked(boardId) : prepared;
+        const result = options[action](boardId, user.id, hash, input, principal, context);
         if (action === 'preview') return json(response, 200, { preview: result });
         const { receipt, commits } = result;
         if (commits.length) live.publishOperations(boardId, commits);

@@ -393,7 +393,9 @@ test('parent areas preserve mixed roots and descendants in one batch, including 
   assertError(await f.cluster(f.reader, input, { action: 'preview' }), 403, 'forbidden');
   const { parentArea, ...legacy } = input;
   assertError(await f.cluster(f.editor, legacy, { action: 'preview' }), 400, 'invalid_request');
-  const { frame, token } = await preview(f, input);
+  const { frame, token, members } = await preview(f, input);
+  assert.deepEqual(members, [freeFrame, nestedFrame, child, ...roots.slice(1)].map(({ id, type, frameParentId = null, x, y, w, h }) =>
+    ({ id, type, frameParentId, x, y, w, h })));
   assert.deepEqual(frame, { type: 'frame', id: input.requestId, text: input.title, x: -32, y: -32, w: 1024, h: 314 });
   const confirmation = { ...input, previewToken: token };
   assertError(await f.cluster(f.reader, confirmation), 403, 'forbidden');
@@ -467,6 +469,7 @@ test('even a sticky-only parent area is distinct from legacy previews and compac
   const input = { ...legacy, parentArea: true };
   const { token } = await preview(f, input);
   const old = await preview(f, legacy);
+  assert.ok(!Object.hasOwn(old, 'members'));
   assertError(await f.cluster(f.editor, { ...input, previewToken: old.token }), 409, 'note_cluster_changed');
   assertError(await f.cluster(f.editor, { ...legacy, previewToken: token }), 409, 'note_cluster_changed');
   assert.equal((await f.cluster(f.editor, { ...input, previewToken: token })).status, 201);
@@ -560,4 +563,63 @@ test('a canvas reduction or a private round blocks both fresh and pending parent
     body: { action: 'start', anonymous: true, allowOthersToClose: false } });
   assert.equal(round.status, 200);
   await blocked('frame_drop_private_workshop');
+});
+
+test('area history preserves shared presentations and breakout rooms while existing receipts remain replayable', async t => {
+  const frames = [freeFrame, { ...freeFrame, id: 'suivant', x: 400 }];
+  const f = await fixture(t, [...frames, first, second]);
+  const owner = await f.open(f.owner);
+  const { draftScope } = await f.open(f.editor);
+  const input = areaIntent(draftScope, frames);
+  const apply = { ...input, previewToken: (await preview(f, input)).token };
+  const applied = await f.cluster(f.editor, apply);
+  assert.equal(applied.status, 201);
+  const change = command => f.cluster(f.editor, command, { action: 'history' });
+  const undo = history(draftScope, input.requestId, 'undo');
+  owner.live.send({ type: 'shared-presentation-start', draftScope: owner.draftScope });
+  const { presentation } = await owner.live.next(event => event.type === 'shared-presentation' && event.presentation?.frameId === input.requestId);
+  assertError(await change(undo), 409, 'parent_area_workshop');
+  owner.live.send({ type: 'shared-presentation-stop', draftScope: owner.draftScope, id: presentation.id });
+  await owner.live.next(event => event.type === 'shared-presentation' && event.presentation === null);
+  const undone = await change(undo);
+  assert.equal(undone.status, 200);
+  const redo = history(draftScope, undo.requestId, 'redo');
+  const pending = areaIntent(draftScope, frames);
+  const { token } = await preview(f, pending);
+  const before = await f.snapshot();
+  const rooms = frames.map(({ id }) => ({ frameId: id, name: id }));
+  owner.live.send({ type: 'breakout-start', draftScope: owner.draftScope, rooms, assignments: [] });
+  const active = event => event.type === 'breakout-state' && event.session;
+  const { session } = await owner.live.next(active);
+  assertError(await change(redo), 409, 'parent_area_workshop');
+  assertError(await f.cluster(f.editor, pending, { action: 'preview' }), 409, 'parent_area_workshop');
+  assertError(await f.cluster(f.editor, { ...pending, previewToken: token }), 409, 'parent_area_workshop');
+  assert.deepEqual((await f.cluster(f.editor, apply)).data, applied.data);
+  assert.deepEqual(await change(undo), undone);
+  await preview(f, intent(draftScope));
+  assert.deepEqual(await f.snapshot(), before);
+  const observer = await f.open(f.editor);
+  assert.equal((await observer.live.next(active)).session.id, session.id);
+});
+
+test('undo preserves a parent area another editor omitted from the presentation', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner);
+  const { draftScope } = await f.open(f.editor);
+  const input = areaIntent(draftScope, [first, second]);
+  const { frame, token } = await preview(f, input);
+  assert.equal((await f.cluster(f.editor, { ...input, previewToken: token })).status, 201);
+  const read = async () => (await f.call(f.owner, '/presentation-sequence')).data.sequence;
+  const current = await read();
+  const change = (expectedVersion, omitted) => f.call(f.owner, '/presentation-sequence', { method: 'PATCH',
+    body: { expectedVersion, draftScope: owner.draftScope, frames: [{ id: frame.id, omitted }] } });
+  const saved = await change(current.version, true);
+  assert.equal(saved.status, 200);
+  const before = await f.snapshot();
+  const undo = () => f.cluster(f.editor, history(draftScope, input.requestId, 'undo'), { action: 'history' });
+  assertError(await undo(), 409, 'note_cluster_referenced');
+  assert.deepEqual(await read(), saved.data.sequence);
+  assert.deepEqual(await f.snapshot(), before);
+  assert.equal((await change(saved.data.sequence.version, false)).status, 200);
+  assert.equal((await undo()).status, 200);
 });

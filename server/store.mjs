@@ -2582,6 +2582,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const externalGroupMember = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND id NOT IN (SELECT value FROM json_each(?))
     AND json_extract(payload, '$.groupId') IN (SELECT value FROM json_each(?)) LIMIT 1`);
+  const rankedParentArea = db.prepare(`SELECT 1 FROM board_presentation_sequences manifest JOIN json_each(manifest.frames) rank
+    WHERE manifest.board_id = ? AND json_extract(rank.value, '$.id') = ? AND json_extract(rank.value, '$.generation') = ? LIMIT 1`);
   const gridCutProtectedMetadata = db.prepare(`WITH targets AS (SELECT value AS id FROM json_each(@targets))
     SELECT 1 WHERE EXISTS (
       SELECT 1 FROM targets JOIN board_document_suggestions proposal ON proposal.board_id = @boardId AND proposal.object_id = targets.id
@@ -2736,9 +2738,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
-  function manualClusterSelection(boardId, noteIds, parentArea) {
+  function manualClusterSelection(boardId, noteIds, parentArea, contextBlocked) {
     if (!parentArea) return clusterSelection(boardId, noteIds);
     if (privateWorkshop.isActive(boardId)) throw frameDropPrivateWorkshop();
+    if (contextBlocked) {
+      throw new RequestError(409, 'parent_area_workshop', 'Terminez la présentation ou les sous-groupes pour modifier cette zone.');
+    }
     const selection = clusterSelection(boardId, noteIds);
     let members = selection.length;
     for (const { object, anchor } of selection) {
@@ -6241,25 +6246,30 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return writeConnectorAttachment(board, userId, input);
       });
     },
-    previewNoteCluster(boardId, userId, sessionHash, input, principal) {
+    previewNoteCluster(boardId, userId, sessionHash, input, principal, contextBlocked) {
       return transaction(() => {
         const time = Date.now();
         const { authorization } = requireNoteClusterContext(boardId, userId, sessionHash, input.draftScope, time, principal);
         if (statement.objectById.get(boardId, input.requestId)) throw noteClusterChanged();
-        const selection = manualClusterSelection(boardId, input.noteIds, input.parentArea);
+        const selection = manualClusterSelection(boardId, input.noteIds, input.parentArea, contextBlocked);
         const frame = manualClusterFrame(boardId, selection, input.requestId, input.title, input.parentArea);
         const token = noteClusterReceipts.issue(time, clusterBinding(boardId, userId, sessionHash, input, selection, authorization));
-        return { frame, noteCount: selection.length, token };
+        const preview = { frame, noteCount: selection.length, token };
+        if (input.parentArea) {
+          preview.members = selection.flatMap(({ object, anchor }) => [object, ...anchor.descendants])
+            .map(({ id, type, frameParentId = null, x, y, w, h }) => ({ id, type, frameParentId, x, y, w, h }));
+        }
+        return preview;
       }, 'DEFERRED');
     },
-    applyNoteCluster(boardId, userId, sessionHash, input, principal) {
+    applyNoteCluster(boardId, userId, sessionHash, input, principal, contextBlocked) {
       const result = transaction(() => {
         const time = Date.now();
         const { board, authorization } = requireNoteClusterContext(boardId, userId, sessionHash, input.draftScope, time, principal);
         const replay = noteClusterReceipts.replay(boardId, userId, 'apply', input);
         if (replay) return { receipt: replay, commits: [] };
         if (statement.objectById.get(boardId, input.requestId)) throw noteClusterChanged();
-        const selection = manualClusterSelection(boardId, input.noteIds, input.parentArea);
+        const selection = manualClusterSelection(boardId, input.noteIds, input.parentArea, contextBlocked);
         noteClusterReceipts.verify(time, input.previewToken, clusterBinding(boardId, userId, sessionHash, input, selection, authorization));
         const frame = manualClusterFrame(boardId, selection, input.requestId, input.title, input.parentArea);
         const operations = [{ id: randomUUID(), kind: 'create', object: frame }, ...clusterUpdates(selection, frame.id)];
@@ -6268,7 +6278,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (result.rejection) throw result.rejection;
       return result;
     },
-    changeNoteClusterHistory(boardId, userId, sessionHash, input, principal) {
+    changeNoteClusterHistory(boardId, userId, sessionHash, input, principal, contextBlocked) {
       const result = transaction(() => {
         const { board } = requireNoteClusterContext(boardId, userId, sessionHash, input.draftScope, Date.now(), principal);
         const { direction } = input;
@@ -6276,7 +6286,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (replay) return { receipt: replay, commits: [] };
         const previous = noteClusterReceipts.previous(boardId, userId, input.previousRequestId, input.draftScope);
         if ((direction === 'redo') !== (previous.action === 'undo')) throw noteClusterChanged();
-        const selection = manualClusterSelection(boardId, previous.noteIds ?? previous.notes.map(({ id }) => id), previous.parentArea);
+        const noteIds = previous.noteIds ?? previous.notes.map(({ id }) => id);
+        const selection = manualClusterSelection(boardId, noteIds, previous.parentArea, contextBlocked);
         const anchors = selection.map(({ anchor }) => anchor);
         const matches = previous.noteIds ? noteClusterLayoutDigest(anchors) === previous.layoutDigest : signature(anchors) === signature(previous.notes);
         if (!matches) throw noteClusterChanged();
@@ -6286,6 +6297,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const row = statement.objectById.get(boardId, frame.id);
           if (!row || row.deleted || row.created_revision !== previous.receipt.firstRevision ||
             signature(JSON.parse(row.payload)) !== signature(frame)) throw noteClusterChanged();
+          if (previous.parentArea && rankedParentArea.get(boardId, frame.id, row.created_revision)) {
+            throw new RequestError(409, 'note_cluster_referenced', 'La séquence de présentation utilise cette zone. Son ordre et sa visibilité sont protégés.');
+          }
           if (clusterObjectsReferenced(boardId, [frame.id])) {
             throw new RequestError(409, 'note_cluster_referenced', 'Le cadre est utilisé par un lien, un connecteur ou un commentaire. Retirez cette référence avant d’annuler le regroupement.');
           }
