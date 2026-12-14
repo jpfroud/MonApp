@@ -38,3 +38,8 @@ Quatre tests du service, le typage et la construction ont réussi. Les 42 passag
 - [x] T005 [LF2] Lorsqu’un bouton de la palette a le focus, empêcher la suppression ou la duplication de l’objet resté sélectionné et isoler les événements copier, couper et coller. Retour arrière laisse le tableau ouvert sur WebKit.
 
 Les deux défauts ont été reproduits dans Chromium. Après correction, les six passages sur les trois moteurs, le typage et la construction ont réussi.
+
+- [x] T006 [LF3, LF4] Quand une paire est rétablie, ne réaffecter que les liaisons qui partaient de son ancienne cible. Leur nouveau départ et la révision du lot confirmé protègent la suite de la chaîne. Deux cycles d’annulation et de rétablissement retrouvent A → B → C.
+- [x] T007 [LF3, LF4] Si le canevas a rétréci, conserver le rétablissement pour un nouvel essai après agrandissement. Le service vérifie aussi la cible dans les limites courantes de la transaction et mémorise le refus du lot.
+
+Le deuxième rétablissement bloqué et le débordement après réduction du canevas ont été reproduits dans Chromium. Le service acceptait aussi un lot devenu hors limites. Après correction, cinq tests du service, neuf passages sur les trois moteurs, le typage et la construction ont réussi.

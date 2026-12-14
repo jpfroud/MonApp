@@ -28,24 +28,33 @@ async function open(page, id) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const canvas = page.getByTestId('board-canvas');
   const views = [];
-  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
-    const frame = JSON.parse(String(payload));
-    if (frame.type === 'view') views.push(frame.view);
-  }));
+  const bounds = [];
+  const pairs = [];
+  page.on('websocket', socket => {
+    socket.on('framesent', ({ payload }) => {
+      const frame = JSON.parse(String(payload));
+      if (frame.type === 'view') views.push(frame.view);
+      if (frame.type === 'op-batch-connected-shape') pairs.push(frame.connectedShape);
+    });
+    socket.on('framereceived', ({ payload }) => {
+      const frame = JSON.parse(String(payload));
+      if (frame.type === 'board-canvas-bounds') bounds.push(frame.canvasBounds.version);
+    });
+  });
   await page.goto('/?board=' + id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect.poll(() => views.at(-1)).toMatchObject({ x: 0, y: 0, zoom: 1 });
   await canvas.focus();
-  async function drag(x = 160, y = 0) {
+  async function drag(x = 160, y = 0, fromX = -150) {
     const area = await canvas.boundingBox();
     const cx = area.x + area.width / 2;
     const cy = area.y + area.height / 2;
-    await page.mouse.move(cx - 150, cy);
+    await page.mouse.move(cx + fromX, cy);
     await page.mouse.down();
     await page.mouse.move(cx + x, cy + y, { steps: 4 });
     await page.mouse.up();
   }
-  return { canvas, drag };
+  return { canvas, drag, pairs, bounds };
 }
 
 test('la palette reste disponible après un déplacement confirmé après affichage', async ({ page }) => {
@@ -270,16 +279,86 @@ test('près du bord sur téléphone, les choix restent visibles et tactiles', as
   } finally { await mobile.close(); }
 });
 
-test('sur canevas borné, la cible doit tenir en entier et la liaison libre reste disponible', async ({ page }) => {
-  const { id, snapshot } = await seed(page, source());
+test('rétablir deux liaisons en chaîne retrouve la nouvelle cible confirmée', async ({ page }) => {
+  const first = source();
+  const { id, snapshot } = await seed(page, first);
+  const { canvas, drag, pairs } = await open(page, id);
+  const before = await snapshot();
+  let revision = before.revision;
+  async function confirmed() {
+    revision += 2;
+    await expect.poll(async () => (await snapshot()).revision).toBe(revision);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    return (await snapshot()).objects;
+  }
+  await canvas.press('l');
+  await drag(45);
+  await button(palette(page), 'Rectangle').click();
+  const [, middle] = await confirmed();
+  await canvas.press('l');
+  await drag(245, 0, 45);
+  await button(palette(page), 'Post-it').click();
+  const [, , , last] = await confirmed();
+  const undo = button(page, 'Annuler (Ctrl+Z)');
+  const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
+  let previous = middle;
+  for (let cycle = 0; cycle < 2; cycle++) {
+    await undo.click();
+    await confirmed();
+    await undo.click();
+    expect(await confirmed()).toEqual([first]);
+    await redo.click();
+    const [, restored, link] = await confirmed();
+    expect(restored.id).not.toBe(previous.id);
+    expect(link).toMatchObject({ type: 'connector', fromId: first.id, toId: restored.id });
+    const observed = revision;
+    await redo.click();
+    const [, , , target, outgoing] = await confirmed();
+    expect(pairs.at(-1)).toMatchObject({ sourceId: restored.id, sourceRevision: observed });
+    expect(target).toEqual({ ...last, id: target.id });
+    expect(outgoing).toMatchObject({ type: 'connector', fromId: restored.id, toId: target.id });
+    previous = restored;
+  }
+});
+
+async function resizeCanvas(page, id, expectedVersion, bounds) {
   const path = '/api/boards/' + id;
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const { draftScope } = await (await page.request.get(path)).json();
   const bound = await page.request.patch(path + '/appearance/canvas-bounds', {
     headers: { 'X-MonApp-Account': user.id },
-    data: { expectedVersion: 0, bounds: { width: 900, height: 600 }, draftScope },
+    data: { expectedVersion, bounds, draftScope },
   });
   expect(bound.status()).toBe(200);
+}
+
+test('la réduction du canevas bloque le rétablissement sans perdre la commande', async ({ page }) => {
+  const { id, snapshot } = await seed(page, source());
+  const { canvas, drag, pairs, bounds } = await open(page, id);
+  const before = await snapshot();
+  await canvas.press('l');
+  await drag(390, 40);
+  await button(palette(page), 'Post-it').click();
+  await expect.poll(async () => (await snapshot()).revision).toBe(before.revision + 2);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await snapshot()).revision).toBe(before.revision + 4);
+  await resizeCanvas(page, id, 0, { width: 900, height: 600 });
+  await expect.poll(() => bounds.at(-1)).toBe(1);
+  const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
+  await redo.click();
+  await expect(page.getByText('Agrandissez le canevas pour rétablir cet objet relié.')).toBeVisible();
+  expect(pairs).toHaveLength(1);
+  expect((await snapshot()).objects).toEqual(before.objects);
+  await resizeCanvas(page, id, 1, null);
+  await expect.poll(() => bounds.at(-1)).toBe(2);
+  await redo.click();
+  await expect.poll(async () => (await snapshot()).revision).toBe(before.revision + 6);
+  expect(pairs).toHaveLength(2);
+});
+
+test('sur canevas borné, la cible doit tenir en entier et la liaison libre reste disponible', async ({ page }) => {
+  const { id, snapshot } = await seed(page, source());
+  await resizeCanvas(page, id, 0, { width: 900, height: 600 });
   const before = await snapshot();
   const { canvas, drag } = await open(page, id);
   await canvas.press('l');

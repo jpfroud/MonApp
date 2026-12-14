@@ -4484,6 +4484,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw invalid('Cette forme ne peut plus être prolongée.');
         }
         const [shape, connector] = operations.map(operation => operation.object);
+        const bounds = drop && boardCanvasBounds.read(boardId).bounds;
+        if (bounds && (shape.x < -bounds.width / 2 || shape.y < -bounds.height / 2
+          || shape.x + shape.w > bounds.width / 2 || shape.y + shape.h > bounds.height / 2)) {
+          throw invalid('L’objet relié doit tenir en entier dans le canevas.');
+        }
         const expected = connectedShapePair(source, drop ?? direction, shape.id, connector.id);
         if (signature([shape, connector]) !== signature(expected)) {
           throw new RequestError(409, 'object_replaced', 'La forme a changé. Sélectionnez-la à nouveau pour la prolonger.');

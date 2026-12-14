@@ -227,6 +227,28 @@ test('a stale, altered or restricted connector drop cannot leave an orphan note'
   assert.deepEqual(after.objects, before.objects);
 });
 
+test('a connector drop checks the current canvas bounds inside the transaction and retains rejections', async t => {
+  const source = sticky('root', { x: -180 });
+  const f = await fixture(t, [source]);
+  const [owner, editor] = await Promise.all([f.open(f.owner), f.open(f.editor)]);
+  const before = await f.snapshot();
+  const drop = { x: 390, y: 0, target: 'sticky' };
+  const request = { ...batch(connectedShapeBatchType, editor.scope, connectedShapePair(source, drop, randomUUID(), randomUUID()).map(create)),
+    connectedShape: { sourceId: source.id, sourceRevision: before.revision, drop } };
+  const resize = (expectedVersion, bounds) => f.call(f.path + '/appearance/canvas-bounds', 'PATCH',
+    { draftScope: owner.scope, expectedVersion, bounds }, f.owner, { 'X-MonApp-Account': f.owner.id });
+  assert.equal((await resize(0, { width: 900, height: 600 })).status, 200);
+  editor.live.send(request);
+  const verdict = await editor.live.next(frame => frame.id === request.id || frame.op?.id === request.operations[0].id);
+  assert.equal(verdict.type, 'batch-error');
+  assert.equal(verdict.code, 'invalid_request');
+  assert.equal((await resize(1, null)).status, 200);
+  assert.equal((await rejectBatch(editor, request)).code, 'invalid_request');
+  const after = await f.snapshot();
+  assert.equal(after.revision, before.revision);
+  assert.deepEqual(after.objects, before.objects);
+});
+
 test('a connected shape can replay a receipt while a private workshop blocks new pairs', { timeout: 16_000 }, async t => {
   const source = { id: 'public-shape', type: 'rect', x: -40, y: -70, w: 120, h: 72 };
   const f = await fixture(t, [source]);

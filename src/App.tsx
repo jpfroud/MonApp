@@ -2906,6 +2906,21 @@ function historyForCreationBatch(entry: HistoryEntry, operations: BoardOperation
   return { ...entry, redo: operations.map(bodyOf), undo: undo.reverse(), afterRevision: lastRevision };
 }
 
+function remainingRedoAfterCreation(history: HistoryEntry[], entry: HistoryEntry, operations: BoardOperation[], revision?: number) {
+  const remaining = history.filter(candidate => candidate !== entry);
+  const old = entry.redo[0];
+  const next = operations[0];
+  const originalRevision = entry.afterRevision;
+  if (!entry.connectedShape || revision === undefined || originalRevision === undefined
+    || old?.kind !== 'create' || next?.kind !== 'create') return remaining;
+  // Only successful connected pairs rebind their direct descendants. A later source edit must still fail the guard.
+  return remaining.map(candidate => {
+    const guard = candidate.connectedShape;
+    if (guard?.sourceId !== old.object.id || guard.sourceRevision < originalRevision) return candidate;
+    return { ...candidate, connectedShape: { ...guard, sourceId: next.object.id, sourceRevision: revision } };
+  });
+}
+
 function newOperation(body: OperationBody): BoardOperation {
   const id = crypto.randomUUID();
   if (body.kind === 'create' && body.object.prototypeBranch?.andCheckboxId !== undefined) {
@@ -8320,8 +8335,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return;
       }
       try {
-        operations = connectedShapePair(source, connectedShape.drop ?? connectedShape.direction, crypto.randomUUID(), crypto.randomUUID())
-          .map(object => newOperation({ kind: 'create', object }));
+        const pair = connectedShapePair(source, connectedShape.drop ?? connectedShape.direction, crypto.randomUUID(), crypto.randomUUID());
+        const bounds = declaredCanvasBoundsRef.current;
+        if (connectedShape.drop && bounds && !canvasBoundsContainTarget(bounds, pair[0])) {
+          setNotice('Agrandissez le canevas pour rétablir cet objet relié.');
+          return;
+        }
+        operations = pair.map(object => newOperation({ kind: 'create', object }));
       } catch (error) { setNotice(errorText(error)); return; }
     } else if (creationBatch) {
       const objects = replayed.map(operation => operation.object);
@@ -8339,7 +8359,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         redone.afterRevision = revision;
         redone.undo = redone.undo.map(body => body.kind === 'delete' ? { ...body, expectedCreatedRevision: revision } : body);
       }
-      setRedoHistory(history => history.filter(candidate => candidate !== entry));
+      setRedoHistory(history => remainingRedoAfterCreation(history, entry, operations, revision));
       setUndoHistory(history => [...history, redone].sort((a, b) => a.order - b.order).slice(-50));
     };
     const stickyResize = operations.some(isStickyResize);
