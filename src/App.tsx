@@ -7418,6 +7418,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const currentObject = sync.objects.get(objectId);
     const moveFrom = direction === 'undo' ? setUndoHistory : setRedoHistory;
     let attempt = conversionAttempt.current;
+    const resuming = Boolean(attempt);
     if (attempt && (attempt.input.draftScope !== scope || attempt.input.currentObject.id !== objectId
       || attempt.input.currentObject.type !== expectedType || attempt.input.target !== target
       || attempt.options.history !== history || attempt.options.direction !== direction)) {
@@ -7469,8 +7470,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           if (!current()) return;
           const definitive = error instanceof ApiRequestError && error.status < 500;
           if (definitive) {
-            conversionAttempt.current = undefined;
             const code = error.details && typeof error.details === 'object' && 'code' in error.details ? error.details.code : undefined;
+            // A private round temporarily blocks lookup even when the previous call committed.
+            if ((resuming || !retry) && error.status === 409 && code === 'object_conversion_private_workshop') {
+              setNotice(errorText(error));
+              return;
+            }
+            conversionAttempt.current = undefined;
             if (history && (code === 'object_conversion_changed' || code === 'object_conversion_unavailable')) {
               moveFrom(entries => entries.filter(item => item !== history));
             }
@@ -12360,6 +12366,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     { icon: 'download' as const, label: 'Exporter le tableau (JSON)', action: exportBoard },
   ] : [];
 
+  const confirmConversion = pendingConversion && pendingConversion.input.draftScope === sync.draftScope
+    && !dialog && !privateRoundActive ? pendingConversion : undefined;
+  const confirmCopy = unconfirmedCopy && unconfirmedCopy.input.draftScope === sync.draftScope
+    && !dialog && canReplicateSelection && !privateRoundActive ? unconfirmedCopy : undefined;
+
   return <div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}${canvasOnlyActive ? ' is-canvas-only' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
     <header className="board-header">
       <div className="board-identity">
@@ -13121,23 +13132,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <button type="button" className="button button-secondary"
         aria-disabled={status !== 'live' || privateRoundActive || !canReplicateContent}
         onClick={() => void writeConnectorStep(pendingConnectorStep)}>Confirmer la commande</button>
-    </div> : pendingConversion && pendingConversion.input.draftScope === sync.draftScope ? <div className="toast">
-      <span role="status">{notice || 'La conversion reste à confirmer.'}</span>
-      <button type="button" className="button button-secondary"
-        disabled={!canEdit || status !== 'live' || privateRoundActive || presenting || Boolean(navigationFrame)}
+    </div> : confirmConversion || confirmCopy ? <div className="toast">
+      <span role="status">{notice || 'La confirmation du serveur n’a pas été reçue.'}</span>{' '}
+      {confirmConversion && <button type="button" className="button button-secondary"
+        disabled={!canEdit || status !== 'live' || presenting || Boolean(navigationFrame || shapeCopyFlight.current)}
         onClick={() => {
-          if (conversionAttempt.current !== pendingConversion) return;
+          if (conversionAttempt.current !== confirmConversion) return;
           setNotice('');
-          const { id, type } = pendingConversion.input.currentObject;
-          void convertSelectedObject(id, type, pendingConversion.options);
-        }}>Confirmer la conversion</button>
-    </div> : unconfirmedCopy && unconfirmedCopy.input.draftScope === sync.draftScope && !dialog && canReplicateSelection && !privateRoundActive
-      ? <div className="toast">
-        <span role="status">{notice || 'La confirmation du serveur n’a pas été reçue.'}</span>{' '}
-        <button type="button" className="button button-secondary" onClick={() => {
-          if (shapeCopyAttempt.current === unconfirmedCopy && selectionReplicationAccess()) void sendWorkshopCopy(unconfirmedCopy);
-        }}>{'items' in unconfirmedCopy.input && unconfirmedCopy.input.paste ? 'Confirmer le collage' : 'Confirmer la duplication'}</button>
-      </div> : (notice || exportingPptx || linkedFormatsOmitted) && <div className="toast" role="status">{notice || (exportingPptx
+          const { id, type } = confirmConversion.input.currentObject;
+          void convertSelectedObject(id, type, confirmConversion.options);
+        }}>Confirmer la conversion</button>}{' '}
+      {confirmCopy && <button type="button" className="button button-secondary" disabled={Boolean(conversionFlight.current)}
+        onClick={() => {
+          if (shapeCopyAttempt.current === confirmCopy && selectionReplicationAccess()) void sendWorkshopCopy(confirmCopy);
+        }}>{'items' in confirmCopy.input && confirmCopy.input.paste ? 'Confirmer le collage' : 'Confirmer la duplication'}</button>}
+    </div> : (notice || exportingPptx || linkedFormatsOmitted) && <div className="toast" role="status">{notice || (exportingPptx
       ? 'Préparation de la présentation PowerPoint…' : 'Certaines copies liées s’affichent sans toute leur mise en forme.')}</div>}
     {dialog === 'share' && <ShareDialog board={board} accountId={user.id} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} allowVisitorLinks={allowVisitorLinks}
       allowVisitorContribution={allowVisitorContribution} visitorAccessRevision={visitorAccessRevision} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {

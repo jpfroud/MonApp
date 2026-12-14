@@ -618,3 +618,72 @@ for (const [scenario, shapesGrouped, textPlacement] of [
     await expect.poll(async () => (await scene()).objects.length).toBe(sources.length * (selectAll ? 4 : 3));
   } finally { await context.close(); }
 });
+
+for (const privateRound of [false, true]) test(privateRound
+  ? 'a private round defers confirmation of a conversion already committed by the server'
+  : 'a pending conversion and a pending duplication can be confirmed independently', async ({ browser, baseURL, page, browserName }) => {
+  await workshopPasteFixture({ browser, baseURL, page, browserName, serviceWorkers: 'block' }, async ({
+    before, scene, editor, path, headers, right, note,
+  }) => {
+    const workshop = data => page.request.post(path + '/private-workshop', { headers, data });
+    const inputs = [];
+    const statuses = [];
+    let roundId;
+    await editor.route(path + '/object-conversion/*', async route => {
+      inputs.push(route.request().postDataJSON());
+      if (privateRound && inputs.length === 2) {
+        const started = await workshop({ action: 'start', anonymous: true, allowOthersToClose: false });
+        expect(started.status()).toBe(200);
+        roundId = (await started.json()).round.id;
+      }
+      const response = await route.fetch();
+      statuses.push(response.status());
+      if (inputs.length === 1 || (!privateRound && inputs.length === 2)) return route.abort();
+      if (inputs.length === 2) expect((await response.json()).code).toBe('object_conversion_private_workshop');
+      await route.fulfill({ response });
+    });
+    await right(-25, 115);
+    await editor.getByRole('menuitem', { name: 'Convertir en paragraphe', exact: true }).click();
+    await expect.poll(() => statuses).toEqual([201, privateRound ? 409 : 200]);
+    const converted = await scene();
+    expect(converted.revision).toBe(before.revision + 1);
+    expect(converted.objects.find(item => item.id === note.id)?.type).toBe('text');
+    const conversion = button(editor, 'Confirmer la conversion');
+    if (privateRound) {
+      await expect(editor.getByText('Terminez l’atelier privé avant de convertir l’objet.', { exact: true })).toBeVisible();
+      expect((await workshop({ action: 'close', roundId })).status()).toBe(200);
+    } else {
+      await expect(conversion).toBeEnabled();
+      const copies = [];
+      await editor.route('**/workshop/duplicate-shape', async route => {
+        const response = await route.fetch();
+        copies.push(response.status());
+        if (copies.length < 3) return route.abort();
+        await route.fulfill({ response });
+      });
+      await right(-250, -50);
+      await editor.getByRole('menuitem', { name: 'Dupliquer', exact: true }).click();
+      await expect.poll(() => copies).toEqual([201, 200]);
+      const duplicate = button(editor, 'Confirmer la duplication');
+      await expect(duplicate).toBeEnabled();
+      await expect(conversion).toBeEnabled();
+      await duplicate.click();
+      await expect(duplicate).toHaveCount(0);
+      expect(copies).toEqual([201, 200, 200]);
+    }
+    await expect(conversion).toBeEnabled();
+    await conversion.click();
+    await expect(conversion).toHaveCount(0);
+    expect(inputs[2]).toEqual(inputs[0]);
+    expect(statuses[2]).toBe(200);
+    expect((await scene()).revision).toBe(before.revision + (privateRound ? 1 : 2));
+    const undo = button(editor, 'Annuler (Ctrl+Z)');
+    if (!privateRound) {
+      await undo.click();
+      await expect.poll(async () => (await scene()).objects).toEqual(converted.objects);
+    }
+    await undo.click();
+    await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+    await expect(undo).toBeDisabled();
+  });
+});
