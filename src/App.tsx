@@ -38,7 +38,7 @@ import MemberVisitorNoteComments from './MemberVisitorNoteComments';
 import FacilitatorSelection, { type PendingProtection, type ProtectionIntent } from './FacilitatorSelection';
 import FacilitatorLock, { EditorOrdinaryUnlock, type EditorUnlockTransport, type FacilitatorLockTransport } from './FacilitatorLock';
 import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
-import { AutomaticIdentitySignIn, canStartAutomaticLogin, completeIdentityLogin, forgetIdentityInvitation, forgetIdentityVerification,
+import { type Association, AutomaticIdentitySignIn, canStartAutomaticLogin, completeIdentityLogin, forgetIdentityInvitation, forgetIdentityVerification,
   IdentityAssociation, IdentityLinkForm, IdentitySignIn, IdentityVerificationForm, keepLocalLogin, rememberIdentityInvitation,
   takeIdentityInvitation, takeIdentityVerification } from './IdentityConnection';
 import { identityInvitationForReturn, invitationDestination, isIdentityInvitation, isOrganizationSsoClosure, isOrganizationSsoDenial,
@@ -535,7 +535,7 @@ export default function App() {
   const [identityConfig, setIdentityConfig] = useState<{ userId: string | undefined; config: IdentityConfig } | null>(null);
   const [identityOutcome, setIdentityOutcome] = useState(identityFromUrl);
   const [automaticLogin, setAutomaticLogin] = useState<'pending' | 'start'>();
-  const [associationId, setAssociationId] = useState<string>();
+  const [association, setAssociation] = useState<Association>();
   const [identityVerification, setIdentityVerification] = useState<{ accountId: string; verified: boolean; boardId?: string }>();
   const [boardVerification, setBoardVerification] = useState<{ accountId: string; boardId: string }>();
   const [participation, setParticipation] = useState(() => participationBoard());
@@ -616,7 +616,11 @@ export default function App() {
         if (controller.signal.aborted) return;
         if (window.location.href === landing.href) {
           if (result?.user) account = result.user;
-          else if (result?.associationId) setAssociationId(result.associationId);
+          else if (result?.association) setAssociation(result.association);
+          else if (result?.target) {
+            try { window.location.replace(result.target); return; }
+            catch { setIdentityOutcome('error'); }
+          }
           else setIdentityOutcome('error');
         }
       }
@@ -730,7 +734,7 @@ export default function App() {
   useEffect(() => {
     const navigate = () => {
       setAutomaticLogin(undefined);
-      setAssociationId(undefined);
+      setAssociation(undefined);
       const nextParticipation = participationBoard();
       const target = nextParticipation === undefined ? boardFromUrl() : null;
       const token = nextParticipation === undefined ? invitationFromUrl() : null;
@@ -952,14 +956,14 @@ export default function App() {
 
   function returnToLogin(failed: boolean) {
     setAutomaticLogin(undefined);
-    setAssociationId(undefined);
+    setAssociation(undefined);
     setIdentityOutcome(failed ? 'error' : null);
   }
 
   if (checking || automaticLogin === 'pending') return <main className="loading-page"><Mark large/><p role="status">Ouverture de Canevif…</p></main>;
   if (!user && automaticLogin === 'start') return <main className="loading-page"><Mark large/><AutomaticIdentitySignIn onReturn={returnToLogin}/></main>;
-  if (!user && associationId) return <AuthShell><IdentityAssociation associationId={associationId} onReturn={returnToLogin}
-    onUser={account => { setAssociationId(undefined); setUser(account); }}/></AuthShell>;
+  if (!user && association) return <AuthShell><IdentityAssociation association={association} onReturn={returnToLogin}
+    onUser={account => { setAssociation(undefined); setUser(account); }}/></AuthShell>;
   if (participation === null) return <main className="loading-page"><Mark large/><p role="alert">Ce lien de participation est invalide.</p>
     <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button></main>;
   if (!user) return <AuthScreen invitationPending={invitationToken !== null} participationId={participation}

@@ -5131,7 +5131,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (local || !accountActive(user.id)) return null;
         } else {
           const email = identity.emailVerified === true && identity.email ? identity.email : null;
-          const existing = email && statement.userByEmail.get(email);
+          // Some providers omit email_verified. A reported address can require a password challenge,
+          // but never assign an address or confer a permission on its own.
+          const existing = identity.email && statement.userByEmail.get(identity.email);
           if (existing) {
             if (scimDirectory.managed(existing.id) || existing.password_hash.startsWith('!')
               || statement.oidcPrincipal.get(issuer, existing.id)) return null;

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import * as client from 'openid-client';
-import { RequestError } from './validation.mjs';
+import { emailAddress, RequestError } from './validation.mjs';
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
 
 export const oidcCallbackPath = '/api/auth/oidc/callback';
@@ -16,6 +16,20 @@ const digest = (token) => createHash('sha256').update(token).digest('hex');
 const unavailable = () => new RequestError(503, 'oidc_unavailable', 'La connexion au fournisseur est indisponible.');
 const verificationUnavailable = () => new RequestError(403, 'oidc_verification_unavailable', 'La vérification de votre identité d’organisation n’a pas pu être confirmée.');
 const failureLocation = '/?oidc=error';
+
+const expiredLogin = () => new RequestError(403, 'oidc_flow_expired', 'Cette connexion a expiré. Recommencez depuis l’écran de connexion.');
+
+function loginProfile(issuer, subject, verifiedAt, claims) {
+  let email;
+  // Only the verified address can become the account address. A collision still needs local proof.
+  if (typeof claims.email === 'string' && !/[\p{Cc}\p{Cf}]/u.test(claims.email)) {
+    try { email = emailAddress(claims.email); }
+    catch (error) { if (!(error instanceof RequestError)) throw error; }
+  }
+  const cleanName = typeof claims.name === 'string' ? claims.name.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim() : '';
+  const name = cleanName && cleanName.length <= 100 ? cleanName : 'Membre de l’organisation';
+  return Object.freeze({ issuer, subject, verifiedAt, email, emailVerified: Boolean(email && claims.email_verified === true), name });
+}
 
 function secureUrl(value) {
   let url;
@@ -54,7 +68,10 @@ function mountedClientSecret(path) {
 export function oidcOptions(env, secureCookies, test) {
   const { MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_PUBLIC_ORIGIN: origin,
     MONAPP_OIDC_CLIENT_SECRET: directSecret, MONAPP_OIDC_CLIENT_SECRET_FILE: secretFile } = env;
-  if (issuer === undefined && clientId === undefined && directSecret === undefined && secretFile === undefined && !test) return null;
+  const automatic = env.MONAPP_OIDC_AUTO_LOGIN;
+  if (automatic !== undefined && automatic !== '0' && automatic !== '1') throw new Error('MONAPP_OIDC_AUTO_LOGIN requires 0 or 1');
+  const autoLogin = automatic === '1';
+  if (!autoLogin && issuer === undefined && clientId === undefined && directSecret === undefined && secretFile === undefined && !test) return null;
   if (directSecret !== undefined && secretFile !== undefined) throw new Error('OIDC requires only one client secret source');
   if (!issuer || !clientId || (!directSecret && secretFile === undefined) || !origin || !secureCookies) {
     throw new Error('OIDC requires issuer, client ID, client secret, HTTPS public origin and secure cookies');
@@ -70,7 +87,7 @@ export function oidcOptions(env, secureCookies, test) {
   }
   const secret = secretFile === undefined ? directSecret : mountedClientSecret(secretFile);
   return {
-    issuer, issuerUrl, publicOrigin, clientId, secret,
+    issuer, issuerUrl, publicOrigin, clientId, secret, autoLogin,
     fetch: test?.fetch ?? fetch, now: test?.now ?? Date.now,
   };
 }
@@ -87,7 +104,7 @@ function flowCookie(token, age) {
 }
 
 export function createOidc(config, auth, store) {
-  if (!config) return { enabled: false, cancel() {}, endSessions() {} };
+  if (!config) return { enabled: false, cleanup() {}, cancel() {}, endSessions() {} };
   const pending = new Map();
   const profileFingerprint = organizationSsoProfileFingerprint({
     publicOrigin: config.publicOrigin.origin, issuer: config.issuer, clientId: config.clientId,
@@ -166,8 +183,12 @@ export function createOidc(config, auth, store) {
     if (auth.readSession(request)) throw new RequestError(409, 'oidc_already_signed_in', 'Déconnecte-toi avant de changer de mode de connexion.');
   }
 
-  return {
-    enabled: true,
+  function cleanup(time = config.now()) {
+    for (const [key, entry] of pending) if (entry.expiresAt <= time) pending.delete(key);
+  }
+
+  const service = {
+    enabled: true, cleanup,
     verificationOwner({ userId, sessionHash, expiresAt }) {
       const required = { status: 'verification-required', freshUntil: null };
       const proof = store.sessionOidcProof(userId, sessionHash);
@@ -195,7 +216,7 @@ export function createOidc(config, auth, store) {
       const ended = new Set(hashes);
       for (const [key, entry] of pending) if (entry.session && ended.has(entry.session.hash)) pending.delete(key);
     },
-    async start(request, response, mode, password) {
+    async start(request, response, mode, password, challenge) {
       if (!ownOrigin(request)) throw new RequestError(403, 'invalid_origin', 'Origine de requête refusée.');
       auth.throttleOidc(request);
       let session = null;
@@ -212,26 +233,81 @@ export function createOidc(config, auth, store) {
       } else requireSignedOut(request);
       const configured = await discovery();
       const verifier = client.randomPKCECodeVerifier();
-      const challenge = await client.calculatePKCECodeChallenge(verifier);
+      const pkceChallenge = await client.calculatePKCECodeChallenge(verifier);
       if (session && !activeSession(session)) throw linkSessionRequired();
       if (mode === 'verify' && store.oidcSubject(config.issuer, session.user.id) !== subject) throw verificationUnavailable();
       if (!session) requireSignedOut(request);
 
       const time = config.now();
-      for (const [key, entry] of pending) if (entry.expiresAt <= time) pending.delete(key);
+      cleanup(time);
+      if (challenge && !challenge.current()) throw expiredLogin();
       forget(request);
       if (pending.size >= maxPending) throw new RequestError(429, 'rate_limited', 'Trop de connexions sont en cours. Réessaie plus tard.');
       const state = random();
       const nonce = random();
       const handle = random();
       const authorization = client.buildAuthorizationUrl(configured, {
-        redirect_uri: redirectUri.href, response_type: 'code', response_mode: 'query', scope: 'openid',
-        code_challenge: challenge, code_challenge_method: 'S256', state, nonce,
-        ...(session ? { prompt: 'login', max_age: '0' } : {}),
+        redirect_uri: redirectUri.href, response_type: 'code', response_mode: 'query', scope: config.autoLogin && mode === 'login' ? 'openid email profile' : 'openid',
+        code_challenge: pkceChallenge, code_challenge_method: 'S256', state, nonce,
+        ...(session || challenge ? { prompt: 'login', max_age: '0' } : {}),
       });
-      pending.set(digest(handle), { mode, state, nonce, verifier, session, subject, startedAt: time, expiresAt: time + flowLifetime, claimed: false });
-      response.appendHeader('Set-Cookie', flowCookie(handle, flowLifetime / 1000));
+      const expiresAt = challenge?.entry.expiresAt ?? time + flowLifetime;
+      pending.set(digest(handle), { mode, state, nonce, verifier, session, subject, startedAt: time, expiresAt, claimed: false,
+        ...(challenge && { identity: challenge.entry.identity, accountId: challenge.accountId }) });
+      response.appendHeader('Set-Cookie', flowCookie(handle, Math.ceil((expiresAt - time) / 1000)));
       return { authorizationUrl: authorization.href };
+    },
+    async finishLogin(request, response, action, input) {
+      if (!config.autoLogin || !expectedHost(request)) throw expiredLogin();
+      const handle = incomingCookie(request);
+      const key = handle && digest(handle);
+      const entry = key && pending.get(key);
+      const completing = action === 'complete-login';
+      const cancel = action === 'cancel';
+      if (!entry || entry.mode !== (completing ? 'complete' : 'association')
+        || (!completing && (typeof input.associationId !== 'string' || entry.associationId !== input.associationId))) {
+        throw expiredLogin();
+      }
+      const current = () => pending.get(key) === entry && entry.expiresAt > config.now();
+      function dispose() {
+        if (pending.get(key) !== entry) return;
+        pending.delete(key);
+        clearCookie(response);
+      }
+      if (cancel) { dispose(); return { ok: true }; }
+      if (entry.claimed) throw expiredLogin();
+      entry.claimed = true;
+      try {
+        if (!current()) throw expiredLogin();
+        requireSignedOut(request);
+        const confirmation = completing ? undefined : {
+          accountId: entry.accountId, email: input.email, password: input.password, current,
+        };
+        const result = completing && entry.accountId
+          ? { associationRequired: true, accountId: entry.accountId }
+          : await auth.completeOidcLogin(request, response, entry.identity, confirmation);
+        if (!result.associationRequired) return result;
+        if (!completing || !current() || !result.accountId) throw expiredLogin();
+        // A provider can report an address without vouching for it. In this case prove control
+        // of the same provider account again before inviting the person to enter a local password.
+        if (!entry.identity.emailVerified && !entry.accountId) {
+          return await service.start(request, response, 'assure', undefined, { entry, current, accountId: result.accountId });
+        }
+        const associationId = random();
+        pending.set(key, { mode: 'association', identity: entry.identity, expiresAt: entry.expiresAt,
+          accountId: result.accountId, associationId, attempts: 0 });
+        return { associationRequired: true, associationId, provider: config.issuer,
+          displayName: entry.identity.name, address: entry.identity.email };
+      } catch (error) {
+        if (!completing && error instanceof RequestError && error.status === 401) {
+          if (!current() || ++entry.attempts >= 3) throw expiredLogin();
+          pending.set(key, { ...entry, claimed: false });
+          throw new RequestError(401, 'invalid_credentials', 'Vérifiez votre adresse et votre mot de passe Canevif.');
+        }
+        throw error;
+      } finally {
+        dispose();
+      }
     },
     completeVerification(request, response) {
       const session = verificationSession(request);
@@ -264,7 +340,7 @@ export function createOidc(config, auth, store) {
         const incoming = new URL(url.search, redirectUri);
         const tokens = await client.authorizationCodeGrant(configured, incoming, {
           pkceCodeVerifier: entry.verifier, expectedNonce: entry.nonce, expectedState: entry.state, idTokenExpected: true,
-          ...(entry.session ? { maxAge: 0 } : {}),
+          ...(entry.session || entry.mode === 'assure' ? { maxAge: 0 } : {}),
         });
         const { iss, sub, aud, azp, auth_time: authTime } = tokens.claims() ?? {};
         const verifiedAt = config.now();
@@ -273,6 +349,13 @@ export function createOidc(config, auth, store) {
           || (azp !== undefined && azp !== config.clientId)
           || pending.get(key) !== entry || entry.expiresAt <= verifiedAt) return fail();
 
+        if (entry.mode === 'assure') {
+          if (!Number.isSafeInteger(authTime) || authTime < Math.floor(entry.startedAt / 1000) - verificationClockToleranceSeconds
+            || authTime > Math.floor(verifiedAt / 1000) + verificationClockToleranceSeconds || entry.identity.subject !== sub
+            || auth.readSession(request)) return fail();
+          pending.set(key, { mode: 'complete', identity: entry.identity, accountId: entry.accountId, expiresAt: entry.expiresAt });
+          return { location: '/?oidc=complete' };
+        }
         if (entry.mode === 'verify') {
           const { session, subject, startedAt, expiresAt } = entry;
           const earliest = Math.floor(startedAt / 1000) - verificationClockToleranceSeconds;
@@ -295,6 +378,21 @@ export function createOidc(config, auth, store) {
           return { location: '/?oidc=linked' };
         }
         if (auth.readSession(request)) return fail();
+        if (config.autoLogin) {
+          let claims = tokens.claims();
+          // Use UserInfo only from the registered origin, with the subject checked by openid-client.
+          const endpoint = configured.serverMetadata().userinfo_endpoint;
+          if (!claims.email && endpoint && tokens.access_token && !store.oidcUser(iss, sub)
+            && new URL(endpoint).origin === config.issuerUrl.origin) {
+            trustedEndpoint(endpoint);
+            const info = await client.fetchUserInfo(configured, tokens.access_token, sub);
+            claims = { name: claims.name ?? info.name, email: info.email, email_verified: info.email_verified };
+          }
+          if (pending.get(key) !== entry || entry.expiresAt <= config.now()) return fail();
+          // Resolve the account on the same origin. The Strict session cookie may be absent on the callback.
+          pending.set(key, { mode: 'complete', expiresAt: entry.expiresAt, identity: loginProfile(iss, sub, verifiedAt, claims) });
+          return { location: '/?oidc=complete' };
+        }
         const user = store.oidcUser(iss, sub);
         if (!user) return fail();
         const { previous } = auth.startSession(request, response, user, 'oidc', { issuer: iss, verifiedAt });
@@ -309,4 +407,5 @@ export function createOidc(config, auth, store) {
       }
     },
   };
+  return service;
 }

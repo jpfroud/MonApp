@@ -111,7 +111,7 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress 
         let local = null;
         if (confirmation !== undefined) {
           const email = emailAddress(confirmation.email);
-          if (identity.emailVerified !== true || email !== identity.email) throw unavailable();
+          if (!identity.email || email !== identity.email) throw unavailable();
           const { user, passwordHash } = await verifyPassword(request, email, confirmation.password);
           if (user.id !== confirmation.accountId) throw unavailable();
           local = { accountId: user.id, passwordHash, current: confirmation.current };

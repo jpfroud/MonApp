@@ -105,14 +105,22 @@ function isAccount(value: unknown): value is User {
     'email' in value && typeof value.email === 'string' && 'name' in value && typeof value.name === 'string';
 }
 
+export type Association = { associationId: string; provider: string; displayName: string; address: string };
+
 export async function completeIdentityLogin(signal: AbortSignal) {
   const response = await postIdentity('complete-login', '{}', AbortSignal.any([signal, AbortSignal.timeout(requestBudget)]));
   if (!response.ok) return;
   const data: unknown = await response.json();
   if (!data || typeof data !== 'object') return;
+  if ('authorizationUrl' in data) {
+    const target = authorizationTarget(data.authorizationUrl);
+    if (target) return { target };
+  }
   if ('associationRequired' in data && data.associationRequired === true &&
-    'associationId' in data && typeof data.associationId === 'string' && data.associationId) {
-    return { associationId: data.associationId };
+    'associationId' in data && typeof data.associationId === 'string' && data.associationId &&
+    'displayName' in data && typeof data.displayName === 'string' &&
+    'provider' in data && typeof data.provider === 'string' && 'address' in data && typeof data.address === 'string') {
+    return { association: { associationId: data.associationId, displayName: data.displayName, provider: data.provider, address: data.address } };
   }
   if ('user' in data && isAccount(data.user)) return { user: data.user };
 }
@@ -236,9 +244,10 @@ export function AutomaticIdentitySignIn({ onReturn }: { onReturn: (failed: boole
   </>;
 }
 
-export function IdentityAssociation({ associationId, onUser, onReturn }: {
-  associationId: string; onUser: (user: User) => void; onReturn: (failed: boolean) => void;
+export function IdentityAssociation({ association, onUser, onReturn }: {
+  association: Association; onUser: (user: User) => void; onReturn: (failed: boolean) => void;
 }) {
+  const { associationId, displayName, provider, address } = association;
   const email = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const operation = useRef<AbortController | null>(null);
@@ -296,7 +305,8 @@ export function IdentityAssociation({ associationId, onUser, onReturn }: {
 
   return <>
     <h1 id="auth-title">Associer mon compte</h1>
-    <p>Votre adresse est déjà utilisée sur Canevif. Saisissez les identifiants de ce compte pour y associer votre identité d’organisation et retrouver vos tableaux.</p>
+    <p style={{ overflowWrap: 'anywhere' }}>Vous êtes connecté chez <bdi>{provider}</bdi> en tant que <strong><bdi>{displayName}</bdi></strong> (<bdi>{address}</bdi>).</p>
+    <p>Cette adresse correspond à un compte Canevif. Pour retrouver ses tableaux, confirmez l’association avec ses identifiants. Si cette identité d’organisation n’est pas la vôtre, annulez.</p>
     <form className="stack-form" method="post" aria-busy={!!pending}
       onSubmit={event => { event.preventDefault(); void finish('associate'); }}>
       <label>Adresse e-mail<input ref={email} type="email" autoComplete="username" required maxLength={254} disabled={!!pending}/></label>

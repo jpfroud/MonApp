@@ -12,12 +12,12 @@ Activer explicitement le parcours par instance avec `MONAPP_OIDC_AUTO_LOGIN=1`. 
 ## Contrat et revue technique
 
 - Configuration publique existante, ajouter seulement `autoLogin: true` lorsque le mode est actif. Réutiliser `POST /api/auth/oidc/start`, portée `openid email profile` pour la connexion automatique ou le bouton manuel du même mode. Garder les autres flux intacts. Conserver PKCE, état, nonce, session, vérification de l’émetteur, de l’audience et des dates. Le [standard OIDC](https://openid.net/specs/openid-connect-core-1_0.html#ClaimStability) réserve l’identité stable à l’émetteur et au sujet.
-- Retour du nouveau flux vers `/?oidc=complete`. Seul un `POST /api/auth/oidc/complete-login` de même origine canonique avec corps `{}` et cookie de flux peut ouvrir la session ou proposer une association. Refuser une session active dans cet onglet ou un autre. Réponse `{user}` ou `{associationRequired:true,associationId}` à usage borné en mémoire. Demander l’accord explicite via `POST /api/auth/oidc/associate` avec `{associationId,email,password}` et le même cookie. Réponse `{user}`. Annuler via `POST /api/auth/oidc/cancel` avec `{associationId}`. Aucun paramètre de redirection libre. Préserver les limites de débit et le délai initial maximal de cinq minutes.
+- Retour du nouveau flux vers `/?oidc=complete`. Seul un `POST /api/auth/oidc/complete-login` de même origine canonique avec corps `{}` et cookie de flux peut ouvrir la session ou proposer une association. Refuser une session active dans cet onglet ou un autre. Réponse `{user}` ou `{associationRequired:true,associationId,provider,displayName,address}` à usage borné en mémoire. Afficher l’émetteur complet, le nom et l’adresse revendiquée. En cas de collision sans `email_verified=true`, renvoyer d’abord une `authorizationUrl` pour une réauthentification fraîche du même sujet. Vérifier `auth_time`, conserver l’échéance initiale et le compte cible, puis seulement proposer la preuve locale. Demander l’accord explicite via `POST /api/auth/oidc/associate` avec `{associationId,email,password}` et le même cookie. Réponse `{user}`. Annuler via `POST /api/auth/oidc/cancel` avec `{associationId}`. Aucun paramètre de redirection libre. Préserver les limites de débit et le délai initial maximal de cinq minutes.
 - La création ou la liaison et la session sont atomiques. Chercher en base même une identité désactivée avant création. Garder le contrat de lecture des empreintes sans rendre un mot de passe utilisable. Ne pas confondre connexion et nouvelle preuve de vérification de l’organisation. Conserver le mode manuel et les anciennes bases sans migration, retour arrière par désactivation du réglage.
 
 ## Tâches
 
-- [ ] SA1 et SA4 · Entrée automatique, mot de passe, annulation et liens invités.
-- [ ] SA2 et SA3 · Finalisation du flux, comptes, preuves et session.
-- [ ] SA1 à SA4 · Tests de service et navigateurs sur fournisseur synthétique, revue indépendante des droits.
+- [x] SA1 et SA4 · Entrée automatique, mot de passe, annulation et liens invités.
+- [x] SA2 et SA3 · Finalisation du flux, comptes, preuves et session.
+- [x] SA1 à SA4 · Tests de service et navigateurs sur fournisseur synthétique, revue indépendante des droits.
 - [ ] SA1 à SA4 · Configuration Docker et OpenShift, guide et version d’essai vérifiée.

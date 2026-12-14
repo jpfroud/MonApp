@@ -378,7 +378,7 @@ export function createMonAppServer({
   const chatHints = createRoomChatHints(boardId => live.broadcastContribution(boardId, { type: 'room-chat-changed' }));
   const reserveAttachmentTransfer = createAttachmentTransfers();
   const sessionCleanup = setInterval(() => {
-    try { auth.cleanup(); } catch (error) {
+    try { auth.cleanup(); oidc.cleanup(); } catch (error) {
       console.error('MonApp session cleanup:', error.code ?? error.name, error.errcode ?? '');
     }
   }, 25_000).unref();
@@ -699,7 +699,8 @@ export function createMonAppServer({
       return json(response, 200, { user: auth.readSession(request)?.user ?? null });
     }
     if (method === 'GET' && path === '/api/auth/oidc/config') {
-      return json(response, 200, { enabled: oidc.enabled, linked: oidc.enabled && oidc.isLinked(request) });
+      return json(response, 200, { enabled: oidc.enabled, linked: oidc.enabled && oidc.isLinked(request),
+        ...(oidcConfig?.autoLogin && { autoLogin: true }) });
     }
     if (method === 'POST' && (path === '/api/auth/oidc/start' || path === '/api/auth/oidc/link')) {
       if (!oidc.enabled) return failNotFound();
@@ -707,6 +708,17 @@ export function createMonAppServer({
       const input = await readJson(request, !linking, 1024);
       if (!linking && Object.keys(input).length) throw invalid('Cette connexion ne prend pas de paramètres.');
       return json(response, 200, await oidc.start(request, response, linking ? 'link' : 'login', input.password));
+    }
+    if (method === 'POST' && ['/api/auth/oidc/complete-login', '/api/auth/oidc/associate', '/api/auth/oidc/cancel'].includes(path)) {
+      if (!oidcConfig?.autoLogin || url.search) return failNotFound();
+      requireCanonicalOrigin(request, oidcConfig.publicOrigin.origin);
+      const action = path.slice(path.lastIndexOf('/') + 1);
+      const input = await readJson(request, false, 4096);
+      const fields = action === 'complete-login' ? [] : action === 'cancel' ? ['associationId'] : ['associationId', 'email', 'password'];
+      if (Object.keys(input).length !== fields.length || fields.some(key => typeof input[key] !== 'string')) throw invalid();
+      const { previous, ...result } = await oidc.finishLogin(request, response, action, input);
+      if (previous) endSessions([previous]);
+      return json(response, 200, result);
     }
     if (method === 'POST' && (path === '/api/auth/oidc/verify' || path === '/api/auth/oidc/complete-verification')) {
       if (!oidc.enabled || url.search) return failNotFound();

@@ -60,18 +60,27 @@ test('OIDC creates only a passwordless account and a basic login proof, then fol
   await assert.rejects(complete({ ...claims, subject: randomUUID() }), unavailable);
 });
 
-test('OIDC ignores an unverified address even if already in use and never discloses a subject as the display name', async t => {
-  const { store, complete } = fixture(t);
+test('OIDC does not assign an unverified address or disclose a subject as the display name', async t => {
+  const { complete } = fixture(t);
   const claims = identity();
-  const local = store.createUser('Compte local', claims.email, 'unused');
   const { user } = await complete({ ...claims, emailVerified: false, name: undefined });
-  assert.notEqual(user.id, local.id);
   assert.match(user.email, /^[0-9a-f-]{36}@oidc\.invalid$/);
   assert.ok(user.name && !user.name.includes(claims.subject) && !user.name.includes(claims.email));
   assert.deepEqual((await complete(claims)).user, user);
   const missing = await complete({ ...identity(), email: undefined, emailVerified: false });
   assert.notEqual(missing.user.email, user.email);
   assert.match(missing.user.email, /@oidc\.invalid$/);
+});
+
+test('a provider omitting verification cannot duplicate or attach a local account without its proof', async t => {
+  const { store, complete, local } = fixture(t);
+  const claims = { ...identity(), emailVerified: false };
+  const { user, confirmation } = await local(claims.email);
+  assert.deepEqual(await complete(claims), { associationRequired: true, accountId: user.id });
+  assert.equal(store.oidcUser(issuer, claims.subject), null);
+  await assert.rejects(complete(claims, { ...confirmation, password: randomUUID() }), unavailable);
+  assert.equal(store.oidcUser(issuer, claims.subject), null);
+  assert.deepEqual((await complete(claims, confirmation)).user, user);
 });
 
 test('OIDC refuses suspended subjects and email collisions with directory accounts, including active accounts', async t => {
