@@ -98,6 +98,9 @@ export function createFrameHierarchy(db, getObjectRow) {
     WHERE board_id = ? AND ${withParent} AND ${parentId} = ?`;
   const hasChildren = db.prepare(`SELECT 1 ${childRows} LIMIT 1`);
   const listChildren = db.prepare(`SELECT id, ${geometry} ${childRows} LIMIT ${frameHierarchyLimits.members}`);
+  const areaChildren = db.prepare(`SELECT id, created_revision AS generation, ${geometry},
+    json_extract(payload, '$.rotationActive') AS rotationActive, json_type(payload, '$.gridArea') AS gridArea
+    ${childRows} ORDER BY id LIMIT ${frameHierarchyLimits.members}`);
   const previewFields = ['type', 'x', 'y', 'w', 'h', 'layer'].map(field => `json_extract(payload, '$.${field}') AS ${field}`).join(', ');
   const previewChildren = db.prepare(`SELECT id, created_revision AS generation, ${previewFields}
     ${childRows} LIMIT ${frameHierarchyLimits.members}`);
@@ -112,6 +115,13 @@ export function createFrameHierarchy(db, getObjectRow) {
   }
 
   const readBranch = (boardId, root) => branch(root, id => listChildren.all(boardId, id), reject);
+  function parentAreaDescendants(boardId, root) {
+    const { members, depth } = branch(root, id => areaChildren.all(boardId, id), reject);
+    if (depth >= frameHierarchyLimits.depth) reject('frame_hierarchy_depth');
+    members.delete(root.id);
+    return [...members.values()];
+  }
+
   function publishedDescendants(boardId, root) {
     const { members } = branch(root, id => previewChildren.all(boardId, id), reject);
     members.delete(root.id);
@@ -233,5 +243,5 @@ export function createFrameHierarchy(db, getObjectRow) {
     }
   }
 
-  return { assign, assertCanDelete, publishedDescendants, validateLeafDrop, validateTranslation };
+  return { assign, assertCanDelete, parentAreaDescendants, publishedDescendants, validateLeafDrop, validateTranslation };
 }

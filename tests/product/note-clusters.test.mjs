@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { noteClusterInput, noteClusterLayoutDigest } from '../../server/note-clusters.mjs';
 import { createStore } from '../../server/store.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -54,8 +55,8 @@ async function fixture(t, objects = [first, second, outside]) {
     return { status: response.status, data: await response.json() };
   }
 
-  async function open(user) {
-    const live = connectBoard(app.url, boardId, user.cookie);
+  async function open(user, query) {
+    const live = connectBoard(app.url, boardId, user.cookie, query);
     connections.push(live);
     const packets = [];
     live.socket.on('message', raw => {
@@ -64,7 +65,7 @@ async function fixture(t, objects = [first, second, outside]) {
     });
     await live.open;
     const initial = await live.next(message => message.type === 'snapshot');
-    return { live, draftScope: initial.draftScope, packets,
+    return { live, draftScope: initial.draftScope, parentAreas: initial.parentAreas, packets,
       async barrier() {
         const marker = Buffer.from(randomUUID());
         const pong = once(live.socket, 'pong', { signal: AbortSignal.timeout(4000) });
@@ -351,4 +352,212 @@ test('a failed receipt rolls back the complete cluster and the same confirmation
   assert.equal(response.status, 201, JSON.stringify(response.data));
   assert.equal(response.data.receipt.firstRevision, before.revision + 1);
   await expectBatch(watcher, f.editor, response.data.receipt, [{ kind: 'create', object: frame }, ...assignNotes(frame.id)]);
+});
+
+const freeFrame = { id: 'libre', type: 'frame', x: 0, y: 0, w: 300, h: 220, text: 'Étape' };
+const nestedFrame = { ...freeFrame, id: 'petit', x: 30, y: 35, w: 240, h: 160, frameParentId: freeFrame.id };
+const child = sticky('enfant', 60, { frameParentId: nestedFrame.id });
+const roots = [freeFrame, second, ...['rect', 'ellipse', 'text', 'image'].map((type, i) => ({
+  id: type, type, x: 500 + i * 120, y: 60, w: 100, h: 70,
+}))];
+const areaIntent = (draftScope, objects = roots) => ({ ...intent(draftScope), parentArea: true, noteIds: objects.map(o => o.id) });
+
+test('only manual preview and apply accept the explicit parent area flag', () => {
+  const input = areaIntent('scope');
+  assert.deepEqual(noteClusterInput(input, 'preview'), input);
+  for (const parentArea of [false, 1, 'true', null]) {
+    assert.throws(() => noteClusterInput({ ...input, parentArea }, 'preview'), { code: 'invalid_request' });
+  }
+  for (const mode of ['tags', 'color', 'authors', 'keywords']) {
+    const { title, ...fields } = input;
+    if (mode === 'color') fields.titles = null;
+    if (mode === 'authors') fields.publishNames = false;
+    assert.throws(() => noteClusterInput(fields, 'preview', mode), { code: 'invalid_request' });
+  }
+  assert.throws(() => noteClusterInput({ ...history('scope', input.requestId, 'undo'), parentArea: true }, 'history'),
+    { code: 'invalid_request' });
+});
+
+test('parent areas preserve mixed roots and descendants in one batch, including replay, undo and redo', async t => {
+  const f = await fixture(t, [...roots, nestedFrame, child]);
+  const accountPin = ['account', f.editor.id];
+  const option = ['parentAreas', '1'];
+  const editor = await f.open(f.editor, [accountPin, option]);
+  const watcher = await f.open(f.reader);
+  assert.equal(editor.parentAreas, true);
+  assert.equal(watcher.parentAreas, undefined);
+  assert.equal((await f.open(f.editor, [accountPin, option, option])).parentAreas, undefined);
+  assert.equal((await f.open(f.editor, [option])).parentAreas, undefined);
+  const input = areaIntent(editor.draftScope);
+  const before = await f.snapshot();
+  assertError(await f.cluster(f.reader, input, { action: 'preview' }), 403, 'forbidden');
+  const { parentArea, ...legacy } = input;
+  assertError(await f.cluster(f.editor, legacy, { action: 'preview' }), 400, 'invalid_request');
+  const { frame, token } = await preview(f, input);
+  assert.deepEqual(frame, { type: 'frame', id: input.requestId, text: input.title, x: -32, y: -32, w: 1024, h: 314 });
+  const confirmation = { ...input, previewToken: token };
+  assertError(await f.cluster(f.reader, confirmation), 403, 'forbidden');
+  assertError(await f.cluster({ ...f.editor, cookie: '' }, confirmation), 401, 'unauthorized');
+  assert.deepEqual(await f.snapshot(), before);
+  const applied = await f.cluster(f.editor, confirmation);
+  assert.equal(applied.status, 201, JSON.stringify(applied.data));
+  await expectBatch(watcher, f.editor, applied.data.receipt, [{ kind: 'create', object: frame },
+    ...roots.map(o => update(o.id, { frameParentId: frame.id }))]);
+  async function checkScene(parent) {
+    const scene = await f.snapshot();
+    assert.equal(scene.objects.length, before.objects.length + Number(Boolean(parent)));
+    if (parent) assert.deepEqual(byId(scene, parent), { ...frame, id: parent });
+    for (const original of before.objects) {
+      const { frameParentId, ...rest } = byId(scene, original.id);
+      const { frameParentId: previous, ...source } = original;
+      assert.deepEqual(rest, source);
+      assert.equal(frameParentId ?? null, previous ?? parent);
+    }
+  }
+  await checkScene(frame.id);
+  await f.restart();
+  assert.deepEqual(await f.cluster(f.editor, confirmation), { status: 200, data: applied.data });
+  const undo = history(editor.draftScope, input.requestId, 'undo');
+  const undone = await f.cluster(f.editor, undo, { action: 'history' });
+  assert.equal(undone.status, 200, JSON.stringify(undone.data));
+  await checkScene(null);
+  const redo = history(editor.draftScope, undo.requestId, 'redo');
+  const redone = await f.cluster(f.editor, redo, { action: 'history' });
+  assert.equal(redone.status, 200, JSON.stringify(redone.data));
+  await checkScene(redo.requestId);
+});
+
+test('a change inside a branch invalidates preview, undo and redo, including a replacement with identical geometry', async t => {
+  const f = await fixture(t, [freeFrame, nestedFrame, child, second]);
+  const { draftScope } = await f.open(f.editor);
+  const owner = await f.open(f.owner);
+  const input = areaIntent(draftScope, [freeFrame, second]);
+  const { token } = await preview(f, input);
+  const rejected = async (body, action) => {
+    const before = await f.snapshot();
+    const records = counts(f);
+    assertError(await f.cluster(f.editor, body, { action }), 409, 'note_cluster_changed');
+    assert.deepEqual(await f.snapshot(), before);
+    assert.deepEqual(counts(f), records);
+  };
+  await mutate(owner, { kind: 'delete', objectId: child.id });
+  await mutate(owner, { kind: 'create', object: child });
+  await rejected({ ...input, previewToken: token });
+  const fresh = await preview(f, input);
+  assert.equal((await f.cluster(f.editor, { ...input, previewToken: fresh.token })).status, 201);
+  const undo = history(draftScope, input.requestId, 'undo');
+  // The frame deletion fails after the roots were detached. The entire batch must roll back.
+  await mutate(owner, { kind: 'create', object: { ...outside, frameParentId: input.requestId } });
+  const protectedScene = await f.snapshot();
+  assertError(await f.cluster(f.editor, history(draftScope, input.requestId, 'undo'), { action: 'history' }), 409, 'frame_has_children');
+  assert.deepEqual(await f.snapshot(), protectedScene);
+  await mutate(owner, { kind: 'delete', objectId: outside.id });
+  await mutate(owner, update(child.id, { x: child.x + 10 }));
+  await rejected(undo, 'history');
+  await mutate(owner, update(child.id, { x: child.x }));
+  assert.equal((await f.cluster(f.editor, undo, { action: 'history' })).status, 200);
+  await mutate(owner, { kind: 'create', object: { ...outside, frameParentId: freeFrame.id } });
+  await rejected(history(draftScope, undo.requestId, 'redo'), 'history');
+});
+
+test('even a sticky-only parent area is distinct from legacy previews and compact history', async t => {
+  const f = await fixture(t);
+  const { draftScope } = await f.open(f.editor);
+  const legacy = intent(draftScope);
+  const input = { ...legacy, parentArea: true };
+  const { token } = await preview(f, input);
+  const old = await preview(f, legacy);
+  assertError(await f.cluster(f.editor, { ...input, previewToken: old.token }), 409, 'note_cluster_changed');
+  assertError(await f.cluster(f.editor, { ...legacy, previewToken: token }), 409, 'note_cluster_changed');
+  assert.equal((await f.cluster(f.editor, { ...input, previewToken: token })).status, 201);
+  const db = new DatabaseSync(f.database.path, { readOnly: true });
+  try {
+    const row = db.prepare('SELECT state FROM board_note_cluster_receipts WHERE request_id = ?').get(input.requestId);
+    const state = JSON.parse(row.state);
+    assert.deepEqual(state.notes, [{ id: first.id }]);
+    assert.deepEqual(state.noteIds, input.noteIds);
+    const legacyAnchors = [first, second].map(({ id, type, x, y, w, h }) => ({
+      id, type, x, y, w, h, parentId: input.requestId, groupId: null, locked: false,
+      generation: db.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(f.boardId, id).created_revision,
+    }));
+    assert.notEqual(state.layoutDigest, noteClusterLayoutDigest(legacyAnchors));
+  } finally { db.close(); }
+});
+
+test('parent areas count all descendants and reserve one level and one object for the new frame', async t => {
+  const chain = (prefix, length) => Array.from({ length }, (_, i) => ({ ...freeFrame, id: prefix + i,
+    ...(i && { frameParentId: prefix + (i - 1) }) }));
+  const full = chain('niveau-', 12);
+  const deep = chain('profondeur-', 13);
+  const children = Array.from({ length: 186 }, (_, i) => sticky('objet-' + i, 50, { frameParentId: full[0].id }));
+  const f = await fixture(t, [...full, ...children, ...deep, second, outside]);
+  const { draftScope } = await f.open(f.editor);
+  const before = await f.snapshot();
+  for (const [objects, code] of [[[deep[0], second], 'frame_hierarchy_depth'], [[full[0], second, outside], 'frame_hierarchy_limit']]) {
+    assertError(await f.cluster(f.editor, areaIntent(draftScope, objects), { action: 'preview' }), 409, code);
+  }
+  assert.deepEqual(await f.snapshot(), before);
+  const input = areaIntent(draftScope, [full[0], second]);
+  const { token } = await preview(f, input);
+  const result = await f.cluster(f.editor, { ...input, previewToken: token });
+  assert.equal(result.status, 201, JSON.stringify(result.data));
+  assert.equal(result.data.receipt.lastRevision, before.revision + 3);
+  const undo = history(draftScope, input.requestId, 'undo');
+  assert.equal((await f.cluster(f.editor, undo, { action: 'history' })).status, 200);
+});
+
+test('parent area preview checks unsupported roots, locked descendants, private preparations and grids', async t => {
+  const bad = [sticky('invisible', 30, { opacity: 0 }), sticky('groupe', 60, { groupId: 'objets' }),
+    sticky('carte', 90, { type: 'rect', mindMapParentId: null }), sticky('trait', 120, { type: 'line' })];
+  const rotated = sticky('rotation', 90, { rotationActive: true, rotation: 15 });
+  const prepared = { ...freeFrame, id: 'atelier' };
+  const f = await fixture(t, [...bad, rotated, freeFrame, nestedFrame, { ...child, locked: true }, first, second, prepared]);
+  const { draftScope } = await f.open(f.editor);
+  const owner = await f.call(f.owner, '');
+  const headers = { 'X-MonApp-Account': f.owner.id };
+  const stage = await f.call(f.owner, '/frame-stages/' + prepared.id, { headers });
+  const saved = await f.call(f.owner, '/frame-stages/' + prepared.id, { method: 'PUT', headers,
+    body: { draftScope: owner.data.draftScope, frameRevision: stage.data.frameRevision, expectedVersion: null, notes: ['À venir'] } });
+  assert.equal(saved.status, 200);
+  const grid = await f.call(f.owner, '/grid-areas', { method: 'POST', headers,
+    body: { id: randomUUID(), draftScope: owner.data.draftScope, observedRevision: owner.data.revision,
+      areas: [{ id: 'grille', expected: null, next: { x: 0, y: 0, w: 240, text: 'Grille', noteIds: [first.id] } }],
+      notes: [{ id: first.id, expected: { x: first.x, y: first.y, w: first.w, h: first.h, parentId: null } }] } });
+  assert.equal(grid.status, 200, JSON.stringify(grid.data));
+  const linked = await f.call(f.owner, '/synced-copies', { method: 'POST', headers,
+    body: { id: randomUUID(), draftScope: owner.data.draftScope, sourceBoardId: f.boardId, sourceObjectId: second.id, x: 25, y: 30 } });
+  assert.equal(linked.status, 201, JSON.stringify(linked.data));
+  const before = await f.snapshot();
+  const tryRoot = object => f.cluster(f.editor, areaIntent(draftScope, [second, object]), { action: 'preview' });
+  for (const object of [...bad, first]) assertError(await tryRoot(object), 400, 'invalid_request');
+  assertError(await tryRoot(rotated), 409, 'note_cluster_changed');
+  assertError(await tryRoot(freeFrame), 409, 'object_locked');
+  assertError(await tryRoot(prepared), 409, 'frame_stage_protected');
+  assertError(await tryRoot({ id: 'grille' }), 409, 'grid_area_managed');
+  assertError(await tryRoot({ id: linked.data.copyId }), 409, 'synced_copy_read_only');
+  assert.deepEqual(await f.snapshot(), before);
+});
+
+test('a canvas reduction or a private round blocks both fresh and pending parent areas', async t => {
+  const f = await fixture(t);
+  const editor = await f.open(f.editor);
+  const owner = await f.open(f.owner);
+  const input = areaIntent(editor.draftScope, [first, second]);
+  const { token } = await preview(f, input);
+  const headers = { 'X-MonApp-Account': f.owner.id };
+  const resize = (expectedVersion, bounds) => f.call(f.owner, '/appearance/canvas-bounds',
+    { method: 'PATCH', headers, body: { draftScope: owner.draftScope, expectedVersion, bounds } });
+  const blocked = async code => {
+    const before = await f.snapshot();
+    assertError(await f.cluster(f.editor, input, { action: 'preview' }), 409, code);
+    assertError(await f.cluster(f.editor, { ...input, previewToken: token }), 409, code);
+    assert.deepEqual(await f.snapshot(), before);
+  };
+  assert.equal((await resize(0, { width: 1000, height: 600 })).status, 200);
+  await blocked('parent_area_out_of_bounds');
+  assert.equal((await resize(1, null)).status, 200);
+  const round = await f.call(f.owner, '/private-workshop', { method: 'POST', headers,
+    body: { action: 'start', anonymous: true, allowOthersToClose: false } });
+  assert.equal(round.status, 200);
+  await blocked('frame_drop_private_workshop');
 });

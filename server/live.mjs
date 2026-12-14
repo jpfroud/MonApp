@@ -171,6 +171,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.pictogramColorPrincipal && { pictogramColors: true }),
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
       ...(client.selectionLockBatches && { selectionLockBatches: true }),
+      ...(client.parentAreas && { parentAreas: true }),
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
       ...(client.imageSizeBatches && { imageSizeBatches: true }),
       ...(client.textResize && { textResize: true }),
@@ -1463,6 +1464,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const workshopShapePaste = url.searchParams.getAll('workshopShapePaste');
       const stickyLockBatches = url.searchParams.getAll('stickyLockBatches');
       const selectionLockBatches = url.searchParams.getAll('selectionLockBatches');
+      const parentAreas = url.searchParams.getAll('parentAreas');
       const stickyUnlockAll = url.searchParams.getAll('stickyUnlockAll');
       const pictogramColors = url.searchParams.getAll('pictogramColors');
       const imageSizeBatches = url.searchParams.getAll('imageSizeBatches');
@@ -1530,6 +1532,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           && workshopShapePaste.length === 1 && workshopShapePaste[0] === '1',
         stickyLockBatches: accounts.length === 1 && stickyLockBatches.length === 1 && stickyLockBatches[0] === '1',
         selectionLockBatches: accounts.length === 1 && selectionLockBatches.length === 1 && selectionLockBatches[0] === '1',
+        parentAreas: accounts.length === 1 && parentAreas.length === 1 && parentAreas[0] === '1',
         stickyUnlockAll: accounts.length === 1 && stickyUnlockAll.length === 1 && stickyUnlockAll[0] === '1',
         textResize: accounts.length === 1 && textResize.length === 1 && textResize[0] === '1',
         pictogramColorPrincipal: accounts.length === 1 && pictogramColors.length === 1 && pictogramColors[0] === '1'

@@ -3,12 +3,13 @@ import { frameHierarchyLimits } from './frame-hierarchy.mjs';
 
 export const maximumClusterNotes = frameHierarchyLimits.members - 1;
 const frameMargin = 32;
+const parentAreaTypes = new Set(['sticky', 'text', 'rect', 'ellipse', 'image', 'frame']);
 
 export function planNoteCluster(notes, options) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
     throw invalid(`Sélectionnez entre 2 et ${maximumClusterNotes} notes.`);
   }
-  const { frameId, title } = requireRecord(options);
+  const { frameId, title, parentArea } = requireRecord(options);
   const id = identifier(frameId);
   const text = requiredText(title, 'Le titre du cadre', 120);
   const ids = new Set([id]);
@@ -20,7 +21,13 @@ export function planNoteCluster(notes, options) {
 
   for (const candidate of notes) {
     const note = requireRecord(candidate);
-    if (note.type !== 'sticky' || note.frameParentId != null || note.groupId != null) {
+    if (parentArea) {
+      if (!parentAreaTypes.has(note.type) || note.frameParentId != null || note.groupId != null
+        || note.fromId || note.toId || Object.hasOwn(note, 'mindMapParentId') || note.rotationActive || note.gridArea
+        || note.opacity === 0 || note.w <= 0 || note.h <= 0) {
+        throw invalid('Sélectionnez des objets visibles et autonomes ou des cadres libres.');
+      }
+    } else if (note.type !== 'sticky' || note.frameParentId != null || note.groupId != null) {
       throw invalid('Sélectionnez des notes à la racine du tableau et hors des groupes existants.');
     }
     const { id: noteId, x, y, w, h, locked } = boardObjectInput({
