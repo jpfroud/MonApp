@@ -108,12 +108,15 @@ test('a sticky becomes a paragraph from the context menu and history restores it
   await expect.poll(async () => (await scene()).objects.map(({ type }) => type)).toEqual(['text', 'text']);
 });
 
-for (const type of ['rect', 'ellipse']) {
-  test(`a simple ${type} becomes a sticky and history restores its native outline and label`, async ({ page }) => {
+for (const [type, target] of [['rect', 'sticky'], ['ellipse', 'sticky'], ['rect', 'text'], ['ellipse', 'text']]) {
+  const name = target === 'sticky' ? 'sticky' : 'paragraph';
+  test(`a simple ${type} becomes a ${name} and history restores its native outline and label`, async ({ page }) => {
     await registerByApi(page, 'Noa forme');
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const object = { id: randomUUID(), type, text: 'Repère à transformer', color: '#5739a5', linkUrl: 'https://example.test/forme',
-      strokeWidth: 3, x: -110, y: -70, w: 230, h: 140 };
+      strokeWidth: 3, x: -110, y: -70, w: 230, h: 140,
+      ...(target === 'text' && type === 'rect' && { shape: 'rounded-rectangle', fill: '#ffffff', stroke: '#111111',
+        fontSize: 21, textColor: '#0b6d77', textAlign: 'center', fontStyle: 'italic' }) };
     const format = { version: 1, label: { basis: object.text,
       runs: [{ start: 0, end: 6, underline: true, link: 'https://example.test/repere' }] } };
     const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
@@ -127,8 +130,11 @@ for (const type of ['rect', 'ellipse']) {
     const path = `/api/boards/${board.id}`;
     const scene = async () => (await page.request.get(path)).json();
     const before = await scene();
-    const sticky = { ...before.objects[0], type: 'sticky', textAlign: 'left', fill: '#fff1a5', stroke: object.color,
-      ...(type === 'ellipse' && { shape: 'ellipse' }) };
+    const { color, stroke, strokeWidth, fill, shape, ...label } = before.objects[0];
+    const converted = target === 'sticky'
+      ? { ...before.objects[0], type: 'sticky', textAlign: 'left', fill: '#fff1a5', stroke: color,
+        ...(type === 'ellipse' && { shape: 'ellipse' }) }
+      : { ...label, type: 'text', fontSize: object.fontSize ?? 17, textColor: object.textColor ?? '#29263d' };
     const archive = async () => {
       const request = await page.request.get(path + '/native-archive', { headers });
       expect(request.status()).toBe(200);
@@ -139,23 +145,29 @@ for (const type of ['rect', 'ellipse']) {
     const canvas = page.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
     const point = { x: bounds.width / 2 + object.x + object.w / 2, y: bounds.height / 2 + object.y + object.h / 2 };
+    const action = target === 'sticky' ? 'Convertir en post-it' : 'Convertir en paragraphe';
+    const other = target === 'sticky' ? 'Convertir en paragraphe' : 'Convertir en post-it';
     if (type === 'rect') {
       await canvas.click({ position: point });
-      await button(page, 'Convertir en post-it').click();
+      await expect(button(page, other)).toBeVisible();
+      await button(page, action).click();
     } else {
       await canvas.click({ button: 'right', position: point });
       const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-      await menu.getByRole('menuitem', { name: 'Convertir en post-it', exact: true }).click();
+      await expect(menu.getByRole('menuitem', { name: other, exact: true })).toBeVisible();
+      await menu.getByRole('menuitem', { name: action, exact: true }).click();
     }
-    await expect(button(page, 'Convertir en paragraphe')).toBeVisible();
-    await expect.poll(async () => (await scene()).objects).toEqual([sticky]);
+    await expect(button(page, 'Convertir en forme')).toBeVisible();
+    await expect(button(page, other)).toBeVisible();
+    await expect.poll(async () => (await scene()).objects).toEqual([converted]);
+    expect((await scene()).revision).toBe(before.revision + 1);
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Annuler (Ctrl+Z)').click();
-    await expect(button(page, 'Convertir en post-it')).toBeVisible();
+    await expect(button(page, action)).toBeVisible();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
-    await expect.poll(async () => (await scene()).objects).toEqual([sticky]);
+    await expect.poll(async () => (await scene()).objects).toEqual([converted]);
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
     await canvas.focus();

@@ -430,7 +430,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     stickyUnlockAll?: true;
     imageSizeBatches?: true;
     tableIndependentCopies?: true;
-    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
+    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-canvas-bounds'; canvasBounds: BoardCanvasBoundsState }

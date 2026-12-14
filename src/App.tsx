@@ -1873,6 +1873,7 @@ interface SyncState {
   objectTypeConversions: boolean;
   objectShapeConversions: boolean;
   objectShapeConversionTargets: boolean;
+  objectShapeParagraphs: boolean;
   frameAppearance: boolean;
   frameObjectDrops: boolean;
   frameObjectDropBatches: boolean;
@@ -3451,6 +3452,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
+    objectShapeParagraphs: false,
     frameAppearance: false,
     frameObjectDrops: false, frameObjectDropBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
@@ -4235,6 +4237,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.objectTypeConversions = false;
       state.objectShapeConversions = false;
       state.objectShapeConversionTargets = false;
+      state.objectShapeParagraphs = false;
       state.shapeRotation = false;
       state.labelRotation = false;
       state.presentationOutline = false;
@@ -4324,7 +4327,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         richTextCellLinks: '1',
         richCopy: '1', objectDragCopies: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
         noteStyleResets: '1', noteTextStyleResets: '1', objectConversionTagReset: '1', objectShapeConversions: '1',
-        objectShapeConversionTargets: '1',
+        objectShapeConversionTargets: '1', objectShapeParagraphs: '1',
         presentationOutline: '1',
         presentationOutlineOrder: '1',
         presentationOutlineParagraphs: '1',
@@ -4573,6 +4576,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.objectTypeConversions = false;
         state.objectShapeConversions = false;
         state.objectShapeConversionTargets = false;
+        state.objectShapeParagraphs = false;
         state.frameObjectDrops = false;
         state.frameObjectDropBatches = false;
         state.gridAreas = false;
@@ -4855,6 +4859,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.objectTypeConversions = data.objectTypeConversions === true;
             state.objectShapeConversions = data.objectShapeConversions === true;
             state.objectShapeConversionTargets = data.objectShapeConversionTargets === true;
+            state.objectShapeParagraphs = data.objectShapeParagraphs === true && state.objectShapeConversionTargets;
             state.tableFieldEdits = data.tableFieldEdits === true;
             state.tableRowFormulas = data.tableRowFormulas === true;
             state.tableRowRelations = data.tableRowRelations === true;
@@ -7369,12 +7374,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [sendWorkshopCopy, sync]);
 
   const convertSelectedObject = useCallback(async (objectId: string, expectedType: ConversionObject['type'],
-    { direction, history, shapeTarget }: { direction?: 'undo' | 'redo'; history?: HistoryEntry; shapeTarget?: 'rect' | 'ellipse' } = {}) => {
+    { direction, history, destination }: { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionObject['type'] }) => {
     const saved = history?.objectConversion;
     const scope = sync.draftScope;
-    const target = saved?.previousType ?? shapeTarget ?? (expectedType === 'sticky' ? 'text' : 'sticky');
-    const shapeTargetConversion = Boolean(shapeTarget || saved?.shapeTargetConversion);
+    const target = saved?.previousType ?? destination;
+    if (!target) return;
+    const shapeTargetConversion = isConversionShapeType(destination) || Boolean(saved?.shapeTargetConversion);
     const shapeConversion = isConversionShapeType(expectedType) || isConversionShapeType(target);
+    const shapeParagraphConversion = !shapeTargetConversion && shapeConversion && (target === 'text' || expectedType === 'text');
     if (!canEdit || !sync.objectTypeConversions || !sync.ready || !sync.writeAllowed || !scope || sync.terminal
       || cursorChatPrivate.current || navigationFrame || presenting || breakoutNavigation.current || logoutPending.current
       || !checkOrganizationProof.current() || socket.current?.readyState !== WebSocket.OPEN || (saved && saved.draftScope !== scope)) {
@@ -7382,7 +7389,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     if (shapeConversion && (!sync.objectShapeConversions || !sync.richTextLists || !sync.richTextLinks || !workshopToolAllowed('shapes')
-      || (shapeTargetConversion && !sync.objectShapeConversionTargets))) {
+      || (shapeTargetConversion && !sync.objectShapeConversionTargets) || (shapeParagraphConversion && !sync.objectShapeParagraphs))) {
       setNotice('Rouvrez le tableau avec les outils de formes et le texte enrichi pour convertir cet objet.');
       return;
     }
@@ -11676,6 +11683,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && workshopShapesAllowed && isShapeConversionSource(object) && canConvertObject(object);
   }
 
+  function directConversions(object: BoardObject | undefined) {
+    if (!canConvertObject(object)) return [];
+    const actions = [];
+    if (object.type !== 'sticky') actions.push({ label: 'Convertir en post-it', icon: 'note' as const,
+      run: () => void convertSelectedObject(object.id, object.type, { destination: 'sticky' }) });
+    if (object.type === 'sticky' || (isConversionShapeType(object.type) && sync.objectShapeParagraphs)) {
+      actions.push({ label: 'Convertir en paragraphe', icon: 'text' as const,
+        run: () => void convertSelectedObject(object.id, object.type, { destination: 'text' }) });
+    }
+    return actions;
+  }
+
   function canRotateShape(object: BoardObject | undefined): object is RotatableObject {
     return Boolean(object && canEdit && rotationAvailable(sync, object.type) && sync.ready && sync.writeAllowed && !sync.terminal
       && !privateRoundActive && !navigationFrame && (!declaredCanvasBounds || object.rotationActive === true)
@@ -11939,7 +11958,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return ([['rect', 'Rectangle', 'rectangle'], ['ellipse', 'Ellipse', 'ellipse']] as const).map(([shapeTarget, label, icon]) => ({
           label, icon: <Icon name={icon} size={16}/>, run: () => {
             focusBoardSurface();
-            void convertSelectedObject(single.id, single.type, { shapeTarget });
+            void convertSelectedObject(single.id, single.type, { destination: shapeTarget });
           },
         }));
       }
@@ -11962,11 +11981,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         add('Objet', 'Ajouter au plan de présentation', 'layers', () => changePresentationOutline('add', single.id));
       }
       if (canRotateShape(single)) add('Objet', objectRotationLabel(single), 'redo', () => openShapeRotation(single));
-      if (canConvertObject(single)) {
-        const note = single.type === 'sticky';
-        add('Objet', note ? 'Convertir en paragraphe' : 'Convertir en post-it', note ? 'text' : 'note',
-          () => void convertSelectedObject(single.id, single.type));
-      }
+      for (const { label, icon, run } of directConversions(single)) add('Objet', label, icon, run);
       if (canConvertToShape(single)) add('Objet', 'Convertir en forme', 'rectangle', () => {
         const { objectId, point, clientX, clientY } = context;
         setBoardContext({ objectId, point, clientX, clientY, shapeTargetSource: single.type });
@@ -12235,12 +12250,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onActivate={anchor => openSelectionMenu(anchor, 'image-size')}/>}
         {selectedIds.length === 1 && canRotateShape(formattingTarget) &&
           <IconButton icon="redo" label={objectRotationLabel(formattingTarget)} onClick={event => openShapeRotation(formattingTarget, event.currentTarget)}/>}
-        {selectedIds.length === 1 && canConvertObject(formattingTarget) &&
-          <IconButton icon={formattingTarget.type === 'sticky' ? 'text' : 'note'}
-            label={formattingTarget.type === 'sticky' ? 'Convertir en paragraphe' : 'Convertir en post-it'} onClick={() => {
+        {selectedIds.length === 1 && directConversions(formattingTarget).map(({ label, icon, run }) =>
+          <IconButton key={label} icon={icon} label={label} onClick={() => {
             focusBoardSurface();
-            void convertSelectedObject(formattingTarget.id, formattingTarget.type);
-          }}/>}
+            run();
+          }}/>)}
         {selectedIds.length === 1 && canConvertToShape(formattingTarget) &&
           <SelectionMenuButton label="Convertir en forme" icon="rectangle" large={canvasTouchInput}
             expanded={Boolean(boardContext?.anchor && boardContext.shapeTargetSource && selectionContextValid)}

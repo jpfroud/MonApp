@@ -40,6 +40,19 @@ export function shapeNoteStyle(object) {
   };
 }
 
+export function shapeParagraphStyle(object) {
+  // The legacy color describes a shape's outline. Preserve the label's own defaults on a bare paragraph.
+  return {
+    ...(object.color !== undefined && { color: null }),
+    ...(object.fill !== undefined && { fill: null }),
+    ...(object.stroke !== undefined && { stroke: null }),
+    ...(object.strokeWidth !== undefined && { strokeWidth: null }),
+    ...(object.shape !== undefined && { shape: null }),
+    ...(object.textColor === undefined && { textColor: '#29263d' }),
+    ...(object.fontSize === undefined && { fontSize: 17 }),
+  };
+}
+
 export function formatAsShape(object, target) {
   const shape = target === 'ellipse' ? 'ellipse' : 'rectangle';
   if (object.type === 'text') {
@@ -64,7 +77,7 @@ export function objectConversionInput(value) {
   const object = boardObjectInput(currentObject);
   const permitted = object.type === 'sticky' ? target === 'text' || isConversionShapeType(target)
     : object.type === 'text' ? target === 'sticky' || isConversionShapeType(target)
-      : isConversionShapeType(object.type) && (target === 'sticky' || (target === 'text' && previousId !== undefined));
+      : isConversionShapeType(object.type) && (target === 'sticky' || target === 'text');
   if (!permitted) throw invalid('Ce changement de type est invalide.');
   const format = normalizeEditableLabelFormat(currentFormat, object.text ?? null, { lists: true, links: true });
   return { requestId: identifier(requestId), draftScope: identifier(draftScope), observedRevision, currentObject: object, currentFormat: format, target,

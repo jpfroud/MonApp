@@ -1337,9 +1337,9 @@ export function createMonAppServer({
         const objectId = identifier(segment(itemId));
         const input = objectConversionInput(await readJson(request, false, 96 * 1024));
         requirePrincipalSession(request, principal);
-        const { receipt, commit, shapeConversion, shapeTargetConversion } = store.convertBoardObject(boardId, user.id, objectId, input, principal);
-        if (commit) live.publishObjectConversion(boardId, commit, { shapeConversion, shapeTargetConversion });
-        return json(response, commit ? 201 : 200, { receipt });
+        const result = store.convertBoardObject(boardId, user.id, objectId, input, principal);
+        if (result.commit) live.publishObjectConversion(boardId, result);
+        return json(response, result.commit ? 201 : 200, { receipt: result.receipt });
       }
       case 'sticky-reactions': {
         if (!itemId || (method !== 'GET' && method !== 'PUT' && method !== 'PATCH')) break;

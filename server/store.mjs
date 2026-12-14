@@ -53,7 +53,7 @@ import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, sh
 import { isTextBackgroundTarget } from './text-background.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
-  paragraphNoteStyle, shapeNoteStyle } from './board-object-conversion.mjs';
+  paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
 import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive } from './board-archive.mjs';
 import { boardRetentionSchema, boardUnderRetentionHold, createBoardRetention } from './board-retention.mjs';
@@ -1225,7 +1225,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
         }
         const resetsFontSize = operation.patch.fontSize === null;
-        if (resetsFontSize && object.type !== 'sticky') throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
+        const restoresShapeSize = objectTypeConversion && object.type === 'text' && isConversionShapeType(operation.patch.type);
+        if (resetsFontSize && object.type !== 'sticky' && !restoresShapeSize) throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
         const changesNoteFontSize = object.type === 'sticky' && operation.patch.fontSize !== undefined;
         const updatesTableFields = Object.hasOwn(operation.patch, 'tableFields');
         if (updatesTableFields && (object.type !== 'table' || operation.expectedText === undefined || !operation.expectedTableFields ||
@@ -2945,18 +2946,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const scopeHash = createHash('sha256').update(draftScope).digest('hex');
       const stateDigest = object => createHash('sha256').update(signature([object, format])).digest('hex');
       let shapeTargetConversion = isConversionShapeType(target);
+      let shapeParagraphConversion = isConversionShapeType(original.type) && target === 'text';
       let style;
       if (previousId) {
         const previous = statement.operationById.get(boardId, userId, previousId, draftScope, previousId);
         const preceding = previous?.payload && JSON.parse(previous.payload);
         const proof = preceding?.objectTypeConversion;
         const priorType = proof?.sourceType ?? (preceding?.patch?.type === 'sticky' ? 'text' : 'sticky');
+        shapeParagraphConversion = proof?.shapeParagraphDigest !== undefined;
         if (!proof || target !== priorType || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || proof.generation !== row.created_revision
-          || preceding.patch.type !== original.type || proof.afterDigest !== stateDigest(original)
+          || preceding.patch.type !== original.type || (proof.shapeParagraphDigest ?? proof.afterDigest) !== stateDigest(original)
+          || (shapeParagraphConversion && original.type === 'text' && visibleTextBackground(boardId, objectId, row.created_revision))
           || statement.conversionContinued.get(boardId, userId, previousId)) throw conversionChanged();
         style = proof.inverseStyle;
         shapeTargetConversion = proof.shapeTargetConversion === true;
       } else if (shapeTargetConversion) style = formatAsShape(original, target);
+      else if (shapeParagraphConversion) style = shapeParagraphStyle(original);
       else if (original.type === 'sticky') style = noteParagraphStyle(original);
       else if (shapeConversion) style = shapeNoteStyle(original);
       else style = paragraphNoteStyle(original);
@@ -2969,15 +2974,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       const approved = boardObjectInput(next);
       const op = { id: requestId, kind: 'update', objectId, patch };
+      // Older binaries check afterDigest. They must reject inverses with the new style reset rules.
+      const digestField = shapeParagraphConversion ? 'shapeParagraphDigest' : 'afterDigest';
       const payload = signature({ ...op, objectTypeConversion: { requestDigest, scopeHash, sourceType: original.type, inverseStyle,
-        generation: row.created_revision, afterDigest: stateDigest(approved), ...(previousId && { previousId }),
+        generation: row.created_revision, [digestField]: stateDigest(approved), ...(previousId && { previousId }),
         ...(shapeTargetConversion && { shapeTargetConversion: true }) } });
       const time = revisionTime();
       const revision = board.revision + 1;
       boardRichText.withPermit(boardId, objectId, () =>
         writeOperation(boardId, userId, op, payload, revision, time, { requireUnlocked: true, objectTypeConversion: true }));
       statement.updateRevision.run(revision, time, boardId);
-      return { receipt: { requestId, objectId, revision, type: target }, commit: { op, revision, userId }, shapeConversion, shapeTargetConversion };
+      return { receipt: { requestId, objectId, revision, type: target }, commit: { op, revision, userId },
+        shapeConversion, shapeTargetConversion, shapeParagraphConversion };
     });
   }
 
