@@ -11672,19 +11672,23 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(category === 'text-alignment' && { textAlignment: true }) });
   }
 
-  function canConvertObject(object: BoardObject | undefined): object is ConversionObject {
+  function supportsConversion(object: BoardObject | undefined): object is ConversionObject {
     return canEdit && sync.objectTypeConversions && sync.ready && sync.writeAllowed && !privateRoundActive && !navigationFrame
-      && isConvertibleBoardObject(object) && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id)
+      && isConvertibleBoardObject(object) && !linkedCopyIds.has(object.id)
       && (!isConversionShapeType(object.type) || (sync.objectShapeConversions && sync.richTextLists && sync.richTextLinks && workshopShapesAllowed));
   }
 
-  function canConvertToShape(object: BoardObject | undefined): object is BoardObject & { type: 'text' | 'sticky' } {
+  function supportsShapeConversion(object: BoardObject | undefined): object is BoardObject & { type: 'text' | 'sticky' } {
     return sync.objectShapeConversionTargets && sync.objectShapeConversions && sync.richTextLists && sync.richTextLinks
-      && workshopShapesAllowed && isShapeConversionSource(object) && canConvertObject(object);
+      && workshopShapesAllowed && isShapeConversionSource(object) && supportsConversion(object);
   }
 
-  function directConversions(object: BoardObject | undefined) {
-    if (!canConvertObject(object)) return [];
+  function canConvertToShape(object: BoardObject | undefined): object is BoardObject & { type: 'text' | 'sticky' } {
+    return supportsShapeConversion(object) && !sync.pendingByObject.has(object.id);
+  }
+
+  function directConversions(object: BoardObject | undefined, surface: 'menu' | 'toolbar') {
+    if (!supportsConversion(object) || (surface === 'menu' && sync.pendingByObject.has(object.id))) return [];
     const actions = [];
     if (object.type !== 'sticky') actions.push({ label: 'Convertir en post-it', icon: 'note' as const,
       run: () => void convertSelectedObject(object.id, object.type, { destination: 'sticky' }) });
@@ -11695,11 +11699,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return actions;
   }
 
-  function canRotateShape(object: BoardObject | undefined): object is RotatableObject {
+  function supportsRotation(object: BoardObject | undefined): object is RotatableObject {
     return Boolean(object && canEdit && rotationAvailable(sync, object.type) && sync.ready && sync.writeAllowed && !sync.terminal
       && !privateRoundActive && !navigationFrame && (!declaredCanvasBounds || object.rotationActive === true)
-      && !object.locked && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id)
-      && isShapeRotationTarget(object));
+      && !object.locked && !linkedCopyIds.has(object.id) && isShapeRotationTarget(object));
+  }
+
+  function canRotateShape(object: BoardObject | undefined): object is RotatableObject {
+    return supportsRotation(object) && !sync.pendingByObject.has(object.id);
   }
 
   function openShapeRotation(shape: BoardObject, trigger?: HTMLElement) {
@@ -11781,9 +11788,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && !object.locked && !linkedCopyIds.has(object.id);
   }
 
-  function canChangeShape(object: BoardObject | undefined): object is BoardObject {
+  function supportsShapeChange(object: BoardObject | undefined): object is BoardObject {
     return Boolean(object && canEdit && workshopShapesAllowed && !privateRoundActive && isShape(object) && !object.locked
-      && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id));
+      && !linkedCopyIds.has(object.id));
+  }
+
+  function canChangeShape(object: BoardObject | undefined): object is BoardObject {
+    return supportsShapeChange(object) && !sync.pendingByObject.has(object.id);
   }
 
   function connectorAttachmentSource(connector?: BoardObject) {
@@ -11981,7 +11992,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         add('Objet', 'Ajouter au plan de présentation', 'layers', () => changePresentationOutline('add', single.id));
       }
       if (canRotateShape(single)) add('Objet', objectRotationLabel(single), 'redo', () => openShapeRotation(single));
-      for (const { label, icon, run } of directConversions(single)) add('Objet', label, icon, run);
+      for (const { label, icon, run } of directConversions(single, 'menu')) add('Objet', label, icon, run);
       if (canConvertToShape(single)) add('Objet', 'Convertir en forme', 'rectangle', () => {
         const { objectId, point, clientX, clientY } = context;
         setBoardContext({ objectId, point, clientX, clientY, shapeTargetSource: single.type });
@@ -12103,6 +12114,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && !selected.locked && sync.frameAppearance ? selected : undefined;
   const zoneStyleScope = sync.draftScope;
   const zoneStyleRevision = scene.observedRevision ?? sync.revision;
+  // Keep the anchor and hit targets stable while the server acknowledges a drag.
+  const transformPending = Boolean(formattingTarget && sync.pendingByObject.has(formattingTarget.id));
   const toolbarNote = formattingTarget?.type === 'sticky' ? formattingTarget : undefined;
   const lockSelection = getSelection();
   const canFormatStickySelection = canPlaceNote && canReplicateContent && (sync.stickyFillBatches || sync.stickyTextSizeBatches)
@@ -12234,7 +12247,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onClick={event => void openImageCrop(cropToolbarImage, event.currentTarget)}/>}
         {attachmentToolbar && <IconButton icon="connector" label="Raccorder une extrémité"
           onClick={() => openConnectorAttachment(attachmentToolbar.connector)}/>}
-        {canChangeShape(formattingTarget) && <IconButton icon="rectangle" label="Changer la forme"
+        {supportsShapeChange(formattingTarget) && <IconButton disabled={transformPending} icon="rectangle" label="Changer la forme"
           onClick={() => openShapeChange(formattingTarget)}/>}
         {canFormatObjectText(formattingTarget) && <SelectionMenuButton label="Alignement du texte" icon="alignText" large={canvasTouchInput}
           expanded={Boolean(boardContext?.anchor && boardContext.textAlignment && selectionContextValid)}
@@ -12248,15 +12261,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {imageSizeAvailable && <SelectionMenuButton label="Ajuster les images" icon="expand" large={canvasTouchInput}
           expanded={Boolean(boardContext?.anchor && boardContext.arrangement === 'image-size' && selectionContextValid)}
           onActivate={anchor => openSelectionMenu(anchor, 'image-size')}/>}
-        {selectedIds.length === 1 && canRotateShape(formattingTarget) &&
-          <IconButton icon="redo" label={objectRotationLabel(formattingTarget)} onClick={event => openShapeRotation(formattingTarget, event.currentTarget)}/>}
-        {selectedIds.length === 1 && directConversions(formattingTarget).map(({ label, icon, run }) =>
-          <IconButton key={label} icon={icon} label={label} onClick={() => {
+        {selectedIds.length === 1 && supportsRotation(formattingTarget) &&
+          <IconButton disabled={transformPending} icon="redo" label={objectRotationLabel(formattingTarget)} onClick={event => openShapeRotation(formattingTarget, event.currentTarget)}/>}
+        {selectedIds.length === 1 && directConversions(formattingTarget, 'toolbar').map(({ label, icon, run }) =>
+          <IconButton disabled={transformPending} key={label} icon={icon} label={label} onClick={() => {
             focusBoardSurface();
             run();
           }}/>)}
-        {selectedIds.length === 1 && canConvertToShape(formattingTarget) &&
-          <SelectionMenuButton label="Convertir en forme" icon="rectangle" large={canvasTouchInput}
+        {selectedIds.length === 1 && supportsShapeConversion(formattingTarget) &&
+          <SelectionMenuButton disabled={transformPending} label="Convertir en forme" icon="rectangle" large={canvasTouchInput}
             expanded={Boolean(boardContext?.anchor && boardContext.shapeTargetSource && selectionContextValid)}
             onActivate={anchor => openSelectionMenu(anchor, 'shape')}/>}
         {selectedReactionSummary && selected && <button className="icon-button" type="button" aria-label="Réactions du post-it"

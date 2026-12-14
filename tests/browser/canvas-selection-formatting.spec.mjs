@@ -86,6 +86,15 @@ test('formatting follows the painted selection and stays out of inline editing a
   const note = { ...initialNote, id: randomUUID() };
   const locked = { ...initialNote, id: randomUUID(), x: 220, y: 92, locked: true };
   const boardId = await importedBoard(page, [note, locked]);
+  let hold = false;
+  const responses = [];
+  await page.routeWebSocket(url => url.pathname === '/api/boards/' + boardId + '/live', socket => {
+    const server = socket.connectToServer();
+    server.onMessage(raw => {
+      if (hold) responses.push(() => socket.send(raw));
+      else socket.send(raw);
+    });
+  });
   const canvas = await openBoard(page, boardId);
   const origin = await screenPoint(canvas, { x: note.x + note.w / 2, y: note.y + note.h / 2 });
   await page.mouse.click(origin.x, origin.y);
@@ -94,6 +103,10 @@ test('formatting follows the painted selection and stays out of inline editing a
   const before = await toolbar.boundingBox();
   expect(before).toBeTruthy();
 
+  const transforms = ['Rotation du post-it', 'Convertir en paragraphe', 'Convertir en forme']
+    .map(name => toolbar.getByRole('button', { name, exact: true }));
+  for (const control of transforms) await expect(control).toBeEnabled();
+  hold = true;
   const shift = { x: 174, y: 84 };
   await page.mouse.move(origin.x, origin.y);
   await page.mouse.down();
@@ -105,6 +118,13 @@ test('formatting follows the painted selection and stays out of inline editing a
   expect(after).toBeTruthy();
   expect(after.x - before.x).toBeCloseTo(shift.x, 0);
   expect(after.y - before.y).toBeCloseTo(shift.y, 0);
+  expect(after.width).toBe(before.width);
+  for (const control of transforms) await expect(control).toBeDisabled();
+  await expect.poll(() => responses.length).toBeGreaterThan(0);
+  hold = false;
+  for (const release of responses) release();
+  for (const control of transforms) await expect(control).toBeEnabled();
+  expect(await toolbar.boundingBox()).toEqual(after);
 
   await page.mouse.dblclick(origin.x + shift.x, origin.y + shift.y);
   await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
