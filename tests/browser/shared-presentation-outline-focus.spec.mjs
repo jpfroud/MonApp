@@ -7,8 +7,8 @@ import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs'
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const previousAssets = process.env.MONAPP_PARAGRAPH_FOCUS_PREVIOUS_DIST;
 
-async function useHistoricalClient(page, baseURL) {
-  if (previousAssets) {
+async function useHistoricalClient(page, baseURL, kind) {
+  if (kind === 'text' && previousAssets) {
     const assets = resolve(previousAssets, 'assets');
     const legacy = new Set(await readdir(assets));
     const entry = html => /src="\/assets\/(index-[\w-]+\.js)"/u.exec(html)?.[1];
@@ -26,16 +26,16 @@ async function useHistoricalClient(page, baseURL) {
     });
     return;
   }
-  await page.addInitScript(() => {
+  await page.addInitScript(capability => {
     const Socket = window.WebSocket;
     window.WebSocket = class extends Socket {
       constructor(url, protocols) {
         const legacy = new URL(url, location.href);
-        legacy.searchParams.delete('presentationOutlineParagraphFocus');
+        legacy.searchParams.delete(capability);
         super(legacy, protocols);
       }
     };
-  });
+  }, kind === 'frame' ? 'presentationOutlineFrameFocus' : 'presentationOutlineParagraphFocus');
 }
 
 function watchPresentation(page, path) {
@@ -69,12 +69,15 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     const [, readerEmail, observerEmail] = await Promise.all([
       registerByApi(owner, 'Sacha Animation'), registerByApi(reader, 'Camille Lecture'), registerByApi(observer, 'Dany Observation'),
     ]);
-    if (!capableObserver) await useHistoricalClient(observer, baseURL);
+    if (!capableObserver) await useHistoricalClient(observer, baseURL, kind);
     const frame = { id: randomUUID(), type: 'frame', text: 'Introduction', x: -850, y: -350, w: 360, h: 240 };
-    const note = { id: randomUUID(), type: kind, text: kind === 'text' ? 'Rappel des décisions' : 'Point de décision', x: 700, y: 430, w: 220, h: 110,
-      rotation: 40, rotationActive: true };
+    const note = { id: randomUUID(), type: kind, x: 700, y: 430, ...(kind === 'frame'
+      ? { text: 'Étude en groupe', w: 1400, h: 940 }
+      : { text: kind === 'text' ? 'Rappel des décisions' : 'Point de décision', w: 220, h: 110, rotation: 40, rotationActive: true }) };
+    const children = kind === 'frame' ? [{ id: randomUUID(), type: 'sticky', text: 'Relire ensemble', x: 780, y: 480,
+      w: 190, h: 160, frameParentId: note.id }] : [];
     const center = { x: note.x + note.w / 2, y: note.y + note.h / 2 };
-    const imported = await owner.request.post('/api/boards/import', { data: { name: 'Présentation commune', objects: [frame, note] } });
+    const imported = await owner.request.post('/api/boards/import', { data: { name: 'Présentation commune', objects: [frame, note, ...children] } });
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();
     const path = `/api/boards/${board.id}`;
@@ -96,14 +99,19 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     await expect.poll(() => hosting.snapshot?.presentationOutlineFocus).toBe(true);
     await expect.poll(() => hosting.snapshot?.presentationOutlineParagraphFocus).toBe(true);
     await expect.poll(() => reading.snapshot?.presentationOutlineParagraphFocus).toBe(true);
-    const headers = { 'X-MonApp-Account': hosting.account, ...(kind === 'text' && { 'X-MonApp-Outline-Paragraphs': '1' }) };
+    if (kind === 'frame') {
+      expect(hosting.snapshot.presentationOutlineFrameFocus).toBe(true);
+      expect(reading.snapshot.presentationOutlineFrameFocus).toBe(true);
+    }
+    const headers = { 'X-MonApp-Account': hosting.account, ...(kind !== 'sticky' && { 'X-MonApp-Outline-Paragraphs': '1' }),
+      ...(kind === 'frame' && { 'X-MonApp-Outline-Frames': '1' }) };
     const outlinePath = path + '/presentation-outline';
     const outlineResponse = await owner.request.get(outlinePath, { headers });
     expect(outlineResponse.status()).toBe(200);
     const { outline } = await outlineResponse.json();
     const added = await owner.request.patch(outlinePath, { headers, data: {
       action: 'add', objectId: note.id, observedRevision: before.revision, expectedVersion: outline.version,
-      draftScope: hosting.snapshot.draftScope, ...(kind === 'text' && { kind }),
+      draftScope: hosting.snapshot.draftScope, ...(kind !== 'sticky' && { kind }),
     } });
     expect(added.status()).toBe(200);
     const { outline: pinned } = await added.json();
@@ -121,17 +129,28 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     await expect(button(plan, `Retirer ${note.text}`)).toHaveCount(0);
     const target = button(plan, `Présenter ${note.text}`);
     await expect(target).toBeVisible();
+    if (kind === 'frame') {
+      await button(plan, 'Tuiles').click();
+      await expect(target.locator('.presentation-outline-area rect')).toHaveCount(children.length);
+    }
     if (testInfo.project.name === 'chromium') await owner.screenshot({ path: testInfo.outputPath('plan-pendant-interlude.png') });
     await target.press('Enter');
     await expect(plan).toHaveCount(0);
     await expect.poll(() => reading.presentation?.outlineTarget).toEqual({ id: note.id,
-      generation: expect.any(Number), sourceRevision: before.revision, ...(kind === 'text' && { kind }) });
-    expect(hosting.focusCommands).toEqual([{ type: kind === 'text' ? 'shared-presentation-outline-paragraph-focus' : 'shared-presentation-outline-focus',
+      generation: expect.any(Number), sourceRevision: before.revision, ...(kind !== 'sticky' && { kind }) });
+    const command = kind === 'frame' ? 'shared-presentation-outline-frame-focus'
+      : kind === 'text' ? 'shared-presentation-outline-paragraph-focus' : 'shared-presentation-outline-focus';
+    expect(hosting.focusCommands).toEqual([{ type: command,
       id: reading.presentation.id, step: reading.presentation.step - 1, generation: expect.any(Number), objectId: note.id,
       draftScope: hosting.snapshot.draftScope }]);
     const cameraError = live => live.view && Math.hypot(live.view.x - center.x, live.view.y - center.y) * live.view.zoom;
     await expect.poll(() => cameraError(reading)).toBeLessThan(32);
     await expect.poll(() => cameraError(hosting)).toBeLessThan(32);
+    if (kind === 'frame') {
+      const viewport = await reader.getByTestId('board-canvas').boundingBox();
+      expect(note.w * reading.view.zoom).toBeLessThanOrEqual(viewport.width);
+      expect(note.h * reading.view.zoom).toBeLessThanOrEqual(viewport.height);
+    }
     await expect.poll(() => observing.presentation?.step).toBe(reading.presentation.step);
     expect(observing.presentation.canvas).toBe(true);
     expect(observing.presentation.outlineTarget?.id).toBe(capableObserver ? note.id : undefined);
@@ -151,7 +170,10 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     else {
       await expect(button(observer, 'Quitter la présentation')).toBeVisible();
       expect(observing.snapshot.presentationOutlineFocus).toBe(true);
-      expect(observing.snapshot.presentationOutlineParagraphFocus).toBeUndefined();
+      if (kind === 'frame') {
+        expect(observing.snapshot.presentationOutlineParagraphFocus).toBe(true);
+        expect(observing.snapshot.presentationOutlineFrameFocus).toBeUndefined();
+      } else expect(observing.snapshot.presentationOutlineParagraphFocus).toBeUndefined();
       expect(observing.view).toEqual(beforeInvitation);
     }
     await button(owner, 'Revenir aux cadres').click();
@@ -164,3 +186,5 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
 
 test('only joined participants frame a pinned sticky during the live canvas interlude', joinedInterlude('sticky', true));
 test('the live canvas interlude frames a paragraph for capable viewers and stays neutral for legacy viewers', joinedInterlude('text', false));
+test('le cadrage de zone montre toute la zone et laisse la caméra des clients précédents intacte', joinedInterlude('frame', false));
+test('un lecteur qui rejoint la présentation en cours retrouve la zone entière', joinedInterlude('frame', true));

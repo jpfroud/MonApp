@@ -97,7 +97,7 @@ export interface SharedPresentation {
   commentsAvailable?: true;
   commentsPosting?: true;
   frameIds?: string[];
-  outlineTarget?: { id: string; generation: number; sourceRevision: number; kind?: 'text' };
+  outlineTarget?: { id: string; generation: number; sourceRevision: number; kind?: 'text' | 'frame' };
 }
 
 export interface SharedPresentationOffer {
@@ -372,6 +372,7 @@ export interface Snapshot {
   presentationOutlineFrames?: boolean;
   presentationOutlineFocus?: boolean;
   presentationOutlineParagraphFocus?: boolean;
+  presentationOutlineFrameFocus?: boolean;
   stickySketches?: boolean;
   stickySketchClipboard?: boolean;
   noteDragCopies?: boolean;
