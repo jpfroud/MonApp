@@ -11794,9 +11794,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function workshopLockTargets() {
     if (!workshopLockChoices || sync.draftScope !== workshopLockChoices || !sync.ready || !sync.writeAllowed) return [];
     const result: BoardObject[] = [];
-    for (const { id } of mindMapView.objects) {
-      const current = sync.objects.get(id);
-      if (current && !linkedCopyIds.has(id) && !mindMapView.hidden.has(id) && !sync.pendingByObject.has(id)
+    // A peer can add an eligible object after pointerdown, before the next canvas paint.
+    for (const current of sync.objects.values()) {
+      const { id } = current;
+      if (!linkedCopyIds.has(id) && !mindMapView.hidden.has(id) && !sync.pendingByObject.has(id)
         && isSelectionLockTarget(current, canvasBounds?.bounds)) result.push(current);
     }
     return result;
@@ -13493,7 +13494,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             {canCopySelectionStyle && <button type="button" className="button button-secondary" onClick={copySelectionStyle}><Icon name="copy" size={15}/> Copier le style</button>}
             {canApplySelectionStyle && <button type="button" className="button button-secondary" onClick={applySelectionStyle}><Icon name="edit" size={15}/> Appliquer le style</button>}
           </div>}
-          imageAlternative={selected?.type === 'image' ? <ImageAltEditor key={selected.id} value={selected.imageAlt ?? null} canEdit={canEdit && !selected.locked}
+          imageAlternative={selected?.type === 'image' ? <ImageAltEditor key={`image-alt:${selected.id}`} value={selected.imageAlt ?? null} canEdit={canEdit && !selected.locked}
             save={(imageAlt, expectedImageAlt, completion) => enqueueOperations([
               newOperation({ kind: 'update', objectId: selected.id, patch: { imageAlt }, expectedImageAlt }),
             ], true, undefined, completion)}/> : null}
@@ -13504,7 +13505,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           } : undefined}
           syncedTableView={selected && selectedSyncedCopy && linkedProjectionDeadline !== undefined && linkedProjectionWallDeadline !== undefined
             && syncedCopies.get(selected.id)?.type === 'table'
-            ? <SyncedTableReader key={selected.id} boardId={board.id} accountId={user.id} objectId={selected.id}
+            ? <SyncedTableReader key={`synced-table:${selected.id}`} boardId={board.id} accountId={user.id} objectId={selected.id}
               projectionDeadline={linkedProjectionDeadline} projectionWallDeadline={linkedProjectionWallDeadline}
               canAdjustHere={canEdit && canReplicateContent} request={request} refreshProjection={refreshSyncedCopies}
               draftScope={canEdit && canReplicateContent && status === 'live' && !presenting && sync.writeAllowed && !selected.locked
@@ -13534,7 +13535,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
                 onClick={() => moveGridNote('outside')}>Retirer de la zone</button>
             </div>}
           </fieldset> : selected && selected.rotationActive !== true && !isGridArea(selected) && presentationFrames.some(frame => !isGridArea(frame))
-            ? <FrameParentControl key={selected.id} object={selected} objects={objects} frames={presentationFrames}
+            ? <FrameParentControl key={`frame-parent:${selected.id}`} object={selected} objects={objects} frames={presentationFrames}
               editable={canEdit && !selected.locked} update={frameParentId => updateObject({ frameParentId })}/> : null}
           prototypeTarget={selected && selected.rotationActive !== true && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected)
             && (presentationFrames.length > 0 || selected.prototypeTargetId || selected.prototypeBranch) ? <PrototypeLinkControl

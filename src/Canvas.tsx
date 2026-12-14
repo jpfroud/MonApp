@@ -2375,6 +2375,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       context.restore();
     }
     let toolbarAnchor: Box | null = null;
+    let parentTop: number | undefined;
     const showSelectionToolbar = selectionToolbar.current && !action && !pendingSuggestion.current && !editing.current && !touchGesture.current.navigating;
     const screen = { x: 0, y: 0, width, height };
     const showStickyResizeHandles = canEdit && current.current.tool === 'select' && !current.current.prototypeLink
@@ -2430,6 +2431,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (showSelectionToolbar && intersects(paintedBounds, screen)) {
           if (selected.size === 1) {
             toolbarAnchor = paintedBounds;
+            const parent = object.frameParentId && objects.get(object.frameParentId);
+            if (parent && parent.type === 'frame') parentTop = toScreen(parent, camera).y;
             if (object.type === 'frame' && object.text && !object.frameTitleHidden) {
               const { fontSize } = frameAppearance(object);
               if (fontSize * camera.zoom >= 7) {
@@ -2446,7 +2449,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
       }
     }
-    positionSelectionToolbar(toolbarAnchor ?? undefined);
+    positionSelectionToolbar(toolbarAnchor ?? undefined, parentTop);
     if (action?.kind === 'prototype-link') {
       const start = toScreen(action.start, camera);
       const end = toScreen(action.end, camera);
@@ -2727,7 +2730,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!pendingFrame.current) pendingFrame.current = requestAnimationFrame(render);
   }
 
-  function positionSelectionToolbar(anchor: Box | undefined) {
+  function positionSelectionToolbar(anchor: Box | undefined, parentTop?: number) {
     const toolbar = selectionToolbar.current;
     if (!toolbar) return;
     const { width, height } = dimensions.current;
@@ -2758,7 +2761,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const x = clamp(anchor.x + (anchor.width - size.width) / 2, edge, width - size.width - edge);
     const above = anchor.y - size.height - gap;
     const below = anchor.y + anchor.height + gap;
-    const y = above >= minTop ? Math.min(above, maxTop) : below <= maxTop ? Math.max(below, minTop) : minTop;
+    // Leave the parent frame's drag handle accessible after dropping an object into it.
+    const coversParentEdge = parentTop !== undefined && above < parentTop + gap && above + size.height > parentTop - gap;
+    const preferBelow = (above < minTop || coversParentEdge) && below <= maxTop;
+    const y = clamp(preferBelow ? below : above, minTop, maxTop);
     const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     if (toolbar.style.transform !== transform) toolbar.style.transform = transform;
     if (!toolbar.hasAttribute('data-positioned')) toolbar.setAttribute('data-positioned', '');

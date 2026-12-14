@@ -152,3 +152,46 @@ test('un ajout pendant l’appui demande de sélectionner à nouveau le lot', as
     expect(commands).toHaveLength(0);
   } finally { await context.close(); }
 });
+
+test('la création reçue avant le prochain dessin empêche de verrouiller un lot incomplet', async ({ page, browser, baseURL }) => {
+  const opening = page.waitForEvent('websocket', socket => new URL(socket.url()).pathname.endsWith('/live'));
+  const { id, commands, scene } = await start(page, undefined, { lockedIndex: -1 });
+  const peer = await browser.newContext({ baseURL });
+  try {
+    const other = await peer.newPage();
+    const email = await registerByApi(other, 'Ajout pendant la confirmation');
+    await grantByApi(page, id, email, 'editor');
+    await join(other, id);
+    await page.getByText('Verrouillage par type', { exact: true }).click();
+    await button(page, 'Sélectionner 4 objets').click();
+    const lock = button(page, 'Verrouiller 4 objets');
+    await lock.scrollIntoViewIfNeeded();
+    const box = await lock.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    const received = (await opening).waitForEvent('framereceived', ({ payload }) => {
+      const frame = JSON.parse(String(payload));
+      const messages = frame.type === 'ops' ? frame.operations : [frame];
+      return messages.some(message => message.op?.kind === 'create');
+    });
+    await page.evaluate(() => {
+      const schedule = window.requestAnimationFrame;
+      const queue = [];
+      window.requestAnimationFrame = callback => -queue.push(callback);
+      window.resumeWorkshopPainting = () => {
+        window.requestAnimationFrame = schedule;
+        for (const callback of queue) window.requestAnimationFrame(callback);
+      };
+    });
+    try {
+      await other.getByTestId('board-canvas').dblclick({ position: { x: 140, y: 170 } });
+      await expect(other.getByTestId('canvas-text-editor')).toBeFocused();
+      await other.keyboard.press('Escape');
+      await received;
+      await page.mouse.up();
+    } finally { await page.evaluate(() => window.resumeWorkshopPainting()); }
+    await expect(button(page, 'Sélectionner 5 objets')).toBeEnabled();
+    expect(commands).toHaveLength(0);
+    expect((await scene()).objects.filter(item => item.locked)).toHaveLength(0);
+  } finally { await peer.close(); }
+});

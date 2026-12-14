@@ -278,3 +278,27 @@ test('confirmer une couleur personnalisée écrit une seule fois et remplacer l�
   await expect(button(page, 'Remplacer l’image')).toBeVisible();
   await expect(colors(page)).toHaveCount(0);
 });
+
+test('un seul cadre parent reste proposé après recoloration du pictogramme', async ({ page }) => {
+  await registerByApi(page, 'Mise en page');
+  const frame = { id: crypto.randomUUID(), type: 'frame', text: 'Atelier', x: -380, y: -120, w: 200, h: 140 };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Disposition', objects: [frame] } });
+  expect(imported.status()).toBe(201);
+  const { board: { id } } = await imported.json();
+  expect((await page.request.put('/api/boards/' + id + '/start-view', { data: view })).ok()).toBe(true);
+  await join(page, id);
+  await show(page);
+  await button(palette(page), 'Ampoule').click();
+  const parent = button(page, 'Modifier le cadre parent');
+  for (const name of ['Violet', 'Sarcelle']) {
+    await color(colors(page), name).click();
+    await expect(color(colors(page), name)).toHaveAttribute('aria-pressed', 'true');
+    await expect(parent).toHaveCount(1, { timeout: 2500 });
+  }
+  await parent.click();
+  const choices = page.getByRole('combobox', { name: 'Cadre parent' });
+  await expect(choices).toBeFocused();
+  await choices.press('Escape');
+  await canvas(page).click({ position: { x: 110, y: 180 } });
+  await expect(parent).toHaveCount(0);
+});

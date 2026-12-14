@@ -22,3 +22,5 @@ Intégrer un panneau replié dans le module de l’atelier. Construire le choix 
 - [x] VF1 à VF4 · Essais avec un deuxième membre, reprise de l’historique et lot trop grand sur trois moteurs.
 
 Les [six scénarios](../../tests/browser/workshop-lock-families.spec.mjs) passent sur Chromium, Firefox et WebKit. La revue a conduit à conserver le focus dans le panneau après le remplacement d’un bouton et à comparer la liste du début de l’appui avec celle du relâchement. Les scénarios vérifient également le lot trop grand sur téléphone et le refus intégral en présence d’une protection d’animation.
+
+La [vérification VF3](../../tests/browser/workshop-lock-families.spec.mjs) couvre aussi un post-it reçu du service entre l’appui et le relâchement sur **Verrouiller**, alors que le rafraîchissement du canevas attend encore la prochaine image. La confirmation relit la liste des objets synchronisés. Si le lot a changé, aucun verrou n’est envoyé et le nouveau nombre est proposé à la sélection.

@@ -20,3 +20,7 @@ Charger le [catalogue](pictograms-catalog.md) à l’ouverture ou à la sélecti
 - [x] PI1 à PI4 · Parcours ciblés sur ordinateur et petit écran, vérification de la compatibilité des images.
 
 Les [parcours en navigateur](../../tests/browser/pictogram-picker.spec.mjs) couvrent les trois moteurs, le téléphone, les annulations successives, la perte de droits, l’image remplacée et le choix d’un autre éditeur pendant un appui. Les [contrôles du catalogue](../../tests/browser/pictograms-catalog.spec.mjs) vérifient également les pixels et l’export. La revue a conduit à retirer les contrôles périmés et à isoler les commandes de suppression et de presse-papiers dans les palettes.
+
+## Propriétés et cadres
+
+- [x] PI5 · Lors des changements de couleur, maintenir une seule commande **Modifier le cadre parent** pour le pictogramme. Changer de sélection retire les commandes de l’ancienne image. Pour un élément imbriqué dont la barre couvrirait le bord supérieur du cadre parent, proposer la barre sous l’élément si l’espace le permet. Le [glisser de cadre parent](../../tests/browser/frame-hierarchy.spec.mjs) doit déplacer le contenu et le cadre ensemble.

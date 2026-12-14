@@ -134,6 +134,13 @@ test('canvas dragging nests frames, moves their contents together and allows a C
   expect(nested.leaf.frameParentId).toBe(root.id);
   expect(nested.root).toEqual(root);
 
+  // The child's toolbar must not intercept the next pointerdown on the parent's top edge.
+  await expect.poll(() => canvas.evaluate((node, { frame, view }) => {
+    const rect = node.getBoundingClientRect();
+    const x = rect.left + node.clientWidth / 2 + (frame.x + frame.w / 2 - view.x) * view.zoom;
+    const y = rect.top + node.clientHeight / 2 + (frame.y + 2 - view.y) * view.zoom;
+    return document.elementFromPoint(x, y) === node;
+  }, { frame: nested.root, view })).toBe(true);
   const beforeParentDrag = sent.length;
   const moved = await drag(nested.root, { x: 395, y: 190 }, 3);
   const dx = moved.root.x - nested.root.x;
