@@ -112,6 +112,10 @@
 }
 .presentation-outline-tile:hover:not(:disabled) { background: #e8f4f4; }
 .presentation-outline-tile:focus-visible { outline: 2px solid #287278; outline-offset: -2px; }
+.presentation-outline-area {
+  display: grid; place-items: center; border-radius: 3px; overflow: hidden;
+  box-shadow: 0 0 0 1px #25244615;
+}
 .presentation-outline-note, .presentation-outline-paragraph {
   position: relative; display: grid; align-items: center; box-sizing: border-box;
   border-style: solid; overflow: hidden; box-shadow: 0 2px 6px #25244624;

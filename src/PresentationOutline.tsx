@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { objectBodyFill, textStyle } from './canvas-object-style';
+import { frameAppearance } from '../server/frame-appearance.mjs';
 import type { BoardObject } from './model';
 import OutlineInstruction, { type OutlineInstructionAccess, type OutlineInstructionTarget } from './OutlineInstruction';
 import OutlineTitleEditor, { type OutlineTitleAccess } from './OutlineTitleEditor';
@@ -11,11 +12,13 @@ export type PresentationOutlineState = {
   version: string;
   instructionsSupported?: boolean;
   paragraphsSupported?: boolean;
+  framesSupported?: boolean;
   titlesSupported?: boolean;
-  steps: { id: string; generation: number; kind?: 'text'; instructionPreview?: string; title?: string | null; titleVersion?: string }[];
+  steps: { id: string; generation: number; kind?: 'text' | 'frame'; instructionPreview?: string; title?: string | null; titleVersion?: string }[];
 };
 
 type Props = {
+  areaObjects?: BoardObject[];
   rows: (PresentationOutlineState['steps'][number] & { note: BoardObject })[];
   loading: boolean;
   busy: boolean;
@@ -32,12 +35,13 @@ type Props = {
 };
 
 function outlineLabel(note: BoardObject) {
-  const label = note.text?.trim().replace(/\s+/gu, ' ') || (note.type === 'text' ? 'Paragraphe sans texte' : 'Post-it sans texte');
+  const label = note.text?.trim().replace(/\s+/gu, ' ') || (note.type === 'frame' ? 'Zone sans titre'
+    : note.type === 'text' ? 'Paragraphe sans texte' : 'Post-it sans texte');
   const excerpt = label.match(/^.{1,112}/u)?.[0] ?? label;
   return excerpt === label ? label : `${excerpt.trimEnd()}…`;
 }
 
-function StepPreview({ note, label }: { note: BoardObject; label: string }) {
+function StepPreview({ note, label, members }: { note: BoardObject; label: string; members?: BoardObject[] }) {
   const paragraph = note.type === 'text';
   const rotation = note.rotationActive ? note.rotation ?? 0 : 0;
   const angle = rotation * Math.PI / 180;
@@ -46,6 +50,27 @@ function StepPreview({ note, label }: { note: BoardObject; label: string }) {
   const width = Math.max(1, note.w);
   const height = Math.max(1, note.h);
   const scale = Math.min(128 / (width * horizontal + height * vertical), 86 / (width * vertical + height * horizontal));
+  if (note.type === 'frame') {
+    const { fill, stroke, strokeWidth, linePattern } = frameAppearance(note);
+    return <span className="presentation-outline-area" aria-hidden="true" style={{
+      width: width * scale, height: height * scale, backgroundColor: fill, opacity: note.opacity ?? 1,
+      borderStyle: linePattern, borderColor: stroke, borderWidth: strokeWidth ? Math.max(1, strokeWidth * scale) : 0,
+    }}>
+      <svg viewBox={`0 0 ${width} ${height}`} width="100%" height="100%">
+        {members?.map(member => {
+          const x = member.x - note.x;
+          const y = member.y - note.y;
+          const angle = member.rotationActive ? member.rotation ?? 0 : 0;
+          const rounded = member.type === 'ellipse' || member.shape === 'ellipse';
+          return <rect key={member.id} x={x} y={y} width={member.w} height={member.h}
+            rx={rounded ? member.w / 2 : 3 / scale} ry={rounded ? member.h / 2 : 3 / scale}
+            transform={`rotate(${angle} ${x + member.w / 2} ${y + member.h / 2})`}
+            fill={member.type === 'text' ? '#bfc6d7' : objectBodyFill(member)} opacity={member.opacity ?? 1}
+            stroke="#25244638" strokeWidth={0.75 / scale}/>;
+        })}
+      </svg>
+    </span>;
+  }
   const { textAlign, textColor, fontSize, fontStyle, fontWeight } = textStyle(note);
   const sketch = paragraph ? [] : projectStickySketch({ x: 0, y: 0, w: width, h: height, stickySketch: note.stickySketch });
   const strokeWidth = stickySketchStrokeWidth(width, height);
@@ -68,7 +93,7 @@ function StepPreview({ note, label }: { note: BoardObject; label: string }) {
   </span>;
 }
 
-export default function PresentationOutline({ rows, loading, busy, canEdit, present, error, orderStatus, instructionAccess, titleAccess, onMove, onOpen,
+export default function PresentationOutline({ areaObjects, rows, loading, busy, canEdit, present, error, orderStatus, instructionAccess, titleAccess, onMove, onOpen,
   onRemove, onRetry }: Props) {
   const [tiles, setTiles] = useState(false);
   const [instruction, setInstruction] = useState<(OutlineInstructionTarget & { trigger: HTMLButtonElement })>();
@@ -124,6 +149,16 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
     <div><button type="button" className="button button-secondary" disabled={busy} onClick={onRetry}>Réessayer</button></div>
   </div>;
 
+  // Geometry only, restricted to visible direct children already available in this view.
+  const areas = new Map<string, BoardObject[]>();
+  if (tiles && areaObjects) {
+    for (const child of areaObjects) {
+      if (!child.frameParentId || child.w <= 0 || child.h <= 0 || child.type === 'connector') continue;
+      const members = areas.get(child.frameParentId) ?? [];
+      if (members.length < 200) members.push(child);
+      areas.set(child.frameParentId, members);
+    }
+  }
   const action = present ? 'Présenter' : 'Cadrer';
   return <div className="presentation-sequence">
     {busy && <p className="field-hint" role="status">Mise à jour du plan…</p>}
@@ -156,8 +191,8 @@ export default function PresentationOutline({ rows, loading, busy, canEdit, pres
           return <li key={JSON.stringify([id, generation])}>
             {tiles ? <button type="button" className="presentation-outline-tile" aria-label={`${action} ${label}`}
               disabled={busy} onClick={() => onOpen(id, generation)}>
-              <StepPreview note={note} label={sourceLabel}/>
-              {title && <span className="presentation-outline-tile-title" aria-hidden="true">{title}</span>}
+              <StepPreview note={note} label={sourceLabel} members={areas.get(note.id)}/>
+              {(title || note.type === 'frame') && <span className="presentation-outline-tile-title" aria-hidden="true">{label}</span>}
             </button>
               : <div className="presentation-sequence-name"><strong onDoubleClick={titleAccess && !busy ? event => rename(event.currentTarget) : undefined}>{label}</strong>
                 {instructionPreview && <span className="presentation-outline-instruction-preview">{instructionPreview}</span>}

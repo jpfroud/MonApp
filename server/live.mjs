@@ -184,6 +184,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.presentationOutline && { presentationOutline: true }),
       ...(client.presentationOutlineOrder && { presentationOutlineOrder: true }),
       ...(client.presentationOutlineParagraphs && { presentationOutlineParagraphs: true }),
+      ...(client.presentationOutlineFrames && { presentationOutlineFrames: true }),
       ...(client.presentationOutlineFocus && { presentationOutlineFocus: true }),
       ...(client.presentationOutlineParagraphFocus && { presentationOutlineParagraphFocus: true }),
       ...(client.objectShapeConversions && { objectShapeConversions: true }),
@@ -251,7 +252,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         && hasPresentationSession(client) && Boolean(workshopRights(client));
     },
     resolveOutlineTarget(client, id, generation, kind) {
-      if (!client.presentationOutlineFocus || client.room.privateRoundActive || client.room.breakoutSession
+      if ((kind !== 'sticky' && kind !== 'text') || !client.presentationOutlineFocus || client.room.privateRoundActive || client.room.breakoutSession
         || (kind === 'text' && !client.presentationOutlineParagraphFocus)
         || !hasPresentationSession(client)) return null;
       const { user, hash } = client.session;
@@ -1516,6 +1517,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const presentationOutline = url.searchParams.getAll('presentationOutline');
       const presentationOutlineOrder = url.searchParams.getAll('presentationOutlineOrder');
       const presentationOutlineParagraphs = url.searchParams.getAll('presentationOutlineParagraphs');
+      const presentationOutlineFrames = url.searchParams.getAll('presentationOutlineFrames');
       const presentationOutlineFocus = url.searchParams.getAll('presentationOutlineFocus');
       const presentationOutlineParagraphFocus = url.searchParams.getAll('presentationOutlineParagraphFocus');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
@@ -1568,6 +1570,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationOutline: outlineSupported,
         presentationOutlineOrder: outlineSupported && presentationOutlineOrder.length === 1 && presentationOutlineOrder[0] === '1',
         presentationOutlineParagraphs: outlineParagraphs,
+        presentationOutlineFrames: outlineParagraphs && presentationOutlineFrames.length === 1 && presentationOutlineFrames[0] === '1',
         presentationOutlineFocus: outlineFocus,
         presentationOutlineParagraphFocus: outlineParagraphs && outlineFocus && presentationOutlineParagraphFocus.length === 1
           && presentationOutlineParagraphFocus[0] === '1',

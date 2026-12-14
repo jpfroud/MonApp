@@ -526,3 +526,80 @@ test('reorders pinned notes by keyboard and projects the same order to the reade
     await readerContext.close();
   }
 });
+
+test('un lecteur cadre toute une zone depuis son unique repère et le retrait préserve le tableau', async ({ browser, baseURL, page }, testInfo) => {
+  const reader = await browser.newPage({ baseURL, reducedMotion: 'reduce' });
+  try {
+    await registerByApi(page, 'Anne Plan');
+    const objects = ['Destination', 'Étape suivante'].map((text, index) => ({
+      id: randomUUID(), type: 'sticky', text, x: -375 + index * 240, y: 30, w: 152, h: 128,
+    }));
+    const imported = await page.request.post('/api/boards/import', { data: { name: 'Coordination atelier', objects } });
+    expect(imported.status()).toBe(201);
+    const { board: { id } } = await imported.json();
+    const path = '/api/boards/' + id;
+    const url = '/?board=' + id;
+    expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBe(true);
+    await grantByApi(page, id, await registerByApi(reader, 'Camille Lecture'), 'viewer');
+    const reading = watchBoard(reader, path);
+    await page.goto(url);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    const canvas = page.getByTestId('board-canvas');
+    await canvas.press('Control+a');
+    await canvas.press('Shift+F10');
+    const create = 'Créer une zone autour de la sélection';
+    await actions(page).getByRole('menuitem', { name: create }).press('Enter');
+    const form = page.getByRole('dialog', { name: create });
+    await form.getByLabel('Titre de la zone').fill('Trajet du visiteur');
+    await button(form, 'Prévisualiser la zone').click();
+    await button(form, 'Créer la zone').click();
+    await expect(form).toHaveCount(0);
+    const snapshot = async () => {
+      const { revision, objects } = await (await page.request.get(path)).json();
+      return { revision, objects };
+    };
+    await expect.poll(async () => (await snapshot()).objects.length).toBe(3);
+    const initial = await snapshot();
+    const area = initial.objects.find(object => object.type === 'frame');
+    expect(initial.objects.filter(object => object.frameParentId === area.id)).toHaveLength(2);
+    await canvas.press('Shift+F10');
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'PATCH' && new URL(r.url()).pathname === path + '/presentation-outline'),
+      addToOutline(page).press('Enter'),
+    ]);
+    expect(response.status()).toBe(200);
+    expect(response.request().headers()['x-monapp-outline-frames']).toBe('1');
+    expect((await response.json()).outline).toMatchObject({ framesSupported: true,
+      steps: [{ id: area.id, generation: expect.any(Number), kind: 'frame' }] });
+    await page.reload();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    const editor = await openPlan(page);
+    await expect(button(editor, 'Renommer ' + area.text)).toBeVisible();
+    await expect(button(editor, 'Ajouter la consigne de ' + area.text)).toBeVisible();
+    await reader.goto(url);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await expect.poll(reading.view).toMatchObject({ x: 0, y: 0, zoom: 1 });
+    const panel = await openPlan(reader);
+    const target = button(panel, 'Cadrer ' + area.text);
+    await expect(target).toBeVisible();
+    await expect(button(panel, 'Retirer ' + area.text)).toHaveCount(0);
+    await button(panel, 'Tuiles').press('Enter');
+    await expect(target.locator('.presentation-outline-area rect')).toHaveCount(2);
+    await expect(target.locator('.presentation-outline-tile-title')).toHaveText(area.text);
+    if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('plan-zone.png') });
+    await target.press('Enter');
+    await expect(reader.getByTestId('board-canvas')).toBeFocused();
+    await expect.poll(() => {
+      const { x, y, zoom } = reading.view();
+      return Math.hypot(x - area.x - area.w / 2, y - area.y - area.h / 2) * zoom;
+    }).toBeLessThan(32);
+    const box = await reader.getByTestId('board-canvas').boundingBox();
+    expect(area.w * reading.view().zoom).toBeLessThanOrEqual(box.width);
+    expect(area.h * reading.view().zoom).toBeLessThanOrEqual(box.height);
+    expect(reading.writes).toEqual([]);
+    await button(editor, 'Retirer ' + area.text).click();
+    await expect(editor).toContainText(emptyPlan);
+    await expect(await openPlan(reader)).toContainText(emptyPlan);
+    expect(await snapshot()).toEqual(initial);
+  } finally { await reader.close(); }
+});

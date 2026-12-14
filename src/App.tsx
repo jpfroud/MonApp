@@ -1885,6 +1885,7 @@ interface SyncState {
   presentationOutline: boolean;
   presentationOutlineOrder: boolean;
   presentationOutlineParagraphs: boolean;
+  presentationOutlineFrames: boolean;
   presentationOutlineFocus: boolean;
   presentationOutlineParagraphFocus: boolean;
   stickySketches: boolean;
@@ -3581,7 +3582,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
     stickyFillBatches: false, stickyTextSizeBatches: false, stickyTypographyBatches: false, stickyAppearance: false,
     shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
-    presentationOutlineParagraphs: false, presentationOutlineFocus: false, presentationOutlineParagraphFocus: false,
+    presentationOutlineParagraphs: false, presentationOutlineFrames: false, presentationOutlineFocus: false, presentationOutlineParagraphFocus: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false, selectionLockBatches: false, parentAreas: false,
     pictogramColors: false, pictogramSeries: new Map(),
@@ -3838,15 +3839,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const outlineAvailable = contentReady && status === 'live' && sync.presentationOutline && !accessLost && !loggingOut && !renewingSession
     && !privateRoundActive && !breakoutSession && !navigationFrame && (remoteOutline || (!presentationOpen && !sharedMode));
   const outlineParagraphs = sync.presentationOutlineParagraphs && (!remoteOutline || sync.presentationOutlineParagraphFocus);
+  const outlineFrames = !remoteOutline && outlineParagraphs && sync.presentationOutlineFrames;
   const activeOutlineScope = outlineAvailable
-    ? JSON.stringify([initialBoard.id, user.id, board.role, sync.draftScope, canReplicateContent, declaredCanvasBounds, showOutsideCanvas, outlineParagraphs,
+    ? JSON.stringify([initialBoard.id, user.id, board.role, sync.draftScope, canReplicateContent, declaredCanvasBounds, showOutsideCanvas, outlineParagraphs, outlineFrames,
       remoteOutline ? sharedPresentation?.id : null, remoteOutline ? sharedPresentation?.step : null])
     : undefined;
   outlineScope.current = activeOutlineScope;
   const scopedOutline = loadedOutlineScope.current === activeOutlineScope ? presentationOutline : undefined;
   const canEditOutline = outlineAvailable && !remoteOutline && canEdit && canReplicateContent && sync.writeAllowed && !!sync.draftScope;
   const outlineHeaders = useMemo<Record<string, string>>(() => ({ 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Titles': '1',
-    ...(outlineParagraphs && { 'X-MonApp-Outline-Paragraphs': '1' }) }), [outlineParagraphs, user.id]);
+    ...(outlineParagraphs && { 'X-MonApp-Outline-Paragraphs': '1' }),
+    ...(outlineFrames && { 'X-MonApp-Outline-Frames': '1' }) }), [outlineParagraphs, outlineFrames, user.id]);
   const readPresentationOutline = useCallback((signal: AbortSignal) =>
     request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'GET', undefined,
       AbortSignal.any([signal, AbortSignal.timeout(8000)]), { ...outlineHeaders, 'X-MonApp-Outline-Instructions': '1' }),
@@ -4427,6 +4430,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.presentationOutline = false;
       state.presentationOutlineOrder = false;
       state.presentationOutlineParagraphs = false;
+      state.presentationOutlineFrames = false;
       state.presentationOutlineFocus = false;
       state.presentationOutlineParagraphFocus = false;
       clearSharedOutlineCue();
@@ -4515,7 +4519,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         objectShapeConversionTargets: '1', objectShapeParagraphs: '1',
         presentationOutline: '1',
         presentationOutlineOrder: '1',
-        presentationOutlineParagraphs: '1',
+        presentationOutlineParagraphs: '1', presentationOutlineFrames: '1',
         presentationOutlineFocus: '1',
         presentationOutlineParagraphFocus: '1',
         stickyReactions: '1', stickyReactionCounts: '1', noteEditors: '1',
@@ -4748,6 +4752,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.presentationOutline = false;
         state.presentationOutlineOrder = false;
         state.presentationOutlineParagraphs = false;
+        state.presentationOutlineFrames = false;
         state.presentationOutlineFocus = false;
         state.presentationOutlineParagraphFocus = false;
         state.stickySketches = false;
@@ -5096,6 +5101,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.presentationOutline = data.presentationOutline === true;
             state.presentationOutlineOrder = state.presentationOutline && data.presentationOutlineOrder === true;
             state.presentationOutlineParagraphs = state.presentationOutline && data.presentationOutlineParagraphs === true;
+            state.presentationOutlineFrames = state.presentationOutlineParagraphs && data.presentationOutlineFrames === true;
             state.presentationOutlineFocus = state.presentationOutline && data.presentationOutlineFocus === true;
             state.presentationOutlineParagraphFocus = state.presentationOutlineFocus && state.presentationOutlineParagraphs
               && data.presentationOutlineParagraphFocus === true;
@@ -6391,8 +6397,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function presentationOutlineSource(id: string) {
     const note = sync.objects.get(id);
-    if (!note || (note.type !== 'sticky' && (!outlineParagraphs || note.type !== 'text' || note.mindMapParentId !== undefined))
-      || note.opacity === 0 || note.groupId || note.frameParentId || linkedCopyIds.has(id)
+    const eligible = note?.type === 'sticky'
+      || (outlineParagraphs && note?.type === 'text' && note.mindMapParentId === undefined)
+      || (outlineFrames && note?.type === 'frame' && !note.gridArea);
+    if (!note || !eligible || note.opacity === 0 || note.groupId || note.frameParentId || linkedCopyIds.has(id)
       || note.prototypeTargetId || note.prototypeBranch || note.prototypeControl) return;
     if (remoteOutline && (note.w <= 0 || note.h <= 0
       || (declaredCanvasBounds && !canvasBoundsContainTarget(declaredCanvasBounds, rotatedShapeBounds(note))))) return;
@@ -6440,8 +6448,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const observedRevision = sync.revision;
     if (!canEditOutline || !note || !draftScope || sync.pendingByObject.has(id)) return;
     void runPresentationOutlineAction(action === 'remove', async (signal, current) => {
-      const expectedVersion = action === 'remove' ? scopedOutline?.version
-        : (await readPresentationOutline(signal)).outline.version;
+      const plan = action === 'remove' ? scopedOutline : (await readPresentationOutline(signal)).outline;
+      if (note.type === 'frame' && !plan?.framesSupported) {
+        if (current()) setNotice('Le service actuel ne permet pas d’ajouter une zone au plan de présentation.');
+        return;
+      }
+      const expectedVersion = plan?.version;
       if (!current() || !expectedVersion || !replication.current.allowed || sync.draftScope !== draftScope
         || !sync.ready || !sync.writeAllowed || sync.objects.get(id) !== note || sync.pendingByObject.has(id)) return;
       await request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'PATCH',
@@ -13970,7 +13982,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (outlineAction.current?.dialogBound) outlineAction.current.controller.abort();
         setDialog(null);
       }}>
-      <PresentationOutline key={activeOutlineScope} rows={scopedOutline?.steps.flatMap(step => {
+      <PresentationOutline key={activeOutlineScope} areaObjects={outlineFrames ? mindMapView.objects.filter(object =>
+        object.frameParentId && object.opacity !== 0 && !linkedCopyIds.has(object.id)
+        && (!declaredCanvasBounds || showOutsideCanvas || canvasBoundsContainTarget(declaredCanvasBounds, rotatedShapeBounds(object)))) : undefined}
+        rows={scopedOutline?.steps.flatMap(step => {
         const note = presentationOutlineSource(step.id);
         return note && note.type === (step.kind ?? 'sticky') ? [{ ...step, note }] : [];
       }) ?? []} loading={!scopedOutline && !outlineError} busy={outlineBusy} canEdit={canEditOutline} present={remoteOutline}
