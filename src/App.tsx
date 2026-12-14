@@ -13092,7 +13092,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           frameDropBatches={sync.frameObjectDropBatches}
           gridAreaControls={gridAreaAvailable && scene.observedRevision !== undefined
             ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling,
-              createNote: sync.gridAreaNoteCreation, roundNotes: sync.gridAreaRoundNotes } : undefined}
+              createNote: sync.gridAreaNoteCreation, roundNotes: sync.gridAreaRoundNotes, noteAppearance: sync.gridAreaNoteAppearance } : undefined}
           gridAreaPreview={pendingGridPreview}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
@@ -13110,6 +13110,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             finish: finishCanvasStickySketch, cancel: closeCanvasStickySketch,
           } : undefined}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
+          canReuseStickyPaper={() => !cursorChatPrivate.current && !!selectionReplicationAccess()}
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
           onToggleStickyLock={toggleStickyLock}
           onFacilitatorLock={selectionToolbarEnabled && !boardContext ? openFacilitatorLock : undefined}

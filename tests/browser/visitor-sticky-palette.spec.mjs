@@ -100,6 +100,14 @@ test('a guest drags one square colored note, types immediately and the member se
     await expect.poll(async () => (await scene()).objects).toMatchObject([
       { type: 'sticky', text: 'Étape suivante', color: '#f5c8d3', w: 160, h: 160, x: -220, y: target.y - box.y - box.height / 2 - 80 },
     ]);
+    // Guests keep their own defaults even 40 units from the square pink paper.
+    await canvas.dblclick({ position: { x: box.width / 2 - 20, y: target.y - box.y } });
+    await expect(field).toBeFocused();
+    await field.press('Escape');
+    await expect.poll(async () => (await scene()).objects).toHaveLength(2);
+    const next = (await scene()).objects.find(item => !item.text);
+    expect(next).toMatchObject({ type: 'sticky', w: 188, h: 160 });
+    expect(next.color).not.toBe('#f5c8d3');
   });
 });
 

@@ -581,12 +581,13 @@ export interface CanvasProps {
   onToolChange: (tool: Tool) => void;
   onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize') => boolean | void;
   getStickySizeForDoubleClick?: () => StickyGeometry | undefined;
+  canReuseStickyPaper?: () => boolean;
   stickyResizeRevision?: number;
   textResizeRevision?: number;
   textResizeBusy?: boolean;
   frameDropRevision?: number;
   frameDropBatches?: boolean;
-  gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => boolean; busy: boolean; createNote: boolean; roundNotes: boolean };
+  gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => boolean; busy: boolean; createNote: boolean; roundNotes: boolean; noteAppearance: boolean };
   gridAreaPreview?: GridAreaPreview;
   onInteractionError?: (message: string) => void;
   onOperations?: (operations: BoardOperation[]) => void;

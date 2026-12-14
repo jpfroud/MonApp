@@ -39,6 +39,7 @@ import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
+import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
 import PictogramPalette, { type PictogramChoice } from './PictogramPalette';
 import TextPalette, { type TextChoice } from './TextPalette';
@@ -149,8 +150,7 @@ function toScreen(point: Vector, viewport: Viewport): Vector {
   return { x: point.x * viewport.zoom + viewport.x, y: point.y * viewport.zoom + viewport.y };
 }
 
-function sceneView(camera: Viewport, width: number, height: number): Box {
-  const margin = 65;
+function sceneView(camera: Viewport, width: number, height: number, margin = 65): Box {
   return {
     ...toWorld({ x: -margin, y: -margin }, camera),
     width: (width + 2 * margin) / camera.zoom,
@@ -4179,9 +4179,24 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
   }
 
-  function createStickyOnCanvas(point: Vector, note: BoardObject): 'grid' | 'canvas' | false {
+  function doubleClickPaper(point: Vector, area: ReturnType<typeof gridAreaAt>) {
+    const { getStickySizeForDoubleClick, canReuseStickyPaper, linkedCopyIds, gridAreaControls } = current.current;
+    const size = getStickySizeForDoubleClick?.();
+    if (area?.locked || !canReuseStickyPaper?.()) return size;
+    const camera = viewport.current;
+    const { width, height } = dimensions.current;
+    const view = sceneView(camera, width, height, 0);
+    return nearbyStickyPaper(point, orderedObjects.current, {
+      size, linkedCopyIds,
+      grid: area && { id: area.id, roundNotes: !!gridAreaControls?.roundNotes, noteAppearance: !!gridAreaControls?.noteAppearance },
+      isVisible: object => objectIsVisible(object, view, objectsById.current, camera.zoom),
+    }) ?? size;
+  }
+
+  function createStickyOnCanvas(point: Vector, note: BoardObject, origin?: 'double-click'): 'grid' | 'canvas' | false {
     const { gridAreaControls, onOperation, onSelection, onInteractionError } = current.current;
     const area = gridAreaAt(point);
+    if (origin === 'double-click') Object.assign(note, doubleClickPaper(point, area));
     if (area) {
       if (area.locked) onInteractionError?.('Cette zone en grille est verrouillée.');
       else if (!gridAreaControls?.createNote || gridAreaControls.busy) {
@@ -6747,7 +6762,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const usedSketch = doubleClickStartedOnStickySketch.current || stickySketchClick.current || current.current.stickySketchMode;
           doubleClickStartedOnStickySketch.current = false;
           if (usedTemporaryTool || usedReaction || usedZoom || usedSketch) return;
-          const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onSelection, getStickySizeForDoubleClick } = current.current;
+          const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onSelection } = current.current;
           if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
           if (!pointInCanvas(point)) return;
@@ -6760,10 +6775,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (!clickedBackgroundTwice || !canEdit || editing.current?.rich || tool !== 'select' || space.current || event.button !== 0
             || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
           const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(viewport.current.zoom) : 0;
-          const note = createCanvasSticky(point, color, spacing);
-          const size = getStickySizeForDoubleClick?.();
-          if (size) Object.assign(note, size);
-          createStickyOnCanvas(point, note);
+          createStickyOnCanvas(point, createCanvasSticky(point, color, spacing), 'double-click');
         }}
         onKeyDown={onKeyboard}
         onKeyUp={(event) => {
