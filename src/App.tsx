@@ -445,7 +445,7 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
       <button className="button button-primary auth-submit" disabled={!!working || workingIdentity}>{working === 'form' ? 'Connexion en cours…' : mode === 'login' ? 'Se connecter' : 'Créer mon compte'}<Icon name="arrow" size={17}/></button>
     </form>
     {mode === 'login' && identityFailed && <p className="form-error" role="alert">{identityError}</p>}
-    {mode === 'login' && identityEnabled && <IdentitySignIn disabled={!!working} onBusyChange={setWorkingIdentity}
+    {mode === 'login' && identityEnabled && <IdentitySignIn disabled={!!working} onBusyChange={setWorkingIdentity} invitationPending={invitationPending}
       beforeRedirect={participationId ? () => {
         forgetReplayIntent();
         return rememberParticipationIntent(participationId);

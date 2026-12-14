@@ -318,17 +318,20 @@ export function IdentityAssociation({ association, onUser, onReturn }: {
   </>;
 }
 
-export function IdentitySignIn({ disabled = false, onBusyChange, beforeRedirect }: {
+export function IdentitySignIn({ disabled = false, invitationPending, onBusyChange, beforeRedirect }: {
   disabled?: boolean;
+  invitationPending: boolean;
   onBusyChange?: (working: boolean) => void;
   beforeRedirect?: BeforeRedirect;
 }) {
   const flow = useIdentityFlow(onBusyChange);
   return <div className="identity-sign-in" aria-busy={flow.busy}>
     <button type="button" className="button button-secondary" disabled={disabled || flow.busy || flow.throttled}
+      aria-describedby={invitationPending ? 'invitation-sign-in-hint' : undefined}
       onClick={() => void flow.begin('start', '{}', beforeRedirect)}>
       {flow.busy ? 'Redirection en cours…' : 'Se connecter avec mon organisation'}
     </button>
+    {invitationPending && <p className="field-hint" id="invitation-sign-in-hint">Après la connexion avec votre organisation, rouvrez le lien d’invitation initial.</p>}
     {flow.error && <p className="form-error" role="alert">{flow.error}</p>}
   </div>;
 }
