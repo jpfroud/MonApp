@@ -918,7 +918,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return error instanceof RequestError && (terminalOperationErrors.has(error.code) || error.code === 'workshop_tool_restricted'
       || error.code === 'layer_step_changed'
       || error.code === 'frame_drop_private_workshop' || error.code === 'sticky_appearance_private_workshop' || error.code === 'grid_area_managed'
-      || error.code === 'sticky_fill_changed' || error.code === 'sticky_text_size_changed' || error.code === 'text_background_changed'
+      || error.code === 'sticky_fill_changed' || error.code === 'sticky_text_size_changed' || error.code === 'sticky_typography_changed'
+      || error.code === 'text_background_changed'
       || error.code === 'sticky_sketch_changed' || error.code === 'sticky_sketch_private_workshop'
       || error.code === 'rich_text_changed' || error.code === 'rich_text_list_required' || error.code === 'rich_text_link_required'
       || error.code === 'rich_cell_changed' || error.code === 'rich_cell_unavailable' || error.code === 'rich_cell_edit_required'
@@ -1025,6 +1026,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const batchRevision = stickyFormat?.observedRevision ?? observedRevision;
     if (batchRevision !== undefined && batchRevision > board.revision) throw objectReplaced();
     const fixedBounds = stickyFormat ? boardCanvasBounds.read(boardId).bounds : undefined;
+    const formattedNotes = [];
     const updates = operations.filter(operation => operation.kind === 'update');
     const batch = new Map(updates.map(operation => [operation.objectId, operation]));
     if (batch.size !== updates.length) throw invalid('Un déplacement de cadre exige des objets distincts.');
@@ -1033,6 +1035,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (!current || current.deleted) throw stickyFormat ? objectReplaced() : missingObject();
       const object = JSON.parse(current.payload);
       if (stickyFormat) {
+        formattedNotes.push(object);
         if (current.created_revision > stickyFormat.observedRevision) throw objectReplaced();
         if (boardSyncedCopies.isLinked(boardId, operation.objectId, current.created_revision)) throw syncedCopyReadOnly();
         if (object.type !== 'sticky' || object.opacity === 0 || object.w <= 0 || object.h <= 0 || (fixedBounds
@@ -1059,6 +1062,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       checkFrameLayout(object, operation.expectedFrameLayout);
       if (object.type === 'frame') frameHierarchy.validateTranslation(boardId, object, operation.patch, batch);
     }
+    if (stickyFormat) requireIndependentCopyGroups(boardId, formattedNotes, frameLayoutChanged);
     return true;
   }
 

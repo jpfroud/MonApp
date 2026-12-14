@@ -159,6 +159,34 @@ test('sticky typography rejects mixed properties, locks, stale values and read-o
   await rejected(author, typography(scene, [first, second], 'locked', [true, true]), 'invalid_request');
   await rejected(author, typography(scene, [first, second], 'fontStyle', [null, 'bold']), 'invalid_request');
   assert.deepEqual(await f.scene(), scene);
+
+  const reset = typography(scene, scene.objects.slice(0, 2), 'fontStyle', [null, null]);
+  await commit(remote, reset, scene.revision);
+  const restored = await f.scene();
+  assert.deepEqual(restored.objects, before.objects);
+  await rejected(author, stale, 'sticky_typography_changed');
+  assert.deepEqual(await f.scene(), restored);
+});
+
+test('a sticky formatting batch must still cover every current member of each group', async t => {
+  const first = note('A', {});
+  const second = note('B', { x: 60 });
+  const third = note('C', { x: 260 });
+  const f = await fixture(t, [first, second, third]);
+  const [{ client: author }, { client: remote }] = await Promise.all([f.open(), f.open()]);
+  const before = await f.scene();
+  const bold = typography(before, [first, second], 'fontWeight', ['bold', 'bold']);
+  const groupId = randomUUID();
+  const grouping = { type: 'op-batch', id: randomUUID(), draftScope: before.draftScope,
+    operations: [second, third].map(({ id }) => ({ id: randomUUID(), kind: 'update', objectId: id, patch: { groupId } })) };
+  await commit(remote, grouping, before.revision);
+  const grouped = await f.scene();
+  await rejected(author, bold, 'frame_layout_changed');
+  await rejected(author, textSizeBatch(before, [[first, 24], [second, 24]]), 'frame_layout_changed');
+  await rejected(author, batch(before, [[first, '#fceed8'], [second, '#fceed8']]), 'frame_layout_changed');
+  assert.deepEqual(await f.scene(), grouped);
+  await commit(author, typography(grouped, grouped.objects, 'fontWeight', ['bold', 'bold', 'bold']), grouped.revision);
+  assert.deepEqual((await f.scene()).objects, grouped.objects.map(object => ({ ...object, fontWeight: 'bold' })));
 });
 
 test('one text-size batch sets exact sizes, restores Auto, and replays its receipts', async t => {

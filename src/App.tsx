@@ -2163,6 +2163,29 @@ function StickyTextSizeInput({ value, fittedSize, commit, selection = false, mix
     }}/>;
 }
 
+function StyleToggle({ kind, pressed, disabled, change }: {
+  kind: 'bold' | 'italic'; pressed: boolean | 'mixed'; disabled?: boolean; change: () => void;
+}) {
+  const title = kind === 'bold' ? 'Gras' : 'Italique';
+  // Retain the selection and observed style from press. A peer can change either before click.
+  const press = useRef<{ keyboard: boolean; change: () => void } | null>(null);
+  return <button type="button" className={`selection-formatting__${kind}`} title={title}
+    aria-label={`Mettre la sélection en ${title.toLowerCase()}`} aria-pressed={pressed} aria-disabled={disabled || undefined}
+    onPointerDown={event => {
+      if (event.isPrimary && event.button === 0) press.current = { keyboard: false, change };
+    }}
+    onPointerCancel={() => { press.current = null; }}
+    onKeyDown={event => {
+      if (!event.repeat && (event.key === ' ' || event.key === 'Enter')) press.current = { keyboard: true, change };
+    }}
+    onBlur={() => { press.current = null; }}
+    onClick={event => {
+      const start = press.current;
+      press.current = null;
+      if (!disabled) (start && start.keyboard === (event.detail === 0) ? start.change : change)();
+    }}>{kind === 'bold' ? 'G' : 'I'}</button>;
+}
+
 function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, formatText, textBackgroundControl, noteActions, noteAppearance, sketchAction, frameControls, menuAction, noteFills, typography }: {
   object?: BoardObject;
   color: string;
@@ -2197,14 +2220,12 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
       if (update(swatchPatch(object.type, value))) rememberColor(value);
     }}/>}
     {(typography || object && !object.locked) && <div className="selection-formatting__text">
-      <button type="button" className="selection-formatting__bold" title="Gras" aria-label="Mettre la sélection en gras"
-        aria-pressed={bold} aria-disabled={typography?.pending || undefined}
-        onClick={() => typography ? typography.apply('fontWeight', bold === true ? 'normal' : 'bold')
-          : update({ fontWeight: bold ? 'normal' : 'bold' })}>G</button>
-      <button type="button" className="selection-formatting__italic" title="Italique" aria-label="Mettre la sélection en italique"
-        aria-pressed={italic} aria-disabled={typography?.pending || undefined}
-        onClick={() => typography ? typography.apply('fontStyle', italic === true ? 'normal' : 'italic')
-          : update({ fontStyle: italic ? 'normal' : 'italic' })}>I</button>
+      <StyleToggle kind="bold" pressed={bold} disabled={typography?.pending}
+        change={() => typography ? typography.apply('fontWeight', bold === true ? 'normal' : 'bold')
+          : update({ fontWeight: bold ? 'normal' : 'bold' })}/>
+      <StyleToggle kind="italic" pressed={italic} disabled={typography?.pending}
+        change={() => typography ? typography.apply('fontStyle', italic === true ? 'normal' : 'italic')
+          : update({ fontStyle: italic ? 'normal' : 'italic' })}/>
       {formatText && <button type="button" aria-label="Format du texte" title="Police, styles, listes et liens" onClick={formatText}>
         <Icon name="text" size={16}/>
       </button>}

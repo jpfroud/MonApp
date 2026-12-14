@@ -8,6 +8,8 @@ Le [parcours de Mural](https://support.mural.co/s/article/Update-text-formatting
 - ST2. La barre et le clic droit donnent accès à l’alignement du texte, distinct de la disposition des objets. En cas d’alignements différents aucune option n’est cochée. Un choix déjà commun ne provoque aucune écriture.
 - ST3. Chaque action forme un lot atomique. Un seul retour arrière restaure les valeurs initiales y compris les champs implicites. Rétablir rejoue l’action. Le texte, les liens, le croquis, le fond, les dimensions et les autres propriétés restent intacts.
 - ST4. Même périmètre que les lots de taille. Un lecteur, une sélection incomplète ou verrouillée, un objet lié ou masqué, un client déconnecté et un ancien serveur ne proposent aucune écriture. Une position, une génération ou la propriété visée modifiée par un autre éditeur fait refuser le lot entier. Un rejeu identique est sans effet supplémentaire.
+- ST5. Un changement entre l’appui et le relâchement du bouton de gras ou d’italique ne doit jamais inverser la demande. Le service vérifie que le groupe reste complet à l’écriture. Une demande refusée pour conflit reste refusée après retour à la valeur de départ.
+- ST6. En mode de réduction des animations, la transition de visibilité de la barre ne doit pas faire perdre le focus aux contrôles. Saisir une taille puis valider avec Entrée applique la valeur aux notes sélectionnées.
 
 ## Plan technique et revue
 
@@ -20,3 +22,4 @@ Le choix d’un lot plutôt que de commandes individuelles conserve le refus int
 - [x] ST3–ST4 · Valider et appliquer des lots homogènes avec protection contre la concurrence et les rejeux.
 - [x] ST1–ST3 · Partager les boutons, conserver la sélection et intégrer les commandes dans l’historique.
 - [x] ST1–ST4 · Tester les droits, les refus, le rendu des états mixtes et l’annulation dans trois navigateurs.
+- [x] ST5–ST6 · Vérifier deux onglets, le refus sur un groupe devenu incomplet, le rejeu du conflit et le focus du champ de taille.

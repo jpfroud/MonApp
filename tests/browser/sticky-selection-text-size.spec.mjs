@@ -111,8 +111,45 @@ test('sticky typography reports mixed styles, aligns text separately and undoes 
   }
 });
 
+test('a remote style change during a pointer press cannot reverse the intended batch', async ({ page }) => {
+  const { pick, first, second, before, canvas, scene, toolbar, writes } = await openSelection(page);
+  await pick(first);
+  await pick(second, true);
+  const bold = button(toolbar, 'Mettre la sélection en gras');
+  await expect(bold).toHaveAttribute('aria-pressed', 'mixed');
+  const other = await page.context().newPage();
+  try {
+    await other.goto(page.url());
+    await expect(other.locator('#connection-status')).toContainText('En direct');
+    const remoteCanvas = other.getByTestId('board-canvas');
+    const box = await remoteCanvas.boundingBox();
+    await remoteCanvas.click({ position: { x: box.width / 2 + second.x + second.w / 2, y: box.height / 2 + second.y + second.h / 2 } });
+    const remoteBold = button(other, 'Mettre la sélection en gras');
+    await expect(remoteBold).toHaveAttribute('aria-pressed', 'false');
+    await page.bringToFront();
+    await bold.hover();
+    await page.mouse.down();
+    try {
+      await remoteBold.evaluate(element => element.click());
+      await expect(bold).toHaveAttribute('aria-pressed', 'true');
+    } finally { await page.mouse.up(); }
+    await canvas.press('Escape');
+    await expect(toolbar).toHaveCount(0);
+    expect(writes).toEqual([]);
+    expect(await scene()).toEqual({ revision: before.revision + 1, objects: [first, { ...second, fontWeight: 'bold' }] });
+  } finally { await other.close(); }
+});
+
 test('changes selected sticky text sizes together and restores their mixed automatic and fixed sizes on undo', async ({ page }) => {
   const { pick, first, second, before, undo, scene, size, auto, writes } = await openSelection(page);
+  await page.evaluate(() => {
+    window.toolbarVisibilityTransitions = 0;
+    document.addEventListener('transitionrun', event => {
+      if (event.propertyName === 'visibility' && event.target.closest('.monapp-canvas__selection-toolbar')) {
+        window.toolbarVisibilityTransitions += 1;
+      }
+    });
+  });
   const sizes = (fontSize, delta) => ({ revision: before.revision + delta, objects: before.objects.map(source => {
     const object = { ...source };
     if (fontSize === null) delete object.fontSize;
@@ -151,6 +188,8 @@ test('changes selected sticky text sizes together and restores their mixed autom
   await expect(size).toHaveValue('');
   await expect(size).toHaveAttribute('placeholder', 'Mixte');
 
+  // A delayed visibility transition on the input can blur it after typing and before Enter in WebKit.
+  expect(await page.evaluate(() => window.toolbarVisibilityTransitions)).toBe(0);
   const expected = [[42, 42], [null, null], [42, 42], [null, 22]];
   expect(writes).toHaveLength(expected.length);
   for (const [index, packet] of writes.entries()) {

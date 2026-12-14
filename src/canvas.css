@@ -73,6 +73,13 @@
   transition-property: none;
 }
 
+/* The toolbar is repositioned between selections. A delayed inherited visibility transition can steal focus. */
+@media (prefers-reduced-motion: reduce) {
+  .monapp-canvas__selection-toolbar *,
+  .monapp-canvas__selection-toolbar *::before,
+  .monapp-canvas__selection-toolbar *::after { transition-duration: 0s !important; }
+}
+
 .monapp-canvas__selection-toolbar[data-positioned] {
   visibility: visible;
   pointer-events: auto;

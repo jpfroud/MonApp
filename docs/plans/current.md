@@ -4,6 +4,12 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 14 décembre 2026 · Styles de sélection et format rond en visite
+
+Les [styles de plusieurs notes](../../specs/001-tableau-collaboratif/sticky-typography.md) sont disponibles depuis `d07fe4b`. Une revue du clic entre deux éditions et de la composition des groupes a conduit à conserver l’intention du début de l’appui et à refuser les lots partiels côté serveur. Un conflit refusé ne peut plus devenir une écriture au rejeu. Les [10 tests du service](../../.local/styles-selection-concurrence.log) incluent trois serveurs antérieurs. Les [24 passages navigateur](../../.local/styles-selection-focus-final-ui.log) couvrent le clavier, les états mixtes et l’historique. Une transition de visibilité héritée pouvait effacer la saisie sur WebKit en mode de réduction des animations. Après correction, [huit passages supplémentaires](../../.local/styles-focus-webkit-corrige.log) ont réussi.
+
+La visite en écriture propose le format rond dans `f7be1e7`. Les [six tests du service](../../.local/ronds-integration-produit.log) et les [69 passages navigateur](../../.local/ronds-integration-ui.log) vérifient le format mémorisé, le reçu décalé, le repli et la conservation du focus après retrait de l’option. Ces incréments sont locaux. Le dernier paquet publié reste `00d48ff`. La suite concerne les connecteurs, les titres et paragraphes et les pictogrammes locaux.
+
 ## 14 décembre 2026 · Ordre des objets et outils des invités
 
 Changements locaux depuis la préversion privée `00d48ff`. Le clic droit et Propriétés déplacent un objet autonome d’un niveau sans écraser un changement concurrent. Un invité en contribution peut déposer une note en couleur ou au clavier, puis ouvrir le format du texte, les dimensions ou la couleur via le clic droit ou Maj+F10. Une suppression en attente laisse le commentaire autorisé. Les notes sur les grilles ouvertes restent libres. Un refus ne recouvre plus la palette sur téléphone.
