@@ -2806,8 +2806,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return frame;
   }
 
-  function clusterBinding(boardId, userId, hash, { draftScope, requestId, title }, selection, authorization) {
-    return [boardId, userId, hash, draftScope, requestId, title, authorization, selection.map(({ anchor }) => anchor)];
+  function prepareManualCluster(boardId, userId, hash, input, authorization, principal, contextBlocked) {
+    const { requestId, draftScope, title, noteIds, parentArea, addToOutline } = input;
+    if (statement.objectById.get(boardId, requestId)) throw noteClusterChanged();
+    const selection = manualClusterSelection(boardId, noteIds, parentArea, contextBlocked);
+    const binding = [boardId, userId, hash, draftScope, requestId, title, authorization, selection.map(({ anchor }) => anchor)];
+    const outline = addToOutline && presentationOutline.prepareParentArea(boardId, userId, input, principal, contextBlocked);
+    if (outline) binding.push({ addToOutline, version: outline.version });
+    return { selection, binding, outline };
   }
 
   function clusterUpdates(selection, nextParent) {
@@ -2824,7 +2830,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const parentId = action === 'undo' ? null : frame.id;
     noteClusterReceipts.record(board.id, userId, action, input, { action, draftScope: input.draftScope, frame, receipt, parentArea,
       notes: selection.map(({ anchor }) => ({ ...anchor, parentId })) });
-    return { receipt, commits: clusterCommits(operations, userId, revisions[0]) };
+    return { receipt, commits: clusterCommits(operations, userId, revisions[0]), parentArea };
   }
 
   function colorClusterAnchorDigest(selection, placements) {
@@ -6398,11 +6404,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return transaction(() => {
         const time = Date.now();
         const { authorization } = requireNoteClusterContext(boardId, userId, sessionHash, input.draftScope, time, principal);
-        if (statement.objectById.get(boardId, input.requestId)) throw noteClusterChanged();
-        const selection = manualClusterSelection(boardId, input.noteIds, input.parentArea, contextBlocked);
+        const { selection, binding, outline } = prepareManualCluster(boardId, userId, sessionHash, input, authorization, principal, contextBlocked);
         const frame = manualClusterFrame(boardId, selection, input.requestId, input.title, input.parentArea);
-        const token = noteClusterReceipts.issue(time, clusterBinding(boardId, userId, sessionHash, input, selection, authorization));
+        const token = noteClusterReceipts.issue(time, binding);
         const preview = { frame, noteCount: selection.length, token };
+        if (outline) {
+          preview.addToOutline = true;
+          preview.nestedStepCount = outline.nestedStepCount;
+        }
         if (input.parentArea) {
           preview.members = selection.flatMap(({ object, anchor }) => [object, ...anchor.descendants])
             .map(({ id, type, frameParentId = null, x, y, w, h }) => ({ id, type, frameParentId, x, y, w, h }));
@@ -6416,12 +6425,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const { board, authorization } = requireNoteClusterContext(boardId, userId, sessionHash, input.draftScope, time, principal);
         const replay = noteClusterReceipts.replay(boardId, userId, 'apply', input);
         if (replay) return { receipt: replay, commits: [] };
-        if (statement.objectById.get(boardId, input.requestId)) throw noteClusterChanged();
-        const selection = manualClusterSelection(boardId, input.noteIds, input.parentArea, contextBlocked);
-        noteClusterReceipts.verify(time, input.previewToken, clusterBinding(boardId, userId, sessionHash, input, selection, authorization));
+        const { selection, binding, outline } = prepareManualCluster(boardId, userId, sessionHash, input, authorization, principal, contextBlocked);
+        noteClusterReceipts.verify(time, input.previewToken, binding);
         const frame = manualClusterFrame(boardId, selection, input.requestId, input.title, input.parentArea);
         const operations = [{ id: randomUUID(), kind: 'create', object: frame }, ...clusterUpdates(selection, frame.id)];
-        return saveClusterAction(board, userId, 'apply', input, frame, selection, operations);
+        const saved = saveClusterAction(board, userId, 'apply', input, frame, selection, operations);
+        if (outline && !saved.rejection) outline.append(saved.receipt.firstRevision);
+        return saved;
       });
       if (result.rejection) throw result.rejection;
       return result;

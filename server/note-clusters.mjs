@@ -75,6 +75,8 @@ export function noteClusterInput(value, action, mode = 'manual') {
     [...commonKeys, 'noteIds', ...groupingFields, ...(action === 'apply' ? ['previewToken'] : [])];
   const parentArea = mode === 'manual' && action !== 'history' && body.parentArea === true;
   if (parentArea) keys.push('parentArea');
+  const addToOutline = parentArea && body.addToOutline === true;
+  if (addToOutline) keys.push('addToOutline');
   if (Object.keys(body).length !== keys.length || keys.some(key => !Object.hasOwn(body, key))) {
     throw invalid('Paramètres de regroupement de notes invalides.');
   }
@@ -93,6 +95,7 @@ export function noteClusterInput(value, action, mode = 'manual') {
   if (new Set(noteIds).size !== noteIds.length || noteIds.includes(requestId)) throw invalid('Les identifiants de la sélection doivent être distincts.');
   const normalized = { draftScope, requestId, noteIds };
   if (parentArea) normalized.parentArea = true;
+  if (addToOutline) normalized.addToOutline = true;
   if (mode === 'manual') normalized.title = requiredText(body.title, 'Le titre du cadre', 120);
   if (mode === 'color') normalized.titles = colorTitlesInput(body.titles);
   if (mode === 'authors') {

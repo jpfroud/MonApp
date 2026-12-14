@@ -175,6 +175,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.selectionLockBatches && { selectionLockBatches: true }),
       ...(client.facilitatorLockBatches && { facilitatorLockBatches: true }),
       ...(client.parentAreas && { parentAreas: true }),
+      ...(client.parentAreaOutline && { parentAreaOutline: true }),
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
       ...(client.imageSizeBatches && { imageSizeBatches: true }),
       ...(client.textResize && { textResize: true }),
@@ -1487,6 +1488,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const selectionLockBatches = url.searchParams.getAll('selectionLockBatches');
       const facilitatorLockBatches = url.searchParams.getAll('facilitatorLockBatches');
       const parentAreas = url.searchParams.getAll('parentAreas');
+      const parentAreaOutline = url.searchParams.getAll('parentAreaOutline');
       const stickyUnlockAll = url.searchParams.getAll('stickyUnlockAll');
       const pictogramColors = url.searchParams.getAll('pictogramColors');
       const imageSizeBatches = url.searchParams.getAll('imageSizeBatches');
@@ -1542,6 +1544,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
       const outlineSupported = accounts.length === 1 && presentationOutline.length === 1 && presentationOutline[0] === '1';
       const outlineParagraphs = outlineSupported && presentationOutlineParagraphs.length === 1 && presentationOutlineParagraphs[0] === '1';
+      const outlineFrames = outlineParagraphs && presentationOutlineFrames.length === 1 && presentationOutlineFrames[0] === '1';
+      const canCreateParentAreas = accounts.length === 1 && parentAreas.length === 1 && parentAreas[0] === '1';
       const outlineFocus = outlineSupported && presentationOutlineFocus.length === 1 && presentationOutlineFocus[0] === '1';
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
@@ -1557,7 +1561,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         stickyLockBatches: accounts.length === 1 && stickyLockBatches.length === 1 && stickyLockBatches[0] === '1',
         selectionLockBatches: accounts.length === 1 && selectionLockBatches.length === 1 && selectionLockBatches[0] === '1',
         facilitatorLockBatches: accounts.length === 1 && facilitatorLockBatches.length === 1 && facilitatorLockBatches[0] === '1',
-        parentAreas: accounts.length === 1 && parentAreas.length === 1 && parentAreas[0] === '1',
+        parentAreas: canCreateParentAreas,
+        parentAreaOutline: canCreateParentAreas && outlineFrames && parentAreaOutline.length === 1 && parentAreaOutline[0] === '1',
         stickyUnlockAll: accounts.length === 1 && stickyUnlockAll.length === 1 && stickyUnlockAll[0] === '1',
         textResize: accounts.length === 1 && textResize.length === 1 && textResize[0] === '1',
         pictogramColorPrincipal: accounts.length === 1 && pictogramColors.length === 1 && pictogramColors[0] === '1'
@@ -1574,7 +1579,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationOutline: outlineSupported,
         presentationOutlineOrder: outlineSupported && presentationOutlineOrder.length === 1 && presentationOutlineOrder[0] === '1',
         presentationOutlineParagraphs: outlineParagraphs,
-        presentationOutlineFrames: outlineParagraphs && presentationOutlineFrames.length === 1 && presentationOutlineFrames[0] === '1',
+        presentationOutlineFrames: outlineFrames,
         presentationOutlineFocus: outlineFocus,
         presentationOutlineParagraphFocus: outlineParagraphs && outlineFocus && presentationOutlineParagraphFocus.length === 1
           && presentationOutlineParagraphFocus[0] === '1',

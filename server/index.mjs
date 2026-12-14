@@ -1951,7 +1951,10 @@ export function createMonAppServer({
         const result = options[action](boardId, user.id, hash, input, principal, context);
         if (action === 'preview') return json(response, 200, { preview: result });
         const { receipt, commits } = result;
-        if (commits.length) live.publishOperations(boardId, commits);
+        if (commits.length) {
+          live.publishOperations(boardId, commits);
+          if (result.parentArea) live.publishPresentationOutline(boardId);
+        }
         return json(response, action === 'apply' && commits.length ? 201 : 200, { receipt });
       }
       case 'versions': {

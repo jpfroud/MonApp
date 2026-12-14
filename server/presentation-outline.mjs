@@ -119,7 +119,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     SELECT ${stepColumns}, (${eligibleObject}) AS eligible
     FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
-    JOIN board_objects item ON item.board_id = outline.board_id AND item.id = json_extract(rank.value, '$.id')
+    -- Read each rank once, then look up its object by primary key instead of rescanning the order per object.
+    CROSS JOIN board_objects item ON item.board_id = outline.board_id AND item.id = json_extract(rank.value, '$.id')
       AND item.created_revision = json_extract(rank.value, '$.generation')
     WHERE outline.board_id = ? AND item.deleted = 0 AND ${stepType} = ${objectType}
     ORDER BY rank.key
@@ -187,6 +188,12 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     return board;
   }
 
+  function requireStepCapacity(steps) {
+    if (steps.length >= stepLimit) {
+      throw new RequestError(409, 'presentation_outline_limit', 'Le plan de présentation accepte jusqu’à 10 000 repères.');
+    }
+  }
+
   function requireOutlinedStep(outline, { objectId, generation }) {
     if (!outline.steps.some(step => step.id === objectId && step.generation === generation)) throw outlineObjectChanged();
   }
@@ -197,6 +204,24 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
   }
 
   return {
+    // The cluster transaction must capture the full order before reparenting hides the selected steps.
+    prepareParentArea(boardId, userId, input, principal, contextBlocked) {
+      writeBoard(boardId, userId, input.draftScope, principal, contextBlocked);
+      const live = liveSteps(boardId);
+      requireStepCapacity(live);
+      const roots = new Set(input.noteIds);
+      return {
+        version: createHash('sha256').update(JSON.stringify(live)).digest('hex'),
+        nestedStepCount: live.filter(step => step.eligible && roots.has(step.id)).length,
+        append(generation) {
+          const frame = oneStep.get(boardId, input.requestId);
+          if (frame?.kind !== 'frame' || frame.generation !== generation || linkedCopy(boardId, frame.id, generation)) {
+            throw outlineObjectChanged();
+          }
+          saveOutline(boardId, [...live.map(reference), reference(frame)]);
+        },
+      };
+    },
     pinnedObject(boardId, id, generation, kind) {
       if (kind !== 'sticky' && kind !== 'text') return null;
       const row = pinnedObject.get(boardId, id, generation, kind);
@@ -268,10 +293,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
         }
         const included = current.steps.some(step => step.id === objectId);
         if (included === (action === 'add')) return result(false);
-        if (action === 'add' && steps.length >= stepLimit) {
-          throw new RequestError(409, 'presentation_outline_limit', 'Le plan de présentation accepte jusqu’à 10 000 repères.');
-        }
         if (action === 'remove') return save(steps.filter(step => step.id !== objectId));
+        requireStepCapacity(steps);
         const saved = JSON.parse(stored.get(boardId)?.steps ?? '[]');
         if (saved.some(step => step.id === objectId && step.generation === candidate.generation
           && step.kind !== (candidate.kind ?? undefined))) {
