@@ -6,6 +6,7 @@ import OutlineInstruction, { type OutlineInstructionAccess, type OutlineInstruct
 import OutlineTitleEditor, { type OutlineTitleAccess } from './OutlineTitleEditor';
 import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import { stickyTextLayout } from './sticky-text-layout';
+import { visibleBranches, type OutlineRow } from './outline-branches';
 import { useOutlineMove } from './use-outline-move';
 import './presentation.css';
 import './outline-move.css';
@@ -15,13 +16,14 @@ export type PresentationOutlineState = {
   instructionsSupported?: boolean;
   paragraphsSupported?: boolean;
   framesSupported?: boolean;
+  nestingSupported?: boolean;
   titlesSupported?: boolean;
-  steps: { id: string; generation: number; kind?: 'text' | 'frame'; instructionPreview?: string; title?: string | null; titleVersion?: string }[];
+  steps: { id: string; generation: number; parentId?: string; kind?: 'text' | 'frame'; instructionPreview?: string; title?: string | null; titleVersion?: string }[];
 };
 
 type Props = {
   areaObjects?: BoardObject[];
-  rows: (PresentationOutlineState['steps'][number] & { note: BoardObject })[];
+  rows: OutlineRow[];
   loading: boolean;
   busy: boolean;
   canEdit: boolean;
@@ -96,9 +98,24 @@ function StepPreview({ note, label, members }: { note: BoardObject; label: strin
   </span>;
 }
 
-export default function PresentationOutline({ areaObjects, rows, loading, busy, canEdit, present, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
+export default function PresentationOutline({ areaObjects, rows: sources, loading, busy, canEdit, present, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
   onRemove, onRetry }: Props) {
   const [tiles, setTiles] = useState(false);
+  const [expandedKeys, setExpandedKeys] = useState(() => new Set<string>());
+  const rows = visibleBranches(sources, expandedKeys, tiles);
+  useLayoutEffect(() => {
+    if (!expandedKeys.size) return;
+    const available = new Set(sources.map(step => JSON.stringify([step.id, step.generation])));
+    const kept = [...expandedKeys].filter(key => available.has(key));
+    if (kept.length !== expandedKeys.size) setExpandedKeys(new Set(kept));
+  }, [sources, expandedKeys]);
+  function toggleBranch(key: string) {
+    setExpandedKeys(previous => {
+      const next = new Set(previous);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }
   const [instruction, setInstruction] = useState<(OutlineInstructionTarget & { trigger: HTMLButtonElement })>();
   const [titleTarget, setTitleTarget] = useState<(OutlineInstructionTarget & { trigger: HTMLElement })>();
   const [titleStatus, setTitleStatus] = useState('');
@@ -114,14 +131,15 @@ export default function PresentationOutline({ areaObjects, rows, loading, busy, 
   }, [rows]);
 
   function move(trigger: HTMLButtonElement, from: number, offset: -1 | 1) {
-    const anchor = rows[from + offset];
+    const source = rows[from];
+    const anchor = rows[source.siblings[source.rank + offset]];
     if (!onMove || busy || !anchor) return;
     moveFocus.current = { id: rows[from].id, from, trigger };
     onMove(rows[from].id, anchor.id, offset === -1 ? 'before' : 'after');
   }
 
-  const instructionNote = instruction && rows.find(row => row.id === instruction.id && row.generation === instruction.generation);
-  const titleNote = titleTarget && rows.find(row => row.id === titleTarget.id && row.generation === titleTarget.generation);
+  const instructionNote = instruction && sources.find(row => row.id === instruction.id && row.generation === instruction.generation);
+  const titleNote = titleTarget && sources.find(row => row.id === titleTarget.id && row.generation === titleTarget.generation);
   useLayoutEffect(() => {
     if (!instruction || instructionNote) return;
     setInstruction(undefined);
@@ -191,7 +209,7 @@ export default function PresentationOutline({ areaObjects, rows, loading, busy, 
       </div>
       <ol ref={order.list} className={tiles ? 'presentation-sequence-list presentation-outline-tiles' : 'presentation-sequence-list'} role="list"
         aria-label="Repères du plan de présentation" aria-busy={busy}>
-        {rows.map(({ id, generation, note, instructionPreview, title }, index) => {
+        {rows.map(({ id, generation, note, instructionPreview, title, level, rank, siblings, key, expandable, expanded }, index) => {
           const sourceLabel = outlineLabel(note);
           const label = title ?? sourceLabel;
           const instructionAction = instructionAccess?.save ? instructionPreview ? 'Modifier' : 'Ajouter' : 'Lire';
@@ -199,7 +217,7 @@ export default function PresentationOutline({ areaObjects, rows, loading, busy, 
             setTitleStatus('');
             setTitleTarget({ id, generation, trigger });
           };
-          const grip = onMove && canEdit && rows.length > 1 && <button type="button" className="presentation-outline-grip"
+          const grip = onMove && canEdit && siblings.length > 1 && <button type="button" className="presentation-outline-grip"
             aria-label={`Déplacer ${label}`} {...order.bind(index)}>
             <svg width="16" height="20" viewBox="0 0 16 20" fill="currentColor" aria-hidden="true">
               <circle cx="5" cy="4" r="1.6"/><circle cx="11" cy="4" r="1.6"/>
@@ -207,9 +225,15 @@ export default function PresentationOutline({ areaObjects, rows, loading, busy, 
               <circle cx="5" cy="16" r="1.6"/><circle cx="11" cy="16" r="1.6"/>
             </svg>
           </button>;
-          return <li key={JSON.stringify([id, generation])} data-outline-index={index}
+          return <li key={key} data-outline-index={index} aria-level={level}
             data-outline-source={order.marker?.source === index || undefined} data-insert={order.insertion(index)}>
             {!tiles && grip}
+            {expandable && <button type="button" className="presentation-branch-toggle" disabled={busy}
+              aria-label={`${expanded ? 'Replier' : 'Déplier'} ${label}`} aria-expanded={expanded} onClick={() => toggleBranch(key)}>
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            </button>}
             {tiles ? <button type="button" className="presentation-outline-tile" aria-label={`${action} ${label}`}
               disabled={busy} onClick={() => onOpen(id, generation)}>
               <StepPreview note={note} label={sourceLabel} members={areas.get(note.id)}/>
@@ -222,13 +246,13 @@ export default function PresentationOutline({ areaObjects, rows, loading, busy, 
               {tiles && grip}
               {!tiles && <button type="button" className="button button-secondary" aria-label={`${action} ${label}`}
                 disabled={busy} onClick={() => onOpen(id, generation)}>{action}</button>}
-              {!tiles && onMove && rows.length > 1 && <>
+              {!tiles && onMove && siblings.length > 1 && <>
                 <button type="button" className="button button-secondary presentation-outline-move" aria-label={`Monter ${label}`}
-                  aria-disabled={busy || index === 0} onBlur={event => {
+                  aria-disabled={busy || rank === 0} onBlur={event => {
                     if (event.relatedTarget instanceof Node) moveFocus.current = undefined;
                   }} onClick={event => move(event.currentTarget, index, -1)}>↑</button>
                 <button type="button" className="button button-secondary presentation-outline-move" aria-label={`Descendre ${label}`}
-                  aria-disabled={busy || index === rows.length - 1} onBlur={event => {
+                  aria-disabled={busy || rank === siblings.length - 1} onBlur={event => {
                     if (event.relatedTarget instanceof Node) moveFocus.current = undefined;
                   }} onClick={event => move(event.currentTarget, index, 1)}>↓</button>
               </>}

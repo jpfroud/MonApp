@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes } from 'react';
-import type { BoardObject } from './model';
+import type { BranchRow as Step } from './outline-branches';
 
-type Step = { id: string; generation: number; note: BoardObject };
 type MoveStep = (id: string, anchorId: string, side: 'before' | 'after', trigger: HTMLButtonElement) => void;
 type Gesture = {
   source: number; steps: Step[]; scope: string; tiles: boolean;
@@ -25,8 +24,11 @@ function insertionIndex(list: HTMLOListElement, x: number, y: number, gesture: G
   const rect = row.getBoundingClientRect();
   const after = gesture.tiles && rect.width < list.clientWidth * .9
     ? x >= rect.left + rect.width / 2 : y >= rect.top + rect.height / 2;
-  const slot = anchor + Number(after);
-  return slot > gesture.source ? slot - 1 : slot;
+  const source = gesture.steps[gesture.source];
+  const target = gesture.steps[anchor];
+  if (!target || target.siblings !== source.siblings) return -1;
+  const slot = target.rank + Number(after);
+  return source.siblings[slot > source.rank ? slot - 1 : slot];
 }
 
 export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | undefined, move?: MoveStep) {
@@ -41,7 +43,8 @@ export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | un
   function valid(gesture: Gesture) {
     return available && scope === gesture.scope && gesture.tiles === tiles && steps.length === gesture.steps.length
       && steps.every((step, index) => step.id === gesture.steps[index].id && step.generation === gesture.steps[index].generation
-        && step.note === gesture.steps[index].note);
+        && step.note === gesture.steps[index].note && step.parentId === gesture.steps[index].parentId
+        && step.expanded === gesture.steps[index].expanded);
   }
   function stop() {
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
@@ -58,7 +61,7 @@ export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | un
     setMarker(undefined);
     const { source, position } = gesture;
     const anchor = steps[position];
-    if (!commit || !valid(gesture) || !anchor || position === source) {
+    if (!commit || !valid(gesture) || !anchor || position === source || anchor.parentId !== steps[source].parentId) {
       if (!gesture.pointer && document.activeElement === gesture.handle) {
         gesture.handle.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
@@ -73,7 +76,8 @@ export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | un
     const dragging = Boolean(gesture.pointer?.moving);
     setMarker(last => last && last.position === position && last.source === gesture.source && last.dragging === dragging
       ? last : { position, source: gesture.source, dragging });
-    setMessage(position < 0 ? 'Hors du plan. Relâchez pour annuler.' : `Position ${position + 1} sur ${gesture.steps.length}`);
+    const target = gesture.steps[position];
+    setMessage(target ? `Position ${target.rank + 1} sur ${target.siblings.length}` : 'Relâchez pour annuler.');
   }
   useLayoutEffect(() => {
     if (active.current && !valid(active.current)) finish(false);
@@ -189,25 +193,28 @@ export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | un
         }
         const gesture = active.current;
         if (!gesture || gesture.pointer || gesture.handle !== event.currentTarget) return;
-        let next = gesture.position;
+        const { rank, siblings } = steps[gesture.position];
+        let next = rank;
         switch (event.key) {
           case 'ArrowUp': case 'ArrowLeft': next--; break;
           case 'ArrowDown': case 'ArrowRight': next++; break;
           case 'Home': next = 0; break;
-          case 'End': next = steps.length - 1; break;
+          case 'End': next = siblings.length - 1; break;
           default: return;
         }
         event.preventDefault();
         event.stopPropagation();
-        next = Math.max(0, Math.min(steps.length - 1, next));
-        mark(gesture, next);
-        list.current?.children[next]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        const position = siblings[Math.max(0, Math.min(siblings.length - 1, next))];
+        mark(gesture, position);
+        const line = position > index ? steps[position].branchEnd : position;
+        list.current?.children[line]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       },
     };
   }
   function insertion(index: number) {
-    if (!marker || marker.position === marker.source || index !== marker.position) return;
-    return marker.position < marker.source ? 'before' : 'after';
+    if (!marker || marker.position === marker.source || !steps[marker.position]) return;
+    if (marker.position < marker.source) return marker.position === index ? 'before' : undefined;
+    return steps[marker.position].branchEnd === index ? 'after' : undefined;
   }
   return { list, bind, insertion, message, marker };
 }

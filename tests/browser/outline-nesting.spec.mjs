@@ -123,8 +123,9 @@ test('le lecteur déplie les trois niveaux, lit la consigne et cadre la zone int
     await expand(plan, 'Idées');
     await order(plan, 'Atelier', 'Idées', 'Vote', 'Bilan', 'Suite');
     await expect(list(plan).getByRole('button', { name: /^(Renommer|Retirer|Déplacer|Monter|Descendre|Modifier) / })).toHaveCount(0);
-    expect(await list(plan).getByRole('listitem').evaluateAll(rows => rows.map(row => row.getAttribute('aria-level'))))
-      .toEqual(['1', '2', '3', '2', '1']);
+    for (const [index, level] of ['1', '2', '3', '2', '1'].entries()) {
+      await expect(list(plan).getByRole('listitem').nth(index)).toHaveAttribute('aria-level', level);
+    }
     expect(await list(plan).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await button(plan, 'Lire la consigne de Vote').press('Enter');
     const reading = plan.getByRole('region', { name: 'Consigne · Vote' });
@@ -193,37 +194,119 @@ test('une réorganisation du plan plat puis le retrait et le réépinglage du pa
   await expect(plan.getByRole('textbox', { name: 'Texte de la consigne' })).toHaveValue(instruction);
 });
 
-test('une réponse tardive ne rattache pas le repère à une zone intérieure supprimée puis restaurée', async ({ page, board }) => {
-  const release = Promise.withResolvers();
-  let fetched, revision;
-  page.on('websocket', socket => {
-    if (new URL(socket.url()).pathname !== board.path + '/live') return;
-    socket.on('framereceived', ({ payload }) => {
-      const message = JSON.parse(String(payload));
-      if (message.type === 'op') revision = message.revision;
-    });
+test('un glissement garde les enfants avec leur branche et refuse un autre parent', async ({ page, board }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  const plan = await open(page, board);
+  await expand(plan, 'Atelier');
+  await expand(plan, 'Idées');
+  const writes = [];
+  page.on('request', request => {
+    if (request.method() === 'PATCH' && new URL(request.url()).pathname === board.endpoint) writes.push(request.postDataJSON());
   });
-  await page.route('**' + board.endpoint, async route => {
-    const response = await route.fetch();
-    fetched = (await response.json()).outline;
-    await release.promise;
-    await route.fulfill({ response });
-  }, { times: 1 });
-  try {
-    const plan = await open(page, board);
-    await expect.poll(() => fetched).toMatchObject({ nestingSupported: true, steps: [
-      { id: board.root.id }, { id: board.branch.id, parentId: board.root.id }, { id: board.leaf.id, parentId: board.branch.id },
-      { id: board.sibling.id, parentId: board.root.id }, { id: board.end.id },
-    ] });
-    const deletion = await board.apply({ kind: 'delete', objectId: board.leaf.id });
-    const restore = await page.request.post(board.path + '/history/' + deletion, {
-      headers: board.headers, data: { operationId: randomUUID(), draftScope: board.draftScope },
+  const drag = async target => {
+    await button(plan, 'Déplacer Bilan').hover();
+    await page.mouse.down();
+    const box = await list(plan).getByRole('listitem').filter({ has: button(page, 'Cadrer ' + target) }).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * .25, { steps: 6 });
+  };
+  await drag('Vote');
+  await expect(plan.getByRole('status').filter({ hasText: 'Relâchez pour annuler.' })).toBeVisible();
+  await page.mouse.up();
+  await order(plan, 'Atelier', 'Idées', 'Vote', 'Bilan', 'Suite');
+  expect(writes).toEqual([]);
+  await drag('Idées');
+  await expect(plan.getByRole('status').filter({ hasText: 'Position 1 sur 2' })).toBeVisible();
+  await page.mouse.up();
+  await order(plan, 'Atelier', 'Bilan', 'Idées', 'Vote', 'Suite');
+  expect(writes).toMatchObject([{ action: 'move', side: 'before', objectId: board.sibling.id, anchorId: board.branch.id }]);
+  if (testInfo.project.name === 'chromium') await plan.screenshot({ path: testInfo.outputPath('plan-par-zones.png') });
+});
+
+test('un détachement rend la zone déplaçable avec les autres racines du plan', async ({ page, board }) => {
+  const plan = await open(page, board);
+  await expand(plan, 'Atelier');
+  const { branch, root } = board;
+  await board.apply({ kind: 'update', objectId: branch.id, patch: { frameParentId: null },
+    expectedFrameLayout: { x: branch.x, y: branch.y, parentId: root.id } });
+  await order(plan, 'Idées', 'Atelier', 'Bilan', 'Suite');
+  await button(plan, 'Descendre Idées').click();
+  await order(plan, 'Atelier', 'Bilan', 'Idées', 'Suite');
+});
+
+test('replier un parent ou passer aux tuiles conserve la consigne en cours de rédaction', async ({ page, board }) => {
+  const plan = await open(page, board);
+  await expand(plan, 'Atelier');
+  await expand(plan, 'Idées');
+  await button(plan, 'Ajouter la consigne de Vote').press('Enter');
+  const draft = plan.getByRole('textbox', { name: 'Texte de la consigne' });
+  await draft.fill(instruction);
+  await button(plan, 'Replier Atelier').press('Enter');
+  await expect(draft).toHaveValue(instruction);
+  await button(plan, 'Tuiles').press('Enter');
+  await expect(draft).toHaveValue(instruction);
+  await board.legacyChange({ action: 'remove', objectId: board.root.id });
+  await expect(draft).toHaveCount(0);
+});
+
+test.describe('Inversion des réponses du plan', () => {
+  // Playwright must hold the response before the offline worker can receive it.
+  test.use({ serviceWorkers: 'block' });
+
+  test('une réponse tardive ne rattache pas le repère à une zone intérieure supprimée puis restaurée', async ({ page, board }) => {
+    const release = Promise.withResolvers();
+    let fetched, revision;
+    page.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== board.path + '/live') return;
+      socket.on('framereceived', ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (message.type === 'op') revision = message.revision;
+      });
     });
-    expect(restore.status()).toBe(200);
-    await expect.poll(() => revision).toBe(deletion + 1);
-    release.resolve();
+    await page.route('**' + board.endpoint, async route => {
+      const response = await route.fetch();
+      fetched = (await response.json()).outline;
+      await release.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    try {
+      const plan = await open(page, board);
+      await expect.poll(() => fetched).toMatchObject({ nestingSupported: true, steps: [
+        { id: board.root.id }, { id: board.branch.id, parentId: board.root.id }, { id: board.leaf.id, parentId: board.branch.id },
+        { id: board.sibling.id, parentId: board.root.id }, { id: board.end.id },
+      ] });
+      const deletion = await board.apply({ kind: 'delete', objectId: board.leaf.id });
+      const restore = await page.request.post(board.path + '/history/' + deletion, {
+        headers: board.headers, data: { operationId: randomUUID(), draftScope: board.draftScope },
+      });
+      expect(restore.status()).toBe(200);
+      await expect.poll(() => revision).toBe(deletion + 1);
+      release.resolve();
+      await expand(plan, 'Atelier');
+      await order(plan, 'Atelier', 'Idées', 'Bilan', 'Suite');
+      await expect(button(plan, 'Déplier Idées')).toHaveCount(0);
+    } finally { release.resolve(); }
+  });
+
+  test('un retrait reçu pendant le cadrage de la zone intérieure empêche une ancienne réponse de faire naviguer', async ({ page, board }) => {
+    const plan = await open(page, board);
     await expand(plan, 'Atelier');
-    await order(plan, 'Atelier', 'Idées', 'Bilan', 'Suite');
-    await expect(button(plan, 'Déplier Idées')).toHaveCount(0);
-  } finally { release.resolve(); }
+    await expand(plan, 'Idées');
+    let held;
+    const release = Promise.withResolvers();
+    await page.route('**' + board.endpoint, async route => {
+      const response = await route.fetch();
+      held = response.status();
+      await release.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    try {
+      await button(plan, 'Cadrer Vote').click();
+      await expect.poll(() => held).toBe(200);
+      await board.legacyChange({ action: 'remove', objectId: board.root.id });
+      await expect(button(plan, 'Cadrer Atelier')).toHaveCount(0);
+    } finally { release.resolve(); }
+    await order(plan, 'Suite');
+    await expect(button(plan, 'Cadrer Suite')).toBeEnabled();
+    await expect(plan).toBeVisible();
+  });
 });

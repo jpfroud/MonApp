@@ -17,6 +17,6 @@ Dans le [guide du plan de Mural](https://support.mural.co/s/article/add-content-
 
 ## Tâches
 
-- [ ] NP1 et NP3 · Projection négociée, validation, version, compatibilité et contrôles du service.
-- [ ] NP2 et NP3 · Navigation locale par branche, édition, ordre et réconciliation.
-- [ ] NP4 · Essais croisés et revue indépendante.
+- [x] NP1 et NP3 · Projection négociée, validation, version, compatibilité et contrôles du service.
+- [x] NP2 et NP3 · Navigation locale par branche, édition, ordre et réconciliation.
+- [x] NP4 · Essais croisés et revue indépendante.
