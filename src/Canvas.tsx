@@ -1922,6 +1922,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const selectionToolbar = useRef<HTMLDivElement>(null);
   const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0 });
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
+  const selectionToolbarKey = useMemo(() => hasSelectionToolbar ? JSON.stringify(props.selectedIds) : undefined,
+    [hasSelectionToolbar, props.selectedIds]);
   const setSelectionToolbar = useCallback((element: HTMLDivElement | null) => {
     if (!element && selectionToolbar.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
     selectionToolbar.current = element;
@@ -3247,6 +3249,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const toolbar = selectionToolbar.current;
     const canvas = surface.current;
     if (!toolbar || !canvas) return;
+    // A wider toolbar at the old coordinates can steal the second click before the next canvas paint.
+    toolbar.removeAttribute('data-positioned');
     const topControls = props.selectionToolbarTopBoundary?.current;
     const bottomControls = props.selectionToolbarBottomBoundary?.current;
     const measure = () => {
@@ -3270,7 +3274,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (bottomControls) observer.observe(bottomControls);
     measure();
     return () => observer.disconnect();
-  }, [hasSelectionToolbar, props.selectionToolbarTopBoundary, props.selectionToolbarBottomBoundary]);
+  }, [selectionToolbarKey, props.selectionToolbarTopBoundary, props.selectionToolbarBottomBoundary]);
 
   useEffect(() => {
     if (interaction.current?.kind === 'erase' && (props.tool !== 'eraser' || !props.canEdit)) {

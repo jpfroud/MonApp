@@ -184,6 +184,13 @@
   font: inherit;
 }
 
+.selection-formatting .selection-formatting__auto-size {
+  width: auto;
+  min-width: 38px;
+  padding-inline: 5px;
+  font-size: 12px;
+}
+
 .selection-formatting .selection-formatting__menu[data-touch-target] {
   width: 44px;
   height: 44px;

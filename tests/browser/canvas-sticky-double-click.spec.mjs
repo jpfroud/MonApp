@@ -339,3 +339,47 @@ test('a double click with the rectangle tool or on its resize handle never adds 
     expect(await objects(page, board)).toMatchObject([{ type: 'rect' }]);
   }
 });
+
+test('switching from a shape to a note keeps both clicks on the canvas before the next paint', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 820 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Anne Doubleclic');
+  const shape = { id: randomUUID(), type: 'rect', x: -320, y: 80, w: 240, h: 128, text: 'Rectangle' };
+  const note = { id: randomUUID(), type: 'sticky', x: 83, y: -41, w: 240, h: 204, text: 'À modifier' };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Édition rapide', objects: [shape, note] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  const canvas = await openBoard(page, board.id);
+  await expect(page.locator('.zoom-percent')).toHaveText('100%');
+  const box = await canvas.boundingBox();
+  await canvas.click({ position: { x: box.width / 2 - 200, y: box.height / 2 + 144 } });
+  const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+  await expect(toolbar).toBeVisible();
+  const bar = await toolbar.boundingBox();
+  const target = { x: box.x + box.width / 2 + 203, y: bar.y + bar.height / 2 };
+  await page.mouse.move(target.x, target.y);
+  await page.evaluate(() => {
+    // Deliver both clicks between paints, even on a fast browser.
+    const schedule = window.requestAnimationFrame;
+    const queue = [];
+    window.requestAnimationFrame = callback => -queue.push(callback);
+    window.resumePaints = () => {
+      window.requestAnimationFrame = schedule;
+      for (const callback of queue) schedule(callback);
+    };
+
+    window.targets = [];
+    document.addEventListener('pointerdown', event => {
+      window.targets.push(event.target.closest('button')?.getAttribute('aria-label') ?? event.target.tagName);
+    }, { capture: true });
+  });
+  try {
+    await page.mouse.dblclick(target.x, target.y);
+  } finally {
+    await page.evaluate(() => window.resumePaints());
+  }
+  expect(await page.evaluate(() => window.targets)).toEqual(['CANVAS', 'CANVAS']);
+  await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
+  await expect(page.getByTestId('canvas-text-editor')).toHaveValue(note.text);
+});

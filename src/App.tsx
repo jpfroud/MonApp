@@ -2134,15 +2134,15 @@ function isCanvasFocusShortcut(event: KeyboardEvent) {
     && !event.getModifierState('AltGraph') && (event.key === '=' || event.code === 'Equal');
 }
 
-function StickyTextSizeInput({ value, commit, selection = false, mixed = false, busy = false }: {
-  value?: number; commit: (size: number) => void; selection?: boolean; mixed?: boolean; busy?: boolean;
+function StickyTextSizeInput({ value, fittedSize, commit, selection = false, mixed = false, busy = false }: {
+  value?: number; fittedSize?: number; commit: (size: number) => void; selection?: boolean; mixed?: boolean; busy?: boolean;
 }) {
   const [draft, setDraft] = useState<string>();
   return <input type="number" className="selection-formatting__font-size" min={8} max={128} step={1} inputMode="numeric"
     aria-label={selection ? 'Taille du texte des post-it sélectionnés' : 'Taille du texte de la note'}
     title="Saisir une taille de 8 à 128, puis appuyer sur Entrée"
     readOnly={busy} aria-disabled={busy || undefined}
-    value={draft ?? value ?? ''} placeholder={mixed ? 'Mixte' : 'Auto'}
+    value={draft ?? value ?? ''} placeholder={mixed ? 'Mixte' : fittedSize === undefined ? 'Auto' : String(fittedSize)}
     onChange={event => setDraft(event.currentTarget.value)}
     onBlur={() => setDraft(undefined)}
     onKeyDown={event => {
@@ -12134,7 +12134,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     <StickyTextSizeInput key={JSON.stringify(selectedIds)} selection mixed={selectionTextSizes.size > 1} busy={selectionFormatPending}
       value={selectionTextSizes.size === 1 ? selectionTextSizes.values().next().value : undefined}
       commit={applyStickySelectionTextSize}/>
-    <button type="button" aria-label="Ajuster automatiquement la taille du texte" title="Ajuster automatiquement la taille du texte"
+    <button type="button" className="selection-formatting__auto-size" aria-label="Ajuster automatiquement la taille du texte" title="Ajuster automatiquement la taille du texte"
       aria-pressed={selectionTextSizes.size === 1 && selectionTextSizes.has(undefined)}
       aria-disabled={selectionFormatPending || undefined}
       onClick={() => applyStickySelectionTextSize(null)}>Auto</button>
@@ -12154,11 +12154,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return <Fragment key={step}>
           <button type="button" aria-label={label} title={label} disabled={original === next}
             onClick={() => updateObject({ fontSize: next })}>A{step > 0 ? '+' : '−'}</button>
-          {step < 0 && <StickyTextSizeInput key={toolbarNote.id} value={toolbarNote.fontSize}
+          {step < 0 && <StickyTextSizeInput key={toolbarNote.id} value={toolbarNote.fontSize} fittedSize={original}
             commit={fontSize => updateObject({ fontSize })}/>}
         </Fragment>;
       })}
-      <button type="button" aria-label="Ajuster automatiquement la taille du texte" title="Ajuster automatiquement la taille du texte"
+      <button type="button" className="selection-formatting__auto-size" aria-label="Ajuster automatiquement la taille du texte" title="Ajuster automatiquement la taille du texte"
         aria-pressed={toolbarNote.fontSize === undefined} onClick={() => {
           if (toolbarNote.fontSize !== undefined) updateObject({ fontSize: null });
         }}>Auto</button>

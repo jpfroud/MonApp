@@ -65,6 +65,10 @@ test('changes selected sticky text sizes together and restores their mixed autom
   }) });
 
   await pick(first);
+  const singleSize = page.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true });
+  await expect(singleSize).toHaveValue('');
+  await expect(singleSize).toHaveAttribute('placeholder', /^\d+$/u);
+  await expect(button(page, 'Ajuster automatiquement la taille du texte')).toHaveAttribute('aria-pressed', 'true');
   await pick(second, true);
   await expect(size).toHaveValue('');
   await expect(size).toHaveAttribute('placeholder', 'Mixte');

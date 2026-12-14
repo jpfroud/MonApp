@@ -10,6 +10,8 @@ Le parcours membre reprend le choix d’un format et le dépôt d’une couleur 
 - **PC4** Échap, l’annulation du pointeur, un autre contact ou le relâchement sur une commande abandonnent le glissement. La lecture seule et les zones verrouillées empêchent la création. Aucun de ces refus ne modifie la révision du tableau.
 - **PC5** Avec l’outil Note, le point de départ réel du clic ou du tracé détermine la zone, même au bord d’une grille verrouillée. L’aimantation règle le coin et les dimensions de la note libre. Un tracé carré ou rond conserve deux côtés égaux et le format choisi.
 
+- **PC6** En passant d’une forme à une note, les deux clics sur la note ouvrent son texte même si le navigateur n’a pas encore redessiné le tableau entre les deux clics. La barre de la nouvelle sélection reste inactive tant qu’elle n’est pas positionnée. En taille automatique, le champ d’une note affiche la valeur ajustée arrondie et le bouton **Auto** reste marqué actif.
+
 ## Réalisation
 
 Le composant de palette capture le pointeur sur la pastille et présente les choix de format. Le canevas convertit les coordonnées dans la caméra courante et utilise le circuit du double-clic pour la création, les refus et la saisie. Seule la validation peut émettre une opération. Les contrôles côté serveur et le protocole restent inchangés. La barre des invités conserve ses commandes actuelles.
