@@ -13,7 +13,9 @@ La demande d’installation avec le fournisseur d’identité de l’organisatio
 
 Les limites du client actuel, la compatibilité des secrets montés avec les UID, les certificats de l’organisation, les journaux du proxy et la préservation des restrictions d’accès sont à contrôler avant usage interne. La lecture du secret doit être limitée au processus applicatif. La suppression d’une option d’installation ne doit pas rendre accessible une base à politique active.
 
-- [ ] SO1 · Fichier, régression OIDC, préparation, droits.
-- [ ] SO2 et SO3 · Rendus Compose et OpenShift, avec et sans appels.
-- [ ] SO4 · Guide opérateur et connexion synthétique.
-- [ ] Relecture de sécurité indépendante.
+- [x] SO1 · Fichier, régression OIDC, préparation, droits.
+- [x] SO2 et SO3 · Rendus Compose et OpenShift, avec et sans appels.
+- [x] SO4 · Guide opérateur et connexion synthétique.
+- [x] Relecture de sécurité indépendante.
+
+Les deux rendus et le parcours de connexion TLS de test ont été vérifiés. La revue indépendante a conduit à retirer la construction héritée de Compose. La chaîne TLS, la politique, les groupes effectifs du volume et la rotation chez le fournisseur du site restent à qualifier. [Guide opérateur](../../docs/operations/sso-installation.md)

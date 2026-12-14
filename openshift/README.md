@@ -1,4 +1,6 @@
-# Déployer MonApp sur OpenShift
+# Déployer Canevif sur OpenShift
+
+Avec le fournisseur d’identité de votre organisation, suivre le [guide SSO OpenID Connect](../docs/operations/sso-installation.md). Appliquer le rendu OIDC après celui des appels le cas échéant. Les identifiants techniques du service et du volume restent inchangés.
 
 Pour tester la préversion privée du tableau sur un poste dédié, suivre le [guide de recette Canevif sur OpenShift Local](apercu-local.md).
 

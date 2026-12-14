@@ -13,6 +13,8 @@ Le clic droit dans [le plan de Mural](https://support.mural.co/s/article/add-con
 
 La revue du plan a identifié la compatibilité des projections et le retour arrière comme points bloquants. Vérifier en SQLite, via HTTP et dans les navigateurs la lecture croisée, les écritures concurrentes, la protection des consignes et les opérations sur les zones.
 
-- [ ] PZ1 à PZ4 · Service et retour arrière.
-- [ ] PZ1 à PZ4 · Gestes, cadrage local et refus.
-- [ ] Relecture indépendante.
+- [x] PZ1 à PZ4 · Service et retour arrière.
+- [x] PZ1 à PZ4 · Gestes, cadrage local et refus.
+- [x] Relecture indépendante.
+
+La protection PZ3 concerne l’annulation du regroupement qui crée la zone. La suppression ordinaire et l’annulation du dessin d’un cadre autonome restent des suppressions. Les tuiles montrent les silhouettes des 200 premiers enfants directs admissibles. Les zones de surface nulle et les réponses anciennes reçues après la restauration d’un cadre sont exclues.

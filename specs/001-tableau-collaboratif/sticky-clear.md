@@ -18,6 +18,8 @@ Négocier `stickyClearBatches=1` et la capacité `stickyClearBatches: true` sur 
 
 ## Vérifications
 
-- [ ] VC1 à VC5 · Service, refus, transaction sans écriture partielle, reprise et compatibilité.
-- [ ] VC1 à VC5 · Gestes, menu, clavier, sélection, historique, essais avec deux personnes et contrôles de concurrence.
-- [ ] Relecture indépendante et intégration des constats.
+- [x] VC1 à VC5 · Service, refus, transaction sans écriture partielle, reprise et compatibilité.
+- [x] VC1 à VC5 · Gestes, menu, clavier, sélection, historique, essais avec deux personnes et contrôles de concurrence.
+- [x] Relecture indépendante et intégration des constats.
+
+Le scénario de perte de réponse couvre aussi l’entrée en séance avant le rejeu. Une indisponibilité temporaire ne retire plus la commande de l’historique. Le relâchement du modificateur avant Retour arrière et le déplacement du menu pendant l’appui disposent de tests de régression.
