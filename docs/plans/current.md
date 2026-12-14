@@ -4,6 +4,14 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 14 décembre 2026 · Liaisons et verrous des supports d’atelier
+
+[Prolonger une liaison sur le fond](../../specs/001-tableau-collaboratif/connector-drop.md) crée un post-it ou une forme avec sa liaison dans une même action. Une liaison libre reste possible. L’annulation et le rétablissement couvrent deux liaisons successives. Après une réduction du canevas entre la confirmation et la réception du lot, le serveur refuse la création et laisse réessayer après agrandissement.
+
+Les [verrous mixtes](../../specs/001-tableau-collaboratif/selection-lock.md) et le [choix par type](../../specs/001-tableau-collaboratif/workshop-lock-families.md) permettent d’agir sur 2 à 32 objets autonomes en conservant les protections d’animation. La revue a conduit à sécuriser les changements simultanés pendant un appui, le focus du panneau, les annulations successives, la présentation partagée et le retour sur un serveur antérieur. Les verrous réservés à l’animation restent individuels.
+
+Les [85 essais du service](../../.local/outils-atelier-consolidation-produit.log) et les [84 parcours ciblés](../../.local/outils-atelier-consolidation-ui.log) ont réussi avant les deux derniers correctifs de `2d9f3f0` et `dbc2b10`. Le code est regroupé pour une nouvelle préversion privée. La vérification finale du paquet, le rendu OpenShift local et la publication restent à consigner séparément. La suite fonctionnelle porte sur les gestes de double-clic près d’une note, la copie en texte brut et la réutilisation des supports selon l’[inventaire](../project/parite-usage-mural.md).
+
 ## 14 décembre 2026 · Pictogrammes et intégration du texte
 
 Le complément de redimensionnement `9a34fed` rétablit la valeur précédente d’une taille refusée et conserve les titres de deux lignes. Le format n’identifie pas un titre distinct. La marge utilise une référence de 30 pour le gras et de 23 sinon, avec un plafond de deux unités. Les [34 tests ciblés](../../.local/texte-integration-produit-final.log) et les [39 passages en navigateur](../../.local/texte-integration-finale-ui.log) ont réussi.
