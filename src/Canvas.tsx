@@ -1338,7 +1338,7 @@ type KeyboardContainerLevel = { container: KeyboardContainer; anchor: BoardObjec
 type Interaction =
   | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true }
   | { kind: 'context-menu'; screen: Vector }
-  | { kind: 'marquee'; start: Vector; end: Vector; add: boolean }
+  | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; includeLocked: boolean }
   | { kind: 'zoom-area'; start: Vector; end: Vector; out: boolean }
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
   | { kind: 'duplicate-frame'; frame: BoardObject; size: Pick<FrameBounds, 'w' | 'h'>; start: Vector; end: Vector; place: (point: Point) => void }
@@ -1350,7 +1350,7 @@ type Interaction =
       targetId?: string; current: () => boolean; accepts: (id: string) => boolean; place: (id: string) => void }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
-      lockMoveAxis?: true; axis?: 'x' | 'y'; pointer?: Vector; clickSelection?: string[];
+      lockMoveAxis?: true; axis?: 'x' | 'y'; pointer?: Vector; clickSelection?: string[]; dragSelection?: string[];
       frameObject?: { source: BoardObject; revision: number };
       frameSelection?: FrameSelectionObservation;
       gridDrag?: GridDrag;
@@ -3704,15 +3704,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return canvasBoundsContainPoint(area, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
   }
 
-  function selectAllCanvasObjects(includeLocked: boolean) {
-    const { objects, layoutObjects, onSelection } = current.current;
+  function selectableCanvasObjects(objects: readonly BoardObject[], includeLocked: boolean) {
+    const { layoutObjects } = current.current;
     const visible = objects.filter(object => (includeLocked || !object.locked) && canvasObjectNavigable(object));
     const visibleIds = new Set(visible.map(object => object.id));
     const incompleteGroups = new Set<string>();
     for (const object of layoutObjects ?? objects) {
       if (object.groupId && !visibleIds.has(object.id)) incompleteGroups.add(object.groupId);
     }
-    onSelection(visible.filter(object => !object.groupId || !incompleteGroups.has(object.groupId)).map(object => object.id));
+    return visible.filter(object => !object.groupId || !incompleteGroups.has(object.groupId));
   }
 
   function navigableCanvasObjects() {
@@ -4268,7 +4268,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return units.map(({ members, box }) => ({ members, box: { x: box.x + dx, y: box.y + dy, w: box.width, h: box.height } }));
   }
 
-  function dropFrameObject({ source, revision }: NonNullable<Extract<Interaction, { kind: 'move' }>['frameObject']>, dx: number, dy: number) {
+  function dropFrameObject({ source, revision }: NonNullable<Extract<Interaction, { kind: 'move' }>['frameObject']>, dx: number, dy: number, autoParent: boolean) {
     const { layoutObjects, onOperation, onInteractionError } = current.current;
     const latest = objectsById.current.get(source.id);
     if (!latest || !canMove(latest) || !observeFrameObject(latest)) {
@@ -4279,6 +4279,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       onInteractionError?.('L’objet a changé pendant le déplacement. Faites-le glisser de nouveau.');
       return true;
     }
+    if (!autoParent) return false;
     const { x, y, width: w, height: h } = objectBounds(source, objectsById.current, viewport.current.zoom);
     const parent = frameDropParent(layoutObjects ?? previousObjects.current, source, { x: x + dx, y: y + dy, w, h });
     const parentId = parent?.id ?? null;
@@ -5404,12 +5405,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.preventDefault();
       return;
     }
+    const extend = !event.altKey && (event.ctrlKey || event.metaKey);
     if (target) {
       const lockMoveAxis = !touching && !current.current.notePermissions && !isGridArea(target) && !gridAreaParent(target);
-      const clickedIds = selectTarget(target, selectedIds, event.shiftKey);
-      const deferToggle = lockMoveAxis && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
-        && !clickedIds.includes(target.id) && canEdit && canMove(target);
-      const ids = deferToggle ? selectedIds : clickedIds;
+      const clickedIds = selectTarget(target, selectedIds, event.shiftKey || extend);
+      // A modifier click toggles membership. A drag moves only the grabbed object or the existing selection.
+      const deferToggle = !touching && canEdit && canMove(target)
+        && (extend || (lockMoveAxis && event.shiftKey && !event.altKey && !clickedIds.includes(target.id)));
+      const ids = deferToggle ? selectTarget(target, selectedIds, false) : clickedIds;
       if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
         const painted = target.opacity === 0 ? hitTest(start, false, false, true) : target;
         const link = painted && textLinkAt(painted, start);
@@ -5438,6 +5441,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
         interaction.current = { kind: 'move', start, end: start, ids: movingIds, frameLayout, nestingFrame, observations,
           ...(lockMoveAxis && { lockMoveAxis: true }), ...(deferToggle && { clickSelection: clickedIds }),
+          ...(deferToggle && ids !== selectedIds && { dragSelection: ids }),
           frameObject: ids.length === 1 ? observeFrameObject(target) : undefined,
           frameSelection: observeFrameSelection(ids),
           gridDrag: observeGridDrag(target, ids),
@@ -5445,19 +5449,26 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           alignment: alignObjects && movingIds.length ? alignmentForSelection(movingIds) : undefined };
       }
     } else {
-      if (!event.shiftKey) {
+      const add = event.shiftKey || extend;
+      if (!add) {
         if (touching) touch.selection = [];
         else onSelection([]);
       }
-      interaction.current = { kind: 'marquee', start, end: start, add: event.shiftKey };
+      interaction.current = { kind: 'marquee', start, end: start, add,
+        includeLocked: Boolean(extend && event.shiftKey && current.current.selectAllIncludesLocked) };
     }
     requestDraw();
   }
 
-  function updateMovePosition(action: Extract<Interaction, { kind: 'move' }>, point: Vector, shift: boolean) {
+  function updateMovePosition(action: Extract<Interaction, { kind: 'move' }>, point: Vector, shift: boolean, skipAlignment: boolean) {
     action.pointer = point;
     const zoom = viewport.current.zoom;
     const dragging = distance(action.start, point) * zoom > 3;
+    if (dragging) action.clickSelection = undefined;
+    if (dragging && action.dragSelection) {
+      current.current.onSelection(action.dragSelection);
+      action.dragSelection = undefined;
+    }
     const { x, y } = action.start;
     if (!shift || !action.lockMoveAxis) action.axis = undefined;
     else if (dragging && !action.axis) action.axis = Math.abs(point.x - x) >= Math.abs(point.y - y) ? 'x' : 'y';
@@ -5469,7 +5480,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (action.alignment) {
       const { box, targets } = action.alignment;
       const delta = { x: target.x - x, y: target.y - y };
-      const aligned = dragging ? alignMovement(box, delta, targets, 6 / zoom) : null;
+      const aligned = dragging && !skipAlignment ? alignMovement(box, delta, targets, 6 / zoom) : null;
       if (!aligned) {
         action.alignment.guides = [];
         return;
@@ -5495,8 +5506,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function changeMoveModifier(shift: boolean, keepParent: boolean) {
     const action = interaction.current;
-    if (action?.kind === 'move' && action.lockMoveAxis && action.pointer) {
-      updateMovePosition(action, action.pointer, shift);
+    if (action?.kind === 'move' && action.pointer) {
+      updateMovePosition(action, action.pointer, shift, keepParent);
       updateGridMovePreview(action, keepParent);
       requestDraw();
     }
@@ -5656,7 +5667,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const end = anchoredToGrip ? { x: grip.x + dx, y: grip.y + dy } : point;
       action.end = (anchoredToGrip || spacing) && Math.hypot(dx, dy) * viewport.current.zoom <= 3 ? grip
         : spacing ? snapGridPoint(end, spacing) : end;
-    } else if (action.kind === 'move') updateMovePosition(action, point, event.shiftKey);
+    } else if (action.kind === 'move') updateMovePosition(action, point, event.shiftKey, event.ctrlKey || event.metaKey);
     else if (action.kind !== 'pan') action.end = point;
     if (action.kind === 'move') updateGridMovePreview(action, event.ctrlKey || event.metaKey);
     if (action.kind === 'create' && (action.type === 'pen' || action.type === 'highlight') && action.path.length < drawingPointLimit && distance(action.path[action.path.length - 1], point) >= 1 / viewport.current.zoom) {
@@ -5837,7 +5848,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (action.kind === 'marquee') {
       if (distance(action.start, action.end) * viewport.current.zoom > 4) {
         const area = dragBox(action.start, action.end);
-        const matching = orderedObjects.current.filter((object) => {
+        const matching = selectableCanvasObjects(orderedObjects.current, action.includeLocked).filter(object => {
           const box = objectBounds(object, objectsById.current, viewport.current.zoom);
           return object.type === 'frame' ? contains(area, box) && contains(area, { x: box.x + box.width, y: box.y + box.height }) : intersects(area, box);
         });
@@ -5873,7 +5884,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         return object && gridAreaParent(object);
       })) return current.current.onInteractionError?.('Déplacez les post-it de la zone individuellement.');
       if (action.frameSelection) dropFrameSelection(action.frameSelection, action.ids, dx, dy, autoParent);
-      else if (!autoParent || !action.frameObject || !dropFrameObject(action.frameObject, dx, dy)) {
+      else if (!action.frameObject || !dropFrameObject(action.frameObject, dx, dy, autoParent)) {
         const frame = action.nestingFrame;
         const nesting = frame && autoParent ? { frame, parentId: frameDropParent(previousObjects.current,
           frame, { ...frame, x: frame.x + dx, y: frame.y + dy })?.id ?? null } : undefined;
@@ -6121,6 +6132,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         return;
       }
     }
+    if (event.key === 'Control' || event.key === 'Meta') changeMoveModifier(event.shiftKey, true);
     if (event.key === 'Shift') {
       changeMoveModifier(true, event.ctrlKey || event.metaKey);
       changeResizeModifier(true);
@@ -6222,7 +6234,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.preventDefault();
       if (activePointer.current === null && !touchGesture.current.navigating && !editing.current
         && (!event.shiftKey || current.current.selectAllIncludesLocked)) {
-        selectAllCanvasObjects(event.shiftKey);
+        onSelection(selectableCanvasObjects(current.current.objects, event.shiftKey).map(object => object.id));
       }
     } else if (event.key === 'Enter' && selectedIds.length === 1) {
       const object = objectsById.current.get(selectedIds[0]);
@@ -6419,6 +6431,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             else zoom.out = false;
             refreshResizeCursor(event.currentTarget);
           }
+          if (event.key === 'Control' || event.key === 'Meta') changeMoveModifier(event.shiftKey, event.ctrlKey || event.metaKey);
           if (event.key === 'Shift') {
             changeMoveModifier(false, event.ctrlKey || event.metaKey);
             changeResizeModifier(false);

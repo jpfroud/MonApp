@@ -43,3 +43,83 @@ test('select all separates editable objects from explicitly included locks', asy
   expect(after.revision).toBe(before.revision);
   expect(after.objects).toEqual(before.objects);
 });
+
+test('Ctrl and Command toggle complete groups and extend a marquee without implicit locks', async ({ page }) => {
+  await page.setViewportSize({ width: 1540, height: 900 });
+  await registerByApi(page, 'Sélection au pointeur');
+  const groupId = randomUUID();
+  const guarded = randomUUID();
+  const note = (x, extra = {}) => ({ id: randomUUID(), type: 'sticky', text: 'Idée', x, y: -45, w: 80, h: 90, ...extra });
+  const objects = [note(-440), note(-320), note(-200, { groupId }), note(-80, { groupId }),
+    note(40, { locked: true }), note(160, { groupId: guarded }), note(280, { groupId: guarded, locked: true }),
+    note(400, { opacity: 0 })];
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Gestes de sélection', objects } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = '/api/boards/' + board.id;
+  const snapshot = async () => (await page.request.get(path)).json();
+  const start = await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } });
+  expect(start.status()).toBe(200);
+  const before = await snapshot();
+  await page.goto('/?board=' + board.id);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const count = n => expect(properties.getByText(n + ' objets', { exact: true })).toBeVisible();
+  const center = async () => {
+    const box = await canvas.boundingBox();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const modified = async (keys, run) => {
+    for (const key of keys) await page.keyboard.down(key);
+    try { await run(); }
+    finally { for (const key of [...keys].reverse()) await page.keyboard.up(key); }
+  };
+  const click = (index, keys = []) => modified(keys, async () => {
+    const point = await center();
+    await page.mouse.click(point.x + objects[index].x + 40, point.y);
+  });
+  const marquee = (left, right, keys = []) => modified(keys, async () => {
+    const point = await center();
+    await page.mouse.move(point.x + left, point.y - 145);
+    await page.mouse.down();
+    try { await page.mouse.move(point.x + right, point.y + 120, { steps: 6 }); }
+    finally { await page.mouse.up(); }
+  });
+
+  await click(0);
+  await click(1, ['Control']);
+  await count(2);
+  await modified(['Control'], async () => {
+    const point = await center();
+    const x = point.x + objects[0].x + 40;
+    await page.mouse.move(x, point.y);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(x, point.y + 75, { steps: 3 });
+      await page.mouse.move(x, point.y, { steps: 3 });
+    } finally { await page.mouse.up(); }
+  });
+  await count(2);
+  await click(2, ['Meta']);
+  await count(4);
+  await click(3, ['Control']);
+  await count(2);
+  await marquee(-225, -100, ['Meta']);
+  await count(4);
+  await marquee(-465, 490);
+  await count(4);
+  await marquee(15, 267, ['Control', 'Shift']);
+  await count(7);
+  await marquee(-465, -220);
+  await count(2);
+  await marquee(-225, 490, ['Control']);
+  await count(4);
+  await click(4, ['Meta', 'Shift']);
+  await count(5);
+  await click(4, ['Control', 'Shift']);
+  await count(4);
+  const after = await snapshot();
+  expect(after.revision).toBe(before.revision);
+  expect(after.objects).toEqual(before.objects);
+});

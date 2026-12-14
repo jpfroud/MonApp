@@ -592,3 +592,70 @@ test('a partially confirmed frame drop replays the whole lot once and adds a sin
   expect(sends[2].message.operations).toHaveLength(2);
   expect(sends[2].message.operations.every(({ id }) => !ids.includes(id))).toBe(true);
 });
+
+test('Ctrl on pointerdown drags only the unselected target and does not attach it or carry old selections', async ({ page }) => {
+  await registerByApi(page, 'Placement libre');
+  const first = object('sticky', 'Rester ici', 100, 105, 120, 80);
+  const second = object('sticky', 'Emporter', 100, 260, 120, 80);
+  const frame = object('frame', 'Repère', 350, 190, 300, 225);
+  const id = await importBoard(page, [first, second, frame]);
+  const canvas = await openBoard(page, id);
+  const before = await scene(page, id);
+  await drag(page, canvas, centre(first), centre(first));
+  await expect(horizontal(page)).toHaveValue(String(first.x));
+  await page.keyboard.down('Control');
+  try {
+    await drag(page, canvas, centre(second), centre(frame));
+  } finally { await page.keyboard.up('Control'); }
+  const moved = await expectPosition(page, id, second.id, centre(frame).x - second.w / 2, centre(frame).y - second.h / 2);
+  expect(moved.frameParentId ?? null).toBeNull();
+  const after = await scene(page, id);
+  expect(after.objects.get(first.id)).toEqual(before.objects.get(first.id));
+  expect(after.revision).toBe(before.revision + 1);
+  await expect(horizontal(page)).toHaveValue(String(moved.x));
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+  await expectPosition(page, id, second.id, second.x, second.y);
+});
+
+test('Ctrl drag refuses a note grouped remotely while the pointer is held', async ({ browser, baseURL, page }) => {
+  const other = await browser.newContext({ baseURL });
+  try {
+    const peer = await other.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Déplacement'), registerByApi(peer, 'Lou Assemblage')]);
+    const note = object('sticky', 'Déplacer', 100, 160, 112, 80);
+    const second = object('sticky', 'Associer', 340, 140, 112, 80);
+    const id = await importBoard(page, [note, second]);
+    await grantByApi(page, id, email, 'editor');
+    const remoteGroup = new Set();
+    page.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== '/api/boards/' + id + '/live') return;
+      socket.on('framereceived', ({ payload }) => {
+        const frame = JSON.parse(String(payload));
+        const operations = frame.type === 'op' ? [frame.op] : frame.type === 'ops' ? frame.operations.map(entry => entry.op) : [];
+        for (const op of operations) if (op.patch?.groupId) remoteGroup.add(op.objectId);
+      });
+    });
+    const [canvas, peerCanvas] = await Promise.all([openBoard(page, id), openBoard(peer, id)]);
+    const before = await scene(page, id);
+    const box = await canvas.boundingBox();
+    const x = box.x + box.width / 2 + centre(note).x - startView.x;
+    const y = box.y + box.height / 2 + centre(note).y - startView.y;
+    await page.mouse.move(x, y);
+    await page.keyboard.down('Control');
+    await page.mouse.down();
+    try {
+      await page.mouse.move(x + 95, y + 100, { steps: 4 });
+      await peerCanvas.press('Control+a');
+      await peerCanvas.press('Control+g');
+      await expect.poll(() => remoteGroup.size).toBe(2);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    } finally {
+      await page.mouse.up();
+      await page.keyboard.up('Control');
+    }
+    await expect(page.getByText('Ce déplacement ne peut plus être confirmé dans le contexte actuel.', { exact: true })).toBeVisible();
+    const after = await scene(page, id);
+    expect(after.revision).toBe(before.revision + 2);
+    expect(after.objects.get(note.id)).toMatchObject({ x: note.x, y: note.y, groupId: after.objects.get(second.id).groupId });
+  } finally { await other.close(); }
+});

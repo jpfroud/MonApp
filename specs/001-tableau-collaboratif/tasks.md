@@ -400,3 +400,10 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Utiliser Ctrl/⌘ + Maj + L pour verrouiller les post-it libres. Conserver la levée des verrous ordinaires pour une sélection incluant déjà un post-it verrouillé. Vérifier les deux sens, le menu d’un éditeur, le focus et la concurrence.
 
 [Commandes de la sélection](../../tests/browser/sticky-quick-actions.spec.mjs) · [Verrous et historique](../../tests/browser/facilitator-lock.spec.mjs)
+
+## Sélection et déplacement à la souris
+
+- [x] Ctrl ou ⌘ et un clic ajoutent ou retirent un objet ou son groupe. Depuis le fond du tableau, Ctrl, ⌘ ou Maj étendent la sélection. Le rectangle ordinaire exclut les éléments verrouillés et les groupes incomplets. Ctrl/⌘ + Maj inclut les verrous pour un membre, dans les limites du canevas et de la visibilité.
+- [x] Ctrl ou ⌘ maintenu pendant un déplacement suspend les guides d’alignement sur les autres objets. Tester le changement en cours de glissement, le retour aux repères, la position partagée et l’annulation sans modifier les préférences ni les règles de rattachement.
+
+[Gestes et groupes](../../tests/browser/canvas-select-locks.spec.mjs) · [Guides en mouvement](../../tests/browser/alignment-guides.spec.mjs) · [Changement de groupe pendant le dépôt](../../tests/browser/sticky-frame-drop.spec.mjs)

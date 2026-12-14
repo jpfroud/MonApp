@@ -88,6 +88,22 @@ test('smart alignment shows a guide and snaps a whole group with one undo', asyn
   await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
   await expect.poll(snapshot).toEqual(withMove(0, 4));
 
+  // Change the modifier at rest after the final pointermove.
+  try {
+    await dragGroup(() => page.keyboard.down('Control'));
+  } finally { await page.keyboard.up('Control'); }
+  await expect.poll(snapshot).toEqual(withMove(rawDx, 6));
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+  await expect.poll(snapshot).toEqual(withMove(0, 8));
+
+  await page.keyboard.down('Meta');
+  try {
+    await dragGroup(() => page.keyboard.up('Meta'));
+  } finally { await page.keyboard.up('Meta'); }
+  await expect.poll(snapshot).toEqual(withMove(rawDx + 3, 10));
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+  await expect.poll(snapshot).toEqual(withMove(0, 12));
+
   await page.reload();
   await ready();
   const restored = await appearance(page);
@@ -95,6 +111,6 @@ test('smart alignment shows a guide and snaps a whole group with one undo', asyn
   await guides(restored).uncheck();
   await restored.getByRole('button', { name: 'Fermer', exact: true }).click();
   await dragGroup();
-  await expect.poll(snapshot).toEqual(withMove(rawDx, 6));
+  await expect.poll(snapshot).toEqual(withMove(rawDx, 14));
   await expect(canvas).not.toHaveAttribute('data-drew-alignment-guide', 'true');
 });
