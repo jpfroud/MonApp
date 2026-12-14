@@ -461,6 +461,42 @@ test('reconnecting without mixed locks lets notes proceed after two lost acknowl
   expect(commands.map(command => Boolean(command.selection))).toEqual([true, true, false]);
 });
 
+test('Ctrl+A immediately excludes newly locked notes while canvas painting is delayed', async ({ page }) => {
+  const opening = page.waitForEvent('websocket', socket => new URL(socket.url()).pathname.endsWith('/live'));
+  const { canvas, position, check, before } = await selectionFixture(page, ['sticky', 'sticky', 'text', 'rect']);
+  await canvas.press('Escape');
+  await canvas.click({ position: position(0) });
+  await canvas.click({ position: position(1), modifiers: ['Control'] });
+  const lock = button(page, 'Verrouiller les post-it');
+  await expect(lock).toBeVisible();
+  const received = (await opening).waitForEvent('framereceived', ({ payload }) => {
+    const message = JSON.parse(String(payload));
+    const entries = message.type === 'ops' ? message.operations : [message];
+    return entries.some(entry => entry.op?.objectId === before.objects[1].id && entry.op.patch?.locked);
+  });
+  await page.evaluate(() => {
+    const schedule = window.requestAnimationFrame;
+    const queue = [];
+    window.requestAnimationFrame = callback => -queue.push(callback);
+    window.resumeLockPainting = () => {
+      window.requestAnimationFrame = schedule;
+      for (const callback of queue) window.requestAnimationFrame(callback);
+    };
+  });
+  try {
+    await lock.press('Enter');
+    await received;
+    await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+    await canvas.press('Control+a');
+  } finally { await page.evaluate(() => window.resumeLockPainting()); }
+  await expect(button(page, lockSelection)).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Propriétés' }).getByText('2 objets', { exact: true })).toBeVisible();
+  await button(page, lockSelection).click();
+  await check(4, [true, true, true, true]);
+  await button(page, unlockSelection).click();
+  await check(6, [true, true, false, false]);
+});
+
 test('ordinary sticky lock batches work from the shortcut, toolbar and menu and round-trip through history', async ({ page }) => {
   await registerByApi(page, 'Anne Verrous groupés');
   const groupId = randomUUID();

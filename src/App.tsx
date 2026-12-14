@@ -3154,7 +3154,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const prototypeCopyInFlight = useRef(false);
   const prototypeScene = scene.prototype ?? emptyPrototypeScene;
   const prototypeProjection = useRef(emptyPrototypeScene);
-  const prototypePublicationPending = useRef(false);
+  const immediatePublicationPending = useRef(false);
   const prototypeReading = useRef(false);
   useLayoutEffect(() => {
     prototypeReading.current = dialog === 'prototype';
@@ -3985,7 +3985,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const previous = sync.publishedObjects;
     const projection = sync.objectsDirty ? publishProjection(sync) : { objects: previous };
     sync.objectsDirty = false;
-    prototypePublicationPending.current = false;
+    immediatePublicationPending.current = false;
     if (projection.objects !== previous) {
       const opening = initialObjectOpening.current;
       // The first confirmed scene can be drawn while draft recovery is still pending.
@@ -4012,8 +4012,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (sync.objectsDirty) flushSync(publishScene);
   }, [publishScene, sync]);
   const refresh = useCallback(() => {
-    // Publish a finished live message's controls and their incarnations together, even when canvas RAF is delayed.
-    if (prototypePublicationPending.current) publishScene();
+    // Publish confirmed locks and prototype controls with the scene, even if the next canvas frame is delayed.
+    if (immediatePublicationPending.current) publishScene();
     if (paint.current) return;
     paint.current = window.requestAnimationFrame(() => {
       paint.current = 0;
@@ -4836,6 +4836,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (revision > state.revision) {
           observePictogramCommit(state, operation, revision, authorId === user.id);
           const objectId = operationObjectId(operation);
+          if (operation.kind === 'update' && operation.patch.locked !== undefined) immediatePublicationPending.current = true;
           const leavesSticky = operation.kind === 'update' && operation.patch.type !== undefined && operation.patch.type !== 'sticky';
           if (operation.kind !== 'update' || leavesSticky) {
             stickyReactionViewer.current?.retire(objectId, revision);
@@ -4897,7 +4898,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               : hadLink;
             const linkPresenceChanged = operation.kind === 'update' && hadLink !== hasLink;
             if (interactive || linkPresenceChanged) {
-              prototypePublicationPending.current = true;
+              immediatePublicationPending.current = true;
               if (operation.kind !== 'update' || linkPresenceChanged) {
                 const current = prototypeProjection.current;
                 const incarnations = new Map(current.incarnations);
@@ -5177,7 +5178,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               setBoardContext(current => current?.objectId ? { ...current, invalidated: true } : current);
               if (prototypeReading.current) {
                 prototypeProjection.current = { epoch: prototypeProjection.current.epoch + 1, incarnations: new Map() };
-                prototypePublicationPending.current = true;
+                immediatePublicationPending.current = true;
               }
               state.objects = objectIndex(data.objects);
               invalidateProjection(state);
