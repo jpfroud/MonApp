@@ -1,9 +1,10 @@
 import { Circle, RectangleHorizontal, Square, X } from 'lucide-react';
-import { useCallback, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref } from 'react';
+import { useCallback, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { boardColorSwatches } from './SelectionColorSwatches';
 import { defaultStickyDimensions, stickySize, type StickyFormat } from './sticky-appearance';
-import type { Point, StickyGeometry } from './model';
+import type { StickyGeometry } from './model';
+import { usePlacementDrag, type PlaceChoice } from './use-placement-drag';
 import './sticky-palette.css';
 
 const formats = [
@@ -13,9 +14,6 @@ const formats = [
 ] as const;
 
 export type StickyChoice = StickyGeometry & { color: string };
-export type StickyPointer = Pick<PointerEvent, 'clientX' | 'clientY'>;
-type Preview = Point & { width: number; height: number };
-type Drag = StickyPointer & { id: number; moved: boolean; choice: StickyChoice };
 
 export default function StickyPalette({ controls, initialSize, geometry, place, close, visitorEpoch, roundNotes, suspended }: {
   visitorEpoch?: symbol;
@@ -24,7 +22,7 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
   controls: HTMLElement;
   initialSize?: () => StickyGeometry | undefined;
   geometry: Ref<StickyGeometry>;
-  place: (choice: StickyChoice, position: StickyPointer | undefined, commit: boolean) => Preview | undefined;
+  place: PlaceChoice<StickyChoice>;
   close: () => void;
 }) {
   // A visitor can open this palette before the previous resize receipt arrives.
@@ -43,55 +41,15 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
       if (button === document.activeElement) firstColor.current?.focus({ preventScroll: true });
     };
   }, []);
-  const drag = useRef<Drag | null>(null);
-  const suppressClick = useRef(false);
-  const [preview, setPreview] = useState<Preview & { choice: StickyChoice }>();
-
-  function cancel() {
-    if (!drag.current) return;
-    drag.current = null;
-    suppressClick.current = true;
-    setPreview(undefined);
-  }
+  const { preview, handlers } = usePlacementDrag(place, {
+    epoch: visitorEpoch, suspended, allowed: choice => roundNotes || choice.shape !== 'ellipse',
+  });
 
   useLayoutEffect(() => {
-    if (!roundNotes && drag.current?.choice.shape === 'ellipse') cancel();
-  }, [roundNotes]);
-
-  useLayoutEffect(() => {
-    cancel();
     if (controls.contains(document.activeElement) || document.activeElement instanceof HTMLCanvasElement) {
       firstColor.current?.focus({ preventScroll: true });
     }
-    const anotherContact = (event: PointerEvent) => {
-      if (!drag.current || drag.current.id === event.pointerId) return;
-      cancel();
-      event.stopPropagation();
-      event.preventDefault();
-    };
-    window.addEventListener('pointerdown', anotherContact, true);
-    window.addEventListener('blur', cancel);
-    return () => {
-      window.removeEventListener('pointerdown', anotherContact, true);
-      window.removeEventListener('blur', cancel);
-    };
   }, [controls, visitorEpoch]);
-
-  useLayoutEffect(() => {
-    if (suspended) cancel();
-  }, [suspended]);
-
-  function track(event: ReactPointerEvent<HTMLButtonElement>, release: boolean) {
-    const active = drag.current;
-    if (!active || active.id !== event.pointerId) return;
-    active.moved ||= Math.hypot(event.clientX - active.clientX, event.clientY - active.clientY) >= 5;
-    if (release) drag.current = null;
-    if (!active.moved) return;
-    // A captured button can still receive a click after a drag, even when released off the canvas.
-    suppressClick.current = true;
-    const box = place(active.choice, event, release);
-    setPreview(box && { ...box, choice: active.choice });
-  }
 
   if (suspended) return null;
   return <>
@@ -125,17 +83,7 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
           const choice = { color: value, ...dimensions };
           return <button key={value} type="button" ref={index === 0 ? firstColor : undefined}
             aria-label={`Post-it ${label}`} title={`Post-it ${label}`}
-            onPointerDown={event => {
-              if (event.button !== 0 || !event.isPrimary || drag.current) return;
-              event.currentTarget.setPointerCapture(event.pointerId);
-              suppressClick.current = false;
-              drag.current = { clientX: event.clientX, clientY: event.clientY, id: event.pointerId, moved: false, choice };
-            }}
-            onPointerMove={event => track(event, false)} onPointerUp={event => track(event, true)}
-            onLostPointerCapture={cancel} onPointerCancel={cancel}
-            onClick={event => {
-              if (!drag.current && (!suppressClick.current || event.detail === 0)) place(choice, undefined, true);
-            }}>
+            {...handlers(choice)}>
             <span style={{ backgroundColor: value }}/>
           </button>;
         })}

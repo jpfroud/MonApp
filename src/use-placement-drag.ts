@@ -1,0 +1,78 @@
+import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import type { Point } from './model';
+
+export type PlacementPointer = Pick<PointerEvent, 'clientX' | 'clientY'>;
+export type PlacementBox = Point & { width: number; height: number };
+export type PlaceChoice<T> = (choice: T, position: PlacementPointer | undefined, commit: boolean) => PlacementBox | undefined;
+type Drag<T> = PlacementPointer & { id: number; moved: boolean; choice: T };
+
+export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
+  epoch?: symbol; suspended?: boolean; allowed?: (choice: T) => boolean;
+} = {}) {
+  const drag = useRef<Drag<T> | null>(null);
+  const suppressClick = useRef(false);
+  const [preview, setPreview] = useState<PlacementBox & { choice: T }>();
+  const cancel = useCallback(() => {
+    if (!drag.current) return;
+    drag.current = null;
+    suppressClick.current = true;
+    setPreview(undefined);
+  }, []);
+
+  useLayoutEffect(() => {
+    cancel();
+    const anotherContact = (event: PointerEvent) => {
+      if (!drag.current || drag.current.id === event.pointerId) return;
+      cancel();
+      event.stopPropagation();
+      event.preventDefault();
+    };
+    window.addEventListener('pointerdown', anotherContact, true);
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('pointerdown', anotherContact, true);
+      window.removeEventListener('blur', cancel);
+    };
+  }, [cancel, options.epoch]);
+
+  useLayoutEffect(() => {
+    if (options.suspended || (drag.current && options.allowed?.(drag.current.choice) === false)) cancel();
+  }, [cancel, options.suspended, options.allowed]);
+
+  function track(event: ReactPointerEvent<HTMLButtonElement>, release: boolean) {
+    const active = drag.current;
+    if (!active || active.id !== event.pointerId) return;
+    active.moved ||= Math.hypot(event.clientX - active.clientX, event.clientY - active.clientY) >= 5;
+    if (release) drag.current = null;
+    if (!active.moved) return;
+    // A captured button can still receive a click after a drag, even when released off the canvas.
+    suppressClick.current = true;
+    const box = place(active.choice, event, release);
+    setPreview(box && { ...box, choice: active.choice });
+  }
+
+  function handlers(choice: T) {
+    return {
+      onPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
+        if (event.button !== 0 || !event.isPrimary || drag.current) return;
+        // Safari does not focus a button when clicking it. Keep keyboard cancellation on the drag source.
+        event.currentTarget.focus({ preventScroll: true });
+        event.currentTarget.setPointerCapture(event.pointerId);
+        suppressClick.current = false;
+        drag.current = { clientX: event.clientX, clientY: event.clientY, id: event.pointerId, moved: false, choice };
+      },
+      onMouseDown(event: MouseEvent<HTMLButtonElement>) {
+        if (event.button === 0) event.preventDefault();
+      },
+      onBlur: cancel,
+      onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, false),
+      onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, true),
+      onLostPointerCapture: cancel,
+      onPointerCancel: cancel,
+      onClick(event: MouseEvent<HTMLButtonElement>) {
+        if (!drag.current && (!suppressClick.current || event.detail === 0)) place(choice, undefined, true);
+      },
+    };
+  }
+  return { preview, handlers, cancel };
+}

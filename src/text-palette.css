@@ -1,0 +1,58 @@
+.text-palette {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  translate: -50% 0;
+  width: min(100%, 334px);
+  padding: 8px 12px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.text-palette__header { display: flex; align-items: center; justify-content: space-between; font-size: 14px; padding-left: 3px; }
+.text-palette__header button { width: 28px; height: 28px; }
+.text-palette__choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 6px 0 9px; }
+.text-palette__choices button {
+  display: grid;
+  grid-template-rows: 30px 18px;
+  gap: 4px;
+  place-items: center;
+  appearance: none;
+  padding: 9px 5px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--ink);
+  cursor: grab;
+  touch-action: none;
+  font-size: 16px;
+  font-weight: 500;
+}
+.text-palette__choices [data-variant='heading'] span { font-size: 23px; font-weight: 700; }
+.text-palette__choices kbd { font-family: inherit; font-size: 11px; line-height: 1.2; color: #526576; }
+.text-palette__choices button:hover, .text-palette__choices button:focus-visible { background: #edf9f7; border-color: #52a59e; }
+.text-palette__choices button:active { cursor: grabbing; }
+.text-palette p { margin: 0; color: #526576; font-size: 12px; text-align: center; text-wrap: balance; }
+.text-palette-preview {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+  border: 1px dashed #187972;
+  padding-left: .1em;
+  color: #263d4d;
+  font-weight: 550;
+  background: #ebfffcdf;
+}
+.text-palette-preview[data-variant='heading'] { font-weight: 700; }
+.monapp-canvas:has(.text-palette-preview) ~ .canvas-empty { visibility: hidden; }
+@media (min-width: 840px) {
+  .text-palette { left: max(168px, calc(50% - 126px)); }
+}
+@media (max-width: 839px) {
+  .board-app[data-panel='outline'] .text-palette { display: none; }
+}

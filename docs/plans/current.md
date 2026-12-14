@@ -4,6 +4,12 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 14 décembre 2026 · Connecteurs, titres et paragraphes
+
+Le maintien de **C** dans `ab9be60` permet d’enchaîner les connecteurs et de retrouver son outil au relâchement. Les [42 essais ciblés](../../.local/connecteur-integration-ui.log) couvrent entre autres le double-clic et les restrictions d’atelier. Les [poignées du texte](../../specs/001-tableau-collaboratif/text-resize.md) dans `a3d40a7` ont réussi 33 tests du service et 30 passages en navigateur. Le complément sur les titres de deux lignes et le retour de la taille manuelle reste à intégrer.
+
+La [palette Texte](../../specs/001-tableau-collaboratif/text-palette.md) permet de choisir un titre ou un paragraphe au clic, au clavier et par dépôt. La revue a fait corriger l’abandon d’un glisser lorsque le focus change et les raccourcis des deux choix. TypeScript et Vite ont réussi ainsi que les [102 passages ciblés](../../.local/texte-palette-integration-ui.log) sur les trois moteurs. Ces évolutions restent locales. La prochaine étape est l’intégration des pictogrammes.
+
 ## 14 décembre 2026 · Styles de sélection et format rond en visite
 
 Les [styles de plusieurs notes](../../specs/001-tableau-collaboratif/sticky-typography.md) sont disponibles depuis `d07fe4b`. Une revue du clic entre deux éditions et de la composition des groupes a conduit à conserver l’intention du début de l’appui et à refuser les lots partiels côté serveur. Un conflit refusé ne peut plus devenir une écriture au rejeu. Les [10 tests du service](../../.local/styles-selection-concurrence.log) incluent trois serveurs antérieurs. Les [24 passages navigateur](../../.local/styles-selection-focus-final-ui.log) couvrent le clavier, les états mixtes et l’historique. Une transition de visibilité héritée pouvait effacer la saisie sur WebKit en mode de réduction des animations. Après correction, [huit passages supplémentaires](../../.local/styles-focus-webkit-corrige.log) ont réussi.

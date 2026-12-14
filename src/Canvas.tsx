@@ -37,7 +37,9 @@ import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
-import StickyPalette, { type StickyChoice, type StickyPointer } from './StickyPalette';
+import StickyPalette, { type StickyChoice } from './StickyPalette';
+import TextPalette, { type TextChoice } from './TextPalette';
+import type { PlacementPointer } from './use-placement-drag';
 import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
   stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import type { SketchPoint, StickySketch } from '../server/sticky-sketch.mjs';
@@ -4174,7 +4176,33 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return 'canvas';
   }
 
-  function placePaletteSticky(choice: StickyChoice, position: StickyPointer | undefined, commit: boolean) {
+  function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean) {
+    const canvas = surface.current;
+    const { tool, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
+      gridStyle, snapToGrid, onPlaceText, onInteractionError } = current.current;
+    if (!canvas || tool !== 'text' || !canEdit || !keyboardCreation || !onPlaceText || prototypeLink || notePlacement || stickySketchMode
+      || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating) return;
+    if (position && canvas.ownerDocument.elementFromPoint(position.clientX, position.clientY) !== canvas) return;
+    const camera = viewport.current;
+    const { width, height } = dimensions.current;
+    const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
+    const size = makeObject('text', '', point, point, '', [], true);
+    const origin = { x: point.x - size.w / 2, y: point.y - size.h / 2 };
+    const corner = snapToGrid && gridStyle !== 'none' ? snapGridPoint(origin, visibleGridSpacing(camera.zoom)) : origin;
+    const limit = navigationFrame ?? activeBoardBounds();
+    if (limit && (!canvasBoundsContainPoint(limit, point) || !canvasBoundsContainPoint(limit, corner))) {
+      if (commit) onInteractionError?.('Déposez le texte à l’intérieur du canevas.');
+      return;
+    }
+    if (commit) {
+      manualNavigation();
+      onPlaceText(corner, choice);
+      return;
+    }
+    return { ...toScreen(corner, camera), width: size.w * camera.zoom, height: size.h * camera.zoom };
+  }
+
+  function placePaletteSticky(choice: StickyChoice, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
     const { tool, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
       gridStyle, snapToGrid, onToolChange, onInteractionError } = current.current;
@@ -6667,6 +6695,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }}
       />
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
+      {chosenTool === 'text' && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink
+        && !props.notePlacement && !props.stickySketchMode && !edit && paletteControls &&
+        <TextPalette controls={paletteControls} place={placePaletteText} suspended={props.tool !== 'text'} close={() => {
+          props.onToolChange('select');
+          surface.current?.focus({ preventScroll: true });
+        }}/>}
       {chosenTool === 'sticky' && props.canEdit && (props.keyboardCreation || stickyEpoch) && !props.prototypeLink && !props.notePlacement
         && !props.stickySketchMode && !edit && paletteControls &&
         <StickyPalette controls={paletteControls} visitorEpoch={stickyEpoch} roundNotes={roundNotes}
