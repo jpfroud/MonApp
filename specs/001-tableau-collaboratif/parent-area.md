@@ -18,7 +18,7 @@ Réutiliser le dialogue et les reçus du regroupement manuel. Le client et le se
 
 - [x] ZP1 et ZP2 · Sélection effective, menu, clavier, intitulé et aperçu.
 - [x] ZP3 à ZP5 · Calcul borné et contrôles du service, transaction, rejeu, historique, essais aux limites et refus.
-- [ ] ZP1 à ZP5 · Vérification croisée en navigateur et revue du diff intégré.
+- [x] ZP1 à ZP5 · Vérification croisée en navigateur et revue du diff intégré.
 
 ## Retours de revue
 
