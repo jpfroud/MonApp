@@ -1,0 +1,229 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test as base } from '@playwright/test';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { connectBoard } from '../product/support.mjs';
+
+const button = (where, name) => where.getByRole('button', { name, exact: true });
+const list = plan => plan.getByRole('list', { name: 'Repères du plan de présentation' });
+const instruction = 'Recueillir les avis avant de décider.';
+const title = 'Décision collective';
+
+const test = base.extend({
+  board: async ({ page, baseURL }, use) => {
+    await registerByApi(page, 'Anne Atelier');
+    const frame = (text, x, y, w, h) => ({ id: randomUUID(), type: 'frame', text, x, y, w, h });
+    const root = frame('Atelier', 100, 100, 840, 480);
+    const branch = frame('Idées', 150, 160, 360, 300);
+    const leaf = frame('Vote', 190, 210, 210, 140);
+    const sibling = frame('Bilan', 580, 150, 280, 220);
+    const end = frame('Suite', 1010, 100, 200, 140);
+    const note = { ...frame('Note intégrée', 630, 200, 130, 100), type: 'sticky' };
+    const objects = [root, sibling, branch, leaf, note, end];
+    const imported = await page.request.post('/api/boards/import', { data: { name: 'Plan par niveaux', objects } });
+    expect(imported.status()).toBe(201);
+    const { board: { id } } = await imported.json();
+    const path = '/api/boards/' + id;
+    const endpoint = path + '/presentation-outline';
+    expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBe(true);
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Paragraphs': '1' };
+    const scene = async () => (await page.request.get(path)).json();
+    const { draftScope, revision } = await scene();
+    // L’ancien client ne négocie que les cadres et les paragraphes.
+    const flat = async () => (await (await page.request.get(endpoint, { headers })).json()).outline;
+    async function patch(outline, data, observedRevision) {
+      const response = await page.request.patch(endpoint, { headers, data: {
+        ...data, draftScope, expectedVersion: outline.version, observedRevision,
+      } });
+      expect(response.status()).toBe(200);
+      return (await response.json()).outline;
+    }
+    let outline = await flat();
+    for (const object of [leaf, branch, root, note, sibling, end]) {
+      outline = await patch(outline, { action: 'add', objectId: object.id, kind: object.type }, revision);
+    }
+    const session = (await page.context().cookies()).find(cookie => cookie.name === 'monapp_session');
+    const writer = connectBoard(baseURL, id, session.name + '=' + session.value, [['account', user.id]]);
+    async function apply(input) {
+      const op = { id: randomUUID(), ...input };
+      writer.send({ type: 'op', op, draftScope });
+      const result = await writer.next(message => message.op?.id === op.id || message.opId === op.id);
+      expect(result.type).toBe('op');
+      return result.revision;
+    }
+    try {
+      await writer.open;
+      await writer.next(message => message.type === 'snapshot');
+      for (const [object, parent] of [[branch, root], [sibling, root], [leaf, branch], [note, sibling]]) {
+        await apply({ kind: 'update', objectId: object.id, patch: { frameParentId: parent.id },
+          expectedFrameLayout: { x: object.x, y: object.y, parentId: null } });
+      }
+      const before = await scene();
+      const legacyChange = async data => patch(await flat(), data, before.revision);
+      await use({ id, path, endpoint, headers, draftScope, flat, legacyChange, root, branch, leaf, sibling, end, before, scene, apply });
+    } finally { await writer.close(); }
+  },
+});
+
+async function open(page, board) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?board=' + board.id);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await button(page, 'Options du tableau').click();
+  const views = await showBoardOptionsGroup(page, 'Vues et présentation');
+  await button(views, 'Plan de présentation').click();
+  const plan = page.getByRole('dialog', { name: 'Plan de présentation', exact: true });
+  await expect(plan).toBeVisible();
+  return plan;
+}
+
+async function order(plan, ...names) {
+  const entries = list(plan).getByRole('button', { name: /^Cadrer / });
+  await expect(entries).toHaveCount(names.length);
+  for (const [index, name] of names.entries()) await expect(entries.nth(index)).toHaveAccessibleName('Cadrer ' + name);
+  await expect(list(plan)).toHaveAttribute('aria-busy', 'false');
+}
+
+async function expand(plan, label) {
+  const toggle = button(plan, 'Déplier ' + label);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.press('Enter');
+  await expect(button(plan, 'Replier ' + label)).toHaveAttribute('aria-expanded', 'true');
+}
+
+async function addInstruction(editor) {
+  await button(editor, 'Ajouter la consigne de Vote').press('Enter');
+  await editor.getByRole('textbox', { name: 'Texte de la consigne' }).fill(instruction);
+  await button(editor, 'Enregistrer la consigne').click();
+  await expect(editor.getByText('Consigne enregistrée.', { exact: true })).toBeVisible();
+  await button(editor, 'Fermer la consigne').press('Enter');
+}
+
+test('le lecteur déplie les trois niveaux, lit la consigne et cadre la zone intérieure', async ({ browser, baseURL, page, board }) => {
+  const reader = await browser.newPage({ baseURL, reducedMotion: 'reduce', viewport: { width: 340, height: 760 } });
+  try {
+    await grantByApi(page, board.id, await registerByApi(reader, 'Camille Lecture'), 'viewer');
+    const editor = await open(page, board);
+    await expand(editor, 'Atelier');
+    await expand(editor, 'Idées');
+    await addInstruction(editor);
+
+    let view;
+    reader.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== board.path + '/live') return;
+      socket.on('framesent', ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (message.type === 'view') view = message.view;
+      });
+    });
+    const plan = await open(reader, board);
+    await order(plan, 'Atelier', 'Suite');
+    await expand(plan, 'Atelier');
+    await order(plan, 'Atelier', 'Idées', 'Bilan', 'Suite');
+    await expand(plan, 'Idées');
+    await order(plan, 'Atelier', 'Idées', 'Vote', 'Bilan', 'Suite');
+    await expect(list(plan).getByRole('button', { name: /^(Renommer|Retirer|Déplacer|Monter|Descendre|Modifier) / })).toHaveCount(0);
+    expect(await list(plan).getByRole('listitem').evaluateAll(rows => rows.map(row => row.getAttribute('aria-level'))))
+      .toEqual(['1', '2', '3', '2', '1']);
+    expect(await list(plan).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await button(plan, 'Lire la consigne de Vote').press('Enter');
+    const reading = plan.getByRole('region', { name: 'Consigne · Vote' });
+    await expect(reading).toContainText(instruction);
+    await expect(reading.getByRole('textbox')).toHaveCount(0);
+    await button(reading, 'Fermer la consigne').press('Enter');
+    await button(plan, 'Cadrer Vote').press('Enter');
+    await expect(reader.getByTestId('board-canvas')).toBeFocused();
+    const { x, y, w, h } = board.leaf;
+    await expect.poll(() => view && Math.hypot(view.x - x - w / 2, view.y - y - h / 2) * view.zoom).toBeLessThan(32);
+  } finally { await reader.close(); }
+});
+
+test('à 340 px les flèches et la poignée déplacent une branche parmi ses frères et les tuiles gardent les racines', async ({ page, board }) => {
+  await page.setViewportSize({ width: 340, height: 760 });
+  const plan = await open(page, board);
+  await expand(plan, 'Atelier');
+  await expand(plan, 'Idées');
+  await expect(button(plan, 'Déplacer Vote')).toHaveCount(0);
+  await expect(button(plan, 'Monter Idées')).toHaveAttribute('aria-disabled', 'true');
+  await expect(button(plan, 'Descendre Bilan')).toHaveAttribute('aria-disabled', 'true');
+  expect(await list(plan).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  const grip = button(plan, 'Déplacer Idées');
+  await grip.press('Space');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await order(plan, 'Atelier', 'Bilan', 'Idées', 'Vote', 'Suite');
+  await expect(grip).toBeFocused();
+  await button(plan, 'Descendre Atelier').press('Enter');
+  await order(plan, 'Suite', 'Atelier', 'Bilan', 'Idées', 'Vote');
+  await button(plan, 'Tuiles').press('Enter');
+  await order(plan, 'Suite', 'Atelier');
+  await button(plan, 'Liste').press('Enter');
+  await order(plan, 'Suite', 'Atelier', 'Bilan', 'Idées', 'Vote');
+  await button(plan, 'Replier Idées').press('Space');
+  await order(plan, 'Suite', 'Atelier', 'Bilan', 'Idées');
+  const { revision, objects } = await board.scene();
+  expect({ revision, objects }).toEqual({ revision: board.before.revision, objects: board.before.objects });
+});
+
+test('une réorganisation du plan plat puis le retrait et le réépinglage du parent préservent les repères intérieurs', async ({ page, board }) => {
+  const plan = await open(page, board);
+  await expand(plan, 'Atelier');
+  await expand(plan, 'Idées');
+  await addInstruction(plan);
+  await button(plan, 'Renommer Vote').press('Enter');
+  const input = plan.getByRole('textbox', { name: 'Titre du repère' });
+  await input.fill(title);
+  await input.press('Enter');
+  await order(plan, 'Atelier', 'Idées', title, 'Bilan', 'Suite');
+
+  const flat = await board.flat();
+  expect(flat.steps.map(step => step.id)).toEqual([board.root.id, board.end.id]);
+  expect(flat.nestingSupported).toBeUndefined();
+  await board.legacyChange({ action: 'move', objectId: board.end.id, anchorId: board.root.id, side: 'before' });
+  await order(plan, 'Suite', 'Atelier', 'Idées', title, 'Bilan');
+  await button(plan, 'Retirer Atelier').press('Enter');
+  await order(plan, 'Suite');
+  await expect(plan).not.toContainText(instruction);
+  await board.legacyChange({ action: 'add', kind: 'frame', objectId: board.root.id });
+  await order(plan, 'Suite', 'Atelier');
+  await expand(plan, 'Atelier');
+  await expand(plan, 'Idées');
+  await order(plan, 'Suite', 'Atelier', 'Idées', title, 'Bilan');
+  await button(plan, 'Modifier la consigne de ' + title).press('Enter');
+  await expect(plan.getByRole('textbox', { name: 'Texte de la consigne' })).toHaveValue(instruction);
+});
+
+test('une réponse tardive ne rattache pas le repère à une zone intérieure supprimée puis restaurée', async ({ page, board }) => {
+  const release = Promise.withResolvers();
+  let fetched, revision;
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== board.path + '/live') return;
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'op') revision = message.revision;
+    });
+  });
+  await page.route('**' + board.endpoint, async route => {
+    const response = await route.fetch();
+    fetched = (await response.json()).outline;
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  try {
+    const plan = await open(page, board);
+    await expect.poll(() => fetched).toMatchObject({ nestingSupported: true, steps: [
+      { id: board.root.id }, { id: board.branch.id, parentId: board.root.id }, { id: board.leaf.id, parentId: board.branch.id },
+      { id: board.sibling.id, parentId: board.root.id }, { id: board.end.id },
+    ] });
+    const deletion = await board.apply({ kind: 'delete', objectId: board.leaf.id });
+    const restore = await page.request.post(board.path + '/history/' + deletion, {
+      headers: board.headers, data: { operationId: randomUUID(), draftScope: board.draftScope },
+    });
+    expect(restore.status()).toBe(200);
+    await expect.poll(() => revision).toBe(deletion + 1);
+    release.resolve();
+    await expand(plan, 'Atelier');
+    await order(plan, 'Atelier', 'Idées', 'Bilan', 'Suite');
+    await expect(button(plan, 'Déplier Idées')).toHaveCount(0);
+  } finally { release.resolve(); }
+});
