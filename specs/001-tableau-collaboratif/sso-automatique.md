@@ -20,4 +20,4 @@ Activer explicitement le parcours par instance avec `MONAPP_OIDC_AUTO_LOGIN=1`. 
 - [x] SA1 et SA4 · Entrée automatique, mot de passe, annulation et liens invités.
 - [x] SA2 et SA3 · Finalisation du flux, comptes, preuves et session.
 - [x] SA1 à SA4 · Tests de service et navigateurs sur fournisseur synthétique, revue indépendante des droits.
-- [ ] SA1 à SA4 · Configuration Docker et OpenShift, guide et version d’essai vérifiée.
+- [x] SA1 à SA4 · Configuration Docker et OpenShift, guide et version d’essai vérifiée.
