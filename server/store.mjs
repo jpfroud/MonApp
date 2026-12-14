@@ -5120,6 +5120,39 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         persistSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod, loginProof);
       });
     },
+    completeOidcLogin(previous, tokenHash, createdAt, expiresAt, identity, local) {
+      return transaction(() => {
+        if (previous && statement.sessionUser.get(previous, Date.now())) return null;
+        if (local && local.current() !== true) return null;
+        const { issuer, subject, verifiedAt } = identity;
+        // A suspended identity must not look like a new user, even if its claims have changed.
+        let user = statement.oidcUser.get(issuer, subject);
+        if (user) {
+          if (local || !accountActive(user.id)) return null;
+        } else {
+          const email = identity.emailVerified === true && identity.email ? identity.email : null;
+          const existing = email && statement.userByEmail.get(email);
+          if (existing) {
+            if (scimDirectory.managed(existing.id) || existing.password_hash.startsWith('!')
+              || statement.oidcPrincipal.get(issuer, existing.id)) return null;
+            if (!local) return { associationRequired: true, accountId: existing.id };
+            // Recheck the account and credential under the write lock after scrypt.
+            if (existing.id !== local.accountId || existing.password_hash !== local.passwordHash) return null;
+            user = existing;
+          } else {
+            if (local) return null;
+            user = { id: randomUUID(), name: identity.name || 'Membre', email: email ?? `${randomUUID()}@oidc.invalid` };
+            const disabled = `!${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}`;
+            statement.insertUser.run(user.id, user.name, user.email, disabled);
+          }
+          if (!statement.oidcLink.run(issuer, subject, user.id, now()).changes) {
+            throw new RequestError(401, 'unauthorized', 'Connexion indisponible.');
+          }
+        }
+        persistSession(previous, tokenHash, user.id, createdAt, expiresAt, 'oidc', { issuer, verifiedAt });
+        return userSummary(user);
+      });
+    },
     replaceVerifiedOidcSession(previous, tokenHash, userId, createdAt, expiresAt, proof) {
       if (!Number.isSafeInteger(proof.authTime) || proof.authTime < 0
         || !isOrganizationSsoFingerprint(proof.profileFingerprint) || !isOrganizationSsoFingerprint(proof.subjectFingerprint)) {

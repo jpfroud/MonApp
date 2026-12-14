@@ -76,7 +76,7 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress 
     const time = Date.now();
     const hash = tokenDigest(token);
     const user = persist(previous, hash, time, time + sessionDuration);
-    if (!user) return null;
+    if (!user || user.associationRequired) return user;
     response.appendHeader('Set-Cookie', cookie(request, token, sessionDuration / 1000));
     return { user, previous };
   }
@@ -92,18 +92,39 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress 
     const password = passwordInput(input, false);
     attempt(request, email);
     const candidate = store.userByEmail(email);
-    const row = candidate && !store.scimDirectory.managed(candidate.id) ? candidate : null;
+    const row = candidate && !candidate.password_hash.startsWith('!')
+      && !store.scimDirectory.managed(candidate.id) ? candidate : null;
     const [salt, hash] = row?.password_hash.split(':') ?? ['0'.repeat(32), '0'.repeat(128)];
     const derived = await scrypt(password, salt, 64);
     if (!timingSafeEqual(derived, Buffer.from(hash, 'hex')) || !row) {
       throw new RequestError(401, 'invalid_credentials', 'Adresse e-mail ou mot de passe incorrect.');
     }
-    return { id: row.id, name: row.name, email: row.email };
+    return { user: { id: row.id, name: row.name, email: row.email }, passwordHash: row.password_hash };
   }
 
   return {
     readSession,
     startSession,
+    async completeOidcLogin(request, response, identity, confirmation) {
+      const unavailable = () => new RequestError(401, 'unauthorized', 'Connexion indisponible.');
+      try {
+        let local = null;
+        if (confirmation !== undefined) {
+          const email = emailAddress(confirmation.email);
+          if (identity.emailVerified !== true || email !== identity.email) throw unavailable();
+          const { user, passwordHash } = await verifyPassword(request, email, confirmation.password);
+          if (user.id !== confirmation.accountId) throw unavailable();
+          local = { accountId: user.id, passwordHash, current: confirmation.current };
+        }
+        const result = issueSession(request, response, (previous, hash, createdAt, expiresAt) =>
+          store.completeOidcLogin(previous, hash, createdAt, expiresAt, identity, local));
+        if (!result) throw unavailable();
+        return result;
+      } catch (error) {
+        if (error instanceof RequestError && error.status === 429) throw error;
+        throw unavailable();
+      }
+    },
     completeOidcVerification(request, response, session, proof) {
       return issueSession(request, response, (previous, hash, createdAt, expiresAt) => previous === session.hash
         ? store.replaceVerifiedOidcSession(previous, hash, session.user.id, createdAt, expiresAt, proof) : null);
@@ -127,7 +148,8 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress 
     },
     async login(request, response, input) {
       const email = emailAddress(input.email);
-      return startSession(request, response, await verifyPassword(request, email, input.password), 'password');
+      const { user } = await verifyPassword(request, email, input.password);
+      return startSession(request, response, user, 'password');
     },
     async confirmPassword(request, password) {
       const session = readSession(request);
