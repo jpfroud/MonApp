@@ -6,7 +6,7 @@ import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
-import { stickyClearBatchInput, stickyClearBatchType, stickyClearUnavailable } from './sticky-clear.mjs';
+import { stickyClearBatchInput, stickyClearBatchType } from './sticky-clear.mjs';
 import { layerStepBatchInput, layerStepBatchType } from './layer-step.mjs';
 import { editableRichTextLabelTypes, projectEditableLabelFormat, richTextShapeLabelTypes } from './board-rich-text.mjs';
 import { projectTableRichCellFormat } from './board-rich-table-cells.mjs';
@@ -1005,7 +1005,6 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (stickyClear !== Object.hasOwn(input, 'stickyClear') || (stickyClear && !client.stickyClearBatches)) {
       throw invalid('Cette connexion ne prend pas en charge le vidage des post-it.');
     }
-    if (stickyClear && (client.room.breakoutSession || client.room.sharedPresentation)) throw stickyClearUnavailable();
     if (layerStep !== Object.hasOwn(input, 'layerStep') || (layerStep && !client.layerStepBatches)) {
       throw invalid('Cette connexion ne prend pas en charge les changements de niveau.');
     }
@@ -1063,7 +1062,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     } else if (frameDropBatch) {
       result = store.applyFrameDropBatch(client.boardId, userId, frameDropBatch, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (stickyClearBatch) {
-      result = store.applyStickyClearBatch(client.boardId, userId, stickyClearBatch, id, scope, client.session.hash, client.ssoPrincipal);
+      const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
+      result = store.applyStickyClearBatch(client.boardId, userId, stickyClearBatch, id, scope, client.session.hash,
+        client.ssoPrincipal, liveWorkshop);
     } else if (layerStepBatch) {
       result = store.applyLayerStepBatch(client.boardId, userId, layerStepBatch, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (imageSizeBatch) {

@@ -4483,7 +4483,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeOperationBatch(board, userId, operations, id, scope,
-    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch } = {}) {
+    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, liveWorkshop } = {}) {
     const boardId = board.id;
     const stickyFormat = stickyFormattingBatch(operations);
     // A frame drop uses the first operation ID as its batch ID. Its per-operation receipts also hold terminal rejections.
@@ -4538,6 +4538,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (previousEntries.length) {
         throw new RequestError(409, 'operation_id_conflict', 'Cette action mêle des opérations déjà enregistrées et de nouvelles opérations.');
       }
+      // A workshop can start after commit but before the author receives the receipt.
+      if (stickyClearBatch && (liveWorkshop || privateWorkshop.isActive(boardId))) throw stickyClearUnavailable();
       if (richCopy?.gridCut && privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
       fresh = true;
       let cutRecovery;
@@ -6207,15 +6209,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (result.rejection) throw result.rejection;
       return result;
     },
-    applyStickyClearBatch(boardId, userId, batch, id, scope, sessionHash, principal) {
+    applyStickyClearBatch(boardId, userId, batch, id, scope, sessionHash, principal, liveWorkshop) {
       const result = transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
-        if (privateWorkshop.isActive(boardId)) throw stickyClearUnavailable();
         if (replicationRestricted(board)) {
           throw new RequestError(403, 'board_replication_restricted', 'La classification réserve le vidage des post-it au propriétaire du tableau.');
         }
-        return writeOperationBatch(board, userId, batch.operations, id, scope, { stickyClearBatch: batch });
+        return writeOperationBatch(board, userId, batch.operations, id, scope, { stickyClearBatch: batch, liveWorkshop });
       });
       if (result.rejection) throw result.rejection;
       return result;

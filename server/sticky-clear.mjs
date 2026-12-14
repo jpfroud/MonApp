@@ -20,7 +20,8 @@ export function stickyClearBatchInput(input) {
   const clear = direction === 'clear';
   const ids = new Set();
   const targets = new Set();
-  const inverse = [];
+  // Restore repeats the original values and the client allocates new UUIDs for every ID.
+  const restoreOperations = [];
   const operations = items.map((item, index) => {
     const { objectId, text, tags, linkUrl, textFormat } = requireRecord(item);
     const operation = requireRecord(input.operations[index]);
@@ -42,15 +43,15 @@ export function stickyClearBatchInput(input) {
       || patch.tags.length !== expected.tags.length || patch.tags.some((tag, i) => tag !== expected.tags[i])) {
       throw invalid('Le contenu du lot doit pouvoir être rétabli à l’identique.');
     }
-    inverse.push({ id, kind, objectId, patch: clear ? original : empty });
+    restoreOperations.push({ id: id.padEnd(36, '0'), kind, objectId, patch: original });
     return { id, kind, objectId, patch: expected };
   });
   if (!items.some(({ text, tags, linkUrl, textFormat }) => text || tags.length || linkUrl || textFormat)) {
     throw invalid('Les post-it sont déjà vides.');
   }
-  const opposite = { ...input, operations: inverse,
-    stickyClear: { direction: clear ? 'restore' : 'clear', observedRevision: Number.MAX_SAFE_INTEGER, items } };
-  if (Buffer.byteLength(JSON.stringify(opposite)) > atomicUpdateMessageLimit) {
+  const largest = { ...input, id: input.id.padEnd(36, '0'), operations: restoreOperations,
+    stickyClear: { direction: 'restore', observedRevision: Number.MAX_SAFE_INTEGER, items } };
+  if (Buffer.byteLength(JSON.stringify(largest)) > atomicUpdateMessageLimit) {
     throw invalid('Cette action groupée serait trop volumineuse à annuler.');
   }
   return { operations, direction, observedRevision, items };

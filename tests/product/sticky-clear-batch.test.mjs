@@ -215,10 +215,38 @@ test('neither direction may exceed 128 KiB UTF-8 and at most 200 distinct notes 
   await applied(author, batch(author, objects.slice(0, 4)));
 });
 
-test('facilitator locks, presentations, breakouts and private workshops reject the entire selection', async t => {
+test('the byte budget reserves UUIDs and the full revision on restore, including for short incoming IDs', async t => {
+  const objects = Array.from({ length: 5 }, (_, i) => ({ ...second, id: 'n' + i, text: i === 4 ? '' : 'é'.repeat(7900) }));
+  const f = await fixture(t, objects);
+  const author = await f.open();
+  const limit = 128 * 1024;
+  const bytes = () => Buffer.byteLength(JSON.stringify(batch(author, objects, Number.MAX_SAFE_INTEGER, 'restore')));
+  const last = objects.at(-1);
+  // One extra ASCII character occupies a byte in the guard and one in the restored patch.
+  const length = Math.floor((limit - bytes()) / 2);
+  last.text = 'z'.repeat(length + 1);
+  assert.ok(bytes() > limit && bytes() <= limit + 2);
+  const revision = await change(author, update(last.id, { text: last.text }));
+  const oversized = batch(author, objects, revision);
+  oversized.id = 'short';
+  oversized.operations.forEach((op, i) => { op.id = 'op' + i; });
+  author.client.send(oversized);
+  const failure = await author.client.next(event => event.id === oversized.id || event.op?.id === oversized.operations[0].id);
+  assert.equal(failure.code, 'invalid_request', failure.type);
+  assert.equal((await f.scene()).revision, revision);
+  last.text = 'z'.repeat(length);
+  assert.ok(bytes() <= limit && bytes() >= limit - 1);
+  const ready = await change(author, update(last.id, { text: last.text }));
+  const cleared = await applied(author, batch(author, objects, ready));
+  await applied(author, batch(author, objects, cleared.at(-1).revision, 'restore'));
+  assert.equal((await f.scene()).objects.find(item => item.id === last.id).text, last.text);
+});
+
+test('facilitator locks reject the whole selection and workshops allow receipts but no fresh writes', async t => {
   const frames = ['Nord', 'Sud'].map((id, i) => ({ id, text: id, type: 'frame', x: i * 800, y: 0, w: 600, h: 400 }));
   const notes = [{ ...note, frameParentId: frames[0].id }, second];
-  const f = await fixture(t, [...frames, ...notes]);
+  const untouched = { ...second, id: 'outside', x: 700 };
+  const f = await fixture(t, [...frames, ...notes, untouched]);
   const author = await f.open();
   const { client, draftScope } = author;
   const lock = async mode => {
@@ -235,25 +263,45 @@ test('facilitator locks, presentations, breakouts and private workshops reject t
   assert.deepEqual(await f.scene(), held);
   await lock('open');
   const before = await f.scene();
-  const reject = () => refused(author, batch(author, notes, before.revision), 'sticky_clear_unavailable');
+  // Lose the answer on the writing socket and observe the commit from another connection.
+  const writer = await f.open();
+  const clear = batch(writer, notes, before.revision);
+  writer.client.send(clear);
+  const published = await client.next(message => message.op?.id === clear.operations.at(-1).id);
+  await writer.client.close();
+  const restore = batch(author, notes, published.revision, 'restore');
+  const duringWorkshop = async () => {
+    const reconnected = await f.open();
+    reconnected.client.send(clear);
+    for (const [index, op] of clear.operations.entries()) {
+      const result = await reconnected.client.next(message => message.opId === op.id || message.id === clear.id);
+      assert.deepEqual(result, { type: 'ack', opId: op.id, revision: before.revision + index + 1 });
+    }
+    await refused(reconnected, { ...clear, draftScope: randomUUID() }, 'write_scope_changed');
+    await refused(reconnected, batch(reconnected, [untouched]), 'sticky_clear_unavailable');
+    await refused(reconnected, restore, 'sticky_clear_unavailable');
+    await reconnected.client.close();
+    assert.equal((await f.scene()).revision, published.revision);
+  };
   client.send({ type: 'shared-presentation-start', draftScope });
   const { presentation } = await client.next(message => message.type === 'shared-presentation' && message.presentation);
-  await reject();
+  await duringWorkshop();
   client.send({ type: 'shared-presentation-stop', draftScope, id: presentation.id });
   await client.next(message => message.type === 'shared-presentation' && !message.presentation);
   client.send({ type: 'breakout-start', draftScope, rooms: frames.map(({ id: frameId, text }) => ({ frameId, name: text })), assignments: [] });
   const { session } = await client.next(message => message.type === 'breakout-state' && message.session);
-  await reject();
+  await duringWorkshop();
   client.send({ type: 'breakout-stop', draftScope, id: session.id });
   await client.next(message => message.type === 'breakout-state' && !message.session);
   const started = await f.call('/private-workshop', 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
   assert.equal(started.status, 200);
-  await reject();
+  await duringWorkshop();
   assert.equal((await f.call('/private-workshop', 'POST', { action: 'close', roundId: started.data.round.id })).status, 200);
-  assert.deepEqual((await f.scene()).objects, before.objects);
   const fresh = await f.open();
-  await applied(fresh, batch(fresh, notes));
-  assert.equal((await f.scene()).objects.find(item => item.id === note.id).frameParentId, frames[0].id);
+  await applied(fresh, restore);
+  const restored = await f.scene();
+  assert.equal(restored.revision, published.revision + notes.length);
+  assert.deepEqual(restored.objects, before.objects.map(object => object.id === second.id ? { ...empty, ...object } : object));
 });
 
 test('a selection of 200 including empty notes stays complete and reversible', async t => {
