@@ -41,13 +41,14 @@ export function createPresentationQuizPublisher({ databasePath, store, queue, ca
   const active = new Map();
   const lifetime = new AbortController();
   let cleanup;
+  let sweeping = false;
   let sweepTimer;
   let closing;
 
   function sweepNext() {
-    if (lifetime.signal.aborted || cleanup || sweepTimer) return;
+    if (!sweeping || lifetime.signal.aborted || cleanup || sweepTimer) return;
     function schedule(delay) {
-      if (lifetime.signal.aborted) return;
+      if (!sweeping || lifetime.signal.aborted) return;
       sweepTimer = setTimeout(() => { sweepTimer = undefined; sweepNext(); }, delay).unref();
     }
     let next;
@@ -59,7 +60,7 @@ export function createPresentationQuizPublisher({ databasePath, store, queue, ca
     }
     if (next) {
       cleanup = queue.write(() => {
-        if (!lifetime.signal.aborted && !active.has(key(next))) store.publicationCleanup(next);
+        if (sweeping && !lifetime.signal.aborted && !active.has(key(next))) store.publicationCleanup(next);
       }).then(() => schedule(35), () => { report?.('write'); schedule(1000); })
         .finally(() => { cleanup = undefined; });
     }
@@ -126,7 +127,17 @@ export function createPresentationQuizPublisher({ databasePath, store, queue, ca
   }
 
   return {
-    publish, warm: sweepNext,
+    publish,
+    warm() {
+      sweeping = true;
+      sweepNext();
+    },
+    pause() {
+      sweeping = false;
+      clearTimeout(sweepTimer);
+      sweepTimer = undefined;
+      return cleanup;
+    },
     close() {
       if (closing) return closing;
       lifetime.abort(unavailable());

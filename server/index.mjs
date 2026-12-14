@@ -262,6 +262,7 @@ export function createMonAppServer({
   groupCanvasWrites, groupCallTest, groupCallRuntime, rollingAsset,
 } = {}) {
   const env = oidcTest?.env ?? process.env;
+  let maintenance = !rollingAsset;
   const canvasWriteBatching = groupCanvasWrites ?? (env.MONAPP_CANVAS_WRITE_BATCHING !== '0');
   const ingress = createPublicIngress(env);
   const hasPublicOrigin = Boolean(env.MONAPP_PUBLIC_ORIGIN);
@@ -357,7 +358,8 @@ export function createMonAppServer({
   const directoryScope = scimConfig && { id: scimConfig.id, organizationId: scimConfig.organizationId, oidcIssuer: scimConfig.oidcIssuer };
   const keywordExecutor = createNoteKeywordExecutor();
   const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
-    rolling: Boolean(rollingAsset), visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
+    rolling: Boolean(rollingAsset),
+    visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
     directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
     discoveryScheduleNow: discoveryScheduleOptions?.now, discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
     batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled: Boolean(allowsBoardNoteGrants),
@@ -374,7 +376,7 @@ export function createMonAppServer({
   });
   const oidc = createOidc(oidcConfig, auth, store);
   const visitorComments = createVisitorCommentLive();
-  const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture }, ingress.allowsOrigin, allowsCalls,
+  const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments);
   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
   groupCallRuntime?.onAvailable?.(live.groupRelayAvailable);
@@ -384,15 +386,18 @@ export function createMonAppServer({
   const chatHints = createRoomChatHints(boardId => live.broadcastContribution(boardId, { type: 'room-chat-changed' }));
   const reserveAttachmentTransfer = createAttachmentTransfers();
   const sessionCleanup = setInterval(() => {
+    if (!maintenance) return;
     try { auth.cleanup(); oidc.cleanup(); } catch (error) {
       console.error('MonApp session cleanup:', error.code ?? error.name, error.errcode ?? '');
     }
   }, 25_000).unref();
   const attachmentCleanup = setInterval(() => {
+    if (!maintenance) return;
     try { store.attachments.pruneExpired(); } catch (error) { console.error('MonApp attachment cleanup:', error.code ?? error.name); }
   }, 60_000).unref();
   const batchImportLifetime = new AbortController();
   const batchImportCleanup = setInterval(() => {
+    if (!maintenance) return;
     try { store.pruneExpiredBoardBatchImports(); } catch (error) { console.error('MonApp import cleanup:', error.code ?? error.name); }
   }, 1000).unref();
   const staticRoot = staticDir ? resolve(staticDir) : null;
@@ -424,22 +429,26 @@ export function createMonAppServer({
   const limitActivity = createAudienceRateLimits();
   const visitorVerifier = visitorOrigin ? createVisitorPasswordVerifier() : null;
   const visitorCleanup = visitorOrigin ? setInterval(() => {
+    if (!maintenance) return;
     try { store.visitorLinks.prune(); } catch (error) {
       console.error('MonApp visitor link cleanup:', error.code ?? error.name);
     }
   }, 60_000).unref() : undefined;
   const audienceCleanup = audienceOrigin ? setInterval(() => {
+    if (!maintenance) return;
     try { store.activityAudience.prune(); } catch (error) {
       console.error('MonApp activity audience cleanup:', error.code ?? error.name);
     }
   }, 60_000).unref() : undefined;
   const embedCleanup = versionEmbedsOrigin ? setInterval(() => {
+    if (!maintenance) return;
     try { store.versionEmbeds.pruneExpired(); } catch (error) {
       console.error('MonApp version embed cleanup:', error.code ?? error.name);
     }
   }, 60_000).unref() : undefined;
 
   const liveEmbedCleanup = liveBoardEmbedsOrigin ? setInterval(() => {
+    if (!maintenance) return;
     try { store.liveBoardEmbeds.pruneExpired(); } catch (error) {
       console.error('MonApp live board embed cleanup:', error.code ?? error.name);
     }
@@ -2693,7 +2702,7 @@ export function createMonAppServer({
     void handler.then(settled, settled);
   });
   if (versionCapture) server.once('listening', versionCapture.warm);
-  if (quizPublisher) server.once('listening', quizPublisher.warm);
+  if (quizPublisher && !rollingAsset) server.once('listening', quizPublisher.warm);
   server.once('listening', () => batchImportExecutor.warm?.());
   server.on('upgrade', (request, socket, head) => {
     if (draining) return socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 1\r\n\r\n');
@@ -2721,16 +2730,19 @@ export function createMonAppServer({
       await Promise.race([...handlers, new Promise(resolve => setTimeout(resolve, 25))]);
     }
     server.closeIdleConnections();
-    await scheduledDiscovery?.close();
-    scheduledDiscovery = undefined;
     live.restartConnections();
     visitorLive?.restartConnections();
+    maintenance = false;
+    const quizCleanup = quizPublisher?.pause();
     activityWrites.flush();
+    await Promise.all([quizCleanup, scheduledDiscovery?.close()]);
+    scheduledDiscovery = undefined;
   }
 
   let closing;
   function close() {
     if (!closing) {
+      maintenance = false;
       clearInterval(visitorCleanup);
       clearInterval(audienceCleanup);
       clearInterval(embedCleanup);
@@ -2767,15 +2779,34 @@ export function createMonAppServer({
     }
     return closing;
   }
-  return { server, close, ready, drain, resume() { draining = false; scheduledDiscovery ??= startDiscovery(); },
-    ...(rollingAsset && { exportPending: oidc.exportPending, importPending: oidc.importPending }) };
+  function resume() {
+    draining = false;
+    maintenance = true;
+    scheduledDiscovery ??= startDiscovery();
+    quizPublisher?.warm();
+  }
+
+  return { server, close, ready, drain, resume,
+    ...(rollingAsset && {
+      exportPending: oidc.exportPending, importPending: oidc.importPending,
+      handoverProof: oidc.handoverProof,
+      handoverProfile: createHash('sha256').update(JSON.stringify([
+        secureCookies, hasPublicOrigin ? new URL(env.MONAPP_PUBLIC_ORIGIN).origin : null,
+        env.MONAPP_TRUSTED_PROXY_IPS ?? '', Boolean(allowsBoardNoteGrants),
+        visitorOrigin, visitorContributionEnabled, audienceOrigin, audienceQuizRankingEnabled,
+        versionEmbedsOrigin, liveBoardEmbedsOrigin, organizationSsoRuntime, directoryScope,
+        callsEnabled, Boolean(allowsRecording), Boolean(allowsTranscription),
+      ])).digest('hex'),
+    }) };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const rolling = process.env.MONAPP_ROLLING === '1';
+  if (rolling && process.env.MONAPP_BOARD_GROUP_CALLS && process.env.MONAPP_BOARD_GROUP_CALLS !== '0') {
+    throw new Error('Group relay cannot use rolling handover');
+  }
   const groupCallRuntime = await startBoardCallGroup();
   if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('MonApp group calls: unavailable');
-  const rolling = process.env.MONAPP_ROLLING === '1';
-  if (rolling && groupCallRuntime) throw new Error('Group relay cannot use rolling handover');
   const dbPath = process.env.MONAPP_DB ?? resolve('.local', 'monapp.sqlite');
   const rollingAsset = rolling ? await publishRollingAssets(defaultStaticDir, dbPath) : undefined;
   const app = createMonAppServer({ groupCallRuntime, dbPath, rollingAsset });

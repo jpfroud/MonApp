@@ -109,3 +109,14 @@ test('resuming traffic closes the rollback window even after the next flow is co
   assert.equal((await callback(source)).location, '/');
   assert.throws(() => source.importPending(packet), /incompatible/);
 });
+
+test('rejects mismatched provider keys and binds proof to the direction of handover', () => {
+  const { source, create } = fixture(true);
+  const proof = source.handoverProof('source', 'target');
+  assert.match(proof, /^[a-f0-9]{64}$/u);
+  assert.equal(create().handoverProof('source', 'target'), proof);
+  assert.notEqual(source.handoverProof('target', 'source'), proof);
+  assert.notEqual(create({ clientId: 'other' }).handoverProof('source', 'target'), proof);
+  assert.notEqual(create({ secret: randomBytes(32) }).handoverProof('source', 'target'), proof);
+  assert.equal(createOidc(null).handoverProof('source', 'target'), null);
+});

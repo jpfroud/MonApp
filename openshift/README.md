@@ -1,6 +1,6 @@
 # Déployer Canevif sur OpenShift
 
-Le [guide de bascule sur un même nœud](../docs/operations/rolling.md) décrit le mode expérimental à deux versions et la transition depuis `0acebfd`. Le modèle standard conserve une seule instance.
+Le [guide de bascule sur un même nœud](../docs/operations/rolling.md#openshift) décrit le mode expérimental sur un volume Linux `ReadWriteOnce` et la transition depuis `0acebfd`. Le [rendu roulant optionnel](render-rolling.mjs) s’applique après le rendu OIDC et exclut le relais des appels de groupe. Amorcer avec `--phase bootstrap` et utiliser `--phase update` pour les versions compatibles suivantes. Indiquer le même nom de nœud Kubernetes avec `--node` aux deux étapes.
 
 Avec le fournisseur d’identité de votre organisation, suivre le [guide SSO OpenID Connect](../docs/operations/sso-installation.md). Appliquer le rendu OIDC après celui des appels le cas échéant. Les identifiants techniques du service et du volume restent inchangés.
 
@@ -21,6 +21,10 @@ Le [modèle JSON](monapp-template.json) crée un Deployment, un PVC, un Service 
 La liste `spec.httpHeaders.actions.response` est explicitement vide. L’API MicroShift 4.20 a accepté le modèle avec cette liste après avoir rejeté la valeur `null` déduite du champ omis.
 
 Le conteneur est compatible avec le SCC `restricted-v2` et l’UID attribué par le projet. L’image doit autoriser l’accès du groupe `0` à ses fichiers exécutables et lisibles. Le PVC doit être accessible en écriture au groupe attribué au volume. La racine du conteneur est en lecture seule. Les montages applicatifs en écriture sont le PVC et `/tmp`. [Images OpenShift et UID arbitraires](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html-single/images/index#images-create-guide-openshift_create-images)
+
+Le rendu roulant applique `fsGroupChangePolicy: OnRootMismatch` pour préserver les permissions privées de la coordination lorsque la racine du volume a déjà les droits attendus. Vérifier ce comportement lors du deuxième montage sur une copie de recette, y compris si le pilote CSI applique lui-même les permissions. [Politique de changement des permissions du volume](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#configure-volume-permission-and-ownership-change-policy-for-pods)
+
+En mode roulant, la sonde de démarrage interroge `/api/health` et la sonde de disponibilité interroge `/api/ready` avec le `Host` de la Route. La sonde de vie vérifie l’écoute TCP du Pod pour qu’un incident sur le successeur ne déclenche pas le redémarrage du relais sortant. [Sondes Kubernetes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
 
 ## Génération et vérification
 
@@ -56,7 +60,7 @@ curl --fail --silent --show-error "https://${ROUTE_HOST}/api/health"
 
 Les sondes interrogent directement le Pod avec le `Host` canonique attendu par MonApp. La recette en préproduction doit aussi confirmer l’admission SCC, l’écriture sur le PVC, une session WebSocket via la Route et la restauration après redémarrage du Pod. Vérifier la réécriture des en-têtes à la sortie du routeur avec la topologie réseau du cluster. [Sondes HTTP Kubernetes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
 
-Conserver un seul processus MonApp utilisant cette base. `Recreate` arrête le Pod de l’ancienne révision avant une mise à jour du Deployment. Une suppression manuelle du Pod peut déclencher son remplacement pendant l’arrêt. Pour une maintenance avec accès au volume, mettre le Deployment à zéro et attendre la fin du Pod. Retenir le PVC pendant les mises à jour et conserver une sauvegarde compatible avant tout retour d’image. [Stratégie Recreate](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment) · [Modes d’accès du volume](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes)
+En mode standard, conserver un seul processus MonApp utilisant cette base. `Recreate` arrête le Pod de l’ancienne révision avant une mise à jour du Deployment. Une suppression manuelle du Pod peut déclencher son remplacement pendant l’arrêt. Pour une maintenance avec accès au volume, mettre le Deployment à zéro et attendre la fin du Pod. Retenir le PVC pendant les mises à jour et conserver une sauvegarde compatible avant tout retour d’image. [Stratégie Recreate](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment) · [Modes d’accès du volume](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes)
 
 ## Recette du partage d’un tableau sans compte
 

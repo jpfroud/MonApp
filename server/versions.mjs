@@ -516,7 +516,9 @@ function scheduleAutomaticTick(tick, interval) {
   return () => clearInterval(timer);
 }
 
-export function startAutomaticVersions(versions, { now = Date.now, schedule = scheduleAutomaticTick, onChange, captureExecutor }) {
+export function startAutomaticVersions(versions, {
+  now = Date.now, schedule = scheduleAutomaticTick, onChange, captureExecutor, maintenanceAllowed = () => true,
+}) {
   const departures = new Map();
   const lifetime = captureExecutor ? new AbortController() : null;
   let closed = false;
@@ -554,7 +556,7 @@ export function startAutomaticVersions(versions, { now = Date.now, schedule = sc
     const changed = new Set();
     try {
       const capture = await captureExecutor.captureAutomatic(boardId, anchor, { byteBudget, signal: lifetime.signal });
-      if (closed) return;
+      if (closed || !maintenanceAllowed()) return;
       for (const changedBoard of versions.saveAutomaticCapture(boardId, time, anchor, capture)) changed.add(changedBoard);
       finishDeparture(boardId, departure);
     } catch (error) {
@@ -564,12 +566,12 @@ export function startAutomaticVersions(versions, { now = Date.now, schedule = sc
       finishDeparture(boardId, departure, anchor.retryAt);
     } finally {
       inFlight = undefined;
-      if (!closed) finishTick(time, changed);
+      if (!closed && maintenanceAllowed()) finishTick(time, changed);
     }
   }
 
   function tick() {
-    if (closed) return;
+    if (closed || !maintenanceAllowed()) return;
     if (inFlight) return inFlight;
     const time = now();
     const changed = new Set();

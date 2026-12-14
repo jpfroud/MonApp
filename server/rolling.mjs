@@ -1,11 +1,16 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { lstatSync } from 'node:fs';
 import { connect, createServer, isIP } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as delay } from 'node:timers/promises';
 
+const handoverVersion = 2;
 const validId = id => typeof id === 'string' && /^[a-f0-9]{20}$/.test(id);
+const validProof = (expected, supplied) => expected === null ? supplied === null
+  : typeof supplied === 'string' && /^[a-f0-9]{64}$/u.test(supplied)
+    && timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(supplied, 'hex'));
 const send = (socket, message) => socket.write(JSON.stringify(message) + '\n');
 const refused = () => new Error('Rolling handover refused');
 
@@ -48,6 +53,7 @@ function guard(socket) {
 // owner can grant a successor. Concurrent candidates cannot both win the CAS.
 export async function startRolling(app, { dbPath, host, port }) {
   const { server } = app;
+  if (!/^[a-f0-9]{64}$/u.test(app.handoverProfile ?? '')) throw refused();
   const root = join(dirname(resolve(dbPath)), '.' + basename(dbPath) + '.rolling');
   const info = lstatSync(root);
   if (process.platform !== 'linux' || !info.isDirectory() || (info.mode & 0o077) || info.uid !== process.getuid()) throw refused();
@@ -141,7 +147,9 @@ export async function startRolling(app, { dbPath, host, port }) {
       Object.defineProperty(socket, 'remoteAddress', { value: message.forward });
       return dispatch(socket);
     }
-    if (mode !== 'active' || message.version !== 1 || !validId(message.take) || message.take === id || transferring) throw refused();
+    if (mode !== 'active' || message.version !== handoverVersion || message.profile !== app.handoverProfile
+      || !validId(message.take) || message.take === id || transferring
+      || !validProof(app.handoverProof(id, message.take), message.proof)) throw refused();
     transferring = give(socket, message.take);
     try { await transferring; } finally { transferring = undefined; }
   }
@@ -158,7 +166,8 @@ export async function startRolling(app, { dbPath, host, port }) {
         if (['ECONNREFUSED', 'ENOENT'].includes(error.code) && replace(previous, id)) return;
         throw refused();
       }
-      send(peer, { version: 1, take: id });
+      send(peer, { version: handoverVersion, profile: app.handoverProfile, take: id,
+        proof: app.handoverProof(previous, id) });
       const { packet } = await receive(peer, 4 * 1024 * 1024 + 512);
       app.importPending(packet);
       if (!app.ready()) throw refused();
@@ -196,6 +205,9 @@ export async function startRolling(app, { dbPath, host, port }) {
         if (mode === 'active') {
           mode = 'stopping';
           await app.drain();
+        } else if (mode === 'relay') {
+          // Give routers a chance to remove the terminating endpoint before refusing new connections.
+          await delay(5000);
         }
       } finally {
         dispose();

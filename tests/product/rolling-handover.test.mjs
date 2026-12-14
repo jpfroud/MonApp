@@ -93,8 +93,9 @@ test('Linux rejects a failed transfer, resumes admission and fences incomplete h
     await db.close();
   });
   const rollingAsset = await publishRollingAssets('dist', db.path);
-  async function launch(fail = false) {
+  async function launch(fail = false, profile) {
     const app = createMonAppServer({ dbPath: db.path, rollingAsset });
+    if (profile) app.handoverProfile = profile;
     running.push(app);
     if (fail) app.importPending = () => { throw new Error('Rejected candidate'); };
     app.coordinator = await startRolling(app, { dbPath: db.path, host: '127.0.0.1', port: 0 });
@@ -104,6 +105,8 @@ test('Linux rejects a failed transfer, resumes admission and fences incomplete h
   const port = old.server.address().port;
   const url = 'http://127.0.0.1:' + port;
   const actor = await account(url, 'Test');
+  await assert.rejects(launch(false, '0'.repeat(64)), /Rolling handover refused/);
+  assert.equal((await request(url, '/api/ready')).status, 200);
   await assert.rejects(launch(true), /Rejected candidate/);
   const resumed = await request(url, '/api/auth/me', { cookie: actor.cookie });
   assert.equal(resumed.data.user.id, actor.id);

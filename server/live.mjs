@@ -1643,6 +1643,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     for (const room of rooms.values()) flushOperations(room);
   }, operationInterval);
   const recoveryTimer = setInterval(() => {
+    if (versionOptions?.maintenanceAllowed?.() === false) return;
     try { store.pruneDeletedObjects(); } catch (error) {
       console.error('MonApp deleted-object recovery cleanup:', error.code ?? error.name);
     }
@@ -1952,7 +1953,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       flushCanvasWrites();
       for (const room of rooms.values()) flushOperations(room);
       for (const room of [...rooms.values()]) {
-        for (const client of [...room.clients]) disconnect(client, 'Service restart', 1012);
+        for (const client of [...room.clients]) disconnect(client, 'Service restart', 1012, false);
       }
     },
     close() {

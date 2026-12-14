@@ -170,11 +170,12 @@ async function runtimeProbe() {
   }));
 }
 
-async function start(imageId, data, suffix, uid) {
+async function start(imageId, data, suffix, uid, { rolling = false } = {}) {
   const name = own('container', suffix);
   const id = await docker(['container', 'run', '--detach', ...sandbox(name, uid),
     '--publish', '127.0.0.1::4173', '--mount', mount(data, dataPath),
-    '--env', 'MONAPP_PUBLIC_ORIGIN=' + publicOrigin.origin, imageId], { timeout: 60_000 });
+    '--env', 'MONAPP_PUBLIC_ORIGIN=' + publicOrigin.origin,
+    ...(rolling ? ['--env', 'MONAPP_ROLLING=1'] : []), imageId], { timeout: 60_000 });
   assert.match(id, /^[a-f0-9]{64}$/u, 'Identifiant de conteneur inattendu.');
   const info = await inspect('container', id);
   assert.equal(info.Config.Labels?.[labelKey], token);
@@ -364,10 +365,23 @@ try {
     objectId, patch: { text: recoveredText } }, 3);
   await checkBoard(recovered, boardPath, cookie, 3, objectId, recoveredText);
   await stop(recovered);
+
+  const firstRolling = await start(imageId, original, 'rolling-source', users[2], { rolling: true });
+  assert.equal((await http(firstRolling.port, '/api/ready')).status, 200);
+  const secondRolling = await start(imageId, original, 'rolling-target', users[2], { rolling: true });
+  const finalText = 'Note après bascule entre deux conteneurs';
+  await checkBoard(firstRolling, boardPath, cookie, 3, objectId, recoveredText);
+  await edit(firstRolling, boardPath, cookie, { id: randomUUID(), kind: 'update',
+    objectId, patch: { text: finalText } }, 4);
+  await checkBoard(secondRolling, boardPath, cookie, 4, objectId, finalText);
+  await stop(firstRolling);
+  await checkBoard(secondRolling, boardPath, cookie, 4, objectId, finalText);
+  await stop(secondRolling);
+
   verdict = { imageId, linux: true, users, gid: 0, readOnlyRoot: true, capabilitiesDropped: true, tmpfs: true,
     canonicalOrigin: publicOrigin.origin, ingressTransport: 'loopback behind HTTPS termination', secureCookie: true,
     httpAndWebSocket: true, reusedVolume: true, restoredBackup: true, rollbackManifest: true, isolatedState: true,
-    recoveredAfterForcedStop: true };
+    recoveredAfterForcedStop: true, rollingSharedVolume: true };
 } catch (error) { failure = error; }
 
 try { await cleanupResources(); }

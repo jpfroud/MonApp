@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import * as client from 'openid-client';
@@ -115,6 +115,9 @@ function rollingTransfer(config, pending) {
       new URL(oidcCallbackPath, config.publicOrigin).href, config.autoLogin]);
     return hkdfSync('sha256', config.secret, '', digest(context), 32);
   }
+  function handoverProof(source, target) {
+    return config ? createHmac('sha256', key()).update(JSON.stringify(['handover', source, target])).digest('hex') : null;
+  }
   function exportPending() {
     const packet = { version: 1, sealed: null };
     if (config) {
@@ -169,7 +172,7 @@ function rollingTransfer(config, pending) {
     canImport = false;
     rollback = undefined;
   }
-  return { exportPending, importPending, closeImport };
+  return { exportPending, importPending, closeImport, handoverProof };
 }
 
 export function createOidc(config, auth, store) {
