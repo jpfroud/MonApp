@@ -106,3 +106,20 @@ test('changes selected sticky text sizes together and restores their mixed autom
     }
   }
 });
+
+test('reducing the text on a densely filled note never increases its automatic size', async ({ page }) => {
+  await registerByApi(page, 'Anne Petite taille');
+  const note = { id: randomUUID(), type: 'sticky', text: 'Une note avec plusieurs lignes de texte. '.repeat(3), x: 0, y: 0, w: 60, h: 60 };
+  const created = await page.request.post('/api/boards/import', {
+    data: { name: 'Petite note', objects: [note] },
+  });
+  expect(created.status()).toBe(201);
+  const { board } = await created.json();
+  await page.goto('/?board=' + board.id + '#object=' + note.id);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const size = page.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true });
+  await expect(size).toHaveAttribute('placeholder', /^[4-7]$/u);
+  await expect(button(page, 'Réduire la taille du texte')).toBeDisabled();
+  await button(page, 'Augmenter la taille du texte').click();
+  await expect(size).toHaveValue('8');
+});

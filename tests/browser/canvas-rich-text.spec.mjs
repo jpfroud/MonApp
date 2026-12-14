@@ -498,3 +498,48 @@ test('composition keeps its text and a keyboard line-break event starts the next
     { start: 0, kind: 'bullet', depth: 1 }, { start: 'Café\n'.length, kind: 'bullet', depth: 1 },
   ]);
 });
+
+test('automatic note controls use the painted size of a nested list for manual mode and size steps', async ({ page }) => {
+  await page.setViewportSize({ width: 1370, height: 840 });
+  await registerByApi(page, 'Anne Taille de liste');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const noteText = 'Alpha\nBravo';
+  const note = { id: randomUUID(), type: 'sticky', text: noteText, x: -94, y: -80, w: 188, h: 160 };
+  const created = await page.request.post('/api/boards/import', {
+    data: { name: 'Taille de la liste', objects: [note] },
+  });
+  expect(created.status()).toBe(201);
+  const { board } = await created.json();
+  const messages = await receiveRichText(page, board.id);
+  await page.addInitScript(observeCanvasText);
+  await page.goto(`/?board=${board.id}#object=${note.id}`);
+  await live(page);
+  const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  await button(selection, 'Format du texte').click();
+  const field = editor(page);
+  await expect(field).toBeFocused();
+  await field.press('Control+a');
+  await expect.poll(() => field.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe(noteText);
+  await button(page, 'Liste numérotée').click();
+  await setCaret(field, noteText.indexOf('Bravo'));
+  await field.press('Tab');
+  await button(page, 'Terminer').click();
+  await expect(field).toHaveCount(0);
+  await expect.poll(() => messages.find(message => message.op?.objectId === note.id)?.textFormat?.label.list)
+    .toEqual([{ start: 0, depth: 1, kind: 'ordered' }, { start: 6, depth: 2, kind: 'ordered' }]);
+  let size;
+  await expect.poll(async () => {
+    const markers = await page.evaluate(() => window.__richTextCanvasDraws.filter(draw => draw.text.trim() === '1.'));
+    if (markers.length === 2) size = Math.round(Number(markers[0].font.match(/([\d.]+)px/u)[1]));
+    return markers.length;
+  }).toBe(2);
+  const control = selection.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true });
+  await expect(control).toHaveAttribute('placeholder', String(size));
+  const mode = page.getByRole('combobox', { name: 'Mode de taille du texte' });
+  await mode.selectOption('manual');
+  await expect(control).toHaveValue(String(size));
+  await mode.selectOption('auto');
+  await expect(control).toHaveValue('');
+  await button(selection, 'Augmenter la taille du texte').click();
+  await expect(control).toHaveValue(String(size + 2));
+});

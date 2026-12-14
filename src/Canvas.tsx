@@ -1287,6 +1287,8 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   return object;
 }
 
+export { stickyLabelFontSize } from './board-rich-text-canvas';
+
 export function createCanvasSticky(point: Point, color: string, spacing = 0): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
   return makeObject('sticky', crypto.randomUUID(), origin, origin, color, [], true);
