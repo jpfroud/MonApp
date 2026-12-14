@@ -270,6 +270,7 @@ export type BoardOperation =
       expectedImageSizing?: ImageSizeGuard;
       expectedFrameLayout?: { x: number; y: number; parentId: string | null;
         textResize?: { observedRevision: number; w: number; h: number; fontSize: number | null; rotation: number; active: boolean };
+        pictogramColor?: { observedRevision: number; w: number; h: number; url: string };
         shapeRotation?: { observedRevision: number; w: number; h: number; type: 'rect' | 'ellipse' | 'sticky' | 'text'; shape: ShapeKind | null;
           rotation: number; active: boolean };
         drop?: FrameDropGuard;
@@ -336,6 +337,7 @@ export interface Snapshot {
   noteEditorBadges?: boolean;
   stickyInformation?: true;
   imageCropActions?: true;
+  pictogramColors?: true;
   connectorAttachmentActions?: true;
   activityAudience?: boolean;
   audienceQuizRanking?: boolean;
@@ -629,6 +631,7 @@ export interface CanvasProps {
   keyboardPan?: boolean;
   keyboardCreation?: boolean;
   onCreationShortcut?: (action: CanvasCreationShortcut, point: Point) => void;
+  pictogramPicker?: { create: (object: BoardObject) => boolean; close: (focus: boolean) => void };
   onPlaceText?: (point: Point, variant: 'heading' | 'paragraph') => void;
   onToggleStickyLock?: () => void;
   onFacilitatorLock?: () => void;

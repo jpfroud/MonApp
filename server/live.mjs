@@ -18,7 +18,7 @@ import { stickyReactionCountsInput, stickyReactionCountsMessageLimit } from './s
 import { canComment, canEdit } from './store.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
   coordinate, diagramMoveOperationInput, documentMergeOperationInput, frameDropBatchInput, frameDropBatchType,
-  identifier, imageSizeBatchInput, invalid, operationInput, RequestError, requireRecord, requiredText,
+  identifier, imageSizeBatchInput, invalid, operationInput, pictogramColorOperationInput, RequestError, requireRecord, requiredText,
   richCellOperationInput, richTextOperationInput, textBackgroundOperationInput } from './validation.mjs';
 import { startAutomaticVersions } from './versions.mjs';
 import { workshopToolsProjection } from './workshop-tools.mjs';
@@ -168,6 +168,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true,
       connectorAttachmentActions: true, diagramMoves: true, documentMerges: true,
       imageCropActions: true,
+      ...(client.pictogramColorPrincipal && { pictogramColors: true }),
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
       ...(client.imageSizeBatches && { imageSizeBatches: true }),
@@ -1390,6 +1391,18 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       requireEditor(client);
       if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
       if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
+      if (input.op?.expectedFrameLayout?.pictogramColor !== undefined) {
+        if (!client.pictogramColorPrincipal || !input.draftScope || raw.length > 130_000 || Object.keys(input).length !== 3) {
+          throw invalid('Cette connexion ne permet pas de modifier la couleur du pictogramme.');
+        }
+        if (client.room.breakoutSession || client.room.sharedPresentation) {
+          throw new RequestError(409, 'pictogram_unavailable', 'Quittez les sous-groupes ou la présentation avant de changer la couleur.');
+        }
+        const operation = pictogramColorOperationInput(input.op);
+        flushCanvasWrites();
+        return publishSingleOperation(client, operation,
+          store.applyOperation(client.boardId, client.session.user.id, operation, scope, client.pictogramColorPrincipal));
+      }
       const operation = operationInput(input.op);
       if (operation.expectedFrameLayout?.textResize && !client.textResize) throw invalid('Redimensionnement du texte indisponible.');
       if (queueCanvasWrite(client, operation, scope, raw.length)) return;
@@ -1449,6 +1462,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const workshopShapePaste = url.searchParams.getAll('workshopShapePaste');
       const stickyLockBatches = url.searchParams.getAll('stickyLockBatches');
       const stickyUnlockAll = url.searchParams.getAll('stickyUnlockAll');
+      const pictogramColors = url.searchParams.getAll('pictogramColors');
       const imageSizeBatches = url.searchParams.getAll('imageSizeBatches');
       const textResize = url.searchParams.getAll('textResize');
       const layerStepBatches = url.searchParams.getAll('layerStepBatches');
@@ -1515,6 +1529,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         stickyLockBatches: accounts.length === 1 && stickyLockBatches.length === 1 && stickyLockBatches[0] === '1',
         stickyUnlockAll: accounts.length === 1 && stickyUnlockAll.length === 1 && stickyUnlockAll[0] === '1',
         textResize: accounts.length === 1 && textResize.length === 1 && textResize[0] === '1',
+        pictogramColorPrincipal: accounts.length === 1 && pictogramColors.length === 1 && pictogramColors[0] === '1'
+          ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         imageSizeBatches: accounts.length === 1 && imageSizeBatches.length === 1 && imageSizeBatches[0] === '1',
         layerStepBatches: accounts.length === 1 && layerStepBatches.length === 1 && layerStepBatches[0] === '1',
         tableIndependentCopyPrincipal: cellLists && cellLinks && tableIndependentCopies.length === 1 && tableIndependentCopies[0] === '1'

@@ -84,6 +84,7 @@ import { changedComment, commentRevisionSchema, deletedComment } from './comment
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
+import { decodePictogram } from './pictogram-png.mjs';
 import { ImageCropError, inspectImageCropSource, validateCropBitmap } from './image-crop-codec.mjs';
 import { createDocumentSuggestions, documentSuggestionsSchema } from './document-suggestions.mjs';
 import { decodeBoardDocument } from './board-document.mjs';
@@ -642,6 +643,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       AND json_extract(payload, '$.connectorAttachment.previousId') = ?`,
     objectTypeConvertedSince: `SELECT 1 FROM board_operations WHERE board_id = ? AND json_extract(payload, '$.objectId') = ?
       AND revision > ? AND json_type(payload, '$.objectTypeConversion') = 'object' LIMIT 1`,
+    storedImageCrop: 'SELECT 1 FROM board_image_crops WHERE board_id = ? AND object_id = ?',
     imageReplacedSince: `SELECT 1 FROM board_operations WHERE board_id = ? AND revision > ?
       AND json_type(payload, '$.patch.url') IS NOT NULL
       AND json_extract(payload, '$.objectId') IN (SELECT value FROM json_each(?)) LIMIT 1`,
@@ -886,6 +888,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'table_fields_changed') return tableFieldsChanged();
     if (code === 'image_alt_changed') return imageAltChanged();
     if (code === 'object_replaced') return objectReplaced();
+    if (code === 'pictogram_changed') return pictogramChanged();
     if (code === 'connected_shape_private_workshop') return connectedShapePrivateWorkshop();
   if (code === 'diagram_move_private_workshop') return diagramMovePrivateWorkshop();
     if (code === 'card_dates_changed') return cardDatesChanged();
@@ -919,7 +922,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || error.code === 'layer_step_changed'
       || error.code === 'frame_drop_private_workshop' || error.code === 'sticky_appearance_private_workshop' || error.code === 'grid_area_managed'
       || error.code === 'sticky_fill_changed' || error.code === 'sticky_text_size_changed' || error.code === 'sticky_typography_changed'
-      || error.code === 'text_background_changed'
+      || error.code === 'text_background_changed' || error.code === 'pictogram_changed' || error.code === 'pictogram_unavailable'
       || error.code === 'sticky_sketch_changed' || error.code === 'sticky_sketch_private_workshop'
       || error.code === 'rich_text_changed' || error.code === 'rich_text_list_required' || error.code === 'rich_text_link_required'
       || error.code === 'rich_cell_changed' || error.code === 'rich_cell_unavailable' || error.code === 'rich_cell_edit_required'
@@ -3268,6 +3271,28 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return { object, generation: row.created_revision };
   }
 
+  const pictogramChanged = () => new RequestError(409, 'pictogram_changed', 'L’image ou son cadrage a changé. Sélectionnez de nouveau le pictogramme.');
+
+  function checkPictogramColor(board, operation) {
+    requireReplication(board);
+    if (privateWorkshop.isActive(board.id)) {
+      throw new RequestError(409, 'pictogram_unavailable', 'Quittez la réflexion privée avant de changer la couleur.');
+    }
+    const { object, generation } = imageCropTarget(board.id, operation.objectId);
+    const { observedRevision, w, h, url } = operation.expectedFrameLayout.pictogramColor;
+    if (generation > observedRevision || observedRevision > board.revision) throw objectReplaced();
+    // Une écriture d’URL supprime l’annexe de recadrage, même à octets identiques.
+    if (object.url !== url || object.w !== w || object.h !== h || !isImageSizeTarget(object)
+      || imageCrops.stamp(board.id, object.id, generation) > observedRevision
+      || statement.storedImageCrop.get(board.id, object.id)
+      || !imageSizeWithinCanvas(object, boardCanvasBounds.read(board.id).bounds)) throw pictogramChanged();
+    // Only the palette may change. The known pixel data, dimensions and every checksum must match.
+    const source = decodePictogram(url);
+    if (!source || decodePictogram(operation.patch.url)?.id !== source.id) {
+      throw invalid('La couleur doit conserver le pictogramme d’origine.');
+    }
+  }
+
   function imageCropSourceState(board, objectId) {
     const { object, generation } = imageCropTarget(board.id, objectId);
     const crop = imageCrops.read(board.id, objectId, generation, object.url);
@@ -3918,6 +3943,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     let changes;
     try {
       if (operation.expectedDiagramMove) checkDiagramMove(board, operation);
+      if (operation.expectedFrameLayout?.pictogramColor) checkPictogramColor(board, operation);
       changes = writeOperation(boardId, userId, operation, payload, revision, time);
     }
     catch (error) {
@@ -6013,8 +6039,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       })));
     },
     applyOperation(boardId, userId, operation, scope, principal) {
-      const result = transaction(() => applyOperationWithinTransaction(
-        requireWriteBoardWithSso(boardId, userId, scope, principal), userId, operation, scope));
+      const result = transaction(() => {
+        if (operation.expectedFrameLayout?.pictogramColor) {
+          if (principal?.kind !== 'member' || principal.accountId !== userId || principal.accountPins?.length !== 1
+            || principal.accountPins[0] !== userId) throw invalid('Rouvrez le tableau avec le compte actif.');
+          requireCurrentSession(userId, principal.sessionHash, Date.now());
+        }
+        return applyOperationWithinTransaction(requireWriteBoardWithSso(boardId, userId, scope, principal), userId, operation, scope);
+      });
       if (result.rejection) throw result.rejection;
       return result;
     },

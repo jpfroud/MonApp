@@ -4,6 +4,14 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 14 décembre 2026 · Pictogrammes et intégration du texte
+
+Le complément de redimensionnement `9a34fed` rétablit la valeur précédente d’une taille refusée et conserve les titres de deux lignes. Le format n’identifie pas un titre distinct. La marge utilise une référence de 30 pour le gras et de 23 sinon, avec un plafond de deux unités. Les [34 tests ciblés](../../.local/texte-integration-produit-final.log) et les [39 passages en navigateur](../../.local/texte-integration-finale-ui.log) ont réussi.
+
+Les [81 pictogrammes locaux](../../specs/001-tableau-collaboratif/pictogram-picker.md) sont accessibles depuis **Ajouter** ou la palette de commandes. La création emploie une image ordinaire et le changement de couleur exige une correspondance exacte du motif. La revue du premier contrat a entraîné le contrôle du PNG entier par le serveur, la continuité d’Annuler après un déplacement local, la protection d’un appui contre un remplacement simultané et l’isolation du clavier. Les [34 tests produit](../../.local/pictogramme-integration-catalogue.log) incluent une comparaison avec `9a34fed`. Les [105 passages en navigateur](../../.local/pictogrammes-ui5.log) incluent le catalogue, les trois palettes et les invités sous HTTPS. Vite et TypeScript ont réussi. L’icône recadrée ou réencodée peut perdre le réglage de couleur.
+
+La suite porte sur la création au bout d’une liaison et le verrouillage de sélections mixtes avant une préversion d’essai. La préversion publiée reste `00d48ff`.
+
 ## 14 décembre 2026 · Connecteurs, titres et paragraphes
 
 Le maintien de **C** dans `ab9be60` permet d’enchaîner les connecteurs et de retrouver son outil au relâchement. Les [42 essais ciblés](../../.local/connecteur-integration-ui.log) couvrent entre autres le double-clic et les restrictions d’atelier. Les [poignées du texte](../../specs/001-tableau-collaboratif/text-resize.md) dans `a3d40a7` ont réussi 33 tests du service et 30 passages en navigateur. Le complément sur les titres de deux lignes et le retour de la taille manuelle reste à intégrer.

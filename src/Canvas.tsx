@@ -38,6 +38,7 @@ import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
+import PictogramPalette, { type PictogramChoice } from './PictogramPalette';
 import TextPalette, { type TextChoice } from './TextPalette';
 import type { PlacementPointer } from './use-placement-drag';
 import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
@@ -4176,6 +4177,30 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return 'canvas';
   }
 
+  function placePictogram(choice: PictogramChoice, position: PlacementPointer | undefined, commit: boolean) {
+    const canvas = surface.current;
+    const { tool, canEdit, pictogramPicker, navigationFrame, gridStyle, snapToGrid, onInteractionError } = current.current;
+    if (!canvas || tool !== 'select' || !canEdit || !pictogramPicker || editing.current || interaction.current
+      || activePointer.current !== null || touchGesture.current.navigating) return;
+    if (position && canvas.ownerDocument.elementFromPoint(position.clientX, position.clientY) !== canvas) return;
+    const camera = viewport.current;
+    const { width, height } = dimensions.current;
+    const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
+    const size = 72;
+    const origin = { x: point.x - size / 2, y: point.y - size / 2 };
+    const corner = snapToGrid && gridStyle !== 'none' ? snapGridPoint(origin, visibleGridSpacing(camera.zoom)) : origin;
+    const box = { ...corner, w: size, h: size };
+    const limit = navigationFrame ?? activeBoardBounds();
+    if (limit && (!canvasBoundsContainPoint(limit, point) || !canvasBoundsContainTarget(limit, box))) {
+      if (commit) onInteractionError?.('Déposez le pictogramme à l’intérieur du canevas.');
+      return;
+    }
+    if (!commit) return { ...toScreen(corner, camera), width: size * camera.zoom, height: size * camera.zoom };
+    manualNavigation();
+    if (pictogramPicker.create({ id: crypto.randomUUID(), type: 'image', ...box, url: choice.url,
+      imageAlt: choice.label, fill: '#00000000', strokeWidth: 0 })) pictogramPicker.close(true);
+  }
+
   function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
     const { tool, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
@@ -6695,6 +6720,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }}
       />
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
+      {props.pictogramPicker && paletteControls && !edit && <PictogramPalette controls={paletteControls}
+        place={placePictogram} close={props.pictogramPicker.close}/>}
       {chosenTool === 'text' && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink
         && !props.notePlacement && !props.stickySketchMode && !edit && paletteControls &&
         <TextPalette controls={paletteControls} place={placePaletteText} suspended={props.tool !== 'text'} close={() => {

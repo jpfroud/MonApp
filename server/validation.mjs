@@ -248,6 +248,24 @@ export function operationInput(input, allowStickyBatch = false) {
   }
 }
 
+// Isoler cette garde du décodeur générique utilisé par les lots et les brouillons hors connexion.
+export function pictogramColorOperationInput(input) {
+  const { id, kind, objectId, patch, expectedFrameLayout } = requireRecord(input);
+  const { x, y, parentId, pictogramColor } = requireRecord(expectedFrameLayout);
+  const { observedRevision, w, h, url } = requireRecord(pictogramColor);
+  if (Object.keys(input).length !== 5 || kind !== 'update' || Object.keys(requireRecord(patch)).length !== 1
+    || Object.keys(expectedFrameLayout).length !== 4 || parentId !== null || Object.keys(pictogramColor).length !== 4
+    || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || !Number.isFinite(w) || !Number.isFinite(h)
+    || w <= 0 || h <= 0 || url === patch.url
+    || ![url, patch.url].every(value => typeof value === 'string' && value.length <= 64_000 && value.startsWith('data:image/png;base64,'))) {
+    throw invalid('Modification de couleur de pictogramme invalide.');
+  }
+  return { id: identifier(id), kind, objectId: identifier(objectId), patch: { url: imageUrl(patch.url) },
+    expectedFrameLayout: { x: coordinate(x), y: coordinate(y), parentId, pictogramColor: {
+      observedRevision, w: dimension(w), h: dimension(h), url: imageUrl(url),
+    } } };
+}
+
 export function textBackgroundOperationInput(input) {
   const { id, kind, objectId, patch, expectedTextBackground } = requireRecord(input);
   const { observedRevision, expectedColor, color } = requireRecord(expectedTextBackground);
