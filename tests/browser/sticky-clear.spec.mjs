@@ -1,0 +1,200 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApi } from './support.mjs';
+
+test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const menu = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+const clear = page => menu(page).getByRole('menuitem', { name: 'Vider le contenu', exact: true });
+const live = page => expect(page.locator('#connection-status')).toContainText('En direct');
+
+async function fixture(page, { grouped = false, mixed = false } = {}) {
+  await registerByApi(page, 'Anne Atelier');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id };
+  const frame = { id: randomUUID(), type: 'frame', text: 'Atelier', x: -300, y: -140, w: 550, h: 270 };
+  const group = grouped ? { groupId: randomUUID(), frameParentId: frame.id } : {};
+  const first = { id: randomUUID(), type: 'sticky', text: 'Projet alpha\nPhase suivante', ...group,
+    x: -246, y: -80, w: 184, h: 156, fill: '#bde9e1', strokeWidth: 2, fontSize: 16,
+    tags: ['Priorité', 'À lire'], linkUrl: 'https://example.test/guide', stickySketch: [[[200, 300], [750, 300]]] };
+  const second = { id: randomUUID(), text: 'Bilan final', x: 10, y: -80, w: 156, h: 156, ...group,
+    ...(mixed ? { type: 'rect' } : { type: 'sticky', shape: 'ellipse', fill: '#f5c8d3', tags: ['Synthèse'],
+      linkUrl: 'https://example.test/bilan' }) };
+  const format = { version: 1, label: { basis: first.text, runs: [
+    { start: 0, end: 6, bold: true, family: 'serif' }, { start: 7, end: 12, link: 'https://example.test/alpha' },
+  ], list: [{ start: 0, depth: 1, kind: 'ordered' }, { start: 13, depth: 2, kind: 'ordered' }] } };
+  const objects = grouped ? [frame, first, second] : [first, second];
+  const scene = { objects, textFormats: [{ objectId: first.id, format }] };
+  const imported = await page.request.post('/api/boards/import', { headers, data: {
+    format: 'canevif-board', version: 2, name: 'Réutiliser les post-it', scene,
+  } });
+  expect(imported.status()).toBe(201);
+  const { board: { id } } = await imported.json();
+  const path = '/api/boards/' + id;
+  expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  async function archive() {
+    const response = await page.request.get(path + '/native-archive', { headers: {
+      ...headers, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+    } });
+    expect(response.status()).toBe(200);
+    const { revision, objects, textFormats } = await response.json();
+    return { revision, objects, textFormats };
+  }
+  const before = await archive();
+  expect(before).toMatchObject(scene);
+  return { id, path, first, second, before, archive };
+}
+
+async function open(page, board) {
+  await page.goto('/?board=' + board.id);
+  await live(page);
+  const canvas = page.getByTestId('board-canvas');
+  const { width, height } = await canvas.boundingBox();
+  const position = { x: width / 2 + board.first.x + 36, y: height / 2 + board.first.y + 32 };
+  return { canvas, position };
+}
+
+function emptied(before, delta, ids) {
+  return { revision: before.revision + delta, textFormats: [], objects: before.objects.map(object =>
+    ids.includes(object.id) ? { ...object, text: '', tags: [], linkUrl: null } : object) };
+}
+
+test('le clic droit vide le groupe, puis une seule annulation restitue les deux post-it en direct', async ({ page, browser, baseURL }) => {
+  const board = await fixture(page, { grouped: true });
+  const { before, archive, first, second } = board;
+  const reader = await browser.newPage({ baseURL });
+  try {
+    await grantByApi(page, board.id, await registerByApi(reader, 'Lou Lecture'), 'viewer');
+    const viewer = await open(reader, board);
+    await viewer.canvas.click({ button: 'right', position: viewer.position });
+    await expect(menu(reader)).toBeVisible();
+    await expect(clear(reader)).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+    await viewer.canvas.press('Control+Backspace');
+    await button(reader, 'Plan du tableau').click();
+    const outline = reader.locator('.outline-list');
+    await expect(outline).toContainText('Projet alpha');
+    await expect(outline).toContainText(second.text);
+    expect(await archive()).toEqual(before);
+
+    const { canvas, position } = await open(page, board);
+    await canvas.click({ button: 'right', position });
+    await expect(menu(page)).toBeVisible();
+    await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
+    await expect(clear(page)).toBeVisible();
+    await clear(page).click();
+    const empty = delta => emptied(before, delta, [first.id, second.id]);
+    await expect.poll(archive).toEqual(empty(2));
+    await expect(outline).not.toContainText(/Projet alpha|Bilan final/u);
+    await expect(outline.locator('li')).toHaveCount(3);
+    const undo = button(page, 'Annuler (Ctrl+Z)');
+    await undo.click();
+    await expect.poll(archive).toEqual({ ...before, revision: before.revision + 4 });
+    await expect(undo).toBeDisabled();
+    await expect(outline).toContainText('Projet alpha');
+    await expect(outline).toContainText(second.text);
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(archive).toEqual(empty(6));
+    await expect(outline).not.toContainText(/Projet alpha|Bilan final/u);
+    await reader.reload();
+    await live(reader);
+    await button(reader, 'Plan du tableau').click();
+    await expect(outline.locator('li')).toHaveCount(3);
+    await expect(outline).not.toContainText(/Projet alpha|Bilan final/u);
+  } finally { await reader.close(); }
+});
+
+test('Ctrl et ⌘ + Retour arrière vident uniquement la note sélectionnée et ignorent le second appui', async ({ page }) => {
+  const board = await fixture(page);
+  const { before, archive, first } = board;
+  const { canvas, position } = await open(page, board);
+  const undo = button(page, 'Annuler (Ctrl+Z)');
+  await canvas.click({ position });
+  for (const [index, modifier] of ['Control', 'Meta'].entries()) {
+    await canvas.press('Shift+F10');
+    await expect(clear(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await canvas.press(modifier + '+Backspace');
+    await expect.poll(archive).toEqual(emptied(before, index * 2 + 1, [first.id]));
+    await expect(undo).toBeEnabled();
+    await canvas.press(modifier + '+Backspace');
+    await undo.click();
+    await expect.poll(archive).toEqual({ ...before, revision: before.revision + index * 2 + 2 });
+    await expect(undo).toBeDisabled();
+  }
+  await canvas.press('Delete');
+  await expect.poll(async () => (await archive()).objects).toEqual([board.second]);
+});
+
+test('un changement puis son annulation pendant l’appui sur le menu invalident le lot', async ({ page, browser, baseURL }) => {
+  const board = await fixture(page);
+  const { before, archive } = board;
+  const peer = await browser.newPage({ baseURL });
+  try {
+    await grantByApi(page, board.id, await registerByApi(peer, 'Lou Édition'), 'editor');
+    const remote = await open(peer, board);
+    await remote.canvas.click({ position: remote.position });
+    const { canvas } = await open(page, board);
+    await page.bringToFront();
+    await canvas.press('Control+a');
+    await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
+    await button(page, 'Historique').click();
+    const activity = delta => page.getByRole('heading', { name: 'Activité · Révision ' + (before.revision + delta), exact: true });
+    await expect(activity(0)).toBeVisible();
+    await canvas.press('Shift+F10');
+    await expect(clear(page)).toBeVisible();
+    await clear(page).hover();
+    await page.mouse.down();
+    try {
+      await remote.canvas.press('ArrowRight');
+      await expect(activity(1)).toBeVisible();
+      await button(peer, 'Annuler (Ctrl+Z)').click();
+      await expect(activity(2)).toBeVisible();
+      await expect(clear(page)).toBeVisible();
+    } finally { await page.mouse.up(); }
+    await expect(menu(page)).toBeHidden();
+    await expect(page.getByText(/changé|été modifié|conflit/iu)).toBeVisible();
+    await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
+    expect(await archive()).toEqual({ ...before, revision: before.revision + 2 });
+  } finally { await peer.close(); }
+});
+
+for (const mode of ['sélection mixte', 'serveur antérieur']) {
+  test(mode + ' · aucune commande de vidage et aucun envoi de suppression au clavier', async ({ page }) => {
+    const legacy = mode === 'serveur antérieur';
+    const board = await fixture(page, { mixed: !legacy });
+    const writes = [];
+    let capabilityRemoved = false;
+    await page.routeWebSocket(url => url.pathname === board.path + '/live', client => {
+      const server = client.connectToServer();
+      client.onMessage(raw => {
+        const message = JSON.parse(String(raw));
+        if (message.type.startsWith('op')) writes.push(message.type);
+        server.send(raw);
+      });
+      server.onMessage(raw => {
+        const message = JSON.parse(String(raw));
+        if (!legacy || message.type !== 'snapshot') return client.send(raw);
+        capabilityRemoved = message.stickyClearBatches === true;
+        delete message.stickyClearBatches;
+        client.send(JSON.stringify(message));
+      });
+    });
+    const { canvas } = await open(page, board);
+    if (legacy) expect(capabilityRemoved).toBe(true);
+    await canvas.press('Control+a');
+    const count = page.getByText('2 objets', { exact: true });
+    await expect(count).toBeVisible();
+    await canvas.press('Shift+F10');
+    await expect(menu(page)).toBeVisible();
+    await expect(clear(page)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await canvas.press('Control+Backspace');
+    await canvas.press('Meta+Backspace');
+    await expect(count).toBeVisible();
+    await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
+    expect(await board.archive()).toEqual(board.before);
+    expect(writes).toEqual([]);
+  });
+}
