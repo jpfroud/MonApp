@@ -8246,7 +8246,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
       },
       reject: (message, code) => {
-        if (code === 'sticky_clear_changed' || code === 'object_locked' || code === 'sticky_clear_unavailable') retire();
+        if (code === 'sticky_clear_changed') retire();
         setNotice(message || 'Les post-it ont changé. La sélection est restée en place.');
       },
     });

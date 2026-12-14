@@ -6387,7 +6387,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     // A modified Backspace reserved for clearing notes must never fall through to deletion.
-    if (event.key === 'Backspace' && (event.ctrlKey || event.metaKey) && event.target === canvas) {
+    if (event.key === 'Backspace' && (event.ctrlKey || event.metaKey || event.repeat) && event.target === canvas) {
       const handled = event.defaultPrevented;
       event.preventDefault();
       event.stopPropagation();

@@ -192,9 +192,78 @@ for (const mode of ['sélection mixte', 'serveur antérieur']) {
     await page.keyboard.press('Escape');
     await canvas.press('Control+Backspace');
     await canvas.press('Meta+Backspace');
+    for (const modifier of ['Control', 'Meta']) {
+      await page.keyboard.down(modifier);
+      await page.keyboard.down('Backspace');
+      await page.keyboard.up(modifier);
+      await page.keyboard.down('Backspace');
+      await page.keyboard.up('Backspace');
+    }
     await expect(count).toBeVisible();
     await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
     expect(await board.archive()).toEqual(board.before);
     expect(writes).toEqual([]);
   });
 }
+
+test('sortir du bouton pendant l’appui annule le geste même avec capture du pointeur', async ({ page }) => {
+  const board = await fixture(page);
+  const { canvas, position } = await open(page, board);
+  await canvas.click({ button: 'right', position });
+  await clear(page).hover();
+  await page.mouse.down();
+  await page.mouse.move(5, 5);
+  await page.mouse.up();
+  await expect(menu(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
+  expect(await board.archive()).toEqual(board.before);
+});
+
+test('après la perte de la confirmation, le rejeu conserve l’annulation même après un refus temporaire', async ({ page }) => {
+  const board = await fixture(page, { grouped: true });
+  const { before, first, second, archive } = board;
+  const sends = [];
+  let interrupted = false;
+  let refused = false;
+  await page.routeWebSocket(url => url.pathname === board.path + '/live', route => {
+    const server = route.connectToServer();
+    route.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.type === 'op-batch-sticky-clear') {
+        sends.push(message);
+        if (!refused && message.stickyClear.direction === 'restore') {
+          refused = true;
+          route.send(JSON.stringify({ type: 'batch-error', id: message.id, code: 'sticky_clear_unavailable',
+            message: 'Atelier en cours, réessayez après sa fermeture.' }));
+          return;
+        }
+      }
+      server.send(raw);
+    });
+    server.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (!interrupted && message.type === 'ops') {
+        interrupted = true;
+        void route.close({ code: 4001, reason: 'Lien de test interrompu' });
+        return;
+      }
+      route.send(raw);
+    });
+  });
+  const { canvas, position } = await open(page, board);
+  await canvas.click({ position });
+  await canvas.press('Control+Backspace');
+  await expect.poll(() => sends.length).toBe(2);
+  expect(interrupted).toBe(true);
+  expect(sends[1]).toEqual(sends[0]);
+  const undo = button(page, 'Annuler (Ctrl+Z)');
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await expect(page.getByText('Atelier en cours, réessayez après sa fermeture.', { exact: true })).toBeVisible();
+  expect(await archive()).toEqual(emptied(before, 2, [first.id, second.id]));
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await expect.poll(archive).toEqual({ ...before, revision: before.revision + 4 });
+  await expect(undo).toBeDisabled();
+});
