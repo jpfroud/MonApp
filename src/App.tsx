@@ -8751,6 +8751,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setNotice('La duplication d’une sélection mixte demande une version du serveur compatible.');
         return;
       }
+      if (mixed && selection.some(object => object.type === 'text' && sync.textBackgrounds.has(object.id))) {
+        setNotice('Retirez le fond du paragraphe ou excluez-le de la sélection avant de dupliquer en atelier.');
+        return;
+      }
       if (!selectionReplicationAccess() || selection.length > workshopShapeBatchLimit
         || (mixed && !hasWorkshopMixedTypes(selection))
         || selection.some(object => !(mixed ? isWorkshopMixedCopySource(object) : isWorkshopCopySource(object, selection.length > 1))

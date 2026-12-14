@@ -39,6 +39,7 @@ async function fixture(t, factory = startServer) {
   }
   async function open(actor, capable = true) {
     const connection = connectBoard(app.url, id, actor.cookie, capable ? [['account', actor.id], ['workshopTools', '1'],
+      ...(capable === 'background' ? [['textBackgrounds', '1']] : []),
       ...(['shapes', 'duplicate', 'duplicate-batch', 'duplicate-mixed'].includes(capable) ? [['workshopShapeTools', '1']] : []),
       ...(['duplicate', 'duplicate-batch', 'duplicate-mixed'].includes(capable)
         ? [['workshopShapeCopy', '1'], ['richText', '1'], ['richTextShapeLabels', '1']] : []),
@@ -576,6 +577,43 @@ test('workshop duplication preserves one complete mixed group and refuses incomp
   assert.deepEqual(restoredObjects, objects.map((item, index) => ({
     ...item, id: restoredObjects[index].id, groupId: restoredObjects[0].groupId,
   })));
+});
+
+test('workshop duplication and undo refuse to discard the separate text background even for a legacy client', async t => {
+  const f = await fixture(t);
+  const [owner, editor] = await Promise.all([f.open(f.owner, 'background'), f.open(f.editor, 'duplicate-mixed')]);
+  assert.equal(editor.snapshot.textBackgroundEdits, undefined);
+  const sources = [object('rect'), object('text', { text: 'Texte sur fond' })];
+  for (const source of sources) assert.equal((await f.send(owner, create(source))).type, 'op');
+  assert.equal((await f.saveShapes(f.owner, owner.snapshot.draftScope, 0, { ...allowed, active: true, shapes: false })).status, 200);
+  async function background(objectId, expectedColor, color) {
+    const id = randomUUID();
+    const committed = owner.connection.next(item => item.op?.id === id || item.opId === id);
+    owner.connection.send({ type: 'op-text-background', draftScope: owner.snapshot.draftScope,
+      op: { id, kind: 'update', objectId, patch: {}, expectedTextBackground: { observedRevision: (await f.scene()).revision, expectedColor, color } } });
+    assert.equal((await committed).textBackground, color);
+  }
+  const input = { draftScope: editor.snapshot.draftScope, observedRevision: (await f.scene()).revision, workshopVersion: 1, mixed: true,
+    items: sources.map(({ id }) => ({ sourceId: id, requestId: randomUUID(), objectId: randomUUID() })) };
+  const copy = () => f.call(f.editor, f.endpoint.replace(/tools$/, 'duplicate-shapes'), 'POST', input);
+  await background(sources[1].id, null, '#bde9e1');
+  const before = await f.scene();
+  assert.equal((await copy()).data.code, 'workshop_text_background');
+  assert.deepEqual(await f.scene(), before);
+  await background(sources[1].id, '#bde9e1', null);
+  const { data: { receipt } } = await copy();
+  await background(receipt.objectIds[1], null, '#bde9e1');
+  const after = await f.scene();
+  const operations = receipt.objectIds.map((objectId, index) => ({
+    id: randomUUID(), kind: 'delete', objectId, expectedCreatedRevision: receipt.firstRevision + index,
+  }));
+  const removal = editor.connection.next(item => item.op?.id === operations[0].id || item.id === operations[0].id);
+  editor.connection.send({ type: 'op-batch-remove-with-text-formats', id: operations[0].id, operations,
+    draftScope: input.draftScope, expectedScene: { observedRevision: receipt.firstRevision + 1,
+      objects: receipt.objectIds.map(id => after.objects.find(item => item.id === id)), textFormats: [],
+      requireRecovery: true, workshopCopyUndo: receipt.requestId } });
+  assert.equal((await removal).code, 'workshop_text_background');
+  assert.deepEqual(await f.scene(), after);
 });
 
 test('a mixed workshop selection keeps loose objects and distinct complete groups in a single transaction', async t => {

@@ -2983,6 +2983,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const workshopCopyConflict = () => new RequestError(409, 'workshop_shape_copy_changed', 'La sélection a changé ou la duplication a déjà été reprise.');
 
+  function visibleTextBackground(boardId, objectId, generation) {
+    const saved = statement.textBackgroundById.get(boardId, objectId, generation);
+    return saved && !statement.objectTypeConvertedSince.get(boardId, objectId, saved.applied_revision) ? saved.color : null;
+  }
+
+  function requireWorkshopCopyBackground(boardId, object, generation) {
+    if (object.type === 'text' && visibleTextBackground(boardId, object.id, generation)) {
+      throw new RequestError(409, 'workshop_text_background', 'Le fond d’un paragraphe empêche de dupliquer ou d’annuler cette sélection en atelier.');
+    }
+  }
+
   function workshopCopySource(board, { sourceId, observedRevision, objectId }, mode = 'single') {
     const { id: boardId } = board;
     const current = statement.objectById.get(boardId, sourceId);
@@ -2997,6 +3008,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         ? 'Sélectionnez des rectangles, des ellipses, des post-it sans croquis ou des paragraphes simples.'
         : 'Sélectionnez des rectangles ou des ellipses sans rattachement externe.');
     }
+    requireWorkshopCopyBackground(boardId, source, current.created_revision);
     return { source, generation: current.created_revision };
   }
 
@@ -3866,8 +3878,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (!isTextBackgroundTarget(object)) throw invalid('Sélectionnez un texte autonome et visible pour modifier son fond.');
         if (boardSyncedCopies.isLinked(boardId, object.id, row.created_revision)
           || boardSyncedCopies.isActiveOrigin(boardId, object.id, row.created_revision)) throw syncedCopyReadOnly();
-        const saved = statement.textBackgroundById.get(boardId, object.id, row.created_revision);
-        const visible = saved && !statement.objectTypeConvertedSince.get(boardId, object.id, saved.applied_revision) ? saved.color : null;
+        const visible = visibleTextBackground(boardId, object.id, row.created_revision);
         if (visible !== expectedColor) throw new RequestError(409, 'text_background_changed', 'L’arrière-plan du texte a changé.');
       } catch (error) {
         if (!isTerminalFailure(error)) throw error;
@@ -4107,6 +4118,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const format = formats.get(objectId) ?? null;
       if (signature(object) !== signature(expected.objects[index]) || signature(currentFormat) !== signature(format)) throw richTextChanged();
       if (workshopBatch) {
+        requireWorkshopCopyBackground(board.id, object, current.created_revision);
         const revision = workshopBatch.firstRevision + index;
         const created = statement.operationAtRevision.get(board.id, revision);
         const prior = created && JSON.parse(created.payload);
