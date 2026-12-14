@@ -20,6 +20,7 @@ import BoardContextMenu, { type BoardContextAction } from './BoardContextMenu';
 import BoardOptionsMenu from './BoardOptionsMenu';
 import BoardReactions, { reactionChoices, ReactionsPicker } from './BoardReactions';
 import StickyNoteReactions from './StickyNoteReactions';
+import { usePressAction } from './use-press-action';
 import { useStickyReactionCounts } from './use-sticky-reaction-counts';
 import { SyncedCopyForm, supportsSyncedCopy, syncedCopyClipboardText, syncedCopyLinkFromClipboard, useSyncedBoardCopies, type SyncedCopyAttempt } from './BoardSyncedCopies';
 import type { BoardClassificationView, BoardDiscoveryResult, ClassificationChange, ScheduledBoardDiscovery } from './BoardClassificationDialog';
@@ -2192,23 +2193,10 @@ function StyleToggle({ kind, pressed, disabled, change }: {
 function SelectionActionButton({ className, title, label, pressed, disabled, change, children }: {
   className: string; title?: string; label: string; pressed?: boolean | 'mixed'; disabled?: boolean; change: () => void; children: ReactNode;
 }) {
-  // Retain the selection and observed state from press. A peer can change either before click.
-  const press = useRef<{ keyboard: boolean; change: () => void } | null>(null);
+  const bindPress = usePressAction();
   return <button type="button" className={className} title={title ?? label}
     aria-label={label} aria-pressed={pressed} aria-disabled={disabled || undefined}
-    onPointerDown={event => {
-      if (event.isPrimary && event.button === 0) press.current = { keyboard: false, change };
-    }}
-    onPointerCancel={() => { press.current = null; }}
-    onKeyDown={event => {
-      if (!event.repeat && (event.key === ' ' || event.key === 'Enter')) press.current = { keyboard: true, change };
-    }}
-    onBlur={() => { press.current = null; }}
-    onClick={event => {
-      const start = press.current;
-      press.current = null;
-      if (!disabled) (start && start.keyboard === (event.detail === 0) ? start.change : change)();
-    }}>{children}</button>;
+    {...bindPress(change, disabled)}>{children}</button>;
 }
 
 function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, formatText, textBackgroundControl, noteActions, noteAppearance, sketchAction, frameControls, menuAction, noteFills, typography }: {
@@ -12620,7 +12608,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         add('Objet', single.locked ? 'Verrou d’animation' : 'Verrouiller pour l’animation', 'lock', openFacilitatorLock);
       }
       const locks = selectionLockAction(selection);
-      if (locks) add('Objet', locks.label, locks.icon, locks.run);
+      if (locks) actions.push({ ...locks, group: 'Objet', icon: <Icon name={locks.icon} size={16}/>, captureOnPress: true });
       if (resumeUnlockAll) add('Objet', 'Reprendre le déverrouillage global', 'unlock', openStickyUnlockAll);
       else if (target.type === 'sticky' && target.locked && unlockAllScope) add('Objet', 'Déverrouiller tous les post-it', 'unlock', openStickyUnlockAll);
       if (sticky && stickySketchSource(sticky.id)) {

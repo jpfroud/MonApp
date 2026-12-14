@@ -1,11 +1,13 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { usePressAction } from './use-press-action';
 import './board-context-menu.css';
 
 export type BoardContextAction = {
   label: string;
   icon: ReactNode;
   run: () => void;
+  captureOnPress?: boolean;
   danger?: boolean;
   group?: string;
   checked?: boolean;
@@ -23,6 +25,7 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
   close: (restoreFocus: boolean) => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
+  const bindPress = usePressAction();
   const previewId = useId();
   const actionLabels = actions.map(action => `${action.group ?? ''}|${action.label}`).join('\n');
   const groups: { label?: string; actions: BoardContextAction[] }[] = [];
@@ -116,12 +119,15 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
     }} onContextMenu={event => event.preventDefault()}>
     {preview && <div id={previewId} className="board-context-menu__preview">{preview}</div>}
     {groups.map(({ label: group, actions: items }, index) => {
-      const buttons = items.map(action => <button key={action.label} type="button"
-        role={action.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={action.checked} tabIndex={-1}
-        className={action.danger ? 'board-context-menu__danger' : undefined}
-        onClick={() => { close(true); action.run(); }}>
-        {action.icon}<span>{action.label}</span>
-      </button>);
+      const buttons = items.map(action => {
+        const run = () => { close(true); action.run(); };
+        return <button key={action.label} type="button"
+          role={action.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={action.checked} tabIndex={-1}
+          className={action.danger ? 'board-context-menu__danger' : undefined}
+          {...(action.captureOnPress ? bindPress(run) : { onClick: run })}>
+          {action.icon}<span>{action.label}</span>
+        </button>;
+      });
       return group ? <div key={group} className="board-context-menu__group" role="group" aria-label={group}>{buttons}</div>
         : <Fragment key={index}>{buttons}</Fragment>;
     })}
