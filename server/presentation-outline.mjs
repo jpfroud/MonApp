@@ -99,7 +99,8 @@ const stepColumns = `item.id, item.created_revision AS generation, NULLIF(${obje
 const eligibleObject = `
   item.deleted = 0 AND (${objectType} = 'sticky' OR (${objectType} = 'text'
     AND json_type(item.payload, '$.mindMapParentId') IS NULL)
-    OR (${objectType} = 'frame' AND json_type(item.payload, '$.gridArea') IS NULL))
+    OR (${objectType} = 'frame' AND json_type(item.payload, '$.gridArea') IS NULL
+      AND json_extract(item.payload, '$.w') > 0 AND json_extract(item.payload, '$.h') > 0))
   AND json_extract(item.payload, '$.opacity') IS NOT 0
   AND json_extract(item.payload, '$.groupId') IS NULL
   AND json_extract(item.payload, '$.frameParentId') IS NULL

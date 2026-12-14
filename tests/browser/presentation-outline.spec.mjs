@@ -562,7 +562,9 @@ test('un lecteur cadre toute une zone depuis son unique repère et le retrait pr
     const initial = await snapshot();
     const area = initial.objects.find(object => object.type === 'frame');
     expect(initial.objects.filter(object => object.frameParentId === area.id)).toHaveLength(2);
+    await expect(button(page, 'Apparence de la zone')).toBeVisible();
     await canvas.press('Shift+F10');
+    await expect(addToOutline(page)).toBeVisible();
     const [response] = await Promise.all([
       page.waitForResponse(r => r.request().method() === 'PATCH' && new URL(r.url()).pathname === path + '/presentation-outline'),
       addToOutline(page).press('Enter'),
@@ -602,4 +604,61 @@ test('un lecteur cadre toute une zone depuis son unique repère et le retrait pr
     await expect(await openPlan(reader)).toContainText(emptyPlan);
     expect(await snapshot()).toEqual(initial);
   } finally { await reader.close(); }
+});
+
+test('un plan reçu en retard ne réattribue pas le repère à une zone supprimée puis restaurée', async ({ browser, baseURL, page }) => {
+  const reader = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  let writer, release;
+  try {
+    await registerByApi(page, 'Anne Plan');
+    const frame = { id: randomUUID(), type: 'frame', text: 'Étape initiale', x: -180, y: -70, w: 360, h: 140 };
+    const imported = await page.request.post('/api/boards/import', { data: { name: 'Plan partagé', objects: [frame] } });
+    expect(imported.status()).toBe(201);
+    const { board: { id } } = await imported.json();
+    const path = '/api/boards/' + id;
+    const plan = path + '/presentation-outline';
+    await grantByApi(page, id, await registerByApi(reader, 'Camille Lecture'), 'viewer');
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Paragraphs': '1' };
+    const { revision, draftScope } = await (await page.request.get(path)).json();
+    const { outline } = await (await page.request.get(plan, { headers })).json();
+    expect((await page.request.patch(plan, { headers, data: {
+      action: 'add', kind: 'frame', objectId: frame.id, observedRevision: revision, expectedVersion: outline.version, draftScope,
+    } })).status()).toBe(200);
+    const session = (await page.context().cookies()).find(cookie => cookie.name === 'monapp_session');
+    writer = connectBoard(baseURL, id, `${session.name}=${session.value}`, [['account', user.id]]);
+    await writer.open;
+    await writer.next(message => message.type === 'snapshot');
+    let applied = 0;
+    reader.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== path + '/live') return;
+      socket.on('framereceived', ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (message.type === 'op') applied = message.revision;
+      });
+    });
+    await reader.goto('/?board=' + id);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    let fetched = false;
+    const wait = new Promise(resolve => { release = resolve; });
+    await reader.route('**' + plan, async route => {
+      const result = await route.fetch();
+      fetched = true;
+      await wait;
+      await route.fulfill({ response: result });
+    }, { times: 1 });
+    const panel = await openPlan(reader);
+    await expect.poll(() => fetched).toBe(true);
+    const op = { id: randomUUID(), kind: 'delete', objectId: frame.id };
+    writer.send({ type: 'op', op, draftScope });
+    const deletion = await writer.next(message => message.op?.id === op.id || message.opId === op.id);
+    expect(deletion.type).toBe('op');
+    const restored = await page.request.post(path + '/history/' + deletion.revision, { headers,
+      data: { operationId: randomUUID(), draftScope } });
+    expect(restored.status()).toBe(200);
+    await expect.poll(() => applied).toBe(deletion.revision + 1);
+    release();
+    await expect(panel).toContainText(emptyPlan);
+    await expect(button(panel, 'Cadrer ' + frame.text)).toHaveCount(0);
+  } finally { release?.(); await writer?.close(); await reader.close(); }
 });

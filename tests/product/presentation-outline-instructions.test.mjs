@@ -277,9 +277,11 @@ const area = { id: 'area', type: 'frame', text: 'Étape', x: -610, y: 30, w: 340
 test('only negotiated free root frames are pinned, versioned and annotated without affecting the scene or sequence', async t => {
   const nested = { ...area, id: 'nested', frameParentId: area.id };
   const hidden = { ...area, id: 'hidden', opacity: 0 };
+  const zeroWidth = { ...area, id: 'zero-width', w: 0, frameTitleHidden: true };
+  const zeroHeight = { ...area, id: 'zero-height', h: 0 };
   const grid = { ...area, id: 'grid', h: 80 };
   const prototype = { ...area, id: 'hotspot', type: 'sticky', prototypeTargetId: area.id };
-  const f = await fixture(t, true, [area, nested, hidden, grid, prototype], [{ objectId: grid.id, noteIds: [] }]);
+  const f = await fixture(t, true, [area, nested, hidden, zeroWidth, zeroHeight, grid, prototype], [{ objectId: grid.id, noteIds: [] }]);
   const { editor, viewer, editorScene } = f;
   const sequence = () => status(f.call(viewer, f.path + '/presentation-sequence'), 200);
   const before = await sequence();
@@ -295,7 +297,7 @@ test('only negotiated free root frames are pinned, versioned and annotated witho
   }
   await status(add(area, mixed), 400);
   await status(add(area, allKinds, viewer), 403);
-  for (const object of [nested, hidden, grid, prototype, { ...area, type: 'sticky' }]) {
+  for (const object of [nested, hidden, zeroWidth, zeroHeight, grid, prototype, { ...area, type: 'sticky' }]) {
     await status(add(object), 409, 'presentation_outline_object_changed');
   }
   const { outline: pinned } = await status(add(area), 200);

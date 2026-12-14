@@ -3037,6 +3037,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const outlineAction = useRef<{ controller: AbortController; dialogBound: boolean } | undefined>(undefined);
   const outlineScope = useRef<string | undefined>(undefined);
   const outlineCanvasFocus = useRef(false);
+  const outlineGenerations = useRef<Map<string, number | null> | undefined>(undefined);
   const outlineTrigger = useRef<HTMLButtonElement>(null);
   const [sequenceRefresh, setSequenceRefresh] = useState(0);
   const [sequenceError, setSequenceError] = useState('');
@@ -3864,6 +3865,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   useLayoutEffect(() => {
     if (dialog !== 'presentation-outline' && outlineAction.current?.dialogBound) outlineAction.current.controller.abort();
+    // Bound the generation map to one open outline. Responses may predate a deletion and recovery.
+    outlineGenerations.current = dialog === 'presentation-outline' ? new Map() : undefined;
   }, [dialog]);
 
   useEffect(() => {
@@ -4963,6 +4966,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setSequenceRefresh(value => value + 1);
           }
           if (operation.kind !== 'update') {
+            outlineGenerations.current?.set(objectId, operation.kind === 'create' ? revision : null);
             setPresentationOutline(current => {
               if (!current?.steps.some(step => step.id === objectId)) return current;
               return { ...current, steps: current.steps.filter(step => step.id !== objectId) };
@@ -6399,7 +6403,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const note = sync.objects.get(id);
     const eligible = note?.type === 'sticky'
       || (outlineParagraphs && note?.type === 'text' && note.mindMapParentId === undefined)
-      || (outlineFrames && note?.type === 'frame' && !note.gridArea);
+      || (outlineFrames && note?.type === 'frame' && !note.gridArea && note.w > 0 && note.h > 0);
     if (!note || !eligible || note.opacity === 0 || note.groupId || note.frameParentId || linkedCopyIds.has(id)
       || note.prototypeTargetId || note.prototypeBranch || note.prototypeControl) return;
     if (remoteOutline && (note.w <= 0 || note.h <= 0
@@ -13986,9 +13990,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         object.frameParentId && object.opacity !== 0 && !linkedCopyIds.has(object.id)
         && (!declaredCanvasBounds || showOutsideCanvas || canvasBoundsContainTarget(declaredCanvasBounds, rotatedShapeBounds(object)))) : undefined}
         rows={scopedOutline?.steps.flatMap(step => {
-        const note = presentationOutlineSource(step.id);
-        return note && note.type === (step.kind ?? 'sticky') ? [{ ...step, note }] : [];
-      }) ?? []} loading={!scopedOutline && !outlineError} busy={outlineBusy} canEdit={canEditOutline} present={remoteOutline}
+          const generation = outlineGenerations.current?.get(step.id);
+          if (generation !== undefined && generation !== step.generation) return [];
+          const note = presentationOutlineSource(step.id);
+          return note && note.type === (step.kind ?? 'sticky') ? [{ ...step, note }] : [];
+        }) ?? []} loading={!scopedOutline && !outlineError} busy={outlineBusy} canEdit={canEditOutline} present={remoteOutline}
         orderStatus={outlineOrderStatus} onMove={canEditOutline && sync.presentationOutlineOrder ? movePresentationOutlineStep : undefined}
         instructionAccess={scopedOutline?.instructionsSupported ? { refresh: outlineRefresh, read: readOutlineInstruction,
           save: canEditOutline ? saveOutlineInstruction : undefined } : undefined}
