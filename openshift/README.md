@@ -1,5 +1,7 @@
 # Déployer Canevif sur OpenShift
 
+Le [guide de bascule sur un même nœud](../docs/operations/rolling.md) décrit le mode expérimental à deux versions et la transition depuis `0acebfd`. Le modèle standard conserve une seule instance.
+
 Avec le fournisseur d’identité de votre organisation, suivre le [guide SSO OpenID Connect](../docs/operations/sso-installation.md). Appliquer le rendu OIDC après celui des appels le cas échéant. Les identifiants techniques du service et du volume restent inchangés.
 
 Pour tester la préversion privée du tableau sur un poste dédié, suivre le [guide de recette Canevif sur OpenShift Local](apercu-local.md).

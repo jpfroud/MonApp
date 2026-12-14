@@ -74,6 +74,8 @@ import { startViewInput } from './start-view.mjs';
 import { stickyReactionInput, stickyReactionToggleInput } from './sticky-reactions.mjs';
 import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
 import { createStore } from './store.mjs';
+import { publishRollingAssets } from './rolling-assets.mjs';
+import { startRolling } from './rolling.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { emailAddress, identifier, invalid, requiredText, RequestError, requireRecord } from './validation.mjs';
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
@@ -221,7 +223,7 @@ async function fileInfo(path) {
   }
 }
 
-async function serveStatic(request, response, url, root, memberPage) {
+async function serveStatic(request, response, url, root, memberPage, rollingAsset) {
   if (!root || (request.method !== 'GET' && request.method !== 'HEAD')) return failNotFound();
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { return failNotFound(); }
@@ -229,6 +231,10 @@ async function serveStatic(request, response, url, root, memberPage) {
   let path = resolve(root, `.${pathname}`);
   if (path !== root && !path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`)) return failNotFound();
   let info = await fileInfo(path);
+  if (!info && rollingAsset && pathname.startsWith('/assets/')) {
+    path = await rollingAsset(pathname);
+    if (!path || !(info = await fileInfo(path))) return failNotFound();
+  }
   if (!info && (!extname(pathname) || request.headers.accept?.includes('text/html'))) {
     path = resolve(root, 'index.html');
     info = await fileInfo(path);
@@ -253,7 +259,7 @@ export function createMonAppServer({
   dbPath = process.env.MONAPP_DB ?? resolve('.local', 'monapp.sqlite'), staticDir = defaultStaticDir,
   secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
-  groupCanvasWrites, groupCallTest, groupCallRuntime,
+  groupCanvasWrites, groupCallTest, groupCallRuntime, rollingAsset,
 } = {}) {
   const env = oidcTest?.env ?? process.env;
   const canvasWriteBatching = groupCanvasWrites ?? (env.MONAPP_CANVAS_WRITE_BATCHING !== '0');
@@ -351,7 +357,7 @@ export function createMonAppServer({
   const directoryScope = scimConfig && { id: scimConfig.id, organizationId: scimConfig.organizationId, oidcIssuer: scimConfig.oidcIssuer };
   const keywordExecutor = createNoteKeywordExecutor();
   const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
-    visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
+    rolling: Boolean(rollingAsset), visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
     directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
     discoveryScheduleNow: discoveryScheduleOptions?.now, discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
     batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled: Boolean(allowsBoardNoteGrants),
@@ -400,13 +406,14 @@ export function createMonAppServer({
     visitorComments,
     canWatchComments: store.visitorLinks.canWatchComments,
   }) : null;
-  const scheduledDiscovery = runOrganizationDiscoverySchedule(store.discoverySchedule, {
+  const startDiscovery = () => runOrganizationDiscoverySchedule(store.discoverySchedule, {
     pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
     onClassification: ({ boardId, label }) => {
       live.broadcast(boardId, { type: 'board-classification-changed', label });
       visitorLive?.invalidate();
     },
   });
+  let scheduledDiscovery = rollingAsset ? undefined : startDiscovery();
   const limitEmbeds = versionEmbedsOrigin ? createVisitorRateLimits() : null;
   const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits() : null;
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
@@ -594,7 +601,7 @@ export function createMonAppServer({
       const camera = callsAllowed ? '(self)' : '()';
       const capture = callsAllowed || recordingAllowed ? '(self)' : '()';
       response.setHeader('Permissions-Policy', `camera=${camera}, microphone=${capture}, display-capture=${capture}`);
-      return serveStatic(request, response, url, staticRoot, memberPage);
+      return serveStatic(request, response, url, staticRoot, memberPage, rollingAsset);
     }
     if (method === 'GET' && path === oidcCallbackPath && oidc.enabled) {
       const { location, previous } = ingress.allowsHost(request)
@@ -695,6 +702,11 @@ export function createMonAppServer({
     }
 
     if (method === 'GET' && path === '/api/health') return json(response, 200, { ok: true });
+    if (method === 'GET' && path === '/api/ready') {
+      const ok = ready();
+      response.setHeader('Cache-Control', 'no-store');
+      return json(response, ok ? 200 : 503, { ok });
+    }
     if (method === 'GET' && path === '/api/auth/me') {
       return json(response, 200, { user: auth.readSession(request)?.user ?? null });
     }
@@ -2649,11 +2661,26 @@ export function createMonAppServer({
     return failNotFound();
   }
 
+  let draining = false;
+  const responses = new Set();
+  const handlers = new Set();
+  const ready = () => !draining && !closing && store.isDatabaseReady();
   const server = createServer((request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('X-Frame-Options', 'DENY');
     response.setHeader('Referrer-Policy', 'no-referrer');
-    route(request, response).catch((error) => {
+    // A partial header may have arrived before admission was paused.
+    if (draining) {
+      response.setHeader('Connection', 'close');
+      response.setHeader('Cache-Control', 'no-store');
+      response.setHeader('Retry-After', '1');
+      return json(response, 503, { ok: false, code: 'service_draining' });
+    }
+    responses.add(response);
+    const finished = () => responses.delete(response);
+    response.once('finish', finished);
+    response.once('close', finished);
+    const handler = route(request, response).catch((error) => {
       if (response.headersSent || response.destroyed) return response.destroy();
       const expected = error instanceof RequestError;
       if (!expected) console.error('MonApp request:', error.code ?? error.name);
@@ -2661,11 +2688,15 @@ export function createMonAppServer({
         code: expected ? error.code : 'internal_error', message: expected ? error.message : 'Une erreur est survenue.',
       });
     });
+    handlers.add(handler);
+    const settled = () => handlers.delete(handler);
+    void handler.then(settled, settled);
   });
   if (versionCapture) server.once('listening', versionCapture.warm);
   if (quizPublisher) server.once('listening', quizPublisher.warm);
   server.once('listening', () => batchImportExecutor.warm?.());
   server.on('upgrade', (request, socket, head) => {
+    if (draining) return socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 1\r\n\r\n');
     if (groupSignals && boardCallSignalRoute(request.url) === 'upgrade') {
       void groupSignals.upgrade(request, socket, head).catch(() => socket.destroy());
       return;
@@ -2680,13 +2711,30 @@ export function createMonAppServer({
     }
   });
 
+  async function drain() {
+    draining = true;
+    const deadline = Date.now() + 12000;
+    for (const response of responses) if (!response.headersSent) response.setHeader('Connection', 'close');
+    server.closeIdleConnections();
+    while (responses.size || handlers.size) {
+      if (Date.now() >= deadline) throw new Error('HTTP drain timed out');
+      await Promise.race([...handlers, new Promise(resolve => setTimeout(resolve, 25))]);
+    }
+    server.closeIdleConnections();
+    await scheduledDiscovery?.close();
+    scheduledDiscovery = undefined;
+    live.restartConnections();
+    visitorLive?.restartConnections();
+    activityWrites.flush();
+  }
+
   let closing;
   function close() {
     if (!closing) {
       clearInterval(visitorCleanup);
       clearInterval(audienceCleanup);
       clearInterval(embedCleanup);
-    clearInterval(liveEmbedCleanup);
+      clearInterval(liveEmbedCleanup);
       clearInterval(sessionCleanup);
       clearInterval(attachmentCleanup);
       clearInterval(batchImportCleanup);
@@ -2700,7 +2748,7 @@ export function createMonAppServer({
       visitorComments.close();
       visitorLive?.close();
       live.close();
-      const discoveryShutdown = scheduledDiscovery.close();
+      const discoveryShutdown = scheduledDiscovery?.close();
       const versionCaptureShutdown = versionCapture?.close();
       const keywordShutdown = keywordExecutor.close();
       const batchImportShutdown = batchImportExecutor.close();
@@ -2719,17 +2767,40 @@ export function createMonAppServer({
     }
     return closing;
   }
-  return { server, close };
+  return { server, close, ready, drain, resume() { draining = false; scheduledDiscovery ??= startDiscovery(); },
+    ...(rollingAsset && { exportPending: oidc.exportPending, importPending: oidc.importPending }) };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const groupCallRuntime = await startBoardCallGroup();
   if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('MonApp group calls: unavailable');
-  const { server, close } = createMonAppServer({ groupCallRuntime });
+  const rolling = process.env.MONAPP_ROLLING === '1';
+  if (rolling && groupCallRuntime) throw new Error('Group relay cannot use rolling handover');
+  const dbPath = process.env.MONAPP_DB ?? resolve('.local', 'monapp.sqlite');
+  const rollingAsset = rolling ? await publishRollingAssets(defaultStaticDir, dbPath) : undefined;
+  const app = createMonAppServer({ groupCallRuntime, dbPath, rollingAsset });
+  const { server, close } = app;
   const port = Number(process.env.PORT ?? 4173);
   const host = process.env.HOST ?? '127.0.0.1';
-  server.listen(port, host, () => console.log(`MonApp · http://${host}:${server.address().port}`));
+  const listening = () => console.log(`MonApp · http://${host}:${server.address().port}`);
+  const coordinator = rolling ? await startRolling(app, { dbPath, host, port }).catch(async error => {
+    await close();
+    throw error;
+  }) : null;
+  if (coordinator) listening();
+  else server.listen(port, host, listening);
+  let stopping;
+  async function stop() {
+    const forced = setTimeout(() => process.exit(1), 28000).unref();
+    try {
+      await coordinator?.stop();
+      if (!coordinator) await app.drain();
+    } finally {
+      await close();
+      clearTimeout(forced);
+    }
+  }
   for (const signal of ['SIGINT', 'SIGTERM']) {
-    process.once(signal, () => close().catch(() => { process.exitCode = 1; }));
+    process.once(signal, () => { stopping ??= stop().catch(() => { process.exitCode = 1; }); });
   }
 }

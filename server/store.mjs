@@ -115,7 +115,7 @@ import { createOrganizationDiscoveryExecutor } from './organization-discovery-wo
 import { createOrganizations, organizationSchema } from './organizations.mjs';
 import { createOrganizationSsoPreflight } from './organization-sso-preflight.mjs';
 import { createOrganizationSsoGate, organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
-import { openOrganizationSsoPolicyRegistry } from './organization-sso-policy.mjs';
+import { openOrganizationSsoPolicyRegistry, organizationSsoPolicySchema } from './organization-sso-policy.mjs';
 import { isOrganizationSsoFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
 import { requireOrganizationSsoRuntimeRegistry, organizationSsoStartupError } from './organization-sso-runtime.mjs';
 import { createPresentationSequences, presentationSequenceSchema } from './presentation-sequence.mjs';
@@ -382,6 +382,13 @@ const schema = `
   CREATE INDEX IF NOT EXISTS comments_by_board ON comments(board_id, created_at, id);
 `;
 
+const boardInviteSchema = `CREATE TABLE IF NOT EXISTS board_invites (
+    token_hash TEXT PRIMARY KEY,
+    board_id TEXT NOT NULL REFERENCES boards(id),
+    role TEXT NOT NULL CHECK (role IN ('editor', 'commenter', 'viewer')),
+    expires_at INTEGER NOT NULL
+  ); CREATE INDEX IF NOT EXISTS board_invites_board ON board_invites(board_id);`;
+
 const colors = ['#decff5', '#c7e9e0', '#fff0bc', '#f7cedf', '#c8dcfa'];
 const now = () => new Date().toISOString();
 const userSummary = ({ id, name, email }) => ({ id, name, email });
@@ -416,19 +423,43 @@ const visitorObjectProjection = `object.created_revision, rich.format AS text_fo
 const visitorObjectFormats = `LEFT JOIN board_rich_text rich
   ON rich.board_id = object.board_id AND rich.object_id = object.id AND rich.created_revision = object.created_revision`;
 
+function rollingSchemaError() {
+  return Object.assign(new Error('Rolling startup requires an existing compatible SQLite WAL database'), {
+    code: 'rolling_schema_incompatible',
+  });
+}
+
+function schemaDefinition(db) {
+  return JSON.stringify(db.prepare(`SELECT type, name, tbl_name, sql FROM main.sqlite_schema
+    WHERE sql IS NOT NULL AND name NOT IN ('sqlite_stat1', 'sqlite_stat4') ORDER BY type, name`).all());
+}
+
+function runTransaction(db, work, mode = 'IMMEDIATE') {
+  db.exec(`BEGIN ${mode}`);
+  try {
+    const result = work();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Date.now } = {}, deletedObjectOptions, {
   visitorLinksEnabled = false, visitorContributionEnabled = false, activityAudienceEnabled = false,
   audienceQuizRankingEnabled = false, directoryScope = null,
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
   organizationSsoProfile, organizationSsoNow, allowOrganizationSsoPolicySlice = false,
-  discoveryScanExecutor, organizationSsoRuntime = false,
+  discoveryScanExecutor, organizationSsoRuntime = false, rolling = false,
 } = {}) {
   if (allowOrganizationSsoPolicySlice && process.env.NODE_ENV !== 'test') throw new Error('SSO policy slice requires an isolated test');
   if (organizationSsoRuntime && (dbPath === ':memory:' || !existsSync(dbPath))) {
     throw organizationSsoStartupError('organization_sso_active_registry_required');
   }
-  if (dbPath !== ':memory:') mkdirSync(dirname(resolve(dbPath)), { recursive: true });
+  if (rolling && (dbPath === ':memory:' || !existsSync(dbPath))) throw rollingSchemaError();
+  if (!rolling && dbPath !== ':memory:') mkdirSync(dirname(resolve(dbPath)), { recursive: true });
   const db = new DatabaseSync(dbPath);
   const revisionTime = versionOptions.now ? () => new Date(versionOptions.now()).toISOString() : now;
   let librarySearch;
@@ -440,15 +471,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let ssoRegistry;
   let readGrantSsoPolicies;
   let flushCanvasWritesBeforeTransaction;
-  try {
-    readGrantSsoPolicies = transaction(() => {
-      const registry = openOrganizationSsoPolicyRegistry(db, {
-        allowEnforced: allowOrganizationSsoPolicySlice || organizationSsoRuntime, includeDisabled: true,
-      });
-      if (organizationSsoRuntime) requireOrganizationSsoRuntimeRegistry(db, registry, organizationSsoProfile);
-      return registry;
-    }, 'DEFERRED');
-    if (readGrantSsoPolicies?.hasEnforcedPolicies) ssoRegistry = readGrantSsoPolicies;
+  let checkRollingVersion;
+
+  function installSchema(db, transaction) {
     db.exec(schema + workshopSchema + versionSchema + versionReplaySchema + privateWorkshopSchema + noteAuthorAttributionSchema + notificationSchema
       + cardAssignmentNotificationSchema
       + accessRequestSchema + organizationSchema + commentFollowSchema + organizationAuditSchema + organizationDiscoverySchema
@@ -497,17 +522,54 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.exec(activityAudienceRankingSchema);
       initializeGuestQuizProofBundles(db);
     });
-    librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
-    librarySearch.initialize();
-    importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
-    tableFields = createBoardTableFields(db);
     transaction(() => {
       db.exec(boardRichTextSchema + boardRichTableCellsSchema + tableCopyRecoverySchema + imageCropStoreSchema + gridAreaSchema + shapeRotationSchema);
       initializeVersionShapeFormats(db);
     });
+    db.exec(boardInviteSchema);
+  }
+
+  try {
+    if (rolling) db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}; PRAGMA foreign_keys = ON;
+      PRAGMA synchronous = FULL; PRAGMA query_only = ON;`);
+
+    readGrantSsoPolicies = transaction(() => {
+      const registry = openOrganizationSsoPolicyRegistry(db, {
+        allowEnforced: allowOrganizationSsoPolicySlice || organizationSsoRuntime, includeDisabled: true,
+      });
+      if (organizationSsoRuntime) requireOrganizationSsoRuntimeRegistry(db, registry, organizationSsoProfile);
+      return registry;
+    }, 'DEFERRED');
+    if (readGrantSsoPolicies?.hasEnforcedPolicies) ssoRegistry = readGrantSsoPolicies;
+    if (rolling) {
+      // Only a private in-memory database may run migrations during a handover.
+      const reference = new DatabaseSync(':memory:');
+      try {
+        installSchema(reference, work => runTransaction(reference, work));
+        if (readGrantSsoPolicies) reference.exec(organizationSsoPolicySchema);
+        transaction(() => {
+          if (db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal'
+            || schemaDefinition(db) !== schemaDefinition(reference)) throw rollingSchemaError();
+          const schemaVersion = db.prepare('PRAGMA schema_version');
+          const userVersion = db.prepare('PRAGMA user_version');
+          const expected = schemaVersion.get().schema_version;
+          checkRollingVersion = () => {
+            if (schemaVersion.get().schema_version !== expected || userVersion.get().user_version !== 0) throw rollingSchemaError();
+          };
+          checkRollingVersion();
+        }, 'DEFERRED');
+      } finally {
+        reference.close();
+      }
+    } else installSchema(db, transaction);
+    librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
+    librarySearch.initialize();
+    importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
+    tableFields = createBoardTableFields(db);
     boardRichText = createBoardRichTextStore(db);
     boardRichCells = createBoardRichTableCells(db);
     gridAreas = createGridAreaStore(db);
+    if (rolling) db.exec('PRAGMA query_only = OFF');
   } catch (error) {
     db.close();
     throw error;
@@ -709,17 +771,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const frameHierarchy = createFrameHierarchy(db, (boardId, objectId) => statement.objectById.get(boardId, objectId));
   const facilitatorLocks = createFacilitatorLocks(db);
 
-  function transaction(work, mode = 'IMMEDIATE') {
+  function transaction(work, mode) {
     flushCanvasWritesBeforeTransaction?.();
-    db.exec(`BEGIN ${mode}`);
-    try {
-      const result = work();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      if (db.isTransaction) db.exec('ROLLBACK');
-      throw error;
-    }
+    if (!checkRollingVersion) return runTransaction(db, work, mode);
+    return runTransaction(db, () => {
+      checkRollingVersion();
+      return work();
+    }, mode);
   }
 
   let writingActivityBatch = false;
@@ -2513,12 +2571,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return objects;
   }
 
-  db.exec(`CREATE TABLE IF NOT EXISTS board_invites (
-    token_hash TEXT PRIMARY KEY,
-    board_id TEXT NOT NULL REFERENCES boards(id),
-    role TEXT NOT NULL CHECK (role IN ('editor', 'commenter', 'viewer')),
-    expires_at INTEGER NOT NULL
-  ); CREATE INDEX IF NOT EXISTS board_invites_board ON board_invites(board_id);`);
   const insertInvite = db.prepare('INSERT INTO board_invites (token_hash, board_id, role, expires_at) VALUES (?, ?, ?, ?)');
   const clearInvites = db.prepare('DELETE FROM board_invites WHERE expires_at <= ?');
   const inviteCount = db.prepare('SELECT COUNT(*) AS count FROM board_invites WHERE board_id = ?');
@@ -4736,6 +4788,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
 
   return {
+    isDatabaseReady() {
+      try {
+        return runTransaction(db, () => {
+          checkRollingVersion?.();
+          db.prepare('SELECT id FROM boards LIMIT 1').get();
+          return true;
+        });
+      } catch {
+        return false;
+      }
+    },
     close() {
       discoveryExecutor?.close();
       db.close();

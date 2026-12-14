@@ -1948,6 +1948,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       for (const client of connections) client.accessRevoked = true;
       for (const client of connections) disconnect(client, reason);
     },
+    restartConnections() {
+      flushCanvasWrites();
+      for (const room of rooms.values()) flushOperations(room);
+      for (const room of [...rooms.values()]) {
+        for (const client of [...room.clients]) disconnect(client, 'Service restart', 1012);
+      }
+    },
     close() {
       flushCanvasWrites();
       for (const room of rooms.values()) flushOperations(room);

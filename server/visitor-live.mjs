@@ -367,6 +367,12 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       return { ...snapshot, projectionBasis: token };
     },
     invalidate() { schedule(true); },
+    restartConnections() {
+      for (const client of [...clients]) {
+        forget(client);
+        client.socket.close(1012, 'Service restart');
+      }
+    },
     close() {
       closed = true;
       clearTimeout(timer);
