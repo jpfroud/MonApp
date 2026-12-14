@@ -95,3 +95,9 @@
   display: flex;
   gap: 3px;
 }
+
+/* The canvas reveals the toolbar just before focus moves to a control. */
+.visitor-note-actions,
+.visitor-note-actions * {
+  transition-property: none;
+}

@@ -94,15 +94,20 @@ async function fixture(browser, cleanup) {
   await owner.goto(`/?board=${board.id}`);
   await expect(owner.locator('#connection-status')).toContainText('En direct');
 
-  async function issue(role) {
+  async function issue(role, noteComments = true) {
     const response = await owner.request.post(path + '/visitor-link', { headers,
-      data: { role, durationHours: 1, ...(role === 'contribute' && { noteComments: true }) } });
+      data: { role, durationHours: 1, ...(role === 'contribute' && { noteComments }) } });
     expect(response.status()).toBe(201);
     return response.json();
   }
 
-  async function guest(grant, role = 'contribute') {
+  async function guest(grant, role = 'contribute', negotiateRemoval = true) {
     const page = await createPage();
+    if (!negotiateRemoval) await page.route('**/api/visitors/board*', route => {
+      const headers = route.request().headers();
+      delete headers[removalHeader.toLowerCase()];
+      return route.continue({ headers });
+    });
     const writes = [];
     const outgoing = [];
     const incoming = [];
@@ -217,6 +222,115 @@ async function changeHistory(page, kind, targetOperationId) {
   expect(confirmed.request().postDataJSON()).toEqual({ id: expect.any(String), kind, targetOperationId, removeNote: true });
   return confirmed.json();
 }
+
+test('guest sticky menu opens the existing text, size and color controls without extra writes', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const cleanup = [];
+  try {
+    const f = await fixture(browser, cleanup);
+    const grant = await f.issue('contribute');
+    const { page, writes } = await f.guest(grant);
+    await painted(page, f.intact, f.first);
+    const menu = await openMenu(page, f.first);
+    const item = name => menu.getByRole('menuitem', { name, exact: true });
+    await expect(item('Commenter la note')).toBeFocused();
+    await expect(item(deleteLabel)).toBeVisible();
+    await item('Format du texte').click();
+    await expect(menu).toHaveCount(0);
+    const mode = page.getByRole('combobox', { name: 'Mode de taille du texte', exact: true });
+    await expect(mode).toBeFocused();
+    expect(writes).toEqual([]);
+    const style = commandResponse(page, command => command.objectId === f.first.id && command.patch?.fontStyle === 'italic');
+    await button(page, 'Italique').click();
+    expect((await style).status()).toBe(200);
+    await mode.press('Escape');
+    await expect(button(page, 'Format du texte du post-it')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(canvas(page)).toBeFocused();
+
+    await canvas(page).press('Shift+F10');
+    await page.keyboard.press('d');
+    await expect(item('Dimensions du post-it')).toBeFocused();
+    await page.keyboard.press('Enter');
+    const width = page.getByRole('spinbutton', { name: 'Largeur', exact: true });
+    await expect(width).toBeFocused();
+    await expect(width).toHaveValue(String(f.first.w));
+    await width.fill('200');
+    await canvas(page).press('Shift+F10');
+    await item('Dimensions du post-it').click();
+    await expect(width).toBeFocused();
+    await expect(width).toHaveValue('200');
+    await width.press('Escape');
+    await expect(button(page, 'Taille du post-it')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await canvas(page).press('Shift+F10');
+    await item('Dimensions du post-it').click();
+    await expect(width).toHaveValue(String(f.first.w));
+    const resized = commandResponse(page, command => command.objectId === f.first.id && command.patch?.w === 212);
+    await width.fill('212');
+    await width.press('Enter');
+    expect((await resized).status()).toBe(200);
+    await expect(button(page, 'Taille du post-it')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await canvas(page).press('Shift+F10');
+    await item('Couleur du post-it').click();
+    await expect(button(page, 'Appliquer la couleur Menthe')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(button(page, 'Appliquer la couleur Sable')).toBeFocused();
+    const recolored = commandResponse(page, command => command.objectId === f.first.id && command.patch?.color === '#f9e1a9');
+    await page.keyboard.press('Enter');
+    expect((await recolored).status()).toBe(200);
+    expect(writes).toHaveLength(3);
+    expect((await f.boardSnapshot()).objects.find(object => object.id === f.first.id))
+      .toMatchObject({ fontStyle: 'italic', color: '#f9e1a9', w: 212 });
+  } finally { await Promise.all(cleanup.map(fn => fn())); }
+});
+
+test('guest sticky menu keeps formatting independent of comments and removal and withdraws access on lock', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const cleanup = [];
+  try {
+    const f = await fixture(browser, cleanup);
+    const shape = { id: randomUUID(), type: 'rect', x: -40, y: 170, w: 120, h: 65 };
+    await f.memberEdit({ kind: 'create', object: shape });
+    const grant = await f.issue('contribute', false);
+    const { page, writes } = await f.guest(grant, 'contribute', false);
+    await painted(page, f.intact, f.first);
+    const menu = await openMenu(page, f.first);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Format du texte', 'Dimensions du post-it', 'Couleur du post-it']);
+    await f.memberEdit({ kind: 'update', objectId: f.first.id, patch: { locked: true } });
+    await expect(menu).toHaveCount(0);
+    await expect(canvas(page)).toBeFocused();
+    for (const object of [f.protectedNote, shape]) {
+      await canvas(page).click({ button: 'right', position: await pointOn(page, object) });
+      await expect(menu).toHaveCount(0);
+      await select(page, object);
+      await canvas(page).press('Shift+F10');
+      await expect(menu).toHaveCount(0);
+    }
+    await openMenu(page, f.second);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    const width = page.getByRole('spinbutton', { name: 'Largeur', exact: true });
+    await expect(width).toBeFocused();
+    await width.fill('210');
+    await f.memberEdit({ kind: 'update', objectId: f.second.id, patch: { groupId: randomUUID() } });
+    await expect(width).toHaveCount(0);
+    await expect(canvas(page)).toBeFocused();
+    await canvas(page).press('Shift+F10');
+    await expect(menu).toHaveCount(0);
+    await openMenu(page, f.intact);
+    expect((await f.owner.request.delete(f.path + '/visitor-link/' + grant.link.id, { headers: f.headers })).status()).toBe(200);
+    await expect(menu).toHaveCount(0);
+    await expect(canvas(page)).toHaveCount(0);
+    expect(writes).toEqual([]);
+    const { page: reader, writes: readWrites } = await f.guest(await f.issue('read'), 'read');
+    await painted(reader, f.intact, f.intact);
+    await canvas(reader).click({ button: 'right', position: await pointOn(reader, f.intact) });
+    await expect(reader.getByRole('menu')).toHaveCount(0);
+    expect(readWrites).toEqual([]);
+  } finally { await Promise.all(cleanup.map(fn => fn())); }
+});
 
 test('a guest removes and restores a painted sticky, and a member can recover it after revocation', async ({ browser }) => {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');

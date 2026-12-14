@@ -1,5 +1,5 @@
 import { Type } from 'lucide-react';
-import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { stickyLabelFontSize } from './board-rich-text-canvas';
 import { canvasInk, colorInput } from './canvas-object-style';
@@ -9,12 +9,13 @@ import type { VisitorNoteTextStyleChange } from './visitor-board-api';
 const alignmentOptions = [['left', 'À gauche'], ['center', 'Centré'], ['right', 'À droite']] as const;
 type TextAlign = typeof alignmentOptions[number][0];
 
-export default function VisitorNoteTextStyle({ note, format, disabled, open, onOpen, update, restoreFocus }: {
+export default function VisitorNoteTextStyle({ note, format, disabled, open, onOpen, openFromMenu, update, restoreFocus }: {
   note: BoardObject;
   format?: BoardLabelTextFormat;
   disabled: boolean;
   open: boolean;
   onOpen: (open: boolean) => void;
+  openFromMenu: Ref<() => void>;
   update: (change: VisitorNoteTextStyleChange) => boolean;
   restoreFocus: (button: HTMLButtonElement) => void;
 }) {
@@ -27,6 +28,19 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
   useLayoutEffect(() => {
     if (open) mode.current?.focus({ preventScroll: true });
   }, [open]);
+
+  function show() {
+    if (disabled) return;
+    if (open) {
+      mode.current?.focus({ preventScroll: true });
+      return;
+    }
+    setSizeDraft(undefined);
+    setMessage('');
+    onOpen(true);
+  }
+
+  useImperativeHandle(openFromMenu, () => show);
 
   function close() {
     if (trigger.current) restoreFocus(trigger.current);
@@ -69,14 +83,7 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
   }}>
     <button ref={trigger} type="button" className="visitor-note-text-style__toggle" title="Format du texte du post-it"
       aria-label="Format du texte du post-it" aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled}
-      onClick={() => {
-        if (open) close();
-        else {
-          setSizeDraft(undefined);
-          setMessage('');
-          onOpen(true);
-        }
-      }}><Type size={16} aria-hidden="true"/></button>
+      onClick={open ? close : show}><Type size={16} aria-hidden="true"/></button>
     {open && <div id={id} className="visitor-note-text-style__panel" role="group" aria-label="Format du texte">
       <label>Mode de taille du texte<select ref={mode} value={fontSize == null ? 'auto' : 'manual'}
         disabled={disabled} onChange={event => setMode(event.currentTarget.value)}>

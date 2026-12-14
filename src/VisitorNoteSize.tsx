@@ -1,5 +1,5 @@
 import { MoveDiagonal } from 'lucide-react';
-import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from 'react';
 import type { CanvasNoteGeometry } from './Canvas';
 import './visitor-note-size.css';
 
@@ -11,11 +11,12 @@ function readDimension(text: string, previous: number) {
   return Number.isFinite(value) && value >= 0 && value <= 1e6 && (value >= 16 || value === previous) ? value : null;
 }
 
-export default function VisitorNoteSize({ geometry, disabled, open, onOpen, resize }: {
+export default function VisitorNoteSize({ geometry, disabled, open, onOpen, openFromMenu, resize }: {
   geometry: CanvasNoteGeometry;
   disabled: boolean;
   open: boolean;
   onOpen: (open: boolean) => void;
+  openFromMenu: Ref<() => void>;
   resize: (before: CanvasNoteGeometry, after: CanvasNoteGeometry) => boolean;
 }) {
   const id = useId();
@@ -27,6 +28,19 @@ export default function VisitorNoteSize({ geometry, disabled, open, onOpen, resi
   useLayoutEffect(() => {
     if (open) widthField.current?.focus({ preventScroll: true });
   }, [open]);
+
+  function show() {
+    if (disabled) return;
+    if (open) {
+      widthField.current?.focus({ preventScroll: true });
+      return;
+    }
+    setError('');
+    setDraft({ before: geometry, width: String(geometry.w), height: String(geometry.h) });
+    onOpen(true);
+  }
+
+  useImperativeHandle(openFromMenu, () => show);
 
   function close() {
     setDraft(undefined);
@@ -57,14 +71,7 @@ export default function VisitorNoteSize({ geometry, disabled, open, onOpen, resi
     close();
   }}>
     <button ref={trigger} type="button" className="visitor-note-size__toggle" title="Taille du post-it" aria-label="Taille du post-it" aria-expanded={open}
-      aria-controls={open ? id : undefined} disabled={disabled} onClick={() => {
-        if (open) close();
-        else {
-          setError('');
-          setDraft({ before: geometry, width: String(geometry.w), height: String(geometry.h) });
-          onOpen(true);
-        }
-      }}><MoveDiagonal size={16} aria-hidden="true"/></button>
+      aria-controls={open ? id : undefined} disabled={disabled} onClick={open ? close : show}><MoveDiagonal size={16} aria-hidden="true"/></button>
     {open && draft && <form id={id} className="visitor-note-size__form" aria-label="Dimensions du post-it" onSubmit={submit}>
       <label>Largeur<input ref={widthField} type="number" step="any" value={draft.width}
         onChange={event => setDraft({ ...draft, width: event.currentTarget.value })}/></label>
