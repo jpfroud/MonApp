@@ -321,6 +321,84 @@ test('rétablir deux liaisons en chaîne retrouve la nouvelle cible confirmée',
   }
 });
 
+async function undoLockAndPair(page) {
+  const note = source({ type: 'sticky' });
+  const paragraph = { id: randomUUID(), type: 'text', text: 'Consigne', x: -180, y: 170, w: 200, h: 80 };
+  const { id, snapshot } = await seed(page, note, paragraph);
+  const { canvas, drag } = await open(page, id);
+  const path = '/api/boards/' + id;
+  const commands = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === path + '/object-lock') commands.push(request.postDataJSON());
+  });
+  const start = (await snapshot()).revision;
+  const read = async delta => {
+    await expect.poll(async () => (await snapshot()).revision).toBe(start + delta);
+    return (await snapshot()).objects;
+  };
+  await canvas.press('l');
+  await drag();
+  await button(palette(page), 'Rectangle').click();
+  const [, , target, connector] = await read(2);
+  expect(connector).toMatchObject({ type: 'connector', fromId: note.id, toId: target.id });
+  await button(page, 'Atelier').click();
+  await page.getByText('Verrouillage par type', { exact: true }).click();
+  await page.getByRole('group', { name: 'Objets à sélectionner', exact: true })
+    .getByRole('checkbox', { name: 'Post-it', exact: true }).uncheck();
+  await button(page, 'Sélectionner 2 objets').click();
+  await button(page, 'Verrouiller 2 objets').click();
+  expect(await read(4)).toEqual([note, { ...paragraph, locked: true }, { ...target, locked: true }, connector]);
+  const undo = button(page, 'Annuler (Ctrl+Z)');
+  const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
+  await undo.click();
+  await read(6);
+  await undo.click();
+  expect(await read(8)).toEqual([note, { ...paragraph, locked: false }]);
+  return { path, read, undo, redo, commands, note, paragraph, target, connector, start };
+}
+
+test('le rétablissement du verrou d’atelier suit la cible recréée de la liaison', async ({ page }) => {
+  const { read, undo, redo, commands, note, paragraph, target, connector } = await undoLockAndPair(page);
+  let previous = target;
+  for (const offset of [0, 8]) {
+    await redo.click();
+    const [, , current, line] = await read(10 + offset);
+    expect(current.id).not.toBe(previous.id);
+    expect(current).toEqual({ ...target, id: current.id });
+    expect(line).toEqual({ ...connector, id: line.id, toId: current.id });
+    await redo.click();
+    expect(await read(12 + offset)).toEqual([note, { ...paragraph, locked: true }, { ...current, locked: true }, line]);
+    expect(commands.at(-1).items.map(item => item.objectId).sort()).toEqual([paragraph.id, current.id].sort());
+    await undo.click();
+    expect(await read(14 + offset)).toEqual([note, { ...paragraph, locked: false }, { ...current, locked: false }, line]);
+    await undo.click();
+    expect(await read(16 + offset)).toEqual([note, { ...paragraph, locked: false }]);
+    previous = current;
+  }
+});
+
+test('la cible recréée ne masque pas un changement distant du verrou du paragraphe', async ({ page, context, baseURL }) => {
+  const { path, read, redo, commands, paragraph, start } = await undoLockAndPair(page);
+  const session = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const peer = connectBoard(baseURL, path.split('/').at(-1), session.name + '=' + session.value);
+  try {
+    await peer.open;
+    const { draftScope } = await peer.next(message => message.type === 'snapshot');
+    for (const locked of [true, false]) {
+      const op = { id: randomUUID(), kind: 'update', objectId: paragraph.id, patch: { locked } };
+      peer.send({ type: 'op', draftScope, op });
+      await peer.next(message => message.op?.id === op.id);
+    }
+    await redo.click();
+    const before = await read(12);
+    await redo.click();
+    await expect(page.getByText('Un objet ou son verrou a changé. Relisez la sélection.', { exact: true })).toBeVisible();
+    expect(commands.at(-1).items.map(item => item.objectId).sort()).toEqual([paragraph.id, before[2].id].sort());
+    expect(commands.at(-1).observedRevision).toBe(start + 6);
+    expect(await read(12)).toEqual(before);
+  } finally { await peer.close(); }
+});
+
 async function resizeCanvas(page, id, expectedVersion, bounds) {
   const path = '/api/boards/' + id;
   const { user } = await (await page.request.get('/api/auth/me')).json();

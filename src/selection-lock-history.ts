@@ -31,6 +31,10 @@ export class SelectionLockHistory {
     this.record(revision, objectId, 'observed');
   }
 
+  confirmRecreation(revision: number, objectId: string) {
+    this.record(revision, objectId, 'confirmed');
+  }
+
   confirm(receipt: StickyLockBatchReceipt, items: StickyLockTarget[]) {
     let revision = receipt.firstRevision;
     for (const { objectId, locked, expectedLocked } of items) {
@@ -45,8 +49,8 @@ export class SelectionLockHistory {
     for (const [revision, change] of this.changes) {
       if (revision <= afterRevision || !targets.has(change.objectId)) continue;
       if (!change.observed) return undefined;
-      // The socket includes other tabs of the same account. Only this tab's HTTP
-      // receipt proves an intervening operation belongs to our own history.
+      // The socket includes other tabs of the same account. Only a receipt for
+      // this tab's own lock or recreation can advance its history.
       if (!change.confirmed) return afterRevision;
       guard = Math.max(guard, revision);
     }

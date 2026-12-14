@@ -27,6 +27,26 @@ test('the lock guard advances across intersecting receipts only after observing 
   assert.equal(history.guard(9, initial), 10);
 });
 
+test('a confirmed recreation advances only the replacement target and never hides another lock change', () => {
+  const recreated = [target('paragraph'), target('replacement')];
+  for (const concurrent of [false, true]) {
+    const history = new SelectionLockHistory();
+    history.observe(7, 'connector');
+    history.observe(8, 'original');
+    if (concurrent) {
+      history.observe(9, 'paragraph');
+      history.observe(10, 'paragraph');
+    }
+    history.observe(11, 'replacement');
+    history.observe(12, 'new-connector');
+    assert.equal(history.guard(6, recreated), 6);
+    history.confirmRecreation(11, 'replacement');
+    assert.equal(history.guard(6, recreated), concurrent ? 6 : 11);
+    history.observe(13, 'replacement');
+    assert.equal(history.guard(6, recreated), 6);
+  }
+});
+
 test('gaps, contradictions and evicted observations never authorize skipping a competing change', () => {
   const history = new SelectionLockHistory();
   history.reset(4);

@@ -2917,8 +2917,15 @@ function remainingRedoAfterCreation(history: HistoryEntry[], entry: HistoryEntry
   const originalRevision = entry.afterRevision;
   if (!entry.connectedShape || revision === undefined || originalRevision === undefined
     || old?.kind !== 'create' || next?.kind !== 'create') return remaining;
-  // Only successful connected pairs rebind their direct descendants. A later source edit must still fail the guard.
+  // Only a confirmed pair can rebind actions that targeted its previous creation.
   return remaining.map(candidate => {
+    const batch = candidate.stickyLockBatch;
+    if (batch && candidate.afterRevision !== undefined && candidate.afterRevision >= originalRevision
+      && batch.items.some(item => item.objectId === old.object.id)) {
+      // Keep the original revision so changes to other targets still invalidate the whole lock batch.
+      const items = batch.items.map(item => item.objectId === old.object.id ? { ...item, objectId: next.object.id } : item);
+      return { ...candidate, stickyLockBatch: { ...batch, items } };
+    }
     const guard = candidate.connectedShape;
     if (guard?.sourceId !== old.object.id || guard.sourceRevision < originalRevision) return candidate;
     return { ...candidate, connectedShape: { ...guard, sourceId: next.object.id, sourceRevision: revision } };
@@ -8381,6 +8388,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const accept = (revision?: number) => {
       if (creationBatch && revision !== undefined) {
         redone = historyForCreationBatch(redone, operations, revision);
+        if (connectedShape && operations[0]?.kind === 'create') {
+          sync.lockHistory.confirmRecreation(revision - operations.length + 1, operations[0].object.id);
+        }
       } else if (entry.afterRevision !== undefined && revision !== undefined) {
         redone.afterRevision = revision;
         redone.undo = redone.undo.map(body => body.kind === 'delete' ? { ...body, expectedCreatedRevision: revision } : body);
