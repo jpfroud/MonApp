@@ -17,9 +17,10 @@ export type StickyPointer = Pick<PointerEvent, 'clientX' | 'clientY'>;
 type Preview = Point & { width: number; height: number };
 type Drag = StickyPointer & { id: number; moved: boolean; choice: StickyChoice };
 
-export default function StickyPalette({ controls, initialSize, geometry, place, close, visitorEpoch, roundNotes }: {
+export default function StickyPalette({ controls, initialSize, geometry, place, close, visitorEpoch, roundNotes, suspended }: {
   visitorEpoch?: symbol;
   roundNotes: boolean;
+  suspended?: boolean;
   controls: HTMLElement;
   initialSize?: () => StickyGeometry | undefined;
   geometry: Ref<StickyGeometry>;
@@ -76,6 +77,10 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
     };
   }, [controls, visitorEpoch]);
 
+  useLayoutEffect(() => {
+    if (suspended) cancel();
+  }, [suspended]);
+
   function track(event: ReactPointerEvent<HTMLButtonElement>, release: boolean) {
     const active = drag.current;
     if (!active || active.id !== event.pointerId) return;
@@ -88,6 +93,7 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
     setPreview(box && { ...box, choice: active.choice });
   }
 
+  if (suspended) return null;
   return <>
     {createPortal(<div className="sticky-palette" role="group" aria-label="Créer un post-it"
       onKeyDown={event => {

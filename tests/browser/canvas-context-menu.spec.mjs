@@ -668,6 +668,153 @@ test('the title shortcut opens native text at the center without interrupting an
   expect(paragraph.fontWeight).toBeUndefined();
 });
 
+test('maintenir C enchaîne les liaisons et rend la main après le dernier glisser', async ({ page }) => {
+  await registerByApi(page, 'Claude Liaisons');
+  const first = rectangle('Départ', -320);
+  const mid = { ...rectangle('Étape', -80), y: 70 };
+  const last = rectangle('Arrivée', 150);
+  const boardId = await makeBoard(page, 'Liaisons successives', [first, mid, last]);
+  const { canvas, view } = await openBoard(page, boardId);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const connector = button('Connecteur (L)');
+  const hand = button('Déplacer la vue (H)');
+  const moveTo = async object => {
+    const box = await canvas.boundingBox();
+    const point = await positionAt(canvas, view(), { x: object.x + object.w / 2, y: object.y + object.h / 2 });
+    await page.mouse.move(box.x + point.x, box.y + point.y, { steps: 4 });
+  };
+  const links = async () => (await snapshot(page, boardId)).objects.filter(object => object.type === 'connector')
+    .map(object => [object.fromId, object.toId]);
+
+  await canvas.press('?');
+  const shortcuts = page.getByRole('dialog', { name: 'Raccourcis clavier' });
+  await expect(shortcuts.getByText('Maintenir C et glisser', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await canvas.press('h');
+  await expect(hand).toHaveAttribute('aria-pressed', 'true');
+  await moveTo(first);
+  await page.mouse.down();
+  await page.keyboard.down('c');
+  await expect(hand).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.up();
+  await page.keyboard.up('c');
+  await page.keyboard.down('c');
+  await expect(connector).toHaveAttribute('aria-pressed', 'true');
+  await expect(canvas).toHaveCSS('cursor', 'crosshair');
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.mouse.down();
+  await moveTo(mid);
+  await page.mouse.up();
+  await expect.poll(links).toEqual([[first.id, mid.id]]);
+  await expect(connector).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.down('c');
+  await moveTo(mid);
+  await page.mouse.down();
+  await moveTo(last);
+  await page.mouse.up();
+  await expect.poll(links).toEqual([[first.id, mid.id], [mid.id, last.id]]);
+  await page.keyboard.up('c');
+  await expect(hand).toHaveAttribute('aria-pressed', 'true');
+  await expect(canvas).toHaveCSS('cursor', 'grab');
+
+  await moveTo(first);
+  await page.keyboard.down('c');
+  await page.mouse.down();
+  await page.keyboard.up('c');
+  await moveTo(last);
+  await page.mouse.up();
+  await expect.poll(links).toEqual([[first.id, mid.id], [mid.id, last.id], [first.id, last.id]]);
+  await expect(hand).toHaveAttribute('aria-pressed', 'true');
+  await canvas.press('Control+z');
+  await expect.poll(links).toEqual([[first.id, mid.id], [mid.id, last.id]]);
+  await canvas.press('l');
+  await expect(connector).toHaveAttribute('aria-pressed', 'true');
+  await canvas.press('c');
+  await expect(connector).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('C respecte la saisie, Échap, la perte du focus et le retrait du droit', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const editor = await context.newPage();
+    const [email] = await Promise.all([registerByApi(editor, 'Claude Édition'), registerByApi(page, 'Lou Tableau')]);
+    const boardId = await makeBoard(page, 'Interruption du connecteur', [rectangle('Source', -240), rectangle('Cible', 80)]);
+    await grantByApi(page, boardId, email, 'editor');
+    const { canvas, view, writes } = await openBoard(editor, boardId);
+    const connector = editor.getByRole('button', { name: 'Connecteur (L)', exact: true });
+    const text = editor.getByTestId('canvas-text-editor');
+    await canvas.dblclick({ position: await positionAt(canvas, view(), { x: -160, y: 0 }) });
+    await expect(text).toBeFocused();
+    await text.fill('');
+    await text.press('c');
+    await expect(text).toHaveValue('c');
+    await text.press('Escape');
+    await expect(text).toHaveCount(0);
+    const original = await snapshot(page, boardId);
+    await canvas.focus();
+    await canvas.dispatchEvent('keydown', { key: 'c', code: 'KeyC', isComposing: true });
+    await expect(connector).toHaveAttribute('aria-pressed', 'false');
+    const box = await canvas.boundingBox();
+    const start = await positionAt(canvas, view(), { x: -160, y: 0 });
+    const end = await positionAt(canvas, view(), { x: 160, y: 0 });
+    const hand = editor.getByRole('button', { name: 'Déplacer la vue (H)', exact: true });
+    await canvas.press('h');
+    for (const cancel of ['Escape', 'focus', 'blur', 'viewer']) {
+      await canvas.focus();
+      await editor.keyboard.down('c');
+      await expect(connector).toHaveAttribute('aria-pressed', 'true');
+      await editor.mouse.move(box.x + start.x, box.y + start.y);
+      await editor.mouse.down();
+      await editor.mouse.move(box.x + end.x, box.y + end.y, { steps: 4 });
+      if (cancel === 'Escape') await editor.keyboard.press('Escape');
+      if (cancel === 'focus') await connector.focus();
+      if (cancel === 'blur') await editor.evaluate(() => window.dispatchEvent(new Event('blur')));
+      if (cancel === 'viewer') {
+        await grantByApi(page, boardId, email, 'viewer');
+        await expect(connector).toBeDisabled();
+      }
+      await expect(connector).toHaveAttribute('aria-pressed', 'false');
+      await expect(hand).toHaveAttribute('aria-pressed', 'true');
+      await editor.mouse.up();
+      await canvas.focus();
+      await editor.keyboard.down('c');
+      await expect(connector).toHaveAttribute('aria-pressed', 'false');
+      await editor.keyboard.up('c');
+    }
+    await editor.keyboard.down('c');
+    await expect(connector).toHaveAttribute('aria-pressed', 'false');
+    await editor.keyboard.up('c');
+    await canvas.press('?');
+    await expect(editor.getByRole('dialog', { name: 'Raccourcis clavier' })).toBeVisible();
+    await expect(editor.getByText('Maintenir C et glisser', { exact: true })).toHaveCount(0);
+    expect(writes).toEqual([]);
+    expect(await snapshot(page, boardId)).toEqual(original);
+  } finally { await context.close(); }
+});
+
+test('un double-clic avec le connecteur temporaire laisse la forme intacte', async ({ page }) => {
+  await registerByApi(page, 'Claude Double clic');
+  const boardId = await makeBoard(page, 'Double clic et connecteur', [rectangle('Intacte', -80)]);
+  const { canvas, writes } = await openBoard(page, boardId);
+  await canvas.focus();
+  await canvas.hover();
+  const editor = page.getByTestId('canvas-text-editor');
+  for (const temporaryClick of [2, 1]) {
+    for (const clickCount of [1, 2]) {
+      if (clickCount === temporaryClick) await page.keyboard.down('c');
+      await page.mouse.down({ clickCount });
+      if (clickCount === temporaryClick) await page.keyboard.up('c');
+      await page.mouse.up({ clickCount });
+    }
+    await expect(editor).toHaveCount(0);
+  }
+  expect(writes).toEqual([]);
+  await canvas.dblclick();
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue('Intacte');
+});
+
 test('line connector and image shortcuts reuse the native canvas tools', async ({ page }) => {
   await registerByApi(page, 'Création clavier');
   const first = { ...rectangle('Point de départ du connecteur', -320), stroke: '#627899' };

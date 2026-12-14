@@ -222,6 +222,39 @@ test('holding H temporarily replaces the current tool and cancels without changi
   expect((await (await page.request.get(`/api/boards/${id}`)).json()).revision).toBe(0);
 });
 
+for (const held of [false, true]) {
+  test(`H ${held ? 'maintenu active le laser' : 'bref active la main'} pendant le maintien de C`, async ({ page }) => {
+    await registerByApi(page, 'Anne Pointeur');
+    const id = await createBoardByApi(page, 'Connecteur et pointeur');
+    const sent = [];
+    traceLaser(page, `/api/boards/${id}/live`, 'framesent', message => sent.push(message.type));
+    await page.goto(`/?board=${id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    const canvas = page.getByTestId('board-canvas');
+    const connector = page.getByRole('button', { name: 'Connecteur (L)', exact: true });
+    await canvas.focus();
+    await canvas.hover();
+    await page.keyboard.down('c');
+    await expect(connector).toHaveAttribute('aria-pressed', 'true');
+    if (held) {
+      await page.keyboard.down('h');
+      await expect(connector).toHaveAttribute('aria-pressed', 'false');
+      await expect.poll(() => sent.at(-1)).toBe('laser');
+      await page.keyboard.up('c');
+      await expect(canvas).toHaveCSS('cursor', 'crosshair');
+      await page.keyboard.up('h');
+      await expect.poll(() => sent.at(-1)).toBe('laser-clear');
+      await expect(canvas).toHaveCSS('cursor', 'default');
+    } else {
+      await page.keyboard.press('h');
+      await page.keyboard.up('c');
+      await expect(canvas).toHaveCSS('cursor', 'grab');
+      expect(sent).toEqual([]);
+    }
+    expect((await (await page.request.get(`/api/boards/${id}`)).json()).revision).toBe(0);
+  });
+}
+
 test('a double click containing a temporary laser click cannot create or edit a note', async ({ page }) => {
   await registerByApi(page, 'Anne Double clic');
   const id = await createBoardByApi(page, 'Laser et double clic');

@@ -3007,7 +3007,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [accessLost, setAccessLost] = useState(false);
   const organizationProofDeadline = useRef<{ monotonic: number; wall: number } | undefined>(undefined);
   const checkOrganizationProof = useRef<() => boolean>(() => true);
-  const [tool, setTool] = useState<Tool>('select');
+  const [chosenTool, setTool] = useState<Tool>('select');
+  const [temporaryConnector, setTemporaryConnector] = useState(false);
+  const tool = temporaryConnector ? 'connector' : chosenTool;
   const [temporaryLaser, setTemporaryLaser] = useState(false);
   const [shape, setShape] = useState<ShapeKind>('rounded-rectangle');
   const [shapeBeingChanged, setShapeBeingChanged] = useState<BoardObject>();
@@ -9728,11 +9730,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed]);
 
   useEffect(() => {
-    if (tool === 'laser' ? !canLaser : !canEdit && tool !== 'select' && tool !== 'hand') setTool('select');
-    if (!workshopCanvasToolVisible(tool, workshopDrawingAllowed, workshopShapesAllowed)) setTool('select');
+    if (chosenTool === 'laser' ? !canLaser : !canEdit && chosenTool !== 'select' && chosenTool !== 'hand') setTool('select');
+    if (!workshopCanvasToolVisible(chosenTool, workshopDrawingAllowed, workshopShapesAllowed)) setTool('select');
     if ((!canEdit && (dialog === 'shapes' || dialog === 'brushes')) || (!workshopDrawingAllowed && dialog === 'brushes')) setDialog(null);
     if (!workshopShapesAllowed && dialog === 'shapes') setDialog(null);
-  }, [canEdit, canLaser, dialog, tool, workshopDrawingAllowed, workshopShapesAllowed]);
+  }, [canEdit, canLaser, chosenTool, dialog, workshopDrawingAllowed, workshopShapesAllowed]);
 
   useEffect(() => {
     if ((dialog === 'sticky-batch' || dialog === 'note-cluster') && (!editorRole || accessLost || loggingOut || presenting)) setDialog(null);
@@ -12774,6 +12776,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           keyboardLaser={canLaser && !coverPicking && !dialog && !projectionVeiled && !presentationOffer
             ? presenting ? 'presentation' : 'board' : undefined}
           onTemporaryLaser={setTemporaryLaser}
+          onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}
           keyboardCreation={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
           onCreationShortcut={runCanvasCreationShortcut}
           containerNavigationScope={containerNavigationScope}
@@ -15178,6 +15181,7 @@ function ShortcutsDialog({ canReplicateContent, canUseStyleClipboard, workshopDr
     ...(canCreateLines ? [
       { label: 'Ajouter une ligne', key: 'Ctrl + Alt + L' },
       { label: 'Activer le connecteur sans sélection', key: 'Ctrl + Alt + C' },
+      { label: 'Relier plusieurs objets à la suite', key: 'Maintenir C et glisser' },
     ] : []),
     ...(canInsertImages ? [{ label: 'Importer une image', key: 'Ctrl + Alt + U' }] : []),
     clipboard, ...style,

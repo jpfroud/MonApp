@@ -1882,6 +1882,7 @@ type CanvasNotePermissions = {
 };
 
 export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNotePermissions }) {
+  const chosenTool = props.toolBeforeConnector ?? props.tool;
   const noteResizeTarget = props.notePermissions?.resize?.target;
   const stickyResizeAvailable = props.stickyResizeRevision !== undefined;
   const freeTextAvailable = props.notePermissions?.freeTextAvailable;
@@ -1966,8 +1967,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const localLaser = useRef<VisibleLaserTrail[]>([]);
   const usedLaser = useRef(false);
   const laserKey = useRef<{ code: string; timer?: number; stroke?: LaserStroke; touchId?: number } | null>(null);
-  const laserClick = useRef(false);
-  const doubleClickStartedOnLaser = useRef(false);
+  const temporaryToolClick = useRef(false);
+  const doubleClickStartedOnTemporaryTool = useRef(false);
   const objectGroups = useRef(new Map<string, CanvasGroup>());
   const images = useRef(new Map<string, HTMLImageElement>());
   const remoteCursors = useRef(new Map<string, Vector>());
@@ -1988,6 +1989,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const doubleClickStartedOnBackground = useRef(false);
   const zoomKey = useRef<{ code: string; out: boolean } | null>(null);
   const inspectKey = useRef<string | null>(null);
+  const connectorKey = useRef<{ code: string; released?: boolean } | null>(null);
   const objectPreview = useRef<HTMLCanvasElement>(null);
   const objectPreviewDirty = useRef(false);
   const logicalZCode = useRef('KeyZ');
@@ -3147,7 +3149,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
     canvas.addEventListener('wheel', wheel, { passive: false });
+    const cancelConnector = () => endConnectorKey(canvas);
     const onWindowBlur = () => {
+      cancelConnector();
       clearAreaZoom(canvas);
       clearObjectPreview();
       cancelNoteDrag(canvas);
@@ -3155,11 +3159,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       resetStickySketchGesture(canvas);
     };
     window.addEventListener('blur', onWindowBlur);
+    document.addEventListener('visibilitychange', cancelConnector);
     resize();
     return () => {
       observer.disconnect();
       canvas.removeEventListener('wheel', wheel);
       window.removeEventListener('blur', onWindowBlur);
+      document.removeEventListener('visibilitychange', cancelConnector);
+      cancelConnector();
       cancelAnimationFrame(pendingFrame.current);
       pendingFrame.current = 0;
     };
@@ -3410,9 +3417,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     };
   }, [props.onTemporaryLaser]);
 
+  // H peut déjà être enfoncé quand le connecteur temporaire rend l’outil choisi.
   useLayoutEffect(() => {
     if (surface.current) endLaserKey(surface.current);
-  }, [props.tool, props.canLaser, props.keyboardLaser, props.prototypeLink, props.notePlacement, props.stickySketchMode]);
+  }, [chosenTool, props.canLaser, props.keyboardLaser, props.prototypeLink, props.notePlacement, props.stickySketchMode]);
 
   useLayoutEffect(() => {
     const command = props.cameraCommand;
@@ -3482,11 +3490,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   useLayoutEffect(() => {
     const action = interaction.current;
+    if (connectorKey.current && !canHoldConnector() && surface.current) {
+      endConnectorKey(surface.current);
+      return;
+    }
     if (action?.kind === 'create' && props.workshopCreation?.allows(action.type) === false && surface.current) {
       resetCameraGesture(surface.current);
       requestDraw();
     }
-  }, [props.workshopCreation?.drawing, props.workshopCreation?.shapes, props.workshopCreation?.allows]);
+  }, [props.workshopCreation?.drawing, props.workshopCreation?.shapes, props.workshopCreation?.allows,
+    props.canEdit, props.keyboardCreation, props.prototypeLink, props.notePlacement, props.stickySketchMode]);
 
   useLayoutEffect(() => {
     if (!props.prepareFrameShellDrag && interaction.current?.kind === 'duplicate-frame' && surface.current) {
@@ -4863,6 +4876,23 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return stroke;
   }
 
+  function canHoldConnector() {
+    const { canEdit, keyboardCreation, notePermissions, workshopCreation, prototypeLink, notePlacement, stickySketchMode } = current.current;
+    return canEdit && keyboardCreation && !notePermissions && workshopCreation?.allows('connector') !== false
+      && !prototypeLink && !notePlacement && !stickySketchMode;
+  }
+
+  function endConnectorKey(canvas: HTMLCanvasElement) {
+    if (!connectorKey.current) return;
+    connectorKey.current = null;
+    current.current.onTemporaryConnector?.(false);
+    const action = interaction.current;
+    if (action?.kind === 'create' && action.type === 'connector') {
+      resetCameraGesture(canvas);
+      requestDraw();
+    }
+  }
+
   function activateLaserKey(canvas: HTMLCanvasElement, screen = hoverResize.current?.screen) {
     const held = laserKey.current;
     if (!held || !current.current.canLaser || !current.current.keyboardLaser) return;
@@ -5057,6 +5087,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     reactionPress.current = null;
     activePointer.current = null;
     interaction.current = null;
+    if (connectorKey.current?.released) endConnectorKey(canvas);
     touch.points.delete(pointer);
     touch.selection = null;
     placeEraserCursor();
@@ -5244,11 +5275,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
-    laserClick.current = false;
+    temporaryToolClick.current = Boolean(connectorKey.current);
     if (laserKey.current) {
       if (event.button === 0) {
         event.preventDefault();
-        laserClick.current = true;
+        temporaryToolClick.current = true;
         backgroundClick.current = false;
         if (laserKey.current.touchId !== undefined) return;
         if (event.pointerType === 'touch') laserKey.current.touchId = event.pointerId;
@@ -5296,6 +5327,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           touch.selection = null;
           activePointer.current = null;
           interaction.current = null;
+          endConnectorKey(canvas);
           const link = current.current.prototypeLink;
           if (link) current.current.onPrototypeLinkFinish?.(link);
           if (usedLaser.current) clearLocalLaser();
@@ -5805,6 +5837,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     activePointer.current = null;
     const action = interaction.current;
     interaction.current = null;
+    const temporaryConnector = action?.kind === 'create' && action.type === 'connector' && !!connectorKey.current;
+    if (connectorKey.current?.released) endConnectorKey(canvas);
     const touching = touch.points.delete(pointerId);
     if (touching) {
       const selection = touch.selection;
@@ -6023,6 +6057,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (permissions && action.type === 'pen' && (!action.penEpoch || action.penEpoch !== permissions.penEpoch)) return;
       if (action.rawLineEnd) updateLineEnd(action, toWorld(localPoint(event, canvas), viewport.current), event.shiftKey);
       const click = isCreationClick(action, viewport.current.zoom);
+      if (temporaryConnector && click) return;
       if (action.type === 'sticky') {
         if (current.current.tool !== 'sticky' || action.stickyEpoch !== permissions?.stickyEpoch
           || permissions && (!permissions.stickyEpoch || action.stickyGeometry?.shape && !permissions.roundNotes)) return;
@@ -6067,7 +6102,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const accepted = onOperation({ id: crypto.randomUUID(), kind: 'create', object });
       if (accepted === false && current.current.notePermissions) return;
       onSelection([object.id]);
-      if (object.type !== 'pen' && !recognized) onToolChange('select');
+      if (object.type !== 'pen' && !recognized && !temporaryConnector) onToolChange('select');
       if (action.type === 'text' || action.type === 'image' || action.type === 'code' || action.type === 'document' || action.type === 'chart') beginEditing(object);
     }
   }
@@ -6119,16 +6154,30 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const key = event.key.toLowerCase();
     const { onToggleStickyLock, onFacilitatorLock, tool } = current.current;
     const visitor = current.current.notePermissions;
+    if (connectorKey.current && key !== 'c' && event.key !== 'Shift') {
+      endConnectorKey(canvas);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+    }
+    const connectorShortcut = key === 'c' && current.current.onTemporaryConnector && canHoldConnector();
     const visitorNoteKey = key === 'n' && Boolean(visitor?.stickyEpoch);
     const penKey = key === 'd' && (visitor ? visitor.penEpoch
       : current.current.keyboardCreation && current.current.workshopCreation?.drawing !== false);
-    if ((visitorNoteKey || penKey) && event.target === canvas && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+    if ((visitorNoteKey || penKey || connectorShortcut) && event.target === canvas && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
       && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph') && canEdit
       && !prototypeLink && !notePlacement && !editing.current && !space.current && !zoomKey.current
       && activePointer.current === null && !touchGesture.current.navigating) {
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) onToolChange(visitorNoteKey ? 'sticky' : tool === 'pen' ? 'select' : 'pen');
+      if (event.repeat) return;
+      if (connectorShortcut) {
+        if (connectorKey.current || inspectKey.current !== null || laserKey.current) return;
+        connectorKey.current = { code: event.code };
+        current.current.onTemporaryConnector?.(true);
+      } else onToolChange(visitorNoteKey ? 'sticky' : tool === 'pen' ? 'select' : 'pen');
       return;
     }
     const lockAction = key === 'l' ? onToggleStickyLock : key === 's' ? onFacilitatorLock : undefined;
@@ -6476,7 +6525,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }}
         onClick={(event) => {
           if (event.detail === 1) {
-            doubleClickStartedOnLaser.current = laserClick.current;
+            doubleClickStartedOnTemporaryTool.current = temporaryToolClick.current;
             doubleClickStartedOnStickySketch.current = stickySketchClick.current;
             doubleClickStartedOnBackground.current = backgroundClick.current;
             doubleClickStartedOnReaction.current = reactionClick.current;
@@ -6485,8 +6534,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }}
         onDoubleClick={(event) => {
           if (textLinkPreview) setTextLinkPreview(null);
-          const usedLaserKey = doubleClickStartedOnLaser.current || laserClick.current || laserKey.current;
-          doubleClickStartedOnLaser.current = false;
+          const usedTemporaryTool = doubleClickStartedOnTemporaryTool.current || temporaryToolClick.current || laserKey.current || connectorKey.current;
+          doubleClickStartedOnTemporaryTool.current = false;
           // Both clicks must be available to select the background. The first can place an object and switch tools.
           const clickedBackgroundTwice = doubleClickStartedOnBackground.current && backgroundClick.current;
           doubleClickStartedOnBackground.current = false;
@@ -6496,7 +6545,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           doubleClickStartedOnZoom.current = false;
           const usedSketch = doubleClickStartedOnStickySketch.current || stickySketchClick.current || current.current.stickySketchMode;
           doubleClickStartedOnStickySketch.current = false;
-          if (usedLaserKey || usedReaction || usedZoom || usedSketch) return;
+          if (usedTemporaryTool || usedReaction || usedZoom || usedSketch) return;
           const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onSelection, getStickySizeForDoubleClick } = current.current;
           if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
@@ -6517,6 +6566,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }}
         onKeyDown={onKeyboard}
         onKeyUp={(event) => {
+          const held = connectorKey.current;
+          if (held && (event.code === held.code || event.key.toLowerCase() === 'c')) {
+            // Le dernier glisser reste un connecteur jusqu’au lâcher du pointeur.
+            const action = interaction.current;
+            if (action?.kind === 'create' && action.type === 'connector') held.released = true;
+            else endConnectorKey(event.currentTarget);
+          }
           if (event.code === 'Space') clearSpace(event.currentTarget);
           if (event.code === inspectKey.current) clearObjectPreview();
           const zoom = zoomKey.current;
@@ -6537,6 +6593,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           }
         }}
         onBlur={event => {
+          endConnectorKey(event.currentTarget);
           clearSpace(event.currentTarget);
           clearAreaZoom(event.currentTarget);
           clearObjectPreview();
@@ -6545,10 +6602,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }}
       />
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
-      {props.tool === 'sticky' && props.canEdit && (props.keyboardCreation || stickyEpoch) && !props.prototypeLink && !props.notePlacement
+      {chosenTool === 'sticky' && props.canEdit && (props.keyboardCreation || stickyEpoch) && !props.prototypeLink && !props.notePlacement
         && !props.stickySketchMode && !edit && paletteControls &&
         <StickyPalette controls={paletteControls} visitorEpoch={stickyEpoch} roundNotes={roundNotes}
           initialSize={props.getStickySizeForDoubleClick}
+          suspended={props.tool !== 'sticky'}
           geometry={paletteGeometry} place={placePaletteSticky} close={() => {
             props.onToolChange('select');
             surface.current?.focus({ preventScroll: true });

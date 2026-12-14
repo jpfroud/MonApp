@@ -601,6 +601,8 @@ export interface CanvasProps {
   canLaser?: boolean;
   keyboardLaser?: 'board' | 'presentation';
   onTemporaryLaser?: (active: boolean) => void;
+  onTemporaryConnector?: (active: boolean) => void;
+  toolBeforeConnector?: Tool;
   laserOverlay?: LaserOverlay;
   onLaser?: (points: Point[] | null) => void;
   nodeToEdit?: string | null;

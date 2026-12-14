@@ -30,6 +30,40 @@ async function startDrag(page, color, target) {
   await page.mouse.move(target.x, target.y, { steps: 6 });
 }
 
+test('le connecteur temporaire rend le format du post-it et le focus du canevas', async ({ page }) => {
+  const { scene } = await open(page);
+  await note(page).click();
+  const round = button(palette(page), 'Rond');
+  await round.click();
+  await page.keyboard.press('Alt+Equal');
+  await expect(surface(page)).toBeFocused();
+  await page.keyboard.down('c');
+  await expect(palette(page)).toHaveCount(0);
+  await page.keyboard.up('c');
+  await expect(round).toHaveAttribute('aria-pressed', 'true');
+  await expect(surface(page)).toBeFocused();
+  await page.keyboard.down('c');
+  await expect(button(page, 'Connecteur (L)')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.up('c');
+  await expect(surface(page)).toBeFocused();
+
+  const box = await surface(page).boundingBox();
+  await startDrag(page, 'Post-it Lilas', { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  await expect(page.locator('.sticky-palette-preview')).toBeVisible();
+  await page.keyboard.press('Alt+Equal');
+  await page.keyboard.down('c');
+  await expect(page.locator('.sticky-palette-preview')).toHaveCount(0);
+  await page.keyboard.up('c');
+  await page.mouse.up();
+  await expect(round).toHaveAttribute('aria-pressed', 'true');
+  await expect(surface(page)).toBeFocused();
+  await surface(page).click();
+  await expect(editor(page)).toBeFocused();
+  await editor(page).fill('Rond');
+  await editor(page).press('Control+Enter');
+  await expect.poll(async () => (await scene()).objects).toMatchObject([{ type: 'sticky', text: 'Rond', shape: 'ellipse' }]);
+});
+
 test('drop a colored note at the pointer using the saved size and current camera, then type immediately', async ({ page }) => {
   const { scene } = await open(page);
   const canvas = await surface(page).boundingBox();
