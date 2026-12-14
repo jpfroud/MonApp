@@ -34,7 +34,7 @@ function hasSpreadsheetMarker(tag: string, attrs: Map<string, string>) {
 function spreadsheetShape(html: string) {
   if (!html || html.length > spreadsheetHtmlLimit) return;
   const source = html.toLowerCase();
-  const tags = /<!--|<(\/?)(html|meta|style|script|table|col|tr|th|td)(?=[\s>])([^<>]*)>/gu;
+  const tags = /<(?:!--|(\/?)(html|meta|style|script|table|col|tr|th|td)(?=[\s>])([^<>]*)>)/gu;
   const layout: string[] = [];
   let spreadsheet = false;
   let merged = false;
