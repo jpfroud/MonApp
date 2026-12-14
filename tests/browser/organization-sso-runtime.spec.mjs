@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -58,7 +58,7 @@ function deniedUpgrade(endpoint, origin, cookie) {
   });
 }
 
-async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
+async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret = false) {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
@@ -79,8 +79,11 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
     const clientId = 'monapp-' + randomUUID();
     const clientSecret = randomUUID();
     provider = createOidcTestProvider({ issuer, clientId, clientSecret, redirectUri: callback });
+    const secretPath = join(dirname(database.path), 'client-secret');
+    if (mountedSecret) await writeFile(secretPath, clientSecret + '\n', { mode: 0o600, flag: 'wx' });
     const settings = { MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin,
-      MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_OIDC_CLIENT_SECRET: clientSecret };
+      MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId,
+      ...(mountedSecret ? { MONAPP_OIDC_CLIENT_SECRET_FILE: secretPath } : { MONAPP_OIDC_CLIENT_SECRET: clientSecret }) };
     app = startMonApp(database.path, settings);
     const newContext = async () => {
       const context = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
@@ -314,6 +317,10 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
 
 test('the browser requires fresh proof on an explicitly enabled SSO runtime', async ({ browser }) => {
   await exerciseOrganizationSso(browser, false);
+});
+
+test('un secret OIDC monté permet la liaison et la préparation de la politique puis exige une preuve sur HTTPS et WSS', async ({ browser }) => {
+  await exerciseOrganizationSso(browser, false, true);
 });
 
 test('a timed organization quiz loses read, answer and live access when its verified session is retired', async ({ browser }) => {

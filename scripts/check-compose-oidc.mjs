@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const root = resolve(import.meta.dirname, '..');
+const fixture = mkdtempSync(join(tmpdir(), 'canevif-compose-'));
+const empty = join(fixture, 'empty.env');
+const path = join(fixture, 'secret-fixture');
+const marker = randomUUID();
+const profile = {
+  CANEVIF_IMAGE: 'canevif:fixture',
+  MONAPP_PUBLIC_ORIGIN: 'https://board.example.test',
+  MONAPP_OIDC_ISSUER: 'https://login.example.test/organization',
+  MONAPP_OIDC_CLIENT_ID: 'client-fixture',
+  CANEVIF_OIDC_SECRET_PATH: path,
+};
+
+function render(values, required = true) {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (/^(CANEVIF|COMPOSE|MONAPP)_/i.test(key)) delete env[key];
+  }
+  const args = ['compose', '--env-file', empty, '-p', 'canevif-oidc-fixture', '-f', 'compose.yaml', '-f', 'compose.oidc.yaml'];
+  const run = spawnSync('docker', [...args, 'config', '--format', 'json'], {
+    env: { ...env, ...values }, cwd: root, encoding: 'utf8', windowsHide: true,
+  });
+  if (run.error) throw run.error;
+  assert.ok(!run.stdout.includes(marker) && !run.stderr.includes(marker));
+  if (!required) {
+    assert.notEqual(run.status, 0);
+    return;
+  }
+  assert.equal(run.status, 0, 'Le rendu Docker Compose doit réussir.');
+  return JSON.parse(run.stdout);
+}
+
+try {
+  writeFileSync(empty, '', { flag: 'wx' });
+  writeFileSync(path, marker, { mode: 0o600, flag: 'wx' });
+  for (const runtime of ['0', '1']) {
+    const config = render(runtime === '0' ? profile : { ...profile, MONAPP_ORGANIZATION_SSO_RUNTIME: runtime });
+    const service = config.services.monapp;
+    assert.equal(service.build, undefined);
+    assert.equal(service.image, profile.CANEVIF_IMAGE);
+    assert.equal(service.pull_policy, 'never');
+    assert.equal(service.read_only, true);
+    assert.deepEqual(service.cap_drop, ['ALL']);
+    assert.deepEqual(service.security_opt, ['no-new-privileges:true']);
+    assert.equal(service.ports.length, 1);
+    assert.equal(service.ports[0].host_ip, '127.0.0.1');
+    assert.equal(service.ports[0].target, 4173);
+    assert.equal(service.volumes[0].target, '/var/lib/monapp');
+    assert.deepEqual(service.environment, {
+      MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: profile.MONAPP_PUBLIC_ORIGIN,
+      MONAPP_OIDC_ISSUER: profile.MONAPP_OIDC_ISSUER, MONAPP_OIDC_CLIENT_ID: profile.MONAPP_OIDC_CLIENT_ID,
+      MONAPP_OIDC_CLIENT_SECRET_FILE: '/run/secrets/canevif-oidc', MONAPP_ORGANIZATION_SSO_RUNTIME: runtime,
+    });
+    assert.equal(service.secrets.length, 1);
+    assert.equal(service.secrets[0].source, 'canevif-oidc');
+    assert.equal(resolve(config.secrets['canevif-oidc'].file), resolve(path));
+  }
+  for (const key of Object.keys(profile)) render({ ...profile, [key]: '' }, false);
+  console.log('Docker Compose OIDC · 2 modes validés et 5 configurations incomplètes refusées.');
+} finally {
+  rmSync(fixture, { recursive: true, force: true });
+}

@@ -1,0 +1,20 @@
+# Surcharge du service monapp. Utiliser une image chargée et un proxy HTTPS.
+# Voir docs/operations/sso-installation.md.
+services:
+  monapp:
+    build: !reset null
+    image: "${CANEVIF_IMAGE:?Image Canevif locale requise}"
+    pull_policy: never
+    environment:
+      MONAPP_SECURE_COOKIES: "1"
+      MONAPP_PUBLIC_ORIGIN: "${MONAPP_PUBLIC_ORIGIN:?Origine HTTPS publique requise}"
+      MONAPP_OIDC_ISSUER: "${MONAPP_OIDC_ISSUER:?Émetteur OIDC requis}"
+      MONAPP_OIDC_CLIENT_ID: "${MONAPP_OIDC_CLIENT_ID:?Identifiant du client requis}"
+      MONAPP_OIDC_CLIENT_SECRET_FILE: /run/secrets/canevif-oidc
+      MONAPP_ORGANIZATION_SSO_RUNTIME: "${MONAPP_ORGANIZATION_SSO_RUNTIME:-0}"
+    secrets:
+      - canevif-oidc
+
+secrets:
+  canevif-oidc:
+    file: "${CANEVIF_OIDC_SECRET_PATH:?Chemin du fichier secret requis}"
