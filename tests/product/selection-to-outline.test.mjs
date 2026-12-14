@@ -217,7 +217,77 @@ test('an outline failure rolls back the frame, its roots, permits, receipt and n
   assert.equal((await f.read()).steps[0].id, input.requestId);
 });
 
-test('the full order counts toward the limit even when all other steps are hidden', async t => {
+async function convert(f, id, target, previousId) {
+  const { objects, draftScope, revision } = await f.scene();
+  const currentObject = objects.find(o => o.id === id);
+  const input = { currentObject, currentFormat: null, requestId: randomUUID(), draftScope, observedRevision: revision, target, previousId };
+  const { receipt } = await status(f.call(f.editor, f.path + '/object-conversion/' + id, 'POST', input), 201);
+  return receipt.requestId;
+}
+
+for (const action of ['area', 'move']) {
+  test(`a converted pin keeps its original place and metadata across an unrelated ${action}`, async t => {
+    const f = await fixture(t);
+    const pin = (await f.add('outside')).steps[0];
+    await f.annotate(pin);
+    await f.add('hidden');
+    const { steps: [original, hidden, sticky] } = await f.add('sticky');
+    const converted = await convert(f, pin.id, 'text');
+    assert.deepEqual((await f.read()).steps, [hidden, sticky]);
+    const instructionPath = f.path + '/presentation-outline/instructions?objectId=' + pin.id + '&generation=' + pin.generation;
+    const instruction = () => f.call(f.reader, instructionPath, 'GET', undefined, outlineHeaders);
+    await status(instruction(), 409, 'presentation_outline_object_changed');
+    if (action === 'area') {
+      const input = { ...f.input, noteIds: ['text', 'frame'] };
+      const preview = await f.preview(input);
+      assert.equal(preview.nestedStepCount, 0);
+      assert.doesNotMatch(JSON.stringify(preview), /Consigne|Titre|outside/u);
+      await status(f.cluster({ ...input, previewToken: preview.token }), 201);
+      await f.edit('remove', input.requestId);
+    } else {
+      await f.edit('move', hidden.id, { anchorId: sticky.id, side: 'after' });
+    }
+    await status(instruction(), 409, 'presentation_outline_object_changed');
+    await convert(f, pin.id, 'sticky', converted);
+    assert.deepEqual((await f.read()).steps, action === 'area' ? [original, hidden, sticky] : [original, sticky, hidden]);
+    assert.equal((await status(instruction(), 200)).instruction.text, 'Consigne outside');
+  });
+}
+
+test('explicitly pinning a new type replaces the dormant pin without inheriting its metadata', async t => {
+  const f = await fixture(t);
+  const pin = (await f.add('outside')).steps[0];
+  await f.annotate(pin);
+  const other = (await f.add('sticky')).steps[1];
+  const converted = await convert(f, pin.id, 'text');
+  const repinned = await f.edit('add', pin.id, { kind: 'text' });
+  assert.deepEqual(repinned.steps, [other, { ...pin, kind: 'text' }]);
+  await f.annotate(repinned.steps[1]);
+  await convert(f, pin.id, 'sticky', converted);
+  assert.deepEqual((await f.read()).steps, [other]);
+  assert.deepEqual((await f.add(pin.id)).steps, [other, pin]);
+});
+
+test('a restored object cannot inherit the pin of its previous generation after conversion', async t => {
+  const f = await fixture(t);
+  const pin = (await f.add('outside')).steps[0];
+  await f.annotate(pin);
+  await convert(f, pin.id, 'text');
+  const op = { id: randomUUID(), kind: 'delete', objectId: pin.id };
+  const { draftScope } = f.input;
+  f.client.socket.send({ type: 'op', op, draftScope });
+  const deleted = await f.client.socket.next(message => message.op?.id === op.id || message.opId === op.id);
+  assert.equal(deleted.type, 'op', deleted.code);
+  await status(f.call(f.owner, f.path + '/history/' + deleted.revision, 'POST',
+    { draftScope: (await status(f.call(f.owner, f.path), 200)).draftScope, operationId: randomUUID() }), 200);
+  await convert(f, pin.id, 'sticky');
+  assert.deepEqual((await f.read()).steps, []);
+  const { steps } = await f.add(pin.id);
+  assert.ok(steps[0].generation > pin.generation);
+  assert.deepEqual(steps, [{ id: pin.id, generation: steps[0].generation }]);
+});
+
+test('the full order counts hidden and converted steps toward the limit and permits one-for-one replacement', async t => {
   const f = await fixture(t);
   const { input, cluster, board } = f;
   const pending = { ...input, previewToken: (await f.preview(input)).token };
@@ -225,17 +295,22 @@ test('the full order counts toward the limit even when all other steps are hidde
   try {
     sql.exec('BEGIN IMMEDIATE');
     const insert = sql.prepare('INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, ?)');
-    const steps = Array.from({ length: 10_000 }, (_, i) => {
+    const steps = Array.from({ length: 9_999 }, (_, i) => {
       const id = 'hidden-' + i;
       const generation = -100 - i;
       insert.run(board.id, id, JSON.stringify({ ...objects[0], id, opacity: 0 }), generation);
       return { id, generation };
     });
+    const { generation } = sql.prepare('SELECT created_revision AS generation FROM board_objects WHERE board_id = ? AND id = ?')
+      .get(board.id, 'outside');
+    steps.push({ id: 'outside', generation, kind: 'text' });
     sql.prepare('INSERT INTO board_presentation_outlines (board_id, steps) VALUES (?, ?)').run(board.id, JSON.stringify(steps));
     sql.exec('COMMIT');
     await status(cluster(pending), 409, 'presentation_outline_limit');
     await status(cluster(input, '/preview'), 409, 'presentation_outline_limit');
     assert.equal(sql.prepare('SELECT id FROM board_objects WHERE board_id = ? AND id = ?').get(board.id, input.requestId), undefined);
+    assert.deepEqual((await f.add('outside')).steps, [{ id: 'outside', generation }]);
+    assert.equal(sql.prepare('SELECT json_array_length(steps) AS total FROM board_presentation_outlines').get().total, 10_000);
   } finally { sql.close(); }
 });
 

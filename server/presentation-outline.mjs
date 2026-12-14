@@ -116,13 +116,15 @@ const outlineChanged = () => new RequestError(409, 'presentation_outline_changed
 
 export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, replicationRestricted, privateRoundActive, linkedCopy }) {
   const currentSteps = db.prepare(`
-    SELECT ${stepColumns}, (${eligibleObject}) AS eligible
+    -- Preserve the pinned type while its object is converted. Only a matching type can expose the step.
+    SELECT item.id, item.created_revision AS generation, NULLIF(${stepType}, 'sticky') AS kind,
+      (${stepType} = ${objectType} AND ${eligibleObject}) AS eligible
     FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
     -- Read each rank once, then look up its object by primary key instead of rescanning the order per object.
     CROSS JOIN board_objects item ON item.board_id = outline.board_id AND item.id = json_extract(rank.value, '$.id')
       AND item.created_revision = json_extract(rank.value, '$.generation')
-    WHERE outline.board_id = ? AND item.deleted = 0 AND ${stepType} = ${objectType}
+    WHERE outline.board_id = ? AND item.deleted = 0
     ORDER BY rank.key
   `);
   const oneStep = db.prepare(`
@@ -142,7 +144,6 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     ON CONFLICT(board_id) DO UPDATE SET steps = excluded.steps
   `);
   const clear = db.prepare('DELETE FROM board_presentation_outlines WHERE board_id = ?');
-  const stored = db.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?');
   const grantWrite = db.prepare('INSERT INTO board_presentation_outline_paragraph_writes (board_id) VALUES (?)');
   const endWrite = db.prepare('DELETE FROM board_presentation_outline_paragraph_writes WHERE board_id = ?');
   const grantFrameWrite = db.prepare('INSERT INTO board_presentation_outline_frame_writes (board_id) VALUES (?)');
@@ -294,13 +295,14 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
         const included = current.steps.some(step => step.id === objectId);
         if (included === (action === 'add')) return result(false);
         if (action === 'remove') return save(steps.filter(step => step.id !== objectId));
-        requireStepCapacity(steps);
-        const saved = JSON.parse(stored.get(boardId)?.steps ?? '[]');
-        if (saved.some(step => step.id === objectId && step.generation === candidate.generation
-          && step.kind !== (candidate.kind ?? undefined))) {
+        // An explicit pin after conversion replaces the old type, even in a full outline.
+        const replaced = steps.findIndex(step => step.id === objectId && step.generation === candidate.generation);
+        if (replaced >= 0) {
+          steps.splice(replaced, 1);
           instructions.discard(boardId, objectId, candidate.generation);
           titles.discard(boardId, objectId, candidate.generation);
         }
+        requireStepCapacity(steps);
         return save([...steps, reference(candidate)]);
       });
     },
