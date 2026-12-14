@@ -45,3 +45,18 @@ Les opérations confirmées sur la note et les changements du plan, des limites,
 - Le même fichier vérifie le paragraphe avec un lecteur compatible et un lecteur dont le client connaît le cadrage des post-it. Pour l’essai sur le vrai client précédent, `MONAPP_PARAGRAPH_FOCUS_PREVIOUS_DIST` désigne le dossier `dist` construit à `4642c50`.
 - `tests/product/shared-presentation-outline-focus.test.mjs` vérifie l’étape, l’incarnation, le type, la compatibilité historique, l’arrivée tardive et l’invalidation après changement des limites, masquage, passage de main ou retrait du plan. Le témoin paragraphe vérifie aussi la révocation d’un lecteur.
 - Le plan commun s’ouvre depuis l’interlude d’une présentation démarrée sur un cadre. Le cadrage demeure une consigne de caméra à durée de vie limitée à la présentation. Le plan local et la séquence des cadres continuent à servir leurs usages propres.
+
+## Extension aux zones épinglées
+
+Le même geste **Présenter** doit cadrer une zone du Plan pendant l’interlude. La caméra montre le cadre complet, sans ouvrir de page ni faire naviguer un membre qui n’a pas rejoint la session. Le zoom dépend de la taille de l’écran de chaque participant. Aucun changement de métadonnée, de rôle, de persistance, d’export ou de séquence.
+
+- **CP1** Annoncer et négocier `presentationOutlineFrameFocus=1` avec le compte, le Plan, ses paragraphes, ses cadres et le cadrage des paragraphes. La commande `shared-presentation-outline-frame-focus` a les six mêmes clés que le cadrage de paragraphe. Exposer seulement à ces clients la cible avec `kind: 'frame'`. Sans la capacité, conserver l’interlude et le pas courant sans cadrage de zone. L’animateur n’envoie la commande que si le serveur confirme la capacité.
+- **CP2** Réutiliser la vérification du repère épinglé à la génération active, de la révision, du type, des limites, des droits et des conditions d’atelier. Refuser grilles, zones imbriquées, objets liés ou masqués, types incompatibles et zones sans dimensions. Invalider comme les autres cibles lors du retrait, de la disparition, de la modification des accès ou de la fin de l’interlude. Le message ne contient ni enfants ni géométrie.
+- **CP3** Montrer à l’animateur les zones admissibles dans les deux vues du Plan. Le lecteur qui a rejoint reste libre de quitter. Vérifier la révision et l’objet reçu, ne pas appliquer un cadrage périmé, préserver le cadre de départ au retour.
+- **CP4** Vérifier les cas positifs et négatifs du service, les participants compatibles, les participants historiques, le retour aux cadres et l’absence d’écriture de scène. Revoir séparément les vérifications de droits et de compatibilité.
+
+### Tâches de l’extension
+
+- [ ] CP1 et CP2 · Protocole, service et contrôles de génération.
+- [ ] CP3 · Plan de l’animateur et cadrage des participants.
+- [ ] CP4 · Revue indépendante et contrôles ciblés.
