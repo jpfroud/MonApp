@@ -162,6 +162,46 @@ test('a snap near the grid edge preserves the pointed area and a drawn round sti
   expect(round).toMatchObject({ shape: 'ellipse', frameParentId: area.id, w: 72, h: 72 });
 });
 
+async function lockGrid(page, grid) {
+  await button(page, 'Plan du tableau').click();
+  await page.locator('.outline-list').getByRole('button', { name: /^Zone en grille/ }).click();
+  await page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
+  await expect.poll(grid).toMatchObject({ locked: true });
+}
+
+test('switching from Note to selection mid-draw cancels a stroke in a locked grid even after the palette unmounts', async ({ page }) => {
+  const { scene } = await open(page, true);
+  const { grid, center } = await createGrid(page, scene);
+  await lockGrid(page, grid);
+  const before = await scene();
+  const point = await center();
+  await note(page).click();
+  await button(palette(page), 'Rond').click();
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 54, point.y + 21);
+  await page.keyboard.press('v');
+  await expect(palette(page)).toHaveCount(0);
+  await expect(button(page, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.up();
+  await expect(editor(page)).toHaveCount(0);
+
+  // Returning to Note before release must not revive the abandoned gesture on free space either.
+  await note(page).click();
+  await page.mouse.move(point.x, point.y - 140);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 54, point.y - 119);
+  await page.keyboard.press('v');
+  await expect(palette(page)).toHaveCount(0);
+  await page.keyboard.press('n');
+  await expect(palette(page)).toBeVisible();
+  await page.mouse.up();
+  await expect(editor(page)).toHaveCount(0);
+  const after = await scene();
+  expect(after.revision).toBe(before.revision);
+  expect(after.objects).toEqual(before.objects);
+});
+
 test('drag into a grid, undo and reject another drop after locking the grid', async ({ page }) => {
   const { scene } = await open(page, true);
   const { area, grid, center } = await createGrid(page, scene);
@@ -176,10 +216,7 @@ test('drag into a grid, undo and reject another drop after locking the grid', as
   });
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(grid).toMatchObject({ gridArea: { noteIds: [] } });
-  await button(page, 'Plan du tableau').click();
-  await page.locator('.outline-list').getByRole('button', { name: /^Zone en grille/ }).click();
-  await page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
-  await expect.poll(grid).toMatchObject({ locked: true });
+  await lockGrid(page, grid);
   const before = await scene();
   await note(page).click();
   await startDrag(page, 'Post-it Sable', await center());

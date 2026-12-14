@@ -1361,7 +1361,7 @@ type Interaction =
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
   | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
-      assistedDrawing?: boolean; shapeEpoch?: symbol; penEpoch?: symbol; rawLineEnd?: Vector;
+      assistedDrawing?: boolean; shapeEpoch?: symbol; penEpoch?: symbol; rawLineEnd?: Vector; stickyGeometry?: StickyGeometry;
       connector?: { epoch: symbol; from: VisitorConnectorAnchor; hoveredId?: string; to?: VisitorConnectorAnchor };
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
 
@@ -2243,8 +2243,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const from = action.connector && objects.get(action.connector.from.objectId);
       const to = action.connector?.to && objects.get(action.connector.to.objectId);
       const preview = from ? visitorConnectorObject(action.id, from, action.end, to)
-        : action.type === 'sticky' && paletteGeometry.current
-          ? drawnPaletteSticky(action, paletteGeometry.current, color, isCreationClick(action, camera.zoom))
+        : action.stickyGeometry
+          ? drawnPaletteSticky(action, action.stickyGeometry, color, isCreationClick(action, camera.zoom))
           : makeObject(action.type, action.id, action.start, action.end, color, action.path, false, shape, action.strokeStyle);
       if (dimensionsLabel && !isCreationClick(action, camera.zoom)) measuredShape = preview;
       context.globalAlpha = 0.72;
@@ -3305,13 +3305,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const obsoleteResize = active?.kind === 'resize' && active.note
       && (!props.canEdit || props.tool !== 'select' || !sameNoteResizeTarget(active.note, noteResizeTarget));
     const obsoleteStickyResize = active?.kind === 'resize' && active.selection && !stickyResizeSelectionCurrent(active.selection);
+    const obsoleteStickyCreation = active?.kind === 'create' && active.type === 'sticky'
+      && (!props.canEdit || props.tool !== 'sticky');
     const obsoleteShape = active?.kind === 'create' && active.shapeEpoch && active.shapeEpoch !== basicShapesEpoch
       || active?.kind === 'move' && active.observations && [...active.observations.values()].some(observed =>
         observed.objectType && observed.connectionEpoch !== basicShapesEpoch);
     const obsoleteConnector = active?.kind === 'create' && active.connector
       && (!props.canEdit || props.tool !== 'connector' || !connectorGestureCurrent(active.connector));
     const obsoletePen = active?.kind === 'create' && active.penEpoch && active.penEpoch !== penEpoch;
-    if (obsoleteResize || obsoleteStickyResize || obsoleteShape || obsoleteConnector || obsoletePen) {
+    if (obsoleteResize || obsoleteStickyResize || obsoleteStickyCreation || obsoleteShape || obsoleteConnector || obsoletePen) {
       resetCameraGesture(canvas);
       if (obsoleteStickyResize && props.canEdit) props.onInteractionError?.('La sélection a changé pendant le redimensionnement. Réessayez.');
       requestDraw();
@@ -5379,6 +5381,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const from = source && connector?.anchor(source.id);
       if (guestConnector && !from) { resetCameraGesture(canvas); return; }
       interaction.current = { kind: 'create', id: crypto.randomUUID(), type: tool, start: origin, end: origin, path: [start], strokeStyle, snap, shapeEpoch,
+        ...(tool === 'sticky' && !current.current.notePermissions && { stickyGeometry: paletteGeometry.current ?? defaultStickyDimensions }),
         ...(tool === 'line' || tool === 'arrow' ? { rawLineEnd: start } : {}),
         penEpoch: currentPenEpoch,
         ...(connector && from && { connector: { epoch: connector.epoch, from } }),
@@ -6000,10 +6003,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (permissions && action.type === 'pen' && (!action.penEpoch || action.penEpoch !== permissions.penEpoch)) return;
       if (action.rawLineEnd) updateLineEnd(action, toWorld(localPoint(event, canvas), viewport.current), event.shiftKey);
       const click = isCreationClick(action, viewport.current.zoom);
-      if (action.type === 'sticky' && paletteGeometry.current) {
+      if (action.type === 'sticky' && current.current.tool !== 'sticky') return;
+      if (action.type === 'sticky' && !permissions) {
         // The raw pointer chooses the grid. Snapping affects only the note's free position and size.
         const point = action.snap?.pointer ?? action.start;
-        const note = drawnPaletteSticky(action, paletteGeometry.current, color, click);
+        const note = drawnPaletteSticky(action, action.stickyGeometry ?? defaultStickyDimensions, color, click);
         if (createStickyOnCanvas(point, note) === 'canvas') onToolChange('select');
         return;
       }
