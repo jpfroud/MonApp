@@ -1674,6 +1674,8 @@ interface HistoryEntry {
   richCell?: { draftScope: string; op: BoardRichCellOperation; originalRevision: number; previousRevision?: number };
   richSelection?: { kind: 'create' | 'delete'; scene: ClipboardScene; scope: string; cutGrid?: true; cutSketch?: true; localRecovery?: true };
 }
+type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionObject['type'] };
+type ConversionAttempt = { input: BoardObjectConversionInput; order: number; options: ConversionOptions };
 type TableIndependentCopyAttempt = {
   command: TableIndependentCopyCommand;
   objectId: string;
@@ -3128,6 +3130,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }>();
   const gridHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string } | undefined>(undefined);
   const [noteClusterBusy, setNoteClusterBusy] = useState(false);
+  const conversionAttempt = useRef<ConversionAttempt>(undefined);
+  const conversionFlight = useRef<AbortController>(undefined);
+  const [pendingConversion, setPendingConversion] = useState<ConversionAttempt>();
+  const discardConversion = useCallback(() => {
+    conversionAttempt.current = undefined;
+    conversionFlight.current?.abort();
+    conversionFlight.current = undefined;
+    setPendingConversion(undefined);
+  }, []);
   const connectorStepWriting = useRef<AbortController | null>(null);
   const [connectorStepBusy, setConnectorStepBusy] = useState(false);
   const connectorStepRetry = useRef<ConnectorStepAttempt>(undefined);
@@ -4179,6 +4190,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.outbox = null;
       state.draftScope = undefined;
       invalidateRichTextScope();
+      discardConversion();
       discardConnectorStep();
       activityResultAttempts.clear();
       recoveryAttempts.current.clear();
@@ -4258,6 +4270,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (revoked) discardDrafts();
       else {
         invalidateRichTextScope();
+        discardConversion();
         discardConnectorStep();
       }
       releaseOutboxKey();
@@ -5462,7 +5475,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       socket.current = null;
     };
   }, [initialBoard.id, user.id, refresh, publishScene, dispatchPending, publishView, changeFollowing, sync, warnDraftStorage, inbox.refresh, onSessionEnded, confirmRecovery, discardConnectorStep,
-    discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
+    discardConversion, discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
     applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, dismissBoardCall, sendBoardCall, updateReplicationAccess,
     clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft, receiveWorkshopTools]);
 
@@ -7115,8 +7128,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const shapeCopyAttempt = useRef<WorkshopCopyAttempt | undefined>(undefined);
   const [unconfirmedCopy, setUnconfirmedCopy] = useState<WorkshopCopyAttempt>();
   const shapeCopyFlight = useRef<AbortController | undefined>(undefined);
-  const conversionAttempt = useRef<{ input: BoardObjectConversionInput; order: number } | undefined>(undefined);
-  const conversionFlight = useRef<AbortController | undefined>(undefined);
   const [placedShapeCopy, setPlacedShapeCopy] = useState<{
     objectIds: string[]; revision: number; scope: string; epoch: number; selection: typeof selectionContext.current;
   }>();
@@ -7379,8 +7390,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return sendWorkshopCopy({ order: ++sync.historyOrder, sourceIds, input, redo, selection: selectionContext.current });
   }, [sendWorkshopCopy, sync]);
 
-  const convertSelectedObject = useCallback(async (objectId: string, expectedType: ConversionObject['type'],
-    { direction, history, destination }: { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionObject['type'] }) => {
+  const convertSelectedObject = useCallback(async (objectId: string, expectedType: ConversionObject['type'], options: ConversionOptions) => {
+    const { direction, history, destination } = options;
     const saved = history?.objectConversion;
     const scope = sync.draftScope;
     const target = saved?.previousType ?? destination;
@@ -7407,8 +7418,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const currentObject = sync.objects.get(objectId);
     const moveFrom = direction === 'undo' ? setUndoHistory : setRedoHistory;
     let attempt = conversionAttempt.current;
-    if (attempt?.input.draftScope !== scope) attempt = undefined;
-    if (attempt && (attempt.input.currentObject.id !== objectId || attempt.input.previousId !== saved?.requestId || attempt.input.target !== target)) {
+    if (attempt && (attempt.input.draftScope !== scope || attempt.input.currentObject.id !== objectId
+      || attempt.input.currentObject.type !== expectedType || attempt.input.target !== target
+      || attempt.options.history !== history || attempt.options.direction !== direction)) {
       setNotice('Confirmez d’abord la dernière conversion.');
       return;
     }
@@ -7418,7 +7430,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setNotice('L’objet a changé ou ne peut plus être converti.');
         return;
       }
-      attempt = { order: ++sync.historyOrder, input: { requestId: crypto.randomUUID(), draftScope: scope,
+      attempt = { order: ++sync.historyOrder, options, input: { requestId: crypto.randomUUID(), draftScope: scope,
         observedRevision: sync.revision, currentObject, currentFormat: sync.richTextFormats.get(objectId) ?? null,
         target, ...(saved && { previousId: saved.requestId }) } };
     }
@@ -7427,8 +7439,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const connection = socket.current;
     conversionAttempt.current = attempt;
     conversionFlight.current = flight;
+    setPendingConversion(undefined);
     const current = () => !flight.signal.aborted && conversionAttempt.current === attempt && sync.draftScope === scope
-      && !sync.terminal && socket.current === connection;
+      && !sync.terminal && sync.ready && sync.writeAllowed && socket.current === connection && connection.readyState === WebSocket.OPEN;
     try {
       for (let retry = true; ; retry = false) {
         try {
@@ -7461,15 +7474,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             if (history && (code === 'object_conversion_changed' || code === 'object_conversion_unavailable')) {
               moveFrom(entries => entries.filter(item => item !== history));
             }
-          }
-          if (definitive || !retry) {
             setNotice(errorText(error));
             return;
           }
+          if (!retry) return;
         }
       }
     } finally {
-      if (conversionFlight.current === flight) conversionFlight.current = undefined;
+      if (conversionFlight.current === flight) {
+        conversionFlight.current = undefined;
+        // The socket may already have changed the object's type. Its old menu action can no longer confirm this receipt.
+        if (conversionAttempt.current === attempt && sync.draftScope === scope && !sync.terminal) setPendingConversion(attempt);
+      }
     }
   }, [canEdit, hasRichTextWork, linkedCopyIds, navigationFrame, noteClusterPath, presenting, sync, user.id, workshopToolAllowed]);
 
@@ -13105,6 +13121,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <button type="button" className="button button-secondary"
         aria-disabled={status !== 'live' || privateRoundActive || !canReplicateContent}
         onClick={() => void writeConnectorStep(pendingConnectorStep)}>Confirmer la commande</button>
+    </div> : pendingConversion && pendingConversion.input.draftScope === sync.draftScope ? <div className="toast">
+      <span role="status">{notice || 'La conversion reste à confirmer.'}</span>
+      <button type="button" className="button button-secondary"
+        disabled={!canEdit || status !== 'live' || privateRoundActive || presenting || Boolean(navigationFrame)}
+        onClick={() => {
+          if (conversionAttempt.current !== pendingConversion) return;
+          setNotice('');
+          const { id, type } = pendingConversion.input.currentObject;
+          void convertSelectedObject(id, type, pendingConversion.options);
+        }}>Confirmer la conversion</button>
     </div> : unconfirmedCopy && unconfirmedCopy.input.draftScope === sync.draftScope && !dialog && canReplicateSelection && !privateRoundActive
       ? <div className="toast">
         <span role="status">{notice || 'La confirmation du serveur n’a pas été reçue.'}</span>{' '}
