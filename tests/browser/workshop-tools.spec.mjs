@@ -304,8 +304,8 @@ test('the menu and shortcut duplicate an existing shape while its creation tool 
   } finally { await context.close(); }
 });
 
-test('workshop paste centers a mixed keyboard copy and places a single rich shape at the menu pointer', async ({ browser, baseURL, page, browserName }) => {
-  const context = await browser.newContext({ baseURL });
+async function workshopPasteFixture({ browser, baseURL, page, browserName, serviceWorkers }, run) {
+  const context = await browser.newContext({ baseURL, serviceWorkers });
   try {
     if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin });
     const editor = await context.newPage();
@@ -332,6 +332,25 @@ test('workshop paste centers a mixed keyboard copy and places a single rich shap
     expect(activate.status()).toBe(200);
     await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
     const canvas = editor.getByTestId('board-canvas');
+    const bounds = await canvas.boundingBox();
+    const right = (x, y) => canvas.click({ button: 'right', position: { x: bounds.width / 2 + x, y: bounds.height / 2 + y } });
+    const prepareMenuClipboard = async () => {
+      if (browserName !== 'chromium') await editor.evaluate(() => {
+        let text;
+        Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async value => { text = value; } });
+        Object.defineProperty(navigator.clipboard, 'read', { configurable: true, value: async () => [{
+          types: ['text/plain'], getType: () => new Blob([text], { type: 'text/plain' }),
+        }] });
+      });
+    };
+    await run({ before, scene, canvas, editor, path, headers, shape, note, format, right, prepareMenuClipboard });
+  } finally { await context.close(); }
+}
+
+test('workshop paste keeps the keyboard copy through a dialog and places a single rich shape at the menu pointer', async ({ browser, baseURL, page, browserName }) => {
+  await workshopPasteFixture({ browser, baseURL, page, browserName }, async ({
+    before, scene, canvas, editor, path, headers, shape, note, format, right, prepareMenuClipboard,
+  }) => {
     const undo = async () => {
       await button(editor, 'Annuler (Ctrl+Z)').click();
       await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
@@ -363,6 +382,11 @@ test('workshop paste centers a mixed keyboard copy and places a single rich shap
     const prepared = editor.waitForResponse(response => response.url().endsWith('/workshop/duplicate-shapes'));
     await canvas.press('Control+c');
     expect((await prepared).status()).toBe(200);
+    await button(editor, 'Raccourcis clavier').click();
+    const shortcuts = editor.getByRole('dialog', { name: 'Raccourcis clavier' });
+    await expect(shortcuts).toBeVisible();
+    await editor.keyboard.press('Escape');
+    await expect(shortcuts).toHaveCount(0);
     await canvas.press('Control+v');
     const first = await expectPaste(2, -190, -130);
     await undo();
@@ -370,15 +394,7 @@ test('workshop paste centers a mixed keyboard copy and places a single rich shap
     expect(await expectPaste(2, -190, -130)).not.toBe(first);
     await undo();
 
-    if (browserName !== 'chromium') await editor.evaluate(() => {
-      let text;
-      Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async value => { text = value; } });
-      Object.defineProperty(navigator.clipboard, 'read', { configurable: true, value: async () => [{
-        types: ['text/plain'], getType: () => new Blob([text], { type: 'text/plain' }),
-      }] });
-    });
-    const bounds = await canvas.boundingBox();
-    const right = (x, y) => canvas.click({ button: 'right', position: { x: bounds.width / 2 + x, y: bounds.height / 2 + y } });
+    await prepareMenuClipboard();
     await right(-250, -50);
     await editor.getByRole('menuitem', { name: 'Copier', exact: true }).click();
     await expect(editor.getByText('Sélection copiée.', { exact: true })).toBeVisible();
@@ -399,7 +415,67 @@ test('workshop paste centers a mixed keyboard copy and places a single rich shap
     }, shape);
     await expect(editor.getByText(/copiez-les de nouveau dans cet onglet/u)).toBeVisible();
     expect((await scene()).revision).toBe(revision);
-  } finally { await context.close(); }
+  });
+});
+
+test('workshop paste resumes the original request after two lost replies and a different copy', async ({ browser, baseURL, page, browserName }) => {
+  // Let Playwright intercept the two replies directly, including on WebKit.
+  await workshopPasteFixture({ browser, baseURL, page, browserName, serviceWorkers: 'block' }, async ({ before, scene, canvas, editor, right, prepareMenuClipboard }) => {
+    await prepareMenuClipboard();
+    const commands = [];
+    const statuses = [];
+    await editor.route('**/workshop/duplicate-shapes', async route => {
+      const input = route.request().postDataJSON();
+      if (!input.paste || input.paste === true) return route.continue();
+      commands.push(input);
+      const result = await route.fetch();
+      statuses.push(result.status());
+      if (commands.length <= 2) await route.abort();
+      else await route.fulfill({ response: result });
+    });
+    const copy = async () => {
+      const prepared = editor.waitForResponse(response => response.url().endsWith('/workshop/duplicate-shapes')
+        && Boolean(response.request().postDataJSON().preparePaste));
+      await right(-250, -50);
+      await editor.getByRole('menuitem', { name: 'Copier', exact: true }).click();
+      expect((await prepared).status()).toBe(200);
+      await expect(editor.getByText('Sélection copiée.', { exact: true })).toBeVisible();
+    };
+    const paste = async (x, y) => {
+      await right(x, y);
+      await editor.getByRole('menuitem', { name: 'Coller ici', exact: true }).click();
+    };
+    await copy();
+    await paste(204, -61);
+    await expect.poll(() => statuses).toEqual([201, 200]);
+    const once = await scene();
+    expect(once.revision).toBe(before.revision + 1);
+    await canvas.press('Control+a');
+    await copy();
+    const resume = button(editor, 'Confirmer le collage');
+    await expect(resume).toBeEnabled();
+    await resume.press('Enter');
+    await expect(resume).toHaveCount(0);
+    await expect.poll(() => statuses).toEqual([201, 200, 200]);
+    await expect(editor.getByText('Collage confirmé.', { exact: true })).toBeVisible();
+    expect(commands[1]).toEqual(commands[0]);
+    expect(commands[2]).toEqual(commands[0]);
+    expect(await scene()).toEqual(once);
+    await paste(220, 110);
+    await expect.poll(async () => (await scene()).revision).toBe(once.revision + 3);
+    expect(commands[3].items).toHaveLength(3);
+    await button(editor, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await scene()).objects).toEqual(once.objects);
+    await button(editor, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+    await expect(button(editor, 'Annuler (Ctrl+Z)')).toBeDisabled();
+    await button(editor, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(async () => (await scene()).objects.length).toBe(3);
+    const { id, ...placed } = once.objects.at(-1);
+    const restored = (await scene()).objects.at(-1);
+    expect(restored).toMatchObject(placed);
+    expect(restored.id).not.toBe(id);
+  });
 });
 
 for (const [scenario, shapesGrouped, textPlacement] of [
