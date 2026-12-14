@@ -1,0 +1,89 @@
+import type { BoardObject } from './model';
+
+export type LayerStepGuard = {
+  objectId: string; neighborId: string; direction: 1 | -1;
+  observedRevision: number; originRevision: number;
+};
+type Rank = { objectId: string; patch: { layer: number } };
+export type LayerStep = { guard: LayerStepGuard; changes: Rank[] };
+
+const limit = 1e8;
+const batchLimit = 200;
+
+function independent(object: BoardObject) {
+  return !object.groupId && !object.frameParentId && !object.mindMapParentId && object.opacity !== 0;
+}
+
+// Work in the direction of the move. Stable sorting makes creation order the tie breaker.
+function cross(ordered: BoardObject[], index: number, direction: 1 | -1, creation: Map<string, number>,
+  editable: (object: BoardObject) => boolean): Rank[] | undefined {
+  const moving = ordered[index];
+  const crossed = ordered[index + direction];
+  const rank = (object: BoardObject) => direction * (object.layer ?? 0);
+  const precedes = (a: BoardObject, b: BoardObject) => direction * (creation.get(a.id)! - creation.get(b.id)!) < 0;
+  const lower = rank(crossed);
+  if (!editable(moving)) return;
+  const block = [moving];
+  for (let size = 1; size <= batchLimit; size++) {
+    const next = ordered[index + direction * (size + 1)];
+    const upper = next ? rank(next) : Math.min(limit, lower + size + 1);
+    // When the next rank is tied, the selected object might already fit by creation order.
+    if (size === 1) {
+      for (const candidate of [lower + (upper - lower) / 2, lower, upper]) {
+        if (candidate === lower && !precedes(crossed, moving)) continue;
+        if (next && candidate === upper && !precedes(moving, next)) continue;
+        return [{ objectId: moving.id, patch: { layer: direction * candidate } }];
+      }
+    }
+    if (upper > lower && size > 1) {
+      // Only relabel the shortest contiguous run that fits into this gap.
+      const spacing = (upper - lower) / (size + 1);
+      const values = block.map((_, i) => lower + (i + 1) * spacing);
+      if (values.every((value, i) => value > (i ? values[i - 1] : lower) && value < upper)) {
+        return block.flatMap((object, i) => values[i] === rank(object) ? []
+          : [{ objectId: object.id, patch: { layer: direction * values[i] } }]);
+      }
+    }
+    if (!next || !editable(next)) break;
+    block.push(next);
+  }
+}
+
+// Input is the board's creation order, like the array sorted by the canvas.
+export function layerSteps(objects: readonly BoardObject[], target: BoardObject, revision: number,
+  excluded: (object: BoardObject) => boolean = () => false) {
+  const editable = (object: BoardObject) => independent(object) && !object.locked && !excluded(object);
+  if (!editable(target)) return {};
+  const creation = new Map<string, number>();
+  const ordered = objects.filter((object, i) => {
+    if ((object.type === 'frame') !== (target.type === 'frame')) return false;
+    creation.set(object.id, i);
+    return true;
+  }).sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
+  const index = ordered.findIndex(object => object.id === target.id);
+  if (index < 0) return {};
+  function plan(direction: 1 | -1): LayerStep | undefined {
+    const neighbor = ordered[index + direction];
+    if (!neighbor || !independent(neighbor) || excluded(neighbor)) return;
+    let changes = cross(ordered, index, direction, creation, editable);
+    if (changes?.length !== 1) {
+      const opposite = cross(ordered, index + direction, direction === 1 ? -1 : 1, creation, editable);
+      if (opposite && (!changes || opposite.length < changes.length)) changes = opposite;
+    }
+    // At opposite numeric limits there may only be space inside the pair itself.
+    if ((!changes || changes.length > 2) && editable(neighbor)) {
+      const first = target.layer ?? 0;
+      const last = neighbor.layer ?? 0;
+      const step = (last - first) / 3;
+      const a = first + step;
+      const b = last - step;
+      if (direction * (a - first) > 0 && direction * (b - a) > 0 && direction * (last - b) > 0) {
+        changes = [{ objectId: target.id, patch: { layer: b } }, { objectId: neighbor.id, patch: { layer: a } }];
+      }
+    }
+    if (!changes) return;
+    return { guard: { objectId: target.id, neighborId: neighbor.id, direction,
+      observedRevision: revision, originRevision: revision }, changes };
+  }
+  return { forward: plan(1), backward: plan(-1) };
+}

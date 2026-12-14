@@ -52,6 +52,7 @@ import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas
 import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
+import { checkLayerStepOrder, layerStepChanged } from './layer-step.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
@@ -594,6 +595,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       LEFT JOIN organization_board_grants g ON g.board_id = m.board_id AND g.user_id = m.user_id
       WHERE m.board_id = ? ORDER BY m.role <> 'owner', u.name, u.id`,
     boardObjects: 'SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 ORDER BY created_revision, id',
+    layerRanks: `SELECT id, coalesce(json_extract(payload, '$.layer'), 0) AS layer FROM board_objects
+      WHERE board_id = ? AND deleted = 0 AND (json_extract(payload, '$.type') = 'frame') = ? ORDER BY created_revision, id`,
     visibleTextBackgrounds: `SELECT t.object_id AS objectId, t.color FROM board_text_backgrounds AS t
       JOIN board_objects AS o ON o.board_id = t.board_id AND o.id = t.object_id AND o.created_revision = t.generation
       WHERE t.board_id = ? AND t.applied_revision <= ? AND o.deleted = 0 AND NOT EXISTS (
@@ -866,6 +869,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function previousRejection(code) {
+    if (code === 'layer_step_changed') return layerStepChanged();
     if (code === 'workshop_tool_restricted') return workshopToolRestriction();
     if (code === 'rich_copy_recovery_unavailable') return richCopyRecoveryUnavailable();
     if (code === 'grid_cut_recovery_expired') return gridCutRecoveryExpired();
@@ -910,6 +914,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function isTerminalFailure(error) {
     return error instanceof RequestError && (terminalOperationErrors.has(error.code) || error.code === 'workshop_tool_restricted'
+      || error.code === 'layer_step_changed'
       || error.code === 'frame_drop_private_workshop' || error.code === 'sticky_appearance_private_workshop' || error.code === 'grid_area_managed'
       || error.code === 'sticky_fill_changed' || error.code === 'sticky_text_size_changed' || error.code === 'text_background_changed'
       || error.code === 'sticky_sketch_changed' || error.code === 'sticky_sketch_private_workshop'
@@ -4310,7 +4315,30 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
-  function writeOperationBatch(board, userId, operations, id, scope, { connectedShape, richCopy, frameDropBatch, imageSizeBatch } = {}) {
+  function checkLayerStepBatch(board, batch) {
+    const { objectId, neighborId, observedRevision, originRevision } = batch.guard;
+    if (board.revision !== observedRevision) throw layerStepChanged();
+    const writes = new Set(batch.operations.map(operation => operation.objectId));
+    let frames;
+    for (const id of new Set([objectId, neighborId, ...writes])) {
+      const row = statement.objectById.get(board.id, id);
+      if (!row || row.deleted || row.created_revision > originRevision) throw layerStepChanged();
+      const object = JSON.parse(row.payload);
+      const frame = object.type === 'frame';
+      if (id === objectId) frames = frame;
+      if (frames !== frame || object.groupId || object.frameParentId || object.mindMapParentId || object.opacity === 0) {
+        throw layerStepChanged();
+      }
+      if (boardSyncedCopies.isLinked(board.id, id, row.created_revision)) throw syncedCopyReadOnly();
+      if (id === objectId || writes.has(id)) {
+        if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+        facilitatorLocks.requireMutable(board.id, id);
+      }
+    }
+    checkLayerStepOrder(statement.layerRanks.all(board.id, Number(frames)), batch);
+  }
+
+  function writeOperationBatch(board, userId, operations, id, scope, { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch } = {}) {
     const boardId = board.id;
     const stickyFormat = stickyFormattingBatch(operations);
     // A frame drop uses the first operation ID as its batch ID. Its per-operation receipts also hold terminal rejections.
@@ -4321,6 +4349,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     try {
       const frameDropBatchHash = frameDropBatch && createHash('sha256').update(signature([id, operations])).digest('hex');
       const imageSizeBatchHash = imageSizeBatch && createHash('sha256').update(signature([id, scope, imageSizeBatch])).digest('hex');
+      const layerStepBatchHash = layerStepBatch && createHash('sha256').update(signature([id, scope, layerStepBatch])).digest('hex');
       const stickyFormatHash = stickyFormat && {
         [stickyFormat.guard === 'stickyFill' ? 'stickyFillBatchHash' : 'stickyTextSizeBatchHash']:
           createHash('sha256').update(signature([id, operations])).digest('hex'),
@@ -4347,6 +4376,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const payload = richCopy ? richPayload(gridProof && { ...gridProof, ...(cut ? { cut } : generation) })
           : frameDropBatchHash ? operationSignature({ ...operation, frameDropBatchHash })
             : imageSizeBatchHash ? operationSignature({ ...operation, imageSizeBatchHash })
+            : layerStepBatchHash ? operationSignature({ ...operation, layerStepBatchHash })
             : stickyFormatHash ? operationSignature({ ...operation, ...stickyFormatHash }) : undefined;
         // Exact old receipts remain replayable, but every fresh cut publishes the new proof.
         const previousPayload = cut ? richPayload({ ...gridProof, ...generation, cutScopeHash,
@@ -4385,6 +4415,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       if (isFormattingUpdate(operations[0]) && replicationRestricted(board)) throw formattingRestricted();
       if (imageSizeBatch) checkImageSizeBatch(board, imageSizeBatch);
+      if (layerStepBatch) checkLayerStepBatch(board, layerStepBatch);
       if (frameDropBatch) checkFrameDropBatch(board, frameDropBatch);
       const validatedFrameBatch = !frameDropBatch && checkFrameBatch(board, operations, stickyFormat);
       const time = revisionTime();
@@ -6001,6 +6032,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (privateWorkshop.isActive(boardId)) throw stickyAppearanceWorkshop();
         if (replicationRestricted(board)) throw formattingRestricted();
         return writeOperationBatch(board, userId, operations, id, scope);
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    applyLayerStepBatch(boardId, userId, batch, id, scope, sessionHash, principal) {
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+        if (privateWorkshop.isActive(boardId)) {
+          throw new RequestError(409, 'layer_step_unavailable', 'Quittez l’atelier privé pour changer de niveau.');
+        }
+        return writeOperationBatch(board, userId, batch.operations, id, scope, { layerStepBatch: batch });
       });
       if (result.rejection) throw result.rejection;
       return result;

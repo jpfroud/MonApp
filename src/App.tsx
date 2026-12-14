@@ -107,6 +107,7 @@ import { cardDates, defaultCardFields, hasCardDates, isCard, stripCardAssignee, 
 import { cardMirrorSource, isCardMirror, isPlanningCard, mirroredCardFields, resolveCardMirror } from './card-mirrors';
 import { BoardOutbox, clearBoardDrafts, forgetDraftKey, usesRowFormula, usesRowRelations, type DraftEntry } from './board-outbox';
 import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLocalDataKey } from './board-local-data-key';
+import { layerSteps, type LayerStep, type LayerStepGuard } from './layer-step';
 import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
 import { clipboardSelectionCenter, containsStickySketch, copyClipboardScene, copyObjects, detachExternalLinks, matchesClipboardScene, readClipboardScene, writeClipboardScene, type ClipboardScene } from './clipboard';
 import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
@@ -1651,7 +1652,10 @@ type ConnectorStepAttempt = {
   accept: (receipt: ConnectorStepReceipt, propertyFocusFrom: Element | null) => void;
   conflict?: (message: string) => void;
 };
+type LayerStepCommand = { guard: LayerStepGuard; draftScope: string; pair: [number, number] };
+
 interface HistoryEntry {
+  layerStep?: LayerStepCommand;
   redo: OperationBody[];
   undo: OperationBody[];
   atomic: boolean;
@@ -1796,6 +1800,7 @@ type RichSelectionBatch = ({ kind: 'create'; scene: ClipboardScene; expectedDele
   localRecovery?: true; cutSketch?: true;
 };
 interface PendingBatch extends PendingCompletion {
+  layerStep?: LayerStepCommand;
   operations: BoardOperation[];
   connectedShape?: ConnectedShapeGuard;
   richSelection?: RichSelectionBatch;
@@ -1805,7 +1810,8 @@ interface PendingBatch extends PendingCompletion {
 }
 
 function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope?: string, connectedShape?: ConnectedShapeGuard,
-  richSelection?: RichSelectionBatch) {
+  richSelection?: RichSelectionBatch, layerStep?: LayerStepCommand) {
+  if (layerStep) return JSON.stringify({ type: 'op-batch-layer-step', id, draftScope, operations, layerStep: layerStep.guard });
   const gridAreas = richSelection?.scene.gridAreas;
   if (richSelection?.kind === 'create') return JSON.stringify({
     type: richSelection.noteDrag ? noteDragBatchType
@@ -1870,6 +1876,7 @@ interface SyncState {
   stickyLockBatches: boolean;
   stickyUnlockAll: boolean;
   imageSizeBatches: boolean;
+  layerStepBatches: boolean;
   tableIndependentCopies: boolean;
   objectTypeConversions: boolean;
   objectShapeConversions: boolean;
@@ -3458,7 +3465,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     presentationOutlineParagraphs: false, presentationOutlineFocus: false, presentationOutlineParagraphFocus: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false,
-    stickyUnlockAll: false, imageSizeBatches: false, tableIndependentCopies: false,
+    stickyUnlockAll: false, imageSizeBatches: false, layerStepBatches: false, tableIndependentCopies: false,
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
@@ -4038,6 +4045,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         refresh();
         continue;
       }
+      if (batchId && atomic?.layerStep && (!state.layerStepBatches || atomic.layerStep.draftScope !== state.draftScope)) {
+        const message = 'Reconnectez le tableau en édition à un serveur compatible avec les changements de niveau.';
+        rejectBatch(state, batchId, message, 'layer_step_unavailable');
+        setNotice(message);
+        refresh();
+        continue;
+      }
       if (batchId && atomic && !state.imageSizeBatches && atomic.operations.some(isImageSizeEdit)) {
         const message = 'Reconnectez le tableau à un serveur compatible avec la taille groupée des images.';
         rejectBatch(state, batchId, message, 'image_size_unavailable');
@@ -4085,7 +4099,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         break;
       }
       if (batchId && atomic) {
-        connection.send(atomicBatchMessage(batchId, atomic.operations, state.draftScope, atomic.connectedShape, atomic.richSelection));
+        connection.send(atomicBatchMessage(batchId, atomic.operations, state.draftScope, atomic.connectedShape, atomic.richSelection, atomic.layerStep));
         if (gridSelection) atomic.gridCopySent = true;
         for (const operation of atomic.operations) {
           if (state.pending.has(operation.id)) {
@@ -4244,6 +4258,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.stickyLockBatches = false;
       state.stickyUnlockAll = false;
       state.imageSizeBatches = false;
+      state.layerStepBatches = false;
       state.tableIndependentCopies = false;
       state.objectTypeConversions = false;
       state.objectShapeConversions = false;
@@ -4331,7 +4346,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const liveQuery = new URLSearchParams({
         canvasBounds: '1',
         workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
-        stickyLockBatches: '1', stickyUnlockAll: '1', imageSizeBatches: '1',
+        stickyLockBatches: '1', stickyUnlockAll: '1', imageSizeBatches: '1', layerStepBatches: '1',
         tableIndependentCopies: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
@@ -4584,6 +4599,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.stickyLockBatches = false;
         state.stickyUnlockAll = false;
         state.imageSizeBatches = false;
+        state.layerStepBatches = false;
         state.tableIndependentCopies = false;
         state.objectTypeConversions = false;
         state.objectShapeConversions = false;
@@ -4863,6 +4879,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.stickyLockBatches = data.stickyLockBatches === true;
             state.stickyUnlockAll = data.stickyUnlockAll === true;
             state.imageSizeBatches = data.imageSizeBatches === true;
+            state.layerStepBatches = data.layerStepBatches === true;
             state.tableIndependentCopies = data.tableIndependentCopies === true;
             if (!state.tableIndependentCopies) {
               setUndoHistory(entries => entries.filter(entry => !entry.tableIndependentCopy));
@@ -5495,7 +5512,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [reactions]);
 
   const enqueueOperations = useCallback((operations: BoardOperation[], track = true, atomic?: PendingCompletion & {
-    styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; richSelection?: RichSelectionBatch; waitForCommit?: boolean;
+    layerStep?: LayerStepCommand; styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; richSelection?: RichSelectionBatch; waitForCommit?: boolean;
   }, single?: PendingCompletion) => {
     if (!canEdit || replication.current.renewingSession || !sync.writeAllowed || !operations.length
       || !checkOrganizationProof.current()) return false;
@@ -5503,6 +5520,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ? !workshopCreationAllowed(op.object.type) || op.object.type === 'image' && !workshopToolAllowed('images')
       : op.kind === 'update' && Object.hasOwn(op.patch, 'url') && getProjectedObject(sync, op.objectId)?.type === 'image' && !workshopToolAllowed('images'))) {
       setNotice(workshopToolUnavailable);
+      return false;
+    }
+    const layerStep = atomic?.layerStep;
+    if (layerStep && (!sync.layerStepBatches || !sync.ready || !sync.draftScope || sync.draftScope !== layerStep.draftScope
+      || socket.current?.readyState !== WebSocket.OPEN || cursorChatPrivate.current || liveBreakoutSession.current
+      || presentationOpen || sharedPresentation || presentationOffer || sync.pending.size
+      || operations.some(operation => linkedCopyIds.has(operationObjectId(operation))))) {
+      setNotice('Attendez la synchronisation du tableau en édition pour changer de niveau.');
+      return false;
+    }
+    if (layerStep && layerStep.guard.observedRevision !== sync.revision) {
+      setNotice('Le tableau a changé. Vérifiez l’ordre des objets avant de réessayer.');
       return false;
     }
     const richSelection = atomic?.richSelection;
@@ -5647,7 +5676,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return false;
       }
       const limit = kind === 'update' && !frameDrop ? atomicUpdateMessageLimit : atomicLifecycleMessageLimit;
-      if (new TextEncoder().encode(atomicBatchMessage(batchId, operations, sync.draftScope, connectedShape, richSelection)).byteLength > limit) {
+      if (new TextEncoder().encode(atomicBatchMessage(batchId, operations, sync.draftScope, connectedShape, richSelection, layerStep)).byteLength > limit) {
         setNotice('Le lot dépasse la taille autorisée. Réduisez le nombre d’objets.');
         return false;
       }
@@ -5663,7 +5692,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const undo: OperationBody[] = [];
     const redo: OperationBody[] = [];
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
-    const outbox = connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
+    const outbox = layerStep || connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
       || stickyAppearance || stickySketch || stickySelectionFormat || zoneAppearance || richSelection || frameDrop || shapeRotation || textBackgroundEdit || imageSizing
       ? null : sync.outbox;
     let confirmed = Boolean(single);
@@ -5683,12 +5712,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           redo.push(forward);
         }
       }
-      addPending(sync, operation, previous, Boolean(diagramOperation || connectedShape || guardedDocument || compoundPrototype
+      addPending(sync, operation, previous, Boolean(layerStep || diagramOperation || connectedShape || guardedDocument || compoundPrototype
         || richSelection || stickySelectionFormat || textBackgroundEdit || imageSizing || atomic?.waitForCommit || single?.waitForCommit));
       if (outbox) sync.draftStatus.set(operation.id, 'writing');
     }
     const entry: HistoryEntry | null = undo.length ? { undo: undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder,
       ...(atomic?.styleBackground !== undefined && { copiedStyle: true }), ...(connectedShape && { connectedShape }),
+      ...(layerStep && { layerStep }),
       ...(richSelection && sync.draftScope && { richSelection: {
         kind: richSelection.kind, scene: richSelection.scene, scope: sync.draftScope,
         ...(cutGrid && { cutGrid }), ...(cutSketch && { cutSketch }), ...(localRecovery && { localRecovery }),
@@ -5702,7 +5732,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     };
     if (batchId && atomic) {
       sync.pendingBatches.set(batchId, {
-        operations, remaining: operations.length, connectedShape, richSelection,
+        operations, remaining: operations.length, connectedShape, richSelection, layerStep,
         accept: revision => { record(revision); atomic.accept?.(revision); }, reject: atomic.reject,
       });
       for (const operation of operations) sync.batchByOperation.set(operation.id, batchId);
@@ -7900,6 +7930,41 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [connectorAttachmentBusy, connectorAttachmentCurrent, noteClusterPath, sync, user.id]);
 
+  const changeLayerStepHistory = useCallback((entry: HistoryEntry, action: 'undo' | 'redo') => {
+    const command = entry.layerStep;
+    if (!command || !sync.ready || sync.pending.size) return;
+    const undo = action === 'undo';
+    const { guard, pair } = command;
+    const expected = new Map([[guard.objectId, pair[0]], [guard.neighborId, pair[1]]]);
+    for (const body of undo ? entry.redo : entry.undo) {
+      if (body.kind === 'update' && body.patch.layer !== undefined) expected.set(body.objectId, body.patch.layer);
+    }
+    const from = undo ? setUndoHistory : setRedoHistory;
+    const retire = () => from(history => history.filter(candidate => candidate !== entry));
+    if (command.draftScope !== sync.draftScope || [...expected].some(([id, rank]) => {
+      const current = sync.objects.get(id);
+      return !current || (current.layer ?? 0) !== rank;
+    })) {
+      retire();
+      setNotice('L’ordre des objets a changé. La dernière version confirmée reste en place.');
+      return;
+    }
+    const order = undo ? sync.historyOrder : ++sync.historyOrder;
+    const direction = undo ? (guard.direction === 1 ? -1 : 1) : guard.direction;
+    enqueueOperations(entry[action].map(body => replayOperation(body, members)), false, {
+      layerStep: { ...command, guard: { ...guard, direction, observedRevision: sync.revision } },
+      accept: () => {
+        retire();
+        if (undo) {
+          if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
+        } else setUndoHistory(history => [...history, { ...entry, order }].sort((a, b) => a.order - b.order).slice(-50));
+      },
+      reject: (_message, code) => {
+        if (code === 'layer_step_changed' || code === 'object_locked' || code && staleLayoutHistoryCodes.has(code)) retire();
+      },
+    });
+  }, [enqueueOperations, members, sync]);
+
   const performUndo = useCallback(() => {
     const entry = undoHistory.at(-1);
     if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
@@ -7918,6 +7983,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       void convertSelectedObject(entry.objectConversion.objectId, entry.objectConversion.type, { direction: 'undo', history: entry });
       return;
     }
+    if (entry.layerStep) { changeLayerStepHistory(entry, 'undo'); return; }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
     if (entry.stickyLockBatch) { changeStickyLockHistory(entry, 'undo'); return; }
     if (entry.stickyUnlockAll) { void changeStickyUnlockAll('undo', entry); return; }
@@ -7970,7 +8036,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
+  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     connectorAttachmentBusy,
     changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
     enqueueOperations, members, sync, undoHistory, writeConnectorAttachment]);
@@ -7988,6 +8054,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice('Le rétablissement du style exige un accès courant à la copie du tableau.');
       return;
     }
+    if (entry.layerStep) { changeLayerStepHistory(entry, 'redo'); return; }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'redo'); return; }
     if (entry.stickyLockBatch) {
       if ((entry.afterRevision ?? 0) <= sync.revision) changeStickyLockHistory(entry, 'redo');
@@ -8073,7 +8140,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
+  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     connectorAttachmentBusy,
     changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
     presenting, privateRoundActive, redoHistory, sync, writeConnectorAttachment]);
@@ -11345,6 +11412,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const shapeMenuTarget = boardContext?.shapeTargetSource && boardContext.objectId ? getProjectedObject(sync, boardContext.objectId) : undefined;
   const canExportSelectionImages = canReplicateContent && !presenting && !presentationOpen && !sharedPresentation && !presentationOffer
     && !privateRoundActive && !navigationFrame;
+  const layerStepEnabled = contextMenuEnabled && canEdit && status === 'live' && sync.ready && sync.writeAllowed
+    && sync.layerStepBatches && !sync.terminal && !sync.pending.size && !privateRoundActive && !breakoutSession
+    && !presentationOpen && !sharedPresentation && !presentationOffer && (panel === 'properties' || !!boardContext);
+  const steps = useMemo(() => layerStepEnabled && selected
+    ? layerSteps(objects, selected, revision, object => mindMapView.hidden.has(object.id) || linkedCopyIds.has(object.id))
+    : {}, [layerStepEnabled, selected, objects, revision, mindMapView.hidden, linkedCopyIds]);
+  function executeLayerStep({ guard, changes }: LayerStep) {
+    if (!layerStepEnabled || !sync.draftScope || selected?.id !== guard.objectId) return;
+    const pair = [guard.objectId, guard.neighborId].map(id => sync.objects.get(id)?.layer ?? 0);
+    enqueueOperations(changes.map(change => newOperation({ kind: 'update', ...change })), true, {
+      layerStep: { guard, draftScope: sync.draftScope, pair: [pair[0], pair[1]] },
+    });
+  }
   const arrangementUnits = arrangementUnitCount(arrangementSelection);
   const canArrangeSelected = contextMenuEnabled && canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
     && !privateRoundActive && !navigationFrame
@@ -12063,6 +12143,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           () => void changeNoteEditorBadges(selection.map(object => object.id), show));
       }
       if (canEdit && selection.every(object => !object.locked)) {
+        const { forward, backward } = steps;
+        if (single && forward) add('Ordre', 'Avancer d’un niveau', 'layers', () => executeLayerStep(forward));
+        if (single && backward) add('Ordre', 'Reculer d’un niveau', 'layers', () => executeLayerStep(backward));
         add('Ordre', 'Mettre au premier plan', 'layers', () => executeArrangement('front'));
         add('Ordre', 'Mettre à l’arrière-plan', 'layers', () => executeArrangement('back'));
       }
@@ -13025,6 +13108,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             cancelCanvasLink={prototypeLink ? () => finishPrototypeLink(prototypeLink) : undefined}/> : null}
           arrangement={arrangementSelection.length ? <>
             <ArrangementControls selection={arrangementSelection} pending={arrangementPending}
+              forward={steps.forward} backward={steps.backward} step={executeLayerStep}
               packingIssue={packingLayout?.ok === false ? packingLayout.error.message : undefined} run={executeArrangement}/>
             {canClusterNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
               onClick={event => openNoteCluster(event.currentTarget)}><Icon name="frame" size={15}/> Regrouper dans un cadre</button>}
@@ -14063,7 +14147,8 @@ const packingCommands: ReadonlyArray<[PackingArrangement, string]> = [
   ['pack-grid', 'Ranger en grille'], ['pack-type', 'Ranger par type'],
 ];
 
-function ArrangementControls({ selection, pending, packingIssue, run }: {
+function ArrangementControls({ selection, pending, packingIssue, run, forward, backward, step }: {
+  forward?: LayerStep; backward?: LayerStep; step: (plan: LayerStep) => void;
   selection: BoardObject[]; pending: boolean; packingIssue?: string; run: (command: Arrangement) => void;
 }) {
   const units = arrangementUnitCount(selection);
@@ -14093,6 +14178,10 @@ function ArrangementControls({ selection, pending, packingIssue, run }: {
       <button type="button" className="button button-secondary" onClick={() => run('spread-y')}>Espacer verticalement</button>
     </div>}
     <div className="arrangement-buttons" role="group" aria-label="Ordre des calques">
+      {(forward || backward) && <>
+        <button type="button" className="button button-secondary" disabled={!forward} onClick={() => forward && step(forward)}>Avancer d’un niveau</button>
+        <button type="button" className="button button-secondary" disabled={!backward} onClick={() => backward && step(backward)}>Reculer d’un niveau</button>
+      </>}
       <button type="button" className="button button-secondary" onClick={() => run('front')}>Premier plan</button>
       <button type="button" className="button button-secondary" onClick={() => run('back')}>Arrière-plan</button>
     </div>

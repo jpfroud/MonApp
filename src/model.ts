@@ -429,6 +429,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     stickyLockBatches?: true;
     stickyUnlockAll?: true;
     imageSizeBatches?: true;
+    layerStepBatches?: true;
     tableIndependentCopies?: true;
     objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)

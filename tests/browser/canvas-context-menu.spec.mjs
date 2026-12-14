@@ -279,6 +279,51 @@ test('a letter finds and cycles matching context actions without invoking them',
   expect(writes).toEqual([]);
 });
 
+test('a single layer step preserves ties through properties, undo, redo and a concurrent edit', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const peer = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Ordre'), registerByApi(peer, 'Luc Ordre')]);
+    const objects = [...'ABCD'].map((name, i) => ({ ...rectangle(name, i * 185 - 365), layer: 0 }));
+    const boardId = await makeBoard(page, 'Déplacement d’un niveau', objects);
+    await grantByApi(page, boardId, email, 'editor');
+    const [{ canvas, view, writes }, other] = await Promise.all([openBoard(page, boardId), openBoard(peer, boardId)]);
+    const initial = await snapshot(page, boardId);
+    const order = async () => {
+      const current = await snapshot(page, boardId);
+      return current.objects.sort((a, b) => a.layer - b.layer).map(object => object.text).join('');
+    };
+    const point = { x: -100, y: 0 };
+    const button = name => page.getByRole('button', { name, exact: true });
+    const undo = button('Annuler (Ctrl+Z)');
+    await rightAt(canvas, view(), point);
+    await action(objectActions(page), 'Avancer d’un niveau').click();
+    await expect.poll(order).toBe('ACBD');
+    const moved = await snapshot(page, boardId);
+    expect(moved.revision).toBe(initial.revision + 2);
+    await undo.click();
+    await expect.poll(async () => (await snapshot(page, boardId)).objects).toEqual(initial.objects);
+    await button('Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(async () => (await snapshot(page, boardId)).objects).toEqual(moved.objects);
+    await rightAt(canvas, view(), point);
+    await action(objectActions(page), 'Propriétés').click();
+    await button('Reculer d’un niveau').click();
+    await expect.poll(order).toBe('ABCD');
+    await undo.click();
+    await expect.poll(order).toBe('ACBD');
+
+    await other.canvas.click({ position: await positionAt(other.canvas, other.view(), point) });
+    await other.canvas.press('Control+]');
+    await expect.poll(order).toBe('ACDB');
+    await expect(button('Avancer d’un niveau')).toBeDisabled();
+    const changed = await snapshot(page, boardId);
+    await undo.click();
+    await expect(page.getByText('L’ordre des objets a changé. La dernière version confirmée reste en place.', { exact: true })).toBeVisible();
+    expect(await snapshot(page, boardId)).toEqual(changed);
+    expect(writes).toEqual(Array(5).fill('op-batch-layer-step'));
+  } finally { await context.close(); }
+});
+
 test('layer shortcuts reorder a focused canvas selection and leave viewers and text fields alone', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
@@ -297,6 +342,11 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
     const layer = async () => (await snapshot(page, boardId)).objects.find(object => object.id === moved.id).layer;
     const initial = await snapshot(page, boardId);
     await focusSelection(readerBoard);
+    await readerBoard.canvas.press('Shift+F10');
+    await expect(objectActions(reader)).toBeVisible();
+    await expect(action(objectActions(reader), 'Avancer d’un niveau')).toHaveCount(0);
+    await expect(action(objectActions(reader), 'Reculer d’un niveau')).toHaveCount(0);
+    await reader.keyboard.press('Escape');
     await readerBoard.canvas.press('Control+]');
     await readerBoard.canvas.press('Control+[');
     expect(await snapshot(page, boardId)).toEqual(initial);
