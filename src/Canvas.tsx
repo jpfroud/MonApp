@@ -1945,7 +1945,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const editedRequest = useRef<string | null>(null);
   const localLaser = useRef<VisibleLaserTrail[]>([]);
   const usedLaser = useRef(false);
-  const laserKey = useRef<{ code: string; timer?: number; stroke?: LaserStroke } | null>(null);
+  const laserKey = useRef<{ code: string; timer?: number; stroke?: LaserStroke; touchId?: number } | null>(null);
+  const laserClick = useRef(false);
+  const doubleClickStartedOnLaser = useRef(false);
   const objectGroups = useRef(new Map<string, CanvasGroup>());
   const images = useRef(new Map<string, HTMLImageElement>());
   const remoteCursors = useRef(new Map<string, Vector>());
@@ -5162,9 +5164,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
+    laserClick.current = false;
     if (laserKey.current) {
       if (event.button === 0) {
         event.preventDefault();
+        laserClick.current = true;
+        backgroundClick.current = false;
+        if (laserKey.current.touchId !== undefined) return;
+        if (event.pointerType === 'touch') laserKey.current.touchId = event.pointerId;
         activateLaserKey(event.currentTarget, localPoint(event, event.currentTarget));
         return;
       }
@@ -5527,11 +5534,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (trackedTouch) updateTouchCamera(event, touch);
       return;
     }
-    if (event.pointerType === 'touch' && !trackedTouch) return;
+    if (event.pointerType === 'touch' && !trackedTouch && laserKey.current?.touchId !== event.pointerId) return;
     if (activePointer.current !== null && activePointer.current !== event.pointerId) return;
     const screen = localPoint(event, event.currentTarget);
     if (laserKey.current && laserKey.current.timer === undefined) {
-      hoverResize.current = { screen, shift: event.shiftKey };
+      if (laserKey.current.touchId !== undefined && laserKey.current.touchId !== event.pointerId) return;
+      if (event.pointerType === 'mouse') hoverResize.current = { screen, shift: event.shiftKey };
       activateLaserKey(event.currentTarget, screen);
       return;
     }
@@ -5660,6 +5668,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function finishPointer(event: ReactPointerEvent<HTMLCanvasElement>, save: boolean) {
     const canvas = event.currentTarget;
     const { pointerId } = event;
+    const held = laserKey.current;
+    if (held?.touchId === pointerId) {
+      if (!save) { endLaserKey(canvas); return; }
+      activateLaserKey(canvas, localPoint(event, canvas));
+      if (held.stroke && current.current.canLaser) sendLaser(held.stroke, performance.now(), true);
+      held.touchId = undefined;
+      held.stroke = undefined;
+      return;
+    }
     const sketch = current.current.stickySketchMode;
     if (sketch) {
       const draft = stickySketchDraft.current;
@@ -6325,11 +6342,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         onPointerMove={onPointerMove}
         onPointerUp={(event) => finishPointer(event, true)}
         onPointerCancel={event => {
+          if (laserKey.current?.touchId !== undefined && laserKey.current.touchId !== event.pointerId) return;
           endLaserKey(event.currentTarget);
           finishPointer(event, false);
         }}
         onLostPointerCapture={(event) => finishPointer(event, false)}
         onPointerLeave={event => {
+          if (laserKey.current?.touchId !== undefined && laserKey.current.touchId !== event.pointerId) return;
           if (isSecondaryGesture(interaction.current) && !event.currentTarget.hasPointerCapture(event.pointerId)) {
             finishPointer(event, false);
           }
@@ -6351,6 +6370,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }}
         onClick={(event) => {
           if (event.detail === 1) {
+            doubleClickStartedOnLaser.current = laserClick.current;
             doubleClickStartedOnStickySketch.current = stickySketchClick.current;
             doubleClickStartedOnBackground.current = backgroundClick.current;
             doubleClickStartedOnReaction.current = reactionClick.current;
@@ -6358,8 +6378,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           }
         }}
         onDoubleClick={(event) => {
-          if (laserKey.current) return;
           if (textLinkPreview) setTextLinkPreview(null);
+          const usedLaserKey = doubleClickStartedOnLaser.current || laserClick.current || laserKey.current;
+          doubleClickStartedOnLaser.current = false;
           // Both clicks must be available to select the background. The first can place an object and switch tools.
           const clickedBackgroundTwice = doubleClickStartedOnBackground.current && backgroundClick.current;
           doubleClickStartedOnBackground.current = false;
@@ -6369,7 +6390,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           doubleClickStartedOnZoom.current = false;
           const usedSketch = doubleClickStartedOnStickySketch.current || stickySketchClick.current || current.current.stickySketchMode;
           doubleClickStartedOnStickySketch.current = false;
-          if (usedReaction || usedZoom || usedSketch) return;
+          if (usedLaserKey || usedReaction || usedZoom || usedSketch) return;
           const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onSelection, getStickySizeForDoubleClick } = current.current;
           if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);

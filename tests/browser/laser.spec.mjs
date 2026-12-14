@@ -222,6 +222,73 @@ test('holding H temporarily replaces the current tool and cancels without changi
   expect((await (await page.request.get(`/api/boards/${id}`)).json()).revision).toBe(0);
 });
 
+test('a double click containing a temporary laser click cannot create or edit a note', async ({ page }) => {
+  await registerByApi(page, 'Anne Double clic');
+  const id = await createBoardByApi(page, 'Laser et double clic');
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const editor = page.getByTestId('canvas-text-editor');
+  const box = await canvas.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const laserClick = async clickCount => {
+    await page.keyboard.down('h');
+    await page.mouse.down({ clickCount });
+    await page.keyboard.up('h');
+    await page.mouse.up({ clickCount });
+  };
+  await page.mouse.click(x, y);
+  await laserClick(2);
+  await expect(editor).toHaveCount(0);
+  await page.mouse.dblclick(x, y);
+  await expect(editor).toBeFocused();
+  await editor.fill('Note intacte');
+  await editor.press('Control+Enter');
+  await expect(editor).toHaveCount(0);
+  await canvas.focus();
+  await page.mouse.move(x + 25, y + 25);
+  await laserClick(1);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await expect(editor).toHaveCount(0);
+  await page.mouse.dblclick(x + 25, y + 25);
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue('Note intacte');
+});
+
+test('a touch stroke under H shares movement and ignores a second contact', async ({ page }) => {
+  await registerByApi(page, 'Anne Tactile');
+  const id = await createBoardByApi(page, 'Laser et toucher');
+  const sent = [];
+  traceLaser(page, `/api/boards/${id}/live`, 'framesent', message => sent.push(message));
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  await canvas.focus();
+  const box = await canvas.boundingBox();
+  const touch = (type, pointerId, dx) => canvas.dispatchEvent(type, {
+    pointerType: 'touch', pointerId, isPrimary: pointerId === 7, button: 0, buttons: type === 'pointerup' ? 0 : 1,
+    clientX: box.x + box.width / 2 + dx, clientY: box.y + box.height / 2,
+  });
+  await page.keyboard.down('h');
+  await touch('pointerdown', 7, 0);
+  await touch('pointermove', 7, 75);
+  await expect.poll(() => sent.at(-1)?.batches?.[0]?.count).toBeGreaterThan(1);
+  await touch('pointerdown', 8, 200);
+  await touch('pointermove', 8, 220);
+  await touch('pointerup', 8, 220);
+  await touch('pointerout', 8, 220);
+  await touch('pointerup', 7, 90);
+  await touch('pointerout', 7, 90);
+  await page.keyboard.up('h');
+  await expect.poll(() => sent.at(-1)?.type).toBe('laser-clear');
+  expect(sent.filter(message => message.type === 'laser-clear')).toHaveLength(1);
+  const xs = sent.flatMap(message => message.batches ?? []).flatMap(batch => batch.x);
+  expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(90);
+  await expect(canvas).toHaveCSS('cursor', 'default');
+  expect((await (await page.request.get(`/api/boards/${id}`)).json()).revision).toBe(0);
+});
+
 test('an editor loses the temporary laser when access is reduced to reading', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
