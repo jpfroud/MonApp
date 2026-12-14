@@ -8,6 +8,7 @@ Le parcours membre reprend le choix d’un format et le dépôt d’une couleur 
 - **PC2** Je peux glisser l’une des huit couleurs du tableau. L’aperçu local suit le pointeur. Le dépôt sur le canevas crée une seule note centrée au point choisi, en tenant compte du zoom, de l’aimantation et du rangement dans une zone en grille. La saisie s’ouvre aussitôt.
 - **PC3** La palette reprend initialement les dimensions confirmées pour ce compte et ce tableau. Je peux choisir le rectangle, le carré ou le rond sans écraser cette préférence. Un clic, un toucher ou l’activation clavier d’une couleur dépose le post-it au centre de la vue.
 - **PC4** Échap, l’annulation du pointeur, un autre contact ou le relâchement sur une commande abandonnent le glissement. La lecture seule et les zones verrouillées empêchent la création. Aucun de ces refus ne modifie la révision du tableau.
+- **PC5** Avec l’outil Note, le point de départ réel du clic ou du tracé détermine la zone, même au bord d’une grille verrouillée. L’aimantation règle le coin et les dimensions de la note libre. Un tracé carré ou rond conserve deux côtés égaux et le format choisi.
 
 ## Réalisation
 
@@ -15,5 +16,6 @@ Le composant de palette capture le pointeur sur la pastille et présente les cho
 
 - [x] PC1 et PC3 · Intégrer la palette compacte à l’outil et vérifier le clavier, le petit écran et les commandes historiques.
 - [x] PC2 et PC4 · Vérifier l’aperçu, le dépôt, la saisie, les annulations et les refus sur un tableau synthétique.
+- [x] PC5 · Exercer un point à deux unités du bord, le tracé d’un rond et le glissement court dans une grille verrouillée avec aimantation active.
 
 [Parcours automatisés de la palette](../../tests/browser/sticky-palette.spec.mjs) · [Double-clic et formats au clavier](../../tests/browser/canvas-sticky-double-click.spec.mjs). Le glissement à plusieurs contacts utilise l’émulation native de Chromium. Le toucher simple est aussi exercé sur Firefox et WebKit.

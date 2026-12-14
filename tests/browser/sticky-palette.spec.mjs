@@ -8,13 +8,14 @@ const editor = page => page.getByTestId('canvas-text-editor');
 const surface = page => page.getByTestId('board-canvas');
 const view = { x: 120, y: -70, zoom: 1.5 };
 
-async function open(page) {
+async function open(page, snap = false) {
   await registerByApi(page, 'Anne Palette');
   const id = await createBoardByApi(page, 'Couleurs de l’atelier');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  await page.addInitScript(({ userId, id }) => {
+  await page.addInitScript(({ userId, id, snap }) => {
     localStorage.setItem(`monapp.sticky-size.v1:${JSON.stringify([userId, id])}`, JSON.stringify({ w: 212, h: 128 }));
-  }, { userId: user.id, id });
+    if (snap) localStorage.setItem(`monapp.grid-preferences.v1:${userId}`, JSON.stringify({ style: 'dots', snap: true }));
+  }, { userId: user.id, id, snap });
   expect((await page.request.put(`/api/boards/${id}/start-view`, { data: view })).ok()).toBe(true);
   await page.goto(`/?board=${id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
@@ -123,8 +124,7 @@ async function verifyTouchDrag(page, scene) {
   await cdp.detach();
 }
 
-test('drag into a grid, undo and reject another drop after locking the grid', async ({ page }) => {
-  const { scene } = await open(page);
+async function createGrid(page, scene) {
   await button(page, 'Ajouter').click();
   await page.getByRole('menuitem', { name: 'Zone en grille', exact: true }).click();
   const grid = async () => (await scene()).objects.find(item => item.gridArea);
@@ -135,6 +135,36 @@ test('drag into a grid, undo and reject another drop after locking the grid', as
     const box = await surface(page).boundingBox();
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   };
+  return { area, grid, center };
+}
+
+test('a snap near the grid edge preserves the pointed area and a drawn round sticky stays round', async ({ page }) => {
+  const { scene } = await open(page, true);
+  const { area, grid, center } = await createGrid(page, scene);
+  const point = await center();
+  await note(page).click();
+  // The left edge is at -90. The point -88 is inside, but its nearest grid line is at -96.
+  await page.mouse.click(point.x + (area.x + 2 - view.x) * view.zoom, point.y);
+  await expect(editor(page)).toBeFocused();
+  await editor(page).press('Escape');
+  await expect.poll(async () => (await scene()).objects.find(item => item.type === 'sticky')).toMatchObject({ frameParentId: area.id });
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(grid).toMatchObject({ gridArea: { noteIds: [] } });
+  await note(page).click();
+  await button(palette(page), 'Rond').click();
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 100, point.y + 45, { steps: 4 });
+  await page.mouse.up();
+  await expect(editor(page)).toBeFocused();
+  await editor(page).press('Escape');
+  const round = (await scene()).objects.find(item => item.type === 'sticky');
+  expect(round).toMatchObject({ shape: 'ellipse', frameParentId: area.id, w: 72, h: 72 });
+});
+
+test('drag into a grid, undo and reject another drop after locking the grid', async ({ page }) => {
+  const { scene } = await open(page, true);
+  const { area, grid, center } = await createGrid(page, scene);
   await note(page).click();
   await button(palette(page), 'Rond').click();
   await startDrag(page, 'Post-it Citron', await center());
@@ -155,6 +185,15 @@ test('drag into a grid, undo and reject another drop after locking the grid', as
   await startDrag(page, 'Post-it Sable', await center());
   await page.mouse.up();
   await expect(page.getByText('Cette zone en grille est verrouillée.', { exact: true })).toBeVisible();
+  await button(palette(page), 'Rond').click();
+  const point = await center();
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 8, point.y + 5);
+  await page.mouse.up();
+  await expect(note(page)).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.click(point.x + (area.x + 2 - view.x) * view.zoom, point.y);
+  await expect(note(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(editor(page)).toHaveCount(0);
   expect((await scene()).revision).toBe(before.revision);
 });

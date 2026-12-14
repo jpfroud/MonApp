@@ -1367,6 +1367,17 @@ type Interaction =
 
 type LaserStroke = Extract<Interaction, { kind: 'laser' }>;
 const laserHoldDelay = 250;
+
+function drawnPaletteSticky({ id, start, end }: Extract<Interaction, { kind: 'create' }>,
+  geometry: StickyGeometry, color: string, click: boolean): BoardObject {
+  const note = makeObject('sticky', id, start, end, color, [], click);
+  if (click || (start.x === end.x && start.y === end.y)) return { ...note, ...geometry };
+  if (geometry.w !== geometry.h) return note;
+  const side = Math.max(note.w, note.h);
+  return { ...note, ...geometry, w: side, h: side,
+    x: end.x < start.x ? start.x - side : start.x, y: end.y < start.y ? start.y - side : start.y };
+}
+
 const contextDragThreshold = 4;
 const keyboardResizeScale = 1.1;
 const memberCreationShortcuts = new Map<string, CanvasCreationShortcut>([
@@ -2230,7 +2241,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const from = action.connector && objects.get(action.connector.from.objectId);
       const to = action.connector?.to && objects.get(action.connector.to.objectId);
       const preview = from ? visitorConnectorObject(action.id, from, action.end, to)
-        : makeObject(action.type, action.id, action.start, action.end, color, action.path, false, shape, action.strokeStyle);
+        : action.type === 'sticky' && paletteGeometry.current
+          ? drawnPaletteSticky(action, paletteGeometry.current, color, isCreationClick(action, camera.zoom))
+          : makeObject(action.type, action.id, action.start, action.end, color, action.path, false, shape, action.strokeStyle);
       if (dimensionsLabel && !isCreationClick(action, camera.zoom)) measuredShape = preview;
       context.globalAlpha = 0.72;
       drawObject(context, preview, objects, false, makeImage);
@@ -4089,7 +4102,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
   }
 
-  function createStickyOnCanvas(point: Vector, note: BoardObject) {
+  function createStickyOnCanvas(point: Vector, note: BoardObject): 'grid' | 'canvas' | false {
     const { gridAreaControls, onOperation, onSelection, onInteractionError } = current.current;
     const area = gridAreaAt(point);
     if (area) {
@@ -4102,7 +4115,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         const index = gridAreaInsertionIndex(gridAreaNotes(area), point);
         if (gridAreaControls.edit({ kind: 'create-note', source: area, note, index, observedRevision: gridAreaControls.observedRevision })) {
           initialViewEstablished.current = true;
-          return true;
+          return 'grid';
         }
       }
       return false;
@@ -4111,7 +4124,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     initialViewEstablished.current = true;
     onSelection([note.id]);
     beginEditing(note);
-    return true;
+    return 'canvas';
   }
 
   function placePaletteSticky(choice: StickyChoice, position: StickyPointer | undefined, commit: boolean) {
@@ -5983,6 +5996,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (permissions && action.type === 'pen' && (!action.penEpoch || action.penEpoch !== permissions.penEpoch)) return;
       if (action.rawLineEnd) updateLineEnd(action, toWorld(localPoint(event, canvas), viewport.current), event.shiftKey);
       const click = isCreationClick(action, viewport.current.zoom);
+      if (action.type === 'sticky' && paletteGeometry.current) {
+        // The raw pointer chooses the grid. Snapping affects only the note's free position and size.
+        const point = action.snap?.pointer ?? action.start;
+        const note = drawnPaletteSticky(action, paletteGeometry.current, color, click);
+        if (createStickyOnCanvas(point, note) === 'canvas') onToolChange('select');
+        return;
+      }
       if (action.connector) {
         const { epoch, from, to } = action.connector;
         if (click || !to || !connectorGestureCurrent(action.connector) || current.current.tool !== 'connector') return;
@@ -6007,12 +6027,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (type !== 'line') object.fill = '#00000000';
       } else {
         object = makeObject(action.type, action.id, action.start, action.end, color, action.path, click, shape, action.strokeStyle);
-        if (click && action.type === 'sticky' && paletteGeometry.current) {
-          if (createStickyOnCanvas(action.start, { ...object, ...paletteGeometry.current }) && !gridAreaAt(action.start)) {
-            onToolChange('select');
-          }
-          return;
-        }
       }
       if (action.type === 'connector' && !click) {
         const from = hitTest(action.start, true);
