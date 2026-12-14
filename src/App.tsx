@@ -10733,8 +10733,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   const prepareConnectorDrop: CanvasProps['prepareConnectorDrop'] = canReplicateSelection && workshopShapesAllowed
-    && sync.connectorDropActions && !privateRoundActive ? source => {
-      if (!isConnectorDropSource(source) || linkedCopyIds.has(source.id)) return;
+    && sync.connectorDropActions && !privateRoundActive ? visible => {
+      const source = sync.objects.get(visible.id);
+      if (!isConnectorDropSource(source) || linkedCopyIds.has(source.id) || sync.pendingByObject.has(source.id)) return;
+      // A confirmed move can keep the previously painted object. Bind the gesture to the live version only at press.
+      if (source !== visible) {
+        const fields = Object.keys(source) as (keyof BoardObject)[];
+        if (fields.length !== Object.keys(visible).length
+          || fields.some(key => !Object.hasOwn(visible, key) || !Object.is(source[key], visible[key]))) return;
+      }
       const access = selectionReplicationAccess();
       const session = contextWriteSession.current;
       const connection = socket.current;

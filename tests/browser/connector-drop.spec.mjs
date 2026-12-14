@@ -8,9 +8,9 @@ const palette = page => page.getByRole('group', { name: 'Prolonger la liaison', 
 const source = fields => ({ id: randomUUID(), x: -220, y: -50, w: 140, h: 100, type: 'rect', shape: 'rectangle',
   text: 'Départ', fill: '#eaddca', stroke: '#564824', strokeWidth: 3, fontWeight: 'bold', ...fields });
 
-async function seed(page, object) {
+async function seed(page, ...objects) {
   await registerByApi(page, 'Anne Atelier');
-  const response = await page.request.post('/api/boards/import', { data: { name: 'Prolongements', objects: [object] } });
+  const response = await page.request.post('/api/boards/import', { data: { name: 'Prolongements', objects } });
   expect(response.status()).toBe(201);
   const { board } = await response.json();
   const path = '/api/boards/' + board.id;
@@ -47,6 +47,73 @@ async function open(page, id) {
   }
   return { canvas, drag };
 }
+
+test('la palette reste disponible après un déplacement confirmé après affichage', async ({ page }) => {
+  const note = source({ type: 'sticky' });
+  const { id, snapshot } = await seed(page, note);
+  let confirm;
+  await page.routeWebSocket(url => url.pathname === '/api/boards/' + id + '/live', client => {
+    const server = client.connectToServer();
+    server.onMessage(wire => {
+      const frame = JSON.parse(String(wire));
+      if (frame.op?.objectId === note.id && frame.op.patch?.x === note.x + 1) confirm = () => client.send(wire);
+      else client.send(wire);
+    });
+  });
+  const { canvas, drag } = await open(page, id);
+  const area = await canvas.boundingBox();
+  await canvas.click({ position: { x: area.width / 2 - 150, y: area.height / 2 } });
+  await canvas.press('ArrowRight');
+  await expect(page.getByRole('spinbutton', { name: 'Position horizontale' })).toHaveValue(String(note.x + 1));
+  await expect(page.locator('#connection-status')).toContainText('Synchronisation');
+  await expect.poll(() => Boolean(confirm)).toBe(true);
+  confirm();
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await page.keyboard.down('c');
+  await drag();
+  await page.keyboard.up('c');
+  await expect(palette(page)).toBeVisible();
+  expect((await snapshot()).objects).toEqual([{ ...note, x: note.x + 1 }]);
+  await button(palette(page), 'Rectangle').click();
+  await expect.poll(async () => (await snapshot()).objects.length).toBe(3);
+  const [, target, connector] = (await snapshot()).objects;
+  expect(connector).toMatchObject({ type: 'connector', fromId: note.id, toId: target.id });
+});
+
+test('la palette au clavier isole les commandes et le presse-papiers de la sélection', async ({ page }) => {
+  const selected = source({ x: 50, y: -205, text: 'Sélection initiale' });
+  const { id, snapshot } = await seed(page, selected, source());
+  const before = await snapshot();
+  const { canvas, drag } = await open(page, id);
+  const area = await canvas.boundingBox();
+  await canvas.click({ position: { x: area.width / 2 + 120, y: area.height / 2 - 155 } });
+  await expect(page.getByRole('spinbutton', { name: 'Position horizontale' })).toHaveValue('50');
+  await page.keyboard.down('c');
+  await drag();
+  await page.keyboard.up('c');
+  await page.keyboard.press('Tab');
+  const first = button(palette(page), 'Rectangle');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('Control+d');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Backspace');
+  await expect(first).toBeFocused();
+  await expect(page.getByRole('spinbutton', { name: 'Position horizontale' })).toHaveValue('50');
+  const received = await first.evaluate(element => {
+    const calls = [];
+    for (const type of ['copy', 'cut', 'paste']) {
+      const record = () => calls.push(type);
+      window.addEventListener(type, record);
+      element.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+      window.removeEventListener(type, record);
+    }
+    return calls;
+  });
+  expect(received).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(canvas).toBeFocused();
+  expect(await snapshot()).toEqual(before);
+});
 
 test('C propose le style du départ, crée une paire annulable et permet d’enchaîner', async ({ page }) => {
   const shape = source();

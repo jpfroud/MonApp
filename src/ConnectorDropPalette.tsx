@@ -1,10 +1,15 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type ClipboardEvent } from 'react';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import type { BoardObject, Point } from './model';
 import './connector-drop-palette.css';
 
 type Target = ConnectorDrop['target'];
 const labels = { sticky: 'Post-it', rect: 'Rectangle', ellipse: 'Ellipse' };
+
+function ignoreClipboard(event: ClipboardEvent) {
+  event.stopPropagation();
+  event.preventDefault();
+}
 
 function sourceChoice(source: BoardObject) {
   if (source.type === 'sticky' || source.type === 'ellipse') return source.type;
@@ -64,6 +69,12 @@ export function ConnectorDropPalette({ source, screen, canvas, close, choose }: 
     };
   }, [canvas, close, screen]);
   return <div ref={panel} popover="manual" className="connector-drop" role="group" aria-label="Prolonger la liaison"
+    onCopy={ignoreClipboard} onCut={ignoreClipboard} onPaste={ignoreClipboard}
+    onKeyDown={event => {
+      event.stopPropagation();
+      if (event.key === 'Backspace' || event.key === 'Delete'
+        || (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') event.preventDefault();
+    }}
     onMouseDown={event => event.preventDefault()}>
     <button type="button" onClick={() => choose('same')} title="Reprendre les dimensions et le style de l’objet de départ">
       <span aria-hidden="true" data-kind={same} style={{ background: source.fill ?? source.color,

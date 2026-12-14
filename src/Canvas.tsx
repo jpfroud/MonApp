@@ -6271,7 +6271,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (to && to.id !== from?.id) object.toId = to.id;
         if (isBpmnShape(from?.shape) || isBpmnShape(to?.shape)) object.lineAnchors = 'outline';
         if (action.memberDrop) {
-          if (!suggestionCurrent(action.memberDrop) || from !== action.memberDrop.source) return;
+          if (!suggestionCurrent(action.memberDrop) || from?.id !== action.memberDrop.source.id) return;
           const screen = toScreen(action.end, viewport.current);
           const { width, height } = dimensions.current;
           if (!to && pointInCanvas(action.end) && contains({ x: 0, y: 0, width, height }, screen)) {

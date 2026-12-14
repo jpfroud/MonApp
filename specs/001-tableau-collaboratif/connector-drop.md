@@ -30,4 +30,11 @@ Les [tests du service](../../tests/product/atomic-lifecycle.test.mjs) couvrent l
 
 La recette a reproduit puis corrigé deux écarts. Le clic qui ferme la palette pouvait créer une liaison libre derrière elle. Sur téléphone, Chromium pouvait omettre le clic juste après le glisser. Le relâchement sur le bouton d’origine permet désormais de valider le choix.
 
-Quatre tests du service, le typage et la construction ont réussi. Les 42 passages d’intégration sur Chromium, Firefox et WebKit incluent les connecteurs existants et la reconnexion. Neuf passages supplémentaires couvrent les limites du canevas et revérifient le repli sur source verrouillée ou ancien serveur. Le glisser tactile natif a été exercé sur Chromium. Les deux autres moteurs ont utilisé un glisser souris puis un appui tactile. Le build conserve les avertissements de Vite sur la taille des fichiers et l’externalisation de `node:crypto` pour les cellules de tableau. Revue indépendante, CI complète et validations humaines restent distinctes de ces vérifications locales.
+Quatre tests du service, le typage et la construction ont réussi. Les 42 passages d’intégration sur Chromium, Firefox et WebKit incluent les connecteurs existants et la reconnexion. Neuf passages supplémentaires couvrent les limites du canevas et revérifient le repli sur source verrouillée ou ancien serveur. Le glisser tactile natif a été exercé sur Chromium. Les deux autres moteurs ont utilisé un glisser souris puis un appui tactile. Le build conserve les avertissements de Vite sur la taille des fichiers et l’externalisation de `node:crypto` pour les cellules de tableau. La CI complète et les validations humaines restent à faire.
+
+## Corrections de la revue indépendante
+
+- [x] T004 [LF1, LF4] Après un déplacement déjà affiché avant sa confirmation, vérifier l’équivalence de la version visible et du départ confirmé au début du geste. Conserver cette référence confirmée pour rejeter les changements qui suivent.
+- [x] T005 [LF2] Lorsqu’un bouton de la palette a le focus, empêcher la suppression ou la duplication de l’objet resté sélectionné et isoler les événements copier, couper et coller. Retour arrière laisse le tableau ouvert sur WebKit.
+
+Les deux défauts ont été reproduits dans Chromium. Après correction, les six passages sur les trois moteurs, le typage et la construction ont réussi.
