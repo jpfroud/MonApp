@@ -153,6 +153,7 @@ const imageAltChanged = () => new RequestError(409, 'image_alt_changed', 'Le tex
 const tagsChanged = () => new RequestError(409, 'tags_changed', 'Les étiquettes de la note ont changé. Vérifiez la liste avant de réessayer.');
 const cardDatesChanged = () => new RequestError(409, 'card_dates_changed', 'Les dates de la carte ont changé. Vérifiez le début et l’échéance avant de réessayer.');
 const cardDetailsChanged = () => new RequestError(409, 'card_details_changed', 'Les champs de la carte ont changé. Relisez leurs valeurs avant de réessayer.');
+const connectorDropOutsideCanvas = () => new RequestError(409, 'connector_drop_out_of_bounds', 'L’objet relié doit tenir en entier dans le canevas.');
 const connectedShapePrivateWorkshop = () => new RequestError(409, 'connected_shape_private_workshop', 'Terminez l’atelier privé avant d’ajouter une forme connectée.');
 const diagramMovePrivateWorkshop = () => new RequestError(409, 'diagram_move_private_workshop', 'Terminez l’atelier privé avant de déplacer une forme dans le diagramme.');
 const objectReplaced = () => new RequestError(409, 'object_replaced', 'L’objet récupéré n’est plus présent dans sa version d’origine.');
@@ -889,6 +890,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'table_fields_changed') return tableFieldsChanged();
     if (code === 'image_alt_changed') return imageAltChanged();
     if (code === 'object_replaced') return objectReplaced();
+    if (code === 'connector_drop_out_of_bounds') return connectorDropOutsideCanvas();
     if (code === 'pictogram_changed') return pictogramChanged();
     if (code === 'connected_shape_private_workshop') return connectedShapePrivateWorkshop();
   if (code === 'diagram_move_private_workshop') return diagramMovePrivateWorkshop();
@@ -920,7 +922,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function isTerminalFailure(error) {
     return error instanceof RequestError && (terminalOperationErrors.has(error.code) || error.code === 'workshop_tool_restricted'
-      || error.code === 'layer_step_changed'
+      || error.code === 'layer_step_changed' || error.code === 'connector_drop_out_of_bounds'
       || error.code === 'frame_drop_private_workshop' || error.code === 'sticky_appearance_private_workshop' || error.code === 'grid_area_managed'
       || error.code === 'sticky_fill_changed' || error.code === 'sticky_text_size_changed' || error.code === 'sticky_typography_changed'
       || error.code === 'text_background_changed' || error.code === 'pictogram_changed' || error.code === 'pictogram_unavailable'
@@ -4487,7 +4489,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const bounds = drop && boardCanvasBounds.read(boardId).bounds;
         if (bounds && (shape.x < -bounds.width / 2 || shape.y < -bounds.height / 2
           || shape.x + shape.w > bounds.width / 2 || shape.y + shape.h > bounds.height / 2)) {
-          throw invalid('L’objet relié doit tenir en entier dans le canevas.');
+          throw connectorDropOutsideCanvas();
         }
         const expected = connectedShapePair(source, drop ?? direction, shape.id, connector.id);
         if (signature([shape, connector]) !== signature(expected)) {

@@ -241,9 +241,9 @@ test('a connector drop checks the current canvas bounds inside the transaction a
   editor.live.send(request);
   const verdict = await editor.live.next(frame => frame.id === request.id || frame.op?.id === request.operations[0].id);
   assert.equal(verdict.type, 'batch-error');
-  assert.equal(verdict.code, 'invalid_request');
+  assert.equal(verdict.code, 'connector_drop_out_of_bounds');
   assert.equal((await resize(1, null)).status, 200);
-  assert.equal((await rejectBatch(editor, request)).code, 'invalid_request');
+  assert.deepEqual(await rejectBatch(editor, request), verdict);
   const after = await f.snapshot();
   assert.equal(after.revision, before.revision);
   assert.deepEqual(after.objects, before.objects);

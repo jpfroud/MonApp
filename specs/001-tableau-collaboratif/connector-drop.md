@@ -40,6 +40,8 @@ Quatre tests du service, le typage et la construction ont réussi. Les 42 passag
 Les deux défauts ont été reproduits dans Chromium. Après correction, les six passages sur les trois moteurs, le typage et la construction ont réussi.
 
 - [x] T006 [LF3, LF4] Quand une paire est rétablie, ne réaffecter que les liaisons qui partaient de son ancienne cible. Leur nouveau départ et la révision du lot confirmé protègent la suite de la chaîne. Deux cycles d’annulation et de rétablissement retrouvent A → B → C.
-- [x] T007 [LF3, LF4] Si le canevas a rétréci, conserver le rétablissement pour un nouvel essai après agrandissement. Le service vérifie aussi la cible dans les limites courantes de la transaction et mémorise le refus du lot.
+- [x] T007 [LF3, LF4] Si le canevas a rétréci, conserver le rétablissement pour un nouvel essai après agrandissement. Le service vérifie aussi la cible dans les limites courantes de la transaction et mémorise le refus du lot. Si la réduction arrive après le clic, le code `connector_drop_out_of_bounds` conserve la commande dans l’historique. Une nouvelle tentative garde le départ et sa révision, avec un nouvel identifiant de lot.
 
 Le deuxième rétablissement bloqué et le débordement après réduction du canevas ont été reproduits dans Chromium. Le service acceptait aussi un lot devenu hors limites. Après correction, cinq tests du service, neuf passages sur les trois moteurs, le typage et la construction ont réussi.
+
+Une seconde revue a révélé que le refus du service retirait le rétablissement de l’historique. Sur Chromium, le bouton restait désactivé après agrandissement du canevas lorsque le lot avait été retardé avant son enregistrement. Le test retient désormais le message WebSocket, réduit le canevas par l’API, libère le message puis vérifie la réussite d’un nouvel essai. Après correction, les cinq tests du service, les neuf passages ciblés sur Chromium, Firefox et WebKit, le typage et la construction ont réussi.

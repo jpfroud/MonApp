@@ -356,6 +356,52 @@ test('la réduction du canevas bloque le rétablissement sans perdre la commande
   expect(pairs).toHaveLength(2);
 });
 
+test('une réduction du canevas en transit laisse réessayer la commande refusée', async ({ page }) => {
+  const { id, snapshot } = await seed(page, source());
+  const attempts = [];
+  let release;
+  await page.routeWebSocket(url => url.pathname === '/api/boards/' + id + '/live', client => {
+    const server = client.connectToServer();
+    client.onMessage(wire => {
+      const command = JSON.parse(String(wire));
+      if (command.type === 'op-batch-connected-shape') {
+        attempts.push(command);
+        if (attempts.length === 2) {
+          release = () => server.send(wire);
+          return;
+        }
+      }
+      server.send(wire);
+    });
+  });
+  const { canvas, drag, bounds } = await open(page, id);
+  const before = await snapshot();
+  await canvas.press('l');
+  await drag(390, 40);
+  await button(palette(page), 'Post-it').click();
+  await expect.poll(async () => (await snapshot()).revision).toBe(before.revision + 2);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await snapshot()).revision).toBe(before.revision + 4);
+  const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
+  await redo.click();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await resizeCanvas(page, id, 0, { width: 900, height: 600 });
+  await expect.poll(() => bounds.at(-1)).toBe(1);
+  release();
+  await expect(page.getByText('L’objet relié doit tenir en entier dans le canevas.')).toBeVisible();
+  expect(await snapshot()).toEqual({ revision: before.revision + 4, objects: before.objects });
+  await resizeCanvas(page, id, 1, null);
+  await expect.poll(() => bounds.at(-1)).toBe(2);
+  await expect(redo).toBeEnabled();
+  await redo.click();
+  await expect.poll(async () => (await snapshot()).revision).toBe(before.revision + 6);
+  expect(attempts).toHaveLength(3);
+  expect(attempts[2].id).not.toBe(attempts[1].id);
+  expect(attempts[2].connectedShape).toEqual(attempts[1].connectedShape);
+  const [start, target, connector] = (await snapshot()).objects;
+  expect(connector).toMatchObject({ type: 'connector', fromId: start.id, toId: target.id });
+});
+
 test('sur canevas borné, la cible doit tenir en entier et la liaison libre reste disponible', async ({ page }) => {
   const { id, snapshot } = await seed(page, source());
   await resizeCanvas(page, id, 0, { width: 900, height: 600 });
