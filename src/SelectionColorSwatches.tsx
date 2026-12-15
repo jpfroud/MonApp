@@ -34,8 +34,20 @@ export function StickyColorControl({ activeColor, onChoose, disabled, multiple =
     button.current?.focus({ preventScroll: true });
   }
 
-  function dismiss(event: KeyboardEvent) {
-    if (!open || event.key !== 'Escape') return;
+  function handleKeys(event: KeyboardEvent) {
+    if (!open) return;
+    if (event.key === 'Tab') {
+      // Check after native tab navigation. Pointer presses on neighbouring controls
+      // must complete before an expanded palette changes the toolbar position.
+      const trigger = button.current;
+      requestAnimationFrame(() => {
+        if (!trigger?.isConnected) return;
+        const active = trigger.ownerDocument.activeElement;
+        if (active !== trigger && !panel.current?.contains(active)) setOpen(false);
+      });
+      return;
+    }
+    if (event.key !== 'Escape') return;
     event.stopPropagation();
     event.preventDefault();
     close();
@@ -44,12 +56,12 @@ export function StickyColorControl({ activeColor, onChoose, disabled, multiple =
   return <>
     <button ref={button} type="button" className="sticky-color-trigger" aria-label={title} aria-description={description}
       title={title} aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled}
-      onClick={() => open ? close() : setOpen(true)} onKeyDown={dismiss}>
+      onClick={() => open ? close() : setOpen(true)} onKeyDown={handleKeys}>
       {activeColor ? <span className="sticky-color-chip" style={{ backgroundColor: activeColor }} aria-hidden="true"/>
         : <Palette size={16} aria-hidden="true"/>}
       <ChevronDown size={12} aria-hidden="true"/>
     </button>
-    {open && <div ref={panel} id={id} className="sticky-colors-panel" role="group" aria-label={title} onKeyDown={dismiss}>
+    {open && <div ref={panel} id={id} className="sticky-colors-panel" role="group" aria-label={title} onKeyDown={handleKeys}>
       <SelectionColorSwatches activeColor={activeColor} disabled={disabled} onChoose={color => {
         onChoose(color);
         close();

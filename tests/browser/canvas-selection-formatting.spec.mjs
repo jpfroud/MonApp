@@ -74,6 +74,12 @@ for (const width of [390, 1280]) {
     await colors.press('Escape');
     await expect(colors).toHaveAttribute('aria-expanded', 'false');
     await expect(colors).toBeFocused();
+    await colors.press('Enter');
+    const gray = toolbar.getByRole('button', { name: 'Appliquer la couleur Gris', exact: true });
+    await gray.focus();
+    await gray.press('Tab');
+    await expect(colors).toHaveAttribute('aria-expanded', 'false');
+    await expect(toolbar.getByRole('button', { name: 'Bordure du post-it', exact: true })).toBeFocused();
     await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: '#bde9e1' });
     await toolbar.getByRole('button', { name: 'Mettre la sélection en gras', exact: true }).press('Enter');
     await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: '#bde9e1', fontWeight: 'bold' });
