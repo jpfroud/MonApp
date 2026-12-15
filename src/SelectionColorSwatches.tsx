@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent } from 'react';
 import { ChevronDown, Palette } from 'lucide-react';
 
 export const boardColorSwatches = [
@@ -8,17 +8,18 @@ export const boardColorSwatches = [
   { value: '#ffffff', label: 'Blanc' }, { value: '#c9d3e1', label: 'Gris' },
 ];
 
-export function StickyColorControl({ activeColor, onChoose, disabled, multiple = false }: {
+export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false }: {
   activeColor: string | null;
   onChoose: (color: string) => void;
   disabled?: boolean;
   multiple?: boolean;
+  open: boolean;
+  setOpen: (open: boolean) => void;
 }) {
   const title = multiple ? 'Couleur des post-it' : 'Couleur du post-it';
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
   const active = boardColorSwatches.find(swatch => swatch.value === activeColor);
   const description = active ? `Couleur actuelle ${active.label.toLowerCase()}.`
     : activeColor === null ? 'Plusieurs couleurs sont sélectionnées.' : 'Couleur personnalisée.';

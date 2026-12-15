@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { Accessibility, ListFilter, Replace, Shapes } from 'lucide-react';
 import { PictogramColors } from './PictogramPalette';
@@ -2352,7 +2352,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   noteActions?: ReactNode;
   noteSizeControls?: ReactNode;
   selectionKey: string;
-  noteAppearance?: ReactNode;
+  noteAppearance?: Omit<ComponentProps<typeof StickyAppearance>, 'open' | 'setOpen'>;
   sketchAction?: ReactNode;
   frameControls?: ReactNode;
   menuAction?: ReactNode;
@@ -2365,31 +2365,43 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   const bold = typography?.bold ?? (object?.fontWeight === 'bold');
   const italic = typography?.italic ?? (object?.fontStyle === 'italic');
   const focusedControl = useRef<HTMLElement | null>(null);
+  const controls = useRef<HTMLDivElement>(null);
   const formatId = useId();
   const formatTrigger = useRef<HTMLButtonElement>(null);
   const formatPanel = useRef<HTMLDivElement>(null);
-  const [formatKey, setFormatKey] = useState<string>();
-  const formatOpen = Boolean(stickyTextFormat && stickyTextFormat.key === formatKey);
+  type Details = 'color' | 'appearance' | 'format';
+  const detailsOwner = JSON.stringify([selectionKey, Boolean(noteFills || object?.type === 'sticky' && !object.locked),
+    Boolean(noteAppearance), stickyTextFormat?.key]);
+  const [details, setDetails] = useState<{ owner: string; kind: Details }>();
+  const openDetails = details?.owner === detailsOwner ? details.kind : undefined;
+  const formatOpen = openDetails === 'format';
+
+  function showDetails(kind: Details, open: boolean) {
+    setDetails(current => open ? { owner: detailsOwner, kind }
+      : current?.owner === detailsOwner && current.kind === kind ? undefined : current);
+  }
+
   useLayoutEffect(() => {
-    if (!formatOpen) {
-      if (formatKey !== undefined) setFormatKey(undefined);
-      return;
-    }
+    if (details && !openDetails) setDetails(undefined);
+  }, [details, openDetails]);
+
+  useLayoutEffect(() => {
+    if (!formatOpen) return;
     const control = formatPanel.current?.querySelector<HTMLElement>(':is(button, select):enabled:not([aria-disabled="true"])');
     (control ?? formatTrigger.current)?.focus({ preventScroll: true });
-  }, [formatKey, formatOpen]);
+  }, [formatOpen]);
+
   useEffect(() => {
-    if (!formatOpen) return;
+    if (!openDetails) return;
     function closeOutside(event: globalThis.MouseEvent) {
-      if (event.target instanceof Node && !formatTrigger.current?.contains(event.target)
-        && !formatPanel.current?.contains(event.target)) setFormatKey(undefined);
+      if (event.target instanceof Node && !controls.current?.contains(event.target)) setDetails(undefined);
     }
     document.addEventListener('click', closeOutside, true);
     return () => document.removeEventListener('click', closeOutside, true);
-  }, [formatOpen]);
+  }, [openDetails]);
 
   function closeFormat() {
-    setFormatKey(undefined);
+    showDetails('format', false);
     formatTrigger.current?.focus({ preventScroll: true });
   }
 
@@ -2405,7 +2417,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
       requestAnimationFrame(() => {
         if (!trigger?.isConnected) return;
         const active = trigger.ownerDocument.activeElement;
-        if (active !== trigger && !formatPanel.current?.contains(active)) setFormatKey(undefined);
+        if (active !== trigger && !formatPanel.current?.contains(active)) showDetails('format', false);
       });
     }
   }
@@ -2416,7 +2428,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
       if (document.activeElement === document.body) focusCanvas();
     }
   });
-  return <div className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
+  return <div ref={controls} className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
     aria-label={noteFills || typography || object && !object.locked ? 'Mise en forme de la sélection' : object ? 'Actions de la note verrouillée' : 'Commandes de la sélection'}
     aria-description={noteFills?.activeColor === null ? 'Les post-it sélectionnés ont des couleurs de fond différentes.' : undefined}
     onFocus={event => { focusedControl.current = event.target; }}
@@ -2430,20 +2442,23 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
       focusCanvas();
     }
   }}>
-    {noteFills && <StickyColorControl key={selectionKey} multiple activeColor={noteFills.activeColor} disabled={noteFills.disabled} onChoose={noteFills.change}/>}
+    {noteFills && <StickyColorControl key={selectionKey} multiple activeColor={noteFills.activeColor} disabled={noteFills.disabled}
+      open={openDetails === 'color'} setOpen={open => showDetails('color', open)} onChoose={noteFills.change}/>}
     {object && !object.locked && (object.type === 'sticky'
-      ? <StickyColorControl key={object.id} activeColor={activeColor} onChoose={value => {
-        if (update(swatchPatch(object.type, value))) rememberColor(value);
-      }}/>
+      ? <StickyColorControl key={object.id} activeColor={activeColor} open={openDetails === 'color'}
+        setOpen={open => showDetails('color', open)} onChoose={value => {
+          if (update(swatchPatch(object.type, value))) rememberColor(value);
+        }}/>
       : <SelectionColorSwatches activeColor={activeColor} onChoose={value => {
         if (update(swatchPatch(object.type, value))) rememberColor(value);
       }}/>)}
-    {noteAppearance}
+    {noteAppearance && <StickyAppearance {...noteAppearance} key={detailsOwner}
+      open={openDetails === 'appearance'} setOpen={open => showDetails('appearance', open)}/>}
     {(typography || object && !object.locked) && <div className="selection-formatting__text">
       {formatText && <button ref={stickyTextFormat ? formatTrigger : undefined} type="button" aria-label="Format du texte"
         title="Police, styles, listes et liens" aria-expanded={stickyTextFormat ? formatOpen : undefined}
         aria-controls={formatOpen ? formatId : undefined} onKeyDown={formatKeys}
-        onClick={stickyTextFormat ? () => formatOpen ? closeFormat() : setFormatKey(stickyTextFormat.key) : formatText}>
+        onClick={stickyTextFormat ? () => formatOpen ? closeFormat() : showDetails('format', true) : formatText}>
         <Icon name="text" size={16}/>
       </button>}
       <StyleToggle kind="bold" pressed={bold} disabled={typography?.pending}
@@ -2464,7 +2479,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
             { start: 0, end: stickyTextFormat.text.length }, kind);
           if (!next.ok) return 'Ce changement ne peut pas conserver la structure de la liste.';
           stickyTextFormat.apply(next.format);
-        }} editSelection={() => { setFormatKey(undefined); formatText(); }}/>
+        }} editSelection={() => { showDetails('format', false); formatText(); }}/>
     </div>}
     {textBackgroundControl}
     {noteSizeControls && <div className="selection-formatting__note-size" role="group" aria-label="Taille du texte">{noteSizeControls}</div>}
@@ -13600,7 +13615,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface}
-      selectionKey={JSON.stringify(selectedIds)} noteActions={toolbarNoteActions} noteSizeControls={sizeSelectionActions ?? toolbarNoteTextSize}
+      selectionKey={JSON.stringify([board.id, sync.draftScope, selectedIds])} noteActions={toolbarNoteActions} noteSizeControls={sizeSelectionActions ?? toolbarNoteTextSize}
       formatText={canFormatObjectText(formattingTarget) ? () => setRichTextEditRequest({ id: formattingTarget.id }) : undefined}
       stickyTextFormat={stickyTextFormat}
       textAlignment={(canFormatObjectText(formattingTarget) || canStyleNotes) && <SelectionMenuButton disabled={selectionFormatPending} label="Alignement du texte" icon="alignText" large={canvasTouchInput}
@@ -13626,9 +13641,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         pending: selectionFormatPending, apply: applyStickyTypography } : undefined}
       noteFills={selectionFills ? { activeColor: selectionFills.size === 1 ? selectionFills.values().next().value ?? null : null,
         disabled: selectionFormatPending, change: applyStickySelectionFill } : undefined}
-      noteAppearance={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickyAppearance
-        && <StickyAppearance key={`${toolbarNote.id}:${sync.draftScope}`} note={toolbarNote} gridManaged={Boolean(selectedGridParent)}
-          icon={<Icon name="ruler" size={16}/>} change={patch => changeStickyAppearance(toolbarNote, patch)}/>}
+      noteAppearance={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickyAppearance ? {
+        note: toolbarNote, gridManaged: Boolean(selectedGridParent), icon: <Icon name="ruler" size={16}/>,
+        change: patch => changeStickyAppearance(toolbarNote, patch),
+      } : undefined}
       sketchAction={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickySketches &&
         <button ref={stickySketchTrigger} type="button" className="sticky-sketch-trigger" aria-label="Croquis du post-it"
           title="Croquis du post-it" aria-haspopup="dialog" disabled={!stickySketchSource(toolbarNote.id)}

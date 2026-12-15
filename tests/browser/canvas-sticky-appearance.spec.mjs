@@ -186,3 +186,48 @@ test.describe('compact touch controls', () => {
     await expect.poll(() => findNote(page, board.id, text)).toMatchObject({ strokeWidth: 2 });
   });
 });
+
+test('sticky toolbar switches between appearance, colors and text without stacking panels', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await registerByApi(page, 'Anne Barre');
+  const board = await createBoardByApi(page, 'Barre compacte');
+  await page.goto(`/?board=${board}`);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  await addNote(page, board, canvas, { x: 85, y: 310 }, 'Atelier mobile', defaultSize);
+  const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  const appearance = button(toolbar, 'Apparence du post-it');
+  const color = button(toolbar, 'Couleur du post-it');
+  const format = button(toolbar, 'Format du texte');
+
+  await appearance.click();
+  const formats = toolbar.getByRole('group', { name: 'Apparence du post-it', exact: true });
+  await expect(formats).toBeVisible();
+  await color.click();
+  const colors = toolbar.getByRole('group', { name: 'Couleur du post-it', exact: true });
+  await expect(colors).toBeVisible();
+  await expect(formats).toHaveCount(0);
+  await expect(appearance).toHaveAttribute('aria-expanded', 'false');
+
+  await format.click();
+  await expect(format).toHaveAttribute('aria-expanded', 'true');
+  await expect(colors).toHaveCount(0);
+
+  await appearance.press('Enter');
+  await expect(format).toHaveAttribute('aria-expanded', 'false');
+  await expect(button(formats, 'Rectangle')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(appearance).toBeFocused();
+  await expect(formats).toHaveCount(0);
+
+  await appearance.press('Enter');
+  await appearance.press('Escape');
+  await expect(appearance).toBeFocused();
+  await expect(formats).toHaveCount(0);
+
+  await appearance.press('Enter');
+  await button(formats, 'Dimensions d’origine').focus();
+  await page.keyboard.press('Tab');
+  await expect(format).toBeFocused();
+  await expect(formats).toHaveCount(0);
+});
