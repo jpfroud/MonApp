@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const commentsPath = '/api/visitors/comments';
@@ -469,8 +469,8 @@ test('visitors comment from the canvas and open threads catch up after a lost re
     const movedX = note.x + 37;
     await button(ownerThread, 'Fermer').click();
     await (await openNoteMenu(owner)).getByRole('menuitem', { name: 'Propriétés', exact: true }).click();
-    const position = owner.getByRole('complementary', { name: 'Propriétés', exact: true })
-      .getByRole('spinbutton', { name: 'Position horizontale', exact: true });
+    const properties = await showObjectProperties(owner, 'Disposition et position');
+    const position = properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await position.fill(String(movedX));
     await position.press('Tab');
     await expect.poll(async () => (await (await owner.request.get(path, { headers: account })).json()).objects[0].x).toBe(movedX);
