@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseOutlineAction, grantByApi, openOutlineActions, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, grantByApi, openOutlineActions, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const add = 'Ajouter au plan de présentation';
 const create = 'Créer une zone autour de la sélection';
@@ -73,7 +73,7 @@ async function openPlan(page) {
   await button(page, 'Options du tableau').click();
   const views = await showBoardOptionsGroup(page, 'Vues et présentation');
   await button(views, 'Plan de présentation').click();
-  const panel = page.getByRole('dialog', { name: 'Plan de présentation', exact: true });
+  const panel = presentationOutlinePanel(page);
   await expect(panel).toBeVisible();
   return panel;
 }

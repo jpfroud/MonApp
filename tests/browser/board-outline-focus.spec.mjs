@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, presentationOutlinePanel, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const plan = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
@@ -109,8 +109,9 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 350, height: 640 
     await expect(overflow).toBeFocused();
 
     await presentation.press('Enter');
-    const steps = page.getByRole('dialog', { name: 'Plan de présentation', exact: true });
+    const steps = presentationOutlinePanel(page);
     await expect(steps.getByText('Aucun repère dans le plan de présentation.')).toBeVisible();
+    if (viewport.width >= 840) await expect(steps.getByRole('heading', { name: 'Plan de présentation' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(steps).toHaveCount(0);
     await expect(presentation).toBeFocused();

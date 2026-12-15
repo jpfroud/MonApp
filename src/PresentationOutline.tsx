@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from 'react';
 import { objectBodyFill, textStyle } from './canvas-object-style';
 import { frameAppearance } from '../server/frame-appearance.mjs';
 import type { BoardObject } from './model';
@@ -40,6 +40,7 @@ function OutlineIcon({ name }: { name: keyof typeof tools }) {
 }
 
 type Props = {
+  panel?: { currentId?: string; closeButton: RefObject<HTMLButtonElement | null> };
   stepAddress?: (id: string, generation: number) => string | undefined;
   areaObjects?: BoardObject[];
   rows: OutlineRow[];
@@ -65,7 +66,7 @@ function outlineLabel(note: BoardObject) {
   return excerpt === label ? label : `${excerpt.trimEnd()}…`;
 }
 
-function StepPreview({ note, label, members }: { note: BoardObject; label: string; members?: BoardObject[] }) {
+function StepPreview({ note, label, members, widthLimit = 128 }: { note: BoardObject; label: string; members?: BoardObject[]; widthLimit?: number }) {
   const paragraph = note.type === 'text';
   const rotation = note.rotationActive ? note.rotation ?? 0 : 0;
   const angle = rotation * Math.PI / 180;
@@ -73,7 +74,7 @@ function StepPreview({ note, label, members }: { note: BoardObject; label: strin
   const vertical = Math.abs(Math.sin(angle));
   const width = Math.max(1, note.w);
   const height = Math.max(1, note.h);
-  const scale = Math.min(128 / (width * horizontal + height * vertical), 86 / (width * vertical + height * horizontal));
+  const scale = Math.min(widthLimit / (width * horizontal + height * vertical), 86 / (width * vertical + height * horizontal));
   if (note.type === 'frame') {
     const { fill, stroke, strokeWidth, linePattern } = frameAppearance(note);
     return <span className="presentation-outline-area" aria-hidden="true" style={{
@@ -117,7 +118,7 @@ function StepPreview({ note, label, members }: { note: BoardObject; label: strin
   </span>;
 }
 
-export default function PresentationOutline({ areaObjects, rows: sources, stepAddress, loading, busy, canEdit, present, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
+export default function PresentationOutline({ panel, areaObjects, rows: sources, stepAddress, loading, busy, canEdit, present, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
   onRemove, onRetry }: Props) {
   const [tiles, setTiles] = useState(false);
   const instructionId = useId();
@@ -200,6 +201,12 @@ export default function PresentationOutline({ areaObjects, rows: sources, stepAd
 
   const instructionNote = instruction && sources.find(row => row.id === instruction.id && row.generation === instruction.generation);
   const titleNote = titleTarget && sources.find(row => row.id === titleTarget.id && row.generation === titleTarget.generation);
+  const focusedStep = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!panel || !focusedStep.current || focusedStep.current.isConnected) return;
+    focusedStep.current = null;
+    if (document.activeElement === document.body) (listButton.current ?? panel.closeButton.current)?.focus({ preventScroll: true });
+  });
   useLayoutEffect(() => {
     if (!instruction || instructionNote) return;
     setInstruction(undefined);
@@ -302,7 +309,7 @@ export default function PresentationOutline({ areaObjects, rows: sources, stepAd
             }
             if (canEdit) actions.push({ label: 'Retirer du plan', icon: <OutlineIcon name="remove"/>, danger: true, run: () => {
               const fallback = rows.length > 1 ? listButton.current
-                : trigger.closest('dialog')?.querySelector<HTMLButtonElement>('.dialog-heading button');
+                : panel?.closeButton.current ?? trigger.closest('dialog')?.querySelector<HTMLButtonElement>('.dialog-heading button');
               fallback?.focus({ preventScroll: true });
               onRemove(id);
             } });
@@ -315,6 +322,15 @@ export default function PresentationOutline({ areaObjects, rows: sources, stepAd
               <circle cx="5" cy="16" r="1.6"/><circle cx="11" cy="16" r="1.6"/>
             </svg>
           </button>;
+          const current = panel?.currentId === id || undefined;
+          const stepButton = {
+            'aria-current': current, disabled: !panel && busy, 'aria-disabled': panel && busy ? true : undefined,
+            onFocus: panel ? (event: FocusEvent<HTMLButtonElement>) => { focusedStep.current = event.currentTarget; } : undefined,
+            onBlur: panel ? (event: FocusEvent<HTMLButtonElement>) => {
+              if (event.relatedTarget) focusedStep.current = null;
+            } : undefined,
+            onClick: () => { if (!busy) onOpen(id, generation); },
+          };
           return <li key={key} data-outline-index={index} aria-level={level}
             data-outline-source={order.marker?.source === index || undefined} data-insert={order.insertion(index)}>
             {!tiles && grip}
@@ -325,13 +341,13 @@ export default function PresentationOutline({ areaObjects, rows: sources, stepAd
               </svg>
             </button>}
             {tiles ? <button type="button" className="presentation-outline-tile" aria-label={`${action} ${label}`}
-              disabled={busy} onClick={() => onOpen(id, generation)}>
-              <StepPreview note={note} label={sourceLabel} members={areas.get(note.id)}/>
+              {...stepButton}>
+              <StepPreview note={note} label={sourceLabel} members={areas.get(note.id)} widthLimit={panel ? 88 : undefined}/>
               {(title || note.type === 'frame') && <span className="presentation-outline-tile-title" aria-hidden="true">{label}</span>}
             </button>
               : <button type="button" className="presentation-sequence-name outline-focus" aria-label={`${action} ${label}`}
                 aria-describedby={instructionPreview ? `${instructionId}-${index}` : undefined}
-                title={present ? 'Présenter ce repère' : 'Cadrer sur le tableau'} disabled={busy} onClick={() => onOpen(id, generation)}>
+                title={present ? 'Présenter ce repère' : 'Cadrer sur le tableau'} {...stepButton}>
                 <OutlineIcon name={present ? 'present' : 'focus'}/>
                 <span className="presentation-row-label">
                   <strong>{label}</strong>

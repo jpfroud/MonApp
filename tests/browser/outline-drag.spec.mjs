@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 test.use({ reducedMotion: 'reduce', viewport: { width: 1280, height: 1000 } });
 
@@ -62,7 +62,7 @@ async function prepare(owner, count = 3) {
     await button(page, 'Options du tableau').click();
     const views = await showBoardOptionsGroup(page, 'Vues et présentation');
     await button(views, 'Plan de présentation').click();
-    const plan = page.getByRole('dialog', { name: 'Plan de présentation', exact: true });
+    const plan = presentationOutlinePanel(page);
     await expectOrder(plan, steps);
     return { plan, writes };
   }
@@ -72,7 +72,7 @@ async function prepare(owner, count = 3) {
 async function dragTo(page, plan, source, target, edge) {
   await handle(plan, source).hover();
   await page.mouse.down();
-  const [x, y] = { top: [.5, .2], bottom: [.5, .8], left: [.2, .5], right: [.8, .5] }[edge];
+  const [x, y] = { top: [.5, .2], bottom: [.5, .8], left: [.2, .25], right: [.8, .75] }[edge];
   const box = await row(plan, target).boundingBox();
   await page.mouse.move(box.x + x * box.width, box.y + y * box.height, { steps: 8 });
 }
@@ -205,7 +205,7 @@ test('changer de vue interrompt la proposition et un repère isolé ne propose p
 });
 
 test('maintenir la poignée au bord fait défiler le plan jusqu’au dernier repère', async ({ page }) => {
-  const { steps, open } = await prepare(page, 14);
+  const { steps, open } = await prepare(page, 22);
   const { plan, writes } = await open(page);
   const last = row(plan, steps.at(-1));
   await expect(last).not.toBeInViewport();

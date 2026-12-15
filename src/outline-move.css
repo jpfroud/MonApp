@@ -93,6 +93,37 @@
   max-height: min(58dvh, 550px);
   overscroll-behavior: contain;
 }
+.presentation-outline-panel-body {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  padding: 10px 12px 12px;
+}
+.presentation-outline-panel-body > .presentation-sequence {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+.presentation-outline-panel-body .presentation-sequence-list {
+  flex: 1 1 auto;
+  min-height: min(24dvh, 7rem);
+  max-height: none;
+  align-content: start;
+}
+.presentation-outline-panel-body .presentation-outline-tiles {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 8px;
+}
+@container (min-width: calc(14rem + 8px)) {
+  .presentation-outline-panel-body .presentation-outline-tiles li[data-insert]::after { inset: 2px auto 2px -1px; width: 3px; height: auto; }
+  .presentation-outline-panel-body .presentation-outline-tiles li[data-insert='after']::after { left: auto; right: -1px; }
+}
+.presentation-outline-panel-body button[aria-current='true'] {
+  background: #e5f5f3;
+  box-shadow: inset 3px 0 #428781;
+}
+.presentation-outline-panel-body .presentation-sequence-list button[aria-disabled='true'] { cursor: default; }
 .presentation-outline-view + .presentation-sequence-list:not(.presentation-outline-tiles) li {
   gap: 3px;
   padding: 6px 5px;

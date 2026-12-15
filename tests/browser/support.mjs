@@ -78,11 +78,15 @@ export function outlineActionsTrigger(plan, label) {
   return plan.getByRole('button', { name: `Actions pour ${label}`, exact: true });
 }
 
+export function presentationOutlinePanel(page) {
+  return page.getByRole(page.viewportSize().width < 840 ? 'dialog' : 'complementary', { name: 'Plan de présentation', exact: true });
+}
+
 export async function openOutlineActions(plan, label, input = 'click') {
   const trigger = outlineActionsTrigger(plan, label);
   if (input === 'keyboard') await trigger.press('Enter');
   else await trigger.click();
-  return plan.getByRole('menu', { name: `Actions pour ${label}`, exact: true });
+  return plan.page().getByRole('menu', { name: `Actions pour ${label}`, exact: true });
 }
 
 export async function chooseOutlineAction(plan, label, action, input = 'click') {

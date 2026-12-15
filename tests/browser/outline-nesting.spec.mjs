@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test as base } from '@playwright/test';
-import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
 import { connectBoard } from '../product/support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -72,7 +72,7 @@ async function open(page, board) {
   await button(page, 'Options du tableau').click();
   const views = await showBoardOptionsGroup(page, 'Vues et présentation');
   await button(views, 'Plan de présentation').click();
-  const plan = page.getByRole('dialog', { name: 'Plan de présentation', exact: true });
+  const plan = presentationOutlinePanel(page);
   await expect(plan).toBeVisible();
   return plan;
 }

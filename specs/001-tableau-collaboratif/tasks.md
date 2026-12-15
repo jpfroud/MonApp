@@ -421,6 +421,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 
 ## Actions sur les repères du plan
 
+- [x] Garder le Plan de présentation dans le volet desktop pendant les cadrages. Vérifier la priorité d’une navigation récente, les menus, le focus au retrait, les raccourcis du canevas et le dialogue compact et partagé. [Critères](board-side-panel.md) · [Navigation des repères](../../tests/browser/outline-navigation.spec.mjs)
 - [x] Cadrer depuis le titre ou la tuile. Regrouper les autres actions autorisées dans un menu par repère et conserver la poignée ainsi que l’expansion des branches.
 - [x] Vérifier le retour du focus, la copie directe et de secours, les rôles, la lecture de consigne, les déplacements, le retrait, le cadrage partagé et un écran de 340 px sur Chromium, Firefox et WebKit.
 

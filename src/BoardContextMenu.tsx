@@ -20,6 +20,10 @@ type BoardContextMenuPosition = { x: number; y: number; anchor?: undefined }
 
 const menuInitial = (label: string) => label.trimStart().normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase('fr').at(0);
 
+export function blocksCanvasShortcuts(target: EventTarget | null) {
+  return target instanceof Element && Boolean(target.closest('[data-block-canvas-shortcuts]'));
+}
+
 export default function BoardContextMenu({ x, y, anchor, label, preview, actions, focusChecked, close }: BoardContextMenuPosition & {
   label: string;
   preview?: string;
@@ -82,6 +86,10 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
 
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     event.stopPropagation();
+    if (anchor && blocksCanvasShortcuts(anchor) && (event.key === 'Delete' || event.key === 'Backspace')) {
+      event.preventDefault();
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       close(true);
@@ -118,6 +126,7 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
 
   const container = anchor?.closest('dialog[open]') ?? document.body;
   return createPortal(<div className="board-context-menu" ref={menu} role="menu" aria-label={label} aria-describedby={preview ? previewId : undefined}
+    data-block-canvas-shortcuts={anchor && blocksCanvasShortcuts(anchor) ? true : undefined}
     onKeyDown={navigate} onBlur={event => {
       if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)
         && !anchor?.contains(event.relatedTarget)) close(false);

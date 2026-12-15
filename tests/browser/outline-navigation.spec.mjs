@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
 
@@ -38,6 +38,11 @@ async function fixture(page, baseURL) {
   const generation = pinned.steps[0].generation;
   return { id, path, endpoint, start, area, note, url, headers, draftScope, user, address: link(generation), wrong: link(generation + 1),
     remove: () => change(pinned.version, { action: 'remove' }),
+    pinNote: () => change(pinned.version, { action: 'add', kind: 'sticky', objectId: note.id }),
+    async unpinNote() {
+      const { outline: current } = await (await page.request.get(endpoint, { headers })).json();
+      return change(current.version, { action: 'remove', objectId: note.id });
+    },
     async nest() {
       const data = { requestId: randomUUID(), draftScope, noteIds: [area.id, note.id],
         title: 'Atelier', parentArea: true, addToOutline: true };
@@ -62,7 +67,7 @@ async function open(page, url, denied = false) {
   await options(page).click();
   const views = await showBoardOptionsGroup(page, 'Vues et présentation');
   await button(views, 'Plan de présentation').click();
-  const plan = page.getByRole('dialog', { name: 'Plan de présentation', exact: true });
+  const plan = presentationOutlinePanel(page);
   await expect(plan).toBeVisible();
   return plan;
 }
@@ -70,6 +75,22 @@ async function open(page, url, denied = false) {
 function distance(view, { x, y, w, h }) {
   return view ? Math.hypot(view.x - x - w / 2, view.y - y - h / 2) * view.zoom : Infinity;
 }
+
+function fitsInCanvas(view, target, canvas) {
+  if (!view || view.zoom <= 1) return false;
+  const left = canvas.width / 2 + (target.x - view.x) * view.zoom;
+  const top = canvas.height / 2 + (target.y - view.y) * view.zoom;
+  return left >= 16 && top >= 16 && left + target.w * view.zoom <= canvas.width - 16
+    && top + target.h * view.zoom <= canvas.height - 16;
+}
+
+const clipboard = (control, type) => control.evaluate((target, action) => {
+  const contents = new DataTransfer();
+  if (action === 'paste') contents.setData('text/plain', 'Texte depuis le presse-papiers');
+  const event = new ClipboardEvent(action, { bubbles: true, cancelable: true, clipboardData: contents });
+  target.dispatchEvent(event);
+  return event.defaultPrevented;
+}, type);
 
 function watchCamera(page, path) {
   const views = [];
@@ -82,6 +103,157 @@ function watchCamera(page, path) {
   });
   return views;
 }
+
+test('enchaîner deux cadrages dans le volet garde les tuiles, le focus et la scène', async ({ page, baseURL }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const board = await fixture(page, baseURL);
+  await board.pinNote();
+  const views = watchCamera(page, board.path);
+  const scene = async () => {
+    const { revision, objects } = await (await page.request.get(board.path)).json();
+    return { revision, objects };
+  };
+  const before = await scene();
+  const plan = await open(page, board.url);
+  const panelNavigation = plan.getByRole('group', { name: 'Vues du tableau' });
+  await expect(page.getByRole('dialog', { name: 'Plan de présentation', exact: true })).toHaveCount(0);
+  const canvas = page.getByTestId('board-canvas');
+  const surface = await canvas.boundingBox();
+  expect(surface.x + surface.width).toBeLessThanOrEqual((await plan.boundingBox()).x);
+
+  const tiles = button(plan, 'Tuiles');
+  await tiles.press('Enter');
+  const first = button(plan, 'Cadrer ' + board.area.text);
+  const second = button(plan, 'Cadrer ' + board.note.text);
+  for (const [step, target] of [[first, board.area], [second, board.note]]) {
+    await step.press('Enter');
+    await expect.poll(() => fitsInCanvas(views.at(-1), target, surface)).toBe(true);
+    await expect(step).toBeFocused();
+    await expect(step).toHaveAttribute('aria-current', 'true');
+    await expect(tiles).toHaveAttribute('aria-pressed', 'true');
+  }
+  await expect(first).not.toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Backspace');
+  for (const action of ['copy', 'cut', 'paste']) expect(await clipboard(second, action)).toBe(false);
+  await expect(second).toBeFocused();
+  expect(await scene()).toEqual(before);
+  if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('plan-et-canevas.png') });
+  const stepMenu = await openOutlineActions(plan, board.note.text, 'keyboard');
+  const copyLink = stepMenu.getByRole('menuitem', { name: 'Copier le lien', exact: true });
+  for (const action of ['copy', 'cut', 'paste']) expect(await clipboard(copyLink, action)).toBe(false);
+  await page.keyboard.press('Backspace');
+  await expect(stepMenu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(outlineActionsTrigger(plan, board.note.text)).toBeFocused();
+  await chooseOutlineAction(plan, board.note.text, 'Renommer', 'keyboard');
+  const title = plan.getByRole('textbox', { name: 'Titre du repère' });
+  await title.fill(board.note.text + 'x');
+  await title.press('End');
+  await title.press('Backspace');
+  await expect(title).toHaveValue(board.note.text);
+  expect(await clipboard(title, 'copy')).toBe(false);
+  await title.press('Escape');
+  await canvas.focus();
+  expect(await clipboard(canvas, 'copy')).toBe(true);
+
+  await button(panelNavigation, 'Propriétés').click();
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(board.note.text);
+  await expect(plan).toHaveCount(0);
+  const panelTabs = page.getByRole('group', { name: 'Vues du tableau' });
+  await button(panelTabs, 'Rechercher').click();
+  const search = page.getByRole('searchbox', { name: 'Rechercher un objet' });
+  await search.fill(board.area.text);
+  await button(panelTabs, 'Ouvrir le plan de présentation').press('Enter');
+  await expect(button(plan, 'Cadrer ' + board.note.text)).toBeVisible();
+  await button(plan, 'Fermer le volet').click();
+  await expect(search).toHaveValue(board.area.text);
+  await expect(button(panelTabs, 'Ouvrir le plan de présentation')).toBeFocused();
+});
+
+test('le retrait distant du repère focalisé rend le focus au Plan et protège la sélection', async ({ page, baseURL }) => {
+  const board = await fixture(page, baseURL);
+  await board.pinNote();
+  const plan = await open(page, board.url);
+  const step = button(plan, 'Cadrer ' + board.note.text);
+  const objects = async () => (await (await page.request.get(board.path)).json()).objects;
+  const before = await objects();
+  await step.press('Enter');
+  await expect(step).toHaveAttribute('aria-current', 'true');
+  await expect(step).toBeFocused();
+  await board.unpinNote();
+  await expect(step).toHaveCount(0);
+  await expect(button(plan, 'Liste')).toBeFocused();
+  await page.keyboard.press('Delete');
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Backspace');
+  await expect(page).toHaveURL(board.url);
+  expect(await objects()).toEqual(before);
+
+  const canvas = page.getByTestId('board-canvas');
+  await canvas.focus();
+  await page.keyboard.press('Delete');
+  await expect.poll(objects).toEqual(before.filter(object => object.id !== board.note.id));
+  await expect(plan).toBeVisible();
+});
+
+test('un zoom récent prime sur un cadrage du plan en cours de vérification', async ({ page, baseURL }) => {
+  const board = await fixture(page, baseURL);
+  const views = watchCamera(page, board.path);
+  const plan = await open(page, board.url);
+  const step = button(plan, 'Cadrer ' + board.area.text);
+  const release = Promise.withResolvers();
+  let pending = false;
+  await page.route('**' + board.endpoint, async route => {
+    const response = await route.fetch();
+    pending = true;
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  try {
+    await step.press('Enter');
+    await expect.poll(() => pending).toBe(true);
+    await expect(step).toBeFocused();
+    await expect(step).toBeDisabled();
+    await button(page, 'Augmenter le zoom').click();
+    await expect.poll(() => views.at(-1)?.zoom).toBeGreaterThan(board.start.zoom);
+    release.resolve();
+    await expect(step).toBeEnabled();
+    expect(views.some(view => distance(view, board.area) < 32)).toBe(false);
+    await expect(plan).toBeVisible();
+  } finally { release.resolve(); }
+});
+
+test('franchir 840 px dans les deux sens ferme le Plan et restitue son point d’ouverture', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 840, height: 720 });
+  const board = await fixture(page, baseURL);
+  await page.goto(board.url);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const panelTabs = page.getByRole('group', { name: 'Vues du tableau' });
+  const trigger = button(panelTabs, 'Ouvrir le plan de présentation');
+  await trigger.press('Enter');
+  const plan = presentationOutlinePanel(page);
+  const row = button(plan, 'Cadrer ' + board.area.text);
+  await expect(row).toBeVisible();
+  await row.focus();
+  await page.setViewportSize({ width: 839, height: 720 });
+  await expect(plan).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await trigger.press('Enter');
+  const dialog = presentationOutlinePanel(page);
+  await expect(button(dialog, 'Cadrer ' + board.area.text)).toBeVisible();
+  await page.setViewportSize({ width: 840, height: 720 });
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await page.setViewportSize({ width: 839, height: 720 });
+  await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+  await trigger.press('Enter');
+  await button(dialog, 'Cadrer ' + board.area.text).press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('board-canvas')).toBeFocused();
+});
 
 test('le lien copié au clavier dans le plan latéral cadre la zone intérieure seulement après attribution de la lecture', async ({ browser, baseURL, page }, testInfo) => {
   const board = await fixture(page, baseURL);
@@ -208,7 +380,7 @@ test('le plan reste latéral même après le retrait du dernier repère', async 
   const left = (await plan.boundingBox()).x;
   await chooseOutlineAction(plan, 'Décision', 'Retirer du plan');
   await expect(plan.getByText('Aucun repère dans le plan de présentation.')).toBeVisible();
-  await expect(button(plan, 'Fermer')).toBeFocused();
+  await expect(button(plan, 'Fermer le volet')).toBeFocused();
   expect((await plan.boundingBox()).x).toBe(left);
 });
 

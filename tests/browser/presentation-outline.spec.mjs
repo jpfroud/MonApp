@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
 import { connectBoard } from '../product/support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -12,9 +12,9 @@ async function openPlan(page) {
   await button(page, 'Options du tableau').click();
   const views = await showBoardOptionsGroup(page, 'Vues et présentation');
   await button(views, 'Plan de présentation').click();
-  const dialog = page.getByRole('dialog', { name: 'Plan de présentation', exact: true });
-  await expect(dialog).toBeVisible();
-  return dialog;
+  const plan = presentationOutlinePanel(page);
+  await expect(plan).toBeVisible();
+  return plan;
 }
 
 function watchBoard(page, path) {
@@ -295,8 +295,8 @@ test('a native paragraph joins a sticky note in the outline and can be framed fr
     await expect(readerPlan.locator('.presentation-outline-note')).toHaveCount(1);
     if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('plan-paragraphe-et-post-it.png') });
     await tile.press('Enter');
-    await expect(readerPlan).toHaveCount(0);
-    await expect(reader.getByTestId('board-canvas')).toBeFocused();
+    await expect(readerPlan).toBeVisible();
+    await expect(tile).toBeFocused();
     await expect.poll(() => {
       const { x, y, zoom } = reading.view();
       return Math.hypot(x - center.x, y - center.y) * zoom;
@@ -336,7 +336,7 @@ test('a reader can frame a pinned sticky note without changing the board', async
     await expect.poll(ownership.view).toMatchObject({ x: 0, y: 0, zoom: 1 });
     const empty = await openPlan(owner);
     await expect(empty.getByRole('status')).toHaveText(emptyPlan);
-    await button(empty, 'Fermer').click();
+    await button(empty, 'Fermer le volet').click();
 
     await rightClickNote(owner, ownership.view(), center);
     const [added] = await Promise.all([
@@ -384,8 +384,8 @@ test('a reader can frame a pinned sticky note without changing the board', async
     await reader.keyboard.press('Tab');
     await expect(frame).toBeFocused();
     await frame.press('Enter');
-    await expect(panel).toHaveCount(0);
-    await expect(reader.getByTestId('board-canvas')).toBeFocused();
+    await expect(panel).toBeVisible();
+    await expect(frame).toBeFocused();
     await expect.poll(() => reading.view().zoom).toBeGreaterThan(1.2);
     await expect.poll(() => {
       const { x, y, zoom } = reading.view();
@@ -421,7 +421,7 @@ test('a reader can frame a pinned sticky note without changing the board', async
       await button(reopened, `Cadrer ${note.text}`).press('Enter');
       await expect.poll(() => reader.evaluate(() => window.__presentationOutlineRead.status)).toBe(200);
       expect(await readWasCanceled()).toBe(false);
-      await button(reopened, 'Fermer').click();
+      await button(reopened, 'Fermer le volet').click();
       await expect(reopened).toHaveCount(0);
       await expect.poll(readWasCanceled, { timeout: 2500 }).toBe(true);
     } finally { await reader.evaluate(() => window.__presentationOutlineRead.release?.()); }
@@ -618,7 +618,7 @@ test('un lecteur cadre toute une zone depuis son unique repère et le retrait pr
     await expect(target.locator('.presentation-outline-tile-title')).toHaveText(area.text);
     if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('plan-zone.png') });
     await target.press('Enter');
-    await expect(reader.getByTestId('board-canvas')).toBeFocused();
+    await expect(target).toBeFocused();
     await expect.poll(() => {
       const { x, y, zoom } = reading.view();
       return Math.hypot(x - area.x - area.w / 2, y - area.y - area.h / 2) * zoom;
