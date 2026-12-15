@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { connectBoard } from '../product/support.mjs';
 import { grantByApi, registerByApi } from './support.mjs';
 
 const label = 'Réactions du post-it';
 
-async function openNoteReactions(page, boardId) {
+async function openNoteReactions(page, boardId, entry = 'menu') {
   let publishedStartView = false;
   page.on('websocket', socket => {
     if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
@@ -18,26 +19,37 @@ async function openNoteReactions(page, boardId) {
   await expect.poll(() => publishedStartView).toBe(true);
   const canvas = page.getByTestId('board-canvas');
   const bounds = await canvas.boundingBox();
-  await canvas.click({ button: 'right', position: { x: bounds.width / 2, y: bounds.height / 2 } });
-  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-  await menu.getByRole('menuitem', { name: label, exact: true }).click();
+  const position = { x: bounds.width / 2, y: bounds.height / 2 };
+  if (entry === 'toolbar') {
+    await canvas.click({ position });
+    const trigger = page.getByRole('button', { name: label, exact: true });
+    await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    await trigger.press('Enter');
+  } else {
+    await canvas.click({ button: 'right', position });
+    const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    await menu.getByRole('menuitem', { name: label, exact: true }).click();
+  }
   return page.getByRole('dialog', { name: label, exact: true });
 }
 
 test('a reader sees the confirmed count as another board member adds and removes a note reaction', async ({ browser, baseURL, page }) => {
   const context = await browser.newContext({ baseURL });
+  let collaborator;
   try {
     const viewer = await context.newPage();
     const [, email] = await Promise.all([registerByApi(page, 'Noa Atelier'), registerByApi(viewer, 'Camille Lecture')]);
+    const noteId = randomUUID();
     const seeded = await page.request.post('/api/boards/import', { data: { name: 'Post-it à réagir', objects: [
-      { id: randomUUID(), type: 'sticky', text: 'Préparer la décision', x: -100, y: -70, w: 200, h: 140 },
+      { id: noteId, type: 'sticky', text: 'Préparer la décision', x: -100, y: -70, w: 200, h: 140 },
     ] } });
     expect(seeded.status()).toBe(201);
     const { board } = await seeded.json();
     const start = await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } });
     expect(start.status()).toBe(200);
     await grantByApi(page, board.id, email, 'viewer');
-    const author = await openNoteReactions(page, board.id);
+    const author = await openNoteReactions(page, board.id, 'toolbar');
+    await expect(author.getByRole('status')).toHaveText('0 réactions');
     const reader = await openNoteReactions(viewer, board.id);
     const approve = author.getByRole('button', { name: /^Approuver/u });
     await expect(reader.getByRole('status')).toHaveText('0 réactions');
@@ -52,8 +64,26 @@ test('a reader sees the confirmed count as another board member adds and removes
     await expect(reader.getByRole('status')).toHaveText('0 réactions');
     await page.keyboard.press('Escape');
     await expect(author).toHaveCount(0);
+    const trigger = page.getByRole('button', { name: label, exact: true });
+    await expect(trigger).toBeFocused();
+
+    await trigger.press('Enter');
+    await expect(author.getByRole('status')).toHaveText('0 réactions');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    collaborator = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
+    await collaborator.open;
+    const { draftScope } = await collaborator.next(message => message.type === 'snapshot');
+    const op = { id: randomUUID(), kind: 'update', objectId: noteId, patch: { x: 16_000 } };
+    collaborator.send({ type: 'op', draftScope, op });
+    await collaborator.next(message => message.type === 'op' && message.op.id === op.id);
+    await expect(page.locator('.monapp-canvas__selection-toolbar')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(author).toHaveCount(0);
     await expect(page.getByTestId('board-canvas')).toBeFocused();
-  } finally { await context.close(); }
+  } finally {
+    collaborator?.close();
+    await context.close();
+  }
 });
 
 test('confirmed reaction chips are painted on visible notes before opening the accessible panel', async ({ browser, baseURL, page }) => {

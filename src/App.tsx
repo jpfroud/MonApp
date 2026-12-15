@@ -3591,7 +3591,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [stickyReactionsAvailable, setStickyReactionsAvailable] = useState(false);
   const [stickyReactionCountsAvailable, setStickyReactionCountsAvailable] = useState(false);
   const [stickyReactionToggleAvailable, setStickyReactionToggleAvailable] = useState(false);
-  const [stickyReactionTarget, setStickyReactionTarget] = useState<{ id: string; observedRevision: number }>();
+  const [stickyReactionTarget, setStickyReactionTarget] = useState<{ id: string; observedRevision: number; origin?: HTMLButtonElement }>();
   const stickyReactionPanelId = useRef<string | undefined>(undefined);
   const [visitorCommentObjectId, setVisitorCommentObjectId] = useState<string>();
   const [visitorAccessRevision, setVisitorAccessRevision] = useState(0);
@@ -10454,7 +10454,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
         return;
       }
-      if (event.target instanceof Element && event.target.closest('.board-call-panel, .board-call-loading, .board-call-trigger')) return;
+      if (event.target instanceof Element && event.target.closest('dialog[open], .board-call-panel, .board-call-loading, .board-call-trigger')) return;
       if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)))) return;
       if (!sharedCanvas && !accessLost && !loggingOut && isCanvasFocusShortcut(event)
         && !(event.target instanceof Element && event.target.closest('form, dialog, [role="dialog"]'))) {
@@ -13709,14 +13709,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     </span>
   </>;
   const selectionMenuLabel = toolbarNote ? 'Plus d’actions pour la note' : 'Plus d’actions pour la sélection';
-  const selectedReactionCounts = selectedIds.length === 1 && selected?.type === 'sticky' && stickyReactionCounts.get(selected.id);
+  const focusToolbarNote = selectedIds.length === 1 && selected?.type === 'sticky' ? selected : undefined;
+  const selectedReactionCounts = focusToolbarNote && stickyReactionCounts.get(focusToolbarNote.id);
   const selectedReactionSummary = selectedReactionCounts ? selectedReactionCounts.map(({ kind, count }) =>
     `${reactionChoices.find(choice => choice.kind === kind)?.label ?? ''} ${count}`).join(', ') : '';
+  const toolbarReactionSource = stickyReactionConnection && focusToolbarNote && focusToolbarNote.opacity !== 0
+    && !linkedCopyIds.has(focusToolbarNote.id) && (canComment || selectedReactionSummary)
+    ? sync.objects.get(focusToolbarNote.id) : undefined;
   const cropToolbarImage = canCropImage(selected) ? selected : undefined;
   const pictogramTarget = cropToolbarImage && canRecolorPictogram(cropToolbarImage)
     && cropToolbarImage.url.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0') ? cropToolbarImage : undefined;
   const attachmentToolbar = !connectorAttachmentBusy && connectorAttachmentSource(selected);
-  const focusToolbarNote = selectedIds.length === 1 && selected?.type === 'sticky' ? selected : undefined;
   const expectedStickyTextFormat = toolbarNote ? sync.richTextFormats.get(toolbarNote.id) ?? null : null;
   const stickyTextFormat = toolbarNote && canFormatObjectText(toolbarNote) ? {
     key: JSON.stringify([toolbarNote.id, richTextScope]),
@@ -13733,7 +13736,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     },
   } satisfies StickySelectionTextFormat : undefined;
   const selectionToolbar = selectionToolbarEnabled && (focusToolbarNote || formattingTarget || toolbarFrame || selectionLock || cropToolbarImage || attachmentToolbar
-    || canFormatStickySelection || packingAvailable || alignmentAvailable || imageSizeAvailable || canvasTouchInput || selectedReactionSummary)
+    || canFormatStickySelection || packingAvailable || alignmentAvailable || imageSizeAvailable || canvasTouchInput)
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface}
@@ -13808,9 +13811,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           <SelectionMenuButton disabled={transformPending} label="Convertir en forme" icon="rectangle" large={canvasTouchInput}
             expanded={Boolean(boardContext?.anchor && boardContext.shapeTargetSource && selectionContextValid)}
             onActivate={anchor => openSelectionMenu(anchor, 'shape')}/>}
-        {selectedReactionSummary && selected && <button className="icon-button" type="button" aria-label="Réactions du post-it"
-          title={selectedReactionSummary} aria-description={selectedReactionSummary}
-          onClick={() => setStickyReactionTarget({ id: selected.id, observedRevision: scene.observedRevision ?? sync.revision })}>
+        {toolbarReactionSource?.type === 'sticky' && <button key={toolbarReactionSource.id} className="icon-button"
+          type="button" aria-label="Réactions du post-it" aria-haspopup="dialog"
+          title={selectedReactionSummary || 'Ajouter une réaction'} aria-description={selectedReactionSummary || undefined}
+          disabled={sync.pendingByObject.has(toolbarReactionSource.id)}
+          onClick={event => {
+            const { id } = toolbarReactionSource;
+            if (confirmedProjectedObject(sync, focusToolbarNote) !== toolbarReactionSource || sync.pendingByObject.has(id)) return;
+            setStickyReactionTarget({ id, observedRevision: scene.observedRevision ?? sync.revision, origin: event.currentTarget });
+          }}>
           <Icon name="spark" size={16}/>
         </button>}
         {(toolbarNote || toolbarFrame || canvasTouchInput) && <SelectionMenuButton label={selectionMenuLabel}
@@ -15168,10 +15177,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <MemberVisitorNoteComments key={visitorCommentObjectId} boardId={board.id} accountId={user.id} objectId={visitorCommentObjectId}
         connection={status === 'live' && sync.ready && socket.current?.readyState === WebSocket.OPEN ? socket.current : null}/>
     </Dialog>}
-    {activeStickyReactions && stickyReactionConnection && <Dialog title="Réactions du post-it" icon="spark" onClose={() => {
-      setStickyReactionTarget(undefined);
-      requestAnimationFrame(focusBoardSurface);
-    }}>
+    {activeStickyReactions && stickyReactionConnection && <Dialog title="Réactions du post-it" icon="spark"
+      restoreFocus={activeStickyReactions.origin} onClose={() => {
+        setStickyReactionTarget(undefined);
+        requestAnimationFrame(() => {
+          if (document.activeElement !== activeStickyReactions.origin && !document.querySelector('dialog[open]')) focusBoardSurface();
+        });
+      }}>
       <StickyNoteReactions key={`${board.id}/${user.id}/${board.role}/${activeStickyReactions.id}`} boardId={board.id} accountId={user.id}
         objectId={activeStickyReactions.id} observedRevision={activeStickyReactions.observedRevision} request={request} connection={stickyReactionConnection}
         toggleCurrent={stickyReactionToggleAvailable}/>
