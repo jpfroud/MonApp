@@ -3,9 +3,9 @@ import type { StickyReactionCountMessage, StickyReactionCounts } from './model';
 
 const emptyCounts: StickyReactionCounts = new Map();
 const requestInterval = 180;
-type View = { select: (objectIds: readonly string[], observedRevision: number) => void; retire: (id: string, revision: number) => void };
+type View = { select: (objectIds: readonly string[]) => void; observe: (revision: number) => void; retire: (id: string, revision: number) => void };
 
-export function useStickyReactionCounts(connection: WebSocket | null, role: string) {
+export function useStickyReactionCounts(connection: WebSocket | null, role: string, revision: number | undefined) {
   const viewer = useRef<View | undefined>(undefined);
   const [snapshot, setSnapshot] = useState<{ connection: WebSocket; role: string; counts: StickyReactionCounts }>();
   const counts = snapshot?.connection === connection && snapshot?.role === role ? snapshot.counts : emptyCounts;
@@ -13,7 +13,7 @@ export function useStickyReactionCounts(connection: WebSocket | null, role: stri
     setSnapshot(undefined);
     if (!connection) return;
     let active = true;
-    let observedRevision = 0;
+    let observedRevision: number | undefined;
     let replacedAt = -1;
     let target: readonly string[] = [];
     let lastSentAt = -Infinity;
@@ -22,7 +22,7 @@ export function useStickyReactionCounts(connection: WebSocket | null, role: stri
     let subscribed = false;
     const publish = (next: StickyReactionCounts) => setSnapshot({ connection, role, counts: next });
     const send = (objectIds: readonly string[]) => {
-      if (connection.readyState !== WebSocket.OPEN) return;
+      if (connection.readyState !== WebSocket.OPEN || observedRevision === undefined) return;
       const watchId = crypto.randomUUID();
       requested = { watchId, objectIds: new Set(objectIds) };
       subscribed = objectIds.length > 0;
@@ -33,7 +33,7 @@ export function useStickyReactionCounts(connection: WebSocket | null, role: stri
       if (timer !== undefined || !active) return;
       timer = setTimeout(() => {
         timer = undefined;
-        if (active && observedRevision >= replacedAt) send(target);
+        if (active && observedRevision !== undefined && observedRevision >= replacedAt) send(target);
       }, Math.max(minimumDelay, lastSentAt + requestInterval - performance.now()));
     };
     function receive(event: MessageEvent) {
@@ -57,12 +57,14 @@ export function useStickyReactionCounts(connection: WebSocket | null, role: stri
       setSnapshot(undefined);
     }
     viewer.current = {
-      select(objectIds, revision) {
+      observe(revision) {
         observedRevision = revision;
         if (replacedAt >= 0 && revision >= replacedAt) {
           replacedAt = -1;
           schedule();
         }
+      },
+      select(objectIds) {
         if (objectIds.length === target.length && objectIds.every((id, index) => id === target[index])) return;
         target = objectIds;
         requested = undefined;
@@ -96,5 +98,8 @@ export function useStickyReactionCounts(connection: WebSocket | null, role: stri
       if (subscribed) send([]);
     };
   }, [connection, role]);
+  useLayoutEffect(() => {
+    if (revision !== undefined) viewer.current?.observe(revision);
+  }, [connection, role, revision]);
   return { counts, viewer };
 }

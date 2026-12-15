@@ -1910,6 +1910,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const noteResizeTarget = props.notePermissions?.resize?.target;
   const stickyResizeAvailable = props.stickyResizeRevision !== undefined;
   const textResizeAvailable = props.textResizeRevision !== undefined;
+  const stickyReactionActionAvailable = props.stickyReactionAction !== undefined;
   const freeTextAvailable = props.notePermissions?.freeTextAvailable;
   const noteScope = props.notePermissions?.scope;
   const stickyEpoch = props.notePermissions?.stickyEpoch;
@@ -3227,7 +3228,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape,
-    props.richTextFormats, props.textBackgrounds, props.noteEditorLabels, props.stickyReactionCounts, props.stickyReactionAction, props.reportStickyReactionViewport, props.tool,
+    props.richTextFormats, props.textBackgrounds, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId,
     props.connectorAttachmentDrag?.objectId, props.connectorAttachmentPreview, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy]);
 

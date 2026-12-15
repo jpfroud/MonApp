@@ -12111,10 +12111,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && status === 'live' && sync.ready && !privateRoundActive && !presenting && !sharedCanvas && !navigationFrame
     && !prototypeLink && socket.current?.readyState === WebSocket.OPEN ? socket.current : null;
   const { counts: stickyReactionCounts, viewer: stickyReactionViewer } = useStickyReactionCounts(
-    stickyReactionCountsAvailable && !coverPicking ? stickyReactionConnection : null, board.role);
+    stickyReactionCountsAvailable && !coverPicking ? stickyReactionConnection : null, board.role, scene.observedRevision);
+  // A new connection or role needs a fresh viewport. The subscription tracks revision changes itself.
   const reportStickyReactionViewport = useCallback((objectIds: readonly string[]) => {
-    if (stickyReactionConnection && scene.observedRevision !== undefined) stickyReactionViewer.current?.select(objectIds, scene.observedRevision);
-  }, [board.role, scene.observedRevision, stickyReactionConnection, stickyReactionViewer]);
+    stickyReactionViewer.current?.select(objectIds);
+  }, [board.role, stickyReactionConnection, stickyReactionViewer]);
   const activeStickyReactions = stickyReactionConnection && stickyReactionTarget
     && sync.objects.get(stickyReactionTarget.id)?.type === 'sticky' && !linkedCopyIds.has(stickyReactionTarget.id) ? stickyReactionTarget : undefined;
   const directReactionConnection = stickyReactionToggleAvailable && canComment && contextMenuEnabled && !activeStickyReactions
@@ -13915,7 +13916,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onExitCanvasOnly={canvasOnlyActive ? leaveCanvasOnly : undefined}
           stickyReactionCounts={stickyReactionCounts}
           stickyReactionAction={stickyReactionAction}
-          reportStickyReactionViewport={stickyReactionCountsAvailable && stickyReactionConnection && !coverPicking ? reportStickyReactionViewport : undefined}
+          reportStickyReactionViewport={stickyReactionCountsAvailable && stickyReactionConnection && !coverPicking && scene.observedRevision !== undefined
+            ? reportStickyReactionViewport : undefined}
           noteEditorLabels={sharedCanvas ? undefined : noteEditorLabels}
           textBackgrounds={privateRoundActive || breakoutSession ? undefined : scene.textBackgrounds}
           richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} richTextScope={richTextScope}
