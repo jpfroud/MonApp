@@ -1078,10 +1078,11 @@ test('a reader exports only the selected scene in PNG and SVG from the context m
     expect(bounds.status()).toBe(200);
     await grantByApi(page, id, email, 'viewer');
     const { canvas, view, writes } = await openBoard(reader, id);
+    await reader.getByRole('button', { name: 'Fermer le volet', exact: true }).click();
     const before = await snapshot(reader, id);
     const first = { x: -190, y: -15 };
     await canvas.click({ position: await positionAt(canvas, view(), first) });
-    await canvas.click({ position: await positionAt(canvas, view(), { x: 12, y: -10 }), modifiers: ['Shift'] });
+    await canvas.click({ position: await positionAt(canvas, view(), { x: frame.x, y: -35 }), modifiers: ['Shift'] });
 
     async function download(format) {
       await rightAt(canvas, view(), first);
@@ -1562,6 +1563,7 @@ test('Alt drag keeps the entire selection inside a fixed canvas with its outside
   });
   expect(bounded.status()).toBe(200);
   const { canvas, view, writes } = await openBoard(page, boardId);
+  await page.getByRole('button', { name: 'Fermer le volet', exact: true }).click();
   const before = await snapshot(page, boardId);
   const first = await positionAt(canvas, view(), { x: -180, y: -30 });
   const second = await positionAt(canvas, view(), { x: 0, y: -30 });
