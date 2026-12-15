@@ -1941,7 +1941,7 @@ function CommentPinButton({ pin, read, open, focusSurface }: {
         open(source, event.currentTarget);
       }}>
       <MessageCircle aria-hidden="true" size={16}/>
-      {pin.count > 1 && <span aria-hidden="true">{pin.count}</span>}
+      <span aria-hidden="true">{pin.count}</span>
     </button>
   </div>;
 }
@@ -1997,6 +1997,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const selectionToolbar = useRef<HTMLDivElement>(null);
   const commentPinLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
+  const commentPinObstacles = useRef<Box[]>([]);
+  const selectionToolbarBounds = useRef<Box | undefined>(undefined);
+  const hasCommentPins = Boolean(props.commentPins?.length);
   const focusSurface = useCallback(() => surface.current?.focus({ preventScroll: true }), []);
   const selectionToolbarSize = useRef<{ width: number; height: number; topInset: number; bottomInset: number;
     search?: { left: number; right: number; bottom: number } }>({ width: 0, height: 0, topInset: 0, bottomInset: 0 });
@@ -2006,6 +2009,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const setSelectionToolbar = useCallback((element: HTMLDivElement | null) => {
     if (!element && selectionToolbar.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
     selectionToolbar.current = element;
+    if (!element) selectionToolbarBounds.current = undefined;
   }, []);
   const minimap = useRef<MinimapHandle>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -2796,30 +2800,50 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const layer = commentPinLayer.current;
     if (!layer) return;
     const { width, height } = dimensions.current;
-    const hide = Boolean(interaction.current || editing.current || touchGesture.current.navigating);
-    const view = sceneView(camera, width, height);
+    const hide = Boolean(interaction.current || editing.current || touchGesture.current.navigating || current.current.stickySketchMode);
+    const view = sceneView(camera, width, height, 0);
     const index = objectsById.current;
     const hitSize = 44;
     const edge = 8;
+    const occupied = commentPinObstacles.current.slice();
+    if (selectionToolbarBounds.current) occupied.push(selectionToolbarBounds.current);
+
+    function openSlot(object: BoardObject) {
+      const box = objectBounds(object, index, camera.zoom);
+      const screen = toScreen({ x: box.x, y: box.y + box.height / 2 }, camera);
+      const right = screen.x + box.width * camera.zoom + edge;
+      const left = screen.x - hitSize - edge;
+      const sides = right + hitSize <= width - edge || left < edge ? [right, left] : [left, right];
+      const centerY = screen.y - hitSize / 2;
+      for (const y of [centerY, centerY - hitSize - edge, centerY + hitSize + edge]) {
+        for (const x of sides) {
+          const slot = {
+            x: Math.round(clamp(x, edge, width - hitSize - edge)),
+            y: Math.round(clamp(y, edge, height - hitSize - edge)),
+            width: hitSize,
+            height: hitSize,
+          };
+          if (!occupied.some(obstacle => intersects(slot, obstacle))) return slot;
+        }
+      }
+      return undefined;
+    }
+
     for (const element of layer.children) {
       if (!(element instanceof HTMLDivElement)) continue;
       const button = element.firstElementChild;
       if (!(button instanceof HTMLButtonElement)) continue;
       const object = index.get(button.dataset.objectId ?? '');
-      if (hide || !object || width < hitSize + 2 * edge || height < hitSize + 2 * edge
-        || !canvasObjectNavigable(object) || !objectIsVisible(object, view, index, camera.zoom)) {
+      const slot = !hide && object && width >= hitSize + 2 * edge && height >= hitSize + 2 * edge
+        && canvasObjectNavigable(object) && objectIsVisible(object, view, index, camera.zoom) ? openSlot(object) : undefined;
+      if (!object || !slot) {
         if (button === document.activeElement) focusSurface();
         if (!element.hidden) element.hidden = true;
         if (button.tabIndex !== -1) button.tabIndex = -1;
         continue;
       }
-      const box = objectBounds(object, index, camera.zoom);
-      const screen = toScreen({ x: box.x, y: box.y + box.height / 2 }, camera);
-      const right = screen.x + box.width * camera.zoom + edge;
-      const left = screen.x - hitSize - edge;
-      const x = clamp(right + hitSize <= width - edge || left < edge ? right : left, edge, width - hitSize - edge);
-      const y = clamp(screen.y - hitSize / 2, edge, height - hitSize - edge);
-      const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+      occupied.push(slot);
+      const transform = `translate(${slot.x}px, ${slot.y}px)`;
       if (element.style.transform !== transform) element.style.transform = transform;
       const label = button.dataset.pinLabel ?? '';
       const subject = object.text?.trim().replace(/\s+/gu, ' ').slice(0, 60);
@@ -2847,6 +2871,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const edge = 8;
     const gap = 12;
     const hideToolbar = () => {
+      selectionToolbarBounds.current = undefined;
       if (toolbar.hasAttribute('data-positioned')) {
         if (toolbar.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
         toolbar.removeAttribute('data-positioned');
@@ -2884,6 +2909,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       preferBelow = overlap(maxTop) < overlap(minTop);
     }
     const y = clamp(preferBelow ? below : above, minTop, maxTop);
+    selectionToolbarBounds.current = { x: Math.round(x), y: Math.round(y), width: size.width, height: size.height };
     const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     if (toolbar.style.transform !== transform) toolbar.style.transform = transform;
     if (!toolbar.hasAttribute('data-positioned')) toolbar.setAttribute('data-positioned', '');
@@ -3426,9 +3452,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useLayoutEffect(() => {
     const toolbar = selectionToolbar.current;
     const canvas = surface.current;
-    if (!toolbar || !canvas) return;
+    if ((!toolbar && !hasCommentPins) || !canvas) return;
     // A wider toolbar at the old coordinates can steal the second click before the next canvas paint.
-    toolbar.removeAttribute('data-positioned');
+    toolbar?.removeAttribute('data-positioned');
     const topControls = props.selectionToolbarTopBoundary?.current;
     const searchControls = props.selectionToolbarSearchBoundary?.current;
     const bottomControls = props.selectionToolbarBottomBoundary?.current;
@@ -3441,19 +3467,27 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const bottomInset = bottomBounds?.height ? Math.max(0, canvasBounds.bottom - bottomBounds.top) : 0;
       const search = searchBounds?.width && searchBounds.height ? { left: searchBounds.left - canvasBounds.left,
         right: searchBounds.right - canvasBounds.left, bottom: searchBounds.bottom - canvasBounds.top } : undefined;
-      const { offsetWidth: width, offsetHeight: height } = toolbar;
-      selectionToolbarSize.current = { width, height, topInset, bottomInset, search };
-      requestDraw();
+      if (toolbar) {
+        const { offsetWidth: width, offsetHeight: height } = toolbar;
+        selectionToolbarSize.current = { width, height, topInset, bottomInset, search };
+      }
+      if (hasCommentPins) {
+        commentPinObstacles.current = [topBounds, searchBounds, bottomBounds].flatMap(box => box?.width && box.height
+          ? [{ x: box.left - canvasBounds.left, y: box.top - canvasBounds.top, width: box.width, height: box.height }]
+          : []);
+        commentPinsNeedPosition.current = true;
+      }
+      requestDraw(Boolean(toolbar));
     };
     const observer = new ResizeObserver(measure);
-    observer.observe(toolbar);
+    if (toolbar) observer.observe(toolbar);
     observer.observe(canvas);
     if (topControls) observer.observe(topControls);
     if (searchControls) observer.observe(searchControls);
     if (bottomControls) observer.observe(bottomControls);
     measure();
     return () => observer.disconnect();
-  }, [selectionToolbarKey, props.selectionToolbarTopBoundary, props.selectionToolbarSearchBoundary, props.selectionToolbarBottomBoundary]);
+  }, [selectionToolbarKey, hasCommentPins, props.selectionToolbarTopBoundary, props.selectionToolbarSearchBoundary, props.selectionToolbarBottomBoundary]);
 
   useEffect(() => {
     if (interaction.current?.kind === 'erase' && (props.tool !== 'eraser' || !props.canEdit)) {
@@ -6249,6 +6283,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (!touch.points.size) {
         touch.navigating = false;
         canvas.style.cursor = space.current ? 'grab' : toolCursor(current.current);
+        if (commentPinLayer.current) {
+          commentPinsNeedPosition.current = true;
+          requestDraw(false);
+        }
       }
       if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
       return;
@@ -7117,8 +7155,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         {stickySketchLimit && <span role="status">Le croquis a atteint sa limite.</span>}
       </div>}
       <canvas className="monapp-canvas__object-preview" aria-hidden="true" data-testid="canvas-object-preview" ref={objectPreview} hidden/>
-      {!!props.commentPins?.length && <div className="canvas-comment-pins" ref={commentPinLayer}>
-        {props.commentPins.map(pin => <CommentPinButton key={pin.objectId} pin={pin} focusSurface={focusSurface}
+      {hasCommentPins && <div className="canvas-comment-pins" ref={commentPinLayer}>
+        {props.commentPins?.map(pin => <CommentPinButton key={pin.objectId} pin={pin} focusSurface={focusSurface}
           read={() => objectsById.current.get(pin.objectId)}
           open={(source, trigger) => {
             if (source !== objectsById.current.get(pin.objectId) || !canvasObjectNavigable(source)
