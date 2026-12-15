@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApi, setCanvasWheelMode } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const panel = page => page.getByRole('complementary', { name: 'Commentaires', exact: true });
@@ -160,13 +160,16 @@ test('une pastille suit le post-it après un déplacement distant et reste ancr�
     const [ownerCanvas, canvas] = await Promise.all([open(page, board), open(reader, board)]);
     const trigger = pin(reader, first);
     await expect(trigger).toBeVisible();
-    const before = await trigger.boundingBox();
-    const paintedBefore = await paintedBounds(canvas, first.fill);
-    expect(before && paintedBefore).toBeTruthy();
-    const offset = rightEdgeOffset(before, paintedBefore);
-    expect(offset.x).toBeGreaterThan(0);
-    expect(offset.x).toBeLessThan(before.width);
-    expect(Math.abs(offset.y)).toBeLessThanOrEqual(1);
+    let initial;
+    await expect.poll(async () => {
+      const marker = await trigger.boundingBox();
+      const painted = await paintedBounds(canvas, first.fill);
+      if (!marker || !painted) return null;
+      const offset = rightEdgeOffset(marker, painted);
+      initial = { marker, painted, offset };
+      return { right: offset.x > 0 && offset.x < marker.width, centered: Math.abs(offset.y) <= 1 };
+    }).toEqual({ right: true, centered: true });
+    const { marker: before, painted: paintedBefore, offset } = initial;
 
     const from = await noteCenter(ownerCanvas, first);
     const shift = { x: 138, y: 48 };
@@ -200,6 +203,109 @@ test('une pastille suit le post-it après un déplacement distant et reste ancr�
     await reader.mouse.wheel(-1500, 0);
     await expect(trigger).toBeVisible();
   } finally { await context.close(); }
+});
+
+test('la pastille quitte la tabulation dès que la note sort entièrement du canevas', async ({ page }) => {
+  await registerByApi(page, 'Camille Bord du canevas');
+  const { board, path, first, second } = await fixture(page);
+  await postComment(page, path, 'Regarder le bord de la fiche.', first);
+  const canvas = await open(page, board);
+  const trigger = pin(page, first);
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAttribute('tabindex', '0');
+  const surface = await canvas.boundingBox();
+  const before = await paintedBounds(canvas, first.fill);
+  const witness = await paintedBounds(canvas, second.fill);
+  expect(surface && before && witness).toBeTruthy();
+  const noteRight = before.x + before.width;
+  const gap = witness.x - noteRight;
+  const outside = 16;
+  const travel = Math.round(noteRight - surface.x + outside);
+
+  await canvas.hover();
+  await page.mouse.wheel(travel, 0);
+  await expect.poll(async () => {
+    const painted = await paintedBounds(canvas, second.fill);
+    return painted && Math.round(painted.x - gap - surface.x);
+  }).toBe(-outside);
+  await expect.poll(() => paintedBounds(canvas, first.fill)).toBeNull();
+  await expect(trigger).toBeHidden();
+  await expect(trigger).toHaveAttribute('tabindex', '-1');
+
+  await page.mouse.wheel(-travel, 0);
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAttribute('tabindex', '0');
+});
+
+test('les pastilles réapparaissent au relâchement d’un pincement déjà affiché', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Le pincement natif est injecté avec le protocole DevTools de Chromium.');
+  await page.setViewportSize({ width: 760, height: 650 });
+  await registerByApi(page, 'Camille Pincement');
+  const { board, path, first } = await fixture(page);
+  await postComment(page, path, 'Revoir la fiche après le zoom.', first);
+  const canvas = await open(page, board);
+  const trigger = pin(page, first);
+  await expect(trigger).toBeVisible();
+  const surface = await canvas.boundingBox();
+  expect(surface).toBeTruthy();
+  const center = { x: Math.round(surface.x + surface.width / 2), y: Math.round(surface.y + surface.height * 0.57) };
+  const points = span => [{ id: 1, x: center.x - span / 2, y: center.y }, { id: 2, x: center.x + span / 2, y: center.y }];
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, touchPoints = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const zoom = page.getByRole('button', { name: /^Niveau de zoom/ });
+  try {
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await touch('touchStart', points(100));
+    await touch('touchMove', points(120));
+    await expect(zoom).toHaveText('120%');
+    await touch('touchMove', points(150));
+    await expect(zoom).toHaveText('150%');
+    await expect(trigger).toBeHidden();
+    await expect(trigger).toHaveAttribute('tabindex', '-1');
+  } finally { await touch('touchEnd'); }
+
+  await expect(zoom).toHaveText('150%');
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAttribute('tabindex', '0');
+});
+
+test('à 390 px, la pastille reste accessible à côté de la commande Rechercher', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await registerByApi(page, 'Camille Vue compacte');
+  const { board, path, first } = await fixture(page);
+  const comment = await postComment(page, path, 'Relire cette fiche de préparation.', first);
+  const canvas = await open(page, board);
+  await setCanvasWheelMode(page, 'trackpad');
+  const search = button(page, 'Rechercher');
+  const trigger = pin(page, first);
+  await expect(search).toBeVisible();
+  await expect(trigger).toBeVisible();
+  const searchBox = await search.boundingBox();
+  const before = await paintedBounds(canvas, first.fill);
+  expect(searchBox && before).toBeTruthy();
+  const target = { x: searchBox.x + searchBox.width / 2, y: searchBox.y + searchBox.height / 2 };
+  const defaultAnchor = painted => ({ x: painted.x + painted.width + 30, y: painted.y + painted.height / 2 });
+  const initial = defaultAnchor(before);
+
+  await canvas.hover();
+  await page.mouse.wheel(Math.round(initial.x - target.x), Math.round(initial.y - target.y));
+  await expect.poll(async () => {
+    const painted = await paintedBounds(canvas, first.fill);
+    if (!painted) return Infinity;
+    const anchor = defaultAnchor(painted);
+    return Math.max(Math.abs(anchor.x - target.x), Math.abs(anchor.y - target.y));
+  }).toBeLessThanOrEqual(1);
+  await expect(trigger).toBeVisible();
+  await expect.poll(async () => {
+    const mark = await trigger.boundingBox();
+    return !!mark && (mark.x + mark.width <= searchBox.x || mark.x >= searchBox.x + searchBox.width
+      || mark.y + mark.height <= searchBox.y || mark.y >= searchBox.y + searchBox.height);
+  }).toBe(true);
+  if (testInfo.project.name === 'chromium') {
+    await page.screenshot({ path: testInfo.outputPath('fils-et-recherche-390.png') });
+  }
+  await trigger.click();
+  await expect(message(page, comment.text)).toBeFocused();
 });
 
 test('consulter le fil d’un autre objet préserve la cible du brouillon', async ({ page }) => {
