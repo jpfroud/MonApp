@@ -34,6 +34,8 @@ function observeFramePaint({ labels, colors }) {
   const prototype = CanvasRenderingContext2D.prototype;
   const clear = prototype.clearRect;
   const fill = prototype.fillText;
+  const save = prototype.save;
+  const restore = prototype.restore;
   const begin = prototype.beginPath;
   const move = prototype.moveTo;
   const line = prototype.lineTo;
@@ -43,23 +45,40 @@ function observeFramePaint({ labels, colors }) {
     const result = Reflect.apply(clear, this, args);
     const { dataset } = this.canvas;
     if (dataset.testid === 'board-canvas') {
-      state.set(this.canvas, { labels: new Map(), strokes: new Map(), path: [] });
+      state.set(this.canvas, { labels: new Map(), strokes: new Map(), path: [], textScopes: [] });
       dataset.linkedFrameLabels = '{}';
       dataset.linkedFrameStrokes = '{}';
       dataset.linkedFramePaints = String(Number(dataset.linkedFramePaints ?? 0) + 1);
     }
     return result;
   };
+  function recordLabel(canvas, scene, label, position) {
+    if (!watched.has(label)) return;
+    scene.labels.set(label, position);
+    canvas.dataset.linkedFrameLabels = JSON.stringify(Object.fromEntries(scene.labels));
+  }
+  prototype.save = function (...args) {
+    state.get(this.canvas)?.textScopes.push([]);
+    return Reflect.apply(save, this, args);
+  };
   prototype.fillText = function (...args) {
     const result = Reflect.apply(fill, this, args);
-    const [label, x, y] = args;
     const scene = state.get(this.canvas);
-    if (scene && watched.has(label)) {
-      const { a, b, c, d, e, f } = this.getTransform();
-      scene.labels.set(label, [a * x + c * y + e, b * x + d * y + f]);
-      this.canvas.dataset.linkedFrameLabels = JSON.stringify(Object.fromEntries(scene.labels));
-    }
+    if (!scene) return result;
+    const [label, x, y] = args;
+    const { a, b, c, d, e, f } = this.getTransform();
+    const position = [a * x + c * y + e, b * x + d * y + f];
+    const scope = scene.textScopes.at(-1);
+    if (scope) scope.push({ label, position });
+    else recordLabel(this.canvas, scene, label, position);
     return result;
+  };
+  prototype.restore = function (...args) {
+    const scene = state.get(this.canvas);
+    const lines = scene?.textScopes.pop();
+    // A wrapped label is painted within the saved drawing state for its object.
+    if (lines?.length) recordLabel(this.canvas, scene, lines.map(line => line.label).join(' '), lines[0].position);
+    return Reflect.apply(restore, this, args);
   };
   prototype.beginPath = function (...args) {
     const scene = state.get(this.canvas);
