@@ -60,3 +60,17 @@ Le même geste **Présenter** doit cadrer une zone du Plan pendant l’interlude
 - [x] CP1 et CP2 · Protocole, service et contrôles de génération.
 - [x] CP3 · Plan de l’animateur et cadrage des participants.
 - [x] CP4 · Revue indépendante et contrôles ciblés.
+
+## Présenter un cadre sous voile
+
+L’animateur prépare l’arrivée d’une étape de la session en choisissant **Présenter sous voile** dans le Plan de l’interlude. Le cadre visé est un cadre racine épinglé, déjà présent dans la séquence de cette session. Les personnes qui suivent la présentation passent au cadre sous le voile existant. L’animateur choisit **Révéler la projection** quand le groupe est prêt. Ce parcours agit sur la présentation rejointe. La préparation privée d’objets hors de la scène passe par le mode de préparation privée du cadre. [Révéler des étapes chez Mural](https://support.mural.co/s/article/hide-steps-from-a-mural-s-outline)
+
+- **CV1** L’onglet hôte propose l’action quand le serveur annonce sa capacité. L’action vise la génération du cadre épinglé, dans la séquence active, au pas courant. Les contrôles existants de session, d’onglet hôte, de SSO, de portée, de classification et de compatibilité du voile s’appliquent.
+- **CV2** La sélection du cadre et son voile sont publiés dans le même pas. La présentation passe en mode cadres. Les commentaires de projection et le cadrage d’interlude cèdent la place au voile. En cas de refus, chacun conserve la vue courante. Une génération remplacée exige une nouvelle action de l’animateur.
+- **CV3** Le mécanisme de révélation et le passage de main réutilisent l’état de présentation courant. Une arrivée tardive suit les règles existantes du voile. Les utilisateurs qui n’ont pas rejoint la session conservent leur vue de tableau. Les autres vues et les exports continuent d’appliquer leurs autorisations existantes.
+
+### Plan de réalisation
+
+Ajouter une commande hôte dédiée au-dessus des contrôles du repère de cadre, de la séquence et du voile. La négocier via une capacité serveur. Réutiliser le message de réception de présentation et son pas. La base et le format du tableau continuent à servir les deux versions de l’application.
+
+Vérifier le refus d’une cible de génération différente et la compatibilité serveur précédente avant l’intégration de l’interface. Vérifier ensuite l’action dans le Plan, la projection voilée au premier état reçu, la révélation et la conservation de la scène sur Chromium, Firefox et WebKit.
