@@ -15,11 +15,17 @@ test('keyboard resizing preserves the center, aspect ratio and confirmed post-it
   const path = `/api/boards/${board.id}`;
   expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
   const writes = [];
+  const receipts = new Set();
   page.on('websocket', socket => {
     if (new URL(socket.url()).pathname !== path + '/live') return;
     socket.on('framesent', ({ payload }) => {
       const message = JSON.parse(String(payload));
       if (message.type === 'op' || message.type.startsWith('op-batch')) writes.push(message.type);
+    });
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'op' || message.type === 'ack') receipts.add(message.revision);
+      if (message.type === 'ops') message.operations.forEach(entry => receipts.add(entry.revision));
     });
   });
   await page.goto(`/?board=${board.id}`);
@@ -35,6 +41,12 @@ test('keyboard resizing preserves the center, aspect ratio and confirmed post-it
     return response.json();
   };
   const read = async id => (await scene()).objects.find(object => object.id === id);
+  const rectangleExpanded = () => canvas.evaluate((surface, point) => {
+    const x = Math.floor((surface.clientWidth / 2 + point.x) * surface.width / surface.clientWidth);
+    const y = Math.floor((surface.clientHeight / 2 + point.y) * surface.height / surface.clientHeight);
+    const [red, green, blue] = surface.getContext('2d').getImageData(x, y, 1, 1).data;
+    return red === 225 && green === 90 && blue === 49;
+  }, { x: rectangle.x + rectangle.w + 5, y: rectangle.y + rectangle.h / 3 });
   const testSize = async (original, scale) => {
     const actual = await read(original.id);
     expect(actual.w).toBeCloseTo(original.w * scale, 4);
@@ -48,8 +60,29 @@ test('keyboard resizing preserves the center, aspect ratio and confirmed post-it
   await canvas.press('Control+Alt+Shift+Equal');
   await expect.poll(async () => (await scene()).revision).toBe(original.revision + 1);
   await testSize(rectangle, 1.1);
-  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
-  await expect.poll(() => read(rectangle.id)).toMatchObject(rectangle);
+  await expect.poll(rectangleExpanded).toBe(true);
+  await page.evaluate(() => {
+    const schedule = window.requestAnimationFrame.bind(window);
+    const delayed = [];
+    window.requestAnimationFrame = callback => schedule(() => delayed.push(callback));
+    window.releaseFixtureFrames = () => {
+      window.requestAnimationFrame = schedule;
+      delayed.forEach(callback => schedule(callback));
+    };
+  });
+  try {
+    await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+    await expect.poll(() => read(rectangle.id)).toMatchObject(rectangle);
+    await expect.poll(() => receipts.has(original.revision + 2)).toBe(true);
+    expect(await rectangleExpanded()).toBe(true);
+    const beforeStaleShortcut = writes.length;
+    await canvas.press('Control+Alt+Shift+Minus');
+    await expect(page.getByText('Attendez la synchronisation de la forme avant de la redimensionner.', { exact: true })).toBeVisible();
+    expect(writes).toHaveLength(beforeStaleShortcut);
+  } finally {
+    await page.evaluate(() => window.releaseFixtureFrames());
+  }
+  await expect.poll(rectangleExpanded).toBe(false);
   await canvas.press('Control+Alt+Shift+Minus');
   await expect.poll(async () => (await scene()).revision).toBe(original.revision + 3);
   await testSize(rectangle, 1 / 1.1);

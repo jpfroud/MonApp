@@ -604,7 +604,7 @@ export interface CanvasProps {
   onStickySelectionClick?: () => void;
   onContextMenu?: (request: CanvasContextRequest) => void;
   onToolChange: (tool: Tool) => void;
-  onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize') => boolean | void;
+  onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize' | { keyboardShapeResize: BoardObject }) => boolean | void;
   getStickySizeForDoubleClick?: () => StickyGeometry | undefined;
   canReuseStickyPaper?: () => boolean;
   stickyResizeRevision?: number;

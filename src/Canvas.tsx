@@ -6615,7 +6615,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const y = center.y - h / 2;
     if (Math.abs(x) > 1e8 || Math.abs(y) > 1e8) return;
     onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch: { x, y, w, h } },
-      object.type === 'sticky' ? 'sticky-resize' : undefined);
+      object.type === 'sticky' ? 'sticky-resize' : { keyboardShapeResize: object });
   }
 
   function onKeyboard(event: ReactKeyboardEvent<HTMLCanvasElement>) {

@@ -9443,7 +9443,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     saveStickySize(user.id, initialBoard.id, { w: width, h: height });
   }, [initialBoard.id, user.id]);
 
-  const enqueueCanvasOperation = useCallback((operation: BoardOperation, localIntent?: 'sticky-resize') => {
+  const enqueueCanvasOperation = useCallback<CanvasProps['onOperation']>((operation, localIntent) => {
+    if (typeof localIntent === 'object') {
+      const source = localIntent.keyboardShapeResize;
+      if (operation.kind !== 'update' || operation.objectId !== source.id || sync.pendingByObject.has(source.id)
+        || !confirmedProjectedObject(sync, source)) {
+        setNotice('Attendez la synchronisation de la forme avant de la redimensionner.');
+        return false;
+      }
+    }
     if (localIntent === 'sticky-resize' && operation.kind === 'update') {
       const note = getProjectedObject(sync, operation.objectId);
       if (note?.type !== 'sticky' || note.locked || linkedCopyIds.has(note.id)) return false;
