@@ -4,6 +4,18 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Verrou du post-it et découpage de la CI
+
+Le [choix du verrou](../../specs/001-tableau-collaboratif/sticky-toolbar.md) est accessible depuis la barre d’un post-it éligible. Le cadenas agit directement. Une flèche ouvre le choix de l’animation pour le propriétaire. Le serveur compare toujours l’objet et le verrou courant après confirmation. Le contrôle n’enregistre pas de préférence personnelle de verrou. Vite, TypeScript et [54 passages intégrés sur les trois moteurs](../../.local/verrou-integre.log) passent. Six variantes pilotées par Chromium sont exclues des autres moteurs.
+
+Le test de relâchement est étendu au glisser depuis la barre du post-it. Il retarde la transmission de l’écriture et vérifie huit rendus consécutifs avant confirmation. [18 passages répétés](../../.local/postit-relachement-barre.log) et [six passages après mise en commun de la recette](../../.local/ticket-postit-relachement-final.log) réussissent sur Chromium, Firefox et WebKit.
+
+La CI de la préversion `a39f6b8` a été interrompue au plafond de dix minutes sur l’intégration avant son rapport de couverture. Les trois jobs navigateur de la préversion précédente ont atteint trente minutes. Les prochains workflows donnent quinze minutes à l’intégration et répartissent chaque moteur en trois lots. La découverte locale vérifie 952 scénarios par moteur, présents exactement une fois et répartis en 319, 321 et 312. Les exigences de couverture, charge et contrôle `CI Success` restent appliquées. [Découverte](../../.local/ci-browser-shards.log) · [CI a39f6b8](https://github.com/jpfroud/MonApp/actions/runs/49535560963).
+
+Le Plan latéral permanent sur ordinateur est en validation dans `codex/canevif-plan-ouvert`. Vérifier notamment les raccourcis de presse-papiers, le focus après retrait concurrent et le passage au dialogue compact. La préversion publiée disponible pour la recette utilisateur est `recette-canevif-a39f6b8`.
+
+
+
 ## 15 décembre 2026 · Préversion de recette a39f6b8 publiée
 
 [Préversion privée](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-a39f6b8) · [Guide OpenShift](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-a39f6b8/GUIDE-ESSAI-BASCULE.md) · [ZIP Linux amd64](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-a39f6b8/canevif-essai-ergonomie-a39f6b8.zip) · [CI GitHub](https://github.com/jpfroud/MonApp/actions/runs/49535560963). SHA source `a39f6b87c5c567a97876596f6be808e6abbf8874`. Les quatre pièces réapparaissent sur la préversion et leurs empreintes correspondent après retéléchargement. ZIP de 85 320 100 octets, SHA-256 `501d9bd7bd4c79434068b67232495cc865e77d2f8c9e5fe5dddda92fdf466374`. [Reçu GitHub](../../.local/preversion-ergonomie/RECU-GITHUB.json).
