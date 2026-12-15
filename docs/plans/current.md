@@ -4,6 +4,14 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Pastilles de commentaires et focus
+
+Les [pastilles du canevas membre](../../specs/001-tableau-collaboratif/canvas-comment-pins.md) regroupent les fils ouverts par objet. Le déplacement, le zoom et la résolution reçue en direct mettent à jour le repère. À 390 px, les commandes flottantes et les pastilles gardent des places distinctes. Le relâchement du pincement rétablit les pastilles. Le volet ouvre le premier fil sans changer la sélection, la caméra ni la cible du brouillon. Le défilement avant la mise au point rétablit aussi la navigation depuis Activité sur WebKit.
+
+Vite et TypeScript passent. [43 passages intégrés sur les trois moteurs](../../.local/recette-pastilles-et-focus.log). Les deux variantes CDP du pincement restent réservées à Chromium. Les vues d’aperçu gardent leur cadre propre. La préversion publiée disponible pour l’essai sur OpenShift reste [`recette-canevif-5a17e13`](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-5a17e13), dont le ZIP et le guide ont été vérifiés après téléchargement.
+
+La prochaine tranche permet à l’animateur de [présenter un cadre racine sous le voile existant](../../specs/001-tableau-collaboratif/contracts/shared-presentation-outline.md#présenter-un-cadre-sous-voile). Elle réutilise la présentation commune et les contrôles du repère de la séquence.
+
 ## 15 décembre 2026 · Préversion de recette 5a17e13 publiée
 
 [Préversion privée](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-5a17e13) · [Guide OpenShift](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-5a17e13/GUIDE-ESSAI-BASCULE.md) · [ZIP Linux amd64](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-5a17e13/canevif-essai-barre-postit-5a17e13.zip). Source `5a17e13bc0e00f3b8c1befdb4a1a5760addef653` sur `codex/canevif-essai-5a17e13`. ZIP de 85 325 171 octets, SHA-256 `86a51244a097f7e08e4d1f5da04971780c086986e2dca90c93f5a81f8e86e227`. [Reçu du téléchargement GitHub vérifié](../../.local/preversion-barre-postit/run-4af6863a5220/RECU-GITHUB.json).
