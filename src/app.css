@@ -367,6 +367,8 @@ a { color: inherit; }
 .outline-active-filters { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 5px 8px; margin-top: 6px; }
 .outline-active-filters ul { display: flex; flex: 1 1 110px; flex-wrap: wrap; align-self: center; gap: 4px; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .outline-active-filters li { max-width: 100%; padding: 3px 6px; border-radius: 6px; background: var(--accent-surface); color: var(--accent-strong); font-size: 12px; overflow-wrap: anywhere; }
+.outline-active-filters:has(li:nth-child(3)) ul { flex-basis: 100%; }
+.outline-active-filters:has(li:nth-child(3)) > button { margin-left: auto; }
 .outline-search-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .outline-active-filters .button, .outline-search-actions .button { min-height: 32px; padding-inline: 8px; gap: 5px; font-size: 12px; font-weight: 600; border-radius: 7px; }
 .outline-search-actions [aria-pressed] { flex: 1 1 auto; }
