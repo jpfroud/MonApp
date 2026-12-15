@@ -20,22 +20,34 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   const inProperties = propertyValue !== undefined;
   const title = inProperties ? 'Couleur' : multiple ? 'Couleur des post-it' : 'Couleur du post-it';
   const id = useId();
+  const customId = useId();
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const customButton = useRef<HTMLButtonElement>(null);
+  const [custom, setCustom] = useState(false);
   const active = boardColorSwatches.find(swatch => swatch.value === activeColor);
   const description = inProperties ? `Couleur actuelle ${propertyValue.toLowerCase()}.`
     : active ? `Couleur actuelle ${active.label.toLowerCase()}.`
     : activeColor === null ? 'Plusieurs couleurs sont sélectionnées.' : 'Couleur personnalisée.';
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || disabled) {
+      setCustom(false);
+      return;
+    }
     const target = panel.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:not(:disabled)')
       ?? panel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
     target?.focus({ preventScroll: !inProperties });
-  }, [open, inProperties]);
+  }, [open, disabled, inProperties]);
 
   function close() {
     setOpen(false);
     button.current?.focus({ preventScroll: !inProperties });
+  }
+
+  function choose(value: string) {
+    if (disabled) return;
+    onChoose(value);
+    close();
   }
 
   function handleKeys(event: KeyboardEvent) {
@@ -54,7 +66,10 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
     if (event.key !== 'Escape') return;
     event.stopPropagation();
     event.preventDefault();
-    close();
+    if (custom && event.currentTarget === panel.current) {
+      setCustom(false);
+      customButton.current?.focus({ preventScroll: !inProperties });
+    } else close();
   }
 
   return <>
@@ -68,12 +83,55 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
       {(!inProperties || !disabled) && <ChevronDown size={12} aria-hidden="true"/>}
     </button>
     {open && <div ref={panel} id={id} className="sticky-colors-panel" role="group" aria-label={title} onKeyDown={handleKeys}>
-      <SelectionColorSwatches activeColor={activeColor} disabled={disabled} onChoose={color => {
-        onChoose(color);
-        close();
-      }}/>
+      <div className="sticky-color-options">
+        {!custom && <SelectionColorSwatches activeColor={activeColor} disabled={disabled} onChoose={choose}/>}
+        <button ref={customButton} type="button" className="button button-secondary sticky-color-custom-action" disabled={disabled}
+          aria-expanded={custom} aria-controls={custom ? customId : undefined} onClick={() => setCustom(current => !current)}>
+          Couleur personnalisée
+        </button>
+        {custom && !disabled && <CustomFillEditor id={customId} activeColor={activeColor} inProperties={inProperties} choose={choose}/>}
+      </div>
     </div>}
   </>;
+}
+
+function normalizedHexFill(draft: string) {
+  const hex = draft.trim().toLowerCase().replace(/^#/, '');
+  if (/^[0-9a-f]{6}$/.test(hex)) return `#${hex}`;
+  if (/^[0-9a-f]{3}$/.test(hex)) return `#${hex.replace(/./g, digit => digit + digit)}`;
+  return '';
+}
+
+function CustomFillEditor({ id, activeColor, inProperties, choose }: {
+  id: string;
+  activeColor: string | null;
+  inProperties: boolean;
+  choose: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(activeColor ?? boardColorSwatches[0].value);
+  const [sample, setSample] = useState(() => normalizedHexFill(draft) || '#000000');
+  const hexInput = useRef<HTMLInputElement>(null);
+  const value = normalizedHexFill(draft);
+  useLayoutEffect(() => {
+    hexInput.current?.focus({ preventScroll: !inProperties });
+    hexInput.current?.select();
+  }, [inProperties]);
+
+  function changeDraft(next: string) {
+    setDraft(next);
+    const color = normalizedHexFill(next);
+    if (color) setSample(color);
+  }
+
+  return <form id={id} className="sticky-color-custom-form" onSubmit={event => {
+    event.preventDefault();
+    if (value) choose(value);
+  }}>
+    <label>Hexadécimal<input ref={hexInput} value={draft} placeholder="#112233" maxLength={16}
+      spellCheck={false} autoComplete="off" aria-invalid={Boolean(draft && !value)} onChange={event => changeDraft(event.currentTarget.value)}/></label>
+    <input type="color" aria-label="Sélecteur de couleur" value={sample} onChange={event => changeDraft(event.currentTarget.value)}/>
+    <button type="submit" className="button button-primary sticky-color-custom-action" disabled={!value}>Appliquer</button>
+  </form>;
 }
 
 export function PropertyColorControl({ fill, disabled, onChoose }: {

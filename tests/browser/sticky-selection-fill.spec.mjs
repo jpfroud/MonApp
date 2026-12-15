@@ -63,7 +63,6 @@ test('one palette changes compatible notes together and restores their exact mix
   const canvas = page.getByTestId('board-canvas');
   const palette = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
   const lilac = button(palette, 'Appliquer la couleur Lilas');
-  const sand = button(palette, 'Appliquer la couleur Sable');
   const mixed = 'Les post-it sélectionnés ont des couleurs de fond différentes.';
   async function pick(object, add = false) {
     const box = await canvas.boundingBox();
@@ -87,9 +86,11 @@ test('one palette changes compatible notes together and restores their exact mix
   await expect.poll(scene).toEqual(fills('#d8d2fc', 2));
   await colors.click();
   await expect(lilac).toHaveAttribute('aria-pressed', 'true');
-  await sand.click();
-  await expect(colors).toHaveAccessibleDescription('Couleur actuelle sable.');
-  await expect.poll(scene).toEqual(fills('#f9e1a9', 4));
+  await button(palette, 'Couleur personnalisée').click();
+  await palette.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#335577');
+  await button(palette, 'Appliquer').click();
+  await expect(colors).toHaveAccessibleDescription('Couleur personnalisée.');
+  await expect.poll(scene).toEqual(fills('#335577', 4));
   const undo = button(page, 'Annuler (Ctrl+Z)');
   await undo.click();
   await expect.poll(scene).toEqual(fills('#d8d2fc', 6));
@@ -100,7 +101,7 @@ test('one palette changes compatible notes together and restores their exact mix
   await redo.click();
   await expect.poll(scene).toEqual(fills('#d8d2fc', 10));
   await redo.click();
-  const after = fills('#f9e1a9', 12);
+  const after = fills('#335577', 12);
   await expect.poll(scene).toEqual(after);
 
   const selectionIds = [first.id, other.id].sort();
@@ -116,6 +117,16 @@ test('one palette changes compatible notes together and restores their exact mix
     await pick(excluded, true);
     await expect(button(page, 'Couleur des post-it')).toHaveCount(0);
   }
+  await canvas.press('Escape');
+  await pick(first);
+  await pick(other, true);
+  await colors.press('Enter');
+  await button(palette, 'Couleur personnalisée').press('Enter');
+  const hex = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+  await hex.fill('#112233');
+  await pick(locked, true);
+  await expect(colors).toHaveCount(0);
+  await expect(hex).toHaveCount(0);
   await expect.poll(scene).toEqual(after);
   expect(writes).toHaveLength(6);
 });

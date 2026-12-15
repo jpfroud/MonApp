@@ -106,8 +106,12 @@ for (const width of [390, 1280]) {
     await expect(colors).toBeFocused();
     await colors.press('Enter');
     const gray = toolbar.getByRole('button', { name: 'Appliquer la couleur Gris', exact: true });
+    const custom = toolbar.getByRole('button', { name: 'Couleur personnalisée', exact: true });
+    const hex = toolbar.getByRole('textbox', { name: 'Hexadécimal', exact: true });
     await gray.focus();
     await gray.press('Tab');
+    await expect(custom).toBeFocused();
+    await custom.press('Tab');
     await expect(colors).toHaveAttribute('aria-expanded', 'false');
     await expect(toolbar.getByRole('button', { name: 'Bordure du post-it', exact: true })).toBeFocused();
     await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: '#bde9e1' });
@@ -117,6 +121,26 @@ for (const width of [390, 1280]) {
     await expect.poll(async () => (await persistedObject(page, boardId, note.id)).fontWeight).not.toBe('bold');
     await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
     await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: initialNote.fill });
+
+    await colors.press('Enter');
+    await custom.press('Enter');
+    await expect(hex).toBeFocused();
+    await hex.fill('#xyz');
+    await expect(toolbar.getByRole('button', { name: 'Appliquer', exact: true })).toBeDisabled();
+    await hex.fill('#345');
+    await expect(toolbar.getByLabel('Sélecteur de couleur', { exact: true })).toHaveValue('#334455');
+    await hex.press('Escape');
+    await expect(custom).toBeFocused();
+    await expect(hex).toHaveCount(0);
+    expect((await persistedObject(page, boardId, note.id)).fill).toBe(initialNote.fill);
+    await custom.press('Enter');
+    await expect(hex).toHaveValue(initialNote.fill);
+    await hex.fill('#345');
+    await hex.press('Enter');
+    await expect(colors).toBeFocused();
+    await expect.poll(async () => (await persistedObject(page, boardId, note.id)).fill).toBe('#334455');
+    await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+    await expect.poll(async () => (await persistedObject(page, boardId, note.id)).fill).toBe(initialNote.fill);
 
     await toolbar.getByRole('button', { name: 'Mettre la sélection en italique', exact: true }).focus();
     await page.keyboard.press('Escape');
@@ -381,6 +405,10 @@ test('a change to read-only moves focus from a formatting control back to the ca
     const swatch = formatting(editor).getByRole('button', { name: 'Appliquer la couleur Menthe', exact: true });
     await swatch.focus();
     await expect(swatch).toBeFocused();
+    await formatting(editor).getByRole('button', { name: 'Couleur personnalisée', exact: true }).click();
+    const hex = formatting(editor).getByRole('textbox', { name: 'Hexadécimal', exact: true });
+    await hex.fill('#335577');
+    await expect(hex).toBeFocused();
 
     await grantByApi(page, boardId, address, 'viewer');
     await expect(formatting(editor)).toHaveCount(0);

@@ -299,6 +299,18 @@
   border-top: 1px solid #e3eaf0;
 }
 
+.sticky-color-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sticky-color-custom-form { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: end; gap: 5px; }
+.sticky-color-custom-form label { display: grid; gap: 3px; color: var(--ink); font-size: 11px; }
+.sticky-color-custom-form input { height: 32px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.sticky-color-custom-form input:not([type='color']) { width: 96px; padding: 4px 6px; font-size: 13px; }
+.sticky-color-custom-form input[type='color'] { width: 38px; padding: 3px; }
+.sticky-colors-panel .sticky-color-custom-action { width: auto; height: auto; min-height: 32px; padding-inline: 8px; font-size: 12px; }
+@media (max-width: 760px), (pointer: coarse) {
+  .sticky-color-custom-form input, .sticky-colors-panel .sticky-color-custom-action { min-height: 40px; }
+  .sticky-color-custom-form input[type='color'] { min-width: 40px; }
+}
+
 .sticky-selection-text-format {
   order: 3;
   flex: 1 1 100%;

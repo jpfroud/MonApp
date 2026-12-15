@@ -157,5 +157,14 @@ test.describe('touch', () => {
     }
     await properties(page).getByLabel('Remplissage', { exact: true }).fill('#335577');
     await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle #335577.');
+    await color(page).tap();
+    await button(swatches(page), 'Couleur personnalisée').tap();
+    const hex = swatches(page).getByRole('textbox', { name: 'Hexadécimal', exact: true });
+    await expect(hex).toHaveValue('#335577');
+    await swatches(page).getByLabel('Sélecteur de couleur', { exact: true }).fill('#224466');
+    await expect(hex).toHaveValue('#224466');
+    await button(swatches(page), 'Appliquer').tap();
+    await expect(color(page)).toBeFocused();
+    await expect(properties(page).getByLabel('Remplissage', { exact: true })).toHaveValue('#224466');
   });
 });
