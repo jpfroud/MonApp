@@ -689,15 +689,23 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     await expect(viewer.locator('#connection-status')).toContainText('En direct');
 
     const participants = /Participants en ligne \(2\)/;
-    await viewer.getByRole('button', { name: participants }).click();
+    const avatar = viewer.getByRole('button', { name: 'Suivre la vue de Camille', exact: true });
+    const roster = viewer.getByRole('button', { name: participants });
     const viewerDialog = viewer.getByRole('dialog', { name: 'Participants en ligne' });
-    await expect(viewerDialog.getByRole('button', { name: 'Rassembler tout le monde' })).toHaveCount(0);
-    await viewerDialog.getByRole('searchbox').fill('Camille');
-    await viewerDialog.getByRole('button', { name: 'Suivre Camille' }).click();
     const following = viewer.getByRole('status').filter({ hasText: 'Suivi de Camille' });
+    await avatar.press('Enter');
+    await expect(avatar).toHaveAttribute('aria-pressed', 'true');
+    await expect(viewerDialog).toHaveCount(0);
     await expect(following).toBeVisible();
     await page.locator('.outline-list').getByRole('button', { name: 'Destination Note', exact: true }).click();
     await expect.poll(() => boardCenterShows(viewer, [247, 220, 147])).toBe(true);
+    const formatting = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    await expect(formatting).toBeVisible();
+    const ownerAvatar = page.getByRole('button', { name: 'Suivre la vue de Céleste', exact: true });
+    await ownerAvatar.press('Delete');
+    await expect(ownerAvatar).toBeFocused();
+    await expect(formatting).toBeVisible();
+    expect(await boardObjects(page, board.id)).toHaveLength(2);
     await page.getByRole('button', { name: 'Augmenter le zoom' }).click();
     const zoom = page.locator('.zoom-percent');
     await expect(zoom).not.toHaveText('100 %');
@@ -705,10 +713,41 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
 
     await viewer.getByTestId('board-canvas').click({ position: { x: 85, y: 105 } });
     await expect(following).toHaveCount(0);
+    await expect(avatar).toHaveAttribute('aria-pressed', 'false');
     await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
     await page.locator('.outline-list').getByRole('button', { name: 'Départ Note', exact: true }).click();
     await expect.poll(() => boardCenterShows(page, [189, 233, 225])).toBe(true);
     expect(await boardCenterShows(viewer, [247, 220, 147])).toBe(true);
+
+    await avatar.click();
+    await expect(following).toBeVisible();
+    await avatar.click();
+    await expect(following).toHaveCount(0);
+    await expect(avatar).toHaveAttribute('aria-pressed', 'false');
+
+    const desktop = viewer.viewportSize();
+    const shareButton = viewer.getByRole('button', { name: 'Partager', exact: true });
+    await avatar.focus();
+    for (const width of [390, 360]) {
+      await viewer.setViewportSize({ width, height: 760 });
+      await expect(avatar).toBeHidden();
+      await expect(roster).toBeInViewport({ ratio: 1 });
+      await expect(roster).toHaveCount(1);
+      await expect(roster).toBeFocused();
+      await expect(shareButton.getByText('Partager')).toBeVisible();
+      await roster.click({ trial: true });
+      await shareButton.click({ trial: true });
+    }
+    await roster.click();
+    await expect(viewerDialog.getByRole('button', { name: 'Rassembler tout le monde' })).toHaveCount(0);
+    await viewerDialog.getByRole('searchbox').fill('Camille');
+    await viewerDialog.getByRole('button', { name: 'Suivre Camille', exact: true }).click();
+    await expect(following).toBeVisible();
+    await expect(roster).toBeFocused();
+    await roster.press('Enter');
+    await viewerDialog.getByRole('button', { name: 'Arrêter de suivre Camille', exact: true }).click();
+    await expect(following).toHaveCount(0);
+    await viewer.setViewportSize(desktop);
 
     await viewer.getByRole('searchbox', { name: 'Rechercher un objet' }).focus();
     await page.getByRole('button', { name: participants }).click();
@@ -718,8 +757,11 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     await viewer.getByRole('button', { name: 'Suivre', exact: true }).click();
     await expect(following).toBeVisible();
     await expect.poll(() => boardCenterShows(viewer, [189, 233, 225])).toBe(true);
+    await avatar.focus();
     await page.locator('.home-mark').click();
     await expect(following).toHaveCount(0);
+    await expect(avatar).toHaveCount(0);
+    await expect(viewer.getByRole('button', { name: 'Participants en ligne (1)', exact: true })).toBeFocused();
     await expect(viewer.getByRole('status').filter({ hasText: 'Cette vue n’est plus disponible' })).toBeVisible();
   } finally { await guest.close(); }
 });

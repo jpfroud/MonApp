@@ -303,9 +303,10 @@ function IconButton({ icon, label, onClick, active, disabled, ref, className = '
   return <button ref={ref} type="button" className={`icon-button ${active ? 'is-active' : ''} ${className}`} title={label} aria-label={label} aria-pressed={active} disabled={disabled} onClick={onClick}><Icon name={icon}/></button>;
 }
 
-function Avatar({ name, color, small = false }: { name: string; color?: string; small?: boolean }) {
+function Avatar({ name, color, small = false, decorative = false }: { name: string; color?: string; small?: boolean; decorative?: boolean }) {
   const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]?.toLocaleUpperCase()).join('') || '?';
-  return <span className={`avatar${small ? ' avatar-small' : ''}`} style={color ? { '--avatar-color': color } as CSSProperties : undefined} title={name} aria-label={name}>{initials}</span>;
+  return <span className={`avatar${small ? ' avatar-small' : ''}`} style={color ? { '--avatar-color': color } as CSSProperties : undefined}
+    title={decorative ? undefined : name} aria-label={decorative ? undefined : name} aria-hidden={decorative || undefined}>{initials}</span>;
 }
 
 function Dialog({ title, icon, onClose, dismissible = true, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
@@ -3774,6 +3775,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [selectedVersion, setSelectedVersion] = useState<BoardVersion>();
   const versionPreviewButton = useRef<HTMLButtonElement | null>(null);
   const boardOptionsButton = useRef<HTMLButtonElement | null>(null);
+  const participantsButton = useRef<HTMLButtonElement>(null);
+  const restoreFocusOnAvatarRemoval = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (button.ownerDocument.activeElement === button) participantsButton.current?.focus({ preventScroll: true });
+    };
+  }, []);
   const closeRecording = useCallback(() => {
     setRecordingOpen(false);
     boardOptionsButton.current?.focus();
@@ -4632,6 +4640,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     localNavigationAt.current = performance.now();
     if (followingRef.current) changeFollowing(null);
   }, [changeFollowing]);
+
+  function toggleParticipantFollowing(participant: BoardPeer) {
+    changeFollowing(followingRef.current?.userId === participant.userId ? null : participant);
+  }
 
   useEffect(() => {
     let alive = true;
@@ -13927,6 +13939,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     error={outlineError || undefined} onOpen={focusPresentationOutlineSource} onRemove={id => changePresentationOutline('remove', id)}
     onRetry={() => setOutlineRefresh(value => value + 1)}/>;
 
+  const canFollowParticipant = contentReady && !accessLost && !loggingOut && !renewingSession && !navigationFrame
+    && !activeDiagram.current && status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
+  const participantsLabel = `Participants en ligne (${peers.length + 1})`;
+
   return <div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}${canvasOnlyActive ? ' is-canvas-only' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
     <header className="board-header">
       <div className="board-identity">
@@ -13944,7 +13960,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <div className="header-actions">
         <div id="connection-status" className={`connection-status connection-${status}`} aria-live="polite"><span/>{statusLabel}</div>
         <span className="header-divider divider-actions"/>
-        <button type="button" className="presence-stack" aria-label={`Participants en ligne (${peers.length + 1})`} aria-haspopup="dialog" onClick={() => setDialog('people')}><Avatar name={user.name}/>{peers.slice(0, 3).map(peer => <Avatar key={peer.userId} name={peer.name} color={peer.color}/>)}{peers.length > 3 && <span className="avatar avatar-extra" title={`${peers.length - 3} autres personnes`}>+{peers.length - 3}</span>}<Icon name="chevron" size={12}/></button>
+        <div className="presence-controls" data-block-canvas-shortcuts>
+          {!compactBoard && canFollowParticipant && peers.slice(0, 3).map(peer => <button key={peer.userId} ref={restoreFocusOnAvatarRemoval} type="button"
+            className="icon-button presence-follow" aria-label={`Suivre la vue de ${peer.name}`}
+            aria-pressed={following?.userId === peer.userId}
+            title={following?.userId === peer.userId ? `Arrêter de suivre ${peer.name}` : `Suivre la vue de ${peer.name}`}
+            onClick={() => toggleParticipantFollowing(peer)}>
+            <Avatar name={peer.name} color={peer.color} decorative/>
+          </button>)}
+          <button ref={participantsButton} type="button" className="icon-button presence-list-trigger" aria-label={participantsLabel}
+            title={participantsLabel} aria-haspopup="dialog" onClick={() => setDialog('people')}>
+            <Icon name="people" size={19}/><span aria-hidden="true">{peers.length + 1}</span>
+          </button>
+        </div>
         {boardCallStatus && <button type="button" ref={boardCallTrigger} className="icon-button board-call-trigger" aria-label="Appel du tableau" aria-expanded={boardCallOpen} title="Appel du tableau" data-active={boardCallStatus.active} onClick={() => {
           if (boardCallOpen) dismissBoardCall();
           else setBoardCallOpen(true);
@@ -14041,7 +14069,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               {canRecord && <button type="button" aria-expanded={recordingOpen} onClick={() => { setMenu(false); setRecordingOpen(true); }}><Icon name="video" size={16}/> Enregistrer l’écran</button>}
               </> },
               { label: 'Accès et collaboration', icon: <Icon name="people" size={16}/>, actions: <>
-              <button type="button" onClick={() => { setMenu(false); setDialog('people'); }}><Icon name="people" size={16}/> Participants en ligne</button>
               <button type="button" onClick={() => { setMenu(false); setDialog('comment-preferences'); }}><Icon name="bell" size={16}/> Notifications du tableau</button>
               {allowLiveBoardEmbeds && board.role === 'owner' && !board.organizationId && status === 'live' &&
                 <button type="button" onClick={() => { setMenu(false); setDialog('live-embed'); }}><Icon name="link" size={16}/> Intégrer le tableau en direct</button>}
@@ -14850,7 +14877,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }}/>
         : <p className="muted" role={prototypeLoadError ? 'alert' : 'status'}>{prototypeLoadError ? 'Le prototype n’a pas pu être chargé.' : 'Chargement du prototype…'}</p>}
     </Dialog>}
-    {dialog === 'people' && <ParticipantsDialog peers={peers} following={following?.userId} canGather={canEdit && status === 'live'} close={() => setDialog(null)} gather={requestFocus} follow={participant => { setDialog(null); changeFollowing(participant); }}/>}
+    {dialog === 'people' && <ParticipantsDialog peers={peers} following={following?.userId} canFollow={canFollowParticipant}
+      canGather={canEdit && status === 'live'} close={() => setDialog(null)} gather={requestFocus} restoreFocus={participantsButton.current}
+      follow={participant => { setDialog(null); toggleParticipantFollowing(participant); }}/>}
     {dialog === 'breakouts' && editorRole && !accessLost && !loggingOut && <Dialog title="Groupes d’atelier" icon="boards" wide restoreFocus={breakoutOrigin.current} onClose={() => setDialog(null)}>
       {BreakoutFrames ? <BreakoutFrames session={breakoutSession} canManage={board.role === 'owner'} ready={canEdit && status === 'live'}
         blocked={privateRoundActive ? 'Terminez la réflexion privée pour ouvrir les groupes.'
@@ -15368,14 +15397,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   </div>;
 }
 
-function ParticipantsDialog({ peers, following, canGather, close, gather, follow }: {
-  peers: readonly BoardPeer[]; following?: string; canGather: boolean; close: () => void;
-  gather: (person?: BoardParticipant) => void; follow: (person: BoardParticipant | null) => void;
+function ParticipantsDialog({ peers, following, canFollow, canGather, close, gather, follow, restoreFocus }: {
+  peers: readonly BoardPeer[]; following?: string; canFollow: boolean; canGather: boolean; close: () => void;
+  gather: (person?: BoardParticipant) => void; follow: (person: BoardPeer) => void; restoreFocus: HTMLButtonElement | null;
 }) {
   const [query, setQuery] = useState('');
   const filter = foldSearch(query.trim());
   const matches = peers.filter(peer => foldSearch(peer.name).includes(filter)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  return <Dialog title="Participants en ligne" icon="people" onClose={close}>
+  return <Dialog title="Participants en ligne" icon="people" onClose={close} restoreFocus={restoreFocus}>
     {peers.length ? <>
       <div className="participants-tools">
         <label className="panel-search"><Icon name="search" size={15}/><input type="search" autoFocus value={query} onChange={event => setQuery(event.target.value)} aria-label="Rechercher un participant" placeholder="Rechercher un participant"/></label>
@@ -15384,7 +15413,9 @@ function ParticipantsDialog({ peers, following, canGather, close, gather, follow
       {!matches.length && <p className="dialog-subtitle" role="status">Aucun participant ne correspond à cette recherche.</p>}
       <ul className="participants-list">{matches.map(peer => <li key={peer.userId}>
         <Avatar name={peer.name} color={peer.color} small/><span className="participant-name">{peer.name}</span>
-        <button type="button" className="button button-secondary" aria-label={following === peer.userId ? `Arrêter de suivre ${peer.name}` : `Suivre ${peer.name}`} onClick={() => follow(following === peer.userId ? null : peer)}>{following === peer.userId ? 'Arrêter' : 'Suivre'}</button>
+        {(canFollow || following === peer.userId) && <button type="button" className="button button-secondary"
+          aria-label={following === peer.userId ? `Arrêter de suivre ${peer.name}` : `Suivre ${peer.name}`}
+          onClick={() => follow(peer)}>{following === peer.userId ? 'Arrêter' : 'Suivre'}</button>}
         {canGather && <IconButton icon="arrow" label={`Rassembler ${peer.name} sur ma vue`} onClick={() => gather(peer)}/>}
       </li>)}</ul>
     </> : <p className="dialog-subtitle">Vous êtes seul sur ce tableau.</p>}
