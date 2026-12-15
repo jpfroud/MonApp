@@ -4,6 +4,14 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Préversion de recette 55ff74e publiée
+
+[Préversion privée](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-55ff74e) · [Guide OpenShift](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-55ff74e/GUIDE-ESSAI-BASCULE.md). Source `55ff74e38cbf8bc1440d2744be41af5ed9e7fffe`. ZIP de 85 334 643 octets, SHA-256 `6419959001ad8a589761013624e0454639f96c7a4fb5d6ea60a22bbff6621aed`. [Quatre pièces retéléchargées et vérifiées](../../.local/preversion-gestes-canevas/run-95d78495c47c/RECU-GITHUB.json).
+
+La dernière version testée par le responsable est `68d187e`. La préversion courante intègre les changements d’interface décrits dans [la parité d’usage](../project/parite-usage-mural.md) et les correctifs de molette, de cadrage et de redimensionnement au clavier. [87 passages ciblés sur la référence exacte](../../.local/recette-atelier-55ff74e.log) sur trois moteurs. [Suite produit](../../.local/preversion-gestes-canevas/produit-55ff74e.log) avec 1 659 réussites et 38 scénarios hors configuration. [21 tests Linux sur l’image exacte](../../.local/preversion-gestes-canevas/run-95d78495c47c/PRODUIT-BASCULE.log), [bascule Docker directe depuis 68d187e](../../.local/preversion-gestes-canevas/run-95d78495c47c/BASCULE-DEPUIS-68d187e.json), [bascule depuis cc24866](../../.local/preversion-gestes-canevas/run-95d78495c47c/BASCULE-DEUX-IMAGES.json) et [quatre rendus du ZIP](../../.local/preversion-gestes-canevas/run-95d78495c47c/ZIP-VERIFIE.json) réussis. La recette OpenShift réelle et la qualification à 120 éditeurs restent au programme.
+
+
+
 ## 15 décembre 2026 · Reprise après la préversion cc24866
 
 La préversion privée [recette-canevif-cc24866](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-cc24866) est le dernier paquet installable vérifié. Le travail de reprise se trouve sur la branche locale `codex/canevif-parcours-atelier` dans `D:/dev/Canevif-Archive-Enrichie`, avec une copie dans [codex/canevif-reprise-apres-cc24866](https://github.com/jpfroud/MonApp/tree/codex/canevif-reprise-apres-cc24866).
