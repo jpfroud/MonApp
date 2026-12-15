@@ -6976,6 +6976,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const richEditorBlocked = Boolean(edit?.rich && (!props.canEdit
     || props.notePermissions && activeRichPermission === undefined
     || editedObject?.locked));
+  // Keep the placement palettes mounted so closing an editor does not refocus them.
+  const placementPaletteSuspended = Boolean(edit || props.tool !== chosenTool);
   const paletteControls = stickyEpoch && props.selectionToolbarTopBoundary?.current
     ? props.selectionToolbarTopBoundary.current : props.selectionToolbarBottomBoundary?.current;
   const richTextReadOnly = Boolean(edit?.rich && (edit.rich.session.textReadOnly || activeRichPermission === false));
@@ -7128,16 +7130,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       {props.pictogramPicker && paletteControls && !edit && <PictogramPalette controls={paletteControls}
         place={placePictogram} close={props.pictogramPicker.close}/>}
       {chosenTool === 'text' && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink
-        && !props.notePlacement && !props.stickySketchMode && !edit && paletteControls &&
-        <TextPalette controls={paletteControls} place={placePaletteText} suspended={props.tool !== 'text'} close={() => {
+        && !props.notePlacement && !props.stickySketchMode && paletteControls &&
+        <TextPalette controls={paletteControls} place={placePaletteText} suspended={placementPaletteSuspended} close={() => {
           props.onToolChange('select');
           surface.current?.focus({ preventScroll: true });
         }}/>}
       {chosenTool === 'sticky' && props.canEdit && (props.keyboardCreation || stickyEpoch) && !props.prototypeLink && !props.notePlacement
-        && !props.stickySketchMode && !edit && paletteControls &&
+        && !props.stickySketchMode && paletteControls &&
         <StickyPalette controls={paletteControls} visitorEpoch={stickyEpoch} roundNotes={roundNotes}
           initialSize={props.getStickySizeForDoubleClick}
-          suspended={props.tool !== 'sticky'}
+          suspended={placementPaletteSuspended}
           geometry={paletteGeometry} place={placePaletteSticky} close={() => {
             props.onToolChange('select');
             surface.current?.focus({ preventScroll: true });
