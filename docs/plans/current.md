@@ -4,6 +4,14 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Volet droit et barre du post-it
+
+Le [volet](../../specs/001-tableau-collaboratif/board-side-panel.md) affiche les principales destinations par leur nom. La sélection simple referme le volet d’accueil inutilisé en maintenant la note sous le pointeur. Le panneau Propriétés s’ouvre sur demande et regroupe les réglages avancés. La [barre du post-it](../../specs/001-tableau-collaboratif/sticky-toolbar.md) passe de 25 boutons sur 837 px à 17 boutons sur 657 px dans le même scénario de recette à 1 440 px. La palette s’ouvre à la demande. Les commandes de texte sont regroupées. Le [cadrage et les repères](../../specs/001-tableau-collaboratif/canvas-view-controls.md) ajoutent le cadrage d’une note, les niveaux de zoom et l’accès contextuel à la grille. Le déplacement clavier d’un groupe de carte mentale inclut ses membres repliés et respecte les verrous.
+
+Vite et TypeScript passent. [141 tests intégrés](../../.local/ux-final-branche.log), [27 tests des actions et couleurs](../../.local/ux-coordonnees.log) et [12 tests de carte mentale](../../.local/ux-mindmap-final.log) passés sur Chromium, Firefox et WebKit. Les tests à coordonnées fixes tiennent compte de l’ouverture volontaire de la recherche. Le test d’annulation attend la confirmation côté client. Un export WebKit interrompu pendant la matrice concurrente passe au rejeu isolé, puis sur la matrice des cartes mentales. [Critères de parité d’usage](../project/feature-parity.md).
+
+Les changements sont intégrés dans la branche locale. Les vérifications de charge à 120 éditeurs et sur une installation OpenShift partagée demeurent des jalons distincts de l’objectif.
+
 ## 15 décembre 2026 · Enchaîner les post-it et préciser la recette UX
 
 Les invités peuvent enchaîner des notes avec Tab ou Suivant après l’enregistrement de la note active. La nouvelle note reprend la couleur visible et les dimensions. Une sélection remplacée, une révocation ou une grille verrouillée empêche la création. Vite et TypeScript passent. [39 scénarios membres et visiteurs](../../.local/visitor-tab-final.log) passés sur Chromium, Firefox et WebKit, dont conflit récupérable, révocation, liste, clavier et forme ronde. [Spec 015](../../specs/015-contribution-visiteur/sticky-sequence.md).
