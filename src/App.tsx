@@ -13941,7 +13941,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const canFollowParticipant = contentReady && !accessLost && !loggingOut && !renewingSession && !navigationFrame
     && !activeDiagram.current && status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
-  const participantsLabel = `Participants en ligne (${peers.length + 1})`;
+  const participantCount = peers.length + 1;
+  const participantsLabel = participantCount === 1 ? '1 participant en ligne' : `${participantCount} participants en ligne`;
 
   return <div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}${canvasOnlyActive ? ' is-canvas-only' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
     <header className="board-header">
@@ -13970,7 +13971,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           </button>)}
           <button ref={participantsButton} type="button" className="icon-button presence-list-trigger" aria-label={participantsLabel}
             title={participantsLabel} aria-haspopup="dialog" onClick={() => setDialog('people')}>
-            <Icon name="people" size={19}/><span aria-hidden="true">{peers.length + 1}</span>
+            <Icon name="people" size={19}/><span aria-hidden="true">{participantCount}</span>
           </button>
         </div>
         {boardCallStatus && <button type="button" ref={boardCallTrigger} className="icon-button board-call-trigger" aria-label="Appel du tableau" aria-expanded={boardCallOpen} title="Appel du tableau" data-active={boardCallStatus.active} onClick={() => {

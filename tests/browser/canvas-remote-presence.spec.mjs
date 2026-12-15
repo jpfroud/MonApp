@@ -60,7 +60,7 @@ test('remote cursor positions update only the cursor layer and keep the particip
     await reader.goto('/?board=' + board.id);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect(reader.locator('.zoom-percent')).toHaveText('100%');
-    const roster = count => reader.getByRole('button', { name: 'Participants en ligne (' + count + ')', exact: true });
+    const roster = count => reader.getByRole('button', { name: `${count} ${count === 1 ? 'participant' : 'participants'} en ligne`, exact: true });
     const main = reader.getByTestId('board-canvas');
     const cursor = reader.locator('canvas.monapp-canvas__surface[aria-hidden="true"]');
     await expect(main).toBeVisible();

@@ -688,7 +688,7 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     await viewer.goto(page.url());
     await expect(viewer.locator('#connection-status')).toContainText('En direct');
 
-    const participants = /Participants en ligne \(2\)/;
+    const participants = '2 participants en ligne';
     const avatar = viewer.getByRole('button', { name: 'Suivre la vue de Camille', exact: true });
     const roster = viewer.getByRole('button', { name: participants });
     const viewerDialog = viewer.getByRole('dialog', { name: 'Participants en ligne' });
@@ -761,7 +761,7 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     await page.locator('.home-mark').click();
     await expect(following).toHaveCount(0);
     await expect(avatar).toHaveCount(0);
-    await expect(viewer.getByRole('button', { name: 'Participants en ligne (1)', exact: true })).toBeFocused();
+    await expect(viewer.getByRole('button', { name: '1 participant en ligne', exact: true })).toBeFocused();
     await expect(viewer.getByRole('status').filter({ hasText: 'Cette vue n’est plus disponible' })).toBeVisible();
   } finally { await guest.close(); }
 });
