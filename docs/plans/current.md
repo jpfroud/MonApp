@@ -4,6 +4,18 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Préversion de recette 545a99a publiée
+
+[Préversion privée](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-545a99a) · [Guide OpenShift](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-545a99a/GUIDE-ESSAI-BASCULE.md) · [ZIP Linux amd64](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-545a99a/canevif-essai-atelier-545a99a.zip). Référence `545a99a754746b00a940e3e99dc77c699b6d554c`. ZIP de 85 329 989 octets, SHA-256 `fdb1f8dd4de6aae98d4f8a92e000d74f6c835b2decc0b0135855cdd68b8eb918`. [Reçu du téléchargement GitHub vérifié](../../.local/preversion-commentaires-et-plan/run-99abbe161538/RECU-GITHUB.json).
+
+Le paquet inclut la barre du post-it, les pastilles de commentaires et le cadre sous voile. Échap rend le focus au canevas quand on quitte l’édition de texte. La confirmation d’un nouveau nœud de carte mentale garde la saisie riche attachée au bon objet. Le geste de chronologie accepte l’arrondi vertical d’un demi-pixel dû au défilement ancré du volet, avec les gardes de révision et de remplacement.
+
+[89 passages sur la référence exacte](../../.local/recette-atelier-545a99a.log) sur Chromium, Firefox et WebKit, quatre variantes de gestes natifs réservées à Chromium. [110 passages sur le lot atelier avant les deux derniers correctifs](../../.local/recette-atelier-avant-paquet.log). [1 659 tests produit réussis](../../.local/preversion-commentaires-et-plan/produit-545a99a.log), 38 hors configuration et aucune erreur. [CI complète lancée](https://github.com/jpfroud/MonApp/actions/runs/49564684751). La famille navigateur suit les corrections des recettes de la précédente CI.
+
+[21 tests Linux sur l’image exacte](../../.local/preversion-commentaires-et-plan/run-99abbe161538/PRODUIT-BASCULE.log), [bascule Docker depuis 5a17e13](../../.local/preversion-commentaires-et-plan/run-99abbe161538/BASCULE-DEUX-IMAGES.json) et [quatre rendus du ZIP avec et sans SSO](../../.local/preversion-commentaires-et-plan/run-99abbe161538/ZIP-VERIFIE.json) réussis. Gitleaks et Trivy ne signalent aucun secret. Trivy ne relève aucun avis élevé ou critique et inventorie 62 composants. Semgrep ne relève aucun résultat sur 466 fichiers. La recette OpenShift réelle et la qualification à 120 éditeurs restent au programme.
+
+
+
 ## 15 décembre 2026 · Cadre épinglé présenté sous voile
 
 Le [Plan de la présentation commune](../../specs/001-tableau-collaboratif/contracts/shared-presentation-outline.md#présenter-un-cadre-sous-voile) propose **Présenter sous voile** pour un cadre racine de la séquence. Le serveur publie le cadre et le voile dans le même pas. L’animateur utilise ensuite la révélation habituelle. Le contrôle réutilise la génération du repère, le pas et l’onglet hôte, les droits et la compatibilité des participants. Le voile couvre la projection rejointe. La préparation privée reste disponible pour des objets à publier plus tard.
