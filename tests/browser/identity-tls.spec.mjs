@@ -64,6 +64,8 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
   let appOrigin;
   let emittedStrictCookie = false;
   let denyNextAuthorization = false;
+  let observeReplayAuthorization = false;
+  let receivedReplayReferer;
   const appTls = createServer({ key, cert }, (request, response) => {
     if (request.url === '/recette-cookie') {
       const received = (request.headers.cookie ?? '').split(';').some(cookie => cookie.trim().startsWith('monapp_session='));
@@ -79,6 +81,9 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     }
   });
   const providerTls = createServer({ key, cert }, (request, response) => {
+    if (observeReplayAuthorization && request.method === 'GET' && request.url?.startsWith('/mock/authorize?')) {
+      receivedReplayReferer = request.headers.referer ?? '';
+    }
     if (request.url === '/recette-origine') {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<a href="${appOrigin}/recette-cookie">Vérifier la navigation</a><form method="post" action="${appOrigin}/api/auth/logout"><button>Vérifier la déconnexion intersite</button></form>`);
     } else if (denyNextAuthorization && request.method === 'GET' && request.url?.startsWith('/mock/authorize?')) {
@@ -288,6 +293,7 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
           value.expiresAt > Date.now() && value.expiresAt <= Date.now() + 300_000;
       } catch { window.__observedReplayIntent = false; }
     }, { appOrigin: origin, key: replayIntentKey, boardId: replayBoardId, replayId: replay.id });
+    observeReplayAuthorization = true;
     const [replayRedirect, replayAuthorization, replayStart, replayRead] = await Promise.all([
       page.waitForResponse(response => response.url().startsWith(`${callback}?`)),
       page.waitForRequest(request => request.url().startsWith(`${issuer}/authorize?`)),
@@ -302,10 +308,11 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     const authorizationUrl = new URL(replayAuthorization.url());
     expect(authorizationUrl.searchParams.get('redirect_uri')).toBe(callback);
     expect(authorizationUrl.searchParams.has('board') || authorizationUrl.searchParams.has('replay')).toBe(false);
-    const providerReferer = (await replayAuthorization.allHeaders()).referer ?? '';
+    // The provider observes the actual header even when WebKit does not expose it after the redirect.
+    expect(receivedReplayReferer, 'The provider received the replay authorization request').toBeDefined();
     for (const localId of [replayBoardId, replay.id]) {
       expect(authorizationUrl.href.includes(localId)).toBe(false);
-      expect(providerReferer.includes(localId)).toBe(false);
+      expect(receivedReplayReferer.includes(localId)).toBe(false);
     }
 
     const replayDialog = page.getByRole('dialog', { name: 'Parcours partagé', exact: true });
