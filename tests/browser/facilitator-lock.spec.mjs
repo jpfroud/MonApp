@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const ordinary = view => view.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
 const placeLabel = 'Verrouiller pour l’animation';
 const releaseLabel = 'Lever le verrou d’animation';
+const actionSection = 'Étiquettes, liens et actions';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -490,7 +491,8 @@ test('Ctrl+A immediately excludes newly locked notes while canvas painting is de
     await canvas.press('Control+a');
   } finally { await page.evaluate(() => window.resumeLockPainting()); }
   await expect(button(page, lockSelection)).toBeVisible();
-  await expect(page.getByRole('complementary', { name: 'Propriétés' }).getByText('2 objets', { exact: true })).toBeVisible();
+  const properties = await showObjectProperties(page);
+  await expect(properties.getByText('2 objets', { exact: true })).toBeVisible();
   await button(page, lockSelection).click();
   await check(4, [true, true, true, true]);
   await button(page, unlockSelection).click();
@@ -676,7 +678,8 @@ test('only the owner manages the protected lock and rereads it after a conflict 
     const boardPath = '/?board=' + boardId + '#object=';
     await editor.goto(boardPath + framed.id);
     await expect(editor.locator('#connection-status')).toContainText('En direct');
-    const horizontal = editor.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
+    const editorProperties = await showObjectProperties(editor, 'Disposition et position');
+    const horizontal = editorProperties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await expect(horizontal).toHaveValue(String(framed.x));
     const ownerConnection = page.waitForEvent('websocket', socket =>
       new URL(socket.url()).pathname === '/api/boards/' + boardId + '/live');
@@ -696,9 +699,12 @@ test('only the owner manages the protected lock and rereads it after a conflict 
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     expect(inspections).toBe(1);
     releaseHeldRead();
+    await showObjectProperties(page, actionSection);
     await expect(button(page, placeLabel)).toBeEnabled();
     expect(inspections).toBe(1);
     await editor.evaluate(id => { window.location.hash = new URLSearchParams({ object: id }).toString(); }, note.id);
+    await expect(editorProperties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(note.text);
+    await showObjectProperties(editor, actionSection);
     await expect(button(editor, placeLabel)).toHaveCount(0);
     await expect(ordinary(editor)).toBeEnabled();
 
@@ -742,12 +748,18 @@ test('only the owner manages the protected lock and rereads it after a conflict 
     expect(editorInspections.length).toBeGreaterThanOrEqual(2);
     expect(new Set(editorInspections)).toEqual(new Set(['GET']));
     await page.evaluate(id => { window.location.hash = new URLSearchParams({ object: id }).toString(); }, framed.id);
-    await expect(page.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toHaveValue(String(framed.x + 14));
+    const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+    await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(framed.text);
+    await showObjectProperties(page, 'Disposition et position');
+    await expect(properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toHaveValue(String(framed.x + 14));
+    await showObjectProperties(page, actionSection);
     await expect(button(page, placeLabel)).toHaveCount(0);
     await expect(ordinary(page)).toBeEnabled();
 
     inspectionFailure = { code: 'board_not_found', message: 'Tableau introuvable.' };
     await page.evaluate(id => { window.location.hash = new URLSearchParams({ object: id }).toString(); }, note.id);
+    await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(note.text);
+    await showObjectProperties(page, actionSection);
     await expect(page.getByText('Tableau introuvable.', { exact: true })).toBeVisible();
     await expect(ordinary(page)).toBeDisabled();
     inspectionFailure = { code: 'not_found', message: 'Ressource introuvable.' };
@@ -829,6 +841,7 @@ test('an editor unlocks only after acknowledgement and never projects a rejected
     await Promise.all([page, editor].map(view => view.goto(boardUrl)));
     for (const view of [page, editor]) await expect(view.locator('#connection-status')).toContainText('En direct');
     await firstCheck;
+    await Promise.all([page, editor].map(view => showObjectProperties(view, actionSection)));
     const lockedLabel = editor.getByText('Objet verrouillé', { exact: true });
     await expect(ordinary(editor)).toBeChecked();
     await expect(ordinary(editor)).toBeDisabled();
@@ -924,6 +937,7 @@ test('a pending owner unlock waits for confirmation after the owner becomes an e
 
     await page.goto('/?board=' + boardId + '#object=' + note.id);
     await expect(page.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(page, actionSection);
     await expect(ordinary(page)).toBeChecked();
     await expect(ordinary(page)).toBeEnabled();
     await ordinary(page).press('Space');
