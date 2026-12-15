@@ -32,9 +32,9 @@ test('a rotated sticky keeps its sketch, editable text and handle geometry', asy
   const readNote = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(item => item.id === note.id);
   await page.goto(`/?board=${board.id}#object=${note.id}`);
   const surface = page.getByTestId('board-canvas');
-  const rotate = button(page, 'Rotation du post-it');
-  await expect(rotate).toBeVisible();
-  await rotate.press('Enter');
+  await button(page, 'Plus d’actions pour la note').press('Enter');
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await menu.getByRole('menuitem', { name: 'Rotation du post-it', exact: true }).press('Enter');
   const angle = page.getByRole('dialog', { name: 'Rotation du post-it' }).getByLabel('Angle en degrés');
   await angle.fill('60');
   await angle.press('Enter');

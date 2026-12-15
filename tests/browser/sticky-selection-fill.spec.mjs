@@ -76,13 +76,17 @@ test('one palette changes compatible notes together and restores their exact mix
 
   await pick(first);
   await pick(other, true);
+  const colors = button(palette, 'Couleur des post-it');
   await expect(palette).toHaveAttribute('aria-description', mixed);
+  await colors.press('Enter');
   await expect(palette.getByRole('button', { name: /^Appliquer la couleur /u, pressed: true })).toHaveCount(0);
   await lilac.press('Enter');
-  await expect(lilac).toHaveAttribute('aria-pressed', 'true');
+  await expect(colors).toHaveAccessibleDescription('Couleur actuelle lilas.');
   await expect.poll(scene).toEqual(fills('#d8d2fc', 2));
+  await colors.click();
+  await expect(lilac).toHaveAttribute('aria-pressed', 'true');
   await sand.click();
-  await expect(sand).toHaveAttribute('aria-pressed', 'true');
+  await expect(colors).toHaveAccessibleDescription('Couleur actuelle sable.');
   await expect.poll(scene).toEqual(fills('#f9e1a9', 4));
   const undo = button(page, 'Annuler (Ctrl+Z)');
   await undo.click();
@@ -108,7 +112,7 @@ test('one palette changes compatible notes together and restores their exact mix
     await canvas.press('Escape');
     await pick(first);
     await pick(excluded, true);
-    await expect(button(page, 'Appliquer la couleur Lilas')).toHaveCount(0);
+    await expect(button(page, 'Couleur des post-it')).toHaveCount(0);
   }
   await expect.poll(scene).toEqual(after);
   expect(writes).toHaveLength(6);

@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
+import { Square } from 'lucide-react';
 import { useAppearanceButton } from './appearance-button';
 import type { BoardObject } from './model';
 import { stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize,
@@ -21,8 +22,12 @@ export function StickyAppearance({ note, gridManaged, icon, change }: {
   const border = stickyBorderEnabled(note);
 
   return <>
+    <button type="button" className="sticky-border-trigger" aria-label="Bordure du post-it" title="Bordure du post-it"
+      aria-pressed={border} {...activate(() => change({ strokeWidth: border ? 0 : 2 }))}>
+      <Square size={16} aria-hidden="true"/>
+    </button>
     <button ref={trigger} type="button" className="sticky-appearance-trigger" aria-label="Apparence du post-it"
-      title="Apparence du post-it" aria-expanded={open} aria-controls={open ? controls : undefined}
+      title="Taille et forme du post-it" aria-expanded={open} aria-controls={open ? controls : undefined}
       onClick={() => setOpen(current => !current)}>{icon}</button>
     {open && <div id={controls} className="sticky-appearance" role="group" aria-label="Apparence du post-it" onKeyDown={event => {
       if (event.key !== 'Escape') return;
@@ -38,7 +43,6 @@ export function StickyAppearance({ note, gridManaged, icon, change }: {
           disabled={format !== currentFormat && gridManaged && patch.w !== undefined}
           {...activate(() => { if (format !== currentFormat) change(patch); })}>{label}</button>;
       })}
-      <button type="button" aria-pressed={border} {...activate(() => change({ strokeWidth: border ? 0 : 2 }))}>Bordure</button>
       {gridManaged && <span className="sticky-appearance__hint">La zone en grille gère les dimensions.</span>}
       {!gridManaged && sizes.map(([size, label]) => {
         const geometry = stickySize(currentFormat, size);

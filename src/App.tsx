@@ -30,7 +30,7 @@ import type { DiagramBatchSubmission } from './DiagramBatchImport';
 import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameViewer';
 import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
 import BrushSettings from './BrushSettings';
-import SelectionColorSwatches, { boardColorSwatches as swatches } from './SelectionColorSwatches';
+import SelectionColorSwatches, { boardColorSwatches as swatches, StickyColorControl } from './SelectionColorSwatches';
 import CommentMentionField, { type CommentMention } from './CommentMentionField';
 import type { CommentFollowPreferences } from './CommentNotificationPreferences';
 import CommentRevisionActions from './CommentRevisionActions';
@@ -2283,15 +2283,18 @@ function SelectionActionButton({ className, title, label, pressed, disabled, cha
     {...bindPress(change, disabled)}>{children}</button>;
 }
 
-function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, formatText, textBackgroundControl, noteActions, noteAppearance, sketchAction, frameControls, menuAction, noteFills, typography }: {
+function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, formatText, textAlignment, textBackgroundControl, noteActions, noteSizeControls, noteAppearance, sketchAction, frameControls, menuAction, noteFills, typography, selectionKey }: {
   object?: BoardObject;
   color: string;
   update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean;
   rememberColor: (color: string) => void;
   focusCanvas: () => void;
   formatText?: () => void;
+  textAlignment?: ReactNode;
   textBackgroundControl?: ReactNode;
   noteActions?: ReactNode;
+  noteSizeControls?: ReactNode;
+  selectionKey: string;
   noteAppearance?: ReactNode;
   sketchAction?: ReactNode;
   frameControls?: ReactNode;
@@ -2312,24 +2315,30 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
       focusCanvas();
     }
   }}>
-    {noteFills && <SelectionColorSwatches activeColor={noteFills.activeColor} disabled={noteFills.disabled} onChoose={noteFills.change}/>}
-    {object && !object.locked && <SelectionColorSwatches activeColor={activeColor} onChoose={value => {
-      if (update(swatchPatch(object.type, value))) rememberColor(value);
-    }}/>}
+    {noteFills && <StickyColorControl key={selectionKey} multiple activeColor={noteFills.activeColor} disabled={noteFills.disabled} onChoose={noteFills.change}/>}
+    {object && !object.locked && (object.type === 'sticky'
+      ? <StickyColorControl key={object.id} activeColor={activeColor} onChoose={value => {
+        if (update(swatchPatch(object.type, value))) rememberColor(value);
+      }}/>
+      : <SelectionColorSwatches activeColor={activeColor} onChoose={value => {
+        if (update(swatchPatch(object.type, value))) rememberColor(value);
+      }}/>)}
+    {noteAppearance}
     {(typography || object && !object.locked) && <div className="selection-formatting__text">
+      {formatText && <button type="button" aria-label="Format du texte" title="Police, styles, listes et liens" onClick={formatText}>
+        <Icon name="text" size={16}/>
+      </button>}
       <StyleToggle kind="bold" pressed={bold} disabled={typography?.pending}
         change={() => typography ? typography.apply('fontWeight', bold === true ? 'normal' : 'bold')
           : update({ fontWeight: bold ? 'normal' : 'bold' })}/>
       <StyleToggle kind="italic" pressed={italic} disabled={typography?.pending}
         change={() => typography ? typography.apply('fontStyle', italic === true ? 'normal' : 'italic')
           : update({ fontStyle: italic ? 'normal' : 'italic' })}/>
-      {formatText && <button type="button" aria-label="Format du texte" title="Police, styles, listes et liens" onClick={formatText}>
-        <Icon name="text" size={16}/>
-      </button>}
+      {textAlignment}
     </div>}
     {textBackgroundControl}
+    {noteSizeControls && <div className="selection-formatting__note-size" role="group" aria-label="Taille du texte">{noteSizeControls}</div>}
     {noteActions && <div className="selection-formatting__note-actions">{noteActions}</div>}
-    {noteAppearance}
     {sketchAction}
     {frameControls}
     {menuAction}
@@ -13217,6 +13226,23 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const toggleStickyLock = canPlaceNote && !boardContext && !breakoutSession
     ? toolbarNote ? () => void toggleNoteLock(toolbarNote) : selectionLockAction(lockSelection, !lockSelection.some(note => note.locked))?.run
     : undefined;
+  const toolbarNoteTextSize = toolbarNote && toolbarNoteSize !== undefined && <>
+    {([-2, 2] as const).map(step => {
+      const label = step > 0 ? 'Augmenter la taille du texte' : 'Réduire la taille du texte';
+      const original = toolbarNoteSize;
+      const next = Math.max(8, Math.min(128, original + step));
+      return <Fragment key={step}>
+        <button type="button" aria-label={label} title={label} disabled={step < 0 ? next >= original : next <= original}
+          onClick={() => updateObject({ fontSize: next })}>A{step > 0 ? '+' : '−'}</button>
+        {step < 0 && <StickyTextSizeInput key={toolbarNote.id} value={toolbarNote.fontSize} fittedSize={original}
+          commit={fontSize => updateObject({ fontSize })}/>}
+      </Fragment>;
+    })}
+    <button type="button" className="selection-formatting__auto-size" aria-label="Ajuster automatiquement la taille du texte" title="Ajuster automatiquement la taille du texte"
+      aria-pressed={toolbarNote.fontSize === undefined} onClick={() => {
+        if (toolbarNote.fontSize !== undefined) updateObject({ fontSize: null });
+      }}>Auto</button>
+  </>;
   const toolbarNoteActions = selectionLock
     ? <Fragment key={JSON.stringify(selectedIds)}>
       <SelectionActionButton className="icon-button" label={selectionLock.label} change={selectionLock.run}>
@@ -13228,21 +13254,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     </Fragment>
     : toolbarNote && <>
     {toolbarNoteSize !== undefined && <>
-      {([-2, 2] as const).map(step => {
-        const label = step > 0 ? 'Augmenter la taille du texte' : 'Réduire la taille du texte';
-        const original = toolbarNoteSize;
-        const next = Math.max(8, Math.min(128, original + step));
-        return <Fragment key={step}>
-          <button type="button" aria-label={label} title={label} disabled={step < 0 ? next >= original : next <= original}
-            onClick={() => updateObject({ fontSize: next })}>A{step > 0 ? '+' : '−'}</button>
-          {step < 0 && <StickyTextSizeInput key={toolbarNote.id} value={toolbarNote.fontSize} fittedSize={original}
-            commit={fontSize => updateObject({ fontSize })}/>}
-        </Fragment>;
-      })}
-      <button type="button" className="selection-formatting__auto-size" aria-label="Ajuster automatiquement la taille du texte" title="Ajuster automatiquement la taille du texte"
-        aria-pressed={toolbarNote.fontSize === undefined} onClick={() => {
-          if (toolbarNote.fontSize !== undefined) updateObject({ fontSize: null });
-        }}>Auto</button>
       {canPlaceNote && !toolbarNote.groupId && <IconButton icon="move" label="Déplacer la note"
         disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => startNotePlacement(toolbarNote)}/>}
       {quickDestinationTarget?.id === toolbarNote.id && <IconButton icon="link"
@@ -13267,8 +13278,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface}
-      noteActions={sizeSelectionActions ? <>{sizeSelectionActions}{toolbarNoteActions}</> : toolbarNoteActions}
+      selectionKey={JSON.stringify(selectedIds)} noteActions={toolbarNoteActions} noteSizeControls={sizeSelectionActions ?? toolbarNoteTextSize}
       formatText={canFormatObjectText(formattingTarget) ? () => setRichTextEditRequest({ id: formattingTarget.id }) : undefined}
+      textAlignment={(canFormatObjectText(formattingTarget) || canStyleNotes) && <SelectionMenuButton disabled={selectionFormatPending} label="Alignement du texte" icon="alignText" large={canvasTouchInput}
+        expanded={Boolean(boardContext?.anchor && boardContext.textAlignment && selectionContextValid)}
+        onActivate={anchor => openSelectionMenu(anchor, 'text-alignment')}/>}
       textBackgroundControl={textBackgroundTarget && <select className="selection-formatting__text-background"
         aria-label="Arrière-plan du texte" title="Arrière-plan du texte" value={selectedTextBackground}
         disabled={sync.pendingByObject.has(textBackgroundTarget.id)}
@@ -13291,7 +13305,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         disabled: selectionFormatPending, change: applyStickySelectionFill } : undefined}
       noteAppearance={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickyAppearance
         && <StickyAppearance key={`${toolbarNote.id}:${sync.draftScope}`} note={toolbarNote} gridManaged={Boolean(selectedGridParent)}
-          icon={<Icon name="settings" size={16}/>} change={patch => changeStickyAppearance(toolbarNote, patch)}/>}
+          icon={<Icon name="ruler" size={16}/>} change={patch => changeStickyAppearance(toolbarNote, patch)}/>}
       sketchAction={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickySketches &&
         <button ref={stickySketchTrigger} type="button" className="sticky-sketch-trigger" aria-label="Croquis du post-it"
           title="Croquis du post-it" aria-haspopup="dialog" disabled={!stickySketchSource(toolbarNote.id)}
@@ -13308,9 +13322,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onClick={() => openConnectorAttachment(attachmentToolbar.connector)}/>}
         {supportsShapeChange(formattingTarget) && <IconButton disabled={transformPending} icon="rectangle" label="Changer la forme"
           onClick={() => openShapeChange(formattingTarget)}/>}
-        {(canFormatObjectText(formattingTarget) || canStyleNotes) && <SelectionMenuButton disabled={selectionFormatPending} label="Alignement du texte" icon="alignText" large={canvasTouchInput}
-          expanded={Boolean(boardContext?.anchor && boardContext.textAlignment && selectionContextValid)}
-          onActivate={anchor => openSelectionMenu(anchor, 'text-alignment')}/>}
         {packingAvailable && <SelectionMenuButton label="Ranger la sélection" icon="boards" large={canvasTouchInput} disabled={!canPackSelected}
           expanded={Boolean(boardContext?.anchor && boardContext.arrangement === 'packing' && selectionContextValid)}
           onActivate={anchor => openSelectionMenu(anchor, 'packing')}/>}
@@ -13320,14 +13331,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {imageSizeAvailable && <SelectionMenuButton label="Ajuster les images" icon="expand" large={canvasTouchInput}
           expanded={Boolean(boardContext?.anchor && boardContext.arrangement === 'image-size' && selectionContextValid)}
           onActivate={anchor => openSelectionMenu(anchor, 'image-size')}/>}
-        {selectedIds.length === 1 && supportsRotation(formattingTarget) &&
+        {!toolbarNote && selectedIds.length === 1 && supportsRotation(formattingTarget) &&
           <IconButton disabled={transformPending} icon="redo" label={objectRotationLabel(formattingTarget)} onClick={event => openShapeRotation(formattingTarget, event.currentTarget)}/>}
-        {selectedIds.length === 1 && directConversions(formattingTarget, 'toolbar').map(({ label, icon, run }) =>
+        {!toolbarNote && selectedIds.length === 1 && directConversions(formattingTarget, 'toolbar').map(({ label, icon, run }) =>
           <IconButton disabled={transformPending} key={label} icon={icon} label={label} onClick={() => {
             focusBoardSurface();
             run();
           }}/>)}
-        {selectedIds.length === 1 && supportsShapeConversion(formattingTarget) &&
+        {!toolbarNote && selectedIds.length === 1 && supportsShapeConversion(formattingTarget) &&
           <SelectionMenuButton disabled={transformPending} label="Convertir en forme" icon="rectangle" large={canvasTouchInput}
             expanded={Boolean(boardContext?.anchor && boardContext.shapeTargetSource && selectionContextValid)}
             onActivate={anchor => openSelectionMenu(anchor, 'shape')}/>}

@@ -111,7 +111,8 @@
   align-items: center;
 }
 
-.selection-formatting__note-actions {
+.selection-formatting__note-actions,
+.selection-formatting__note-size {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -126,11 +127,6 @@
     width: max-content;
     max-width: min(390px, 100%);
     gap: 2px;
-  }
-
-  .selection-formatting--note .selection-formatting__colors {
-    justify-content: center;
-    width: 100%;
   }
 
   .selection-formatting--note .selection-formatting__text {
@@ -201,6 +197,46 @@
 .selection-formatting .selection-formatting__menu[data-touch-target] {
   width: 44px;
   height: 44px;
+}
+
+.selection-formatting .sticky-color-trigger {
+  display: flex;
+  width: 42px;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+}
+
+.sticky-color-chip {
+  width: 17px;
+  height: 17px;
+  border: 1px solid #53677b80;
+  border-radius: 50%;
+}
+
+.sticky-colors-panel {
+  order: 2;
+  flex: 1 1 100%;
+  padding: 3px 1px 0;
+  border-top: 1px solid #e3eaf0;
+}
+
+.selection-formatting .sticky-colors-panel .selection-formatting__color {
+  width: 32px;
+  height: 34px;
+}
+
+@media (pointer: coarse) {
+  .selection-formatting .sticky-color-trigger,
+  .selection-formatting .sticky-border-trigger,
+  .selection-formatting .sticky-colors-panel .selection-formatting__color {
+    min-width: 40px;
+    min-height: 44px;
+  }
+
+  .sticky-colors-panel .selection-formatting__colors {
+    flex-wrap: wrap;
+  }
 }
 
 .selection-formatting button[aria-disabled='true'],

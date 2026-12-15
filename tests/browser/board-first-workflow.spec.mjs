@@ -34,8 +34,9 @@ for (const width of [390, 1280]) {
         await search.fill('Décider ensemble');
         await search.press('Enter');
         await expect(canvas).toBeFocused();
-        await page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })
-          .getByRole('button', { name: 'Appliquer la couleur Lilas', exact: true }).click();
+        const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+        await toolbar.getByRole('button', { name: 'Couleur du post-it', exact: true }).click();
+        await toolbar.getByRole('button', { name: 'Appliquer la couleur Lilas', exact: true }).click();
       }
       await share(page, readerEmail, 'viewer');
 

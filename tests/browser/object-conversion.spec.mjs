@@ -98,8 +98,11 @@ test('a sticky becomes a paragraph from the context menu and history restores it
   await expect(button(page, 'Convertir en post-it')).toBeVisible();
   await expect.poll(async () => (await scene()).objects).toEqual([paragraph]);
   await button(page, 'Annuler (Ctrl+Z)').click();
-  await expect(button(page, 'Convertir en paragraphe')).toBeVisible();
   await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+  const more = button(page, 'Plus d’actions pour la note');
+  await more.press('Enter');
+  await expect(menu.getByRole('menuitem', { name: 'Convertir en paragraphe', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
   await expect(button(page, 'Convertir en post-it')).toBeVisible();
   await expect.poll(async () => (await scene()).objects).toEqual([paragraph]);
@@ -157,8 +160,16 @@ for (const [type, target] of [['rect', 'sticky'], ['ellipse', 'sticky'], ['rect'
       await expect(menu.getByRole('menuitem', { name: other, exact: true })).toBeVisible();
       await menu.getByRole('menuitem', { name: action, exact: true }).click();
     }
-    await expect(button(page, 'Convertir en forme')).toBeVisible();
-    await expect(button(page, other)).toBeVisible();
+    if (target === 'sticky') {
+      await button(page, 'Plus d’actions pour la note').press('Enter');
+      const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+      await expect(menu.getByRole('menuitem', { name: 'Convertir en forme', exact: true })).toBeVisible();
+      await expect(menu.getByRole('menuitem', { name: other, exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+    } else {
+      await expect(button(page, 'Convertir en forme')).toBeVisible();
+      await expect(button(page, other)).toBeVisible();
+    }
     await expect.poll(async () => (await scene()).objects).toEqual([converted]);
     expect((await scene()).revision).toBe(before.revision + 1);
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
@@ -229,8 +240,13 @@ for (const [source, target] of [['text', 'rect'], ['sticky', 'ellipse']]) {
     const archive = async () => (await page.request.get(path + '/native-archive', { headers })).json();
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Annuler (Ctrl+Z)').click();
-    await expect(button(page, 'Convertir en forme')).toBeVisible();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+    if (source === 'sticky') {
+      await button(page, 'Plus d’actions pour la note').press('Enter');
+      const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+      await expect(menu.getByRole('menuitem', { name: 'Convertir en forme', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+    } else await expect(button(page, 'Convertir en forme')).toBeVisible();
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual([expected]);
