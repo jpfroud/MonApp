@@ -96,6 +96,64 @@ test('object actions put editing first and group or ungroup in one reversible st
   } finally { await editorContext.close(); }
 });
 
+for (const command of ['Grouper', 'Dissocier']) {
+  test(`an open menu drops ${command} after a remote removal and restoration`, async ({ page, browser, baseURL }) => {
+    const editorContext = await browser.newContext({ baseURL });
+    try {
+      const editor = await editorContext.newPage();
+      const email = await registerByApi(editor, 'Lou Recette Groupe');
+      await registerByApi(page, 'Anne Recette Groupe');
+      const group = command === 'Dissocier' ? { groupId: randomUUID() } : {};
+      const first = { ...rectangle('Première forme', -230), ...group };
+      const removed = rectangle('Forme retirée', 0);
+      const last = { ...rectangle('Dernière forme', 225), ...group };
+      const boardId = await makeBoard(page, 'Sélection du menu', [first, removed, last]);
+      await grantByApi(page, boardId, email, 'editor');
+      const ownerBoard = await openBoard(page, boardId);
+      const editorBoard = await openBoard(editor, boardId);
+      const menu = objectActions(page);
+      const ownerPoint = { x: -145, y: -7 };
+      const before = await snapshot(page, boardId);
+      await page.getByRole('button', { name: 'Autres vues', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Historique', exact: true }).click();
+      const observedRevision = revision => page.getByRole('heading', { name: 'Activité · Révision ' + revision, exact: true });
+      await expect(observedRevision(before.revision)).toBeVisible();
+      await ownerBoard.canvas.press('Control+a');
+      await rightAt(ownerBoard.canvas, ownerBoard.view(), ownerPoint);
+      await expect(action(menu, command)).toBeVisible();
+
+      await editorBoard.canvas.click({ position: await positionAt(editorBoard.canvas, editorBoard.view(), { x: 82, y: -7 }) });
+      await editorBoard.canvas.press('Delete');
+      await expect(observedRevision(before.revision + 1)).toBeVisible();
+      await expect(menu).toBeVisible();
+      await expect(action(menu, 'Grouper')).toHaveCount(0);
+      await expect(action(menu, 'Dissocier')).toHaveCount(0);
+      expect(ownerBoard.writes).toEqual([]);
+      const deleted = await snapshot(page, boardId);
+      expect(deleted).toEqual({ revision: before.revision + 1, objects: before.objects.filter(object => object.id !== removed.id) });
+
+      await editor.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+      await expect(observedRevision(deleted.revision + 1)).toBeVisible();
+      await expect(menu).toBeVisible();
+      await expect(action(menu, 'Grouper')).toHaveCount(0);
+      await expect(action(menu, 'Dissocier')).toHaveCount(0);
+      expect(ownerBoard.writes).toEqual([]);
+      const restored = await snapshot(page, boardId);
+      expect(restored.revision).toBe(deleted.revision + 1);
+      expect(restored.objects).toEqual(expect.arrayContaining(before.objects));
+
+      await page.keyboard.press('Escape');
+      await ownerBoard.canvas.press('Control+a');
+      await rightAt(ownerBoard.canvas, ownerBoard.view(), ownerPoint);
+      await action(menu, command).click();
+      await expect(observedRevision(restored.revision + (command === 'Grouper' ? 3 : 2))).toBeVisible();
+      const after = await snapshot(page, boardId);
+      const groupIds = new Set(after.objects.map(object => object.groupId ?? null));
+      expect([...groupIds]).toEqual([command === 'Grouper' ? expect.any(String) : null]);
+    } finally { await editorContext.close(); }
+  });
+}
+
 test('object actions omit grouping for locked, rotated and grid-managed selections', async ({ page }) => {
   await registerByApi(page, 'Anne Disposition');
   const first = rectangle('Repère libre', -250);

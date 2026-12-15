@@ -9112,10 +9112,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       : parentArea ? 'Zone créée autour de la sélection.' : noteClusterNotice[endpoint]);
   }
 
-  const executeArrangement = useCallback((action: Arrangement) => {
-    if (!canEdit || !selectedIds.length || pendingLayerStep(sync)) return;
+  const executeArrangement = useCallback((action: Arrangement, menuSources?: readonly BoardObject[]) => {
+    const ids = menuSources ? selectionContext.current.selectedIds : selectedIds;
+    if (!canEdit || !ids.length || pendingLayerStep(sync)) return;
     const boardObjects = projectObjects(sync);
-    const selection = selectionWithGroups(boardObjects, selectedIds);
+    const selection = selectionWithGroups(boardObjects, ids);
+    if (menuSources && (ids.length !== menuSources.length || selection.length !== menuSources.length
+      || ids.some((id, index) => getProjectedObject(sync, id) !== menuSources[index]))) {
+      setNotice('La sélection a changé. Rouvrez le menu pour réessayer.');
+      return;
+    }
     if (selection.length > 200) { setNotice('Sélectionnez au maximum 200 objets pour les organiser.'); return; }
     if (selection.some(object => object.locked)) { setNotice('Déverrouillez tous les objets de la sélection pour les organiser.'); return; }
     if (action === 'group' && selection.some(object => object.rotationActive === true)) {
@@ -13310,15 +13316,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (single && canComment) {
         add('Actions courantes', sticky ? 'Commenter la note' : 'Commenter l’objet', 'comment', () => openObjectComments(single));
       }
-      const canChangeGroups = eligibleArrangementSelection && !arrangementPending && selection.length === arrangementSelection.length
+      const { textSources } = context;
+      const canChangeGroups = textSources && eligibleArrangementSelection && !arrangementPending
+        && selection.length === textSources.length && selection.length === arrangementSelection.length
+        && selection.every((object, index) => object === textSources[index])
         && arrangementSelection.every(object => !isGridArea(object)
           && (!object.frameParentId || !isGridArea(sync.objects.get(object.frameParentId))));
       if (canChangeGroups) {
         if (arrangementUnits > 1 && arrangementSelection.every(object => object.rotationActive !== true)) {
-          add('Actions courantes', 'Grouper', 'frame', () => executeArrangement('group'));
+          add('Actions courantes', 'Grouper', 'frame', () => executeArrangement('group', textSources));
         }
         if (arrangementSelection.some(object => object.groupId)) {
-          add('Actions courantes', 'Dissocier', 'frame', () => executeArrangement('ungroup'));
+          add('Actions courantes', 'Dissocier', 'frame', () => executeArrangement('ungroup', textSources));
         }
       }
 
@@ -13409,7 +13418,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         const url = normalizeObjectLink(single.linkUrl);
         if (url) add('Échanges', 'Ouvrir le lien associé', 'link', () => { window.open(url, '_blank', 'noopener,noreferrer'); });
       }
-      const { textSources } = context;
       if (textSources && canCopySelectionText(textSources)) {
         add('Presse-papiers', 'Copier le texte', 'text', () => void copySelectionText(textSources));
       }
