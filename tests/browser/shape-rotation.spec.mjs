@@ -113,6 +113,7 @@ test('a keyboard command rotates a shape for both roles and preserves it in SVG 
     await expect(dialog).toHaveCount(0);
     await expect.poll(readShape).toMatchObject({ rotation: 52, rotationActive: true, text: shape.text });
     await expect.poll(async () => (await painting(reader))?.b).toBeGreaterThan(0.5);
+    await expect.poll(async () => (await painting(page))?.b).toBeGreaterThan(0.5);
 
     // Click a painted point outside the rectangle's former unrotated bounds.
     const surface = page.getByTestId('board-canvas');
