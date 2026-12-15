@@ -87,6 +87,16 @@ test('a selected sticky formats its whole label without opening the editor', asy
     const boardPath = `/api/boards/${board.id}`;
     const revision = async () => (await (await page.request.get(boardPath)).json()).revision;
     const initialRevision = await revision();
+    const delayed = [];
+    let delay = true;
+    await page.routeWebSocket(url => url.pathname === `${boardPath}/live`, downstream => {
+      downstream.connectToServer().onMessage(raw => {
+        const message = JSON.parse(String(raw));
+        if (delay && message.type === 'op' && message.op?.objectId === note.id && Object.hasOwn(message, 'textFormat')) {
+          delayed.push(() => downstream.send(raw));
+        } else downstream.send(raw);
+      });
+    });
     const messages = await receiveRichText(reader, board.id);
     const published = () => messages.filter(message => message.op?.objectId === note.id).at(-1)?.textFormat?.label;
     await Promise.all([page.goto(`/?board=${board.id}#object=${note.id}`), reader.goto(`/?board=${board.id}#object=${note.id}`)]);
@@ -107,6 +117,33 @@ test('a selected sticky formats its whole label without opening the editor', asy
     expect(menuBox.x).toBeGreaterThanOrEqual(0);
     expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(390);
     await family.selectOption({ label: 'Sérif' });
+    await expect.poll(() => delayed.length).toBe(1);
+    await expect(family).toHaveAttribute('aria-disabled', 'true');
+    expect(await family.evaluate(select => select.disabled)).toBe(false);
+    await expect(family).toBeFocused();
+    await family.evaluate(select => {
+      const root = select.closest('#root');
+      for (const type of ['keydown', 'pointerdown']) {
+        root.addEventListener(type, event => {
+          if (event.target === select) select.setAttribute(`data-${type}-blocked`, String(event.defaultPrevented));
+        }, { once: true });
+      }
+    });
+    await family.press('Space');
+    await expect(family).toHaveAttribute('data-keydown-blocked', 'true');
+    const familyBox = await family.boundingBox();
+    await page.mouse.click(familyBox.x + familyBox.width / 2, familyBox.y + familyBox.height / 2);
+    await expect(family).toHaveAttribute('data-pointerdown-blocked', 'true');
+    await family.press('Tab');
+    const ink = panel.getByRole('combobox', { name: 'Couleur du texte', exact: true });
+    await expect(ink).toBeFocused();
+    await ink.press('Escape');
+    await expect(format).toBeFocused();
+    await expect(panel).toHaveCount(0);
+    delay = false;
+    delayed.forEach(release => release());
+    await format.press('Enter');
+    await expect(family).not.toHaveAttribute('aria-disabled', 'true');
     await expect.poll(() => published()?.runs?.[0]?.family).toBe('serif');
     const underline = button(panel, 'Souligner');
     await underline.click();
@@ -125,7 +162,7 @@ test('a selected sticky formats its whole label without opening the editor', asy
     await expect.poll(() => published()?.runs?.[0]?.color).toBe('#174b86');
     expect(await revision()).toBe(initialRevision + 5);
     await expect(editor(page)).toHaveCount(0);
-    await page.screenshot({ path: testInfo.outputPath('format-depuis-selection.png') });
+    if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('format-depuis-selection.png') });
     await underline.press('Escape');
     await expect(format).toBeFocused();
     await expect(panel).toHaveCount(0);
@@ -142,6 +179,42 @@ test('a selected sticky formats its whole label without opening the editor', asy
     await expect(button(page, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
   } finally { await reader.close(); }
 });
+
+for (const example of [
+  { name: 'an empty sticky focuses the text editor entry', text: '' },
+  { name: 'an oversized whole-note list offers feedback without writing', text: Array.from({ length: 65 }, (_, i) => `Ligne ${i + 1}`).join('\n') },
+]) {
+  test(example.name, async ({ page }) => {
+    await registerByApi(page, 'Anne Format et limites');
+    const note = { id: randomUUID(), type: 'sticky', text: example.text, x: -110, y: -70, w: 220, h: 140 };
+    const created = await page.request.post('/api/boards/import', { data: { name: 'Limites du format', objects: [note] } });
+    expect(created.status()).toBe(201);
+    const { board } = await created.json();
+    const boardPath = `/api/boards/${board.id}`;
+    const revision = async () => (await (await page.request.get(boardPath)).json()).revision;
+    const before = await revision();
+    await page.goto(`/?board=${board.id}#object=${note.id}`);
+    await live(page);
+    await button(page, 'Format du texte').press('Enter');
+    const panel = page.getByRole('group', { name: 'Mise en forme du texte', exact: true });
+    if (example.text) {
+      await button(panel, 'Liste à puces').click();
+      await expect(panel.getByRole('status')).toHaveText('Ce changement ne peut pas conserver la structure de la liste.');
+      await expect(button(panel, 'Liste à puces')).toHaveAttribute('aria-pressed', 'false');
+      await expect(editor(page)).toHaveCount(0);
+    } else {
+      for (const element of [panel.getByRole('combobox', { name: 'Police' }), panel.getByRole('combobox', { name: 'Couleur du texte' }),
+        button(panel, 'Souligner'), button(panel, 'Barrer')]) {
+        expect(await element.evaluate(control => control.disabled)).toBe(true);
+      }
+      const edit = button(panel, 'Modifier le texte');
+      await expect(edit).toBeFocused();
+      await edit.press('Enter');
+      await expect(editor(page)).toBeFocused();
+    }
+    expect(await revision()).toBe(before);
+  });
+}
 
 test('whole-note formatting rejects a concurrent format and closes when editing rights are lost', async ({ page, browser, baseURL }) => {
   const member = await browser.newPage({ baseURL });

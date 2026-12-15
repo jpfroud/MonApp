@@ -76,6 +76,13 @@
 .monapp-rich-text-toolbar__color:has(select:enabled):hover { background: var(--accent-surface, #dff8f5); }
 .monapp-rich-text-toolbar__color:has(select:focus-visible) { outline: 2px solid var(--accent-strong, #006e6c); outline-offset: -1px; }
 .monapp-rich-text-toolbar__color:has(select:disabled) { opacity: .43; }
+.monapp-rich-text-toolbar[data-selection-format] button[aria-disabled='true'],
+.monapp-rich-text-toolbar[data-selection-format] > select[aria-disabled='true'],
+.monapp-rich-text-toolbar[data-selection-format] .monapp-rich-text-toolbar__color:has(select[aria-disabled='true']) {
+  opacity: .5;
+  cursor: default;
+}
+.monapp-rich-text-toolbar__feedback { flex-basis: 100%; color: #922f30; font-size: .79rem; white-space: normal; }
 .monapp-rich-text-toolbar__completion { display: flex; flex: none; gap: 4px; }
 .monapp-rich-text-toolbar .monapp-rich-text-toolbar__finish,
 .monapp-rich-text-toolbar .monapp-rich-text-toolbar__continue {

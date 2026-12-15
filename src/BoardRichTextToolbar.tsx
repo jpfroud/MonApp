@@ -1,5 +1,5 @@
 import { ArrowRight, Bold, Check, Copy, Italic, Link2, List, ListOrdered, Paintbrush, Strikethrough, Type, Underline } from 'lucide-react';
-import { useId, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type SyntheticEvent } from 'react';
 import type { BoardLabelTextFormat, BoardRichTextFamily } from '../server/board-rich-text.mjs';
 import { maxObjectLinkLength, normalizeObjectLink } from '../server/object-link.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
@@ -103,6 +103,19 @@ function keepTextFocusOnTap(event: PointerEvent<HTMLButtonElement>) {
   if (event.button === 0) event.preventDefault();
 }
 
+function preventSelectActivation(event: SyntheticEvent<HTMLSelectElement>) {
+  event.preventDefault();
+}
+
+const blockSelectDuringSave = {
+  onPointerDown: preventSelectActivation,
+  onMouseDown: preventSelectActivation,
+  onClick: preventSelectActivation,
+  onKeyDown(event: KeyboardEvent<HTMLSelectElement>) {
+    if (event.key !== 'Tab' && event.key !== 'Escape') event.preventDefault();
+  },
+};
+
 function selectedListState(format: BoardLabelTextFormat | null, text: string, selection: TextSelection | undefined, kind: ListKind) {
   const entries = format?.label.list;
   if (!entries?.length) return false;
@@ -128,7 +141,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   baseMarks?: BaseMarks;
   textInk?: TextInkAppearance;
   listEnabled?: boolean;
-  onListChange?: (kind: ListKind) => void;
+  onListChange?: (kind: ListKind) => string | void;
   onLinkChange?: (previous: BoardRichTextLinkSelection, next: BoardLabelTextFormat | null) => boolean;
   styleClipboard?: { hasStyle: boolean; copy: () => void; apply: () => void };
   onChange: (format: BoardLabelTextFormat | null) => void;
@@ -143,9 +156,11 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   const [feedback, setFeedback] = useState('');
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
   const [linkError, setLinkError] = useState('');
-  const available = !disabled && !styleDisabled && !!selection && selection.start < selection.end;
-  const controlDisabled = editSelection ? undefined : !available;
-  const controlAriaDisabled = editSelection && !available ? true : undefined;
+  const hasSelection = !!selection && selection.start < selection.end;
+  const available = !disabled && !styleDisabled && hasSelection;
+  const controlDisabled = editSelection ? !hasSelection : !available;
+  const controlAriaDisabled = editSelection && hasSelection && !available ? true : undefined;
+  const selectGuards = controlAriaDisabled ? blockSelectDuringSave : undefined;
   const family = selectedValue(format, baseMarks, selection, 'family');
   const color = textInk ? selectedValue(format, baseMarks, selection, 'color') : undefined;
   const inkBackground = textInk?.background;
@@ -208,7 +223,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     data-text-color={Boolean(textInk) || undefined}
     style={style} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
     aria-describedby={feedback ? feedbackId : undefined}>
-    <select aria-label="Police" title="Police" disabled={controlDisabled} aria-disabled={controlAriaDisabled}
+    <select aria-label="Police" title="Police" disabled={controlDisabled} aria-disabled={controlAriaDisabled} {...selectGuards}
       value={families.some(item => item.value === family) ? String(family) : ''}
       onChange={event => apply({ family: families.find(item => item.value === event.target.value)?.value ?? null })}>
       <option value="">Police</option>
@@ -217,7 +232,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     {textInk && <label className="monapp-rich-text-toolbar__color"
       style={{ '--rich-text-ink': colorPreview } as CSSProperties}>
       <Type aria-hidden="true"/>
-      <select aria-label="Couleur du texte" title="Couleur du texte" disabled={controlDisabled} aria-disabled={controlAriaDisabled} value={colorValue}
+      <select aria-label="Couleur du texte" title="Couleur du texte" disabled={controlDisabled} aria-disabled={controlAriaDisabled} {...selectGuards} value={colorValue}
         onChange={event => {
           const value = event.currentTarget.value;
           if (!value || colors.some(choice => choice.value === value)) apply({ color: value || null });
@@ -240,9 +255,13 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     </div>
     {listEnabled && onListChange && <div className="monapp-rich-text-toolbar__marks monapp-rich-text-toolbar__lists">
       {listControls.map(({ kind, label, Icon }) => <button key={kind} type="button" title={label} aria-label={label}
-        aria-pressed={selectedListState(format, text, selection, kind)} disabled={editSelection ? undefined : disabled || styleDisabled}
+        aria-pressed={selectedListState(format, text, selection, kind)} disabled={editSelection ? controlDisabled : disabled || styleDisabled}
         aria-disabled={controlAriaDisabled} onPointerDown={editSelection ? undefined : keepTextFocus}
-        onClick={() => { if (!disabled && !styleDisabled) onListChange(kind); }}><Icon aria-hidden="true" /></button>)}
+        onClick={() => {
+          if (disabled || styleDisabled || (editSelection && !hasSelection)) return;
+          const error = onListChange(kind);
+          if (editSelection) setFeedback(error ?? '');
+        }}><Icon aria-hidden="true" /></button>)}
     </div>}
     {onLinkChange && <button ref={linkButton} type="button" title="Lien du texte" aria-label="Lien du texte" disabled={!available}
       aria-controls={linkDraft ? linkFormId : undefined} aria-expanded={Boolean(linkDraft)} onPointerDown={keepTextFocus} onClick={toggleLink}>
@@ -292,6 +311,6 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
         <button type="button" onPointerDown={keepTextFocus} onClick={closeLink}>Annuler</button>
       </div>
     </form>}
-    <span className="sr-only" role="status" id={feedbackId}>{feedback}</span>
+    <span className={editSelection && feedback ? 'monapp-rich-text-toolbar__feedback' : 'sr-only'} role="status" id={feedbackId}>{feedback}</span>
   </div>;
 }

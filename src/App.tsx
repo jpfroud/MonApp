@@ -2367,7 +2367,8 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
       if (formatKey !== undefined) setFormatKey(undefined);
       return;
     }
-    formatPanel.current?.querySelector<HTMLSelectElement>('select')?.focus({ preventScroll: true });
+    const control = formatPanel.current?.querySelector<HTMLElement>(':is(button, select):enabled:not([aria-disabled="true"])');
+    (control ?? formatTrigger.current)?.focus({ preventScroll: true });
   }, [formatKey, formatOpen]);
   useEffect(() => {
     if (!formatOpen) return;
@@ -2453,7 +2454,8 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
           if (!stickyTextFormat.text) return;
           const next = toggleBoardRichTextList(stickyTextFormat.text, stickyTextFormat.format,
             { start: 0, end: stickyTextFormat.text.length }, kind);
-          if (next.ok) stickyTextFormat.apply(next.format);
+          if (!next.ok) return 'Ce changement ne peut pas conserver la structure de la liste.';
+          stickyTextFormat.apply(next.format);
         }} editSelection={() => { setFormatKey(undefined); formatText(); }}/>
     </div>}
     {textBackgroundControl}
