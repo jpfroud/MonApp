@@ -265,6 +265,15 @@ test('a delayed receipt blocks the next text gesture until the server confirms t
 });
 
 test('undoing a manual font size preserves the earlier width history and implicit size', async ({ page }) => {
+  const receipts = new Set();
+  page.on('websocket', socket => {
+    if (!new URL(socket.url()).pathname.endsWith('/live')) return;
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'op' || message.type === 'ack') receipts.add(message.revision);
+      if (message.type === 'ops') message.operations.forEach(entry => receipts.add(entry.revision));
+    });
+  });
   const { object, archive, textFormats } = await setup(page);
   const before = await archive();
   const screen = await project(page);
@@ -274,6 +283,8 @@ test('undoing a manual font size preserves the earlier width history and implici
   await page.mouse.up();
   await expect.poll(async () => (await archive()).revision).toBe(before.revision + 1);
   const wider = (await archive()).objects[0];
+  await expect.poll(() => receipts.has(before.revision + 1)).toBe(true);
+  await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue(String(Math.round(wider.w * 10) / 10));
   const size = page.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
   await size.fill('30');
   await size.blur();
