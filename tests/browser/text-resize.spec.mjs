@@ -89,6 +89,8 @@ test('paragraph sides keep the font and a corner scales the rich preview with ex
   expect(wider.fontSize).toBeUndefined();
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(archive).toMatchObject({ objects: [object], textFormats, revision: before.revision + 2 });
+  await expect(button(page, 'Rétablir (Ctrl+Maj+Z)')).toBeEnabled();
+  await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue(String(object.w));
 
   await page.mouse.move(...screen(120, 50));
   await expect(surface).toHaveCSS('cursor', 'nwse-resize');
