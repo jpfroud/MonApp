@@ -413,3 +413,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 ## Commandes du Plan
 
 - [x] Séparer Filtres, Remplacer et la vérification d’accessibilité en trois boutons alignés sous la recherche. Vérifier la lisibilité à 350 et 1280 pixels, les états actifs, le retour au clavier et les droits en lecture. [Plan](../../tests/browser/board-outline-focus.spec.mjs) · [Remplacement](../../tests/browser/find-replace.spec.mjs)
+
+## Cadrage et repères du canevas
+
+- [x] CV1 à CV3 · Relier la barre du post-it, les niveaux de zoom et les commandes de grille aux comportements existants. Vérifier édition, lecture membre, clavier, toucher, vue bornée et révision partagée. [Critères](canvas-view-controls.md)

@@ -11,6 +11,8 @@ export type BoardContextAction = {
   danger?: boolean;
   group?: string;
   checked?: boolean;
+  checkType?: 'checkbox';
+  disabled?: boolean;
 };
 
 type BoardContextMenuPosition = { x: number; y: number; anchor?: undefined }
@@ -18,10 +20,11 @@ type BoardContextMenuPosition = { x: number; y: number; anchor?: undefined }
 
 const menuInitial = (label: string) => label.trimStart().normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase('fr').at(0);
 
-export default function BoardContextMenu({ x, y, anchor, label, preview, actions, close }: BoardContextMenuPosition & {
+export default function BoardContextMenu({ x, y, anchor, label, preview, actions, focusChecked, close }: BoardContextMenuPosition & {
   label: string;
   preview?: string;
   actions: BoardContextAction[];
+  focusChecked?: boolean;
   close: (restoreFocus: boolean) => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
@@ -59,9 +62,10 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
     element.style.left = `${Math.max(margin, Math.min(left, window.innerWidth - bounds.width - margin))}px`;
     element.style.top = `${Math.max(margin, Math.min(top, window.innerHeight - bounds.height - margin))}px`;
     if (!element.contains(document.activeElement)) {
-      element.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+      const checkedItem = focusChecked ? element.querySelector<HTMLButtonElement>('button[role=menuitemradio][aria-checked=true]:enabled') : null;
+      (checkedItem ?? element.querySelector<HTMLButtonElement>('button:enabled'))?.focus({ preventScroll: true });
     }
-  }, [x, y, anchor, label, preview, actionLabels]);
+  }, [x, y, anchor, label, preview, actionLabels, focusChecked]);
 
   useEffect(() => {
     const dismissOutside = (event: PointerEvent) => {
@@ -91,12 +95,12 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
     const initial = !navigationKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing
       && /^[\p{Letter}\p{Number}]$/u.test(event.key) ? menuInitial(event.key) : undefined;
     if (!navigationKey && !initial) return;
-    const items = Array.from(event.currentTarget.querySelectorAll('button'));
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
     if (!items.length) return;
     const index = items.findIndex(item => item === document.activeElement);
     if (initial) {
       const match = [...items.slice(index + 1), ...items.slice(0, index + 1)]
-        .find(item => !item.disabled && menuInitial(item.textContent ?? '') === initial);
+        .find(item => menuInitial(item.textContent ?? '') === initial);
       if (match) {
         event.preventDefault();
         match.focus();
@@ -122,7 +126,8 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
       const buttons = items.map(action => {
         const run = () => { close(true); action.run(); };
         return <button key={action.label} type="button"
-          role={action.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={action.checked} tabIndex={-1}
+          role={action.checked === undefined ? 'menuitem' : action.checkType === 'checkbox' ? 'menuitemcheckbox' : 'menuitemradio'}
+          aria-checked={action.checked} disabled={action.disabled} tabIndex={-1}
           className={action.danger ? 'board-context-menu__danger' : undefined}
           {...(action.captureOnPress ? bindPress(run) : { onClick: run })}>
           {action.icon}<span>{action.label}</span>

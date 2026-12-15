@@ -4,6 +4,8 @@ Statut du premier incrément en recette locale. Le 2026-11-29, l’utilisateur a
 
 ## Parcours et vérification
 
+Les [commandes de cadrage et de repères du canevas](canvas-view-controls.md) couvrent le zoom depuis la barre du post-it, les niveaux de zoom et l’accès direct aux réglages de grille.
+
 ### Créer et partager un tableau
 
 Un propriétaire ouvre un compte, crée un tableau et accorde à un collègue un droit de lecture, de commentaire ou d’édition. L’invité retrouve les tableaux auxquels il a accès et le propriétaire peut retirer cet accès. Un tableau privé et ses opérations sont isolés des autres comptes.

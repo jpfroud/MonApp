@@ -38,7 +38,8 @@ test('eraser removes touched pen and highlighter strokes with one undo and leave
   };
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.getByRole('button', { name: /Réinitialiser le zoom/ }).click();
+  await page.getByRole('button', { name: /^Niveau de zoom/ }).click();
+  await page.getByRole('menuitemradio', { name: '100 % · Taille réelle', exact: true }).click();
   await expect(page.locator('.zoom-percent')).toHaveText('100%');
   const original = await snapshot();
   const canvas = page.getByTestId('board-canvas');

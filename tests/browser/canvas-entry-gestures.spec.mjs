@@ -12,7 +12,7 @@ test('the first board supports zoom, direct note creation and drag without chang
   await register(page, 'Camille Première visite');
   const boardId = await makeBoard(page, 'Premiers gestes');
   const canvas = page.getByTestId('board-canvas');
-  const zoom = page.getByRole('button', { name: /Réinitialiser le zoom/ });
+  const zoom = page.getByRole('button', { name: /^Niveau de zoom/ });
   const bounds = await canvas.boundingBox();
   expect(bounds).toBeTruthy();
   const point = { x: Math.round(bounds.x + bounds.width * .49), y: Math.round(bounds.y + bounds.height * .38) };
@@ -119,7 +119,7 @@ test('wheel input before the initial content arrives keeps its view when objects
   await expect.poll(() => typeof releaseSnapshot).toBe('function');
 
   const canvas = page.getByTestId('board-canvas');
-  const zoom = page.getByRole('button', { name: /Réinitialiser le zoom/ });
+  const zoom = page.getByRole('button', { name: /^Niveau de zoom/ });
   await canvas.hover();
   await page.mouse.wheel(0, -100);
   await expect(zoom).toHaveText('128%');
@@ -142,7 +142,7 @@ test('switching to reduced motion during a wheel animation keeps the zoom label 
   await expect(page.locator('#connection-status')).toHaveText('En direct');
 
   const canvas = page.getByTestId('board-canvas');
-  const zoom = page.getByRole('button', { name: /Réinitialiser le zoom/ });
+  const zoom = page.getByRole('button', { name: /^Niveau de zoom/ });
   await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 500));
   const wheel = (target, { x, y }) => {
     const bounds = target.getBoundingClientRect();

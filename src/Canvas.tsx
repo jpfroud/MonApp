@@ -2920,10 +2920,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function zoomAt(point: Vector, amount: number, kind: CameraMotionKind) {
+    zoomAtScale(point, cameraTarget(kind).zoom * amount, kind);
+  }
+
+  function zoomAtScale(point: Vector, scale: number, kind: CameraMotionKind) {
     const camera = cameraTarget(kind);
     // Accumulate wheel input at the target scale, with the point the user can see as the anchor.
     const world = toWorld(point, kind === 'wheel' ? viewport.current : camera);
-    const zoom = clamp(camera.zoom * amount, navigationMinimumZoom(MIN_ZOOM), MAX_ZOOM);
+    const zoom = clamp(scale, navigationMinimumZoom(MIN_ZOOM), MAX_ZOOM);
     if (zoom === camera.zoom) return;
     setCamera({ x: point.x - world.x * zoom, y: point.y - world.y * zoom, zoom }, kind);
   }
@@ -3495,7 +3499,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { width, height } = dimensions.current;
     if (command.action === 'fit') fit(undefined, true);
     else if (command.action === 'reset') fit(1, true);
-    else zoomAt({ x: width / 2, y: height / 2 }, command.action === 'in' ? 1.2 : 1 / 1.2, 'command');
+    else if (command.action === 'zoom') {
+      if (command.zoomScale !== undefined) zoomAtScale({ x: width / 2, y: height / 2 }, command.zoomScale, 'command');
+    } else zoomAt({ x: width / 2, y: height / 2 }, command.action === 'in' ? 1.2 : 1 / 1.2, 'command');
   }, [props.cameraCommand]);
 
   useLayoutEffect(() => {

@@ -247,7 +247,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(closeCall).toBeVisible();
       if (viewport.width >= 840) {
         await page.getByRole('button', { name: 'Atelier', exact: true }).click({ trial: true });
-        await page.getByRole('button', { name: /Réinitialiser le zoom/u }).click({ trial: true });
+        await page.getByRole('button', { name: /^Niveau de zoom/u }).click({ trial: true });
       }
       const [planBounds, callBounds] = await Promise.all([plan.boundingBox(), call.boundingBox()]);
 

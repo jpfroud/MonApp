@@ -216,10 +216,19 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     await lockedMove(editor, wire, first, () => openFromOutline(editor, second), view => view.zoom < zoomed.zoom / 2);
     await canvas(editor).press('Alt+KeyD');
     await expect(editor.getByTestId('canvas-object-announcement')).toHaveText('Aucun objet accessible sélectionné.');
-    await lockedMove(editor, wire, first, () => editor.getByRole('button', { name: /Réinitialiser le zoom$/u }).click(), view => view.zoom === 1);
+    await lockedMove(editor, wire, first, async () => {
+      await editor.getByRole('button', { name: /^Niveau de zoom/u }).click();
+      await editor.getByRole('menuitemradio', { name: '100 % · Taille réelle', exact: true }).click();
+    }, view => view.zoom === 1);
     await lockedMove(editor, wire, first, () => button(editor, 'Augmenter le zoom').click(), view => view.zoom > 1);
     await lockedMove(editor, wire, first, () => button(editor, 'Réduire le zoom').click(), view => Math.abs(view.zoom - 1) < 0.001);
     await lockedMove(editor, wire, first, () => button(editor, 'Ajuster au contenu (0)').click(), view => Math.abs(view.zoom - fitZoom) < 0.005);
+    await lockedMove(editor, wire, first, () => button(editor, 'Augmenter le zoom').click(), view => view.zoom > fitZoom);
+    await lockedMove(editor, wire, first, async () => {
+      await editor.getByRole('button', { name: /^Niveau de zoom/u }).click();
+      await editor.getByRole('menuitemradio', { name: '25 %', exact: true }).click();
+    }, view => Math.abs(view.zoom - fitZoom) < 0.005);
+    await expect(editor.getByRole('button', { name: /^Niveau de zoom/u })).toHaveText(Math.round(fitZoom * 100) + '%');
     const resized = await lockedMove(editor, wire, first, () => editor.setViewportSize({ width: 1480, height: 920 }), view => view.zoom > fitZoom + 0.1);
     expect(resized.zoom).toBeGreaterThan(fitZoom);
 

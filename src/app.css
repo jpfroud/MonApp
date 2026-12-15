@@ -338,7 +338,7 @@ a { color: inherit; }
 .shortcut-control .icon-button svg, .zoom-control .icon-button svg { width: 15px; height: 15px; }
 .zoom-control { display: flex; min-width: max-content; align-items: center; justify-self: end; padding: 1px; }
 .zoom-percent { min-width: 47px; min-height: 30px; padding: 0 3px; border: 0; border-radius: 5px; background: transparent; color: #53677b; font-weight: 650; font-size: 12px; }
-.zoom-percent:hover { background: #edf2f7; }
+.zoom-percent:hover, .zoom-percent[aria-expanded='true'] { background: #edf2f7; }
 .zoom-divider { width: 1px; height: 18px; background: #e1e8ee; }
 .show-panel { position: absolute; z-index: 3; top: 60px; right: 16px; padding: 1px; }
 

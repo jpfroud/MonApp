@@ -497,12 +497,13 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'error'; code: string; message: string; opId?: string };
 
 export interface CameraCommand {
-  action: 'in' | 'out' | 'fit' | 'selection' | 'reset' | 'focus' | 'center' | 'follow' | 'start';
+  action: 'in' | 'out' | 'fit' | 'selection' | 'reset' | 'zoom' | 'focus' | 'center' | 'follow' | 'start';
   token: number;
   animate?: boolean;
   canApply?: () => boolean;
   bounds?: { x: number; y: number; w: number; h: number };
   selectionIds?: readonly string[];
+  zoomScale?: number;
   view?: BoardView;
 }
 

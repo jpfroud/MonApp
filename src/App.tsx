@@ -2307,9 +2307,21 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
     : (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color).toLowerCase();
   const bold = typography?.bold ?? (object?.fontWeight === 'bold');
   const italic = typography?.italic ?? (object?.fontStyle === 'italic');
+  const focusedControl = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (focusedControl.current && !focusedControl.current.isConnected) {
+      focusedControl.current = null;
+      if (document.activeElement === document.body) focusCanvas();
+    }
+  });
   return <div className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
     aria-label={noteFills || typography || object && !object.locked ? 'Mise en forme de la sélection' : object ? 'Actions de la note verrouillée' : 'Commandes de la sélection'}
-    aria-description={noteFills?.activeColor === null ? 'Les post-it sélectionnés ont des couleurs de fond différentes.' : undefined} onKeyDown={event => {
+    aria-description={noteFills?.activeColor === null ? 'Les post-it sélectionnés ont des couleurs de fond différentes.' : undefined}
+    onFocus={event => { focusedControl.current = event.target; }}
+    onBlur={event => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedControl.current = null;
+    }}
+    onKeyDown={event => {
     if (!event.ctrlKey && !event.metaKey && !isCanvasFocusShortcut(event.nativeEvent)) event.stopPropagation();
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -3495,6 +3507,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     pptxExport.current = null;
   }, []);
   const [zoomPercent, setZoomPercent] = useState(100);
+  const [zoomMenuAnchor, setZoomMenuAnchor] = useState<HTMLButtonElement | null>(null);
+  const closeZoomMenu = useCallback((restoreFocus: boolean) => {
+    setZoomMenuAnchor(null);
+    if (restoreFocus) zoomMenuAnchor?.focus({ preventScroll: true });
+  }, [zoomMenuAnchor]);
   const displayZoom = useCallback((zoom: number) => setZoomPercent(Math.round(zoom * 100)), []);
   const [startView, setStartView] = useState<BoardView | null>(initialSnapshot.startView ?? null);
   const [cameraCommand, setCameraCommand] = useState<BoardCameraCommand | undefined>(() =>
@@ -6373,15 +6390,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (outlineFocusRequest?.target === 'search') outlineSearchInput.current?.focus();
   }, [outlineFocusRequest]);
 
-  const command = useCallback((action: Exclude<CameraCommand['action'], 'focus' | 'center' | 'follow' | 'start'>,
+  const command = useCallback((target: Exclude<CameraCommand['action'], 'focus' | 'center' | 'follow' | 'start' | 'zoom'> | { zoom: number },
     selectionIds?: readonly string[], propertyFocusFrom?: Element) => {
+    const action = typeof target === 'string' ? target : 'zoom';
+    const zoomScale = typeof target === 'string' ? undefined : target.zoom;
     if (action === 'selection' && !selectionIds?.length) return;
     const keepRevealedBounds = Boolean(action === 'selection' && showOutsideCanvas && declaredCanvasBounds && selectionIds?.some(id => {
       const object = getProjectedObject(sync, id);
       return object && !canvasBoundsContainTarget(declaredCanvasBounds, object);
     }));
     resumeNavigation();
-    setCameraCommand(current => ({ action, selectionIds, propertyFocusFrom, keepRevealedBounds, token: (current?.token ?? 0) + 1 }));
+    setCameraCommand(current => ({ action, zoomScale, selectionIds, propertyFocusFrom, keepRevealedBounds, token: (current?.token ?? 0) + 1 }));
   }, [declaredCanvasBounds, resumeNavigation, showOutsideCanvas, sync]);
   const togglePanel = (value: Panel) => setPanel(current => current === value ? null : value);
 
@@ -11518,6 +11537,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     saveGridPreferences(user.id, preferences);
   }
 
+  const gridVisible = grid.style !== 'none';
+  function toggleGrid() {
+    changeGrid({ ...grid, style: gridVisible ? 'none' : lastVisibleGrid.current });
+  }
+
   async function changeBackground(next: BoardBackground) {
     const draftScope = sync.draftScope;
     if (!canEdit || !draftScope || status !== 'live') throw new Error('Connectez-vous au tableau pour modifier le fond.');
@@ -13169,6 +13193,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     actions.push(
       { label: 'Ajuster au contenu', icon: <Icon name="expand" size={16}/>, run: () => command('fit') },
       { label: 'Navigation du canevas', icon: <Icon name="hand" size={16}/>, run: () => setDialog('canvas-navigation') },
+      { group: 'Grille personnelle', label: 'Afficher la grille', checked: gridVisible, checkType: 'checkbox',
+        icon: <Icon name={gridVisible ? 'check' : 'boards'} size={16}/>, run: toggleGrid },
+      { group: 'Grille personnelle', label: 'Aligner les gestes sur la grille', checked: gridVisible && grid.snap, checkType: 'checkbox',
+        disabled: !gridVisible, icon: <Icon name={gridVisible && grid.snap ? 'check' : 'move'} size={16}/>,
+        run: () => changeGrid({ ...grid, snap: !grid.snap }) },
     );
     return actions;
   }
@@ -13274,7 +13303,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const pictogramTarget = cropToolbarImage && canRecolorPictogram(cropToolbarImage)
     && cropToolbarImage.url.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0') ? cropToolbarImage : undefined;
   const attachmentToolbar = !connectorAttachmentBusy && connectorAttachmentSource(selected);
-  const selectionToolbar = selectionToolbarEnabled && (formattingTarget || toolbarFrame || selectionLock || cropToolbarImage || attachmentToolbar
+  const focusToolbarNote = selectedIds.length === 1 && selected?.type === 'sticky' ? selected : undefined;
+  const selectionToolbar = selectionToolbarEnabled && (focusToolbarNote || formattingTarget || toolbarFrame || selectionLock || cropToolbarImage || attachmentToolbar
     || canFormatStickySelection || packingAvailable || alignmentAvailable || imageSizeAvailable || canvasTouchInput || selectedReactionSummary)
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
@@ -13315,6 +13345,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         icon={<Icon name="settings" size={16}/>} busy={sync.pendingByObject.has(toolbarFrame.id)}
         change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>}
       menuAction={<>
+        {focusToolbarNote && <IconButton icon="expand" label="Ajuster à la sélection" className="selection-formatting__fit"
+          onClick={() => {
+            command('selection', [focusToolbarNote.id]);
+            focusBoardSurface();
+          }}/>}
         {pictogramTarget && <PictogramColors key={pictogramTarget.id} target={pictogramTarget}
           apply={next => recolorPictogram(pictogramTarget, next)}/>}
         {cropToolbarImage && <IconButton icon="frame" label="Recadrer l’image"
@@ -13473,7 +13508,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
                 accessibilityOrigin.current = boardOptionsButton.current;
                 setDialog('accessibility');
               }}><Icon name="settings" size={16}/> Vérifier l’accessibilité</button>
-              <button type="button" onClick={() => { changeGrid({ ...grid, style: grid.style === 'none' ? lastVisibleGrid.current : 'none' }); setMenu(false); }}><Icon name="boards" size={16}/> {grid.style !== 'none' ? 'Masquer la grille' : 'Afficher la grille'}</button>
+              <button type="button" onClick={() => { toggleGrid(); setMenu(false); }}><Icon name="boards" size={16}/> {gridVisible ? 'Masquer la grille' : 'Afficher la grille'}</button>
               <button type="button" onClick={() => { setShowCursors(value => !value); setMenu(false); }}><Icon name="select" size={16}/> {showCursors ? 'Masquer les curseurs' : 'Afficher les curseurs'}</button>
               </> },
               { label: 'Insérer et importer', icon: <Icon name="upload" size={16}/>, actions: <>
@@ -13827,7 +13862,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               onClick={() => setShowShapeDimensions(value => !value)}/>}
             <span className="zoom-divider"/>
             <IconButton icon="minus" label="Réduire le zoom" onClick={() => command('out')}/>
-            <button type="button" className="zoom-percent" aria-label={`${zoomLabel} — Réinitialiser le zoom`} title="Réinitialiser le zoom" onClick={() => command('reset')}>{zoomLabel}</button>
+            <button type="button" className="zoom-percent" aria-label={`Niveau de zoom : ${zoomLabel}`} title="Choisir le niveau de zoom"
+              aria-haspopup="menu" aria-expanded={Boolean(zoomMenuAnchor)} onClick={event => {
+                setMenu(false);
+                setAddMenuAnchor(null);
+                setBoardContext(null);
+                setZoomMenuAnchor(zoomMenuAnchor ? null : event.currentTarget);
+              }}>{zoomLabel}</button>
+            {zoomMenuAnchor && <BoardContextMenu anchor={zoomMenuAnchor} label="Niveaux de zoom" focusChecked close={closeZoomMenu}
+              actions={[25, 50, 75, 100, 125, 150, 200].map(level => ({
+                label: level === 100 ? '100 % · Taille réelle' : `${level} %`,
+                icon: <Icon name={zoomPercent === level ? 'check' : 'expand'} size={16}/>,
+                checked: zoomPercent === level,
+                run: () => level === 100 ? command('reset') : command({ zoom: level / 100 }),
+              }))}/>}
             <IconButton icon="plus" label="Augmenter le zoom" onClick={() => command('in')}/>
             <span className="zoom-divider"/>
             <IconButton icon="expand" label="Ajuster au contenu (0)" onClick={() => command('fit')}/>
@@ -16063,6 +16111,7 @@ function ShortcutsDialog({ canClearNotes, canReplicateContent, canUseStyleClipbo
     { label: 'Revenir au canevas', key: 'Alt + =' },
     { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
     { label: 'Alterner la main et la sélection', key: 'Alt + M' },
+    { label: 'Déplacer la vue pendant l’édition', key: 'Maintenir Espace et glisser' },
     ...(canLaser ? [{ label: 'Pointeur laser temporaire', key: 'Maintenir H et survoler' }] : []),
     ...(canTogglePen ? [{ label: 'Alterner le crayon et la sélection', key: 'D' }] : []),
     { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },

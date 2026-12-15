@@ -62,7 +62,8 @@ test('keyboard-built mind-map branches stay attached when a node moves and throu
     await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
     await expect.poll(async () => (await persisted()).length).toBe(3);
 
-    await page.getByRole('button', { name: /Réinitialiser le zoom/ }).click();
+    await page.getByRole('button', { name: /^Niveau de zoom/ }).click();
+    await page.getByRole('menuitemradio', { name: '100 % · Taille réelle', exact: true }).click();
     await expect(page.locator('.zoom-percent')).toHaveText('100%');
     const bounds = await page.getByTestId('board-canvas').boundingBox();
     expect(bounds).toBeTruthy();

@@ -69,7 +69,7 @@ test('the command palette stays clickable with the board outline open', async ({
   await button(page, 'Palette de commandes (Ctrl+K)').click();
   await expect(page.getByRole('dialog', { name: 'Palette de commandes', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  const zoom = page.getByRole('button', { name: /Réinitialiser le zoom/u });
+  const zoom = page.getByRole('button', { name: /^Niveau de zoom/u });
   const originalZoom = Number.parseInt(await zoom.innerText(), 10);
   await button(page, 'Augmenter le zoom').click();
   await expect.poll(async () => Number.parseInt(await zoom.innerText(), 10)).toBeGreaterThan(originalZoom);

@@ -6,7 +6,7 @@ import { grantByApi, registerByApi, setCanvasWheelMode } from './support.mjs';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const outline = view => view.getByRole('region', { name: 'Plan du diagramme', exact: true });
 const viewport = view => view.getByRole('main', { name: 'Consultation du diagramme', exact: true });
-const boardZoom = view => view.getByRole('button', { name: /Réinitialiser le zoom/ });
+const boardZoom = view => view.getByRole('button', { name: /^Niveau de zoom/ });
 const frame = (text, x, frameParentId) => ({
   id: randomUUID(), type: 'frame', text, x, y: 0, w: 420, h: 320, ...(frameParentId && { frameParentId }),
 });

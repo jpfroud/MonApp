@@ -165,7 +165,7 @@ test('formatting follows the painted selection and stays out of inline editing a
   const surface = await canvas.boundingBox();
   expect(surface).toBeTruthy();
   await canvas.hover({ position: { x: surface.width / 4, y: surface.height / 2 } });
-  const zoom = page.getByRole('button', { name: /Réinitialiser le zoom/ });
+  const zoom = page.getByRole('button', { name: /^Niveau de zoom/ });
   await page.mouse.wheel(0, -100);
   await expect(zoom).toHaveText('128%');
   const expectedTop = after.y + (note.y + shift.y) * (Math.exp(.25) - 1);
@@ -245,6 +245,8 @@ test('a change to read-only moves focus from a formatting control back to the ca
 
     await grantByApi(page, boardId, address, 'viewer');
     await expect(formatting(editor)).toHaveCount(0);
+    await expect(editor.getByRole('group', { name: 'Commandes de la sélection', exact: true })
+      .getByRole('button', { name: 'Ajuster à la sélection', exact: true })).toBeVisible();
     await expect(canvas).toBeFocused();
     await expect(editor.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeVisible();
     await grantByApi(page, boardId, address, 'commenter');

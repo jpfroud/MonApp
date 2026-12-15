@@ -319,7 +319,8 @@
 @media (pointer: coarse) {
   .selection-formatting .sticky-appearance button,
   .selection-formatting .sticky-appearance-trigger,
-  .selection-formatting .sticky-sketch-trigger {
+  .selection-formatting .sticky-sketch-trigger,
+  .selection-formatting .selection-formatting__fit {
     min-width: 44px;
     min-height: 44px;
   }

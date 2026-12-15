@@ -1442,7 +1442,7 @@ test('the keyboard opens the background or selected object menu and Escape resto
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(1)).toBeFocused();
   await page.keyboard.press('End');
-  await expect(items.last()).toBeFocused();
+  await expect(boardMenu.getByRole('menuitemcheckbox', { name: 'Aligner les gestes sur la grille', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(boardMenu).toHaveCount(0);
   await expect(canvas).toBeFocused();
@@ -1561,7 +1561,7 @@ test('a reader browses visible object types and can announce the focused selecti
     await live.locator('span').evaluate(node => { node.dataset.beforeMenuAnnouncement = 'true'; });
     await canvas.press('Control+Enter');
     const menuAnnouncement = objectActions(reader).getByRole('menuitem', { name: 'Annoncer la sélection', exact: true });
-    await reader.keyboard.press('ArrowDown');
+    await reader.keyboard.press('a');
     await expect(menuAnnouncement).toBeFocused();
     await reader.keyboard.press('Enter');
     await expect(live.locator('[data-before-menu-announcement]')).toHaveCount(0);

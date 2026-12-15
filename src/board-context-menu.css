@@ -36,7 +36,9 @@
   }
 }
 
-.board-context-menu button:hover,
+.board-context-menu button:disabled { opacity: .55; }
+
+.board-context-menu button:enabled:hover,
 .board-context-menu button:focus-visible {
   background: #edf4f7;
 }
