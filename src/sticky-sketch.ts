@@ -1,7 +1,7 @@
 import { stickySketchLimits, type SketchPoint, type StickySketch } from '../server/sticky-sketch.mjs';
 import { rotateShapePoint } from '../server/shape-rotation.mjs';
 import type { BoardObject, Point } from './model';
-import { roundedSticky } from './sticky-appearance';
+import { roundedSticky } from './sticky-appearance.ts';
 
 export const stickySketchInk = '#23475a';
 
