@@ -800,7 +800,7 @@ test('a guest confirms and undoes sticky typography without editing the rich lab
       await expect.poll(guestPaint).toMatchObject({ size: newSize });
       expect(await memberScene()).toEqual({ revision, objects: [confirmed, neighbor] });
       await owner.locator('.outline-list').getByRole('button', { name: 'Agenda Note', exact: true }).click();
-      const memberProperties = owner.getByRole('complementary', { name: 'Propriétés', exact: true });
+      const memberProperties = await showObjectProperties(owner, 'Disposition et position');
       const x = memberProperties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
       await x.fill(String(note.x + 23));
       await x.press('Tab');
@@ -1252,8 +1252,8 @@ test('a guest styles a selection while private links and concurrent position sta
 
     const movedX = linked.x + 23;
     await owner.locator('.outline-list').getByRole('button', { name: 'Guide et bilan Note', exact: true }).click();
-    const x = owner.getByRole('complementary', { name: 'Propriétés', exact: true })
-      .getByRole('spinbutton', { name: 'Position horizontale', exact: true });
+    const memberProperties = await showObjectProperties(owner, 'Disposition et position');
+    const x = memberProperties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await x.fill(String(movedX));
     await x.press('Tab');
     await expect.poll(() => events.some(event => event.type === 'board-changed' && event.revision === revision + 1)).toBe(true);
