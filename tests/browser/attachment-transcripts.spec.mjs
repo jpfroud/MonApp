@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -30,7 +30,7 @@ async function openPlayer(page, boardId) {
   return preview;
 }
 
-test('editors review a concurrent caption before publishing and readers receive or lose its track live', async ({ page, browser, baseURL }) => {
+test('editors review a concurrent caption before publishing and readers receive or lose its track live', async ({ browserName, page, browser, baseURL }) => {
   const [readerContext, editorContext] = await Promise.all([
     browser.newContext({ baseURL, serviceWorkers: 'block', acceptDownloads: true }),
     browser.newContext({ baseURL, serviceWorkers: 'block' }),
@@ -91,7 +91,7 @@ test('editors review a concurrent caption before publishing and readers receive 
     expect(droppedReceipt).toBe(200);
     await expect(liveCaptions).toContainText('Passage relu & validé');
     const [download] = await Promise.all([reader.waitForEvent('download'), button(readerVideo, 'Télécharger les sous-titres').click()]);
-    expect(download.suggestedFilename()).toBe('Démonstration de recette.vtt');
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename('Démonstration de recette.vtt', browserName));
     expect(await readFile(await download.path(), 'utf8')).toBe('WEBVTT\n\n00:00:00.000 --> 00:00:00.450\nPassage relu &amp; validé\n\n');
 
     const recovery = Promise.withResolvers();

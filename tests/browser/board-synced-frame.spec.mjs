@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 
 const placeholder = 'Copie liée';
 const sketchInk = '#23475a';
@@ -135,7 +135,7 @@ async function expectStrokes(canvas, strokes) {
     { timeout: 16_000 }).toEqual(strokes);
 }
 
-test('a linked frame paints only its published visible branch and keeps the target neutral', async ({ page: owner, browser, baseURL }) => {
+test('a linked frame paints only its published visible branch and keeps the target neutral', async ({ browserName, page: owner, browser, baseURL }) => {
   test.setTimeout(95_000);
   const context = await browser.newContext({ baseURL, viewport: { width: 1260, height: 820 }, reducedMotion: 'reduce' });
   let writer;
@@ -263,7 +263,7 @@ test('a linked frame paints only its published visible branch and keeps the targ
     await button(reader, 'Options du tableau').click();
     await showBoardOptionsGroup(reader, 'Exporter');
     const [download] = await Promise.all([reader.waitForEvent('download'), button(reader, 'Exporter en SVG').click()]);
-    expect(download.suggestedFilename()).toBe(`${targetName}.svg`);
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${targetName}.svg`, browserName));
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg).toContain('<svg');
     expect(svg).toContain(placeholder);

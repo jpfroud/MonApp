@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardChart } from '../../server/board-chart.mjs';
 import { serializeTableText } from '../../src/table.ts';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const chartDialog = view => view.getByRole('dialog', { name: 'Graphique', exact: true });
@@ -42,7 +42,7 @@ async function addRow(editor, index, label, value) {
   await valueField(editor, index).fill(value);
 }
 
-test('a placed chart shares signed values with a reader and preserves safe portable exports', async ({ page, browser, baseURL }) => {
+test('a placed chart shares signed values with a reader and preserves safe portable exports', async ({ browserName, page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
     const reader = await context.newPage();
@@ -103,7 +103,7 @@ test('a placed chart shares signed values with a reader and preserves safe porta
     await expect(button(readonly, 'Enregistrer le graphique')).toHaveCount(0);
 
     const csv = await download(reader, button(readonly, 'Exporter en CSV'));
-    expect(csv.name).toBe(`${title}.csv`);
+    expect(csv.name).toBe(expectedDownloadFilename(`${title}.csv`, browserName));
     expect(csv.content).toBe(`\uFEFF"Catégorie","'${series} (€)"\r\n"'${formulaLabel}",-3.5\r\n"Relance",8.125\r\n`);
     const portable = await exportBoard(page, 'Exporter le tableau (JSON)');
     const archive = JSON.parse(portable.content);

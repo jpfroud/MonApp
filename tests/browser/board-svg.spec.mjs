@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { showBoardOptionsGroup } from './support.mjs';
+import { showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 
 const inlinePng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAARSURBVBhXY3jfYPAfhhlwcgDMFxePR8t90gAAAABJRU5ErkJggg==';
 
-test('the board menu exports a standalone SVG with vector paths, text and an embedded image', async ({ page, browser }, testInfo) => {
+test('the board menu exports a standalone SVG with vector paths, text and an embedded image', async ({ browserName, page, browser }, testInfo) => {
   const account = await page.request.post('/api/auth/register', {
     data: { name: 'Équipe recette', email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` },
   });
@@ -30,7 +30,7 @@ test('the board menu exports a standalone SVG with vector paths, text and an emb
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Exporter en SVG', exact: true }).click(),
   ]);
-  expect(download.suggestedFilename()).toBe(`${name}.svg`);
+  expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${name}.svg`, browserName));
   expect(await download.failure()).toBeNull();
   const path = testInfo.outputPath('tableau-export.svg');
   await download.saveAs(path);

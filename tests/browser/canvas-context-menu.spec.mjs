@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, expectedDownloadFilename } from './support.mjs';
 
 const boardActions = page => page.getByRole('menu', { name: 'Actions du tableau', exact: true });
 const objectActions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -704,7 +704,7 @@ test('a short right-click adds and edits a note at the pointer, then duplicates 
   await expect.poll(async () => (await snapshot(page, boardId)).objects).toEqual([original]);
 });
 
-test('the context menu downloads only the selected post-its, including their appearance', async ({ page, browser, baseURL }) => {
+test('the context menu downloads only the selected post-its, including their appearance', async ({ browserName, page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, acceptDownloads: true });
   try {
     const viewer = await context.newPage();
@@ -731,7 +731,7 @@ test('the context menu downloads only the selected post-its, including their app
     const [download] = await Promise.all([
       viewer.waitForEvent('download'), action(menu, 'Exporter les post-it en CSV').click(),
     ]);
-    expect(download.suggestedFilename()).toBe('Post-it au menu-post-it.csv');
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename('Post-it au menu-post-it.csv', browserName));
     const csv = await readFile(await download.path(), 'utf8');
     expect(csv.startsWith('\uFEFF"Identifiant","Texte","Couleur","Largeur","Hauteur","Lien","Étiquettes"\r\n')).toBe(true);
     expect(csv).toContain(`"${first.id}","'=Sujet ""libre""","#35cf87","180","140","https://example.test/guide","Priorité"`);
@@ -1055,7 +1055,7 @@ test('a reader fits the selection from its menu and Alt+2 without changing the b
   } finally { await context.close(); }
 });
 
-test('a reader exports only the selected scene in PNG and SVG from the context menu', async ({ page, browser, baseURL }) => {
+test('a reader exports only the selected scene in PNG and SVG from the context menu', async ({ browserName, page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, acceptDownloads: true });
   try {
     const reader = await context.newPage();
@@ -1090,7 +1090,7 @@ test('a reader exports only the selected scene in PNG and SVG from the context m
       const formats = reader.getByRole('menu', { name: 'Exporter la sélection en image' });
       await expect(action(formats, 'Télécharger en PNG')).toBeFocused();
       const [file] = await Promise.all([reader.waitForEvent('download'), action(formats, `Télécharger en ${format}`).press('Enter')]);
-      expect(file.suggestedFilename()).toBe(`Essai de sélection-selection.${format.toLowerCase()}`);
+      expect(file.suggestedFilename()).toBe(expectedDownloadFilename(`Essai de sélection-selection.${format.toLowerCase()}`, browserName));
       return readFile(await file.path());
     }
 

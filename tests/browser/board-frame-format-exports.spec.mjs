@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, expectedDownloadFilename } from './support.mjs';
 
 const svgCommand = 'Exporter le cadre en SVG';
 const pdfCommand = 'Exporter les cadres sélectionnés en PDF';
@@ -151,7 +151,7 @@ test('canvas export shortcuts open only the shared catalog and respect replicati
   } finally { await context.close(); }
 });
 
-test('a reader downloads a standalone nested SVG and a PDF in frame selection order without scene changes', async ({ page: owner, browser, baseURL }, testInfo) => {
+test('a reader downloads a standalone nested SVG and a PDF in frame selection order without scene changes', async ({ browserName, page: owner, browser, baseURL }, testInfo) => {
   test.setTimeout(90_000);
   const context = await browser.newContext({ baseURL, acceptDownloads: true, reducedMotion: 'reduce' });
   try {
@@ -172,7 +172,7 @@ test('a reader downloads a standalone nested SVG and a PDF in frame selection or
     await expect(panel(reader).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(nested.text);
     await expect(button(panel(reader), pdfCommand)).toBeEnabled();
     const svg = await download(reader, button(panel(reader), svgCommand), testInfo.outputPath('cadre-selection.svg'));
-    expect(svg.name).toBe(`${nested.text}.svg`);
+    expect(svg.name).toBe(expectedDownloadFilename(`${nested.text}.svg`, browserName));
     const markup = svg.bytes.toString('utf8');
     expect(markup).toContain(`viewBox="${nested.x} ${nested.y} ${nested.w} ${nested.h}"`);
     expect(markup).not.toMatch(/Cadre paysage|Cadre portrait|Intrus|#e0159e/iu);
@@ -189,7 +189,7 @@ test('a reader downloads a standalone nested SVG and a PDF in frame selection or
     const palette = reader.getByRole('dialog', { name: 'Palette de commandes', exact: true });
     await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(pdfCommand);
     const pdf = await download(reader, button(palette, pdfCommand), testInfo.outputPath('cadres-selection.pdf'));
-    expect(pdf.name).toBe(`${board.name}-cadres.pdf`);
+    expect(pdf.name).toBe(expectedDownloadFilename(`${board.name}-cadres.pdf`, browserName));
     const decoded = pdfImages(pdf.bytes);
     const selected = [[right, blue, [36, 90, 220]], [left, green, [35, 172, 88]]];
     expect(decoded.pages).toEqual(selected.map(([frame]) => [frame.w * 1.5, frame.h * 1.5]));

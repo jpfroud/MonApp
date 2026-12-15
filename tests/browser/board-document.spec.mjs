@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument, encodeBoardDocument } from '../../server/board-document.mjs';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const dialogFor = view => view.getByRole('dialog', { name: 'Document', exact: true });
@@ -56,7 +56,7 @@ async function download(view, trigger) {
   return { content: await readFile(await file.path(), 'utf8'), name: file.suggestedFilename() };
 }
 
-test('a keyboard-edited board document reaches a reader and keeps its exact portable content', async ({ page, browser, baseURL }) => {
+test('a keyboard-edited board document reaches a reader and keeps its exact portable content', async ({ browserName, page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
     const reader = await context.newPage();
@@ -125,7 +125,7 @@ test('a keyboard-edited board document reaches a reader and keeps its exact port
     await expect(save(readonly)).toHaveCount(0);
 
     const markdown = await download(reader, button(readonly, 'Exporter en Markdown'));
-    expect(markdown.name).toBe(`${title}.md`);
+    expect(markdown.name).toBe(expectedDownloadFilename(`${title}.md`, browserName));
     expect(markdown.content).toContain(`# ${title}\n\n## ${heading}`);
     expect(markdown.content).toContain('\\<balise\\>\\&');
     expect(markdown.content).not.toContain('<balise>');

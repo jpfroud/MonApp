@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { showBoardOptionsGroup } from './support.mjs';
+import { showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 
 async function register(page, name) {
   const email = `${randomUUID()}@example.test`;
@@ -119,7 +119,7 @@ test('the minimap pans without zooming and returns after presentation', async ({
   await expect(minimap).toHaveCount(0);
 });
 
-test('the board menu downloads one PDF page per example frame', async ({ page }, testInfo) => {
+test('the board menu downloads one PDF page per example frame', async ({ browserName, page }, testInfo) => {
   await openExample(page);
   const boardName = await page.getByRole('heading', { level: 1 }).innerText();
   await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
@@ -128,7 +128,7 @@ test('the board menu downloads one PDF page per example frame', async ({ page },
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Exporter en PDF', exact: true }).click(),
   ]);
-  expect(download.suggestedFilename()).toBe(`${boardName}.pdf`);
+  expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${boardName}.pdf`, browserName));
   expect(await download.failure()).toBeNull();
   const path = testInfo.outputPath('tableau-export.pdf');
   await download.saveAs(path);

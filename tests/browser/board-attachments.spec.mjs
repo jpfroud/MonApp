@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -21,7 +21,7 @@ async function openFiles(view, boardId) {
   return dialog;
 }
 
-test('board attachments retry, download, retire and restore across an owner and reader', async ({ page, browser, baseURL }) => {
+test('board attachments retry, download, retire and restore across an owner and reader', async ({ browserName, page, browser, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL, serviceWorkers: 'block', acceptDownloads: true });
   try {
     const reader = await readerContext.newPage();
@@ -83,7 +83,7 @@ test('board attachments retry, download, retire and restore across an owner and 
     expect(transport.headers()['content-type']).toBe('application/octet-stream');
     expect(transport.headers()['content-disposition']).toMatch(/^attachment;/u);
     expect(transport.headers()['cache-control']).toBe('no-store');
-    expect(download.suggestedFilename()).toBe(fileName);
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename(fileName, browserName));
     expect(await readFile(await download.path())).toEqual(bytes);
     await expect(button(readerAvailable, `Retirer ${fileName}`)).toHaveCount(0);
     const forbidden = await reader.request.delete(filePath, { headers: { ...readerHeaders, 'If-Match': '"1"' } });

@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { parseTableCsv } from '../../src/table.ts';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 
 const headers = ['Identifiant', 'Type', 'Texte', 'Description', 'Lien', 'Étiquettes'];
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 
-async function readExport(view, label, filename) {
+async function readExport(view, label, filename, browserName) {
   const [download] = await Promise.all([view.waitForEvent('download'), button(view, label).click()]);
-  expect(download.suggestedFilename()).toBe(filename);
+  expect(download.suggestedFilename()).toBe(expectedDownloadFilename(filename, browserName));
   const bytes = await readFile(await download.path());
   expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
   const csv = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -18,7 +18,7 @@ async function readExport(view, label, filename) {
   return rows;
 }
 
-test('board and selection CSV exports preserve text and neutralize spreadsheet formulas', async ({ page, browser, baseURL }) => {
+test('board and selection CSV exports preserve text and neutralize spreadsheet formulas', async ({ browserName, page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, acceptDownloads: true });
   try {
     const reader = await context.newPage();
@@ -47,7 +47,7 @@ test('board and selection CSV exports preserve text and neutralize spreadsheet f
     await button(page, 'Options du tableau').click();
     await showBoardOptionsGroup(page, 'Exporter');
     await expect(button(page, 'Exporter la sélection en CSV')).toHaveCount(0);
-    const all = await readExport(page, 'Exporter en CSV', `${name}.csv`);
+    const all = await readExport(page, 'Exporter en CSV', `${name}.csv`, browserName);
     expect(all).toHaveLength(2);
     expect(all).toEqual(expect.arrayContaining([formulaRow, decisionRow]));
 
@@ -56,14 +56,14 @@ test('board and selection CSV exports preserve text and neutralize spreadsheet f
     await outline.getByRole('button').filter({ hasText: formula.text }).click();
     await button(reader, 'Options du tableau').click();
     await showBoardOptionsGroup(reader, 'Exporter');
-    const selection = await readExport(reader, 'Exporter la sélection en CSV', `${name}-selection.csv`);
+    const selection = await readExport(reader, 'Exporter la sélection en CSV', `${name}-selection.csv`, browserName);
     expect(selection).toEqual([formulaRow]);
   } finally {
     await context.close();
   }
 });
 
-test('CSV preserves the literal rich label and announces the text-only format', async ({ page }) => {
+test('CSV preserves the literal rich label and announces the text-only format', async ({ browserName, page }) => {
   await registerByApi(page, 'Noa Atelier');
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const name = 'Texte et formats';
@@ -80,7 +80,7 @@ test('CSV preserves the literal rich label and announces the text-only format', 
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await button(page, 'Options du tableau').click();
   await showBoardOptionsGroup(page, 'Exporter');
-  expect(await readExport(page, 'Exporter en CSV', `${name}.csv`)).toEqual([[note.id, 'Note', note.text, '', '', '']]);
+  expect(await readExport(page, 'Exporter en CSV', `${name}.csv`, browserName)).toEqual([[note.id, 'Note', note.text, '', '', '']]);
   await expect(page.getByText('Le CSV contient le texte brut. L’archive JSON Canevif conserve la mise en forme et les liens enrichis.',
     { exact: true })).toBeVisible();
 });

@@ -5,7 +5,7 @@ import { encodeBoardChart } from '../../server/board-chart.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 
 const neutral = 'Copie liée';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -121,7 +121,7 @@ async function expectRichProjection(response, source, placements, copyIds, versi
   }
 }
 
-test('rich linked copies render native previews and keep their persistent scene and exports neutral', async ({ page: owner, browser, baseURL }) => {
+test('rich linked copies render native previews and keep their persistent scene and exports neutral', async ({ browserName, page: owner, browser, baseURL }) => {
   test.setTimeout(95_000);
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1390, height: 900 }, reducedMotion: 'reduce' });
   let writer;
@@ -206,7 +206,7 @@ test('rich linked copies render native previews and keep their persistent scene 
       reader.waitForEvent('download'),
       button(reader, 'Exporter en SVG').click(),
     ]);
-    expect(download.suggestedFilename()).toBe(`${targetName}.svg`);
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${targetName}.svg`, browserName));
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg).toContain('<svg');
     expect(svg.match(/Copie liée/gu)).toHaveLength(copyIds.length);

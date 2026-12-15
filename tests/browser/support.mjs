@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
 
+export function expectedDownloadFilename(filename, browserName) {
+  // Linux WebKit converts spaces to underscores in its suggested download name.
+  return browserName === 'webkit' && process.platform === 'linux' ? filename.replace(/ /gu, '_') : filename;
+}
+
 export async function register(page, name, entry = '/', landing = '#create-board') {
   const email = `${randomUUID()}@example.test`;
   await page.goto(entry);

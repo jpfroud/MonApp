@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties, expectedDownloadFilename } from './support.mjs';
 
 const insertionTitle = 'Insérer une copie liée';
 const placeholder = 'Copie liée';
@@ -263,7 +263,7 @@ test('a live linked copy shows the source only while the target member can read 
       editor.waitForEvent('download'),
       button(editor, 'Exporter en SVG').click(),
     ]);
-    expect(download.suggestedFilename()).toBe(`${targetName}.svg`);
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${targetName}.svg`, browserName));
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg).toContain('<svg');
     expect(svg).toContain(placeholder);
