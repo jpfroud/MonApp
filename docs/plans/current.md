@@ -4,6 +4,14 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Point de pause à 60 % de crédits
+
+La [préversion 55ff74e](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-55ff74e) est publiée et vérifiée. Le point de pause ne comporte aucune modification applicative postérieure à sa publication.
+
+La prochaine vérification d’ergonomie est identifiée. Sur une note au jaune implicite, Propriétés annonce « Couleur actuelle jaune » et la barre flottante annonce « Couleur personnalisée ». La [reproduction ciblée](../../.local/recette-jaune-annonce-avant.log) a été conservée. L’assertion expérimentale a été retirée de la branche pour conserver un état propre. Reprendre en partageant le libellé de la teinte existante entre le volet et la barre, puis vérifier les deux commandes dans la même recette.
+
+
+
 ## 15 décembre 2026 · Préversion de recette 55ff74e publiée
 
 [Préversion privée](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-55ff74e) · [Guide OpenShift](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-55ff74e/GUIDE-ESSAI-BASCULE.md). Source `55ff74e38cbf8bc1440d2744be41af5ed9e7fffe`. ZIP de 85 334 643 octets, SHA-256 `6419959001ad8a589761013624e0454639f96c7a4fb5d6ea60a22bbff6621aed`. [Quatre pièces retéléchargées et vérifiées](../../.local/preversion-gestes-canevas/run-95d78495c47c/RECU-GITHUB.json).
