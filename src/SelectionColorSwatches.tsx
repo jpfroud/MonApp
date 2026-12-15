@@ -75,8 +75,13 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   return <>
     <button ref={button} type="button" className={inProperties ? 'sticky-color-trigger button button-secondary' : 'sticky-color-trigger'}
       aria-label={title} aria-description={description}
-      title={title} aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled}
-      onClick={() => open ? close() : setOpen(true)} onKeyDown={handleKeys}>
+      title={title} aria-expanded={open} aria-controls={open ? id : undefined}
+      disabled={!multiple && disabled} aria-disabled={multiple && disabled || undefined}
+      onClick={() => {
+        if (disabled) return;
+        if (open) close();
+        else setOpen(true);
+      }} onKeyDown={handleKeys}>
       {activeColor ? <span className="sticky-color-chip" style={{ backgroundColor: activeColor }} aria-hidden="true"/>
         : <Palette size={16} aria-hidden="true"/>}
       {inProperties && <><span>Couleur</span><span className="property-color-value">{propertyValue}</span></>}
@@ -108,8 +113,9 @@ function CustomFillEditor({ id, activeColor, inProperties, choose }: {
   inProperties: boolean;
   choose: (value: string) => void;
 }) {
-  const [draft, setDraft] = useState(activeColor ?? boardColorSwatches[0].value);
-  const [sample, setSample] = useState(() => normalizedHexFill(draft) || '#000000');
+  const initialHex = normalizedHexFill(activeColor ?? boardColorSwatches[0].value);
+  const [draft, setDraft] = useState(initialHex);
+  const [sample, setSample] = useState(initialHex || boardColorSwatches[0].value);
   const hexInput = useRef<HTMLInputElement>(null);
   const value = normalizedHexFill(draft);
   useLayoutEffect(() => {

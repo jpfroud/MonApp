@@ -46,6 +46,21 @@ test('one palette changes compatible notes together and restores their exact mix
   const startView = { x: 0, y: 0, zoom: 1 };
   expect((await page.request.put(path + '/start-view', { data: startView })).status()).toBe(200);
   let view;
+  let holdCustom = false;
+  const heldReceipts = [];
+  let heldOperations = 0;
+  await page.routeWebSocket(url => url.pathname === path + '/live', route => {
+    const upstream = route.connectToServer();
+    upstream.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      const entries = message.type === 'ops' ? message.operations : message.type === 'op' ? [message] : [];
+      const customChanges = entries.filter(entry => entry.op?.patch?.fill === '#335577').length;
+      if (holdCustom && customChanges) {
+        heldOperations += customChanges;
+        heldReceipts.push(() => route.send(wire));
+      } else route.send(wire);
+    });
+  });
   const writes = [];
   page.on('websocket', socket => {
     if (new URL(socket.url()).pathname !== path + '/live') return;
@@ -88,7 +103,14 @@ test('one palette changes compatible notes together and restores their exact mix
   await expect(lilac).toHaveAttribute('aria-pressed', 'true');
   await button(palette, 'Couleur personnalisée').click();
   await palette.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#335577');
+  holdCustom = true;
   await button(palette, 'Appliquer').click();
+  await expect.poll(() => heldOperations).toBe(2);
+  await expect(colors).toBeDisabled();
+  await expect(colors).toBeFocused();
+  holdCustom = false;
+  heldReceipts.forEach(deliver => deliver());
+  await expect(colors).toBeEnabled();
   await expect(colors).toHaveAccessibleDescription('Couleur personnalisée.');
   await expect.poll(scene).toEqual(fills('#335577', 4));
   const undo = button(page, 'Annuler (Ctrl+Z)');
