@@ -67,8 +67,21 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
   let provider;
   let app;
   let peer;
-  const appTls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
-  appTls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+  const appTls = createServer({ key, cert }, (request, response) => {
+    // The HTTPS listener also spans the handover between the two app instances.
+    if (!app) {
+      response.writeHead(503, { Connection: 'close' }).end();
+      return;
+    }
+    app.server.emit('request', request, response);
+  });
+  appTls.on('upgrade', (request, socket, head) => {
+    if (!app) {
+      socket.destroy();
+      return;
+    }
+    app.server.emit('upgrade', request, socket, head);
+  });
   const providerTls = createServer({ key, cert }, (request, response) => void provider.handleRequest(request, response));
 
   try {
