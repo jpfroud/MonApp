@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, register, registerByApi, share } from './support.mjs';
+import { grantByApi, register, registerByApi, share, showObjectProperties } from './support.mjs';
 
 test('a board object stores a deliberate external link and its reader follows it in a separate tab', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -18,7 +18,9 @@ test('a board object stores a deliberate external link and its reader follows it
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await share(page, email, 'viewer');
     await page.locator('.outline-list').getByRole('button', { name: /^Référence de chantier/ }).click();
-    const box = page.getByRole('region', { name: 'Lien associé', exact: true });
+    const actionSection = 'Étiquettes, liens et actions';
+    const ownerProperties = await showObjectProperties(page, actionSection);
+    const box = ownerProperties.getByRole('region', { name: 'Lien associé', exact: true });
     const input = box.getByRole('textbox', { name: 'Lien associé' });
     const save = box.getByRole('button', { name: 'Enregistrer le lien' });
     await input.fill('file:///documents/fiche.pdf');
@@ -41,7 +43,9 @@ test('a board object stores a deliberate external link and its reader follows it
     };
     await expect.poll(persisted).toBe(destination);
     await reader.goto(`${boardUrl}#object=${object.id}`);
-    const link = reader.getByRole('link', { name: /^Ouvrir le lien associé/ });
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    const readerProperties = await showObjectProperties(reader, actionSection);
+    const link = readerProperties.getByRole('link', { name: /^Ouvrir le lien associé/ });
     await expect(link).toHaveAttribute('href', destination);
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     await expect(reader.getByRole('textbox', { name: 'Lien associé' })).toHaveCount(0);
@@ -60,6 +64,8 @@ test('a board object stores a deliberate external link and its reader follows it
     await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
     await expect.poll(persisted).toBe(destination);
     await reader.reload();
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(reader, actionSection);
     await expect(link).toHaveAttribute('href', destination);
     await box.getByRole('button', { name: 'Retirer le lien' }).click();
     await expect.poll(persisted).toBeNull();

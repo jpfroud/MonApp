@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const horizontal = view => view.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
 
-async function openObject(view, boardId, objectId) {
+async function openObject(view, boardId, objectId, section) {
   await view.goto(`/?board=${boardId}#object=${objectId}`);
   await expect(view.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(view, section);
   await expect(horizontal(view)).toBeVisible();
 }
 
@@ -32,7 +33,10 @@ test('a nested frame and its contents move and undo together while presentation 
     expect(imported.status()).toBe(201);
     const { id } = (await imported.json()).board;
     await grantByApi(page, id, email, 'viewer');
-    await Promise.all([openObject(page, id, inner.id), openObject(reader, id, note.id)]);
+    await Promise.all([
+      openObject(page, id, inner.id),
+      openObject(reader, id, note.id, 'Disposition et position'),
+    ]);
     await expect(horizontal(reader)).toBeDisabled();
     await expect(button(reader, 'Modifier le cadre parent')).toHaveCount(0);
 
