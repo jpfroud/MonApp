@@ -136,7 +136,7 @@ test('a late linked projection cannot repaint an ordinary object recreated under
     const plan = reader.getByRole('group', { name: 'Vues du tableau' }).getByRole('button', { name: 'Rechercher', exact: true });
     await plan.click();
     const outline = reader.locator('.outline-list');
-    await outline.getByText('Copie liée', { exact: true }).click();
+    await outline.getByText(originalLabel, { exact: true }).click();
     const canvas = reader.getByTestId('board-canvas');
     await expect(canvas).toHaveAttribute('data-generation-labels', '1');
     await reader.getByRole('button', { name: 'Voir les copies liées', exact: true }).click();
