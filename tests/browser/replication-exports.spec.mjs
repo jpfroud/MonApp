@@ -80,6 +80,8 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     const pasted = await clipboard(canvas, 'paste', [['text/plain', marker]]);
     expect(pasted.handled).toBe(true);
     await expect.poll(async () => (await snapshot()).objects).toMatchObject([{ type: 'text', text: marker }]);
+    const pastedProperties = editor.getByRole('complementary', { name: 'Propriétés', exact: true });
+    await expect(pastedProperties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(marker);
     const before = await snapshot();
     await canvas.press('ControlOrMeta+a');
     const unrestrictedCopy = await clipboard(canvas, 'copy', []);
