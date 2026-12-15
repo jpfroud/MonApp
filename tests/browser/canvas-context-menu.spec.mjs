@@ -30,6 +30,102 @@ test('revoking editing restores focus to an action still available in the open m
   } finally { await editorContext.close(); }
 });
 
+test('object actions put editing first and group or ungroup in one reversible step', async ({ page, browser, baseURL }) => {
+  const editorContext = await browser.newContext({ baseURL });
+  try {
+    const editor = await editorContext.newPage();
+    const email = await registerByApi(editor, 'Lou Recette Groupe');
+    await registerByApi(page, 'Camille Menu');
+    const note = { ...rectangle('Proposition', -225), type: 'sticky' };
+    delete note.shape;
+    const shape = rectangle('Repère', 36);
+    const boardId = await makeBoard(page, 'Actions sur un groupe', [note, shape]);
+    await grantByApi(page, boardId, email, 'editor');
+    const { canvas, view } = await openBoard(editor, boardId);
+    const menu = objectActions(editor);
+    const quick = menu.getByRole('group', { name: 'Actions courantes', exact: true });
+    const quickActions = quick.getByRole('menuitem');
+    const notePoint = { x: -145, y: -7 };
+    function groupIds() {
+      return snapshot(page, boardId).then(({ objects }) => objects.map(object => object.groupId ?? null));
+    }
+    const before = await snapshot(page, boardId);
+    await rightAt(canvas, view(), notePoint);
+    await expect(quickActions).toHaveText(['Couper', 'Copier', 'Coller ici', 'Dupliquer', 'Commenter la note']);
+    await expect(quickActions.first()).toBeFocused();
+    await editor.keyboard.press('ArrowDown');
+    await expect(action(quick, 'Copier')).toBeFocused();
+    await editor.keyboard.press('End');
+    await expect(action(menu, 'Supprimer')).toBeFocused();
+    await expect(action(menu, 'Supprimer')).toHaveClass('board-context-menu__danger');
+    await editor.keyboard.press('Escape');
+    await expect(canvas).toBeFocused();
+
+    await canvas.press('Control+a');
+    await rightAt(canvas, view(), notePoint);
+    await expect(quickActions).toHaveText(['Copier', 'Coller ici', 'Dupliquer', 'Grouper']);
+    await action(quick, 'Grouper').press('Enter');
+    await expect(menu).toHaveCount(0);
+    await expect(canvas).toBeFocused();
+    await expect.poll(groupIds).toEqual([expect.any(String), expect.any(String)]);
+    const [groupId, otherGroupId] = await groupIds();
+    expect(groupId).toBe(otherGroupId);
+    expect((await snapshot(page, boardId)).revision).toBe(before.revision + 2);
+
+    await rightAt(canvas, view(), notePoint);
+    await expect(quickActions).toHaveText(['Copier', 'Coller ici', 'Dupliquer', 'Dissocier']);
+    await action(quick, 'Dissocier').click();
+    await expect.poll(groupIds).toEqual([null, null]);
+    const undo = editor.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
+    await undo.click();
+    await expect.poll(groupIds).toEqual([groupId, groupId]);
+    await undo.click();
+    await expect.poll(groupIds).toEqual([null, null]);
+
+    // A live permission change removes both commands from the already open menu.
+    await rightAt(canvas, view(), notePoint);
+    await expect(action(quick, 'Grouper')).toBeVisible();
+    await action(quick, 'Grouper').focus();
+    const confirmed = await snapshot(page, boardId);
+    await grantByApi(page, boardId, email, 'viewer');
+    await expect(action(menu, 'Grouper')).toHaveCount(0);
+    await expect(action(menu, 'Dissocier')).toHaveCount(0);
+    await expect(action(menu, 'Propriétés')).toBeFocused();
+    await expect(action(menu, 'Dupliquer')).toHaveCount(0);
+    expect(await snapshot(page, boardId)).toEqual(confirmed);
+  } finally { await editorContext.close(); }
+});
+
+test('object actions omit grouping for locked, rotated and grid-managed selections', async ({ page }) => {
+  await registerByApi(page, 'Anne Disposition');
+  const first = rectangle('Repère libre', -250);
+  const locked = { ...rectangle('Repère verrouillé', -52), locked: true };
+  const rotated = { ...rectangle('Repère tourné', 154), rotation: 20, rotationActive: true };
+  const boardId = await makeBoard(page, 'Éligibilité au groupement', [first, locked, rotated]);
+  const { canvas, view, writes } = await openBoard(page, boardId);
+  await rightAt(canvas, view(), { x: -220, y: 120 });
+  await action(boardActions(page), 'Ajouter une zone en grille').click();
+  await expect.poll(async () => (await snapshot(page, boardId)).objects.some(object => object.gridArea)).toBe(true);
+  const grid = (await snapshot(page, boardId)).objects.find(object => object.gridArea);
+  await expect.poll(view).toMatchObject({ x: grid.x + grid.w / 2, y: grid.y + grid.h / 2 });
+  const menu = objectActions(page);
+  const initial = await snapshot(page, boardId);
+  const initialWrites = writes.length;
+  const firstPoint = { x: -170, y: -7 };
+  for (const point of [{ x: 25, y: -7 }, { x: 233, y: -7 }, { x: -8, y: 160 }]) {
+    await canvas.click({ position: await positionAt(canvas, view(), firstPoint) });
+    await canvas.click({ modifiers: ['Shift'], position: await positionAt(canvas, view(), point) });
+    await rightAt(canvas, view(), firstPoint);
+    await expect(action(menu, 'Dupliquer')).toBeVisible();
+    await expect(action(menu, 'Commenter l’objet')).toHaveCount(0);
+    await expect(action(menu, 'Grouper')).toHaveCount(0);
+    await expect(action(menu, 'Dissocier')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  }
+  expect(writes).toHaveLength(initialWrites);
+  expect(await snapshot(page, boardId)).toEqual(initial);
+});
+
 test('a clipboard read started on the canvas is discarded after leaving that editing context', async ({ page }) => {
   await registerByApi(page, 'Camille Presse-papiers');
   const boardId = await makeBoard(page, 'Collage différé');

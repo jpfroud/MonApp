@@ -212,6 +212,9 @@ test(`a touch marquee duplicates ${selection} after a compact menu closes on vie
 
     await trigger(page).tap();
     await expectMenuWithin(page, wide);
+    const quick = menu(page).getByRole('group', { name: 'Actions courantes', exact: true });
+    await expect(quick.getByRole('menuitem')).toHaveText(['Copier', 'Coller ici', 'Dupliquer', 'Grouper']);
+    for (const name of ['Dupliquer', 'Grouper']) await expect(action(page, name)).toBeInViewport({ ratio: 1 });
     const menuBox = await menu(page).boundingBox();
     const triggerBox = await trigger(page).boundingBox();
     expect(menuBox && triggerBox && (menuBox.x >= triggerBox.x + triggerBox.width

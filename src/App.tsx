@@ -12302,12 +12302,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     });
   }
   const arrangementUnits = arrangementUnitCount(arrangementSelection);
-  const eligibleSelection = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
+  const eligibleArrangementSelection = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
     && !privateRoundActive && !navigationFrame
     && arrangementSelection.length === selectedIds.length && arrangementSelection.length <= 200
-    && arrangementUnits > 1
     && arrangementSelection.every(object => !object.locked && object.opacity !== 0
       && !mindMapView.hidden.has(object.id) && !linkedCopyIds.has(object.id));
+  const eligibleSelection = eligibleArrangementSelection && arrangementUnits > 1;
   const canArrangeSelected = contextMenuEnabled && eligibleSelection;
   const areaMembers = packingLayout ? (packingLayout.ok ? packingLayout.objects : []) : arrangementSelection;
   // Keep the properties button mounted while its dialog is open, so Escape returns focus to it.
@@ -13295,7 +13295,34 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const sticky = single?.type === 'sticky' ? single : undefined;
       const writable = canEdit && !selectedSyncedCopy && single && !single.locked;
       const noteCommands = canEdit && sticky && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id);
-      add('Objet', 'Propriétés', 'settings', () => setPanel('properties'));
+      const showProperties = () => setPanel('properties');
+      if (!canEdit) add('Actions courantes', 'Propriétés', 'settings', showProperties);
+      const gridCut = canEdit && canReplicateContent && sync.gridAreaCutBatches && selection.some(isGridArea)
+        && selection.every(object => !object.locked);
+      if (gridCut || writable && !single.groupId && canReplicateContent && (sticky || (richTextLabel(single) && sync.richTextFormats.has(single.id)))) {
+        add('Actions courantes', 'Couper', 'edit', () => void copyBoardContext(true));
+      }
+      if (canReplicateContent) add('Actions courantes', 'Copier', 'copy', () => void copyBoardContext());
+      if (canEdit) {
+        add('Actions courantes', 'Coller ici', 'copy', () => void pasteBoardContext(context));
+        add('Actions courantes', 'Dupliquer', 'layers', duplicateSelection);
+      }
+      if (single && canComment) {
+        add('Actions courantes', sticky ? 'Commenter la note' : 'Commenter l’objet', 'comment', () => openObjectComments(single));
+      }
+      const canChangeGroups = eligibleArrangementSelection && !arrangementPending && selection.length === arrangementSelection.length
+        && arrangementSelection.every(object => !isGridArea(object)
+          && (!object.frameParentId || !isGridArea(sync.objects.get(object.frameParentId))));
+      if (canChangeGroups) {
+        if (arrangementUnits > 1 && arrangementSelection.every(object => object.rotationActive !== true)) {
+          add('Actions courantes', 'Grouper', 'frame', () => executeArrangement('group'));
+        }
+        if (arrangementSelection.some(object => object.groupId)) {
+          add('Actions courantes', 'Dissocier', 'frame', () => executeArrangement('ungroup'));
+        }
+      }
+
+      if (canEdit) add('Objet', 'Propriétés', 'settings', showProperties);
       if (sticky && canReadStickyInformation && stickyInformationObject(sticky.id) && !sync.pendingByObject.has(sticky.id)) {
         add('Objet', 'Informations du post-it', 'people', () => openStickyInformation(sticky.id));
       }
@@ -13343,10 +13370,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (single && openFacilitatorLock && (!sticky || !sticky.locked)) {
         add('Objet', single.locked ? 'Verrou d’animation' : 'Verrouiller pour l’animation', 'lock', openFacilitatorLock);
       }
-      if (clearIntent && selection.length === selectedIds.length) {
-        actions.push({ group: 'Objet', label: 'Vider le contenu', icon: <Icon name="eraser" size={16}/>,
-          run: clearStickyContent, captureOnPress: true });
-      }
       if (protectSelection && selection.length === selectedIds.length) {
         actions.push({ group: 'Objet', label: 'Verrou d’animation', icon: <Icon name="shield" size={16}/>,
           run: protectSelection, captureOnPress: true });
@@ -13374,7 +13397,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         add('Ordre', 'Mettre à l’arrière-plan', 'layers', () => executeArrangement('back'));
       }
       if (single) {
-        if (canComment) add('Échanges', sticky ? 'Commenter la note' : 'Commenter l’objet', 'comment', () => openObjectComments(single));
         if (sticky && stickyReactionConnection && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id)) {
           add('Échanges', 'Réactions du post-it', 'spark', () => setStickyReactionTarget({ id: sticky.id, observedRevision: sync.revision }));
         }
@@ -13387,28 +13409,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         const url = normalizeObjectLink(single.linkUrl);
         if (url) add('Échanges', 'Ouvrir le lien associé', 'link', () => { window.open(url, '_blank', 'noopener,noreferrer'); });
       }
-      if (canReplicateContent) add('Presse-papiers', 'Copier', 'copy', () => void copyBoardContext());
       const { textSources } = context;
       if (textSources && canCopySelectionText(textSources)) {
         add('Presse-papiers', 'Copier le texte', 'text', () => void copySelectionText(textSources));
       }
-      const gridCut = canEdit && canReplicateContent && sync.gridAreaCutBatches && selection.some(isGridArea)
-        && selection.every(object => !object.locked);
-      if (gridCut || writable && !single.groupId && canReplicateContent && (sticky || (richTextLabel(single) && sync.richTextFormats.has(single.id)))) {
-        add('Presse-papiers', 'Couper', 'edit', () => void copyBoardContext(true));
-      }
-      if (canEdit) {
-        add('Presse-papiers', 'Coller ici', 'copy', () => void pasteBoardContext(context));
-        add('Presse-papiers', 'Dupliquer', 'layers', duplicateSelection);
-        if (writable && single.type === 'frame' && canReplicateSelection && !cursorChatPrivate.current
-          && !sync.pendingByObject.has(single.id) && (!isGridArea(single) || sync.gridAreaCopyBatches && !gridAreaWriting.current)) {
-          add('Presse-papiers', 'Dupliquer le cadre seul', 'layers', () => duplicateFrameShell(single));
-        }
+      if (writable && single.type === 'frame' && canReplicateSelection && !cursorChatPrivate.current
+        && !sync.pendingByObject.has(single.id) && (!isGridArea(single) || sync.gridAreaCopyBatches && !gridAreaWriting.current)) {
+        add('Presse-papiers', 'Dupliquer le cadre seul', 'layers', () => duplicateFrameShell(single));
       }
       if (single) add('Presse-papiers', 'Copier le lien', 'link', () => void copyContextObjectLink(single.id));
       if (canExportCanvasSelection) add('Export', 'Exporter la sélection en image', 'download', () => setBoardContext({ ...context, exportImages: true }));
       if (canReplicateContent && selection.every(object => object.type === 'sticky')) {
         add('Export', 'Exporter les post-it en CSV', 'download', () => void downloadTextCsv(selection, 'post-it'));
+      }
+      if (clearIntent && selection.length === selectedIds.length) {
+        actions.push({ group: 'Suppression', label: 'Vider le contenu', icon: <Icon name="eraser" size={16}/>,
+          run: clearStickyContent, captureOnPress: true, danger: true });
       }
       if (canEdit && selection.some(object => !object.locked)) {
         add('Suppression', 'Supprimer', 'trash', removeSelected, true);
