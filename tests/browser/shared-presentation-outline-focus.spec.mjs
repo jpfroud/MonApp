@@ -196,7 +196,7 @@ test('un lecteur qui rejoint la présentation en cours retrouve la zone entière
 
 for (const supported of [true, false]) {
   const title = supported ? 'un cadre du Plan est couvert dès son affichage en présentation'
-    : 'le Plan garde ses commandes actuelles avec un serveur sans cadre sous voile';
+    : 'le Plan conserve ses commandes quand la capacité voilée est absente';
   test(title, async ({ browser, baseURL, page: owner }, testInfo) => {
     const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
     try {
@@ -214,16 +214,15 @@ for (const supported of [true, false]) {
       const path = `/api/boards/${board.id}`;
       const url = `/?board=${board.id}`;
       await grantByApi(owner, board.id, readerEmail, 'viewer');
-      if (!supported) await owner.routeWebSocket(connection => connection.pathname === path + '/live', route => {
-        const server = route.connectToServer();
-        server.onMessage(payload => {
-          const message = JSON.parse(String(payload));
-          if (message.type !== 'snapshot') route.send(payload);
-          else {
-            delete message.presentationOutlineFrameVeil;
-            route.send(JSON.stringify(message));
+      if (!supported) await owner.addInitScript(() => {
+        const Socket = window.WebSocket;
+        window.WebSocket = class extends Socket {
+          constructor(url, protocols) {
+            const legacy = new URL(url, location.href);
+            legacy.searchParams.delete('presentationOutlineFrameVeil');
+            super(legacy, protocols);
           }
-        });
+        };
       });
       const hosting = watchPresentation(owner, path);
       const reading = watchPresentation(reader, path);
@@ -279,7 +278,7 @@ for (const supported of [true, false]) {
       expect(transitions.length).toBeGreaterThan(0);
       expect(transitions.every(state => state.veiled && state.canvas !== true && state.outlineTarget === undefined)).toBe(true);
       await expect(plan).toHaveCount(0);
-      await expect(reader.getByText('Projection en pause.', { exact: true })).toBeVisible();
+      await expect(reader.locator('.presentation__veil')).toHaveText('Projection en pause.');
       if (testInfo.project.name === 'chromium') await owner.screenshot({ path: testInfo.outputPath('cadre-sous-voile.png') });
 
       const veil = button(owner, 'Voile de projection');
@@ -287,6 +286,7 @@ for (const supported of [true, false]) {
       await veil.click();
       await expect(reader.getByRole('combobox', { name: 'Cadre présenté', exact: true })).toHaveValue(target.id);
       await expect.poll(() => reading.presentation?.veiled).toBeUndefined();
+      await expect(reader.locator('.presentation__veil')).toHaveCount(0);
       expect([hosting.writes, reading.writes]).toEqual([[], []]);
       expect(await scene()).toEqual(before);
     } finally { await context.close(); }
