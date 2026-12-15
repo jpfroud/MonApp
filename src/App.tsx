@@ -13368,8 +13368,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     </Fragment>
     : toolbarNote && <>
     {toolbarNoteSize !== undefined && <>
-      {canPlaceNote && !toolbarNote.groupId && <IconButton icon="move" label="Déplacer la note"
-        disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => startNotePlacement(toolbarNote)}/>}
+      {canPlaceNote && !toolbarNote.groupId && <button type="button" className="icon-button sticky-toolbar-move"
+        data-sticky-toolbar-move={toolbarNote.id} aria-label="Déplacer la note" title="Déplacer la note (glisser ou cliquer)"
+        disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => startNotePlacement(toolbarNote)}><Icon name="move"/></button>}
       {quickDestinationTarget?.id === toolbarNote.id && <IconButton icon="link"
         label={toolbarNote.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'} onClick={() => openQuickDestination(toolbarNote)}/>}
       {canEditQuickNoteTags && toolbarNote.opacity !== 0 && <button type="button" ref={quickTagsButton}
@@ -13769,6 +13770,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           canvasBounds={presenting || sharedCanvas ? undefined : declaredCanvasBounds} showOutsideCanvas={showOutsideCanvas}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
           selectionToolbar={canvasSketchScope ? undefined : selectionToolbar}
+          stickyToolbarMove={toolbarNote && canPlaceNote && !toolbarNote.locked && !toolbarNote.groupId
+            && !sync.pendingByObject.has(toolbarNote.id) && !canvasSketchScope
+            ? { object: toolbarNote, place: () => startNotePlacement(toolbarNote) } : undefined}
           selectionToolbarFocus={selectionToolbarFocusRequest}
           selectionToolbarTopBoundary={canvasActions}
           selectionToolbarBottomBoundary={canvasControls}

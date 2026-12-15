@@ -50,6 +50,133 @@ async function at(canvas, { x, y }, mouseButton = 'left') {
 const center = object => ({ x: object.x + object.w / 2, y: object.y + object.h / 2 });
 const placed = async (page, boardId, object) => (await scene(page, boardId)).objects.find(candidate => candidate.id === object.id);
 
+async function moveHandle(page, canvas, sticky) {
+  const views = page.getByRole('group', { name: 'Vues du tableau', exact: true });
+  if (await views.isVisible()) await button(views, 'Rechercher').click();
+  await at(canvas, center(sticky));
+  const handle = button(toolbar(page), 'Déplacer la note');
+  await expect(handle).toBeEnabled();
+  return handle;
+}
+
+async function startHandleDrag(page, handle, dx, dy) {
+  const box = await handle.boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 5 });
+}
+
+test('dragging the toolbar handle previews, cancels and drops a note into a frame', async ({ page }, testInfo) => {
+  await registerByApi(page, 'Autrice de note');
+  const sticky = { ...note(), color: '#71d2ae' };
+  const frame = { id: randomUUID(), type: 'frame', text: 'Cadre de tri', x: 118, y: -20, w: 440, h: 300 };
+  const boardId = await install(page, [sticky, frame]);
+  const canvas = await open(page, boardId);
+  const handle = await moveHandle(page, canvas, sticky);
+  if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('poignee-post-it.png') });
+  const before = await scene(page, boardId);
+  const dx = 300, dy = 100;
+  const pixel = () => canvas.evaluate((surface, point) => {
+    const { width, height } = surface.getBoundingClientRect();
+    return Array.from(surface.getContext('2d').getImageData(Math.round((width / 2 + point.x) * surface.width / width),
+      Math.round((height / 2 + point.y) * surface.height / height), 1, 1).data);
+  }, { x: sticky.x + 22 + dx, y: sticky.y + 22 + dy });
+  const empty = await pixel();
+  try {
+    await startHandleDrag(page, handle, 0, 0);
+    await page.keyboard.press('Escape');
+  } finally { await page.mouse.up(); }
+  await expect(button(page, 'Annuler le déplacement')).toHaveCount(0);
+  await expect(handle).toBeVisible();
+  await handle.focus();
+  await expect(handle).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Annuler le déplacement')).toBeVisible();
+  await canvas.press('Escape');
+  await expect(handle).toBeVisible();
+
+  try {
+    await startHandleDrag(page, handle, dx, dy);
+    await expect.poll(pixel).toEqual([113, 210, 174, 255]);
+    expect(await scene(page, boardId)).toEqual(before);
+    await page.keyboard.press('Escape');
+  } finally { await page.mouse.up(); }
+  await expect.poll(pixel).toEqual(empty);
+  await expect(canvas).toBeFocused();
+  await expect(handle).toBeVisible();
+  expect(await scene(page, boardId)).toEqual(before);
+
+  try { await startHandleDrag(page, handle, dx, dy); }
+  finally { await page.mouse.up(); }
+  await expect.poll(() => placed(page, boardId, sticky)).toMatchObject({ x: sticky.x + dx, y: sticky.y + dy, frameParentId: frame.id });
+  await expect(button(page, 'Annuler le déplacement')).toHaveCount(0);
+  await expect(button(page, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+  await canvas.press('Control+z');
+  await expect.poll(async () => {
+    const restored = await placed(page, boardId, sticky);
+    return { ...restored, frameParentId: restored.frameParentId ?? null };
+  }).toEqual({ ...before.objects.find(object => object.id === sticky.id), frameParentId: null });
+});
+
+test('a permission change cancels a held toolbar move', async ({ page, browser, baseURL }) => {
+  const editing = await browser.newContext({ baseURL });
+  try {
+    const editor = await editing.newPage();
+    const [email] = await Promise.all([registerByApi(editor, 'Éditeur de note'), registerByApi(page, 'Autrice de note')]);
+    const sticky = note();
+    const boardId = await install(page, [sticky]);
+    await grantByApi(page, boardId, email, 'editor');
+    const canvas = await open(editor, boardId);
+    const handle = await moveHandle(editor, canvas, sticky);
+    const before = await scene(page, boardId);
+    try {
+      await startHandleDrag(editor, handle, 96, 50);
+      await expect(toolbar(editor)).toBeHidden();
+      await grantByApi(page, boardId, email, 'viewer');
+      await expect(editor.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeVisible();
+    } finally { await editor.mouse.up(); }
+    expect(await scene(page, boardId)).toMatchObject({ revision: before.revision, objects: before.objects });
+    await expect(handle).toHaveCount(0);
+  } finally { await editing.close(); }
+});
+
+test.describe('touch handle', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('a finger drags the note from its selection toolbar', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Native touch drag is driven through the Chromium input protocol.');
+    await registerByApi(page, 'Autrice de note tactile');
+    const sticky = note();
+    const boardId = await install(page, [sticky]);
+    const canvas = await open(page, boardId);
+    const surface = await canvas.boundingBox();
+    await page.touchscreen.tap(surface.x + surface.width / 2 + center(sticky).x, surface.y + surface.height / 2 + center(sticky).y);
+    const handle = button(toolbar(page), 'Déplacer la note');
+    await expect(handle).toBeEnabled();
+    const box = await handle.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(40);
+    const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+    const dx = 62, dy = 38;
+    const before = await scene(page, boardId);
+    const input = await page.context().newCDPSession(page);
+    try {
+      await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy }] });
+      await input.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+      await expect(handle).toBeVisible();
+      expect(await scene(page, boardId)).toEqual(before);
+
+      await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy }] });
+      await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect.poll(() => placed(page, boardId, sticky)).toMatchObject({ x: sticky.x + dx, y: sticky.y + dy });
+      await expect(button(page, 'Annuler le déplacement')).toHaveCount(0);
+    } finally { await input.detach(); }
+  });
+});
+
 for (const width of [390, 1280]) {
   test(`sticky quick actions move, format, link and lock at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });

@@ -89,6 +89,11 @@
   max-width: calc(100% - 16px);
 }
 
+.selection-formatting .sticky-toolbar-move { cursor: grab; touch-action: none; user-select: none; }
+@media (pointer: coarse) {
+  .selection-formatting .sticky-toolbar-move { min-width: 40px; min-height: 40px; }
+}
+
 .selection-formatting {
   display: flex;
   align-items: center;

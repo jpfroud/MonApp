@@ -405,6 +405,7 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 
 ## Sélection et déplacement à la souris
 
+- [x] Glisser un post-it depuis sa barre à la souris ou au toucher. Vérifier l’aperçu, le dépôt dans un cadre, le placement au clavier, Échap, l’annulation tactile et la perte des droits. [Commandes de la sélection](../../tests/browser/sticky-quick-actions.spec.mjs)
 - [x] Ctrl ou ⌘ et un clic ajoutent ou retirent un objet ou son groupe. Depuis le fond du tableau, Ctrl, ⌘ ou Maj étendent la sélection. Le rectangle ordinaire exclut les éléments verrouillés et les groupes incomplets. Ctrl/⌘ + Maj inclut les verrous pour un membre, dans les limites du canevas et de la visibilité.
 - [x] Ctrl ou ⌘ maintenu pendant un déplacement suspend les guides d’alignement sur les autres objets. Tester le changement en cours de glissement, le retour aux repères, la position partagée et l’annulation sans modifier les préférences ni les règles de rattachement.
 

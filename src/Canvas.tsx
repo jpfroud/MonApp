@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent,
+import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent } from 'react';
 import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacementKind, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
   ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview, ZonePlacementKind } from './model';
@@ -1372,6 +1372,7 @@ type Interaction =
       frameSelection?: FrameSelectionObservation;
       gridDrag?: GridDrag;
       observations?: Map<string, CanvasNoteObservation>;
+      toolbar?: { source: BoardObject; moved: boolean };
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
   | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation; gridRevision?: number })
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
@@ -2002,6 +2003,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const cursorStamps = useRef(new Map<string, CursorSprite>());
   const interaction = useRef<Interaction | null>(null);
   const activePointer = useRef<number | null>(null);
+  const capturedToolbarControl = useRef<HTMLButtonElement | null>(null);
   const keyboardContainers = useRef<KeyboardContainer[]>([]);
   const keyboardReadingOrder = useRef<keyof typeof readingModes>('layers');
   const keyboardByLevel = useRef(false);
@@ -3377,7 +3379,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const obsoleteConnector = active?.kind === 'create' && active.connector
       && (!props.canEdit || props.tool !== 'connector' || !connectorGestureCurrent(active.connector));
     const obsoletePen = active?.kind === 'create' && active.penEpoch && active.penEpoch !== penEpoch;
-    if (obsoleteResize || obsoleteStickyResize || obsoleteTextResize || obsoleteStickyCreation || obsoleteShape || obsoleteConnector || obsoletePen) {
+    const obsoleteToolbarMove = active?.kind === 'move' && active.toolbar && !toolbarMoveCurrent(active.toolbar.source);
+    if (obsoleteResize || obsoleteStickyResize || obsoleteTextResize || obsoleteStickyCreation || obsoleteShape || obsoleteConnector || obsoletePen || obsoleteToolbarMove) {
       resetCameraGesture(canvas);
       if (obsoleteTextResize && props.canEdit) props.onInteractionError?.('Le texte a changé. Reprenez le redimensionnement.');
       if (obsoleteStickyResize && props.canEdit) props.onInteractionError?.('La sélection a changé pendant le redimensionnement. Réessayez.');
@@ -3385,6 +3388,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     refreshResizeCursor(canvas);
   }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects, props.stickyResizeRevision, props.textResizeRevision, props.textResizeBusy, props.linkedCopyIds, props.shapeRotationDrag?.objectId,
+    props.stickyToolbarMove?.object,
     props.connectorAttachmentDrag?.objectId,
     noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation, noteResizeTarget?.objectType,
     noteResizeTarget?.connectionEpoch, stickyEpoch, roundNotes, basicShapesEpoch, penEpoch, connectorEpoch, props.notePermissions?.connector]);
@@ -5322,7 +5326,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function cancelNoteDrag(canvas: HTMLCanvasElement) {
-    if (interaction.current?.kind !== 'duplicate-objects') return;
+    const action = interaction.current;
+    if (action?.kind !== 'duplicate-objects' && !(action?.kind === 'move' && action.toolbar)) return;
     resetCameraGesture(canvas);
     requestDraw();
   }
@@ -5499,6 +5504,85 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     requestDraw();
   }
 
+  function prepareMove(target: BoardObject, ids: string[], start: Vector, spacing: number,
+    options: Pick<Extract<Interaction, { kind: 'move' }>, 'lockMoveAxis' | 'clickSelection' | 'dragSelection' | 'toolbar'>) {
+    const { notePermissions, alignObjects } = current.current;
+    const nestingFrame = target.type === 'frame' && ids.length === 1 ? target : undefined;
+    const frameLayout = notePermissions ? undefined : prepareFrameMove(ids, nestingFrame);
+    let movingIds = frameLayout ? frameLayout.ok ? frameLayout.objects.map(object => object.id) : [] : ids;
+    let observations;
+    if (notePermissions) {
+      observations = new Map<string, CanvasNoteObservation>();
+      for (const id of movingIds) {
+        const object = objectsById.current.get(id);
+        if (!object || !canMove(object)) continue;
+        const observed = observeNotePosition(object);
+        if (observed) observations.set(id, observed);
+      }
+      movingIds = [...observations.keys()];
+    }
+    interaction.current = { kind: 'move', start, end: start, ids: movingIds, frameLayout, nestingFrame, observations, ...options,
+      frameObject: ids.length === 1 ? observeFrameObject(target) : undefined,
+      frameSelection: observeFrameSelection(ids), gridDrag: observeGridDrag(target, ids),
+      snap: spacing ? { origin: { x: target.x, y: target.y }, spacing } : undefined,
+      alignment: alignObjects && movingIds.length ? alignmentForSelection(movingIds) : undefined };
+  }
+
+  function toolbarMoveCurrent(source: BoardObject) {
+    const { stickyToolbarMove, selectedIds, canEdit, tool, prototypeLink, notePlacement, stickySketchMode } = current.current;
+    return stickyToolbarMove?.object === source && objectsById.current.get(source.id) === source
+      && selectedIds.length === 1 && selectedIds[0] === source.id && canEdit && tool === 'select'
+      && !prototypeLink && !notePlacement && !stickySketchMode && !editing.current && canMove(source);
+  }
+
+  function onToolbarPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.isPrimary && activePointer.current === null) capturedToolbarControl.current = null;
+    const control = event.target instanceof Element && event.target.closest<HTMLButtonElement>('[data-sticky-toolbar-move]');
+    const canvas = surface.current;
+    const { stickyToolbarMove, selectionToolbarFocus, snapToGrid, gridStyle } = current.current;
+    const source = stickyToolbarMove?.object;
+    const touch = touchGesture.current;
+    if (!control || !source || !canvas || event.defaultPrevented || !event.isPrimary || event.button !== 0 || control.disabled
+      || control.dataset.stickyToolbarMove !== source.id || !toolbarMoveCurrent(source) || activePointer.current !== null || touch.points.size
+      || interaction.current || pendingSuggestion.current || connectorKey.current || laserKey.current) return;
+    try { canvas.setPointerCapture(event.pointerId); }
+    catch (error) {
+      if (error instanceof DOMException && (error.name === 'NotFoundError' || error.name === 'InvalidStateError')) return;
+      throw error;
+    }
+    event.preventDefault();
+    capturedToolbarControl.current = control;
+    activePointer.current = event.pointerId;
+    if (event.pointerType === 'touch') {
+      touch.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      touch.suppressDoubleClick = true;
+    }
+    if (selectionToolbarFocus) selectionToolbarFocus.current = null;
+    stickySelectionPress.current = null;
+    textLinkPress.current = null;
+    reactionPress.current = null;
+    backgroundClick.current = false;
+    clearObjectPreview();
+    manualNavigation();
+    stopCameraMotion();
+    const start = toWorld(localPoint(event, canvas), viewport.current);
+    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(viewport.current.zoom) : 0;
+    prepareMove(source, [source.id], start, spacing, {
+      ...(event.pointerType !== 'touch' && !gridAreaParent(source) && { lockMoveAxis: true }),
+      toolbar: { source, moved: false },
+    });
+    canvas.style.cursor = 'grabbing';
+    canvas.focus({ preventScroll: true });
+    requestDraw();
+  }
+
+  function onToolbarClickCapture(event: ReactMouseEvent<HTMLDivElement>) {
+    if (!event.detail || !(event.target instanceof Node) || !capturedToolbarControl.current?.contains(event.target)) return;
+    // A canceled capture can still dispatch a click to the original button on release.
+    capturedToolbarControl.current = null;
+    event.stopPropagation();
+  }
+
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     stickySelectionPress.current = null;
     if (pendingSuggestion.current) {
@@ -5581,7 +5665,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     touch.suppressDoubleClick = false;
     manualNavigation();
-    const { assistedDrawing, brushPresets, canEdit, canLaser, color, tool, selectedIds, onSelection, snapToGrid, gridStyle, alignObjects } = current.current;
+    const { assistedDrawing, brushPresets, canEdit, canLaser, color, tool, selectedIds, onSelection, snapToGrid, gridStyle } = current.current;
     stopCameraMotion();
     const opensInlineEditor = canEdit && (tool === 'sticky' || tool === 'text');
     // A compatibility mouse press must not steal focus after the touch opens the editor.
@@ -5782,28 +5866,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (touching) touch.selection = ids;
       else if (!deferToggle) onSelection(ids);
       if (canEdit && ids.includes(target.id) && canMove(target)) {
-        const nestingFrame = target.type === 'frame' && ids.length === 1 ? target : undefined;
-        const frameLayout = current.current.notePermissions ? undefined : prepareFrameMove(ids, nestingFrame);
-        let movingIds = frameLayout ? frameLayout.ok ? frameLayout.objects.map(object => object.id) : [] : ids;
-        let observations;
-        if (current.current.notePermissions) {
-          observations = new Map<string, CanvasNoteObservation>();
-          for (const id of movingIds) {
-            const object = objectsById.current.get(id);
-            if (!object || !canMove(object)) continue;
-            const observed = observeNotePosition(object);
-            if (observed) observations.set(id, observed);
-          }
-          movingIds = [...observations.keys()];
-        }
-        interaction.current = { kind: 'move', start, end: start, ids: movingIds, frameLayout, nestingFrame, observations,
+        prepareMove(target, ids, start, spacing, {
           ...(lockMoveAxis && { lockMoveAxis: true }), ...(deferToggle && { clickSelection: clickedIds }),
           ...(deferToggle && ids !== selectedIds && { dragSelection: ids }),
-          frameObject: ids.length === 1 ? observeFrameObject(target) : undefined,
-          frameSelection: observeFrameSelection(ids),
-          gridDrag: observeGridDrag(target, ids),
-          snap: spacing ? { origin: { x: target.x, y: target.y }, spacing } : undefined,
-          alignment: alignObjects && movingIds.length ? alignmentForSelection(movingIds) : undefined };
+        });
       }
     } else {
       const add = event.shiftKey || extend;
@@ -5821,6 +5887,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     action.pointer = point;
     const zoom = viewport.current.zoom;
     const dragging = distance(action.start, point) * zoom > 3;
+    if (dragging && action.toolbar) action.toolbar.moved = true;
     if (dragging) action.clickSelection = undefined;
     if (dragging && action.dragSelection) {
       current.current.onSelection(action.dragSelection);
@@ -6231,9 +6298,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (target) onSelection(selectTarget(target, selectedIds, action.toggle));
       }
     } else if (action.kind === 'move') {
+      if (action.toolbar && !toolbarMoveCurrent(action.toolbar.source)) return;
       const dx = action.end.x - action.start.x;
       const dy = action.end.y - action.start.y;
       if (Math.hypot(dx, dy) * viewport.current.zoom <= 3) {
+        if (action.toolbar && !action.toolbar.moved) current.current.stickyToolbarMove?.place();
         if (action.clickSelection && distance(action.start, action.pointer ?? action.start) * viewport.current.zoom <= 3) {
           onSelection(action.clickSelection);
         }
@@ -6641,6 +6710,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.preventDefault();
       space.current = true;
       event.currentTarget.style.cursor = 'grab';
+    } else if (event.key === 'Escape' && interaction.current?.kind === 'move' && interaction.current.toolbar) {
+      event.preventDefault();
+      event.stopPropagation();
+      resetCameraGesture(event.currentTarget);
+      requestDraw();
     } else if (event.key === 'Escape') {
       event.preventDefault();
       if (!selectedIds.length && !interaction.current && !editing.current && current.current.onExitCanvasOnly) {
@@ -6929,7 +7003,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         {stickySketchLimit && <span role="status">Le croquis a atteint sa limite.</span>}
       </div>}
       <canvas className="monapp-canvas__object-preview" aria-hidden="true" data-testid="canvas-object-preview" ref={objectPreview} hidden/>
-      {hasSelectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={setSelectionToolbar}>
+      {hasSelectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={setSelectionToolbar}
+        onPointerDown={onToolbarPointerDown} onClickCapture={onToolbarClickCapture}>
         {props.selectionToolbar}
         {selectedTextLinks && <BoardRichTextLinks key={selectedTextLinks.id} links={selectedTextLinks.links}
           authorize={range => props.authorizeTextLink?.(selectedTextLinks.id, range) !== false}
