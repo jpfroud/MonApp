@@ -231,3 +231,26 @@ test('sticky toolbar switches between appearance, colors and text without stacki
   await expect(format).toBeFocused();
   await expect(formats).toHaveCount(0);
 });
+
+test('opening sticky details stays within one toolbar gap on a desktop', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await registerByApi(page, 'Anne Barre');
+  const board = await createBoardByApi(page, 'Largeur de la barre');
+  await page.goto(`/?board=${board}`);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  await addNote(page, board, canvas, { x: 410, y: 290 }, 'Atelier mobile', defaultSize);
+  const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+  const initial = await toolbar.boundingBox();
+  expect(initial).toBeTruthy();
+  const gap = await toolbar.locator('.selection-formatting').evaluate(element => parseFloat(getComputedStyle(element).columnGap));
+
+  for (const label of ['Format du texte', 'Apparence du post-it', 'Couleur du post-it']) {
+    const trigger = button(toolbar, label);
+    await trigger.click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(async () => Math.abs((await toolbar.boundingBox()).width - initial.width)).toBeLessThanOrEqual(gap + 1);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+  }
+});

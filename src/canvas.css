@@ -233,6 +233,12 @@
   border-radius: 50%;
 }
 
+/* Expanded controls wrap at the width of the commands above them. */
+.selection-formatting--note :is(.sticky-colors-panel, .sticky-appearance, .sticky-selection-text-format) {
+  contain: inline-size;
+  padding-inline: 0;
+}
+
 .sticky-colors-panel {
   order: 2;
   flex: 1 1 100%;
