@@ -149,7 +149,7 @@ test('expanded table shares the local draft, returns focus, and closes after liv
     expect(ownerAfter.board.role).toBe('owner');
     expect(readerAfter.board.role).toBe('viewer');
     expect(readerAfter.draftScope).toBeUndefined();
-    await button(reader, 'Plan du tableau').click();
+    await button(reader, 'Rechercher').click();
     await expect(reader.getByRole('heading', { name: 'Plan du tableau', exact: true })).toBeVisible();
   } finally {
     await readerContext.close();

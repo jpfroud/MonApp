@@ -71,7 +71,7 @@ test('a named version shows its saved column types and restores the old cells to
     const openPreview = button(page, 'Aperçu de la version ' + versionName);
     await expect(openPreview).toBeVisible();
 
-    await button(page, 'Plan du tableau').click();
+    await button(page, 'Rechercher').click();
     await page.locator('.outline-list').getByRole('button', { name: /^Grille(?:\s+Grille)?$/u }).click();
     await grid.getByText('Modifier les colonnes du tableau', { exact: true }).click();
     await combo(grid, 'Colonne à modifier dans le tableau').selectOption('1');

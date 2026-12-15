@@ -259,7 +259,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       const editedText = 'Point de coordination actualisé';
       await noteText.fill(editedText);
       await noteText.press('Tab');
-      await properties.getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+      await properties.getByRole('button', { name: 'Rechercher', exact: true }).click();
       await expect(plan.getByRole('button', { name: `${editedText} Note`, exact: true })).toBeVisible();
       await expect(closeCall).toBeVisible();
       await expect.poll(async () => {

@@ -9,7 +9,7 @@ const tableCells = panel => panel.getByRole('table', { name: 'Cellules du tablea
 const liveStatus = page => page.locator('#connection-status');
 
 async function pickFromOutline(page, name) {
-  await button(page, 'Plan du tableau').click();
+  await button(page, 'Rechercher').click();
   await page.locator('.outline-list').getByRole('button', { name, exact: typeof name === 'string' }).click();
 }
 

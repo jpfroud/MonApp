@@ -69,7 +69,7 @@ test('a centered note shortcut obeys the grid layout and lock in the same path a
   expect(first).toMatchObject({ x: area.x + 20, y: area.y + 20, text: '' });
   await expect.poll(readGrid).toMatchObject({ gridArea: { noteIds: [first.id] } });
 
-  await button(page, 'Plan du tableau').click();
+  await button(page, 'Rechercher').click();
   await page.locator('.outline-list').getByRole('button', { name: /^Zone en grille/ }).click();
   await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
   const lock = page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });

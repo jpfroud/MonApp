@@ -35,7 +35,7 @@ async function boardState(view, endpoint) {
 }
 
 async function openDiagram(view, scene) {
-  await button(view, 'Plan du tableau').press('Enter');
+  await button(view, 'Rechercher').press('Enter');
   const plan = view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
   await plan.getByRole('button').filter({ hasText: scene.root.text }).press('Enter');
   await button(view, 'Ouvrir le diagramme').press('Enter');

@@ -164,7 +164,7 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
 
     await button(firstEditor, 'Ajuster au contenu (0)').click();
     await expect.poll(() => zoom(firstEditor)).toBeLessThan(20);
-    await firstEditor.getByRole('group', { name: 'Vues du tableau', exact: true }).getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+    await firstEditor.getByRole('group', { name: 'Vues du tableau', exact: true }).getByRole('button', { name: 'Rechercher', exact: true }).click();
     await firstEditor.getByRole('complementary', { name: 'Plan du tableau', exact: true })
       .getByRole('button', { name: /^Repère hors groupe/u }).click();
     const outsideText = 'Repère modifié hors groupe';

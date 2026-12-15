@@ -1921,6 +1921,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const cursorSurface = useRef<HTMLCanvasElement>(null);
   const [textLinkPreview, setTextLinkPreview] = useState<{ link: CanvasTextLink; object: BoardObject; point: Vector } | null>(null);
   const textLinkPress = useRef<{ link: CanvasTextLink; screen: Vector; at: number; object: BoardObject; chooseObject: boolean } | null>(null);
+  const stickySelectionPress = useRef<Vector | null>(null);
   const paintedReactions = useRef<{ camera: Viewport; observedRevision: number; targets: PaintedReaction[] } | null>(null);
   const reactionPress = useRef<{ target: PaintedReaction; observedRevision: number; screen: Vector; dragged: boolean } | null>(null);
   const reactionClick = useRef(false);
@@ -3115,6 +3116,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       const previous = dimensions.current;
       if (previous.width === width && previous.height === height && previous.ratio === ratio) return;
+      const keepHorizontalOrigin = width > previous.width && height === previous.height && current.current.preserveHorizontalOriginOnResize?.();
       if (pendingSuggestion.current) closeSuggestion();
       dimensions.current = { width, height, ratio };
       canvas.width = Math.round(width * ratio);
@@ -3126,7 +3128,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (current.current.navigationFrame || activeBoardBounds()) {
         if (!width || !height) return;
         if (previous.width && previous.height) setCamera({
-          ...viewport.current, x: viewport.current.x + (width - previous.width) / 2, y: viewport.current.y + (height - previous.height) / 2,
+          ...viewport.current, x: viewport.current.x + (keepHorizontalOrigin ? 0 : (width - previous.width) / 2),
+          y: viewport.current.y + (height - previous.height) / 2,
         });
         else fit();
         resetCameraGesture(canvas);
@@ -3137,13 +3140,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         return;
       }
       const cameraCommand = current.current.cameraCommand;
-      if (cameraCommand?.action === 'center' && cameraCommand.bounds
+      if (!keepHorizontalOrigin && cameraCommand?.action === 'center' && cameraCommand.bounds
         && (!previous.width || !previous.height || cameraMotion.current?.kind === 'command')) {
         centerObject(cameraCommand.bounds, cameraCommand.animate !== false);
         return;
       }
       if (previous.width && previous.height) {
-        const x = (width - previous.width) / 2;
+        const x = keepHorizontalOrigin ? 0 : (width - previous.width) / 2;
         const y = (height - previous.height) / 2;
         const motion = cameraMotion.current;
         if (motion?.kind === 'follow' && width && height) {
@@ -5456,6 +5459,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
+    stickySelectionPress.current = null;
     if (pendingSuggestion.current) {
       // The dismissing click must not start another connector or place the previous tool's object.
       event.preventDefault();
@@ -5723,6 +5727,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         && (extend || (lockMoveAxis && event.shiftKey && !event.altKey && !clickedIds.includes(target.id)));
       const ids = deferToggle ? selectTarget(target, selectedIds, false) : clickedIds;
       if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        if (target.type === 'sticky' && clickedIds.length === 1 && clickedIds[0] === target.id && !focusedFrame.current) {
+          stickySelectionPress.current = screen;
+        }
         const painted = target.opacity === 0 ? hitTest(start, false, false, true) : target;
         const link = painted && textLinkAt(painted, start);
         if (painted && link) {
@@ -5838,6 +5845,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (stickySelectionPress.current && distance(stickySelectionPress.current, localPoint(event, event.currentTarget)) > 3) {
+      stickySelectionPress.current = null;
+    }
     const sketch = current.current.stickySketchMode;
     if (sketch) {
       const draft = stickySketchDraft.current;
@@ -6030,6 +6040,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     reactionPress.current = null;
     const textPress = textLinkPress.current;
     textLinkPress.current = null;
+    const stickyPress = stickySelectionPress.current;
+    stickySelectionPress.current = null;
     activePointer.current = null;
     const action = interaction.current;
     interaction.current = null;
@@ -6069,6 +6081,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
       }
     }
+    if (save && stickyPress && distance(stickyPress, localPoint(event, canvas)) <= 3) current.current.onStickySelectionClick?.();
     if (action?.kind === 'context-menu') {
       const { width, height } = dimensions.current;
       if (save && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))) {

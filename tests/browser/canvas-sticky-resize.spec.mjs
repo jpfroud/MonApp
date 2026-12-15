@@ -89,8 +89,10 @@ test('sticky resize cursors match the grips and only a finished resize sets the 
   await page.getByRole('button', { name: 'Rectangle (R)', exact: true }).click();
   const rect = { x: 728, y: 210 };
   await canvas.click({ position: rect });
-  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-  await expect(properties.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('180');
+  await expect.poll(async () => {
+    const response = await page.request.get(`/api/boards/${board}`);
+    return (await response.json()).objects.find(object => object.type === 'rect')?.w;
+  }).toBe(180);
   const rectangleGrip = { x: rect.x + 180, y: rect.y + 106 };
   await expect.poll(() => canvas.evaluate((surface, grip) => {
     const ratio = surface.width / surface.getBoundingClientRect().width;

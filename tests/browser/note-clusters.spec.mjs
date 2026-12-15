@@ -127,7 +127,7 @@ test('an editor groups notes in one native frame, undoes and redoes it, and drag
     const readerProperties = reader.getByRole('complementary', { name: 'Propriétés', exact: true });
     await expect(readerProperties.getByText('2 objets', { exact: true })).toBeVisible();
     await expect(button(readerProperties, actionLabel)).toHaveCount(0);
-    await button(reader.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Plan du tableau').click();
+    await button(reader.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Rechercher').click();
 
     await canvasOf(editor).press('Control+a');
     await button(editor.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').click();

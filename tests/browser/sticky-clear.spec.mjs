@@ -72,7 +72,7 @@ test('le clic droit vide le groupe, puis une seule annulation restitue les deux 
     await expect(clear(reader)).toHaveCount(0);
     await reader.keyboard.press('Escape');
     await viewer.canvas.press('Control+Backspace');
-    await button(reader, 'Plan du tableau').click();
+    await button(reader, 'Rechercher').click();
     const outline = reader.locator('.outline-list');
     await expect(outline).toContainText('Projet alpha');
     await expect(outline).toContainText(second.text);
@@ -99,7 +99,7 @@ test('le clic droit vide le groupe, puis une seule annulation restitue les deux 
     await expect(outline).not.toContainText(/Projet alpha|Bilan final/u);
     await reader.reload();
     await live(reader);
-    await button(reader, 'Plan du tableau').click();
+    await button(reader, 'Rechercher').click();
     await expect(outline.locator('li')).toHaveCount(3);
     await expect(outline).not.toContainText(/Projet alpha|Bilan final/u);
   } finally { await reader.close(); }

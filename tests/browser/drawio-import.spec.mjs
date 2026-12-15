@@ -86,8 +86,8 @@ test('Draw.io previews ordered pages, creates one private board, and keeps text 
     const payload = JSON.stringify(imports[0].postDataJSON());
     expect(payload).not.toMatch(/preuve-drawio-original|id-(rect|ellipse|connector|page)-source|lien\.drawio|<mxCell/u);
 
-    await button(page, 'Plan du tableau').click();
-    await page.getByRole('complementary', { name: 'Plan du tableau', exact: true }).getByRole('button').filter({ hasText: 'Littéral' }).click();
+    await button(page, 'Rechercher').click();
+    await page.getByRole('complementary', { name: 'Rechercher', exact: true }).getByRole('button').filter({ hasText: 'Littéral' }).click();
     const position = page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await position.fill(String(rectangle.x + 24));
     await position.blur();
@@ -198,7 +198,7 @@ test('Draw.io imports linked shapes with native movement, ungrouping and links a
     const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
     const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
     const selectA = async () => {
-      if (!(await plan.isVisible())) await button(page, 'Plan du tableau').click();
+      if (!(await plan.isVisible())) await button(page, 'Rechercher').click();
       await plan.getByRole('button', { name: /^Forme A/u }).click();
       await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
     };

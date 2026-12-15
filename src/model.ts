@@ -587,6 +587,7 @@ export interface CanvasProps {
   brushPresets: BrushPresets;
   assistedDrawing?: boolean;
   onSelection: (ids: string[]) => void;
+  onStickySelectionClick?: () => void;
   onContextMenu?: (request: CanvasContextRequest) => void;
   onToolChange: (tool: Tool) => void;
   onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize') => boolean | void;
@@ -649,6 +650,7 @@ export interface CanvasProps {
   onManualNavigate?: () => void;
   onZoomChange?: (zoom: number) => void;
   cameraCommand?: CameraCommand;
+  preserveHorizontalOriginOnResize?: () => boolean;
   wheelMode?: CanvasWheelMode;
   keyboardPan?: boolean;
   keyboardCreation?: boolean;

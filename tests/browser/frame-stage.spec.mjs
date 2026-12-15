@@ -7,7 +7,7 @@ const preparation = 'Préparer une révélation';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const note = (view, number) => view.getByRole('textbox', { name: `Note ${number}`, exact: true });
 const reveal = view => button(view, 'Révéler sur le tableau');
-const plan = view => button(view, 'Plan du tableau');
+const plan = view => button(view, 'Rechercher');
 const outlineText = (view, text) => view.locator('.outline-list').getByText(text, { exact: true });
 
 async function seedFrame(owner) {

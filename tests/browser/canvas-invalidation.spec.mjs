@@ -83,7 +83,7 @@ test('offscreen edits update the outline without repainting and visible movement
     await reader.goto(`/?board=${board.id}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect(reader.locator('.zoom-percent')).toHaveText('100%');
-    await reader.getByRole('group', { name: 'Vues du tableau' }).getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+    await reader.getByRole('group', { name: 'Vues du tableau' }).getByRole('button', { name: 'Rechercher', exact: true }).click();
     const outline = reader.locator('.outline-list');
     await expect(outline.getByText(note.text, { exact: true })).toBeVisible();
     const canvas = reader.getByTestId('board-canvas');

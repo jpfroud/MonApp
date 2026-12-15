@@ -37,7 +37,7 @@ test('history restores one deleted object on the active board with other content
     await expect(filter(reader)).toHaveCount(0);
     await expect(reader.getByRole('button', { name: /^Récupérer l’objet/ })).toHaveCount(0);
     expect((await reader.request.get(`${boardApi}/history?kind=deleted`)).status()).toBe(403);
-    await reader.getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+    await reader.getByRole('button', { name: 'Rechercher', exact: true }).click();
 
     await history(page).click();
     await filter(page).selectOption('deleted');

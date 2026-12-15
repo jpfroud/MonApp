@@ -190,7 +190,7 @@ test('a folded branch is repainted in the common presentation and stays folded o
     await branchRow.click();
     await button(reader, 'Replier la branche').click();
     await expect(button(reader, 'Déplier la branche (1 nœud masqué)')).toHaveAttribute('aria-expanded', 'false');
-    await button(reader, 'Plan du tableau').click();
+    await button(reader, 'Rechercher').click();
     await expect(branchRow).toBeVisible();
     await expect(leafRow).toHaveCount(0);
     await expect.poll(visibleFills).toEqual({ branch: true, leaf: false });

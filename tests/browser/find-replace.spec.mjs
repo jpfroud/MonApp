@@ -89,7 +89,7 @@ test('word and type filters support atomic text replacement and keep a concurren
     await expect(undo).toBeDisabled();
     await expect.poll(texts).toEqual(afterRedo);
     await share(page, peerEmail, 'viewer');
-    await peer.getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+    await peer.getByRole('button', { name: 'Rechercher', exact: true }).click();
     await expect(peer.getByRole('button', { name: 'Remplacer du texte', exact: true })).toHaveCount(0);
   } finally { await context.close(); }
 });

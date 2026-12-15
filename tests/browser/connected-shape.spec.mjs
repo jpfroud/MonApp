@@ -8,7 +8,7 @@ const shapeActions = view => view.getByRole('group', { name: 'Ajouter une forme 
 
 async function select(view, label) {
   const plan = view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-  if (!await plan.isVisible()) await button(view, 'Plan du tableau').press('Enter');
+  if (!await plan.isVisible()) await button(view, 'Rechercher').press('Enter');
   await plan.getByRole('button').filter({ hasText: label }).press('Enter');
   const properties = view.getByRole('complementary', { name: 'Propriétés', exact: true });
   await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();

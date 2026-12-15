@@ -188,7 +188,7 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
 
     // Select the branch from the visible plan, then fold it while its root is still selected.
     const outline = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-    await button(reader, 'Plan du tableau').click();
+    await button(reader, 'Rechercher').click();
     await outline.getByRole('button', { name: /^Critères/u }).click();
     await button(reader, 'Replier la branche').press('Enter');
     const expand = button(reader, 'Déplier la branche (1 nœud masqué)');
@@ -209,7 +209,7 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
 
     await marquee(reader, 245, 374);
     await refuseMindmap(reader, 'Sélectionnez uniquement les nœuds natifs d’une carte mentale.', downloads, 3);
-    await button(reader, 'Plan du tableau').click();
+    await button(reader, 'Rechercher').click();
     await outline.getByRole('button', { name: /Refus/u }).click();
     await refuseMindmap(reader, 'Un libellé de carte mentale ne peut pas être réimporté fidèlement en Mermaid.', downloads, 3);
     expect((await json(await reader.request.get(path))).revision).toBe(0);

@@ -1693,6 +1693,41 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
 
 type LocaleStatus = 'connecting' | 'live' | 'offline';
 type Panel = 'outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'workshop';
+
+function BoardPanelNavigation({ panel, select, openPresentationOutline }: {
+  panel: Panel;
+  select: (next: Panel) => void;
+  openPresentationOutline?: (trigger: HTMLButtonElement) => void;
+}) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  return <div className="panel-navigation" role="group" aria-label="Vues du tableau">
+    <div className="panel-navigation-main">
+      <button type="button" aria-pressed={panel === 'outline'} onClick={() => select('outline')}>
+        <Icon name="search" size={15}/> Rechercher
+      </button>
+      <button type="button" aria-pressed={panel === 'comments'} onClick={() => select('comments')}>
+        <Icon name="comment" size={15}/> Commentaires
+      </button>
+    </div>
+    <div className="panel-navigation-links">
+      <button type="button" aria-pressed={panel === 'properties'} onClick={() => select('properties')}>Propriétés</button>
+      {openPresentationOutline && <button type="button" aria-label="Ouvrir le plan de présentation" aria-haspopup="dialog"
+        onClick={event => openPresentationOutline(event.currentTarget)}>Plan de présentation</button>}
+      <button type="button" className="panel-navigation-more" aria-haspopup="menu" aria-expanded={Boolean(anchor)}
+        aria-label="Autres vues" title="Autres vues" onClick={event => setAnchor(anchor ? null : event.currentTarget)}>
+        <Icon name="more" size={17}/>
+      </button>
+      {anchor && <BoardContextMenu anchor={anchor} label="Autres vues" close={restore => {
+        setAnchor(null);
+        if (restore) anchor.focus({ preventScroll: true });
+      }} actions={[
+        { label: 'Discussion du tableau', icon: <Icon name="discussion" size={16}/>, run: () => select('discussion') },
+        { label: 'Historique', icon: <Icon name="history" size={16}/>, run: () => select('history') },
+        { label: 'Atelier', icon: <Icon name="people" size={16}/>, run: () => select('workshop') },
+      ]}/>}
+    </div>
+  </div>;
+}
 type StickyInformationTarget = { id: string; observedRevision: number; connection: WebSocket; role: Role };
 type StickyInformation = { revision: number; note: { id: string; type: 'sticky'; text: string }; editor: NoteEditor | null };
 type ImageCropLease = { scope: string; connection: WebSocket; role: Role };
@@ -3139,6 +3174,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const outlineCanvasFocus = useRef(false);
   const outlineGenerations = useRef<Map<string, number | null> | undefined>(undefined);
   const outlineTrigger = useRef<HTMLButtonElement>(null);
+  const presentationOutlineOrigin = useRef<HTMLButtonElement | null>(null);
   const [sequenceRefresh, setSequenceRefresh] = useState(0);
   const [sequenceError, setSequenceError] = useState('');
   const sequenceRead = useRef(0);
@@ -3197,6 +3233,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [textStyleClipboard, setTextStyleClipboard] = useState<{ style: BoardRichTextStyleSample; scope: string; epoch: number } | null>(null);
   const compactBoard = useSyncExternalStore(subscribeToCompactBoard, isCompactBoard);
   const [panel, setPanel] = useState<Panel | null>(() => isCompactBoard() ? null : 'outline');
+  const outlineOpenedByUser = useRef(false);
+  const preserveCanvasOrigin = useRef(false);
   const [canvasOnly, setCanvasOnly] = useState(false);
   const canvasOnlyTrigger = useRef<HTMLButtonElement>(null);
   const restoreCanvasControlsFocus = useRef(false);
@@ -6207,9 +6245,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const onSelection = useCallback((ids: string[]) => {
     setSelectedIds(ids);
+    const single = ids.length === 1 ? getProjectedObject(sync, ids[0]) : undefined;
     setPanel(current => {
-      if (ids.length && current === 'outline') return 'properties';
-      if (!current && ids.length === 1 && getProjectedObject(sync, ids[0])?.type === 'table') return 'properties';
+      if (ids.length && current === 'outline') {
+        if (single?.type === 'sticky') return current;
+        return 'properties';
+      }
+      if (!current && single?.type === 'table') return 'properties';
       if (!ids.length && current === 'properties') return 'outline';
       return current;
     });
@@ -6290,11 +6332,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     revealMindMapObject(object);
     resumeNavigation();
-    onSelection([id]);
+    setSelectedIds([id]);
     setPanel(typeof destination === 'string' ? destination : null);
     setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1, propertyFocusFrom, animate }));
     return true;
-  }, [onSelection, resumeNavigation, revealMindMapObject, sync]);
+  }, [resumeNavigation, revealMindMapObject, sync]);
 
   useEffect(() => {
     if (!recoveredObject || revision < recoveredObject.revision) return;
@@ -6380,6 +6422,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [cameraCommand]);
 
   const openOutline = useCallback((target: OutlineFocus) => {
+    outlineOpenedByUser.current = true;
     setCanvasOnly(false);
     setPanel('outline');
     setOutlineFocusRequest({ target });
@@ -6613,8 +6656,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return url.href;
   }
 
-  function openPresentationOutline() {
+  function openPresentationOutline(origin?: HTMLButtonElement) {
     if (!outlineAvailable) return;
+    presentationOutlineOrigin.current = origin ?? null;
     setPresentationOutline(undefined);
     setOutlineError('');
     setOutlineOrderStatus('');
@@ -13550,7 +13594,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               <button type="button" onClick={() => { setMenu(false); setDialog('timeline'); }}><Icon name="history" size={16}/> Chronologie du tableau</button>
               <button type="button" onClick={() => { setMenu(false); openCardTable(); }}><Icon name="boards" size={16}/> Table des cartes</button>
               {hasFrames && <button type="button" onClick={() => { setMenu(false); setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); }}><Icon name="layers" size={16}/> Ordre de présentation</button>}
-              {outlineAvailable && !remoteOutline && <button type="button" onClick={openPresentationOutline}><Icon name="layers" size={16}/> Plan de présentation</button>}
+              {outlineAvailable && !remoteOutline && <button type="button" onClick={() => openPresentationOutline()}><Icon name="layers" size={16}/> Plan de présentation</button>}
               {hasFrames && <button type="button" onClick={() => {
                 setMenu(false);
                 setPrototypeStart(selected?.type === 'frame' ? selected.id : selected?.frameParentId ?? undefined);
@@ -13672,6 +13716,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               if (focusWasInMenu) focusBoardSurface();
             }
           }} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
+          onStickySelectionClick={() => {
+            if (panel !== 'outline' || outlineOpenedByUser.current) return;
+            preserveCanvasOrigin.current = !compactBoard;
+            setPanel(null);
+          }}
+          preserveHorizontalOriginOnResize={() => {
+            const preserve = preserveCanvasOrigin.current;
+            preserveCanvasOrigin.current = false;
+            return preserve;
+          }}
           canvasBounds={presenting || sharedCanvas ? undefined : declaredCanvasBounds} showOutsideCanvas={showOutsideCanvas}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
           selectionToolbar={canvasSketchScope ? undefined : selectionToolbar}
@@ -13774,7 +13828,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           {canDriveShared && <>
             <button type="button" className="button button-primary" onClick={() => switchPresentationMode('frames')}>Revenir aux cadres</button>
             {outlineAvailable && remoteOutline && <button ref={outlineTrigger} type="button" className="button button-secondary"
-              onClick={openPresentationOutline}>Plan de présentation</button>}
+              onClick={() => openPresentationOutline()}>Plan de présentation</button>}
             <button type="button" className="button button-secondary" onClick={event => openPresentationHandOff(event.currentTarget)}>Passer la main</button>
           </>}
           <button type="button" className="button button-secondary" onClick={closePresentation}>{canDriveShared ? 'Arrêter la présentation commune' : 'Quitter la présentation'}</button>
@@ -13911,8 +13965,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           if (panel === 'discussion') roomChatTrigger.current?.focus({ preventScroll: true });
           else focusBoardSurface();
         }}/></div>
-        <div className="panel-tabs" role="group" aria-label="Vues du tableau"><IconButton icon="layers" label="Plan du tableau" active={panel === 'outline'} onClick={() => setPanel('outline')}/><IconButton icon="settings" label="Propriétés" active={panel === 'properties'} onClick={() => setPanel('properties')}/><IconButton icon="comment" label="Commentaires" active={panel === 'comments'} onClick={() => setPanel('comments')}/><IconButton icon="discussion" label="Discussion" active={panel === 'discussion'} onClick={() => setPanel('discussion')}/><IconButton icon="history" label="Historique" active={panel === 'history'} onClick={() => setPanel('history')}/><IconButton icon="people" label="Animation d’atelier" active={panel === 'workshop'} onClick={() => setPanel('workshop')}/></div>
-        {panel === 'outline' && <div className="panel-body outline-panel">
+        <BoardPanelNavigation panel={panel} select={next => {
+          outlineOpenedByUser.current = true;
+          setPanel(next);
+        }}
+          openPresentationOutline={outlineAvailable && !remoteOutline ? openPresentationOutline : undefined}/>
+        {panel === 'outline' && <div className="panel-body outline-panel" onFocusCapture={() => { outlineOpenedByUser.current = true; }}
+          onPointerDownCapture={() => { outlineOpenedByUser.current = true; }}>
           <label className="panel-search"><Icon name="search" size={15}/><input ref={outlineSearchInput} type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet" maxLength={160} value={outlineSearch} onChange={event => { setOutlineSearch(event.target.value); setOutlinePage(1); }} onKeyDown={event => {
             if (event.nativeEvent.isComposing) return;
             if (outlineResultNavigation && !event.ctrlKey && !event.metaKey && !event.altKey
@@ -14184,7 +14243,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           : workshopLoadError ? <p className="panel-empty" role="alert">L’atelier n’a pas pu être chargé.</p>
             : <p className="panel-empty" role="status">Chargement de l’atelier…</p>)}
       </aside>}
-      {!panel && <div className="show-panel"><IconButton icon="panel" label="Afficher le plan du tableau" onClick={() => openOutline('heading')}/></div>}
+      {!panel && <div className="show-panel"><button type="button" className="button button-secondary" onClick={() => openOutline('heading')}>
+        <Icon name="search" size={15}/> Rechercher
+      </button></div>}
     </main>
     {boardCallOpen && boardCallStatus && (BoardCallPanel ? <BoardCallPanel status={boardCallStatus} canStart={editorRole} connected={status === 'live'}
       privateRoundActive={privateRoundActive}
@@ -14339,7 +14400,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           : !sequenceError && <p className="muted" role="status">Chargement de l’ordre de présentation…</p>}
     </Dialog>}
     {dialog === 'presentation-outline' && outlineAvailable && <Dialog side title="Plan de présentation" icon="layers"
-      restoreFocus={remoteOutline ? outlineTrigger.current : boardOptionsButton.current} onClose={() => {
+      restoreFocus={presentationOutlineOrigin.current ?? (remoteOutline ? outlineTrigger.current : boardOptionsButton.current)} onClose={() => {
         if (outlineAction.current?.dialogBound) outlineAction.current.controller.abort();
         setDialog(null);
       }}>
@@ -15065,6 +15126,7 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
 }
 
 function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
+  const isSticky = object?.type === 'sticky';
   const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;
   const canChangeContent = canChange && cardActions?.canEditContent !== false;
@@ -15097,9 +15159,8 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
       </div>
     </fieldset>}
     {connectedShapeActions}
-    {arrangement}
-    {styleActions}
-    {stickyTags}
+    {!isSticky && arrangement}
+    {!isSticky && styleActions}
     {object?.type === 'frame' && <button type="button" className="button button-secondary" onClick={event => onPresenterNote(object, event.currentTarget)}><Icon name="note" size={15}/> Notes du présentateur</button>}
     {object?.type === 'frame' && onStageFrame && <button type="button" className="button button-secondary" onClick={event => onStageFrame(object, event.currentTarget)}><Icon name="frame" size={15}/> Préparer une révélation</button>}
     {frameDiagramAction}
@@ -15133,6 +15194,8 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
         {canChangeContent && onRichTextEdit && <button type="button" className="button button-secondary"
           onClick={onRichTextEdit}>Modifier le texte</button>}
       </>}
+      <PropertyDisclosure enabled={isSticky} title="Apparence et format du texte">
+      {isSticky && styleActions}
       {!syncedCopy && <fieldset disabled={!canChange}><legend>Apparence</legend><div className="style-fields">
         {lineStyle && <>
           <label>Trajet<select value={lineStyle.lineRoute} onChange={event => update({ lineRoute: event.currentTarget.value as LineRoute })}>
@@ -15171,21 +15234,35 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
         {!lineStyle && <label>Alignement<select value={object.textAlign ?? (object.type === 'sticky' ? 'center' : 'left')} onChange={event => update({ textAlign: event.target.value as BoardObject['textAlign'] })}><option value="left">À gauche</option><option value="center">Centré</option><option value="right">À droite</option></select></label>}
         <div className="text-style-buttons"><button type="button" className="button button-secondary" aria-pressed={object.fontWeight === 'bold'} onClick={() => update({ fontWeight: object.fontWeight === 'bold' ? 'normal' : 'bold' })}>Gras</button><button type="button" className="button button-secondary" aria-pressed={object.fontStyle === 'italic'} onClick={() => update({ fontStyle: object.fontStyle === 'italic' ? 'normal' : 'italic' })}>Italique</button></div>
       </div></fieldset>}
-      <fieldset disabled={!canChange || gridManagedNote}><legend>Position et taille</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]}><span>{['X', 'Y', 'L', 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" readOnly={field === 'h' && isGridArea(object)} onBlur={event => { const value = event.target.valueAsNumber; if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update({ [field]: value }); }}/></label>)}</div></fieldset>
+      </PropertyDisclosure>
+      <PropertyDisclosure enabled={isSticky} title="Disposition et position">
+        {isSticky && arrangement}
+        <fieldset disabled={!canChange || gridManagedNote}><legend>Position et taille</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]}><span>{['X', 'Y', 'L', 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" readOnly={field === 'h' && isGridArea(object)} onBlur={event => { const value = event.target.valueAsNumber; if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update({ [field]: value }); }}/></label>)}</div></fieldset>
+      </PropertyDisclosure>
     </form>}
     {frameParent}
     {prototypeTarget}
     {object?.type === 'image' && canChange && onReplaceImage && <button className="button button-secondary replace-image-button" type="button" onClick={() => onReplaceImage(object)}><Icon name="upload" size={15}/> Remplacer l’image</button>}
     {object?.type === 'image' && imageAlternative}
-    {object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
+    {!isSticky && object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
     {!syncedCopy && !format && object?.type !== 'video' && <fieldset className="swatch-field" disabled={!canChange}><legend>Couleur</legend><div className="swatch-grid">{swatches.map(swatch => <button type="button" className={`swatch ${activeColor.toLowerCase() === swatch.value ? 'is-active' : ''}`} key={swatch.value} title={swatch.label} aria-label={swatch.label} aria-pressed={activeColor.toLowerCase() === swatch.value} style={{ '--swatch': swatch.value } as CSSProperties} onClick={() => setSwatch(swatch.value)}/>)}</div></fieldset>}
-    {object && <div className="property-actions">
+    {object && <PropertyDisclosure key={`actions:${object.id}`} enabled={isSticky} title="Étiquettes, liens et actions">
+    {isSticky && stickyTags}
+    {isSticky && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
+    <div className="property-actions">
       <button type="button" className="button button-secondary" onClick={() => onLink(object)}><Icon name="link" size={15}/> Lien vers l’objet</button>
       {linkedCopyActions}
       {canEdit && <><button type="button" className="button button-secondary" onClick={duplicate}><Icon name="copy" size={15}/> Dupliquer</button>{lockControl ?? <label className="checkbox-field"><input type="checkbox" checked={!!object.locked} onChange={event => update({ locked: event.target.checked })}/> Verrouiller l’objet</label>}<button type="button" className="button button-danger" onClick={remove} disabled={object.locked}><Icon name="trash" size={15}/> Supprimer</button></>}
-    </div>}
+    </div></PropertyDisclosure>}
     {!object && selectionCount > 1 && canEdit && <div className="property-actions"><button type="button" className="button button-secondary" onClick={duplicate}><Icon name="copy" size={15}/> Dupliquer la sélection</button><button type="button" className="button button-danger" onClick={remove}><Icon name="trash" size={15}/> Supprimer la sélection</button></div>}
   </div>;
+}
+
+function PropertyDisclosure({ enabled, title, children }: { enabled: boolean; title: string; children: ReactNode }) {
+  return enabled ? <details className="property-disclosure">
+    <summary>{title}</summary>
+    <div>{children}</div>
+  </details> : <>{children}</>;
 }
 
 const textAlignmentCommands = [

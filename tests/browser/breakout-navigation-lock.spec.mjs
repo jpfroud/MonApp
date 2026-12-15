@@ -59,8 +59,8 @@ async function openFromOutline(page, frame) {
   const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
   if (!await plan.isVisible()) {
     const tabs = page.getByRole('group', { name: 'Vues du tableau', exact: true });
-    if (await tabs.isVisible()) await button(tabs, 'Plan du tableau').click();
-    else await button(page, 'Afficher le plan du tableau').click();
+    if (await tabs.isVisible()) await button(tabs, 'Rechercher').click();
+    else await button(page, 'Rechercher').click();
   }
   await plan.getByRole('button', { name: `${frame.text} Cadre`, exact: true }).click();
   const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
@@ -286,7 +286,7 @@ test('compact Plan keeps the assigned camera scope when a result lies outside it
     const screen = await canvasSize(editor);
     await expect.poll(() => viewFits(wire.latest(), assigned, screen)).toBe(true);
 
-    await button(editor, 'Afficher le plan du tableau').click();
+    await button(editor, 'Rechercher').click();
     const plan = editor.getByRole('complementary', { name: 'Plan du tableau', exact: true });
     const search = plan.getByRole('searchbox', { name: 'Rechercher un objet' });
     await search.fill('cadre');

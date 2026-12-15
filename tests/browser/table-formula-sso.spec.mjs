@@ -73,7 +73,7 @@ async function seed(owner, baseURL, relations) {
 }
 
 async function rename(page, { text }, value) {
-  await button(page, 'Plan du tableau').click();
+  await button(page, 'Rechercher').click();
   await page.locator('.outline-list').getByRole('button', { name: text + ' Note', exact: true }).click();
   const input = page.getByRole('textbox', { name: 'Texte', exact: true });
   await expect(input).toHaveValue(text);
@@ -176,7 +176,7 @@ async function verifyProtectedRecovery({ browser, owner, baseURL }, relations) {
     await expect(first.locator('#connection-status')).toContainText('En direct');
     await rename(first, notes[0], 'Avant formule');
     await expect.poll(() => initialSent.length).toBe(1);
-    await button(first, 'Plan du tableau').click();
+    await button(first, 'Rechercher').click();
     await first.locator('.outline-list').getByRole('button', { name: /^Grille(?:\s+Grille)?$/u }).click();
     const grid = first.getByRole('region', { name: 'Données du tableau', exact: true });
     await changeGrid(grid, 'A * 3');

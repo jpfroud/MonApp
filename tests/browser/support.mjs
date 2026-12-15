@@ -31,6 +31,20 @@ export async function createBoardByApi(page, name) {
   return (await response.json()).board.id;
 }
 
+export async function showObjectProperties(page, section) {
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  if (!await properties.isVisible()) {
+    const views = page.getByRole('group', { name: 'Vues du tableau', exact: true });
+    if (!await views.isVisible()) await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
+    await views.getByRole('button', { name: 'Propriétés', exact: true }).click();
+  }
+  if (section) {
+    const title = properties.locator('summary').getByText(section, { exact: true });
+    if (!await title.evaluate(element => element.closest('details').open)) await title.click();
+  }
+  return properties;
+}
+
 export async function chooseLibraryImport(page, format) {
   await page.getByRole('button', { name: 'Importer', exact: true }).click();
   const chooser = page.getByRole('dialog', { name: 'Choisir un format d’import', exact: true });

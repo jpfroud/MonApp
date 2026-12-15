@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { makeBoard, register, registerByApi, share, grantByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { makeBoard, register, registerByApi, share, grantByApi, showBoardOptionsGroup, chooseLibraryImport, showObjectProperties } from './support.mjs';
 
 async function boardObjects(page, id) {
   const response = await page.request.get(`/api/boards/${id}`);
@@ -277,8 +277,10 @@ test('finds accented board text, centers the object and opens its link for a vie
   await search.fill('echeance');
   await search.press('Enter');
   await expect(page.getByRole('heading', { name: 'Propriétés' })).toBeFocused();
+  await showObjectProperties(page, 'Disposition et position');
   const position = page.getByRole('spinbutton', { name: 'Position horizontale' });
   await expect(position).toHaveValue('12000');
+  await showObjectProperties(page, 'Étiquettes, liens et actions');
   await page.getByRole('button', { name: 'Lien vers l’objet', exact: true }).click();
   const link = await page.getByLabel('Adresse de l’objet').inputValue();
   expect(new URL(link).hash).toBe(`#object=${objectId}`);
@@ -700,7 +702,7 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
 
     await viewer.getByTestId('board-canvas').click({ position: { x: 85, y: 105 } });
     await expect(following).toHaveCount(0);
-    await page.getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+    await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
     await page.locator('.outline-list').getByRole('button', { name: 'Départ Note', exact: true }).click();
     await expect.poll(() => boardCenterShows(page, [189, 233, 225])).toBe(true);
     expect(await boardCenterShows(viewer, [247, 220, 147])).toBe(true);
@@ -1018,7 +1020,7 @@ test('aligns and distributes objects, then persists the front and back order', a
   await expect.poll(async () => (await boardObjects(page, board.id)).map(object => object.x)).toEqual([0, 175, 350]);
   if (browserName === 'chromium') await page.screenshot({ path: '.local/recette-disposition-chromium.png', animations: 'disabled' });
 
-  await page.getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+  await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
   await page.locator('.outline-list').getByRole('button', { name: /^Bloc 1/ }).click();
   await page.getByRole('button', { name: 'Premier plan', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, board.id)).find(object => object.id === objects[0].id)?.layer).toBe(1);

@@ -186,7 +186,7 @@ test('parallel transitions and loops are selectable and follow remote geometry a
     await hitTransition(page, moved.objects, 'Relance');
 
     const reduced = await write({ kind: 'delete', objectId: removed.id });
-    await button(page, 'Plan du tableau').click();
+    await button(page, 'Rechercher').click();
     await expect(page.locator('.outline-list').getByRole('button', { name: /^Passage bis/u })).toHaveCount(0);
     const reducedLabels = await svgLabelPositions(page, ['Passage direct', 'Retour']);
     expect(Object.keys(reducedLabels)).toHaveLength(2);
@@ -194,7 +194,7 @@ test('parallel transitions and loops are selectable and follow remote geometry a
     await hitTransition(page, reduced.objects, 'Retour');
 
     const enlarged = await write({ kind: 'create', object: { ...removed, id: randomUUID(), text: 'Passage rétabli' } });
-    await button(page, 'Plan du tableau').click();
+    await button(page, 'Rechercher').click();
     await expect(page.locator('.outline-list').getByRole('button', { name: /^Passage rétabli/u })).toBeVisible();
     const expandedLabels = await svgLabelPositions(page, ['Passage direct', 'Retour', 'Passage rétabli']);
     expect(Object.keys(expandedLabels)).toHaveLength(3);

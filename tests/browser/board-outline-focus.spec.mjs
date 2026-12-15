@@ -50,7 +50,7 @@ for (const viewport of [{ width: 350, height: 640 }, { width: 390, height: 844 }
     await expect(zoom(page)).toBeVisible();
     await expect(actions(page)).toBeVisible();
 
-    const outline = button(tabs, 'Plan du tableau');
+    const outline = button(tabs, 'Rechercher');
     await outline.focus();
     await page.keyboard.press('Enter');
     await expect(title(page)).toBeVisible();
@@ -71,7 +71,7 @@ test('opening the Plan on desktop focuses its title and leaves the board control
   await page.setViewportSize({ width: 840, height: 800 });
   await openBoard(page);
   await button(plan(page), 'Fermer le volet').press('Enter');
-  await button(page, 'Afficher le plan du tableau').press('Enter');
+  await button(page, 'Rechercher').press('Enter');
   await expect(title(page)).toBeFocused();
   await expect(actions(page)).toBeVisible();
   await expect(tools(page)).toBeVisible();
@@ -81,6 +81,86 @@ test('opening the Plan on desktop focuses its title and leaves the board control
   await expect(actions(page)).toBeHidden();
   await expect(tools(page)).toBeHidden();
   await expect(zoom(page)).toBeHidden();
+});
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 350, height: 640 }]) {
+  test(`the named panel entries and overflow have keyboard focus at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openBoard(page);
+    if (!await plan(page).isVisible()) await button(page, 'Rechercher').click();
+    const views = page.getByRole('group', { name: 'Vues du tableau', exact: true });
+    const overflow = button(views, 'Autres vues');
+    const presentation = button(views, 'Ouvrir le plan de présentation');
+    await expect(button(views, 'Rechercher')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(views, 'Commentaires')).toBeVisible();
+    const closeToEdge = await views.boundingBox();
+    expect(closeToEdge.x + closeToEdge.width).toBeLessThanOrEqual(viewport.width);
+
+    await overflow.press('Enter');
+    const menu = page.getByRole('menu', { name: 'Autres vues', exact: true });
+    await expect(menu.getByRole('menuitem', { name: 'Discussion du tableau', exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(overflow).toBeFocused();
+    await overflow.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('complementary', { name: 'Historique', exact: true })).toBeVisible();
+    await expect(overflow).toBeFocused();
+
+    await presentation.press('Enter');
+    const steps = page.getByRole('dialog', { name: 'Plan de présentation', exact: true });
+    await expect(steps.getByText('Aucun repère dans le plan de présentation.')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(steps).toHaveCount(0);
+    await expect(presentation).toBeFocused();
+
+    await button(views, 'Commentaires').press('Enter');
+    await expect(page.getByRole('complementary', { name: 'Commentaires', exact: true })).toBeVisible();
+  });
+}
+
+test('selecting a sticky hides the initial plan and keeps an explicitly opened search', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await registerByApi(page, 'Camille Sélection');
+  const first = { id: randomUUID(), type: 'sticky', text: 'Idée principale', x: -90, y: -80, w: 180, h: 160 };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Une note dans le canevas', objects: [first] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  await expect(plan(page)).toBeVisible();
+  const before = await canvas.boundingBox();
+  await canvas.click();
+  await expect(plan(page)).toBeHidden();
+  await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })).toBeHidden();
+  await expect.poll(async () => (await canvas.boundingBox()).width).toBeGreaterThan(before.width);
+  await expect(page.getByRole('group', { name: 'Mise en forme de la sélection' })).toBeVisible();
+  const widened = await canvas.boundingBox();
+  await canvas.click({ position: { x: 30, y: 120 } });
+
+  await button(page, 'Rechercher').click();
+  await boardSearch(page).fill('Idée');
+  await canvas.click({ position: { x: before.width - widened.width / 2, y: before.height / 2 } });
+  await expect(boardSearch(page)).toHaveValue('Idée');
+  await expect(page.getByRole('group', { name: 'Mise en forme de la sélection' })).toBeVisible();
+  const views = page.getByRole('group', { name: 'Vues du tableau', exact: true });
+  await button(views, 'Propriétés').click();
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(first.text);
+  const format = properties.getByText('Apparence et format du texte', { exact: true });
+  const opacity = properties.getByRole('spinbutton', { name: 'Opacité (%)', exact: true });
+  await expect(opacity).toBeHidden();
+  await format.press('Enter');
+  await expect(opacity).toBeVisible();
+
+  await page.reload();
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await button(plan(page), 'Filtres').click();
+  await canvas.click();
+  await expect(plan(page).getByRole('combobox', { name: 'Type d’objet' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Mise en forme de la sélection' })).toBeVisible();
 });
 
 test('Find emphasizes results on the canvas and clears the local preview without writing', async ({ page }, testInfo) => {
@@ -167,7 +247,7 @@ async function openSearchBoard(page, width) {
 test('compact search returns to the targeted canvas and remembers filters when the Plan reopens', async ({ page }) => {
   const { marker, view, id } = await openSearchBoard(page, 390);
   const canvas = page.getByTestId('board-canvas');
-  const open = button(page, 'Afficher le plan du tableau');
+  const open = button(page, 'Rechercher');
   await open.click();
   await expect(title(page)).toBeFocused();
   await boardSearch(page).fill('etape');
@@ -220,7 +300,7 @@ test.describe('touch', () => {
 
   test('opening the Plan by touch focuses its title and closing restores the tools', async ({ page }) => {
     await openBoard(page);
-    await button(page, 'Afficher le plan du tableau').tap();
+    await button(page, 'Rechercher').tap();
     await expect(title(page)).toBeFocused();
     await expect(boardSearch(page)).not.toBeFocused();
     await expect(tools(page)).toBeHidden();

@@ -197,7 +197,7 @@ test('a snap near the grid edge preserves the pointed area and a drawn round sti
 });
 
 async function lockGrid(page, grid) {
-  await button(page, 'Plan du tableau').click();
+  await button(page, 'Rechercher').click();
   await page.locator('.outline-list').getByRole('button', { name: /^Zone en grille/ }).click();
   await page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
   await expect.poll(grid).toMatchObject({ locked: true });

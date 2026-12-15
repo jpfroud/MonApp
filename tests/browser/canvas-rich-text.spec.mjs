@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const editor = page => page.getByTestId('canvas-text-editor');
 const canvas = page => page.getByTestId('board-canvas');
@@ -535,6 +535,7 @@ test('automatic note controls use the painted size of a nested list for manual m
   }).toBe(2);
   const control = selection.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true });
   await expect(control).toHaveAttribute('placeholder', String(size));
+  await showObjectProperties(page, 'Apparence et format du texte');
   const mode = page.getByRole('combobox', { name: 'Mode de taille du texte' });
   await mode.selectOption('manual');
   await expect(control).toHaveValue(String(size));

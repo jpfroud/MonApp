@@ -64,7 +64,7 @@ async function tapObject(canvas, object) {
 }
 
 async function openProperties(page) {
-  const open = button(page, 'Afficher le plan du tableau');
+  const open = button(page.locator('.show-panel'), 'Rechercher');
   if (await open.isVisible()) await open.tap();
   await button(page.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').tap();
 }

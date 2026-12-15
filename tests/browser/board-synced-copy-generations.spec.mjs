@@ -133,7 +133,7 @@ test('a late linked projection cannot repaint an ordinary object recreated under
     await reader.goto(`/?board=${targetId}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect.poll(() => reader.evaluate(() => document.visibilityState)).toBe('visible');
-    const plan = reader.getByRole('group', { name: 'Vues du tableau' }).getByRole('button', { name: 'Plan du tableau', exact: true });
+    const plan = reader.getByRole('group', { name: 'Vues du tableau' }).getByRole('button', { name: 'Rechercher', exact: true });
     await plan.click();
     const outline = reader.locator('.outline-list');
     await outline.getByText('Copie liée', { exact: true }).click();

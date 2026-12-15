@@ -31,7 +31,7 @@ async function open(page, id, object) {
 }
 
 async function showOutline(page) {
-  if (!await outline(page).isVisible()) await button(page, 'Plan du tableau').press('Enter');
+  if (!await outline(page).isVisible()) await button(page, 'Rechercher').press('Enter');
   return outline(page);
 }
 

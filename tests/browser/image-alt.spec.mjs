@@ -103,7 +103,7 @@ test('image descriptions are readable and export accessible names or explicit de
     await expect(input).toHaveValue(description);
     await expectReader(reader, description);
 
-    await button(reader, 'Plan du tableau').click();
+    await button(reader, 'Rechercher').click();
     const outline = reader.locator('.outline-list');
     const describedItem = button(outline, `${description} Image`);
     await expect(describedItem).toBeVisible();
@@ -156,7 +156,7 @@ test('image descriptions are readable and export accessible names or explicit de
     await Promise.all([waitForBoard(owner), waitForBoard(reader)]);
     await expect(mode).toHaveValue('decorative');
     await expectReader(reader, 'Image décorative.');
-    await button(reader, 'Plan du tableau').click();
+    await button(reader, 'Rechercher').click();
     await expect(button(outline, 'Image décorative Image')).toBeVisible();
     const decorative = await exportedImage(owner);
     expect(decorative.image).toMatchObject({ role: null, label: null, hidden: 'true' });

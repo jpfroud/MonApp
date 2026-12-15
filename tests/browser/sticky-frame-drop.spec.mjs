@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const startView = { x: 360, y: 240, zoom: 1 };
 const horizontal = page => page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
@@ -236,10 +236,12 @@ test('a sticky joins a frame on drop, travels with it, then detaches and can be 
     await grantByApi(page, board, readerEmail, 'viewer');
     await reader.goto(`/?board=${board}#object=${note.id}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(reader, 'Disposition et position');
     await expect(horizontal(reader)).toHaveValue(String(note.x));
     await expect(horizontal(reader)).toBeDisabled();
 
     let canvas = await openBoard(page, board);
+    await page.getByRole('group', { name: 'Vues du tableau', exact: true }).getByRole('button', { name: 'Rechercher', exact: true }).click();
     const original = await scene(reader, board);
     await drag(page, canvas, centre(overlay), centre(overlay));
     expect(await scene(reader, board)).toEqual(original);
@@ -255,6 +257,7 @@ test('a sticky joins a frame on drop, travels with it, then detaches and can be 
     expect((await scene(page, board)).objects.get(note.id)).toEqual(attached);
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(reader, 'Disposition et position');
     expect((await scene(reader, board)).objects.get(note.id)).toEqual(attached);
 
     const header = { x: frame.x + frame.w / 2, y: frame.y + 2 };
@@ -436,6 +439,7 @@ test('undo of a frame drop remains available after another editor unlocks the no
 
     await peer.goto('/?board=' + board + '#object=' + note.id);
     await expect(peer.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(peer, 'Étiquettes, liens et actions');
     const lock = peer.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
     await expect(lock).not.toBeChecked();
     await lock.click();
@@ -600,8 +604,10 @@ test('Ctrl on pointerdown drags only the unselected target and does not attach i
   const frame = object('frame', 'Repère', 350, 190, 300, 225);
   const id = await importBoard(page, [first, second, frame]);
   const canvas = await openBoard(page, id);
+  await page.getByRole('group', { name: 'Vues du tableau', exact: true }).getByRole('button', { name: 'Rechercher', exact: true }).click();
   const before = await scene(page, id);
   await drag(page, canvas, centre(first), centre(first));
+  await showObjectProperties(page, 'Disposition et position');
   await expect(horizontal(page)).toHaveValue(String(first.x));
   await page.keyboard.down('Control');
   try {
@@ -612,6 +618,7 @@ test('Ctrl on pointerdown drags only the unselected target and does not attach i
   const after = await scene(page, id);
   expect(after.objects.get(first.id)).toEqual(before.objects.get(first.id));
   expect(after.revision).toBe(before.revision + 1);
+  await showObjectProperties(page, 'Disposition et position');
   await expect(horizontal(page)).toHaveValue(String(moved.x));
   await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
   await expectPosition(page, id, second.id, second.x, second.y);

@@ -232,7 +232,7 @@ test('a typed text cell confirms stable row and column identities and paints its
     await peer.close();
 
     const views = page.getByRole('group', { name: 'Vues du tableau', exact: true });
-    await button(views, 'Plan du tableau').click();
+    await button(views, 'Rechercher').click();
     await expect(edit).toHaveCount(0);
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect(grid(reloaded).getByText('Retrouver', { exact: true })).toHaveCSS('font-weight', '700');

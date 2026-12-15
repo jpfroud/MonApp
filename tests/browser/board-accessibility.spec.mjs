@@ -84,7 +84,7 @@ test('the Plan opens a keyboard-paginated report with at most 36 findings per pa
   const boardId = await seedBoard(page, frames);
   await enterBoard(page, boardId);
   const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-  if (!await plan.isVisible()) await button(page, 'Afficher le plan du tableau').click();
+  if (!await plan.isVisible()) await button(page, 'Rechercher').click();
   const trigger = button(plan, reportButton);
   await trigger.press('Enter');
   const dialog = dialogOf(page);

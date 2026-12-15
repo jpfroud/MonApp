@@ -70,13 +70,13 @@ test('a connection label edits on the canvas, follows its linked ends and remain
     const before = await exportedLabel(reader, label);
     expect(before).not.toBeNull();
 
-    await page.getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+    await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
     await page.locator('.outline-list').getByRole('button', { name: /^Validation finale/ }).click();
     const position = page.getByRole('spinbutton', { name: 'Position horizontale' });
     await position.fill('760');
     await position.blur();
     await expect.poll(async () => (await state(reader)).find(object => object.id === to.id).x).toBe(760);
-    await reader.getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+    await reader.getByRole('button', { name: 'Rechercher', exact: true }).click();
     await reader.getByRole('searchbox', { name: 'Rechercher un objet' }).fill('');
     await reader.locator('.outline-list').getByRole('button', { name: /^Validation finale/ }).click();
     await expect(reader.getByRole('spinbutton', { name: 'Position horizontale' })).toHaveValue('760');

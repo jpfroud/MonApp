@@ -145,7 +145,7 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     const sticky = first.objects.find(object => object.type === 'sticky');
     const point = screen(box, boardWire.views.at(-1), sticky);
     await page.touchscreen.tap(point.x, point.y);
-    await button(page, 'Afficher le plan du tableau').tap();
+    await button(page, 'Rechercher').tap();
     await button(page, 'Propriétés').tap();
     const properties = page.getByRole('complementary', { name: 'Propriétés' });
     await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(original);
@@ -166,7 +166,7 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     await ready(page);
     await expect.poll(() => boardWire.views.length).toBeGreaterThan(publishedViews);
     await expect(button(page, select)).toHaveAttribute('aria-pressed', 'true');
-    await button(page, 'Afficher le plan du tableau').tap();
+    await button(page, 'Rechercher').tap();
     const plan = page.getByRole('complementary', { name: 'Plan du tableau' });
     await expect(button(plan, `Afficher ${revised} sur le canevas`)).toBeVisible();
     await button(plan, 'Fermer le volet').tap();
@@ -211,7 +211,7 @@ test('keyboard reaches the canvas and tools, edits a note and restores focus wit
   await page.keyboard.press('Enter');
   await expect(button(page, note)).toHaveAttribute('aria-pressed', 'true');
 
-  await tabTo(page, button(page, 'Afficher le plan du tableau'));
+  await tabTo(page, button(page, 'Rechercher'));
   await page.keyboard.press('Enter');
   const search = page.getByRole('searchbox', { name: 'Rechercher un objet' });
   await tabTo(page, search);

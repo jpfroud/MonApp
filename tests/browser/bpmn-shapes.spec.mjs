@@ -19,8 +19,8 @@ async function draw(page, bounds, start, end) {
 async function showOutline(view) {
   if (await outline(view).isVisible()) return;
   const tabs = view.getByRole('group', { name: 'Vues du tableau', exact: true });
-  if (await tabs.isVisible()) await button(tabs, 'Plan du tableau').click();
-  else await button(view, 'Afficher le plan du tableau').click();
+  if (await tabs.isVisible()) await button(tabs, 'Rechercher').click();
+  else await button(view, 'Rechercher').click();
   await expect(outline(view)).toBeVisible();
 }
 

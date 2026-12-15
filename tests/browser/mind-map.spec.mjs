@@ -152,7 +152,7 @@ test('readers fold branches locally and reveal the updated descendant through it
       return { revision, objects };
     };
     async function select(view, label) {
-      await button(view, 'Plan du tableau').click();
+      await button(view, 'Rechercher').click();
       await row(view, label).click();
       await expect(horizontal(view)).toBeVisible();
     }
@@ -187,7 +187,7 @@ test('readers fold branches locally and reveal the updated descendant through it
     await expect(button(reader, 'Déplier la branche (1 nœud masqué)')).toBeVisible();
     await select(reader, /Questions/);
     await button(reader, 'Replier la branche').click();
-    await button(reader, 'Plan du tableau').click();
+    await button(reader, 'Rechercher').click();
     await expect(row(reader, /Questions/)).toBeVisible();
     await expect(row(reader, /Décisions/)).toBeVisible();
     await expect(row(reader, /Hypothèses|Exemple chiffré|Suivi distinct|Lien vers le détail/)).toHaveCount(0);
@@ -204,7 +204,7 @@ test('readers fold branches locally and reveal the updated descendant through it
 
     await reader.evaluate(id => { window.location.hash = new URLSearchParams({ comment: id }).toString(); }, comment.id);
     await expect(reader.getByText(commentText, { exact: true })).toBeVisible();
-    await button(reader, 'Plan du tableau').click();
+    await button(reader, 'Rechercher').click();
     await expect(row(reader, /Hypothèses/)).toBeVisible();
     await expect(row(reader, /Exemple chiffré/)).toBeVisible();
     await expect(row(reader, /Lien vers le détail/)).toBeVisible();
@@ -214,7 +214,7 @@ test('readers fold branches locally and reveal the updated descendant through it
     await expect(button(reader, 'Replier la branche')).toHaveCount(0);
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await button(reader, 'Plan du tableau').click();
+    await button(reader, 'Rechercher').click();
     await expect(row(reader, /Suivi distinct/)).toBeVisible();
   } finally { await readerContext.close(); }
 });
@@ -237,7 +237,7 @@ test('keyboard movement translates a frame and a locally hidden mind-map descend
   const button = name => page.getByRole('button', { name, exact: true });
   await outline.getByRole('button', { name: /Branche du cadre/ }).click();
   await button('Replier la branche').press('Enter');
-  await button('Plan du tableau').click();
+  await button('Rechercher').click();
   await expect(outline.getByRole('button', { name: /Détail du cadre/ })).toHaveCount(0);
   await outline.getByRole('button', { name: /Cadre à déplacer/ }).click();
   await page.getByTestId('board-canvas').press('Shift+ArrowRight');
@@ -247,7 +247,7 @@ test('keyboard movement translates a frame and a locally hidden mind-map descend
     const { objects } = await response.json();
     return [frame, branch, leaf].map(source => objects.find(object => object.id === source.id)?.x);
   }).toEqual([frame.x + 10, branch.x + 10, leaf.x + 10]);
-  await button('Plan du tableau').click();
+  await button('Rechercher').click();
   await expect(outline.getByRole('button', { name: /Détail du cadre/ })).toHaveCount(0);
 });
 

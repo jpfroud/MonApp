@@ -82,7 +82,7 @@ test('remote position batches keep the canvas and outline consistent through mix
     async function openOutline() {
       await expect(reader.locator('#connection-status')).toContainText('En direct');
       await expect(reader.locator('.zoom-percent')).toHaveText('23%');
-      await reader.getByRole('group', { name: 'Vues du tableau' }).getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+      await reader.getByRole('group', { name: 'Vues du tableau' }).getByRole('button', { name: 'Rechercher', exact: true }).click();
       await reader.getByRole('searchbox', { name: 'Rechercher un objet' }).fill('Repère');
     }
     await reader.goto(`/?board=${board.id}`);
@@ -174,7 +174,7 @@ test('rejected optimistic delete and undo restore canonical outline order before
   await page.goto(`/?board=${board.id}`);
   const status = page.locator('#connection-status');
   await expect(status).toHaveText('En direct');
-  await page.getByRole('group', { name: 'Vues du tableau' }).getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+  await page.getByRole('group', { name: 'Vues du tableau' }).getByRole('button', { name: 'Rechercher', exact: true }).click();
   const outline = page.locator('.outline-list');
   const labels = outline.locator('li strong');
   const initialOrder = [first.text, second.text];

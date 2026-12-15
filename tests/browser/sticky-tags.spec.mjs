@@ -35,6 +35,7 @@ test('sticky tags are searchable, reusable and protected from stale concurrent e
 
     const openNote = async view => {
       await view.locator('.outline-list').getByRole('button', { name: /^Évaluer les hypothèses/ }).click();
+      await view.getByText('Étiquettes, liens et actions', { exact: true }).click();
       return view.getByRole('region', { name: 'Étiquettes de la note' });
     };
     const tags = await openNote(page);
@@ -69,7 +70,7 @@ test('sticky tags are searchable, reusable and protected from stale concurrent e
     await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
     await expect.poll(saved).toEqual([...concurrent, 'Sujet à vérifier']);
 
-    await page.getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+    await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
     await page.getByRole('button', { name: 'Filtres', exact: true }).click();
     await page.getByRole('textbox', { name: 'Étiquette exacte' }).fill('données REQUISES');
     await expect(page.locator('.outline-list li')).toHaveCount(1);

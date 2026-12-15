@@ -93,7 +93,7 @@ for (const width of [390, 1280]) {
     await expect(canvas).toBeFocused();
     await expect(toolbar).toBeVisible();
     if (width === 1280) {
-      await page.getByRole('button', { name: 'Afficher le plan du tableau', exact: true }).click();
+      await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
       await expect(page.getByRole('complementary', { name: 'Plan du tableau', exact: true })).toBeVisible();
       await colors.press('Enter');
       const swatch = toolbar.getByRole('button', { name: 'Appliquer la couleur Menthe', exact: true });

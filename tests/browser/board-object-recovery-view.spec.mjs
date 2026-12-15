@@ -39,9 +39,8 @@ for (const navigateWhileWaiting of [false, true]) {
       await canvas.press('Alt+1');
       await expect.poll(() => distanceFrom(keep)).toBeLessThan(36);
 
-      const history = page.getByRole('group', { name: 'Vues du tableau', exact: true })
-        .getByRole('button', { name: 'Historique', exact: true });
-      await history.click();
+      await page.getByRole('button', { name: 'Autres vues', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Historique', exact: true }).click();
       await page.getByRole('combobox', { name: 'Afficher l’activité', exact: true }).selectOption('deleted');
       const recover = page.getByRole('button', { name: /^Récupérer l’objet de la révision /u });
       await expect(recover).toBeEnabled();

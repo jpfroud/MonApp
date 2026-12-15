@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ viewport: { width: 1360, height: 860 } });
 
@@ -21,7 +21,7 @@ async function importedBoard(page, objects) {
 async function openBoard(page, board) {
   await page.goto(`/?board=${board}`);
   await expect(page.locator('#connection-status')).toHaveText('En direct');
-  const openOutline = page.getByRole('button', { name: 'Afficher le plan du tableau', exact: true });
+  const openOutline = page.locator('.show-panel').getByRole('button', { name: 'Rechercher', exact: true });
   if (await openOutline.isVisible()) await openOutline.click();
   await page.getByRole('group', { name: 'Vues du tableau', exact: true })
     .getByRole('button', { name: 'Propriétés', exact: true }).click();
@@ -57,12 +57,12 @@ async function clickObject(page, canvas, object) {
 }
 
 async function selectPair(page, canvas, first, second) {
-  const emptyPoint = await screenPoint(canvas, { x: 0, y: -228 });
-  await page.mouse.click(emptyPoint.x, emptyPoint.y);
+  await canvas.press('Escape');
   await clickObject(page, canvas, first);
   await page.keyboard.down('Shift');
   try { await clickObject(page, canvas, second); }
   finally { await page.keyboard.up('Shift'); }
+  await showObjectProperties(page);
   await expect(properties(page).getByText('2 objets', { exact: true })).toBeVisible();
 }
 
@@ -82,6 +82,7 @@ async function drag(page, from, delta) {
 
 async function expectPeerGeometry(page, canvas, object) {
   await clickObject(page, canvas, object);
+  await showObjectProperties(page, 'Disposition et position');
   for (const [label, field] of [['Position horizontale', 'x'], ['Position verticale', 'y'], ['Largeur', 'w'], ['Hauteur', 'h']]) {
     await expect(properties(page).getByRole('spinbutton', { name: label, exact: true })).toHaveValue(String(object[field]));
   }

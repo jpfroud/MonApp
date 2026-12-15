@@ -85,7 +85,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
       }
       return { canvas, announce, selected,
         async choose(object) {
-          if (!await plan.isVisible()) await button(page, 'Afficher le plan du tableau').click();
+          if (!await plan.isVisible()) await button(page, 'Rechercher').click();
           await row(object).click();
           await selected(object);
         },

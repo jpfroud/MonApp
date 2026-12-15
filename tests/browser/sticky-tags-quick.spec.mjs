@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const label = 'Étiquettes du post-it';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -62,6 +62,7 @@ test('edits sticky tags from the selection toolbar and returns keyboard focus wh
     await expect(quickTags).toBeFocused();
     await expect(properties(page)).toBeHidden();
 
+    await showObjectProperties(reader, 'Étiquettes, liens et actions');
     await expect(properties(reader).getByRole('region', { name: 'Étiquettes de la note', exact: true })
       .getByText(reused, { exact: true })).toBeVisible();
     await expect(button(reader, label)).toHaveCount(0);

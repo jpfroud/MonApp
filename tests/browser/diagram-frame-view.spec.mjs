@@ -21,7 +21,7 @@ async function importedBoard(view, objects) {
 }
 
 async function selectObject(view, title) {
-  await button(view, 'Plan du tableau').press('Enter');
+  await button(view, 'Rechercher').press('Enter');
   const plan = view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
   await plan.getByRole('button').filter({ hasText: title }).press('Enter');
 }

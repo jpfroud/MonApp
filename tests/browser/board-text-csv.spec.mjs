@@ -51,7 +51,7 @@ test('board and selection CSV exports preserve text and neutralize spreadsheet f
     expect(all).toHaveLength(2);
     expect(all).toEqual(expect.arrayContaining([formulaRow, decisionRow]));
 
-    await button(reader, 'Plan du tableau').click();
+    await button(reader, 'Rechercher').click();
     const outline = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
     await outline.getByRole('button').filter({ hasText: formula.text }).click();
     await button(reader, 'Options du tableau').click();
