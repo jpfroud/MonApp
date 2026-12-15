@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ChevronDown, Palette } from 'lucide-react';
 
 export const boardColorSwatches = [
@@ -8,31 +8,34 @@ export const boardColorSwatches = [
   { value: '#ffffff', label: 'Blanc' }, { value: '#c9d3e1', label: 'Gris' },
 ];
 
-export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false }: {
+export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, propertyValue }: {
   activeColor: string | null;
   onChoose: (color: string) => void;
   disabled?: boolean;
   multiple?: boolean;
   open: boolean;
   setOpen: (open: boolean) => void;
+  propertyValue?: string;
 }) {
-  const title = multiple ? 'Couleur des post-it' : 'Couleur du post-it';
+  const inProperties = propertyValue !== undefined;
+  const title = inProperties ? 'Couleur' : multiple ? 'Couleur des post-it' : 'Couleur du post-it';
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const active = boardColorSwatches.find(swatch => swatch.value === activeColor);
-  const description = active ? `Couleur actuelle ${active.label.toLowerCase()}.`
+  const description = inProperties ? `Couleur actuelle ${propertyValue.toLowerCase()}.`
+    : active ? `Couleur actuelle ${active.label.toLowerCase()}.`
     : activeColor === null ? 'Plusieurs couleurs sont sélectionnées.' : 'Couleur personnalisée.';
   useLayoutEffect(() => {
     if (!open) return;
     const target = panel.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:not(:disabled)')
       ?? panel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
-    target?.focus({ preventScroll: true });
-  }, [open]);
+    target?.focus({ preventScroll: !inProperties });
+  }, [open, inProperties]);
 
   function close() {
     setOpen(false);
-    button.current?.focus({ preventScroll: true });
+    button.current?.focus({ preventScroll: !inProperties });
   }
 
   function handleKeys(event: KeyboardEvent) {
@@ -55,12 +58,14 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   }
 
   return <>
-    <button ref={button} type="button" className="sticky-color-trigger" aria-label={title} aria-description={description}
+    <button ref={button} type="button" className={inProperties ? 'sticky-color-trigger button button-secondary' : 'sticky-color-trigger'}
+      aria-label={title} aria-description={description}
       title={title} aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled}
       onClick={() => open ? close() : setOpen(true)} onKeyDown={handleKeys}>
       {activeColor ? <span className="sticky-color-chip" style={{ backgroundColor: activeColor }} aria-hidden="true"/>
         : <Palette size={16} aria-hidden="true"/>}
-      <ChevronDown size={12} aria-hidden="true"/>
+      {inProperties && <><span>Couleur</span><span className="property-color-value">{propertyValue}</span></>}
+      {(!inProperties || !disabled) && <ChevronDown size={12} aria-hidden="true"/>}
     </button>
     {open && <div ref={panel} id={id} className="sticky-colors-panel" role="group" aria-label={title} onKeyDown={handleKeys}>
       <SelectionColorSwatches activeColor={activeColor} disabled={disabled} onChoose={color => {
@@ -69,6 +74,22 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
       }}/>
     </div>}
   </>;
+}
+
+export function PropertyColorControl({ fill, disabled, onChoose }: {
+  fill: string;
+  disabled: boolean;
+  onChoose: (color: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const color = fill.trim().toLowerCase();
+  const activeColor = color === '#fff' ? '#ffffff' : color;
+  const value = boardColorSwatches.find(swatch => swatch.value === activeColor)?.label
+    ?? (activeColor === '#fff1a5' ? 'Jaune' : activeColor);
+  return <div className="property-color">
+    <StickyColorControl activeColor={activeColor} disabled={disabled} open={open && !disabled} setOpen={setOpen}
+      propertyValue={value} onChoose={onChoose}/>
+  </div>;
 }
 
 export default function SelectionColorSwatches({ activeColor, onChoose, disabled }: {

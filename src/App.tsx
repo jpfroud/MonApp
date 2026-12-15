@@ -30,7 +30,7 @@ import type { DiagramBatchSubmission } from './DiagramBatchImport';
 import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameViewer';
 import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
 import BrushSettings from './BrushSettings';
-import SelectionColorSwatches, { boardColorSwatches as swatches, StickyColorControl } from './SelectionColorSwatches';
+import SelectionColorSwatches, { boardColorSwatches as swatches, PropertyColorControl, StickyColorControl } from './SelectionColorSwatches';
 import CommentMentionField, { type CommentMention } from './CommentMentionField';
 import type { CommentFollowPreferences } from './CommentNotificationPreferences';
 import CommentRevisionActions from './CommentRevisionActions';
@@ -3115,8 +3115,9 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
       expectedText: operation.patch.text, expectedTableFields: { generation, fields: operation.patch.tableFields ?? null,
         ...(operation.patch.tableRowLayout && { rowLayout: operation.patch.tableRowLayout }) } };
   }
+  const defaultColor = previous.type === 'sticky' ? objectBodyFill(previous) : '#bde9e1';
   const defaults: Partial<BoardObject> = {
-    text: '', color: '#bde9e1', fill: isShape(previous) ? '#ffffff' : '#bde9e1', stroke: previous.color ?? '#8065e9',
+    text: '', color: defaultColor, fill: isShape(previous) ? '#ffffff' : defaultColor, stroke: previous.color ?? '#8065e9',
     fontSize: defaultFontSize(previous), rotation: 0, layer: 0, groupId: null, locked: false, shape: shapeOf(previous), opacity: 1,
     strokeWidth: previous.type === 'sticky' ? 1 : isShape(previous) ? 1.8 : 2.5, textColor: defaultTextColor(previous),
     fontWeight: 'normal', fontStyle: 'normal', textAlign: previous.type === 'sticky' ? 'center' : 'left',
@@ -15585,6 +15586,8 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
 
 function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const isSticky = object?.type === 'sticky';
+  const simpleFillObject = object && selectionCount === 1 && (isSticky || isShape(object) && !isMindMapNode(object)
+    && ['rectangle', 'rounded-rectangle', 'ellipse'].includes(shapeOf(object))) ? object : undefined;
   const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;
   const canChangeContent = canChange && cardActions?.canEditContent !== false;
@@ -15703,7 +15706,10 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
     {object?.type === 'image' && canChange && onReplaceImage && <button className="button button-secondary replace-image-button" type="button" onClick={() => onReplaceImage(object)}><Icon name="upload" size={15}/> Remplacer l’image</button>}
     {object?.type === 'image' && imageAlternative}
     {!isSticky && object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
-    {!syncedCopy && !format && object?.type !== 'video' && <fieldset className="swatch-field" disabled={!canChange}><legend>Couleur</legend><div className="swatch-grid">{swatches.map(swatch => <button type="button" className={`swatch ${activeColor.toLowerCase() === swatch.value ? 'is-active' : ''}`} key={swatch.value} title={swatch.label} aria-label={swatch.label} aria-pressed={activeColor.toLowerCase() === swatch.value} style={{ '--swatch': swatch.value } as CSSProperties} onClick={() => setSwatch(swatch.value)}/>)}</div></fieldset>}
+    {!syncedCopy && !format && object?.type !== 'video' && (simpleFillObject
+      ? <PropertyColorControl key={`${simpleFillObject.id}:${canChange}`} fill={objectBodyFill(simpleFillObject)}
+        disabled={!canChange} onChoose={setSwatch}/>
+      : <fieldset className="swatch-field" disabled={!canChange}><legend>Couleur</legend><div className="swatch-grid">{swatches.map(swatch => <button type="button" className={`swatch ${activeColor.toLowerCase() === swatch.value ? 'is-active' : ''}`} key={swatch.value} title={swatch.label} aria-label={swatch.label} aria-pressed={activeColor.toLowerCase() === swatch.value} style={{ '--swatch': swatch.value } as CSSProperties} onClick={() => setSwatch(swatch.value)}/>)}</div></fieldset>)}
     {object && <PropertyDisclosure key={`actions:${object.id}`} enabled={isSticky} title="Étiquettes, liens et actions">
     {isSticky && stickyTags}
     {isSticky && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
