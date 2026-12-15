@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 
 const viewName = 'Table des cartes';
 const card = (text, fields) => ({ id: randomUUID(), type: 'card', x: 40, y: 60, w: 228, h: 125, text, ...fields });
@@ -41,7 +41,7 @@ async function saveCell(view) {
   await expect(view.getByRole('status').filter({ hasText: 'Cellule enregistrée.' })).toHaveCount(1);
 }
 
-test('the card table shares edits, summarizes filtered cards and exports a safe CSV', async ({ page, browser, baseURL }) => {
+test('the card table shares edits, summarizes filtered cards and exports a safe CSV', async ({ page, browser, baseURL, browserName }) => {
   const contexts = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
   try {
     const [editor, reader] = await Promise.all(contexts.map(context => context.newPage()));
@@ -113,7 +113,7 @@ test('the card table shares edits, summarizes filtered cards and exports a safe 
     const [download] = await Promise.all([
       editor.waitForEvent('download'), exportView.getByRole('button', { name: 'Exporter les cartes en CSV', exact: true }).click(),
     ]);
-    expect(download.suggestedFilename()).toBe('Suivi des livrables-cartes.csv');
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename('Suivi des livrables-cartes.csv', browserName));
     const csv = await readFile(await download.path(), 'utf8');
     expect(csv.replace(/^\uFEFF/u, '').split('\r\n')[0]).toBe('"Titre","Description","État","Priorité","Début","Échéance","Estimation"');
     expect(csv).toContain(`"${kickoff.text}","'=1+1"`);

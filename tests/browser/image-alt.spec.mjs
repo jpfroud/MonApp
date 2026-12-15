@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5R2LQAAAAASUVORK5CYII=';
 const boardName = 'Image de recette';
@@ -30,13 +30,13 @@ async function expectReader(page, text) {
   await expect(button(page, 'Remplacer l’image')).toHaveCount(0);
 }
 
-async function exportedImage(page) {
+async function exportedImage(page, browserName) {
   await button(page, 'Options du tableau').click();
   await showBoardOptionsGroup(page, 'Exporter');
   const [download] = await Promise.all([
     page.waitForEvent('download'), button(page, 'Exporter en SVG').click(),
   ]);
-  expect(download.suggestedFilename()).toBe(`${boardName}.svg`);
+  expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${boardName}.svg`, browserName));
   const markup = await readFile(await download.path(), 'utf8');
   const image = await page.evaluate(source => {
     const xml = new DOMParser().parseFromString(source, 'image/svg+xml');
@@ -52,7 +52,7 @@ async function exportedImage(page) {
   return { markup, image };
 }
 
-test('image descriptions are readable and export accessible names or explicit decorative state', async ({ page: owner, browser, baseURL }) => {
+test('image descriptions are readable and export accessible names or explicit decorative state', async ({ page: owner, browser, baseURL, browserName }) => {
   test.setTimeout(80_000);
   const readerContext = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
   let writer;
@@ -111,7 +111,7 @@ test('image descriptions are readable and export accessible names or explicit de
     await describedItem.press('Enter');
     await expectReader(reader, description);
 
-    const informative = await exportedImage(owner);
+    const informative = await exportedImage(owner, browserName);
     expect(informative.markup).toContain('aria-label="Schéma &quot;Été&quot; &lt;relais&gt; &amp; d&apos;essai"');
     expect(informative.markup).not.toContain('<relais>');
     expect(informative.image).toMatchObject({ role: 'img', label: description, hidden: null });
@@ -158,7 +158,7 @@ test('image descriptions are readable and export accessible names or explicit de
     await expectReader(reader, 'Image décorative.');
     await button(reader, 'Rechercher').click();
     await expect(button(outline, 'Image décorative Image')).toBeVisible();
-    const decorative = await exportedImage(owner);
+    const decorative = await exportedImage(owner, browserName);
     expect(decorative.image).toMatchObject({ role: null, label: null, hidden: 'true' });
     expect(decorative.markup).not.toContain(kept);
   } finally { await Promise.all([writer?.close(), readerContext.close()]); }

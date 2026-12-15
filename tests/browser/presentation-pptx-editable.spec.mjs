@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport, expectedDownloadFilename } from './support.mjs';
 
 const command = 'Exporter en PowerPoint modifiable';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -54,7 +54,7 @@ async function exportAction(page) {
   return button(page, command);
 }
 
-test('editable PowerPoint contains native shapes in the confirmed frame order and reimports them', async ({ page }, testInfo) => {
+test('editable PowerPoint contains native shapes in the confirmed frame order and reimports them', async ({ page, browserName }, testInfo) => {
   await registerByApi(page, 'Léa Export');
   const model = scene();
   const name = 'Revue modifiable';
@@ -71,7 +71,7 @@ test('editable PowerPoint contains native shapes in the confirmed frame order an
 
   const commandButton = await exportAction(page);
   const [file] = await Promise.all([page.waitForEvent('download'), commandButton.click()]);
-  expect(file.suggestedFilename()).toBe(name + '-modifiable.pptx');
+  expect(file.suggestedFilename()).toBe(expectedDownloadFilename(name + '-modifiable.pptx', browserName));
   const output = testInfo.outputPath('presentation-modifiable.pptx');
   await file.saveAs(output);
   const bytes = await readFile(output);
@@ -117,7 +117,7 @@ test('editable PowerPoint contains native shapes in the confirmed frame order an
   ]);
 });
 
-test('editable PowerPoint downloads the confirmed rich runs and refuses a legacy response that would flatten them', async ({ page }, testInfo) => {
+test('editable PowerPoint downloads the confirmed rich runs and refuses a legacy response that would flatten them', async ({ page, browserName }, testInfo) => {
   await registerByApi(page, 'Ciel Export');
   const { user } = await json(await page.request.get('/api/auth/me'));
   const model = scene();
@@ -145,7 +145,7 @@ test('editable PowerPoint downloads the confirmed rich runs and refuses a legacy
   ]);
   expect((await request.allHeaders())['x-monapp-account']).toBe(user.id);
   expect((await request.allHeaders())['x-monapp-pptx-text-formats']).toBe('1');
-  expect(file.suggestedFilename()).toBe('Export enrichi-modifiable.pptx');
+  expect(file.suggestedFilename()).toBe(expectedDownloadFilename('Export enrichi-modifiable.pptx', browserName));
   await testInfo.attach('powerpoint-texte-enrichi', { path: await file.path(), contentType: deckMime });
   const parts = unzipSync(await readFile(await file.path()));
   const slide = strFromU8(parts['ppt/slides/slide2.xml']);
@@ -221,7 +221,7 @@ test('a late legacy PowerPoint response cannot flatten formatting confirmed duri
   expect(downloads).toHaveLength(0);
 });
 
-test('editable PowerPoint refuses a frame with incompatible attached objects and raster export stays available', async ({ page }) => {
+test('editable PowerPoint refuses a frame with incompatible attached objects and raster export stays available', async ({ page, browserName }) => {
   await registerByApi(page, 'Lou Export');
   const model = scene();
   const unsupported = model.objects.find(object => object.text === outsideText);
@@ -239,7 +239,7 @@ test('editable PowerPoint refuses a frame with incompatible attached objects and
   await button(page, 'Options du tableau').click();
   await showBoardOptionsGroup(page, 'Exporter');
   const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en PowerPoint').click()]);
-  expect(file.suggestedFilename()).toBe(name + '.pptx');
+  expect(file.suggestedFilename()).toBe(expectedDownloadFilename(name + '.pptx', browserName));
   expect(Object.keys(unzipSync(await readFile(await file.path()))).filter(part => part.startsWith('ppt/media/'))).toHaveLength(2);
 });
 

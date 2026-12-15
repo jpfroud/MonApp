@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, expectedDownloadFilename } from './support.mjs';
 
 test.use({ acceptDownloads: true });
 
 const command = 'Exporter le cadre en JPEG';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
-test('a reader exports only the selected frame branch as a cropped JPEG from properties and the palette', async ({ page: owner, browser, baseURL }) => {
+test('a reader exports only the selected frame branch as a cropped JPEG from properties and the palette', async ({ page: owner, browser, baseURL, browserName }) => {
   const readerContext = await browser.newContext({ baseURL, acceptDownloads: true, reducedMotion: 'reduce' });
   try {
     const reader = await readerContext.newPage();
@@ -40,7 +40,7 @@ test('a reader exports only the selected frame branch as a cropped JPEG from pro
 
     async function download(action) {
       const [file] = await Promise.all([reader.waitForEvent('download'), action.click()]);
-      expect(file.suggestedFilename()).toBe(`${frame.text}.jpg`);
+      expect(file.suggestedFilename()).toBe(expectedDownloadFilename(`${frame.text}.jpg`, browserName));
       const bytes = await readFile(await file.path());
       expect(bytes.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
       expect(bytes.subarray(-2)).toEqual(Buffer.from([0xff, 0xd9]));
