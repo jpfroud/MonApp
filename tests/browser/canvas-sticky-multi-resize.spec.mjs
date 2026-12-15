@@ -228,7 +228,8 @@ test('a west grip stops at the smallest note and preserves both opposite edges a
   } finally { await page.mouse.up(); }
   const shrink = object => ({ ...object, x: object.x + 46, w: object.w - 46 });
   await expectGeometry(page, board, shrink(first), shrink(second));
-  expect(edits.map(frame => [frame.type, frame.operations?.length])).toEqual([['op-batch', 2]]);
+  // The HTTP snapshot may arrive before Playwright delivers the WebSocket frame event.
+  await expect.poll(() => edits.map(frame => [frame.type, frame.operations?.length])).toEqual([['op-batch', 2]]);
   const reopened = await openBoard(page, board);
   await expectPeerGeometry(page, reopened, shrink(first));
   await expectPeerGeometry(page, reopened, shrink(second));
