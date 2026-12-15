@@ -299,6 +299,8 @@ test('keyboard group movement preserves a partial selection and moves the folded
   await expect(properties.getByText('2 objets', { exact: true })).toBeVisible();
   await canvas.press('Shift+ArrowRight');
   await expect.poll(positions).toEqual([branch.x + 20, leaf.x + 10, other.x, companion.x + 10, guardedCompanion.x]);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
   await canvas.press('Control+z');
   await expect.poll(positions).toEqual(partialMove);
 });

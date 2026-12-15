@@ -57,6 +57,9 @@ for (const width of [390, 1280]) {
     const sticky = note();
     const boardId = await install(page, [sticky]);
     const canvas = await open(page, boardId);
+    // Keep the fixture camera centred while this test targets absolute canvas coordinates.
+    const views = page.getByRole('group', { name: 'Vues du tableau', exact: true });
+    if (await views.isVisible()) await button(views, 'Rechercher').click();
     await at(canvas, center(sticky));
     const quick = toolbar(page);
     await expect(quick).toBeVisible();
