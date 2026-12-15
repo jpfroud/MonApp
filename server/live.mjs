@@ -191,6 +191,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.presentationOutlineFocus && { presentationOutlineFocus: true }),
       ...(client.presentationOutlineParagraphFocus && { presentationOutlineParagraphFocus: true }),
       ...(client.presentationOutlineFrameFocus && { presentationOutlineFrameFocus: true }),
+      ...(client.presentationOutlineFrameVeil && { presentationOutlineFrameVeil: true }),
       ...(client.objectShapeConversions && { objectShapeConversions: true }),
       ...(client.objectShapeConversionTargets && { objectShapeConversionTargets: true }),
       ...(client.objectShapeParagraphs && { objectShapeParagraphs: true }),
@@ -1525,6 +1526,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const presentationOutlineFocus = url.searchParams.getAll('presentationOutlineFocus');
       const presentationOutlineParagraphFocus = url.searchParams.getAll('presentationOutlineParagraphFocus');
       const presentationOutlineFrameFocus = url.searchParams.getAll('presentationOutlineFrameFocus');
+      const presentationOutlineFrameVeil = url.searchParams.getAll('presentationOutlineFrameVeil');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
       const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
       const noteEditors = url.searchParams.getAll('noteEditors');
@@ -1549,6 +1551,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const outlineFocus = outlineSupported && presentationOutlineFocus.length === 1 && presentationOutlineFocus[0] === '1';
       const outlineParagraphFocus = outlineParagraphs && outlineFocus && presentationOutlineParagraphFocus.length === 1
         && presentationOutlineParagraphFocus[0] === '1';
+      const outlineFrameFocus = outlineFrames && outlineParagraphFocus && presentationOutlineFrameFocus.length === 1
+        && presentationOutlineFrameFocus[0] === '1';
+      const veilSupported = presentationVeil.length === 1 && presentationVeil[0] === '1';
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
         canvasBounds: accounts.length === 1 && canvasBounds.length === 1 && canvasBounds[0] === '1',
@@ -1576,7 +1581,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         visitorCommentPrincipal: visitorComments && accounts.length === 1
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
-        presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
+        presentationVeil: veilSupported,
         presentationComments: commentsSupported,
         presentationOutline: outlineSupported,
         presentationOutlineOrder: outlineSupported && presentationOutlineOrder.length === 1 && presentationOutlineOrder[0] === '1',
@@ -1584,8 +1589,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationOutlineFrames: outlineFrames,
         presentationOutlineFocus: outlineFocus,
         presentationOutlineParagraphFocus: outlineParagraphFocus,
-        presentationOutlineFrameFocus: outlineFrames && outlineParagraphFocus && presentationOutlineFrameFocus.length === 1
-          && presentationOutlineFrameFocus[0] === '1',
+        presentationOutlineFrameFocus: outlineFrameFocus,
+        presentationOutlineFrameVeil: outlineFrameFocus && veilSupported && presentationOutlineFrameVeil.length === 1
+          && presentationOutlineFrameVeil[0] === '1',
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         objectConversionTagReset: objectConversionTagReset.length === 1 && objectConversionTagReset[0] === '1',

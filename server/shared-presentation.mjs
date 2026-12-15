@@ -10,6 +10,7 @@ const commandFields = new Map([
   ['shared-presentation-start', 2],
   ['shared-presentation-frame', 5],
   ...Array.from(focusKinds.keys(), type => [type, 6]),
+  ['shared-presentation-frame-under-veil', 6],
   ['shared-presentation-mode', 5],
   ['shared-presentation-veil', 5],
   ['shared-presentation-comments', 5],
@@ -37,6 +38,10 @@ function supportsOutlineFocus(client, kind) {
   if (kind === 'frame') return client.presentationOutlineFrameFocus === true;
   if (kind === 'text') return client.presentationOutlineParagraphFocus === true;
   return kind === 'sticky';
+}
+
+function requireVeilCompatibility(room) {
+  for (const peer of room.clients) if (!peer.presentationVeil) throw veilIncompatible();
 }
 
 function project(state, includeComments = false, includePosting = false, outlineTarget = undefined) {
@@ -345,15 +350,26 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       if (!Number.isSafeInteger(input.step) || input.step < 0) throw invalid('Étape de présentation invalide.');
       if (input.step !== state.step) { sendState(client, state, true); throw changed(); }
       if (type === 'shared-presentation-handoff') return offerControl(state, identifier(input.targetUserId));
-      const focusKind = focusKinds.get(type);
+      const underVeil = type === 'shared-presentation-frame-under-veil';
+      const focusKind = underVeil ? 'frame' : focusKinds.get(type);
       if (focusKind) {
         const objectId = identifier(input.objectId);
         const { generation } = input;
         if (!Number.isSafeInteger(generation)) throw invalid('Incarnation du repère invalide.');
-        if (state.mode !== 'canvas' || state.veiled || room.privateRoundActive || room.breakoutSession) throw outlineUnavailable();
+        if (state.mode !== 'canvas' || state.veiled || room.privateRoundActive || room.breakoutSession
+          || (underVeil && !client.presentationOutlineFrameVeil)) throw outlineUnavailable();
         const target = readOutlineTarget(client, objectId, generation, focusKind);
         if (!target || room.sharedPresentation !== state) throw outlineUnavailable();
-        state.outlineTarget = target;
+        if (underVeil) {
+          const index = state.frames.findIndex(frame => frame.id === objectId && frame.generation === generation);
+          if (index < 0) throw unavailable();
+          requireVeilCompatibility(room);
+          state.index = index;
+          state.mode = 'frames';
+          state.veiled = true;
+          state.commentsOpen = false;
+          state.outlineTarget = undefined;
+        } else state.outlineTarget = target;
         state.step++;
         return publish(room);
       }
@@ -381,9 +397,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         if (state.mode === 'canvas') {
           throw new RequestError(409, 'shared_presentation_canvas_active', 'Revenez aux cadres avant de masquer la projection.');
         }
-        if (veiled) {
-          for (const peer of room.clients) if (!peer.presentationVeil) throw veilIncompatible();
-        }
+        if (veiled) requireVeilCompatibility(room);
         state.veiled = veiled;
         if (veiled) state.commentsOpen = false;
         state.step++;
