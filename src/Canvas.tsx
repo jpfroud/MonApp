@@ -3784,21 +3784,26 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     });
   }
 
-  function canvasObjectNavigable(object: BoardObject) {
+  function canvasObjectNavigable(object: BoardObject, index = objectsById.current) {
     if (object.opacity === 0) return false;
     const area = current.current.navigationFrame ?? activeBoardBounds();
     if (!area) return true;
-    const box = objectBounds(object, objectsById.current, viewport.current.zoom);
+    const box = objectBounds(object, index, viewport.current.zoom);
     return canvasBoundsContainPoint(area, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
   }
 
-  function selectableCanvasObjects(objects: readonly BoardObject[], includeLocked: boolean) {
+  function selectableCanvasObjects(objects: readonly BoardObject[], includeLocked: boolean, includeFoldedGroups = false) {
     const { layoutObjects } = current.current;
-    const visible = objects.filter(object => (includeLocked || !object.locked) && canvasObjectNavigable(object));
+    const eligible = (object: BoardObject, index?: Map<string, BoardObject>) =>
+      (includeLocked || !object.locked) && canvasObjectNavigable(object, index);
+    const visible = objects.filter(object => eligible(object));
     const visibleIds = new Set(visible.map(object => object.id));
+    const layoutIndex = includeFoldedGroups && layoutObjects && new Map(layoutObjects.map(object => [object.id, object]));
     const incompleteGroups = new Set<string>();
     for (const object of layoutObjects ?? objects) {
-      if (object.groupId && !visibleIds.has(object.id)) incompleteGroups.add(object.groupId);
+      if (object.groupId && !visibleIds.has(object.id) && !(layoutIndex && eligible(object, layoutIndex))) {
+        incompleteGroups.add(object.groupId);
+      }
     }
     return visible.filter(object => !object.groupId || !incompleteGroups.has(object.groupId));
   }
@@ -3808,7 +3813,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const order = keyboardReadingOrder.current;
     // The scene arrives in creation order, independently of its drawing order.
     const source = order === 'layers' ? orderedObjects.current : objects;
-    const eligible = source.map(object => presentedObject(object, syncedCopies)).filter(canvasObjectNavigable);
+    const eligible = source.map(object => presentedObject(object, syncedCopies)).filter(object => canvasObjectNavigable(object));
     return order === 'position' ? eligible.sort((a, b) => a.y - b.y || a.x - b.x) : eligible;
   }
 
@@ -6600,7 +6605,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.preventDefault();
       if (activePointer.current === null && !touchGesture.current.navigating && !editing.current
         && (!event.shiftKey || current.current.selectAllIncludesLocked)) {
-        onSelection(selectableCanvasObjects(current.current.objects, event.shiftKey).map(object => object.id));
+        onSelection(selectableCanvasObjects(current.current.objects, event.shiftKey, true).map(object => object.id));
       }
     } else if (event.key === 'Enter' && selectedIds.length === 1) {
       const object = objectsById.current.get(selectedIds[0]);

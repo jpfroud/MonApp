@@ -260,7 +260,8 @@ test('keyboard group movement preserves a partial selection and moves the folded
   const leaf = { ...branch, id: randomUUID(), text: 'Détail groupé', x: 350, mindMapParentId: branch.id };
   const other = { ...leaf, id: randomUUID(), text: 'Détail distinct', x: 590, groupId: randomUUID(), locked: true };
   const companion = { id: randomUUID(), type: 'rect', text: 'Autre élément du groupe', x: 80, y: 260, w: 170, h: 56, groupId };
-  const objects = [branch, leaf, other, companion];
+  const guardedCompanion = { ...companion, id: randomUUID(), x: 550, text: 'Autre élément protégé', groupId: other.groupId };
+  const objects = [branch, leaf, other, companion, guardedCompanion];
   const imported = await page.request.post('/api/boards/import', {
     data: { name: 'Déplacement du groupe replié', objects },
   });
@@ -291,8 +292,13 @@ test('keyboard group movement preserves a partial selection and moves the folded
   }
 
   await canvas.press('Shift+ArrowRight');
-  await expect.poll(positions).toEqual([branch.x + 10, leaf.x, other.x, companion.x]);
+  const partialMove = [branch.x + 10, leaf.x, other.x, companion.x, guardedCompanion.x];
+  await expect.poll(positions).toEqual(partialMove);
   await canvas.press('Control+a');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties.getByText('2 objets', { exact: true })).toBeVisible();
   await canvas.press('Shift+ArrowRight');
-  await expect.poll(positions).toEqual([branch.x + 20, leaf.x + 10, other.x, companion.x + 10]);
+  await expect.poll(positions).toEqual([branch.x + 20, leaf.x + 10, other.x, companion.x + 10, guardedCompanion.x]);
+  await canvas.press('Control+z');
+  await expect.poll(positions).toEqual(partialMove);
 });
