@@ -4,6 +4,12 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Couleur dans Propriétés et contrôle de la CI
+
+Le post-it, le rectangle et l’ellipse montrent leur remplissage dans une seule commande **Couleur**. La palette ouvre les choix à la demande. Le lecteur consulte la couleur et le verrou protège l’édition. L’annulation d’un remplissage de forme préserve son contour, avec ou sans propriété explicite. Pour une note ancienne, l’annulation peut matérialiser le jaune implicite. [Palette et vérifications de rendu](../../tests/browser/property-color.spec.mjs).
+
+[93 passages intégrés sur les trois moteurs](../../.local/recette-volet-et-barre-cadfd23.log) couvrent le volet, les réactions et la stabilité de la barre. Le [cas Firefox de la poignée ouest](../../tests/browser/canvas-sticky-multi-resize.spec.mjs) attend désormais la réception du témoin Playwright avant de contrôler l’unique lot de deux opérations. La géométrie confirmée et le rechargement restent vérifiés. Les neuf lots de la future CI auront un délai global de 60 minutes pour WebKit et 30 pour Firefox et Chromium. Le test du gate a confirmé qu’un lot interrompu bloque CI Success. La préversion publiée disponible reste [recette-canevif-545a99a](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-545a99a).
+
 ## 15 décembre 2026 · Filtres visibles et première réaction
 
 Les filtres de **Rechercher** restent lisibles quand les options sont repliées. **Effacer les filtres** garde le terme et le remplacement saisi, retrouve la première page et rend le focus au champ. La [recette du volet](../../tests/browser/board-outline-focus.spec.mjs) couvre le lecteur, le clavier et le toucher à 390 px.
