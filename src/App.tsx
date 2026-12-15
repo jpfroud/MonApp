@@ -156,7 +156,7 @@ import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
 import { StickyAppearance } from './StickyAppearance';
 import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
-import type { StickyAppearancePatch } from './sticky-appearance';
+import { nextStickyX, type StickyAppearancePatch } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
 import { FrameAppearance } from './FrameAppearance';
@@ -9172,15 +9172,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
     }
 
-    const gap = 24;
-    let x = source.x + source.w + gap;
-    const neighbours = projectObjects(sync).filter(object => object.id !== sourceId && object.type !== 'frame'
-      && object.y < source.y + source.h && object.y + object.h > source.y && object.x + object.w + gap > x)
-      .sort((a, b) => a.x - b.x);
-    for (const neighbour of neighbours) {
-      if (neighbour.x >= x + source.w + gap) break;
-      x = Math.max(x, neighbour.x + neighbour.w + gap);
-    }
+    const x = nextStickyX(source, projectObjects(sync));
     const frameParentId = parent?.type === 'frame' && !parent.locked && x >= parent.x && source.y >= parent.y
       && x + source.w <= parent.x + parent.w && source.y + source.h <= parent.y + parent.h ? parent.id : undefined;
     const note: BoardObject = { ...canvasModule.createCanvasSticky({ x, y: source.y }, source.color ?? color),

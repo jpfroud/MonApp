@@ -747,6 +747,10 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background}
           richTextFormats={richTextFormats} richTextScope={richTextScope} richTextLists={Boolean(richTextScope)}
           beginRichText={notes.beginRichText}
+          appendSticky={snapshot.contribution?.noteRichText && !commentTarget && !openedObject
+            ? (id, value, signal, observed) => selectedIds.length === 1 && selectedIds[0] === id
+              ? notes.appendSticky(id, value, signal, observed) : undefined
+            : undefined}
           selectedIds={selectedIds} peers={[]} canEdit={notes.writable} tool={canvasTool}
           selectionToolbar={selectionToolbar} selectionToolbarFocus={selectionActionsFocus} selectionToolbarTopBoundary={toolsAtTop ? contributionBar : undefined}
           selectionToolbarBottomBoundary={toolsAtTop ? navigationBar : controlsBar}

@@ -4,6 +4,12 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Enchaîner les post-it et préciser la recette UX
+
+Les invités peuvent enchaîner des notes avec Tab ou Suivant après l’enregistrement de la note active. La nouvelle note reprend la couleur visible et les dimensions. Une sélection remplacée, une révocation ou une grille verrouillée empêche la création. Vite et TypeScript passent. [39 scénarios membres et visiteurs](../../.local/visitor-tab-final.log) passés sur Chromium, Firefox et WebKit, dont conflit récupérable, révocation, liste, clavier et forme ronde. [Spec 015](../../specs/015-contribution-visiteur/sticky-sequence.md).
+
+Le volet droit et la barre du post-it sélectionné deviennent deux [critères vérifiables de parité d’usage](../project/feature-parity.md), après retour utilisateur. Les travaux de cadrage et de simplification du volet sont isolés dans deux branches locales. La [CI de la préversion de bascule](https://github.com/jpfroud/MonApp/actions/runs/49333991531) confirme paquet, conteneur et scans. L’intégration et les trois suites navigateur ont été annulées dans cette exécution.
+
 ## 14 décembre 2026 · Préversion de bascule 68d187e publiée
 
 [Préversion privée](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-68d187e) · [Guide d’essai](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-68d187e/GUIDE-ESSAI-BASCULE.md) · [ZIP Linux](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-68d187e/canevif-essai-bascule-68d187e.zip) · [CI GitHub](https://github.com/jpfroud/MonApp/actions/runs/49333991531). SHA publié `68d187e8e48e9473b3e3c3943688bcbfbc1a7730`. Branche privée `codex/canevif-essai-68d187e`. [Quatre pièces retéléchargées et vérifiées](../../.local/preversion-bascule/RECU-GITHUB.json).

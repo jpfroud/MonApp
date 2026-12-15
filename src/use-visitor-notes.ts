@@ -2,6 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { CanvasNoteGeneration, CanvasNoteGeometry, CanvasNoteObservation, CanvasNoteResizeObservation, CanvasNoteResizeTarget } from './Canvas';
 import { objectBodyFill } from './canvas-object-style';
+import { isGridArea } from './grid-area';
+import { nextStickyX } from './sticky-appearance';
 import { applyOperation, type BoardNoteTextStylePatch, type BoardObject, type BoardOperation, type CanvasProps,
   type CanvasRichTextResult, type StickyGeometry } from './model';
 import { boardColorSwatches } from './SelectionColorSwatches';
@@ -602,6 +604,31 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       original: { generation: observed.generation, values: expected, patch, round } });
   }
 
+  const appendSticky: NonNullable<CanvasProps['appendSticky']> = (id, savedText, signal, observed) => {
+    const { snapshot: live, connection: peer, snapshotRead: read, entries: pending } = runtime.current;
+    if (signal.aborted || !observed || !live?.contribution?.noteRichText || !peer || !writeScope()
+      || peer.epoch !== observed.epoch || peer.epoch !== readyEpoch.current
+      || read?.connectionEpoch !== peer.epoch || read.scope !== peer.scope) return;
+    const granted = live.contribution.notes.find(note => note.id === id);
+    const expected = typeof observed.generation === 'number' ? observed.generation : resolvedCreations.current.get(observed.generation);
+    const source = live.objects.find(object => object.id === id);
+    if (!granted?.richTextWritable || granted.createdRevision !== expected || source?.type !== 'sticky'
+      || source.locked || source.groupId || source.text !== savedText
+      || pending.some(entry => entry.kind !== 'history' && entry.objectId === id)) return;
+    const scene = projections(live, pending, resolvedCreations.current, runtime.current.connectorAnchors);
+    if (source.frameParentId && isGridArea(scene.find(object => object.id === source.frameParentId))) return;
+    const x = nextStickyX(source, scene);
+    if (scene.some(object => object.locked && isGridArea(object)
+      && object.x < x + source.w && object.x + object.w > x
+      && object.y < source.y + source.h && object.y + object.h > source.y)) return;
+    const note: BoardObject = {
+      id: crypto.randomUUID(), type: 'sticky', text: '', x, y: source.y, w: source.w, h: source.h,
+      color: objectBodyFill(source),
+      ...(source.shape === 'ellipse' && canWriteCapability('roundNotes') && { shape: 'ellipse' }),
+    };
+    if (send({ id: crypto.randomUUID(), kind: 'create', object: note })) return note;
+  };
+
   function stickyCreationSize() {
     const saved = runtime.current.confirmedSize;
     if (!saved || snapshot?.contribution?.noteResize !== true || snapshot.board.id !== saved.boardId
@@ -921,5 +948,6 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     history, historyAction, canUndo: canUseHistory && Boolean(history?.undo) && targetReady(historyTarget(snapshot, 'undo')),
     canRedo: canUseHistory && Boolean(history?.redo) && targetReady(historyTarget(snapshot, 'redo')),
     noteStyleTarget, chooseColor, changeTextStyle,
-    resizeTarget, shapeResizeTarget, shapeColorTarget, chooseShapeColor, resize, stickyCreationSize, preserveDraft, clearDraft: () => setDraft(null) };
+    resizeTarget, shapeResizeTarget, shapeColorTarget, chooseShapeColor, resize, stickyCreationSize, appendSticky,
+    preserveDraft, clearDraft: () => setDraft(null) };
 }

@@ -6,6 +6,19 @@ export type StickyAppearancePatch = Partial<Pick<BoardObject, 'w' | 'h' | 'shape
 
 export const defaultStickyDimensions = { w: 188, h: 160 };
 
+export function nextStickyX(source: BoardObject, objects: readonly BoardObject[]) {
+  const gap = 24;
+  let x = source.x + source.w + gap;
+  const neighbours = objects.filter(object => object.id !== source.id && object.type !== 'frame'
+    && object.y < source.y + source.h && object.y + object.h > source.y && object.x + object.w + gap > x)
+    .sort((a, b) => a.x - b.x);
+  for (const neighbour of neighbours) {
+    if (neighbour.x >= x + source.w + gap) break;
+    x = Math.max(x, neighbour.x + neighbour.w + gap);
+  }
+  return x;
+}
+
 export function roundedSticky(object: Pick<BoardObject, 'type' | 'shape'>) {
   return object.type === 'sticky' && object.shape === 'ellipse';
 }

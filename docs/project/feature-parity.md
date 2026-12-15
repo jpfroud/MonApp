@@ -4,6 +4,11 @@ Inventaire initial au 2026-11-29. La cible inclut les fonctionnalités Miro docu
 
 La parité d’usage avec Mural est la priorité du travail sur le canevas. La recette couvre les gestes habituels, les actions disponibles à la sélection et leur accessibilité, au-delà de la présence des fonctions dans les panneaux. [Parcours Mural et preuves attendues](parite-usage-mural.md)
 
+La recette de parité d’usage comprend aussi deux critères demandés le 15 décembre 2026.
+
+- **Volet droit.** Un utilisateur de Mural doit reconnaître rapidement où ouvrir le plan de présentation, rechercher un objet, consulter les commentaires et retrouver les propriétés de sa sélection. Chaque vue met son usage principal en tête. Les commandes avancées restent accessibles dans leur contexte. Vérifier la lisibilité et le retour du focus au clavier et sur un écran étroit. [Plan de présentation dans Mural](https://support.mural.co/s/article/add-content-to-a-mural-s-outline)
+- **Barre du post-it sélectionné.** Depuis la note, retrouver la couleur courante, le format du texte, la taille et la bordure, le cadrage et le verrouillage selon les droits. Donner une place prévisible aux actions complémentaires. Vérifier l’usage au clavier et au toucher et la lisibilité sur écran étroit. Les repères et les gestes suivent les conventions de Mural avec une interface Canevif originale. [Commandes d’apparence dans Mural](https://support.mural.co/s/article/Customize-sticky-notes) · [Cadrer un post-it dans Mural](https://support.mural.co/s/article/zoom-in-to-a-sticky-note)
+
 | Domaine | Usages à couvrir | Livraison visée et preuve |
 |---|---|---|
 | Canevas et navigation | Canevas infini, panoramique et zoom souris, clavier, trackpad et tactile, zoom exact, vue d’ensemble, sélection, recherche, plan, guides, alignement, liens vers des objets et raccourcis. | Socle puis éditeur complet. Retrouver un objet dans un tableau volumineux et l’éditer avec les modes d’entrée pris en charge. |

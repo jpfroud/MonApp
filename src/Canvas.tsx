@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent } from 'react';
-import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
+import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacementKind, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
   ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
@@ -1861,7 +1861,7 @@ export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
   return renderBoardRaster(objects, 'image/jpeg', 2_048, area, referenceScene, formats, textBackgrounds);
 }
 
-export type CanvasNoteGeneration = number | { readonly operationId: string };
+export type { CanvasNoteGeneration } from './model';
 type ShapeObservation = { objectType?: VisitorBasicShapeType; connectionEpoch?: symbol };
 export type CanvasNoteObservation = { generation: CanvasNoteGeneration; position?: Point } & ShapeObservation;
 export type CanvasNoteGeometry = FrameBounds;
@@ -4814,7 +4814,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       || stickyContinuation.current || !active.value.trim()) return;
     const { object, value } = active;
     const { session, format } = rich;
-    const { gridAreaControls, prepareGridStickyFollower } = current.current;
+    const { gridAreaControls, prepareGridStickyFollower, notePermissions } = current.current;
+    const observed = active.noteObservation && notePermissions?.stickyEpoch
+      ? { generation: active.noteObservation.generation, epoch: notePermissions.stickyEpoch } : undefined;
     const gridId = active.stickyGridId ?? gridAreaParent(objectsById.current.get(object.id) ?? object)?.id;
     const gridFollower = gridId && gridAreaControls?.createNote
       ? prepareGridStickyFollower?.(object.id, gridId, value, gridAreaControls.observedRevision) : undefined;
@@ -4847,7 +4849,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             receipt = prepared;
           }
         } else {
-          next = await current.current.appendSticky?.(object.id, value, task.signal);
+          next = await current.current.appendSticky?.(object.id, value, task.signal, observed);
         }
       } catch (error) {
         if (gridId && error instanceof Error) failure = `Le post-it est enregistré. ${error.message}`;

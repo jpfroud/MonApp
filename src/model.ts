@@ -524,6 +524,8 @@ export type CanvasContextRequest = {
   leaveContainer?: () => void;
 };
 export type CanvasRichTextResult = boolean | 'conflict';
+export type CanvasNoteGeneration = number | { readonly operationId: string };
+export type StickyContinuationSource = { generation: CanvasNoteGeneration; epoch: symbol };
 export type CanvasTextLinkRange = { start: number; end: number; href: string };
 export type BoardRichTextLabelType = 'sticky' | 'text' | 'rect' | 'ellipse';
 export type StickyGeometry = { w: number; h: number; shape?: 'ellipse' };
@@ -555,7 +557,8 @@ export interface CanvasProps {
   submitRichText?: (objectId: string, expectedText: string | null, expectedFormat: BoardLabelTextFormat | null,
     text: string, format: BoardLabelTextFormat | null, waitForCreation?: AbortSignal) => Promise<CanvasRichTextResult>;
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;
-  appendSticky?: (sourceId: string, savedText: string, signal: AbortSignal) => Promise<BoardObject | undefined>;
+  appendSticky?: (sourceId: string, savedText: string, signal: AbortSignal, observed?: StickyContinuationSource) =>
+    BoardObject | undefined | Promise<BoardObject | undefined>;
   prepareGridStickyFollower?: (sourceId: string, areaId: string, savedText: string, observedRevision: number) =>
     (signal: AbortSignal) => Promise<{ note: BoardObject; revision: number; consume: () => boolean } | undefined>;
   onRichTextDraftChange?: (dirty: boolean) => void;
