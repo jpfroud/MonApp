@@ -364,15 +364,18 @@ a { color: inherit; }
 .panel-body { min-height: 0; padding: 14px; overflow: auto; scrollbar-width: thin; }
 .panel-search { gap: 7px; padding: 0 8px; background: #f8fafc; }
 .panel-search input { min-height: 33px; font-size: 12px; }
+.outline-active-filters { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 5px 8px; margin-top: 6px; }
+.outline-active-filters ul { display: flex; flex: 1 1 110px; flex-wrap: wrap; align-self: center; gap: 4px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.outline-active-filters li { max-width: 100%; padding: 3px 6px; border-radius: 6px; background: var(--accent-surface); color: var(--accent-strong); font-size: 12px; overflow-wrap: anywhere; }
 .outline-search-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
-.outline-search-actions .button { min-height: 32px; padding-inline: 8px; gap: 5px; font-size: 12px; font-weight: 600; border-radius: 7px; }
+.outline-active-filters .button, .outline-search-actions .button { min-height: 32px; padding-inline: 8px; gap: 5px; font-size: 12px; font-weight: 600; border-radius: 7px; }
 .outline-search-actions [aria-pressed] { flex: 1 1 auto; }
 .outline-search-actions .button[aria-pressed="true"] { border-color: #8ed5d0; background: var(--accent-surface); color: var(--accent-strong); }
 .outline-search-actions [aria-haspopup="dialog"] { min-width: 34px; }
 @media (max-width: 760px), (pointer: coarse) {
   .panel-navigation-main button, .panel-navigation-links button, .show-panel > button { min-height: 40px; }
   .panel-navigation-links .panel-navigation-more, .panel-header .icon-button { min-width: 40px; min-height: 40px; }
-  .outline-search-actions .button { min-height: 40px; min-width: 40px; }
+  .outline-active-filters .button, .outline-search-actions .button { min-height: 40px; min-width: 40px; }
 }
 .outline-search-options { display: grid; gap: 6px; min-width: 0; margin-block: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; color: var(--muted); font-size: .74rem; }
 .outline-search-options label:first-of-type:not(.checkbox-field), .outline-tag-filter, .outline-color-filter { display: grid; gap: 4px; }

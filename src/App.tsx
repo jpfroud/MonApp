@@ -2963,6 +2963,8 @@ function commitOperation(state: SyncState, operation: BoardOperation, revision: 
 }
 
 const outlinePageSize = 48;
+const outlineColorName = (value: string) => swatches.find(swatch => swatch.value === value)?.label
+  ?? (value === '#fff1a5' ? 'Jaune' : value);
 const compactBoardMedia = '(max-width: 839px)';
 const isCompactBoard = () => window.matchMedia(compactBoardMedia).matches;
 
@@ -11693,15 +11695,29 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     saveBrushPresets(user.id, next);
   }
   const replacing = replaceVisible && canEdit;
-  const exactSearch = panel === 'outline' && (replacing || outlineCase || outlineWholeWord);
+  const activeOutlineCase = panel === 'outline' && outlineCase;
+  const activeOutlineWholeWord = panel === 'outline' && outlineWholeWord;
+  const exactSearch = panel === 'outline' && (replacing || activeOutlineCase || activeOutlineWholeWord);
   const outlineQuery = panel === 'outline' && !exactSearch ? foldSearch(outlineSearch.trim()) : '';
-  const searchPattern = useMemo(() => exactSearch ? textSearchPattern(outlineSearch.trim(), outlineCase, outlineWholeWord) : null,
-    [exactSearch, outlineSearch, outlineCase, outlineWholeWord]);
+  const searchPattern = useMemo(() => exactSearch ? textSearchPattern(outlineSearch.trim(), activeOutlineCase, activeOutlineWholeWord) : null,
+    [exactSearch, outlineSearch, activeOutlineCase, activeOutlineWholeWord]);
   const activeOutlineType = panel === 'outline' ? outlineType : 'all';
   const activeOutlineTag = panel === 'outline' ? stickyTagKey(outlineTag.trim()) : '';
   const canFilterNoteColor = activeOutlineType === 'all' || activeOutlineType === 'sticky';
   const activeOutlineColor = panel === 'outline' && canFilterNoteColor ? outlineColor : '';
   const activeOutlineEditor = noteEditorScope && noteEditorFiltersActive ? outlineEditor : '';
+  const hasActiveOutlineFilters = activeOutlineType !== 'all' || activeOutlineTag || activeOutlineColor || activeOutlineEditor
+    || activeOutlineCase || activeOutlineWholeWord;
+  function clearOutlineFilters() {
+    setOutlineType('all');
+    setOutlineTag('');
+    setOutlineColor('');
+    setOutlineEditor('');
+    setOutlineCase(false);
+    setOutlineWholeWord(false);
+    setOutlinePage(1);
+    outlineSearchInput.current?.focus();
+  }
   const [noteEditorIds, outlineEditors] = useMemo(() => {
     const ids = new Map<string, string>();
     const choices = new Map<string, { name: string; count: number }>();
@@ -14424,6 +14440,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             if (replacing || !compactBoard) selectAndCenter(id, replacing ? 'outline' : 'properties');
             else revealOutlineResult(id);
           }}/></label>
+          {hasActiveOutlineFilters && <div className="outline-active-filters">
+            <ul aria-label="Filtres actifs" role="list">
+              {activeOutlineType !== 'all' && <li>{objectLabels[activeOutlineType]}</li>}
+              {activeOutlineTag && <li>Étiquette «{outlineTag.trim()}»</li>}
+              {activeOutlineColor && <li>Couleur {outlineColorName(activeOutlineColor)}</li>}
+              {activeOutlineEditor && <li>Dernier éditeur · {outlineEditors.get(activeOutlineEditor)?.name ?? noteEditorName(undefined)}</li>}
+              {activeOutlineCase && <li>Respecter la casse</li>}
+              {activeOutlineWholeWord && <li>Mot entier</li>}
+            </ul>
+            <button type="button" className="button button-secondary" onClick={clearOutlineFilters}>Effacer les filtres</button>
+          </div>}
           <div className="outline-search-actions" role="group" aria-label="Outils du plan">
             <button type="button" className="button button-secondary" aria-pressed={outlineFilters}
               onClick={() => showOutlineFilters(current => !current)}>
@@ -14462,13 +14489,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               onChange={event => { setOutlineColor(event.currentTarget.value); setOutlinePage(1); }}>
               <option value="">Toutes les couleurs</option>
               {[...outlineColors].sort(([first], [second]) => first.localeCompare(second)).map(([value, count]) =>
-                <option key={value} value={value}>{swatches.find(swatch => swatch.value === value)?.label
-                  ?? (value === '#fff1a5' ? 'Jaune' : value)} · {count}</option>)}
+                <option key={value} value={value}>{outlineColorName(value)} · {count}</option>)}
             </select></label>}
             {noteEditorScope && (noteEditorSnapshot || outlineEditor) && <label className="outline-color-filter">
               Dernier éditeur<select value={outlineEditor} onChange={event => { setOutlineEditor(event.currentTarget.value); setOutlinePage(1); }}>
                 <option value="">Tous les éditeurs</option>
-                {outlineEditor && !outlineEditors.has(outlineEditor) && <option value={outlineEditor}>Attribution indisponible</option>}
+                {outlineEditor && !outlineEditors.has(outlineEditor) && <option value={outlineEditor}>{noteEditorName(undefined)}</option>}
                 {[...outlineEditors].sort(([, a], [, b]) => a.name.localeCompare(b.name, 'fr')).map(([key, { name, count }]) =>
                   <option key={key} value={key}>{name} · {count}</option>)}
               </select>

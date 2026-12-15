@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, presentationOutlinePanel, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, presentationOutlinePanel, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const plan = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
@@ -296,6 +296,69 @@ test('desktop search keeps Properties and its focus when a unique result is acti
   await expect.poll(() => view()?.x).toBeCloseTo(marker.x + marker.w / 2, 1);
 });
 
+test('a reader can explain and clear hidden filters with the keyboard', async ({ browser, page, baseURL }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const owner = await browser.newPage({ baseURL });
+  const readerEmail = await registerByApi(page, 'Camille Lecture');
+  let boardId;
+  try {
+    await registerByApi(owner, 'Jules Propriétaire');
+    const objects = [
+      { id: randomUUID(), type: 'rect', text: 'Livraison', x: 360, y: 120, w: 200, h: 130 },
+      { id: randomUUID(), type: 'sticky', text: 'Préparation', x: 80, y: 60, w: 140, h: 110 },
+    ];
+    const imported = await owner.request.post('/api/boards/import', { data: { name: 'Recherche en lecture', objects } });
+    expect(imported.status()).toBe(201);
+    boardId = (await imported.json()).board.id;
+    await grantByApi(owner, boardId, readerEmail, 'viewer');
+  } finally { await owner.close(); }
+
+  const views = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(payload.toString());
+      if (message.type === 'view') views.push(message.view);
+    });
+  });
+  await page.goto(`/?board=${boardId}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const path = `/api/boards/${boardId}`;
+  const before = await (await page.request.get(path)).json();
+  const search = boardSearch(page);
+  await page.getByTestId('board-canvas').press('Control+f');
+  await search.fill('Livraison');
+  await search.press('Enter');
+  await expect.poll(() => views.at(-1)?.x).toBeCloseTo(460, 1);
+  const selectedView = views.at(-1);
+  await page.getByTestId('board-canvas').press('Control+f');
+
+  const filters = button(plan(page), 'Filtres');
+  await filters.press('Enter');
+  const type = plan(page).getByRole('combobox', { name: 'Type d’objet' });
+  await type.selectOption('sticky');
+  await plan(page).getByRole('checkbox', { name: 'Respecter la casse' }).check();
+  await filters.press('Enter');
+  await expect(type).toBeHidden();
+  await expect(plan(page).getByText('Aucun objet correspondant.')).toBeVisible();
+  await expect(plan(page).getByRole('list', { name: 'Filtres actifs' }).getByRole('listitem')).toHaveText(['Note', 'Respecter la casse']);
+  await search.focus();
+  await page.keyboard.press('Tab');
+  await expect(button(plan(page), 'Effacer les filtres')).toBeFocused();
+  await page.keyboard.press('Enter');
+
+  await expect(search).toHaveValue('Livraison');
+  await expect(search).toBeFocused();
+  await expect(filters).toHaveAttribute('aria-pressed', 'false');
+  await expect(plan(page).locator('.outline-list .is-selected')).toContainText('Livraison');
+  await expect(button(plan(page), 'Remplacer du texte')).toHaveCount(0);
+  expect(views.at(-1)).toEqual(selectedView);
+  const after = await (await page.request.get(path)).json();
+  expect(after.revision).toBe(before.revision);
+  expect(after.objects).toEqual(before.objects);
+});
+
 test.describe('touch', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
@@ -310,6 +373,76 @@ test.describe('touch', () => {
     const hand = button(tools(page), 'Déplacer la vue (H)');
     await hand.tap();
     await expect(hand).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('clearing filters by touch keeps the replacement draft and returns to page one', async ({ page }, testInfo) => {
+    await registerByApi(page, 'Malo Recherche');
+    const tag = 'atelier-de-livraison-sans-espace';
+    const notes = Array.from({ length: 49 }, (_, index) => ({
+      id: randomUUID(), type: 'sticky', text: `Livraison ${index + 1}`, tags: [tag], fill: '#fff1a5',
+      x: (index % 7) * 160, y: Math.floor(index / 7) * 120, w: 140, h: 110,
+    }));
+    const shape = { id: randomUUID(), type: 'rect', text: 'Livraison complémentaire', x: -180, y: 0, w: 140, h: 110 };
+    const imported = await page.request.post('/api/boards/import', {
+      data: { name: 'Recherche paginée', objects: [shape, ...notes] },
+    });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    const before = await (await page.request.get(path)).json();
+    await page.goto(`/?board=${board.id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await button(page, 'Rechercher').tap();
+    const panel = plan(page);
+    const search = boardSearch(page);
+    await search.fill('Livraison');
+    const replace = button(panel, 'Remplacer du texte');
+    await replace.tap();
+    const replacement = panel.getByRole('textbox', { name: 'Remplacer par' });
+    await replacement.fill('Livraison finale');
+    const filters = button(panel, 'Filtres');
+    await filters.tap();
+    const type = panel.getByRole('combobox', { name: 'Type d’objet' });
+    const color = panel.getByRole('combobox', { name: 'Couleur du post-it' });
+    const editor = panel.getByRole('combobox', { name: 'Dernier éditeur' });
+    const wholeWord = panel.getByRole('checkbox', { name: 'Mot entier' });
+    const tagFilter = panel.getByRole('textbox', { name: 'Étiquette exacte' });
+    await type.selectOption('sticky');
+    await tagFilter.fill(tag);
+    await color.selectOption('#fff1a5');
+    await editor.selectOption({ label: 'Attribution indisponible · 49' });
+    await wholeWord.check();
+    await filters.tap();
+    const paging = panel.getByRole('navigation', { name: 'Pages des objets' });
+    await button(paging, 'Page suivante').tap();
+    await expect(paging).toContainText('Page 2 / 2');
+
+    const activeFilters = panel.getByRole('list', { name: 'Filtres actifs' });
+    await expect(activeFilters.getByRole('listitem')).toHaveText([
+      'Note', `Étiquette «${tag}»`, 'Couleur Jaune', 'Dernier éditeur · Attribution indisponible', 'Mot entier',
+    ]);
+    const clear = button(panel, 'Effacer les filtres');
+    const bounds = await clear.boundingBox();
+    expect(bounds.height).toBeGreaterThanOrEqual(40);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+    if (testInfo.project.name === 'chromium') await panel.screenshot({ path: testInfo.outputPath('filtres-actifs-etroit.png') });
+    await clear.tap();
+    await expect(activeFilters).toHaveCount(0);
+    await expect(search).toHaveValue('Livraison');
+    await expect(search).toBeFocused();
+    await expect(replace).toHaveAttribute('aria-pressed', 'true');
+    await expect(replacement).toHaveValue('Livraison finale');
+    await expect(paging).toContainText('Page 1 / 2');
+    await expect(panel.locator('.outline-list')).toContainText(shape.text);
+    await filters.tap();
+    await expect(type).toHaveValue('all');
+    await expect(tagFilter).toHaveValue('');
+    await expect(color).toHaveValue('');
+    await expect(editor).toHaveValue('');
+    await expect(wholeWord).not.toBeChecked();
+    const after = await (await page.request.get(path)).json();
+    expect(after.revision).toBe(before.revision);
+    expect(after.objects).toEqual(before.objects);
   });
 });
 
