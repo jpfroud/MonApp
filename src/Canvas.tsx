@@ -2968,7 +2968,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const currentView = viewport.current;
     if (currentView.x !== next.x || currentView.y !== next.y || currentView.zoom !== next.zoom) cancelZoneDrag.current?.();
     if (kind === 'wheel') initialViewEstablished.current = true;
-    const animate = kind && !(motionPreference.current ??= window.matchMedia('(prefers-reduced-motion: reduce)')).matches;
+    // WebKit can update the preference before refreshing existing MediaQueryList instances.
+    const animate = kind && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const previousZoom = animate ? cameraMotion.current?.to.zoom ?? viewport.current.zoom : viewport.current.zoom;
     if (animate) {
       cameraMotion.current = { start: performance.now(), from: viewport.current, to: next, kind };
