@@ -4,6 +4,18 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Préversion de recette a39f6b8 publiée
+
+[Préversion privée](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-a39f6b8) · [Guide OpenShift](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-a39f6b8/GUIDE-ESSAI-BASCULE.md) · [ZIP Linux amd64](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-a39f6b8/canevif-essai-ergonomie-a39f6b8.zip) · [CI GitHub](https://github.com/jpfroud/MonApp/actions/runs/49535560963). SHA source `a39f6b87c5c567a97876596f6be808e6abbf8874`. Les quatre pièces réapparaissent sur la préversion et leurs empreintes correspondent après retéléchargement. ZIP de 85 320 100 octets, SHA-256 `501d9bd7bd4c79434068b67232495cc865e77d2f8c9e5fe5dddda92fdf466374`. [Reçu GitHub](../../.local/preversion-ergonomie/RECU-GITHUB.json).
+
+Le [glisser depuis la barre](../../specs/001-tableau-collaboratif/sticky-toolbar.md) conserve les règles du canevas et le placement au clavier. Le [format du texte entier](../../specs/001-tableau-collaboratif/sticky-selection-text-format.md) s’applique depuis la sélection. Le panneau laisse l’éditeur de passages accessible, conserve le focus à l’enregistrement et signale le refus d’une liste trop longue. La préversion inclut aussi le volet simplifié, les menus du Plan et la palette Zones.
+
+Vite et TypeScript passent. [Matrice intégrée](../../.local/ergonomie-preversion.log) avec 163 passages et deux variantes tactiles réservées à Chromium. [Vérification exacte a39f6b8](../../.local/preversion-a39f6b8-nav.log) avec 87 passages sur trois moteurs. Le test de grille rouvre Propriétés sur demande et utilise la caméra courante après repli du volet. [21 tests Linux de bascule et de SSO](../../.local/preversion-ergonomie/run-96ca451a284d/PRODUIT-BASCULE.log), [bascule depuis l’image 68d187e](../../.local/preversion-ergonomie/run-96ca451a284d/BASCULE-DEUX-IMAGES.json) et [quatre rendus du ZIP](../../.local/preversion-ergonomie/run-96ca451a284d/ZIP-VERIFIE.json) réussis. Aucun secret détecté par Gitleaks ou Trivy. Trivy ne relève aucun avis élevé ou critique et produit un inventaire de 62 composants. Semgrep ne relève aucun résultat sur 466 fichiers.
+
+La procédure distingue l’amorçage coordonné d’une installation classique et la mise à jour roulante depuis 68d187e. La Route, le SCC et le PVC réels du cluster restent à vérifier. Au moment de publier, la CI a validé qualité, build, sécurité, paquet et conteneur Linux. L’intégration et les trois suites navigateur continuent. La recette globale et la qualification à 120 éditeurs restent au programme.
+
+
+
 ## 15 décembre 2026 · Actions des repères et palette Zones
 
 Le titre d’un repère cadre son objet. Le menu présente les actions autorisées en liste et en tuiles. Le clavier conserve l’extrait de consigne et revient au déclencheur avec Échap ou après une édition. [Critères](../../specs/001-tableau-collaboratif/outline-row-actions.md) · [Navigation à 340 px, liens et focus](../../.local/plan-navigation-finale.log) · [Droits, consignes et menus](../../.local/plan-roles-menus.log).
