@@ -4,6 +4,16 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Filtres visibles et première réaction
+
+Les filtres de **Rechercher** restent lisibles quand les options sont repliées. **Effacer les filtres** garde le terme et le remplacement saisi, retrouve la première page et rend le focus au champ. La [recette du volet](../../tests/browser/board-outline-focus.spec.mjs) couvre le lecteur, le clavier et le toucher à 390 px.
+
+La barre permet d’ouvrir les réactions avant le premier emoji. Échap rend le focus à la commande ou au canevas quand la note sort de la vue. La barre réserve les emplacements du cadenas d’animation et des réactions en attendant le reçu d’une nouvelle note. La [sonde WebKit avant correction](../../.local/recette-largeur-transition-dom.log) mesure un passage de 657 à 714 pixels avant l’ouverture du panneau de format. Les [36 passages après correction](../../.local/recette-sans-variation-barre.log) et [trois passages avec un reçu volontairement retardé](../../.local/recette-creation-barre-attente-recu.log) réussissent sur les trois moteurs. Le test du reçu a rejoint la [recette d’apparence](../../tests/browser/canvas-sticky-appearance.spec.mjs).
+
+La [CI complète de 545a99a](https://github.com/jpfroud/MonApp/actions/runs/49564684751) passe tous les jobs de qualité, intégration, sécurité, build et paquet Linux, les trois lots Chromium et deux lots Firefox. Le premier lot Firefox échoue sur le redimensionnement à plusieurs notes, [cas au journal](../../.local/ci-validation-545a99a/firefox-1.log). Les trois lots WebKit atteignent la limite de durée et interrompent leurs suites. CI Success reste en échec. La préversion publiée disponible pour l’essai sur OpenShift reste [recette-canevif-545a99a](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-545a99a). Les changements de ce paragraphe restent locaux.
+
+
+
 ## 15 décembre 2026 · Préversion de recette 545a99a publiée
 
 [Préversion privée](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-545a99a) · [Guide OpenShift](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-545a99a/GUIDE-ESSAI-BASCULE.md) · [ZIP Linux amd64](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-545a99a/canevif-essai-atelier-545a99a.zip). Référence `545a99a754746b00a940e3e99dc77c699b6d554c`. ZIP de 85 329 989 octets, SHA-256 `fdb1f8dd4de6aae98d4f8a92e000d74f6c835b2decc0b0135855cdd68b8eb918`. [Reçu du téléchargement GitHub vérifié](../../.local/preversion-commentaires-et-plan/run-99abbe161538/RECU-GITHUB.json).
