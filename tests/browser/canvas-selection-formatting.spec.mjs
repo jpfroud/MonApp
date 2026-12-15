@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { connectBoard } from '../product/support.mjs';
 import { grantByApi, registerByApi } from './support.mjs';
 
 const initialNote = { type: 'sticky', text: 'Préparer l’atelier', x: -118, y: -56, w: 192, h: 140, fill: '#f9e1a9' };
@@ -166,6 +167,8 @@ test('formatting follows the painted selection and stays out of inline editing a
   const lockOptions = toolbar.getByRole('button', { name: lockLabel, exact: true });
   const lockMenu = page.getByRole('menu', { name: lockLabel, exact: true });
   const lockDialog = page.getByRole('dialog', { name: 'Verrou d’animation', exact: true });
+  const place = toolbar.getByRole('button', { name: 'Déplacer la note', exact: true });
+  const cancelPlacement = page.getByRole('button', { name: 'Annuler le déplacement', exact: true });
   await expect(lockOptions).toBeEnabled();
   const commands = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
   async function checkTransforms(available) {
@@ -189,6 +192,7 @@ test('formatting follows the painted selection and stays out of inline editing a
   await page.mouse.up();
   await expect(toolbar).toBeVisible();
   await expect(lockOptions).toBeDisabled();
+  await expect(place).toBeDisabled();
   await lockOptions.press('Enter');
   await expect(lockOptions).toBeFocused();
   await expect(lockMenu).toHaveCount(0);
@@ -217,6 +221,34 @@ test('formatting follows the painted selection and stays out of inline editing a
   await expect(lockDialog.getByRole('button', { name: 'Confirmer le verrouillage', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(lockDialog).toHaveCount(0);
+
+  async function placeAt(position, width) {
+    await place.click();
+    await expect(cancelPlacement).toBeVisible();
+    const destination = await screenPoint(canvas, { x: position.x + width / 2, y: position.y + note.h / 2 });
+    await page.mouse.click(destination.x, destination.y);
+    await expect(cancelPlacement).toHaveCount(0);
+    await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject(position);
+    await expect(lockOptions).toBeEnabled();
+  }
+
+  const moved = { x: note.x + shift.x, y: note.y + shift.y };
+  const intermediate = { x: moved.x - 24, y: moved.y + 32 };
+  await placeAt(intermediate, note.w);
+  const appearance = toolbar.getByRole('button', { name: 'Apparence du post-it', exact: true });
+  await appearance.press('Enter');
+  const appearanceControls = toolbar.getByRole('group', { name: 'Apparence du post-it', exact: true });
+  const square = appearanceControls.getByRole('button', { name: 'Carré', exact: true });
+  await square.click();
+  await expect(square).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ ...intermediate, w: note.h, h: note.h });
+  await square.press('Escape');
+  await expect(appearance).toBeFocused();
+  await placeAt(moved, note.h);
+  const border = toolbar.getByRole('button', { name: 'Bordure du post-it', exact: true });
+  await border.click();
+  await expect(border).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ strokeWidth: 2 });
 
   await page.mouse.dblclick(origin.x + shift.x, origin.y + shift.y);
   await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
@@ -252,6 +284,53 @@ test('formatting follows the painted selection and stays out of inline editing a
     await reader.mouse.click(viewerPoint.x, viewerPoint.y);
     await expect(formatting(reader)).toHaveCount(0);
   } finally { await readerContext.close(); }
+});
+
+test('a concurrent edit or same-ID replacement ends two-step placement before the drop', async ({ page, baseURL }) => {
+  await registerByApi(page, 'Placement concurrent');
+  const note = { ...initialNote, id: randomUUID() };
+  const boardId = await importedBoard(page, [note]);
+  const writes = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'op' || message.type === 'op-batch') writes.push(message.type);
+    });
+  });
+  const canvas = await openBoard(page, boardId);
+  const source = await screenPoint(canvas, { x: note.x + note.w / 2, y: note.y + note.h / 2 });
+  const drop = await screenPoint(canvas, { x: 185, y: 120 });
+  const place = formatting(page).getByRole('button', { name: 'Déplacer la note', exact: true });
+  const cancel = page.getByRole('button', { name: 'Annuler le déplacement', exact: true });
+  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  expect(session).toBeTruthy();
+  const peer = connectBoard(baseURL, boardId, `${session.name}=${session.value}`);
+  try {
+    await peer.open;
+    const { draftScope } = await peer.next(message => message.type === 'snapshot');
+    async function checkRefusedDrop(operations, text) {
+      await page.mouse.click(source.x, source.y);
+      await place.click();
+      await expect(cancel).toBeVisible();
+      for (const operation of operations) {
+        peer.send({ type: 'op', draftScope, op: operation });
+        const reply = await peer.next(message => message.op?.id === operation.id || message.opId === operation.id);
+        expect(reply.type, reply.code).toBe('op');
+      }
+      await expect(cancel).toHaveCount(0);
+      await page.mouse.click(drop.x, drop.y);
+      expect(writes).toEqual([]);
+      expect(await persistedObject(page, boardId, note.id)).toMatchObject({ x: note.x, y: note.y, text });
+    }
+    const edited = 'Une note modifiée pendant le placement';
+    await checkRefusedDrop([{ id: randomUUID(), kind: 'update', objectId: note.id, patch: { text: edited } }], edited);
+    const replacement = { ...note, text: edited };
+    await checkRefusedDrop([
+      { id: randomUUID(), kind: 'delete', objectId: note.id },
+      { id: randomUUID(), kind: 'create', object: replacement },
+    ], replacement.text);
+  } finally { await peer.close(); }
 });
 
 test('formatting stays between compact canvas controls near both edges', async ({ page }) => {
