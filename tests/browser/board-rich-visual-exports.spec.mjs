@@ -57,7 +57,11 @@ async function assertRichSvg(page, bytes, full) {
       list: tags.map(item => item.textContent).filter(text => /^[12]\.$/u.test(text)),
       decorations: [...doc.querySelectorAll('g[clip-path] rect')].map(item => item.getAttribute('fill')),
       embeddedFaces: (doc.querySelector('style')?.textContent.match(/data:font\/woff2;base64,/gu) ?? []).length,
-      outside: doc.documentElement.textContent.includes('Note extérieure') };
+      outside: tags.some(label => {
+        const lines = [...label.querySelectorAll('tspan')];
+        const text = lines.length ? lines.map(line => line.textContent).join(' ') : label.textContent;
+        return text === 'Note extérieure';
+      }) };
   }, source);
   expect(layout).toMatchObject({ valid: true, font: expect.stringContaining('Canevif Noto Serif'), weight: '700', style: 'italic',
     firstColor: purple, freeColor: green, list: ['1.', '2.'], decorations: expect.arrayContaining([purple, green]), outside: full });

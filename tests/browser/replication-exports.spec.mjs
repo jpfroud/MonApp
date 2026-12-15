@@ -168,7 +168,14 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     expect(download.suggestedFilename()).toBe(`${boardName}.svg`);
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg).toContain('<svg');
-    expect(svg).toContain(marker);
+    const labels = await page.evaluate(source => {
+      const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
+      return [...doc.querySelectorAll('text')].map(label => {
+        const lines = [...label.querySelectorAll('tspan')];
+        return lines.length ? lines.map(line => line.textContent).join(' ') : label.textContent;
+      });
+    }, svg);
+    expect(labels).toContain(marker);
     expect(editorDownloads).toEqual([]);
 
     await editorContext.unroute(isSvgModule);
