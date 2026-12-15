@@ -22,6 +22,12 @@ Retour utilisateur du 15 décembre 2026. La barre doit être familière à la s�
 
 [Référence des actions dans Mural](https://support.mural.co/s/article/Customize-sticky-notes) · [Déplacer une note dans Mural](https://support.mural.co/s/article/move-and-rotate-sticky-notes) · [Cadrer une note dans Mural](https://support.mural.co/s/article/zoom-in-to-a-sticky-note) · [Choix du verrou dans Mural](https://support.mural.co/s/article/lock-and-unlock-objects)
 
+## Palette personnelle à couvrir
+
+Une personne enregistre une teinte depuis **Couleur personnalisée** et la retrouve sur un autre tableau une fois connectée au même compte. La palette peut être consultée avant d’appliquer une teinte à un objet modifiable. Remplacer ou retirer une teinte de la palette agit sur les choix futurs. Le remplissage confirmé des objets du tableau garde sa propre valeur. [Couleurs mémorisées dans Mural](https://support.mural.co/s/article/choose-custom-colors)
+
+La recette couvrira deux sessions du même compte, un autre compte sur le même tableau, l’annulation de l’application à un objet, le rôle de lecture et l’usage pendant une bascule. Les palettes appartiennent au compte. La couleur d’un objet continue de suivre les droits du tableau. Les instances de deux versions successives doivent permettre le parcours documenté pendant leur coexistence.
+
 ## Vérification du verrou du post-it
 
 TypeScript et Vite réussissent avec Node.js 24. Les 12 passages ciblés réussissent sur Chromium, Firefox et WebKit. Ils couvrent les trois rôles, le cadenas tactile, Échap à 390 pixels, la confirmation du verrou d’animation et les inspections retardées lors d’une écriture concurrente ou de l’ouverture d’un autre dialogue. [Recette](../../tests/browser/sticky-quick-actions.spec.mjs)
