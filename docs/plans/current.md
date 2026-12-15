@@ -4,6 +4,12 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Cadre épinglé présenté sous voile
+
+Le [Plan de la présentation commune](../../specs/001-tableau-collaboratif/contracts/shared-presentation-outline.md#présenter-un-cadre-sous-voile) propose **Présenter sous voile** pour un cadre racine de la séquence. Le serveur publie le cadre et le voile dans le même pas. L’animateur utilise ensuite la révélation habituelle. Le contrôle réutilise la génération du repère, le pas et l’onglet hôte, les droits et la compatibilité des participants. Le voile couvre la projection rejointe. La préparation privée reste disponible pour des objets à publier plus tard.
+
+[36 passages répétés sur Chromium, Firefox et WebKit](../../.local/cadre-voile-finale.log), dont le volet avec et sans capacité négociée. [18 tests produit sur le code intégré](../../.local/cadre-voile-produit-canonique.log), dont le serveur précédent réel et la révélation. Revue indépendante sans bloquant. La préversion publiée pour l’instant est [`recette-canevif-5a17e13`](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-5a17e13).
+
 ## 15 décembre 2026 · Pastilles de commentaires et focus
 
 Les [pastilles du canevas membre](../../specs/001-tableau-collaboratif/canvas-comment-pins.md) regroupent les fils ouverts par objet. Le déplacement, le zoom et la résolution reçue en direct mettent à jour le repère. À 390 px, les commandes flottantes et les pastilles gardent des places distinctes. Le relâchement du pincement rétablit les pastilles. Le volet ouvre le premier fil sans changer la sélection, la caméra ni la cible du brouillon. Le défilement avant la mise au point rétablit aussi la navigation depuis Activité sur WebKit.
