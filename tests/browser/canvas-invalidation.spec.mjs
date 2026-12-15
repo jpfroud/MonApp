@@ -89,7 +89,9 @@ test('offscreen edits update the outline without repainting and visible movement
     const canvas = reader.getByTestId('board-canvas');
     await expect(canvas).toHaveAttribute('data-scene-paints', /^[1-9][0-9]*$/);
     await nextPaintOpportunity(reader);
-    const emptyPixel = await pixelsAtWorldOrigin(canvas, 25);
+    // Sample the note surface above its label across system fonts.
+    const sampleY = note.y + 12;
+    const emptyPixel = await pixelsAtWorldOrigin(canvas, sampleY);
     const paintCount = await canvas.getAttribute('data-scene-paints');
 
     const movedFar = 'La note reste au loin';
@@ -99,9 +101,9 @@ test('offscreen edits update the outline without repainting and visible movement
     expect(await canvas.getAttribute('data-scene-paints')).toBe(paintCount);
 
     await patchNote({ x: -65 });
-    await expect.poll(() => pixelsAtWorldOrigin(canvas, 25)).toEqual([28, 180, 140, 255]);
+    await expect.poll(() => pixelsAtWorldOrigin(canvas, sampleY)).toEqual([28, 180, 140, 255]);
     await patchNote({ x: -4200 });
-    await expect.poll(() => pixelsAtWorldOrigin(canvas, 25)).toEqual(emptyPixel);
+    await expect.poll(() => pixelsAtWorldOrigin(canvas, sampleY)).toEqual(emptyPixel);
 
     const left = { id: randomUUID(), type: 'rect', x: -1900, y: -40, w: 80, h: 80 };
     const right = { ...left, id: randomUUID(), x: 1900 };
