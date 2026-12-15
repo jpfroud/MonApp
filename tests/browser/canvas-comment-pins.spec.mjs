@@ -1,0 +1,252 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
+
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const panel = page => page.getByRole('complementary', { name: 'Commentaires', exact: true });
+const pins = page => page.getByTestId('canvas-comment-pin');
+const pin = (page, object) => pins(page).and(page.locator(`[data-object-id="${object.id}"]`));
+const message = (page, text) => panel(page).locator('.comment-message').filter({ hasText: text });
+
+function pinName(count) {
+  return new RegExp(`^Ouvrir ${count} fil${count === 1 ? '' : 's'} de commentaires(?: sur «[^»]+»)?$`);
+}
+
+async function fixture(page) {
+  const first = { id: randomUUID(), type: 'sticky', text: 'Préparer l’accueil', x: -210, y: -108, w: 168, h: 126, fill: '#f9e1a9' };
+  const second = { ...first, id: randomUUID(), text: 'Répartir les essais', x: 120, y: 82, fill: '#d6e5f4' };
+  const response = await page.request.post('/api/boards/import', {
+    data: { name: 'Coordination de l’atelier', objects: [first, second] },
+  });
+  expect(response.status()).toBe(201);
+  const { board } = await response.json();
+  const path = `/api/boards/${board.id}`;
+  const startView = await page.request.put(`${path}/start-view`, { data: { x: 0, y: 0, zoom: 1 } });
+  expect(startView.ok()).toBe(true);
+  return { board, path, first, second };
+}
+
+async function open(page, board) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const closePanel = button(page, 'Fermer le volet');
+  if (await closePanel.isVisible()) await closePanel.click();
+  await expect(page.getByRole('button', { name: /^Niveau de zoom/ })).toHaveText('100%');
+  return page.getByTestId('board-canvas');
+}
+
+async function postComment(page, path, text, object, root) {
+  const response = await page.request.post(`${path}/comments`, {
+    data: { text, objectId: object?.id, parentId: root?.id },
+  });
+  expect(response.status()).toBe(201);
+  return (await response.json()).comment;
+}
+
+async function resolveComment(page, path, comment, resolved) {
+  const response = await page.request.patch(`${path}/comments/${comment.id}`, { data: { resolved } });
+  expect(response.ok()).toBe(true);
+  const updated = (await response.json()).comment;
+  expect(updated.resolved).toBe(resolved);
+  return updated;
+}
+
+async function noteCenter(canvas, note) {
+  const bounds = await canvas.boundingBox();
+  expect(bounds).toBeTruthy();
+  return { x: bounds.x + bounds.width / 2 + note.x + note.w / 2,
+    y: bounds.y + bounds.height / 2 + note.y + note.h / 2 };
+}
+
+function paintedBounds(canvas, fill) {
+  const color = [1, 3, 5].map(offset => Number.parseInt(fill.slice(offset, offset + 2), 16));
+  return canvas.evaluate((surface, [red, green, blue]) => {
+    const { width, height } = surface;
+    const pixels = surface.getContext('2d').getImageData(0, 0, width, height).data;
+    let left = width, top = height, right = -1, bottom = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const index = (y * width + x) * 4;
+        if (pixels[index] !== red || pixels[index + 1] !== green || pixels[index + 2] !== blue || pixels[index + 3] !== 255) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+    }
+    if (right < 0) return null;
+    const box = surface.getBoundingClientRect();
+    return { x: box.x + left * box.width / width, y: box.y + top * box.height / height,
+      width: (right + 1 - left) * box.width / width, height: (bottom + 1 - top) * box.height / height };
+  }, color);
+}
+
+function rightEdgeOffset(marker, painted) {
+  return { x: marker.x - painted.x - painted.width,
+    y: marker.y + marker.height / 2 - painted.y - painted.height / 2 };
+}
+
+test('un lecteur ouvre les fils au clavier et retrouve le focus après une résolution en direct', async ({ page, browser, baseURL }, testInfo) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Camille Atelier'), registerByApi(reader, 'Alex Lecture')]);
+    const { board, path, first, second } = await fixture(page);
+    await grantByApi(page, board.id, email, 'viewer');
+    const closed = await postComment(page, path, 'Les horaires sont confirmés.', second);
+    await resolveComment(page, path, closed, true);
+    await postComment(page, path, 'Rappel général pour les participants.');
+    const canvas = await open(reader, board);
+    const firstThread = await postComment(page, path, 'Qui prépare les documents ?', first);
+    const reply = await postComment(page, path, 'Je peux préparer les documents.', first, firstThread);
+    const secondThread = await postComment(page, path, 'Quel matériel faut-il apporter ?', first);
+    const trigger = pin(reader, first);
+    await expect(trigger).toBeVisible();
+    await expect(trigger).toHaveRole('button');
+    await expect(trigger).toHaveAccessibleName(pinName(2));
+    await expect(pin(reader, second)).toHaveCount(0);
+    await expect(pins(reader).filter({ visible: true })).toHaveCount(1);
+
+    await canvas.focus();
+    for (let step = 0; step < 12 && !await trigger.evaluate(element => element === document.activeElement); step++) {
+      await reader.keyboard.press('Tab');
+    }
+    await expect(trigger).toBeFocused();
+    if (testInfo.project.name === 'chromium') {
+      await reader.screenshot({ path: testInfo.outputPath('fils-sur-le-canevas.png') });
+    }
+    await reader.keyboard.press('Enter');
+    const firstMessage = message(reader, firstThread.text);
+    await expect(firstMessage).toBeFocused();
+    await expect(panel(reader).getByRole('textbox', { name: 'Commentaire', exact: true })).toHaveCount(0);
+    await expect(button(panel(reader), 'Résoudre')).toHaveCount(0);
+    await expect(button(panel(reader), 'Répondre')).toHaveCount(0);
+
+    await resolveComment(page, path, firstThread, true);
+    await expect(trigger).toHaveAccessibleName(pinName(1));
+    await expect(firstMessage).toBeFocused();
+    await reader.keyboard.press('Escape');
+    await expect(panel(reader)).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+
+    await reader.keyboard.press('Space');
+    const secondMessage = message(reader, secondThread.text);
+    await expect(secondMessage).toBeFocused();
+    await resolveComment(page, path, secondThread, true);
+    await expect(trigger).toHaveCount(0);
+    await expect(secondMessage).toBeFocused();
+    await button(panel(reader), 'Fermer le volet').click();
+    await expect(canvas).toBeFocused();
+
+    const reopened = await resolveComment(page, path, firstThread, false);
+    await expect(trigger).toHaveAccessibleName(pinName(1));
+    const deletion = await page.request.delete(`${path}/comments/${reopened.id}?expectedVersion=${reopened.version}`);
+    expect(deletion.ok()).toBe(true);
+    await trigger.click();
+    await expect(message(reader, 'Commentaire supprimé')).toBeFocused();
+    await expect(message(reader, reply.text)).toBeVisible();
+  } finally { await context.close(); }
+});
+
+test('une pastille suit le post-it après un déplacement distant et reste ancrée au zoom', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Camille Déplacements'), registerByApi(reader, 'Alex Observation')]);
+    const { board, path, first } = await fixture(page);
+    await grantByApi(page, board.id, email, 'viewer');
+    await postComment(page, path, 'Vérifier la liste de matériel.', first);
+    const [ownerCanvas, canvas] = await Promise.all([open(page, board), open(reader, board)]);
+    const trigger = pin(reader, first);
+    await expect(trigger).toBeVisible();
+    const before = await trigger.boundingBox();
+    const paintedBefore = await paintedBounds(canvas, first.fill);
+    expect(before && paintedBefore).toBeTruthy();
+    const offset = rightEdgeOffset(before, paintedBefore);
+    expect(offset.x).toBeGreaterThan(0);
+    expect(offset.x).toBeLessThan(before.width);
+    expect(Math.abs(offset.y)).toBeLessThanOrEqual(1);
+
+    const from = await noteCenter(ownerCanvas, first);
+    const shift = { x: 138, y: 48 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    try { await page.mouse.move(from.x + shift.x, from.y + shift.y, { steps: 6 }); }
+    finally { await page.mouse.up(); }
+    await expect.poll(async () => {
+      const current = await trigger.boundingBox();
+      return current && { x: Math.round(current.x - before.x), y: Math.round(current.y - before.y) };
+    }).toEqual(shift);
+    const paintedAfter = await paintedBounds(canvas, first.fill);
+    expect(paintedAfter).toEqual({ ...paintedBefore, x: paintedBefore.x + shift.x, y: paintedBefore.y + shift.y });
+
+    const zoom = reader.getByRole('button', { name: /^Niveau de zoom/ });
+    await zoom.click();
+    await reader.getByRole('menuitemradio', { name: '150 %', exact: true }).click();
+    await expect(zoom).toHaveText('150%');
+    await expect.poll(async () => {
+      const painted = await paintedBounds(canvas, first.fill);
+      const marker = await trigger.boundingBox();
+      if (!painted || !marker) return Infinity;
+      const zoomedOffset = rightEdgeOffset(marker, painted);
+      return Math.max(Math.abs(painted.width - paintedAfter.width * 1.5),
+        Math.abs(zoomedOffset.x - offset.x), Math.abs(zoomedOffset.y - offset.y));
+    }).toBeLessThanOrEqual(1.5);
+
+    await canvas.hover();
+    await reader.mouse.wheel(1500, 0);
+    await expect(trigger).toBeHidden();
+    await reader.mouse.wheel(-1500, 0);
+    await expect(trigger).toBeVisible();
+  } finally { await context.close(); }
+});
+
+test('consulter le fil d’un autre objet préserve la cible du brouillon', async ({ page }) => {
+  await registerByApi(page, 'Camille Commentaires');
+  const { board, path, first, second } = await fixture(page);
+  const thread = await postComment(page, path, 'L’ordre des essais est-il définitif ?', second);
+  const canvas = await open(page, board);
+  const point = await noteCenter(canvas, first);
+  await page.mouse.click(point.x, point.y, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Commenter la note', exact: true }).click();
+  const compose = panel(page).getByRole('textbox', { name: 'Commentaire', exact: true });
+  await expect(compose).toBeFocused();
+  const draft = 'Les documents d’accueil sont prêts.';
+  await compose.fill(draft);
+  const zoom = page.getByRole('button', { name: /^Niveau de zoom/ });
+  await expect(zoom).toHaveText('100%');
+  await pin(page, second).click();
+  await expect(message(page, thread.text)).toBeFocused();
+  await expect(compose).toHaveValue(draft);
+  await expect(zoom).toHaveText('100%');
+
+  const posted = page.waitForResponse(response => new URL(response.url()).pathname === `${path}/comments`
+    && response.request().method() === 'POST');
+  await button(panel(page), 'Publier').click();
+  const response = await posted;
+  expect(response.status()).toBe(201);
+  expect((await response.json()).comment).toMatchObject({ objectId: first.id, text: draft });
+  await expect(pin(page, first)).toHaveAccessibleName(pinName(1));
+  await panel(page).getByRole('checkbox', { name: 'Objet sélectionné uniquement', exact: true }).check();
+  await expect(message(page, draft)).toBeVisible();
+  await expect(message(page, thread.text)).toHaveCount(0);
+});
+
+test('l’aperçu d’une version conserve un canevas sans pastille du tableau courant', async ({ page }) => {
+  await registerByApi(page, 'Camille Versions');
+  const { board, path, first } = await fixture(page);
+  await postComment(page, path, 'Relire la fiche de préparation.', first);
+  const saved = await page.request.post(`${path}/versions`, { data: { name: 'Avant l’atelier' } });
+  expect(saved.status()).toBe(201);
+  await open(page, board);
+  await expect(pin(page, first)).toBeVisible();
+
+  await openBoardHistory(page);
+  await button(page, 'Aperçu de la version Avant l’atelier').click();
+  const preview = page.getByRole('dialog', { name: 'Avant l’atelier', exact: true });
+  await expect(preview.getByTestId('board-canvas')).toBeVisible();
+  await expect(pins(preview)).toHaveCount(0);
+  await button(preview, 'Fermer').click();
+  await expect(pin(page, first)).toBeVisible();
+});
