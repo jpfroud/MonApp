@@ -170,6 +170,7 @@ test.describe('compact touch controls', () => {
     expect(surface).toBeTruthy();
     await canvas.tap({ position: { x: surface.width / 2, y: surface.height / 2 } });
     const color = button(page, 'Couleur du post-it');
+    await expect(color.locator('.sticky-color-chip')).toHaveCSS('background-color', 'rgb(255, 241, 165)');
     await color.tap();
     await button(page, 'Appliquer la couleur Menthe').tap();
     await expect(color).toHaveAttribute('aria-expanded', 'false');

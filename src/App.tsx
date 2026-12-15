@@ -2303,7 +2303,8 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
     apply: <K extends StickyTypographyField>(field: K, value: NonNullable<BoardObject[K]>) => void };
   noteFills?: { activeColor: string | null; disabled: boolean; change: (value: string) => void };
 }) {
-  const activeColor = ((object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color).toLowerCase();
+  const activeColor = (object?.type === 'sticky' ? objectBodyFill(object)
+    : (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color).toLowerCase();
   const bold = typography?.bold ?? (object?.fontWeight === 'bold');
   const italic = typography?.italic ?? (object?.fontStyle === 'italic');
   return <div className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
