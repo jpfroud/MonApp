@@ -35,6 +35,9 @@ test('keyboard-built mind-map branches stay attached when a node moves and throu
     await field.press('End');
     await field.press('Shift+Enter');
     await page.keyboard.insertText('Besoins');
+    const childText = 'Retours équipe\nBesoins';
+    await expect(field).toHaveValue(childText);
+    await expect(page.getByRole('group', { name: 'Mise en forme du texte', exact: true })).toBeVisible();
     await field.press('Enter');
     await expect(field).toBeFocused();
     await expect(field).toHaveValue('');
@@ -50,7 +53,7 @@ test('keyboard-built mind-map branches stay attached when a node moves and throu
     const objects = await persisted();
     expect(objects.map(object => object.type)).toEqual(['rect', 'rect', 'rect']);
     const root = objects.find(object => object.text === 'Stratégie');
-    const child = objects.find(object => object.text === 'Retours équipe\nBesoins');
+    const child = objects.find(object => object.text === childText);
     const sibling = objects.find(object => object.id !== root.id && object.id !== child.id);
     expect(root.mindMapParentId).toBeNull();
     expect(child.mindMapParentId).toBe(root.id);

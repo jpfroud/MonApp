@@ -2068,7 +2068,7 @@ interface SyncState {
   richTextEpoch: number;
   richTextWrite?: RichTextWrite;
   richTextAttempt?: RichTextAttempt;
-  richTextLocalCreations: Map<string, { operationId: string; revision: number }>;
+  richTextLocalCreations: Map<string, { operationId: string; revision: number; optimistic: WeakRef<BoardObject> }>;
   awaitingCommit: Set<string>;
   pendingByObject: Map<string, Map<string, BoardOperation>>;
   pendingBatches: Map<string, PendingBatch>;
@@ -5262,8 +5262,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             if (documentEditIdentity.current?.id === objectId) documentEditIdentity.current = { id: objectId, incarnation: {} };
             retireSyncedObject(objectId);
             state.richTextLocalCreations.delete(objectId);
-            if (operation.kind === 'create' && richTextLabel(operation.object) && state.pending.has(operation.id)) {
-              state.richTextLocalCreations.set(objectId, { operationId: operation.id, revision });
+            const pending = state.pending.get(operation.id);
+            if (operation.kind === 'create' && richTextLabel(operation.object) && pending?.kind === 'create') {
+              state.richTextLocalCreations.set(objectId, { operationId: operation.id, revision, optimistic: new WeakRef(pending.object) });
             }
           }
           const previousFormat = state.richTextFormats.get(objectId);
@@ -7752,15 +7753,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const observed = scene.observedRevision ?? initialSnapshot.revision;
     const pendingCreation = Array.from(sync.pendingByObject.get(draftObjectId)?.values() ?? [])
       .find(operation => operation.kind === 'create');
+    const confirmedCreation = sync.richTextLocalCreations.get(draftObjectId);
+    const optimistic = confirmedCreation?.optimistic.deref();
+    // La confirmation peut arriver avant l’ouverture de l’éditeur sur la scène optimiste.
+    const creationId = pendingCreation?.id ?? (confirmedCreation && confirmedCreation.revision > observed
+      && optimistic && scene.objects.includes(optimistic) ? confirmedCreation.operationId : undefined);
     return async (objectId, expectedText, expectedFormat, text, format, waitForCreation) => {
       const draftScope = sync.draftScope;
       if (!view.scope || !draftScope || objectId !== draftObjectId || waitForCreation?.aborted) return false;
-      if (waitForCreation && pendingCreation && sync.pending.has(pendingCreation.id)) {
-        if (!await waitForStickyCreation(sync, pendingCreation.id, waitForCreation)
+      if (waitForCreation && creationId && sync.pending.has(creationId)) {
+        if (!await waitForStickyCreation(sync, creationId, waitForCreation)
           || waitForCreation.aborted || sync.draftScope !== draftScope || richTextView.current !== view) return false;
       }
       const creation = sync.richTextLocalCreations.get(objectId);
-      const observedRevision = pendingCreation ? (creation?.operationId === pendingCreation.id ? creation.revision : undefined) : observed;
+      const observedRevision = creationId ? (creation?.operationId === creationId ? creation.revision : undefined) : observed;
       if (observedRevision === undefined) return false;
       const before = { text: expectedText, format: expectedFormat };
       const after = { text: text === (expectedText ?? '') ? expectedText : text, format };
@@ -7781,7 +7787,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       return true;
     };
-  }, [initialSnapshot.revision, scene.observedRevision, sync, writeRichText]);
+  }, [initialSnapshot.revision, scene.objects, scene.observedRevision, sync, writeRichText]);
 
   const submitRichText = useCallback<NonNullable<CanvasProps['submitRichText']>>((objectId, ...args) =>
     beginRichText(objectId)(objectId, ...args), [beginRichText]);
