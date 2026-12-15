@@ -186,6 +186,13 @@
   }
 }
 
+@media (max-width: 375px) {
+  .selection-formatting--note :is(.selection-formatting__note-size, .selection-formatting__note-actions) {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+}
+
 .selection-formatting__text {
   gap: 2px;
   padding-inline-start: 4px;

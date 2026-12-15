@@ -93,6 +93,45 @@ test.describe('portrait tactile à 390 × 844', () => {
   });
 });
 
+test.describe('format du texte en portrait tactile', () => {
+  test.use({ hasTouch: true, reducedMotion: 'reduce' });
+
+  for (const [width, height] of [[360, 800], [390, 844]]) {
+    test(`le format du texte laisse lire le post-it à ${width} × ${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const note = { x: -108, y: -52, w: 216, h: 128, text: 'Atelier de mardi\nValider les décisions', fontSize: 17 };
+      const { canvas, position } = await openBoard(page, note);
+      const surface = await canvas.boundingBox();
+      const textTop = surface.y + position.y - 24;
+      const textBottom = textTop + 48;
+      await canvas.tap({ position });
+      const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+      const fontSize = toolbar.getByRole('group', { name: 'Taille du texte', exact: true });
+      const move = button(toolbar, 'Déplacer la note');
+      await expect.poll(async () => {
+        const [size, handle] = await Promise.all([fontSize.boundingBox(), move.boundingBox()]);
+        return size && handle && size.y < handle.y + handle.height && handle.y < size.y + size.height;
+      }).toBe(true);
+
+      const format = button(toolbar, 'Format du texte');
+      await format.tap();
+      const search = button(page.locator('.show-panel'), 'Rechercher');
+      const panel = toolbar.getByRole('group', { name: 'Mise en forme du texte', exact: true });
+      const font = panel.getByRole('combobox', { name: 'Police', exact: true });
+      await expect(font).toBeFocused();
+      await expect(button(panel, 'Modifier le texte')).toBeInViewport({ ratio: 1 });
+      await expectUnobstructedToolbar(toolbar, search);
+      await expect.poll(async () => {
+        const bar = await toolbar.boundingBox();
+        return bar && (bar.y + bar.height <= textTop || bar.y >= textBottom);
+      }).toBe(true);
+      await font.press('Escape');
+      await expect(panel).toHaveCount(0);
+      await expect(format).toBeFocused();
+    });
+  }
+});
+
 test('en paysage compact, les commandes d’apparence restent visibles et rendent le focus à leur bouton', async ({ page }) => {
   await page.setViewportSize({ width: 810, height: 390 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
