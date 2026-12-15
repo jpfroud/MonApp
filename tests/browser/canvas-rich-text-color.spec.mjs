@@ -98,6 +98,7 @@ for (const { name, fill, blueInk } of stickyPalettes) {
         if (await properties.isVisible()) await button(properties, 'Fermer le volet').click();
         const selected = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
         await button(selected, 'Format du texte').press('Enter');
+        await button(selected, 'Modifier le texte').click();
         await expect(field).toBeFocused();
       }
 

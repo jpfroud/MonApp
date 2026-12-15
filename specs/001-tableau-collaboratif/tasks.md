@@ -432,3 +432,8 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Vérifier le zoom, le dock à 701 et 839 px et l’annulation du glisser après un changement de vue. Attendre la confirmation de la création et de la grille avant de vérifier l’annulation.
 
 [Critères](zone-palette.md) · [Recette](../../tests/browser/zone-palette.spec.mjs)
+
+## Formatage direct du texte d’un post-it
+
+- [x] Proposer les choix sur le texte entier dans la barre flottante, conserver l’éditeur de passages et reprendre l’écriture de texte enrichi avec ses contrôles et son historique. [Critères](sticky-selection-text-format.md)
+- [x] Vérifier le formatage, les liens, l’annulation, la concurrence et les droits sur les trois navigateurs de référence.

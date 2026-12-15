@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const origin = 'https://rich-text-recipe.example.test';
@@ -70,10 +70,12 @@ test('a reader opens a linked passage deliberately and removing it keeps the oth
     await Promise.all([page.goto(focusedBoard), reader.goto(focusedBoard)]);
     for (const view of [page, reader]) await expect(view.locator('#connection-status')).toContainText('En direct');
 
-    const destination = page.getByRole('region', { name: 'Lien associé', exact: true });
+    const properties = await showObjectProperties(page, 'Étiquettes, liens et actions');
+    const destination = properties.getByRole('region', { name: 'Lien associé', exact: true });
     await destination.getByRole('textbox', { name: 'Lien associé', exact: true }).fill(linkToNote);
     await button(destination, 'Enregistrer le lien').click();
-    const objectLink = reader.getByRole('link', { name: /^Ouvrir le lien associé/u });
+    const readerProperties = await showObjectProperties(reader, 'Étiquettes, liens et actions');
+    const objectLink = readerProperties.getByRole('link', { name: /^Ouvrir le lien associé/u });
     await expect(objectLink).toHaveAttribute('href', linkToNote);
 
     const field = page.getByTestId('canvas-text-editor');

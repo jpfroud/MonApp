@@ -226,6 +226,40 @@
   border-top: 1px solid #e3eaf0;
 }
 
+.sticky-selection-text-format {
+  order: 3;
+  flex: 1 1 100%;
+  min-width: 0;
+  padding-top: 3px;
+  border-top: 1px solid #e3eaf0;
+}
+
+.sticky-selection-text-format .monapp-rich-text-toolbar {
+  position: static;
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+  padding: 2px;
+  border: 0;
+  box-shadow: none;
+}
+
+.selection-formatting .sticky-selection-text-format button {
+  width: auto;
+  height: auto;
+  padding-inline: 5px;
+}
+
+.selection-formatting .sticky-selection-text-format .monapp-rich-text-toolbar__edit {
+  background: #e8f4f3;
+  font-size: .79rem;
+}
+
+@media (pointer: coarse) {
+  .sticky-selection-text-format .monapp-rich-text-toolbar :is(button, select, label) { min-height: 40px; }
+  .selection-formatting .sticky-selection-text-format button { min-width: 38px; }
+}
+
 .selection-formatting .sticky-colors-panel .selection-formatting__color {
   width: 32px;
   height: 34px;

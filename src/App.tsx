@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { Accessibility, ListFilter, Replace, Shapes } from 'lucide-react';
 import { PictogramColors } from './PictogramPalette';
@@ -98,6 +98,9 @@ import { isConversionShapeType, isConvertibleBoardObject, isShapeConversionSourc
 import { isDragCopySource, noteDragBatchType } from '../server/note-drag.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
+import { BoardRichTextToolbar } from './BoardRichTextToolbar';
+import { normalizeBoardRichTextLines } from './board-rich-text-layout';
+import { toggleBoardRichTextList } from './board-rich-text-list-edit';
 import { chartSearchText, readBoardChart } from './board-chart-view';
 import { boardDocumentPreview } from './board-document-preview';
 import type { BoardClassification, ClassificationLabel } from './board-classification';
@@ -121,7 +124,7 @@ import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, conn
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { readCanvasWheelMode, saveCanvasWheelMode } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
-import { colorInput, objectBodyFill } from './canvas-object-style';
+import { canvasInk, colorInput, objectBodyFill } from './canvas-object-style';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
@@ -2318,13 +2321,24 @@ function SelectionActionButton({ className, title, label, pressed, disabled, cha
     {...bindPress(change, disabled)}>{children}</button>;
 }
 
-function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, formatText, textAlignment, textBackgroundControl, noteActions, noteSizeControls, noteAppearance, sketchAction, frameControls, menuAction, noteFills, typography, selectionKey }: {
+type StickySelectionTextFormat = {
+  key: string;
+  text: string;
+  format: BoardLabelTextFormat | null;
+  ink: { foreground: string; background: string; surface: string };
+  lists: boolean;
+  busy: boolean;
+  apply: (format: BoardLabelTextFormat | null) => void;
+};
+
+function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, formatText, stickyTextFormat, textAlignment, textBackgroundControl, noteActions, noteSizeControls, noteAppearance, sketchAction, frameControls, menuAction, noteFills, typography, selectionKey }: {
   object?: BoardObject;
   color: string;
   update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean;
   rememberColor: (color: string) => void;
   focusCanvas: () => void;
   formatText?: () => void;
+  stickyTextFormat?: StickySelectionTextFormat;
   textAlignment?: ReactNode;
   textBackgroundControl?: ReactNode;
   noteActions?: ReactNode;
@@ -2343,6 +2357,50 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   const bold = typography?.bold ?? (object?.fontWeight === 'bold');
   const italic = typography?.italic ?? (object?.fontStyle === 'italic');
   const focusedControl = useRef<HTMLElement | null>(null);
+  const formatId = useId();
+  const formatTrigger = useRef<HTMLButtonElement>(null);
+  const formatPanel = useRef<HTMLDivElement>(null);
+  const [formatKey, setFormatKey] = useState<string>();
+  const formatOpen = Boolean(stickyTextFormat && stickyTextFormat.key === formatKey);
+  useLayoutEffect(() => {
+    if (!formatOpen) {
+      if (formatKey !== undefined) setFormatKey(undefined);
+      return;
+    }
+    formatPanel.current?.querySelector<HTMLSelectElement>('select')?.focus({ preventScroll: true });
+  }, [formatKey, formatOpen]);
+  useEffect(() => {
+    if (!formatOpen) return;
+    function closeOutside(event: globalThis.MouseEvent) {
+      if (event.target instanceof Node && !formatTrigger.current?.contains(event.target)
+        && !formatPanel.current?.contains(event.target)) setFormatKey(undefined);
+    }
+    document.addEventListener('click', closeOutside, true);
+    return () => document.removeEventListener('click', closeOutside, true);
+  }, [formatOpen]);
+
+  function closeFormat() {
+    setFormatKey(undefined);
+    formatTrigger.current?.focus({ preventScroll: true });
+  }
+
+  function formatKeys(event: ReactKeyboardEvent) {
+    if (!formatOpen) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeFormat();
+    }
+    if (event.key === 'Tab') {
+      const trigger = formatTrigger.current;
+      requestAnimationFrame(() => {
+        if (!trigger?.isConnected) return;
+        const active = trigger.ownerDocument.activeElement;
+        if (active !== trigger && !formatPanel.current?.contains(active)) setFormatKey(undefined);
+      });
+    }
+  }
+
   useLayoutEffect(() => {
     if (focusedControl.current && !focusedControl.current.isConnected) {
       focusedControl.current = null;
@@ -2373,7 +2431,10 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
       }}/>)}
     {noteAppearance}
     {(typography || object && !object.locked) && <div className="selection-formatting__text">
-      {formatText && <button type="button" aria-label="Format du texte" title="Police, styles, listes et liens" onClick={formatText}>
+      {formatText && <button ref={stickyTextFormat ? formatTrigger : undefined} type="button" aria-label="Format du texte"
+        title="Police, styles, listes et liens" aria-expanded={stickyTextFormat ? formatOpen : undefined}
+        aria-controls={formatOpen ? formatId : undefined} onKeyDown={formatKeys}
+        onClick={stickyTextFormat ? () => formatOpen ? closeFormat() : setFormatKey(stickyTextFormat.key) : formatText}>
         <Icon name="text" size={16}/>
       </button>}
       <StyleToggle kind="bold" pressed={bold} disabled={typography?.pending}
@@ -2383,6 +2444,17 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
         change={() => typography ? typography.apply('fontStyle', italic === true ? 'normal' : 'italic')
           : update({ fontStyle: italic ? 'normal' : 'italic' })}/>
       {textAlignment}
+    </div>}
+    {stickyTextFormat && formatOpen && formatText && <div ref={formatPanel} id={formatId} className="sticky-selection-text-format" onKeyDown={formatKeys}>
+      <BoardRichTextToolbar text={stickyTextFormat.text} format={stickyTextFormat.format}
+        selection={{ start: 0, end: stickyTextFormat.text.length }} disabled={stickyTextFormat.busy}
+        textInk={stickyTextFormat.ink} listEnabled={stickyTextFormat.lists} onChange={stickyTextFormat.apply}
+        onListChange={kind => {
+          if (!stickyTextFormat.text) return;
+          const next = toggleBoardRichTextList(stickyTextFormat.text, stickyTextFormat.format,
+            { start: 0, end: stickyTextFormat.text.length }, kind);
+          if (next.ok) stickyTextFormat.apply(next.format);
+        }} editSelection={() => { setFormatKey(undefined); formatText(); }}/>
     </div>}
     {textBackgroundControl}
     {noteSizeControls && <div className="selection-formatting__note-size" role="group" aria-label="Taille du texte">{noteSizeControls}</div>}
@@ -13389,6 +13461,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && cropToolbarImage.url.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0') ? cropToolbarImage : undefined;
   const attachmentToolbar = !connectorAttachmentBusy && connectorAttachmentSource(selected);
   const focusToolbarNote = selectedIds.length === 1 && selected?.type === 'sticky' ? selected : undefined;
+  const expectedStickyTextFormat = toolbarNote ? sync.richTextFormats.get(toolbarNote.id) ?? null : null;
+  const stickyTextFormat = toolbarNote && canFormatObjectText(toolbarNote) ? {
+    key: JSON.stringify([toolbarNote.id, richTextScope]),
+    text: normalizeBoardRichTextLines(toolbarNote.text ?? ''),
+    format: expectedStickyTextFormat,
+    ink: { foreground: toolbarNote.textColor ?? canvasInk, background: objectBodyFill(toolbarNote), surface: boardBackgrounds[background].surface },
+    lists: sync.richTextLists && Boolean(toolbarNote.text),
+    busy: richTextWriting || richCellWriting || sync.pendingByObject.has(toolbarNote.id),
+    apply: (format: BoardLabelTextFormat | null) => {
+      const source = toolbarNote;
+      if (selectionContext.current.selectedIds.length !== 1 || selectionContext.current.selectedIds[0] !== source.id
+        || !canFormatObjectText(source) || hasRichTextWork() || !source.text || sameRichTextFormat(expectedStickyTextFormat, format)) return;
+      void submitRichText(source.id, source.text, expectedStickyTextFormat, source.text, format);
+    },
+  } satisfies StickySelectionTextFormat : undefined;
   const selectionToolbar = selectionToolbarEnabled && (focusToolbarNote || formattingTarget || toolbarFrame || selectionLock || cropToolbarImage || attachmentToolbar
     || canFormatStickySelection || packingAvailable || alignmentAvailable || imageSizeAvailable || canvasTouchInput || selectedReactionSummary)
     && (!boardContext || boardContext.anchor)
@@ -13396,6 +13483,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       rememberColor={setColor} focusCanvas={focusBoardSurface}
       selectionKey={JSON.stringify(selectedIds)} noteActions={toolbarNoteActions} noteSizeControls={sizeSelectionActions ?? toolbarNoteTextSize}
       formatText={canFormatObjectText(formattingTarget) ? () => setRichTextEditRequest({ id: formattingTarget.id }) : undefined}
+      stickyTextFormat={stickyTextFormat}
       textAlignment={(canFormatObjectText(formattingTarget) || canStyleNotes) && <SelectionMenuButton disabled={selectionFormatPending} label="Alignement du texte" icon="alignText" large={canvasTouchInput}
         expanded={Boolean(boardContext?.anchor && boardContext.textAlignment && selectionContextValid)}
         onActivate={anchor => openSelectionMenu(anchor, 'text-alignment')}/>}

@@ -116,7 +116,8 @@ function selectedListState(format: BoardLabelTextFormat | null, text: string, se
 }
 
 export function BoardRichTextToolbar({ selection, text, format, disabled, style, baseMarks = {}, listEnabled, onListChange,
-  onLinkChange, styleClipboard, onChange, onFinish, onContinue, continueDisabled, styleDisabled, textInk, finishLabel = 'Terminer' }: {
+  onLinkChange, styleClipboard, onChange, onFinish, onContinue, continueDisabled, styleDisabled, textInk, finishLabel = 'Terminer',
+  editSelection }: {
   selection?: TextSelection;
   text: string;
   format: BoardLabelTextFormat | null;
@@ -131,7 +132,8 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   onLinkChange?: (previous: BoardRichTextLinkSelection, next: BoardLabelTextFormat | null) => boolean;
   styleClipboard?: { hasStyle: boolean; copy: () => void; apply: () => void };
   onChange: (format: BoardLabelTextFormat | null) => void;
-  onFinish: () => void;
+  onFinish?: () => void;
+  editSelection?: () => void;
   onContinue?: () => void;
   continueDisabled?: boolean;
 }) {
@@ -142,6 +144,8 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
   const [linkError, setLinkError] = useState('');
   const available = !disabled && !styleDisabled && !!selection && selection.start < selection.end;
+  const controlDisabled = editSelection ? undefined : !available;
+  const controlAriaDisabled = editSelection && !available ? true : undefined;
   const family = selectedValue(format, baseMarks, selection, 'family');
   const color = textInk ? selectedValue(format, baseMarks, selection, 'color') : undefined;
   const inkBackground = textInk?.background;
@@ -197,13 +201,14 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   }
 
   return <div className="monapp-rich-text-toolbar" role="group" aria-label="Mise en forme du texte"
+    data-selection-format={Boolean(editSelection) || undefined}
     data-link-open={Boolean(onLinkChange && linkDraft) || undefined}
     data-continuation={Boolean(onContinue) || undefined}
     data-style-clipboard={Boolean(styleClipboard) || undefined}
     data-text-color={Boolean(textInk) || undefined}
     style={style} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
     aria-describedby={feedback ? feedbackId : undefined}>
-    <select aria-label="Police" title="Police" disabled={!available}
+    <select aria-label="Police" title="Police" disabled={controlDisabled} aria-disabled={controlAriaDisabled}
       value={families.some(item => item.value === family) ? String(family) : ''}
       onChange={event => apply({ family: families.find(item => item.value === event.target.value)?.value ?? null })}>
       <option value="">Police</option>
@@ -212,7 +217,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     {textInk && <label className="monapp-rich-text-toolbar__color"
       style={{ '--rich-text-ink': colorPreview } as CSSProperties}>
       <Type aria-hidden="true"/>
-      <select aria-label="Couleur du texte" title="Couleur du texte" disabled={!available} value={colorValue}
+      <select aria-label="Couleur du texte" title="Couleur du texte" disabled={controlDisabled} aria-disabled={controlAriaDisabled} value={colorValue}
         onChange={event => {
           const value = event.currentTarget.value;
           if (!value || colors.some(choice => choice.value === value)) apply({ color: value || null });
@@ -224,9 +229,10 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     </label>}
     <div className="monapp-rich-text-toolbar__marks">
       {markControls.map(({ key, label, Icon }) => {
+        if (editSelection && (key === 'bold' || key === 'italic')) return null;
         const state = selectedValue(format, baseMarks, selection, key);
-        return <button key={key} type="button" title={label} aria-label={label} disabled={!available}
-          aria-pressed={state === 'mixed' ? 'mixed' : state === true} onPointerDown={keepTextFocus}
+        return <button key={key} type="button" title={label} aria-label={label} disabled={controlDisabled} aria-disabled={controlAriaDisabled}
+          aria-pressed={state === 'mixed' ? 'mixed' : state === true} onPointerDown={editSelection ? undefined : keepTextFocus}
           onClick={() => apply({ [key]: state !== true })}>
           <Icon aria-hidden="true" />
         </button>;
@@ -234,8 +240,9 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     </div>
     {listEnabled && onListChange && <div className="monapp-rich-text-toolbar__marks monapp-rich-text-toolbar__lists">
       {listControls.map(({ kind, label, Icon }) => <button key={kind} type="button" title={label} aria-label={label}
-        aria-pressed={selectedListState(format, text, selection, kind)} disabled={disabled || styleDisabled} onPointerDown={keepTextFocus}
-        onClick={() => onListChange(kind)}><Icon aria-hidden="true" /></button>)}
+        aria-pressed={selectedListState(format, text, selection, kind)} disabled={editSelection ? undefined : disabled || styleDisabled}
+        aria-disabled={controlAriaDisabled} onPointerDown={editSelection ? undefined : keepTextFocus}
+        onClick={() => { if (!disabled && !styleDisabled) onListChange(kind); }}><Icon aria-hidden="true" /></button>)}
     </div>}
     {onLinkChange && <button ref={linkButton} type="button" title="Lien du texte" aria-label="Lien du texte" disabled={!available}
       aria-controls={linkDraft ? linkFormId : undefined} aria-expanded={Boolean(linkDraft)} onPointerDown={keepTextFocus} onClick={toggleLink}>
@@ -253,11 +260,14 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
       </button>
     </div>}
     <div className="monapp-rich-text-toolbar__completion">
-      <button className="monapp-rich-text-toolbar__finish" type="button" aria-label={finishLabel} title={finishLabel}
+      {editSelection && <button className="monapp-rich-text-toolbar__edit" type="button" aria-disabled={disabled || undefined}
+        title="Modifier un passage ou ajouter un lien au texte" aria-description="Pour modifier un passage ou ajouter un lien au texte"
+        onClick={() => { if (!disabled) editSelection(); }}>Modifier le texte</button>}
+      {onFinish && <button className="monapp-rich-text-toolbar__finish" type="button" aria-label={finishLabel} title={finishLabel}
         disabled={disabled} onPointerDown={keepTextFocus} onClick={onFinish}>
         <Check aria-hidden="true" />
         <span>{finishLabel}</span>
-      </button>
+      </button>}
       {onContinue && <button className="monapp-rich-text-toolbar__continue" type="button"
         aria-label="Enregistrer et ajouter le suivant" title="Enregistrer et ajouter le suivant"
         disabled={disabled || continueDisabled} onPointerDown={keepTextFocusOnTap} onClick={onContinue}>

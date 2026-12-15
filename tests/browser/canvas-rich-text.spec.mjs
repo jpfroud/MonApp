@@ -70,42 +70,126 @@ async function publishedObject(page, boardId, type, text) {
   return find();
 }
 
-test('a selected sticky opens text formatting directly with the full label selected', async ({ page }, testInfo) => {
-  await registerByApi(page, 'Anne Format direct');
-  const noteText = 'Décisions et suites';
-  const note = { id: randomUUID(), type: 'sticky', text: noteText, x: -180, y: -70, w: 240, h: 150 };
-  const created = await page.request.post('/api/boards/import', {
-    data: { name: 'Format direct du post-it', objects: [note] },
-  });
-  expect(created.status()).toBe(201);
-  const { board } = await created.json();
-  const messages = await receiveRichText(page, board.id);
-  await page.goto(`/?board=${board.id}#object=${note.id}`);
-  await live(page);
-  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-  await button(properties, 'Fermer le volet').click({ timeout: 5000 });
-  const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-  await button(selection, 'Format du texte').press('Enter', { timeout: 5000 });
-  const text = editor(page);
-  await expect(text).toBeFocused();
-  await expect.poll(() => text.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe(noteText);
-  await page.getByRole('combobox', { name: 'Police', exact: true }).selectOption({ label: 'Sérif' });
-  await button(page, 'Souligner').click();
-  await button(page, 'Liste à puces').click();
-  await page.screenshot({ path: testInfo.outputPath('format-depuis-selection.png') });
-  await button(page, 'Terminer').click();
-  await expect(text).toHaveCount(0);
-  await expect(properties).toHaveCount(0);
-  await expect.poll(() => messages.find(message => message.op?.objectId === note.id)?.textFormat?.label).toEqual({
-    basis: noteText,
-    runs: [{ start: 0, end: noteText.length, family: 'serif', underline: true }],
-    list: [{ start: 0, kind: 'bullet', depth: 1 }],
-  });
-  await canvas(page).press('Shift+F10');
-  const context = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-  await context.getByRole('menuitem', { name: 'Format du texte', exact: true }).press('Enter');
-  await expect(text).toBeFocused();
-  await expect(button(page, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
+test('a selected sticky formats its whole label without opening the editor', async ({ page, browser, baseURL }, testInfo) => {
+  const reader = await browser.newPage({ baseURL });
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await registerByApi(page, 'Anne Format direct');
+    const readerEmail = await registerByApi(reader, 'Camille Lecture du format');
+    const noteText = 'Décisions et suites';
+    const note = { id: randomUUID(), type: 'sticky', text: noteText, x: -180, y: -70, w: 240, h: 150 };
+    const created = await page.request.post('/api/boards/import', {
+      data: { name: 'Format direct du post-it', objects: [note] },
+    });
+    expect(created.status()).toBe(201);
+    const { board } = await created.json();
+    await grantByApi(page, board.id, readerEmail, 'viewer');
+    const boardPath = `/api/boards/${board.id}`;
+    const revision = async () => (await (await page.request.get(boardPath)).json()).revision;
+    const initialRevision = await revision();
+    const messages = await receiveRichText(reader, board.id);
+    const published = () => messages.filter(message => message.op?.objectId === note.id).at(-1)?.textFormat?.label;
+    await Promise.all([page.goto(`/?board=${board.id}#object=${note.id}`), reader.goto(`/?board=${board.id}#object=${note.id}`)]);
+    await Promise.all([live(page), live(reader)]);
+    const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+    await button(properties, 'Fermer le volet').click();
+    await expect(button(reader, 'Format du texte')).toHaveCount(0);
+    const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    const format = button(selection, 'Format du texte');
+    const panel = selection.getByRole('group', { name: 'Mise en forme du texte', exact: true });
+    await format.press('Enter');
+    const family = panel.getByRole('combobox', { name: 'Police', exact: true });
+    await expect(family).toBeFocused();
+    expect(await revision()).toBe(initialRevision);
+    await expect(editor(page)).toHaveCount(0);
+    await expect(button(panel, 'Terminer')).toHaveCount(0);
+    const menuBox = await panel.boundingBox();
+    expect(menuBox.x).toBeGreaterThanOrEqual(0);
+    expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(390);
+    await family.selectOption({ label: 'Sérif' });
+    await expect.poll(() => published()?.runs?.[0]?.family).toBe('serif');
+    const underline = button(panel, 'Souligner');
+    await underline.click();
+    await expect(underline).toHaveAttribute('aria-pressed', 'true');
+    await button(panel, 'Barrer').click();
+    await expect(button(panel, 'Barrer')).toHaveAttribute('aria-pressed', 'true');
+    await button(panel, 'Liste à puces').click();
+    await expect(button(panel, 'Liste à puces')).toHaveAttribute('aria-pressed', 'true');
+    const beforeInk = {
+      basis: noteText,
+      runs: [{ start: 0, end: noteText.length, family: 'serif', underline: true, strikethrough: true }],
+      list: [{ start: 0, kind: 'bullet', depth: 1 }],
+    };
+    await expect.poll(published).toEqual(beforeInk);
+    await panel.getByRole('combobox', { name: 'Couleur du texte', exact: true }).selectOption({ label: 'Bleu' });
+    await expect.poll(() => published()?.runs?.[0]?.color).toBe('#174b86');
+    expect(await revision()).toBe(initialRevision + 5);
+    await expect(editor(page)).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('format-depuis-selection.png') });
+    await underline.press('Escape');
+    await expect(format).toBeFocused();
+    await expect(panel).toHaveCount(0);
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(published).toEqual(beforeInk);
+    expect(await revision()).toBe(initialRevision + 6);
+    await publishedObject(page, board.id, 'sticky', noteText);
+    await format.press('Enter');
+    await button(panel, 'Modifier le texte').click();
+    const text = editor(page);
+    await expect(text).toBeFocused();
+    await expect.poll(() => text.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe(noteText);
+    await expect(button(page, 'Lien du texte')).toBeVisible();
+    await expect(button(page, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
+  } finally { await reader.close(); }
+});
+
+test('whole-note formatting rejects a concurrent format and closes when editing rights are lost', async ({ page, browser, baseURL }) => {
+  const member = await browser.newPage({ baseURL });
+  try {
+    await registerByApi(page, 'Anne Format concurrent');
+    const email = await registerByApi(member, 'Camille Format concurrent');
+    const note = { id: randomUUID(), type: 'sticky', text: 'Préparer la décision', x: -110, y: -70, w: 220, h: 140 };
+    const created = await page.request.post('/api/boards/import', { data: { name: 'Concurrence de format', objects: [note] } });
+    expect(created.status()).toBe(201);
+    const { board } = await created.json();
+    await grantByApi(page, board.id, email, 'editor');
+    const delayed = [];
+    let delay = false;
+    const boardPath = `/api/boards/${board.id}`;
+    const snapshot = async () => (await (await page.request.get(boardPath)).json());
+    await member.routeWebSocket(url => url.pathname === `${boardPath}/live`, downstream => {
+      downstream.connectToServer().onMessage(raw => {
+        const message = JSON.parse(String(raw));
+        if (delay && message.type === 'op' && message.op?.objectId === note.id && Object.hasOwn(message, 'textFormat')) {
+          delayed.push(() => downstream.send(raw));
+        } else downstream.send(raw);
+      });
+    });
+    const open = async view => {
+      await view.goto(`/?board=${board.id}#object=${note.id}`);
+      await live(view);
+      await button(view.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Fermer le volet').click();
+      await button(view, 'Format du texte').press('Enter');
+    };
+    await Promise.all([open(page), open(member)]);
+    const before = await snapshot();
+    delay = true;
+    await button(page, 'Souligner').click();
+    await expect.poll(() => delayed.length).toBe(1);
+    await button(member, 'Barrer').click();
+    await expect(member.getByText('Le texte ou sa mise en forme a changé. Relisez la version actuelle.')).toBeVisible();
+    delay = false;
+    delayed.forEach(release => release());
+    await expect(button(member, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(member, 'Barrer')).toHaveAttribute('aria-pressed', 'false');
+    expect(await snapshot()).toMatchObject({ revision: before.revision + 1, objects: before.objects });
+    await button(member, 'Souligner').focus();
+    await grantByApi(page, board.id, email, 'viewer');
+    await expect(button(member, 'Format du texte')).toHaveCount(0);
+    await expect(button(member, 'Souligner')).toHaveCount(0);
+    await expect(canvas(member)).toBeFocused();
+    expect(await snapshot()).toMatchObject({ revision: before.revision + 1, objects: before.objects });
+  } finally { await member.close(); }
 });
 
 test('a sticky and a text selection keep their rich styles in the live reader and after reload', async ({ page, browser, baseURL }, testInfo) => {
@@ -516,6 +600,7 @@ test('automatic note controls use the painted size of a nested list for manual m
   await live(page);
   const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
   await button(selection, 'Format du texte').click();
+  await button(selection, 'Modifier le texte').click();
   const field = editor(page);
   await expect(field).toBeFocused();
   await field.press('Control+a');
