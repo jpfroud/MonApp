@@ -84,8 +84,14 @@ test('a single sticky works from keyboard and toolbar, refuses clipboard denial 
   const canvas = await open(page, path);
   await canvas.press('ControlOrMeta+a');
   await canvas.press('Shift+F10');
-  await item(page, 'Copier').press('ArrowDown');
-  await expect(item(page)).toBeFocused();
+  const copyText = item(page);
+  await expect(copyText).toBeVisible();
+  const index = await copyText.evaluate(target => Array.from(target.closest('[role="menu"]')
+    .querySelectorAll('button[role^="menuitem"]:not(:disabled):not([aria-disabled="true"])')).indexOf(target));
+  expect(index).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press('Home');
+  for (let step = 0; step < index; step++) await page.keyboard.press('ArrowDown');
+  await expect(copyText).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(canvas).toBeFocused();
   expect(await writes(page)).toEqual([sticky.text]);
