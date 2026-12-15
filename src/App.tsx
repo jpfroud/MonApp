@@ -11490,8 +11490,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } catch (error) { setNotice(errorText(error)); }
   }
   const facilitatorCandidate = selected && sync.objects.get(selected.id);
-  const facilitatorTarget = canEdit && board.role === 'owner' && status === 'live' && !selectedSyncedCopy
-    && !presenting && !privateRoundActive && !navigationFrame && isRootFacilitatorLockTarget(facilitatorCandidate, sync.facilitatorLockShapes)
+  const canFacilitateLock = canEdit && board.role === 'owner' && status === 'live' && !selectedSyncedCopy
+    && !presenting && !privateRoundActive && !navigationFrame;
+  const facilitatorTarget = canFacilitateLock && isRootFacilitatorLockTarget(facilitatorCandidate, sync.facilitatorLockShapes)
     ? facilitatorCandidate : undefined;
   const confirmedFacilitatorSelection = confirmedProjectedObject(sync, selected);
   const facilitatorTargetId = facilitatorTarget && confirmedFacilitatorSelection === facilitatorTarget
@@ -12642,8 +12643,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && !mindMapView.hidden.has(confirmedFacilitatorSelection.id) ? confirmedFacilitatorSelection : undefined;
   const stickyLockChoicesTarget = facilitatorLockSource?.type === 'sticky' && !facilitatorLockSource.locked
     ? facilitatorLockSource : undefined;
+  const creatingLockNote = canFacilitateLock && !facilitatorCandidate && selected?.type === 'sticky'
+    && sync.pendingByObject.has(selected.id) && isRootFacilitatorLockTarget(selected, sync.facilitatorLockShapes) ? selected : undefined;
+  const lockChoiceNote = facilitatorTarget ?? creatingLockNote;
   const showStickyLockChoices = canPlaceNote && !breakoutSession && facilitatorReady && facilitatorScope && facilitatorSocket
-    && facilitatorTarget?.type === 'sticky' && !facilitatorTarget.locked && !mindMapView.hidden.has(facilitatorTarget.id);
+    && lockChoiceNote?.type === 'sticky' && !lockChoiceNote.locked && !mindMapView.hidden.has(lockChoiceNote.id);
   const selectionContextValid = !boardContext || (!boardContext.invalidated
     && (!boardContext.stickyLockTarget || boardContext.stickyLockTarget === stickyLockChoicesTarget)
     && (!boardContext.shapeTargetSource || (canConvertToShape(shapeMenuTarget) && shapeMenuTarget.type === boardContext.shapeTargetSource))
@@ -13729,9 +13733,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectedReactionCounts = focusToolbarNote && stickyReactionCounts.get(focusToolbarNote.id);
   const selectedReactionSummary = selectedReactionCounts ? selectedReactionCounts.map(({ kind, count }) =>
     `${reactionChoices.find(choice => choice.kind === kind)?.label ?? ''} ${count}`).join(', ') : '';
-  const toolbarReactionSource = stickyReactionConnection && focusToolbarNote && focusToolbarNote.opacity !== 0
-    && !linkedCopyIds.has(focusToolbarNote.id) && (canComment || selectedReactionSummary)
-    ? sync.objects.get(focusToolbarNote.id) : undefined;
+  const toolbarReactionNote = stickyReactionConnection && focusToolbarNote && focusToolbarNote.opacity !== 0
+    && !linkedCopyIds.has(focusToolbarNote.id) && (canComment || selectedReactionSummary) ? focusToolbarNote : undefined;
+  const toolbarReactionSource = confirmedProjectedObject(sync, toolbarReactionNote);
   const cropToolbarImage = canCropImage(selected) ? selected : undefined;
   const pictogramTarget = cropToolbarImage && canRecolorPictogram(cropToolbarImage)
     && cropToolbarImage.url.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0') ? cropToolbarImage : undefined;
@@ -13827,13 +13831,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           <SelectionMenuButton disabled={transformPending} label="Convertir en forme" icon="rectangle" large={canvasTouchInput}
             expanded={Boolean(boardContext?.anchor && boardContext.shapeTargetSource && selectionContextValid)}
             onActivate={anchor => openSelectionMenu(anchor, 'shape')}/>}
-        {toolbarReactionSource?.type === 'sticky' && <button key={toolbarReactionSource.id} className="icon-button"
+        {toolbarReactionNote && <button key={toolbarReactionNote.id} className="icon-button"
           type="button" aria-label="Réactions du post-it" aria-haspopup="dialog"
           title={selectedReactionSummary || 'Ajouter une réaction'} aria-description={selectedReactionSummary || undefined}
-          disabled={sync.pendingByObject.has(toolbarReactionSource.id)}
+          disabled={!toolbarReactionSource || sync.pendingByObject.has(toolbarReactionNote.id)}
           onClick={event => {
-            const { id } = toolbarReactionSource;
-            if (confirmedProjectedObject(sync, focusToolbarNote) !== toolbarReactionSource || sync.pendingByObject.has(id)) return;
+            const { id } = toolbarReactionNote;
+            if (!toolbarReactionSource || confirmedProjectedObject(sync, toolbarReactionNote) !== toolbarReactionSource
+              || sync.pendingByObject.has(id)) return;
             setStickyReactionTarget({ id, observedRevision: scene.observedRevision ?? sync.revision, origin: event.currentTarget });
           }}>
           <Icon name="spark" size={16}/>

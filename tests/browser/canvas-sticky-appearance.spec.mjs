@@ -254,3 +254,42 @@ test('opening sticky details stays within one toolbar gap on a desktop', async (
     await expect(trigger).toBeFocused();
   }
 });
+
+test('creation controls remain in place before the receipt', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await registerByApi(page, 'Anne Barre');
+  const board = await createBoardByApi(page, 'Barre pendant la création');
+  let publishSticky;
+  await page.routeWebSocket(url => url.pathname === `/api/boards/${board}/live`, route => {
+    const upstream = route.connectToServer();
+    upstream.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      if (message.type === 'op' && message.op.kind === 'create' && message.op.object.type === 'sticky') {
+        publishSticky = () => route.send(wire);
+        return;
+      }
+      route.send(wire);
+    });
+  });
+  await page.goto(`/?board=${board}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  await canvas.dblclick({ position: { x: 410, y: 290 } });
+  const editor = page.getByTestId('canvas-text-editor');
+  await expect(editor).toBeFocused();
+  await expect.poll(() => typeof publishSticky).toBe('function');
+  await editor.press('Escape');
+  await expect(editor).toHaveCount(0);
+  const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+  const reaction = toolbar.getByRole('button', { name: 'Réactions du post-it', exact: true });
+  const lockOptions = toolbar.getByRole('button', { name: 'Options de verrouillage du post-it', exact: true });
+  await expect(reaction).toBeVisible();
+  await expect(reaction).toBeDisabled();
+  await expect(lockOptions).toBeVisible();
+  await expect(lockOptions).toBeDisabled();
+  const initial = await toolbar.boundingBox();
+  publishSticky();
+  await expect(reaction).toBeEnabled();
+  await expect(lockOptions).toBeEnabled();
+  expect((await toolbar.boundingBox()).width).toBeCloseTo(initial.width, 0);
+});
