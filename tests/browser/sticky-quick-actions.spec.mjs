@@ -259,8 +259,12 @@ for (const width of [390, 1280]) {
 
     const more = button(quick, 'Plus d’actions pour la note');
     await more.click();
-    await expect(item(page, 'Propriétés')).toBeFocused();
-    await expect(selectionMenu(page).getByRole('group', { name: 'Presse-papiers' })).toBeVisible();
+    const actions = selectionMenu(page).getByRole('group', { name: 'Actions courantes' });
+    await expect(actions.getByRole('menuitem', { name: 'Couper', exact: true })).toBeFocused();
+    await expect(item(page, 'Propriétés')).toBeVisible();
+    const clipboard = selectionMenu(page).getByRole('group', { name: 'Presse-papiers' });
+    await expect(clipboard.getByRole('menuitem', { name: 'Copier le texte', exact: true })).toBeVisible();
+    await expect(clipboard.getByRole('menuitem', { name: 'Copier le lien', exact: true })).toBeVisible();
     await expect(item(page, 'Modifier le lien associé')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(more).toBeFocused();
