@@ -538,7 +538,17 @@ export interface ConnectorDropDraft {
   commit: (drop: ConnectorDrop) => boolean;
 }
 
+export type CanvasCommentPin = {
+  objectId: string;
+  commentId: string;
+  count: number;
+  authorName: string;
+  preview?: string;
+};
+
 export interface CanvasProps {
+  commentPins?: readonly CanvasCommentPin[];
+  onOpenCommentPin?: (pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) => void;
   stickyReactionCounts?: StickyReactionCounts;
   stickyReactionAction?: { observedRevision: number; activate: (objectId: string, kind: ReactionKind, observedRevision: number) => void };
   reportStickyReactionViewport?: (objectIds: readonly string[]) => void;
