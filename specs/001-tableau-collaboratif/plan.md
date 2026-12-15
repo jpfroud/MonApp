@@ -167,3 +167,7 @@ La sélection expose deux intentions distinctes. Le verrou ordinaire passe par l
       → État ordinaire ou incompatible → Aucune transition d’animation
 
 Réutiliser le transport et la lecture de FacilitatorLock. Aucun appel de lecture supplémentaire au simple survol ou à la sélection. Fermer sur changement d’objet, de session ou de droit. Si la réponse manque, relire avant une nouvelle confirmation. Éviter qu’un raccourci répété, un champ de texte ou un glissement actif déclenche une écriture. Les tests croisent le menu et le clavier, un deuxième compte, les verrous ordinaires, le focus et un changement simultané. Le protocole, le stockage et les habilitations demeurent identiques.
+
+## Actions du repère
+
+Réutiliser le menu contextuel Canevif dans le dialogue natif du plan. Ancrer les actions au déclencheur du repère pour les retours du clavier et des éditeurs. Les opérations continuent d’utiliser les capacités de la session et les versions de la consigne, du titre et du plan. La recette vérifie aussi le cadrage partagé et le lien de secours après un refus du presse-papiers. [Critères](outline-row-actions.md)

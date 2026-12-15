@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 test.use({ reducedMotion: 'reduce', viewport: { width: 1280, height: 1000 } });
 
@@ -173,7 +173,7 @@ test('le relâchement hors liste, la place initiale, Échap et une modification 
   await expectOrder(plan, [a, c, b]);
   await page.mouse.up();
   await expectOrder(plan, [a, c, b]);
-  await button(plan, 'Monter ' + b.text).press('Enter');
+  await chooseOutlineAction(plan, b.text, 'Monter', 'keyboard');
   await expectOrder(plan, [a, b, c]);
   expect(writes).toMatchObject([{ action: 'move', objectId: b.id, anchorId: c.id, side: 'before' }]);
 });
@@ -190,10 +190,14 @@ test('changer de vue interrompt la proposition et un repère isolé ne propose p
   await expect(proposal).toHaveCount(0);
   await expectOrder(plan, [a, b]);
   expect(writes).toEqual([]);
-  await button(plan, 'Retirer ' + b.text).click();
+  await chooseOutlineAction(plan, b.text, 'Retirer du plan');
   await expectOrder(plan, [a]);
   const handles = plan.getByRole('button', { name: /^Déplacer / });
   await expect(handles).toHaveCount(0);
+  const menu = await openOutlineActions(plan, a.text);
+  await expect(menu.getByRole('menuitem', { name: /^(Monter|Descendre)$/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(outlineActionsTrigger(plan, a.text)).toBeFocused();
   await button(plan, 'Liste').click();
   await expect(button(plan, 'Liste')).toHaveAttribute('aria-pressed', 'true');
   await expect(handles).toHaveCount(0);

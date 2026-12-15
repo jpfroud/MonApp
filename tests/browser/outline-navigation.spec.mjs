@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
 
@@ -8,7 +8,6 @@ import { connectBoard } from '../product/support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const options = page => button(page, 'Options du tableau');
-const copy = plan => button(plan, 'Copier le lien vers Décision');
 const unavailable = 'Ce repère n’est plus disponible dans le plan de présentation.';
 
 async function fixture(page, baseURL) {
@@ -84,7 +83,7 @@ function watchCamera(page, path) {
   return views;
 }
 
-test('le lien copié au clavier dans le plan latéral cadre la zone intérieure seulement après attribution de la lecture', async ({ browser, baseURL, page }) => {
+test('le lien copié au clavier dans le plan latéral cadre la zone intérieure seulement après attribution de la lecture', async ({ browser, baseURL, page }, testInfo) => {
   const board = await fixture(page, baseURL);
   await board.nest();
   const plan = await open(page, board.url);
@@ -92,10 +91,18 @@ test('le lien copié au clavier dans le plan latéral cadre la zone intérieure 
   const bounds = await plan.boundingBox();
   expect(bounds.x).toBeGreaterThan(page.viewportSize().width / 2);
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize().width);
-  await copy(plan).press('Enter');
+  if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('plan-lateral.png') });
+  await chooseOutlineAction(plan, 'Décision', 'Copier le lien', 'keyboard');
   await expect(plan.getByText('Lien du repère copié.', { exact: true })).toBeVisible();
   const address = await page.evaluate(() => window.copiedStep);
   expect(address).toBe(board.address);
+  const menu = await openOutlineActions(plan, 'Décision', 'keyboard');
+  await expect(menu).toBeVisible();
+  if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('plan-lateral-actions.png') });
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(outlineActionsTrigger(plan, 'Décision')).toBeFocused();
+  await expect(plan).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(plan).toHaveCount(0);
   await expect(options(page)).toBeFocused();
@@ -116,11 +123,26 @@ test('le lien copié au clavier dans le plan latéral cadre la zone intérieure 
   } finally { await reader.close(); }
 });
 
-test('à 340 px un refus de copie laisse une adresse sélectionnable dans le plan', async ({ page, baseURL }) => {
+test('à 340 px le menu rend le focus avec Échap et un refus de copie laisse une adresse sélectionnable', async ({ page, baseURL }, testInfo) => {
   const board = await fixture(page, baseURL);
   await page.setViewportSize({ width: 340, height: 760 });
   const plan = await open(page, board.url, true);
-  await copy(plan).click();
+  const trigger = outlineActionsTrigger(plan, 'Décision');
+  await expect(trigger).toBeVisible();
+  if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('plan-reperes.png') });
+  const menu = await openOutlineActions(plan, 'Décision', 'keyboard');
+  await expect(menu.getByRole('menuitem', { name: 'Renommer', exact: true })).toBeFocused();
+  if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('plan-actions-repere.png') });
+  const menuBounds = await menu.boundingBox();
+  expect(menuBounds.x).toBeGreaterThanOrEqual(0);
+  expect(menuBounds.x + menuBounds.width).toBeLessThanOrEqual(340);
+  await page.keyboard.press('End');
+  await expect(menu.getByRole('menuitem', { name: 'Retirer du plan', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await chooseOutlineAction(plan, 'Décision', 'Copier le lien');
   const address = plan.getByRole('textbox', { name: 'Adresse du repère', exact: true });
   await expect(address).toHaveValue(board.address);
   await address.press('Control+a');
@@ -128,6 +150,8 @@ test('à 340 px un refus de copie laisse une adresse sélectionnable dans le pla
   await expect(plan.getByText('Lien du repère copié.')).toHaveCount(0);
   const list = plan.getByRole('list', { name: 'Repères du plan de présentation' });
   expect(await list.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await button(plan, 'Fermer le lien').press('Enter');
+  await expect(trigger).toBeFocused();
   await button(plan, 'Fermer').click();
   await expect(options(page)).toBeFocused();
 });
@@ -180,10 +204,11 @@ test('une lecture en retard ne remplace pas le cadrage demandé entre-temps par 
 test('le plan reste latéral même après le retrait du dernier repère', async ({ page, baseURL }) => {
   const board = await fixture(page, baseURL);
   const plan = await open(page, board.url);
-  await expect(copy(plan)).toBeVisible();
+  await expect(outlineActionsTrigger(plan, 'Décision')).toBeVisible();
   const left = (await plan.boundingBox()).x;
-  await button(plan, 'Retirer Décision').click();
+  await chooseOutlineAction(plan, 'Décision', 'Retirer du plan');
   await expect(plan.getByText('Aucun repère dans le plan de présentation.')).toBeVisible();
+  await expect(button(plan, 'Fermer')).toBeFocused();
   expect((await plan.boundingBox()).x).toBe(left);
 });
 
@@ -192,13 +217,13 @@ test('la copie suivante retire immédiatement le lien de secours précédent', a
   await board.nest();
   const plan = await open(page, board.url, true);
   await button(plan, 'Déplier Atelier').click();
-  await copy(plan).click();
+  await chooseOutlineAction(plan, 'Décision', 'Copier le lien');
   const address = plan.getByLabel('Adresse du repère');
   await expect(address).toHaveValue(board.address);
   await page.evaluate(() => {
     navigator.clipboard.writeText = () => new Promise(resolve => { window.completeCopy = resolve; });
   });
-  await button(plan, 'Copier le lien vers Atelier').click();
+  await chooseOutlineAction(plan, 'Atelier', 'Copier le lien');
   try { await expect(address).toHaveCount(0); }
   finally { await page.evaluate(() => window.completeCopy()); }
   await expect(plan.getByText('Lien du repère copié.', { exact: true })).toBeVisible();

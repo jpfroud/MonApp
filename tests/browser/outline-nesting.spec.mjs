@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test as base } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, registerByApi, showBoardOptionsGroup } from './support.mjs';
 import { connectBoard } from '../product/support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -92,11 +92,12 @@ async function expand(plan, label) {
 }
 
 async function addInstruction(editor) {
-  await button(editor, 'Ajouter la consigne de Vote').press('Enter');
+  await chooseOutlineAction(editor, 'Vote', 'Ajouter la consigne', 'keyboard');
   await editor.getByRole('textbox', { name: 'Texte de la consigne' }).fill(instruction);
   await button(editor, 'Enregistrer la consigne').click();
   await expect(editor.getByText('Consigne enregistrée.', { exact: true })).toBeVisible();
   await button(editor, 'Fermer la consigne').press('Enter');
+  await expect(outlineActionsTrigger(editor, 'Vote')).toBeFocused();
 }
 
 test('le lecteur déplie les trois niveaux, lit la consigne et cadre la zone intérieure', async ({ browser, baseURL, page, board }) => {
@@ -122,17 +123,20 @@ test('le lecteur déplie les trois niveaux, lit la consigne et cadre la zone int
     await order(plan, 'Atelier', 'Idées', 'Bilan', 'Suite');
     await expand(plan, 'Idées');
     await order(plan, 'Atelier', 'Idées', 'Vote', 'Bilan', 'Suite');
-    await expect(list(plan).getByRole('button', { name: /^(Renommer|Retirer|Déplacer|Monter|Descendre|Modifier) / })).toHaveCount(0);
+    await expect(list(plan).getByRole('button', { name: /^Déplacer / })).toHaveCount(0);
     for (const [index, level] of ['1', '2', '3', '2', '1'].entries()) {
       await expect(list(plan).getByRole('listitem').nth(index)).toHaveAttribute('aria-level', level);
     }
     expect(await list(plan).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-    await button(plan, 'Lire la consigne de Vote').press('Enter');
+    const readerActions = await openOutlineActions(plan, 'Vote', 'keyboard');
+    await expect(readerActions.getByRole('menuitem', { name: /^(Renommer|Retirer du plan|Monter|Descendre|Modifier la consigne)$/ })).toHaveCount(0);
+    await readerActions.getByRole('menuitem', { name: 'Lire la consigne', exact: true }).press('Enter');
     const reading = plan.getByRole('region', { name: 'Consigne · Vote' });
     await expect(reading).toContainText(instruction);
     await expect(reading.getByRole('textbox')).toHaveCount(0);
     await button(reading, 'Fermer la consigne').press('Enter');
-    await button(plan, 'Cadrer Vote').press('Enter');
+    await expect(outlineActionsTrigger(plan, 'Vote')).toBeFocused();
+    await button(plan, 'Cadrer Vote').getByText('Vote', { exact: true }).click();
     await expect(reader.getByTestId('board-canvas')).toBeFocused();
     const { x, y, w, h } = board.leaf;
     await expect.poll(() => view && Math.hypot(view.x - x - w / 2, view.y - y - h / 2) * view.zoom).toBeLessThan(32);
@@ -145,8 +149,12 @@ test('à 340 px les flèches et la poignée déplacent une branche parmi ses fr�
   await expand(plan, 'Atelier');
   await expand(plan, 'Idées');
   await expect(button(plan, 'Déplacer Vote')).toHaveCount(0);
-  await expect(button(plan, 'Monter Idées')).toHaveAttribute('aria-disabled', 'true');
-  await expect(button(plan, 'Descendre Bilan')).toHaveAttribute('aria-disabled', 'true');
+  const firstActions = await openOutlineActions(plan, 'Idées');
+  await expect(firstActions.getByRole('menuitem', { name: 'Monter', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  const lastActions = await openOutlineActions(plan, 'Bilan');
+  await expect(lastActions.getByRole('menuitem', { name: 'Descendre', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
   expect(await list(plan).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   const grip = button(plan, 'Déplacer Idées');
   await grip.press('Space');
@@ -154,8 +162,9 @@ test('à 340 px les flèches et la poignée déplacent une branche parmi ses fr�
   await page.keyboard.press('Enter');
   await order(plan, 'Atelier', 'Bilan', 'Idées', 'Vote', 'Suite');
   await expect(grip).toBeFocused();
-  await button(plan, 'Descendre Atelier').press('Enter');
+  await chooseOutlineAction(plan, 'Atelier', 'Descendre', 'keyboard');
   await order(plan, 'Suite', 'Atelier', 'Bilan', 'Idées', 'Vote');
+  await expect(outlineActionsTrigger(plan, 'Atelier')).toBeFocused();
   await button(plan, 'Tuiles').press('Enter');
   await order(plan, 'Suite', 'Atelier');
   await button(plan, 'Liste').press('Enter');
@@ -171,18 +180,19 @@ test('une réorganisation du plan plat puis le retrait et le réépinglage du pa
   await expand(plan, 'Atelier');
   await expand(plan, 'Idées');
   await addInstruction(plan);
-  await button(plan, 'Renommer Vote').press('Enter');
+  await chooseOutlineAction(plan, 'Vote', 'Renommer', 'keyboard');
   const input = plan.getByRole('textbox', { name: 'Titre du repère' });
   await input.fill(title);
   await input.press('Enter');
   await order(plan, 'Atelier', 'Idées', title, 'Bilan', 'Suite');
+  await expect(outlineActionsTrigger(plan, title)).toBeFocused();
 
   const flat = await board.flat();
   expect(flat.steps.map(step => step.id)).toEqual([board.root.id, board.end.id]);
   expect(flat.nestingSupported).toBeUndefined();
   await board.legacyChange({ action: 'move', objectId: board.end.id, anchorId: board.root.id, side: 'before' });
   await order(plan, 'Suite', 'Atelier', 'Idées', title, 'Bilan');
-  await button(plan, 'Retirer Atelier').press('Enter');
+  await chooseOutlineAction(plan, 'Atelier', 'Retirer du plan', 'keyboard');
   await order(plan, 'Suite');
   await expect(plan).not.toContainText(instruction);
   await board.legacyChange({ action: 'add', kind: 'frame', objectId: board.root.id });
@@ -190,7 +200,7 @@ test('une réorganisation du plan plat puis le retrait et le réépinglage du pa
   await expand(plan, 'Atelier');
   await expand(plan, 'Idées');
   await order(plan, 'Suite', 'Atelier', 'Idées', title, 'Bilan');
-  await button(plan, 'Modifier la consigne de ' + title).press('Enter');
+  await chooseOutlineAction(plan, title, 'Modifier la consigne', 'keyboard');
   await expect(plan.getByRole('textbox', { name: 'Texte de la consigne' })).toHaveValue(instruction);
 });
 
@@ -229,7 +239,7 @@ test('un détachement rend la zone déplaçable avec les autres racines du plan'
   await board.apply({ kind: 'update', objectId: branch.id, patch: { frameParentId: null },
     expectedFrameLayout: { x: branch.x, y: branch.y, parentId: root.id } });
   await order(plan, 'Idées', 'Atelier', 'Bilan', 'Suite');
-  await button(plan, 'Descendre Idées').click();
+  await chooseOutlineAction(plan, 'Idées', 'Descendre');
   await order(plan, 'Atelier', 'Bilan', 'Idées', 'Suite');
 });
 
@@ -237,7 +247,7 @@ test('replier un parent ou passer aux tuiles conserve la consigne en cours de r�
   const plan = await open(page, board);
   await expand(plan, 'Atelier');
   await expand(plan, 'Idées');
-  await button(plan, 'Ajouter la consigne de Vote').press('Enter');
+  await chooseOutlineAction(plan, 'Vote', 'Ajouter la consigne', 'keyboard');
   const draft = plan.getByRole('textbox', { name: 'Texte de la consigne' });
   await draft.fill(instruction);
   await button(plan, 'Replier Atelier').press('Enter');

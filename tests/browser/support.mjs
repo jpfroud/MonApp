@@ -74,6 +74,24 @@ export async function showBoardOptionsGroup(view, name, input = 'click') {
   return panel;
 }
 
+export function outlineActionsTrigger(plan, label) {
+  return plan.getByRole('button', { name: `Actions pour ${label}`, exact: true });
+}
+
+export async function openOutlineActions(plan, label, input = 'click') {
+  const trigger = outlineActionsTrigger(plan, label);
+  if (input === 'keyboard') await trigger.press('Enter');
+  else await trigger.click();
+  return plan.getByRole('menu', { name: `Actions pour ${label}`, exact: true });
+}
+
+export async function chooseOutlineAction(plan, label, action, input = 'click') {
+  const menu = await openOutlineActions(plan, label, input);
+  const item = menu.getByRole('menuitem', { name: action, exact: true });
+  if (input === 'keyboard') await item.press('Enter');
+  else await item.click();
+}
+
 export async function makeBoard(page, name) {
   await page.locator('#create-board').click();
   await page.getByLabel('Nom du tableau').fill(name);

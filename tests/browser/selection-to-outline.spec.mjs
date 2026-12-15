@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, grantByApi, openOutlineActions, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const add = 'Ajouter au plan de présentation';
 const create = 'Créer une zone autour de la sélection';
@@ -130,9 +130,12 @@ test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et 
     const point = object => surface.evaluate((node, obj) => ({
       x: node.clientWidth / 2 + obj.x + obj.w / 2, y: node.clientHeight / 2 + obj.y + obj.h / 2,
     }), object);
-    await surface.click({ position: await point(note) });
-    await surface.click({ position: await point(paragraph), modifiers: ['Control'] });
-    await surface.click({ position: await point(paragraph), button: 'right' });
+    // The first click folds the unused side panel while preserving the scene's screen position.
+    const notePoint = await point(note);
+    const paragraphPoint = await point(paragraph);
+    await surface.click({ position: notePoint });
+    await surface.click({ position: paragraphPoint, modifiers: ['Control'] });
+    await surface.click({ position: paragraphPoint, button: 'right' });
     await expect(item(page, create)).toBeVisible();
     await item(page, add).click();
     const form = await preview(page);
@@ -151,7 +154,10 @@ test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et 
     }
     await expectOrder(remote, [summary, frame, area]);
     await expect(remote).not.toContainText(instruction);
-    await expect(button(remote, 'Retirer ' + title)).toHaveCount(0);
+    const readerActions = await openOutlineActions(remote, title);
+    await expect(readerActions.getByRole('menuitem', { name: 'Copier le lien', exact: true })).toBeVisible();
+    await expect(readerActions.getByRole('menuitem', { name: 'Retirer du plan', exact: true })).toHaveCount(0);
+    await reader.keyboard.press('Escape');
 
     // The single-object command must still be idempotent on this already pinned area.
     const pinned = await plan();
@@ -171,7 +177,7 @@ test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et 
     expect(await plan()).toEqual(pinned);
     await button(conflict, 'Fermer').click();
     const panel = await openPlan(page);
-    await button(panel, 'Retirer ' + title).click();
+    await chooseOutlineAction(panel, title, 'Retirer du plan');
     await expectOrder(panel, [summary, frame]);
     await expectOrder(remote, [summary, frame]);
     expect(await scene()).toEqual(grouped);
@@ -256,7 +262,7 @@ test('le plan réordonné par un autre éditeur rend l’aperçu caduc sans ratt
     const { scene, plan, before, note, summary, frame } = await fixture(page, peer, 'editor');
     const form = await previewAll(page);
     const panel = await openPlan(peer);
-    await button(panel, 'Monter ' + note.text).click();
+    await chooseOutlineAction(panel, note.text, 'Monter');
     await expectOrder(panel, [note, summary, frame]);
     const changed = await plan();
     await confirm(form).click();

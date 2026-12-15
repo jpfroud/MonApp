@@ -744,3 +744,7 @@ Une vue enregistrée sur cet appareil garde la présentation Grille, Kanban ou C
 ### Exporter une grille d’origine en Excel
 
 **Exporter en Excel** télécharge une feuille `Grille` dans un classeur `tableau.xlsx`. Comme le CSV, l’export suit l’ordre d’origine des lignes et colonnes et comprend le brouillon de l’éditeur lorsqu’il est présent. Les filtres et réglages d’affichage restent locaux. L’export utilise les droits courants de réplication et s’applique aux grilles d’origine. Les valeurs calculées sont écrites comme valeurs de cellule. Les textes, y compris les chaînes qui commencent par `=`, `+`, `-` ou `@`, sont écrits sans instructions à exécuter. Les décimaux qui dépassent la précision d’Excel et les dates antérieures à 1900 restent lisibles comme texte. Les autres décimaux et dates des colonnes typées deviennent des cellules numériques ou des dates Excel. L’import d’une feuille recadre les bords entièrement vides. [Cellules SpreadsheetML](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/b9d01770-b85b-4fb2-a387-f5811719a1af) · [Précision numérique d’Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result)
+
+### Agir sur un repère du plan de présentation
+
+Le titre en liste et l’aperçu en tuiles cadrent le repère. Le menu du repère regroupe les autres actions autorisées. La poignée et le chevron restent disponibles là où l’ordre ou l’imbrication le permettent. [Critères](outline-row-actions.md)

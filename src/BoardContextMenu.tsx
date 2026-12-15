@@ -116,6 +116,7 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
     }
   }
 
+  const container = anchor?.closest('dialog[open]') ?? document.body;
   return createPortal(<div className="board-context-menu" ref={menu} role="menu" aria-label={label} aria-describedby={preview ? previewId : undefined}
     onKeyDown={navigate} onBlur={event => {
       if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)
@@ -136,5 +137,5 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
       return group ? <div key={group} className="board-context-menu__group" role="group" aria-label={group}>{buttons}</div>
         : <Fragment key={index}>{buttons}</Fragment>;
     })}
-  </div>, document.body);
+  </div>, container);
 }

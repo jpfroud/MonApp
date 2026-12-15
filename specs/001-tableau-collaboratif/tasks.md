@@ -417,3 +417,10 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 ## Cadrage et repères du canevas
 
 - [x] CV1 à CV3 · Relier la barre du post-it, les niveaux de zoom et les commandes de grille aux comportements existants. Vérifier édition, lecture membre, clavier, toucher, vue bornée et révision partagée. [Critères](canvas-view-controls.md)
+
+## Actions sur les repères du plan
+
+- [x] Cadrer depuis le titre ou la tuile. Regrouper les autres actions autorisées dans un menu par repère et conserver la poignée ainsi que l’expansion des branches.
+- [x] Vérifier le retour du focus, la copie directe et de secours, les rôles, la lecture de consigne, les déplacements, le retrait, le cadrage partagé et un écran de 340 px sur Chromium, Firefox et WebKit.
+
+[Critères](outline-row-actions.md) · [Navigation et accès](../../tests/browser/outline-navigation.spec.mjs) · [Droits, titres et consignes](../../tests/browser/presentation-outline.spec.mjs)

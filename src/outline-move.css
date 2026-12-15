@@ -41,7 +41,6 @@
 }
 .presentation-sequence-list li[data-insert='after']::after { top: auto; bottom: -1px; }
 .presentation-sequence-list:has([data-outline-index]) { container-type: inline-size; }
-.presentation-sequence-list [data-outline-index] .presentation-sequence-controls { flex-wrap: wrap; }
 @container (min-width: calc(18rem + 8px)) {
   .presentation-outline-tiles li[data-insert]::after { inset: 2px auto 2px -1px; width: 3px; height: auto; }
   .presentation-outline-tiles li[data-insert='after']::after { left: auto; right: -1px; }
@@ -109,9 +108,27 @@
   border-color: #428781;
 }
 .presentation-outline-view + .presentation-sequence-list .presentation-sequence-name {
-  flex: 1 1 92px;
-  padding-inline: 3px;
+  flex: 1 1 0;
+  display: flex;
+  align-items: flex-start;
+  min-height: 34px;
+  padding: 7px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  text-align: start;
 }
+.presentation-sequence-name > svg { flex: 0 0 auto; color: #38777a; }
+.presentation-sequence-name .presentation-row-label { flex: 1 1 0; min-width: 0; color: var(--ink); font-size: .85rem; }
+.presentation-row-label .presentation-outline-instruction-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.presentation-sequence-name.outline-focus:hover:not(:disabled) { background: #e5f5f3; }
+.presentation-sequence-name.outline-focus:focus-visible { outline: 2px solid #287278; outline-offset: -2px; }
 .presentation-outline-view + .presentation-sequence-list .presentation-sequence-controls {
   gap: 1px;
   margin-inline-start: auto;
@@ -127,23 +144,14 @@
   padding: 4px;
   box-shadow: none;
 }
-.presentation-outline-view + .presentation-sequence-list .button:is(.outline-focus, [data-instruction]) { color: #096769; background: #e5f5f3; }
+.presentation-outline-view + .presentation-sequence-list .presentation-sequence-controls .button[aria-expanded='true'] { background: #e5f5f3; color: #096769; }
 .presentation-outline-view + .presentation-sequence-list .button:hover:not(:disabled, [aria-disabled='true']) {
   background: #d3efec;
   color: #014b53;
 }
-.presentation-outline-view + .presentation-sequence-list .button.outline-remove:hover:not(:disabled) {
-  background: #fce9e7;
-  color: #992a27;
-}
 .presentation-outline-view + .presentation-sequence-list .button:focus-visible { outline: 2px solid #287278; outline-offset: -2px; }
-@container (max-width: 365px) {
-  .presentation-sequence-list:not(.presentation-outline-tiles) [data-outline-index] .presentation-sequence-controls {
-    flex-basis: 100%;
-    justify-content: flex-end;
-  }
-}
 @media (pointer: coarse) {
+  .presentation-sequence-list .presentation-sequence-name,
   .presentation-outline-view + .presentation-sequence-list .presentation-sequence-controls .button,
   .presentation-outline-view + .presentation-sequence-list :is(.presentation-branch-toggle, .presentation-outline-grip) {
     min-height: 40px;

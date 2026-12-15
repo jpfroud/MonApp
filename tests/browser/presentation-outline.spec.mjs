@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, registerByApi, showBoardOptionsGroup } from './support.mjs';
 import { connectBoard } from '../product/support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -69,13 +69,17 @@ test('renaming a paragraph step updates both outline views without changing its 
     const title = '<b>Décision collective</b>';
     const input = editorPlan.getByRole('textbox', { name: 'Titre du repère' });
     const save = button(editorPlan, 'Enregistrer le titre');
-    await expect(button(readerPlan, `Renommer ${paragraph.text}`)).toHaveCount(0);
-    await editorPlan.getByText(paragraph.text, { exact: true }).dblclick();
+    const readerActions = await openOutlineActions(readerPlan, paragraph.text);
+    await expect(readerActions.getByRole('menuitem', { name: 'Copier le lien', exact: true })).toBeVisible();
+    await expect(readerActions.getByRole('menuitem', { name: 'Renommer', exact: true })).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+    await chooseOutlineAction(editorPlan, paragraph.text, 'Renommer');
     await expect(input).toBeFocused();
     await expect(input).toHaveValue(paragraph.text);
     await input.fill(title);
     await input.press('Enter');
     await expect(editorPlan.getByRole('status')).toHaveText('Titre du repère enregistré.');
+    await expect(outlineActionsTrigger(editorPlan, title)).toBeFocused();
     await expect(button(readerPlan, `Cadrer ${title}`)).toBeVisible();
     await expect(readerPlan.locator('b')).toHaveCount(0);
     expect(await scene()).toEqual(before);
@@ -99,7 +103,7 @@ test('renaming a paragraph step updates both outline views without changing its 
     await expect(tile.locator('.presentation-outline-paragraph')).toHaveText(updatedText);
     await expect(tile.locator('.presentation-outline-tile-title')).toHaveText(title);
 
-    await button(editorPlan, `Renommer ${title}`).press('Enter');
+    await chooseOutlineAction(editorPlan, title, 'Renommer', 'keyboard');
     await expect(input).toHaveValue(title);
     const { outline: renamed } = await (await owner.request.get(outlinePath, { headers })).json();
     const [step] = renamed.steps;
@@ -164,16 +168,17 @@ test('shares plain-text outline instructions with readers and preserves a confli
 
     const editing = editorPlan.getByRole('region', { name: `Consigne · ${note.text}` });
     const reading = readerPlan.getByRole('region', { name: `Consigne · ${note.text}` });
-    const add = button(editorPlan, `Ajouter la consigne de ${note.text}`);
-    const read = button(readerPlan, `Lire la consigne de ${note.text}`);
+    const readerTrigger = outlineActionsTrigger(readerPlan, note.text);
     const draft = editing.getByRole('textbox', { name: 'Texte de la consigne' });
     const save = button(editing, 'Enregistrer la consigne');
     const firstLine = 'Vérifier ensemble les actions de préparation. '.repeat(5).trim();
     const lastLine = '<b>À confirmer</b> sur https://example.invalid/preparation';
     const text = `${firstLine}\n${lastLine}`;
 
-    await expect(read).toHaveCount(0);
-    await add.press('Enter');
+    const readerActions = await openOutlineActions(readerPlan, note.text);
+    await expect(readerActions.getByRole('menuitem', { name: 'Lire la consigne', exact: true })).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+    await chooseOutlineAction(editorPlan, note.text, 'Ajouter la consigne', 'keyboard');
     await expect(editing.getByRole('heading')).toBeFocused();
     await expect(editing.getByText('Les membres qui peuvent lire le Plan voient cette consigne.')).toBeVisible();
     await draft.fill(text);
@@ -182,8 +187,9 @@ test('shares plain-text outline instructions with readers and preserves a confli
     await expect.poll(() => outlineEvents).toEqual([{ type: 'presentation-outline-instructions-changed' }]);
     const preview = readerPlan.locator('.presentation-outline-instruction-preview');
     await expect(preview).toHaveText(firstLine.slice(0, 160).trim());
+    await expect(button(readerPlan, `Cadrer ${note.text}`)).toHaveAccessibleDescription(firstLine.slice(0, 160).trim());
     await expect(readerPlan.getByText(lastLine, { exact: true })).toHaveCount(0);
-    await read.press('Enter');
+    await chooseOutlineAction(readerPlan, note.text, 'Lire la consigne', 'keyboard');
     await expect(reading.getByRole('heading')).toBeFocused();
     await expect(reading.locator('.presentation-outline-instruction-text')).toHaveText(text);
     await expect(reading.locator('a, b, iframe, img')).toHaveCount(0);
@@ -199,7 +205,7 @@ test('shares plain-text outline instructions with readers and preserves a confli
     expect(replaced.status()).toBe(200);
     await expect(reading.getByText(concurrent, { exact: true })).toBeVisible();
     await button(reading, 'Fermer la consigne').press('Enter');
-    await expect(read).toBeFocused();
+    await expect(readerTrigger).toBeFocused();
     await draft.fill('Mon brouillon local');
     await save.click();
     await expect(editing.getByRole('alert')).toContainText('La consigne a changé');
@@ -207,9 +213,9 @@ test('shares plain-text outline instructions with readers and preserves a confli
     await button(editing, 'Remplacer la saisie par la consigne actuelle').click();
     await expect(draft).toHaveValue(concurrent);
 
-    await button(editorPlan, `Retirer ${note.text}`).click();
+    await chooseOutlineAction(editorPlan, note.text, 'Retirer du plan');
     await expect(editing).toHaveCount(0);
-    await expect(read).toHaveCount(0);
+    await expect(readerTrigger).toHaveCount(0);
     expect(await scene()).toEqual(before);
   } finally { await readerContext.close(); }
 });
@@ -273,9 +279,9 @@ test('a native paragraph joins a sticky note in the outline and can be framed fr
     await reader.keyboard.press('Escape');
 
     const [editorPlan, readerPlan] = await Promise.all([openPlan(owner), openPlan(reader)]);
-    await button(editorPlan, `Monter ${title}`).press('Enter');
+    await chooseOutlineAction(editorPlan, title, 'Monter', 'keyboard');
     await expect(readerPlan.getByRole('listitem').first()).toContainText(title);
-    await button(editorPlan, `Ajouter la consigne de ${title}`).click();
+    await chooseOutlineAction(editorPlan, title, 'Ajouter la consigne');
     await editorPlan.getByRole('textbox', { name: 'Texte de la consigne' }).fill('Présenter le contexte.');
     await button(editorPlan, 'Enregistrer la consigne').click();
     await expect(readerPlan.getByText('Présenter le contexte.')).toBeVisible();
@@ -349,7 +355,9 @@ test('a reader can frame a pinned sticky note without changing the board', async
     await expect(addToOutline(reader)).toHaveCount(0);
     await reader.keyboard.press('Escape');
     const panel = await openPlan(reader);
-    await expect(button(panel, `Retirer ${note.text}`)).toHaveCount(0);
+    const listActions = await openOutlineActions(panel, note.text);
+    await expect(listActions.getByRole('menuitem', { name: 'Retirer du plan', exact: true })).toHaveCount(0);
+    await reader.keyboard.press('Escape');
     const frame = button(panel, `Cadrer ${note.text}`);
     await expect(frame).toBeEnabled();
     if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('plan-de-presentation.png') });
@@ -363,7 +371,10 @@ test('a reader can frame a pinned sticky note without changing the board', async
     await expect(thumbnail).toHaveCSS('background-color', 'rgb(182, 226, 217)');
     await expect(thumbnail).toHaveCSS('border-radius', '50%');
     await expect(thumbnail.locator('svg polyline')).toHaveCount(1);
-    await expect(button(panel, `Retirer ${note.text}`)).toHaveCount(0);
+    const tileActions = await openOutlineActions(panel, note.text);
+    await expect(tileActions.getByRole('menuitem', { name: 'Copier le lien', exact: true })).toBeVisible();
+    await expect(tileActions.getByRole('menuitem', { name: 'Retirer du plan', exact: true })).toHaveCount(0);
+    await reader.keyboard.press('Escape');
     if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('tuiles-plan-de-presentation.png') });
     await list.press('Enter');
     await expect(list).toHaveAttribute('aria-pressed', 'true');
@@ -422,7 +433,7 @@ test('a reader can frame a pinned sticky note without changing the board', async
     const finalPlan = await openPlan(reader);
     await expect(button(finalPlan, `Cadrer ${note.text}`)).toBeEnabled();
     const editor = await openPlan(owner);
-    await button(editor, `Retirer ${note.text}`).click();
+    await chooseOutlineAction(editor, note.text, 'Retirer du plan');
     await expect(editor.getByRole('status')).toHaveText(emptyPlan);
     await expect(finalPlan.getByRole('status')).toHaveText(emptyPlan);
     expect(await scene()).toEqual(initial);
@@ -483,24 +494,31 @@ test('reorders pinned notes by keyboard and projects the same order to the reade
 
     await Promise.all([editorPlan, readerPlan].map(plan => expectOrder(plan, labels)));
     await expect(button(editorPlan, 'Liste')).toHaveAttribute('aria-pressed', 'true');
-    await expect(button(editorPlan, 'Monter ' + labels[0])).toHaveAttribute('aria-disabled', 'true');
-    await expect(button(editorPlan, 'Descendre ' + labels[2])).toHaveAttribute('aria-disabled', 'true');
-    await expect(readerPlan.getByRole('button', { name: /^(Monter|Descendre|Retirer) / })).toHaveCount(0);
+    const firstActions = await openOutlineActions(editorPlan, labels[0]);
+    await expect(firstActions.getByRole('menuitem', { name: 'Monter', exact: true })).toBeDisabled();
+    await owner.keyboard.press('Escape');
+    const lastActions = await openOutlineActions(editorPlan, labels[2]);
+    await expect(lastActions.getByRole('menuitem', { name: 'Descendre', exact: true })).toBeDisabled();
+    await owner.keyboard.press('Escape');
+    const readerActions = await openOutlineActions(readerPlan, labels[0]);
+    await expect(readerActions.getByRole('menuitem', { name: /^(Monter|Descendre|Retirer du plan)$/ })).toHaveCount(0);
+    await reader.keyboard.press('Escape');
 
     await owner.route(`**${outlinePath}`, async route => {
       if (route.request().method() === 'GET') await delayedRead.promise;
       await route.continue();
     });
 
-    const down = button(editorPlan, 'Descendre ' + labels[0]);
-    await down.press('Enter');
+    const down = outlineActionsTrigger(editorPlan, labels[0]);
+    await chooseOutlineAction(editorPlan, labels[0], 'Descendre', 'keyboard');
     const movedDown = [labels[1], labels[0], labels[2]];
     await expect(editorPlan.getByRole('status').filter({ hasText: 'Repère descendu dans le Plan.' })).toBeVisible();
     await Promise.all([editorPlan, readerPlan].map(plan => expectOrder(plan, movedDown)));
     await expect(down).toBeFocused();
 
-    const up = button(editorPlan, 'Monter ' + labels[2]);
-    await up.press('Space');
+    const up = outlineActionsTrigger(editorPlan, labels[2]);
+    const moveActions = await openOutlineActions(editorPlan, labels[2], 'keyboard');
+    await moveActions.getByRole('menuitem', { name: 'Monter', exact: true }).press('Space');
     const movedUp = [labels[1], labels[2], labels[0]];
     await expect(editorPlan.getByRole('status').filter({ hasText: 'Repère monté dans le Plan.' })).toBeVisible();
     await Promise.all([editorPlan, readerPlan].map(plan => expectOrder(plan, movedUp)));
@@ -512,8 +530,14 @@ test('reorders pinned notes by keyboard and projects the same order to the reade
       await tiles.press('Enter');
       await expect(tiles).toHaveAttribute('aria-pressed', 'true');
       await expectOrder(plan, movedUp);
-      await expect(plan.getByRole('button', { name: /^(Monter|Descendre) / })).toHaveCount(0);
     }
+    const editorTileActions = await openOutlineActions(editorPlan, labels[2]);
+    await expect(editorTileActions.getByRole('menuitem', { name: 'Monter', exact: true })).toBeEnabled();
+    await expect(editorTileActions.getByRole('menuitem', { name: 'Descendre', exact: true })).toBeEnabled();
+    await owner.keyboard.press('Escape');
+    const readerTileActions = await openOutlineActions(readerPlan, labels[2]);
+    await expect(readerTileActions.getByRole('menuitem', { name: /^(Monter|Descendre)$/ })).toHaveCount(0);
+    await reader.keyboard.press('Escape');
     const current = await owner.request.get(outlinePath, { headers: pin });
     expect(current.status()).toBe(200);
     expect((await current.json()).outline.steps.map(({ id }) => id)).toEqual([notes[1].id, notes[2].id, notes[0].id]);
@@ -576,15 +600,19 @@ test('un lecteur cadre toute une zone depuis son unique repère et le retrait pr
     await page.reload();
     await expect(page.locator('#connection-status')).toContainText('En direct');
     const editor = await openPlan(page);
-    await expect(button(editor, 'Renommer ' + area.text)).toBeVisible();
-    await expect(button(editor, 'Ajouter la consigne de ' + area.text)).toBeVisible();
+    const editorActions = await openOutlineActions(editor, area.text);
+    await expect(editorActions.getByRole('menuitem', { name: 'Renommer', exact: true })).toBeVisible();
+    await expect(editorActions.getByRole('menuitem', { name: 'Ajouter la consigne', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
     await reader.goto(url);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect.poll(reading.view).toMatchObject({ x: 0, y: 0, zoom: 1 });
     const panel = await openPlan(reader);
     const target = button(panel, 'Cadrer ' + area.text);
     await expect(target).toBeVisible();
-    await expect(button(panel, 'Retirer ' + area.text)).toHaveCount(0);
+    const readerActions = await openOutlineActions(panel, area.text);
+    await expect(readerActions.getByRole('menuitem', { name: 'Retirer du plan', exact: true })).toHaveCount(0);
+    await reader.keyboard.press('Escape');
     await button(panel, 'Tuiles').press('Enter');
     await expect(target.locator('.presentation-outline-area rect')).toHaveCount(2);
     await expect(target.locator('.presentation-outline-tile-title')).toHaveText(area.text);
@@ -599,7 +627,7 @@ test('un lecteur cadre toute une zone depuis son unique repère et le retrait pr
     expect(area.w * reading.view().zoom).toBeLessThanOrEqual(box.width);
     expect(area.h * reading.view().zoom).toBeLessThanOrEqual(box.height);
     expect(reading.writes).toEqual([]);
-    await button(editor, 'Retirer ' + area.text).click();
+    await chooseOutlineAction(editor, area.text, 'Retirer du plan');
     await expect(editor).toContainText(emptyPlan);
     await expect(await openPlan(reader)).toContainText(emptyPlan);
     expect(await snapshot()).toEqual(initial);

@@ -81,7 +81,6 @@
 .presentation-outline-view { display: flex; justify-content: flex-end; gap: 4px; }
 .presentation-outline-view button { min-height: 30px; }
 .presentation-outline-view button[aria-pressed='true'] { background: var(--accent, #a5f5ee); }
-.presentation-outline-move[aria-disabled='true'] { opacity: .48; cursor: default; }
 .presentation-outline-instruction-preview { flex-basis: 100%; }
 .presentation-outline-instruction {
   display: grid; gap: 7px; min-width: 0; padding: 9px;

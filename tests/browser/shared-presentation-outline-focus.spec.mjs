@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, outlineActionsTrigger, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const previousAssets = process.env.MONAPP_PARAGRAPH_FOCUS_PREVIOUS_DIST;
@@ -126,7 +126,7 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     await expect(button(reader, 'Plan de présentation')).toHaveCount(0);
     await button(owner, 'Plan de présentation').click();
     const plan = owner.getByRole('dialog', { name: 'Plan de présentation', exact: true });
-    await expect(button(plan, `Retirer ${note.text}`)).toHaveCount(0);
+    await expect(outlineActionsTrigger(plan, note.text)).toHaveCount(0);
     const target = button(plan, `Présenter ${note.text}`);
     await expect(target).toBeVisible();
     if (kind === 'frame') {
