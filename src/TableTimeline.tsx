@@ -301,7 +301,9 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
 
   function trackHasSameGeometry(active: ResizeGesture) {
     const bounds = active.track.getBoundingClientRect();
-    return bounds.width === active.trackBounds.width && bounds.left === active.trackBounds.left && bounds.top === active.trackBounds.top;
+    // Scroll anchoring can round the vertical compensation to a whole CSS pixel.
+    const verticalShift = Math.abs(bounds.top - active.trackBounds.top);
+    return bounds.width === active.trackBounds.width && bounds.left === active.trackBounds.left && verticalShift <= 0.5;
   }
 
   function resizeIsCurrent(active: ResizeGesture) {

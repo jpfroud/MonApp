@@ -389,6 +389,7 @@ test('an ordinary table with its first column typed as Date can resize after the
 });
 
 test('a same-text row replacement cancels a held resize while an unrelated edit does not', async ({ browser, baseURL, page }) => {
+  await page.setViewportSize({ width: 312, height: 720 });
   const context = await browser.newContext({ baseURL });
   let writer;
   try {
@@ -397,6 +398,7 @@ test('a same-text row replacement cancels a held resize while an unrelated edit 
     const before = await f.readFields();
     await f.open(page);
     await button(panel(page), 'Chronologie').click();
+    await page.bringToFront();
 
     const cookie = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
     writer = connectBoard(baseURL, f.boardId, cookie.name + '=' + cookie.value);
@@ -405,12 +407,16 @@ test('a same-text row replacement cancels a held resize while an unrelated edit 
 
     const original = '5 mars 2032 – 20 mars 2032';
     const preview = '5 mars 2032 – 23 mars 2032';
+    const layerStep = button(page.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Avancer d’un niveau');
+    await expect(layerStep).toHaveCount(0);
     await holdEdge(page, 'end', 3);
     await expect(shownDates(page)).toHaveText(preview);
     const unrelated = { id: randomUUID(), kind: 'create',
       object: { id: randomUUID(), type: 'sticky', text: 'Autre objet', x: 0, y: 0, w: 70, h: 60 } };
     writer.send({ type: 'op', op: unrelated, draftScope });
     await expect.poll(() => f.received.some(operation => operation.id === unrelated.id)).toBe(true);
+    await expect(layerStep).toBeVisible();
+    await expect(shownDates(page)).toHaveText(preview);
     await page.mouse.up();
     await expect(shownDates(page)).toHaveText(preview);
     await expect(save(page)).toBeEnabled();
