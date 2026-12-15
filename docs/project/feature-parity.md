@@ -29,6 +29,8 @@ La recette de parité d’usage comprend aussi deux critères demandés le 15 d�
 
 ## Règle de suivi
 
+Sur le tableau membre, les pastilles de commentaires suivent les objets et ouvrent le premier fil en cours. Le volet préserve la sélection et le brouillon. Une présentation commune permet à l’animateur d’ouvrir un cadre épinglé sous voile et de le révéler. [Pastilles du canevas](../../specs/001-tableau-collaboratif/canvas-comment-pins.md) · [Présentation sous voile](../../specs/001-tableau-collaboratif/contracts/shared-presentation-outline.md#présenter-un-cadre-sous-voile)
+
 Sur le canevas, la barre du post-it cadre la sélection, le pourcentage ouvre les niveaux de zoom et le menu du fond donne accès à la visibilité et à l’aimantation de la grille. [Cadrage dans Mural](https://support.mural.co/s/article/zoom-in-to-a-sticky-note) · [Navigation dans Mural](https://support.mural.co/s/article/navigate-your-mural-and-canvas) · [Critères de recette](../../specs/001-tableau-collaboratif/canvas-view-controls.md)
 
 La recette locale couvre les favoris, la mini-carte, les exports PDF et SVG, les brouillons, le suivi de vue, les réactions et le laser éphémère. Les parcours d’administration vérifiés incluent les espaces privés, le transfert, l’audit, la fermeture des sessions et une liaison OpenID Connect locale. Le dessin couvre le surligneur, la gomme, les réglages de pinceaux et la carte mentale. Les aperçus de versions, la recherche, les commentaires et les autres capacités se suivent par parcours avec la preuve du build correspondant. [Recette](../quality/product-recipe.md)
