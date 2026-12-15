@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const copyLabel = 'Copier pour synchroniser';
 const insertionTitle = 'Insérer une copie liée';
@@ -40,11 +40,12 @@ async function pasteText(page, text) {
   expect(handled).toBe(true);
 }
 
-async function navigation(page, board, objectId) {
+async function navigation(page, board, objectId, section) {
+  const properties = await showObjectProperties(page, section);
   const path = `${copiesPath(board)}/${objectId}`;
   const [response] = await Promise.all([
     page.waitForResponse(reply => new URL(reply.url()).pathname === path && reply.request().method() === 'GET'),
-    button(page, 'Voir les copies liées').click(),
+    button(properties, 'Voir les copies liées').click(),
   ]);
   const dialog = page.getByRole('dialog', { name: navigationTitle, exact: true });
   await expect(dialog).toBeVisible();
@@ -79,7 +80,8 @@ test('an explicit clipboard reference asks before linking and navigates only to 
     });
     await page.bringToFront();
     await openBoard(page, objectPath(source, original.id));
-    await button(page, copyLabel).click();
+    const sourceProperties = await showObjectProperties(page, 'Étiquettes, liens et actions');
+    await button(sourceProperties, copyLabel).click();
     await expect(page.getByText('Référence de copie liée copiée.', { exact: true })).toBeVisible();
     const sourceUrl = new URL(objectPath(source, original.id), baseURL).href;
     const marker = `monapp-linked-copy/v1\n${sourceUrl}`;
@@ -145,7 +147,7 @@ test('an explicit clipboard reference asks before linking and navigates only to 
     await button(fromTarget.dialog.getByRole('region', { name: 'Original', exact: true }), source.name).click();
     await arriveAt(reader, source, original.id);
 
-    const fromSource = await navigation(reader, source, original.id);
+    const fromSource = await navigation(reader, source, original.id, 'Étiquettes, liens et actions');
     expect(await json(fromSource.response)).toEqual(expectedNavigation);
     await expect(fromSource.dialog.getByRole('region', { name: 'Original', exact: true })
       .getByText(`${source.name} · Objet sélectionné`, { exact: true })).toBeVisible();

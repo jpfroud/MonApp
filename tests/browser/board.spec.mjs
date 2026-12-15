@@ -295,7 +295,8 @@ test('finds accented board text, centers the object and opens its link for a vie
     await share(page, email, 'viewer');
     await viewer.reload();
     await expect(viewer.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue('Échéance à vérifier');
-    await expect(viewer.getByRole('spinbutton', { name: 'Position horizontale' })).toBeDisabled();
+    const viewerProperties = await showObjectProperties(viewer, 'Disposition et position');
+    await expect(viewerProperties.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toBeDisabled();
     // The page opens off-origin content without first adjusting it manually.
     await expect.poll(() => viewer.getByTestId('board-canvas').evaluate((canvas) => {
       const pixels = canvas.getContext('2d').getImageData(Math.floor(canvas.width / 2) - 5, Math.floor(canvas.height / 2) - 5, 10, 10).data;

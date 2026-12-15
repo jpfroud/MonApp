@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const insertionTitle = 'Insérer une copie liée';
 const placeholder = 'Copie liée';
-const initial = 'Quartz initial';
-const updated = 'Quartz révisé';
+// The canvas probe observes one fillText call at a time.
+const initial = 'Silex';
+const updated = 'Jaspe';
 const labels = [placeholder, initial, updated];
 const projectionTag = /^"linked-[0-9a-f]{64}"$/u;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -128,7 +129,8 @@ test('a live linked copy shows the source only while the target member can read 
 
     await show(editor);
     await openBoard(editor, objectRoute(source.id, original.id));
-    await button(editor, 'Lien vers l’objet').click();
+    const sourceProperties = await showObjectProperties(editor, 'Étiquettes, liens et actions');
+    await button(sourceProperties, 'Lien vers l’objet').click();
     const linkDialog = editor.getByRole('dialog', { name: 'Lien vers l’objet', exact: true });
     const objectLink = await linkDialog.getByRole('textbox', { name: 'Adresse de l’objet', exact: true }).inputValue();
     const normalLink = new URL(objectLink);
@@ -201,9 +203,11 @@ test('a live linked copy shows the source only while the target member can read 
       const account = await renewal.request().headerValue('x-monapp-account');
       expect(account).toBeTruthy();
       const frameVersion = await renewal.request().headerValue('x-monapp-frame-projection');
+      const textFormats = await renewal.request().headerValue('x-monapp-synced-text-formats');
       const wire = await sharedReader.request.get(copiesPath, { headers: {
         'X-MonApp-Account': account, 'X-MonApp-Projection': 'compact', 'If-None-Match': tag,
         ...(frameVersion && { 'X-MonApp-Frame-Projection': frameVersion }),
+        ...(textFormats && { 'X-MonApp-Synced-Text-Formats': textFormats }),
       } });
       expect(wire.status()).toBe(304);
       expect(wire.headers().etag).toBe(tag);
