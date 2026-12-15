@@ -18,12 +18,10 @@ async function openBoard(page, boardId) {
     });
   };
   page.on('websocket', observeView);
-  try {
-    await page.goto(`/?board=${boardId}`);
-    await expect(page.locator('#connection-status')).toContainText('En direct');
-    await expect.poll(() => publishedView).toEqual(startView);
-  } finally { page.off('websocket', observeView); }
-  return page.getByTestId('board-canvas');
+  await page.goto(`/?board=${boardId}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect.poll(() => publishedView).toEqual(startView);
+  return { canvas: page.getByTestId('board-canvas'), view: () => publishedView };
 }
 
 async function scene(page, boardId) {
@@ -32,14 +30,20 @@ async function scene(page, boardId) {
   return response.json();
 }
 
-async function canvasPoint(canvas, { x, y }) {
+async function canvasPoint(canvas, { x, y }, view = startView) {
   const box = await canvas.boundingBox();
   expect(box).toBeTruthy();
-  return { x: box.x + box.width / 2 + x - startView.x, y: box.y + box.height / 2 + y - startView.y };
+  return { x: box.x + box.width / 2 + (x - view.x) * view.zoom, y: box.y + box.height / 2 + (y - view.y) * view.zoom };
 }
 
-async function doubleClickAt(page, canvas, position) {
-  const point = await canvasPoint(canvas, position);
+async function openSelectionProperties(page, canvas) {
+  await canvas.press('Shift+F10');
+  await page.getByRole('menu', { name: 'Actions de la sélection', exact: true })
+    .getByRole('menuitem', { name: 'Propriétés', exact: true }).click();
+}
+
+async function doubleClickAt(page, canvas, position, view) {
+  const point = await canvasPoint(canvas, position, view);
   expect(await canvas.evaluate((surface, coord) => document.elementFromPoint(coord.x, coord.y) === surface, point)).toBe(true);
   await page.mouse.dblclick(point.x, point.y);
 }
@@ -48,7 +52,7 @@ test('a centered note shortcut obeys the grid layout and lock in the same path a
   await registerByApi(page, 'Clavier dans sa grille');
   const boardId = await createBoardByApi(page, 'Format de post-it en grille');
   expect((await page.request.put(`/api/boards/${boardId}/start-view`, { data: startView })).status()).toBe(200);
-  const canvas = await openBoard(page, boardId);
+  const { canvas } = await openBoard(page, boardId);
   await button(page, 'Ajouter').click();
   await page.getByRole('menuitem', { name: 'Zone en grille', exact: true }).click();
   const readGrid = async () => (await scene(page, boardId)).objects.find(item => item.gridArea?.version === 1);
@@ -89,7 +93,7 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     const boardId = await createBoardByApi(page, 'Saisie dans une zone');
     expect((await page.request.put(`/api/boards/${boardId}/start-view`, { data: startView })).status()).toBe(200);
     await grantByApi(page, boardId, readerEmail, 'viewer');
-    const [canvas] = await Promise.all([openBoard(page, boardId), openBoard(reader, boardId)]);
+    const [{ canvas, view }] = await Promise.all([openBoard(page, boardId), openBoard(reader, boardId)]);
     expect((await scene(reader, boardId)).board.role).toBe('viewer');
 
     await button(page, 'Ajouter').click();
@@ -121,6 +125,7 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     const readerCanvas = reader.getByTestId('board-canvas');
     const readerPoint = await canvasPoint(readerCanvas, { x: note.x + note.w / 2, y: note.y + note.h / 2 });
     await reader.mouse.click(readerPoint.x, readerPoint.y);
+    await openSelectionProperties(reader, readerCanvas);
     const readerText = reader.getByRole('complementary', { name: 'Propriétés', exact: true })
       .getByRole('textbox', { name: 'Texte', exact: true });
     await expect(readerText).toHaveValue(text);
@@ -135,10 +140,11 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     const afterEditGesture = await scene(reader, boardId);
     expect({ revision: afterEditGesture.revision, objects: afterEditGesture.objects }).toEqual({ revision: confirmed.revision, objects: confirmed.objects });
 
-    const header = { x: grid.x + 210, y: grid.y + 2 };
+    await canvas.press('Escape');
     const resizePoint = await canvasPoint(canvas, { x: grid.x + 270, y: grid.y + note.h + 38 });
     expect(await canvas.evaluate((surface, coord) => document.elementFromPoint(coord.x, coord.y) === surface, resizePoint)).toBe(true);
     await page.mouse.click(resizePoint.x, resizePoint.y);
+    await openSelectionProperties(page, canvas);
     const width = page.getByRole('spinbutton', { name: 'Largeur', exact: true });
     await expect(width).toHaveValue('420');
     await width.fill('320');
@@ -183,14 +189,16 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     }).toEqual({ total: 2, grid: [note.id], outsideParent: null, outsideCount: 1 });
     await expect(field).toHaveCount(0);
 
-    const lockPoint = await canvasPoint(canvas, header);
-    await page.mouse.click(lockPoint.x, lockPoint.y);
+    await button(page, 'Rechercher').click();
+    await page.locator('.outline-list').getByRole('button', { name: /^Zone en grille/ }).click();
     const lock = page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
     await lock.click();
     await expect.poll(readGrid).toMatchObject({ locked: true });
     await expect(lock).toBeChecked();
     const locked = await scene(reader, boardId);
-    await doubleClickAt(page, canvas, click);
+    const lockedGrid = await readGrid();
+    await expect.poll(() => view().y).toBeCloseTo(lockedGrid.y + lockedGrid.h / 2, 1);
+    await doubleClickAt(page, canvas, click, view());
     await expect(field).toHaveCount(0);
     const afterLockedGesture = await scene(reader, boardId);
     expect({ revision: afterLockedGesture.revision, objects: afterLockedGesture.objects })
