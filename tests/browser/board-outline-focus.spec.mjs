@@ -173,7 +173,7 @@ test('Find emphasizes results on the canvas and clears the local preview without
     prototype.fillText = function (text, ...coordinates) {
       if (this.canvas.dataset.testid === 'board-canvas') {
         if (text === 'Lot amont') this.canvas.dataset.matchAlpha = String(this.globalAlpha);
-        if (text === 'Hors périmètre') this.canvas.dataset.otherAlpha = String(this.globalAlpha);
+        if (text === 'Écart') this.canvas.dataset.otherAlpha = String(this.globalAlpha);
       }
       return Reflect.apply(fillText, this, [text, ...coordinates]);
     };
@@ -182,7 +182,7 @@ test('Find emphasizes results on the canvas and clears the local preview without
   const notes = [
     { text: 'Lot amont', x: -420, y: -70, fill: '#adede2' },
     { text: 'Lot aval', x: -250, y: -70, fill: '#adede2' },
-    { text: 'Hors périmètre', x: -80, y: -70, fill: '#fff1a5' },
+    { text: 'Écart', x: -80, y: -70, fill: '#fff1a5' },
   ].map(note => ({ ...note, id: randomUUID(), type: 'sticky', w: 150, h: 120, fontSize: 16 }));
   const imported = await page.request.post('/api/boards/import', {
     data: { name: 'Recherche de lot', objects: notes },
