@@ -2010,6 +2010,7 @@ interface SyncState {
   presentationOutlineFocus: boolean;
   presentationOutlineParagraphFocus: boolean;
   presentationOutlineFrameFocus: boolean;
+  presentationOutlineFrameVeil: boolean;
   stickySketches: boolean;
   stickySketchClipboard: boolean;
   workshopShapeCopy: boolean;
@@ -3890,7 +3891,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     stickyFillBatches: false, stickyTextSizeBatches: false, stickyTypographyBatches: false, stickyAppearance: false,
     shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
     presentationOutlineParagraphs: false, presentationOutlineFrames: false, presentationOutlineFocus: false,
-    presentationOutlineParagraphFocus: false, presentationOutlineFrameFocus: false,
+    presentationOutlineParagraphFocus: false, presentationOutlineFrameFocus: false, presentationOutlineFrameVeil: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false, selectionLockBatches: false, facilitatorLockBatches: false, parentAreas: false, parentAreaOutline: false,
     pictogramColors: false, pictogramSeries: new Map(),
@@ -4753,6 +4754,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.presentationOutlineFocus = false;
       state.presentationOutlineParagraphFocus = false;
       state.presentationOutlineFrameFocus = false;
+      state.presentationOutlineFrameVeil = false;
       clearSharedOutlineCue();
       state.richTextFormats = emptyRichTextFormats;
       state.publishedRichTextFormats = emptyRichTextFormats;
@@ -4841,7 +4843,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         presentationOutlineOrder: '1',
         presentationOutlineParagraphs: '1', presentationOutlineFrames: '1',
         presentationOutlineFocus: '1',
-        presentationOutlineParagraphFocus: '1', presentationOutlineFrameFocus: '1',
+        presentationOutlineParagraphFocus: '1', presentationOutlineFrameFocus: '1', presentationOutlineFrameVeil: '1',
         stickyReactions: '1', stickyReactionCounts: '1', noteEditors: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
@@ -5076,6 +5078,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.presentationOutlineFocus = false;
         state.presentationOutlineParagraphFocus = false;
         state.presentationOutlineFrameFocus = false;
+        state.presentationOutlineFrameVeil = false;
         state.stickySketches = false;
         state.stickySketchClipboard = false;
         state.workshopShapeCopy = false;
@@ -5439,6 +5442,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               && data.presentationOutlineParagraphFocus === true;
             state.presentationOutlineFrameFocus = state.presentationOutlineParagraphFocus && state.presentationOutlineFrames
               && data.presentationOutlineFrameFocus === true;
+            state.presentationOutlineFrameVeil = state.presentationOutlineFrameFocus && data.presentationOutlineFrameVeil === true;
             state.textResize = data.textResize === true;
             if (!state.labelRotation || !state.textResize) {
               const compatible = (entry: HistoryEntry) => [...entry.undo, ...entry.redo].every(op =>
@@ -6706,7 +6710,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function sendSharedPresentation(action: { type: 'shared-presentation-start' }
     | { type: 'shared-presentation-frame'; id: string; step: number; frameId: string }
-    | { type: 'shared-presentation-outline-focus' | 'shared-presentation-outline-paragraph-focus' | 'shared-presentation-outline-frame-focus';
+    | { type: 'shared-presentation-outline-focus' | 'shared-presentation-outline-paragraph-focus' | 'shared-presentation-outline-frame-focus'
+        | 'shared-presentation-frame-under-veil';
         id: string; step: number; objectId: string; generation: number }
     | { type: 'shared-presentation-stop' | 'shared-presentation-cancel'; id: string }
     | { type: 'shared-presentation-mode'; id: string; step: number; mode: 'frames' | 'canvas' }
@@ -7005,6 +7010,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       throw error;
     }
+  }
+
+  function presentOutlineFrameUnderVeil(id: string, generation: number) {
+    const row = outlineRows?.get(id);
+    if (!remoteOutline || !sync.presentationOutlineFrameVeil || !sharedPresentation?.frameIds?.includes(id)
+      || row?.note.type !== 'frame' || row.note.gridArea || row.note.frameParentId || row.generation !== generation
+      || !replication.current.allowed || !checkOrganizationProof.current() || sync.pendingByObject.has(id)) return;
+    if (sendSharedPresentation({ type: 'shared-presentation-frame-under-veil', id: sharedPresentation.id,
+      step: sharedPresentation.step, objectId: id, generation })) setDialog(null);
+    else setNotice('Reconnectez le tableau pour présenter ce cadre sous voile.');
   }
 
   function focusPresentationOutlineSource(id: string, generation: number) {
@@ -13861,6 +13876,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && (!declaredCanvasBounds || showOutsideCanvas || canvasBoundsContainTarget(declaredCanvasBounds, rotatedShapeBounds(object)))) : undefined}
     rows={outlineRows ? Array.from(outlineRows.values()) : []} loading={!scopedOutline && !outlineError}
     busy={outlineBusy} canEdit={canEditOutline} present={remoteOutline}
+    presentVeiled={remoteOutline && sync.presentationOutlineFrameVeil && sharedPresentation?.frameIds ? {
+      frameIds: sharedPresentation.frameIds, open: presentOutlineFrameUnderVeil,
+    } : undefined}
     moveScope={sync.ready && status === 'live' && !renewingSession && !loggingOut && scopedOutline
       ? JSON.stringify([scopedOutline.version, outlineRefresh]) : undefined}
     stepAddress={!remoteOutline && canReplicateContent ? outlineStepAddress : undefined}

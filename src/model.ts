@@ -374,6 +374,7 @@ export interface Snapshot {
   presentationOutlineFocus?: boolean;
   presentationOutlineParagraphFocus?: boolean;
   presentationOutlineFrameFocus?: boolean;
+  presentationOutlineFrameVeil?: boolean;
   stickySketches?: boolean;
   stickySketchClipboard?: boolean;
   noteDragCopies?: boolean;

@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from 'react';
+import { EyeOff } from 'lucide-react';
 import { objectBodyFill, textStyle } from './canvas-object-style';
 import { frameAppearance } from '../server/frame-appearance.mjs';
 import type { BoardObject } from './model';
@@ -48,6 +49,7 @@ type Props = {
   busy: boolean;
   canEdit: boolean;
   present?: boolean;
+  presentVeiled?: { frameIds: readonly string[]; open: (id: string, generation: number) => void };
   error?: string;
   orderStatus?: string;
   instructionAccess?: OutlineInstructionAccess;
@@ -118,7 +120,7 @@ function StepPreview({ note, label, members, widthLimit = 128 }: { note: BoardOb
   </span>;
 }
 
-export default function PresentationOutline({ panel, areaObjects, rows: sources, stepAddress, loading, busy, canEdit, present, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
+export default function PresentationOutline({ panel, areaObjects, rows: sources, stepAddress, loading, busy, canEdit, present, presentVeiled, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
   onRemove, onRetry }: Props) {
   const [tiles, setTiles] = useState(false);
   const instructionId = useId();
@@ -288,11 +290,14 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
           const label = title ?? sourceLabel;
           const instructionAction = instructionAccess?.save ? instructionPreview ? 'Modifier' : 'Ajouter' : 'Lire';
           const canOpenInstruction = instructionAccess && (instructionAccess.save || instructionPreview);
-          const hasMenu = Boolean(titleAccess || canOpenInstruction || stepAddress || canEdit);
+          const canPresentVeiled = note.type === 'frame' && !note.frameParentId && !note.gridArea && presentVeiled?.frameIds.includes(id);
+          const hasMenu = Boolean(titleAccess || canOpenInstruction || stepAddress || canEdit || canPresentVeiled);
           const activeMenu = hasMenu && menu?.key === key ? menu : undefined;
           const actions: BoardContextAction[] = [];
           if (activeMenu) {
             const trigger = activeMenu.trigger;
+            if (canPresentVeiled) actions.push({ label: 'Présenter sous voile', icon: <EyeOff size={17} aria-hidden="true"/>,
+              run: () => presentVeiled?.open(id, generation) });
             if (titleAccess) actions.push({ label: 'Renommer', icon: <OutlineIcon name="edit"/>, run: () => {
               setTitleStatus('');
               setTitleTarget({ id, generation, trigger });
