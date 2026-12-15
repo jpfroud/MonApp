@@ -3117,7 +3117,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   }
   const defaultColor = previous.type === 'sticky' ? objectBodyFill(previous) : '#bde9e1';
   const defaults: Partial<BoardObject> = {
-    text: '', color: defaultColor, fill: isShape(previous) ? '#ffffff' : defaultColor, stroke: previous.color ?? '#8065e9',
+    text: '', color: defaultColor, fill: isShape(previous) ? objectBodyFill(previous) : defaultColor, stroke: previous.color ?? '#8065e9',
     fontSize: defaultFontSize(previous), rotation: 0, layer: 0, groupId: null, locked: false, shape: shapeOf(previous), opacity: 1,
     strokeWidth: previous.type === 'sticky' ? 1 : isShape(previous) ? 1.8 : 2.5, textColor: defaultTextColor(previous),
     fontWeight: 'normal', fontStyle: 'normal', textAlign: previous.type === 'sticky' ? 'center' : 'left',
@@ -15604,6 +15604,10 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
     setColor(value);
     if (object) update(swatchPatch(object.type, value));
   }
+  function setShapeFillSwatch(value: string) {
+    setColor(value);
+    update({ fill: value });
+  }
   return <div className="panel-body properties-panel">
     <div className="property-object"><span className="outline-icon"><Icon name={icon} size={17}/></span>
       <div><strong>{title}</strong>{detail && <span>{detail}</span>}</div>
@@ -15708,7 +15712,7 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
     {!isSticky && object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
     {!syncedCopy && !format && object?.type !== 'video' && (simpleFillObject
       ? <PropertyColorControl key={`${simpleFillObject.id}:${canChange}`} fill={objectBodyFill(simpleFillObject)}
-        disabled={!canChange} onChoose={setSwatch}/>
+        disabled={!canChange} onChoose={isSticky ? setSwatch : setShapeFillSwatch}/>
       : <fieldset className="swatch-field" disabled={!canChange}><legend>Couleur</legend><div className="swatch-grid">{swatches.map(swatch => <button type="button" className={`swatch ${activeColor.toLowerCase() === swatch.value ? 'is-active' : ''}`} key={swatch.value} title={swatch.label} aria-label={swatch.label} aria-pressed={activeColor.toLowerCase() === swatch.value} style={{ '--swatch': swatch.value } as CSSProperties} onClick={() => setSwatch(swatch.value)}/>)}</div></fieldset>)}
     {object && <PropertyDisclosure key={`actions:${object.id}`} enabled={isSticky} title="Étiquettes, liens et actions">
     {isSticky && stickyTags}

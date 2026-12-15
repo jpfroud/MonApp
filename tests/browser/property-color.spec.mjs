@@ -83,6 +83,51 @@ test('Properties shows the default yellow, returns keyboard focus and undoes one
   } finally { await readerContext.close(); }
 });
 
+test('changing and undoing a shape fill preserves its implicit or inherited outline', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    const { fill, stroke } = CanvasRenderingContext2D.prototype;
+    const fills = new WeakMap();
+    CanvasRenderingContext2D.prototype.fill = function (...args) {
+      if (this.canvas.dataset.testid === 'board-canvas') fills.set(this, this.fillStyle);
+      return Reflect.apply(fill, this, args);
+    };
+    CanvasRenderingContext2D.prototype.stroke = function (...args) {
+      if (this.canvas.dataset.testid === 'board-canvas' && (this.lineWidth === 6 || this.lineWidth === 7)) {
+        this.canvas.setAttribute(`data-fixture-shape-${this.lineWidth}`, `${fills.get(this)} ${this.strokeStyle}`);
+      }
+      return Reflect.apply(stroke, this, args);
+    };
+  });
+  const rectangle = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Cadre horaire', x: -120, y: -70, w: 160, h: 110, strokeWidth: 6 };
+  const ellipse = { ...rectangle, id: randomUUID(), type: 'ellipse', shape: 'ellipse', text: 'Décision', x: 180, strokeWidth: 7, color: '#157a6e' };
+  const boardId = await importBoard(page, [rectangle, ellipse]);
+  await openBoard(page, boardId);
+  const canvas = page.getByTestId('board-canvas');
+  const readShape = async id => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects.find(object => object.id === id);
+  for (const [object, outline] of [[rectangle, '#8065e9'], [ellipse, '#157a6e']]) {
+    await selectFromSearch(page, object);
+    const paint = `data-fixture-shape-${object.strokeWidth}`;
+    await expect(canvas).toHaveAttribute(paint, `#ffffff ${outline}`);
+    await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle blanc.');
+    const before = await readShape(object.id);
+    await color(page).press('Enter');
+    await button(swatches(page), 'Appliquer la couleur Rose').press('Enter');
+    await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle rose.');
+    await expect(canvas).toHaveAttribute(paint, /^#f5c8d3 /);
+    const painted = await canvas.getAttribute(paint);
+    await expect.poll(async () => (await readShape(object.id)).fill).toBe('#f5c8d3');
+    const changed = await readShape(object.id);
+
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle blanc.');
+    await expect(canvas).toHaveAttribute(paint, `#ffffff ${outline}`);
+    await expect.poll(() => readShape(object.id)).toEqual({ ...before, fill: '#fff' });
+    expect(changed).toEqual({ ...before, fill: '#f5c8d3' });
+    expect(painted).toBe(`#f5c8d3 ${outline}`);
+  }
+});
+
 test.describe('touch', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
