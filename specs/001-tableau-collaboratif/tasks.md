@@ -424,3 +424,10 @@ Réutiliser le composeur et la création native d’un post-it. Associer l’act
 - [x] Vérifier le retour du focus, la copie directe et de secours, les rôles, la lecture de consigne, les déplacements, le retrait, le cadrage partagé et un écran de 340 px sur Chromium, Firefox et WebKit.
 
 [Critères](outline-row-actions.md) · [Navigation et accès](../../tests/browser/outline-navigation.spec.mjs) · [Droits, titres et consignes](../../tests/browser/presentation-outline.spec.mjs)
+
+## Palette Zones
+
+- [x] Créer au centre ou déposer une zone libre ou en grille. Vérifier la prévisualisation, le toucher, le clavier, les droits et les limites du canevas.
+- [x] Vérifier le zoom, le dock à 701 et 839 px et l’annulation du glisser après un changement de vue. Attendre la confirmation de la création et de la grille avant de vérifier l’annulation.
+
+[Critères](zone-palette.md) · [Recette](../../tests/browser/zone-palette.spec.mjs)

@@ -171,3 +171,7 @@ Réutiliser le transport et la lecture de FacilitatorLock. Aucun appel de lectur
 ## Actions du repère
 
 Réutiliser le menu contextuel Canevif dans le dialogue natif du plan. Ancrer les actions au déclencheur du repère pour les retours du clavier et des éditeurs. Les opérations continuent d’utiliser les capacités de la session et les versions de la consigne, du titre et du plan. La recette vérifie aussi le cadrage partagé et le lien de secours après un refus du presse-papiers. [Critères](outline-row-actions.md)
+
+## Palette Zones
+
+Le dock ouvre deux types de zone avec les commandes de création existantes. Le glisser partage la conversion des coordonnées du canevas et montre la taille réelle. Une modification de la vue ou de la surface invalide le geste. Le zoom conserve sa rangée sur les fenêtres intermédiaires. [Critères](zone-palette.md)

@@ -88,6 +88,17 @@ test('la palette Zones crée au centre au clavier et conserve l’outil Cadre', 
 test('les deux zones suivent le pointeur et publient la géométrie de l’aperçu au dépôt', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   const boardId = await createBoard(page, { x: 50, y: -20, zoom: 1.25 });
+  const confirmedCreations = new Set();
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      const commits = message.type === 'ops' ? message.operations : message.type === 'op' ? [message] : [];
+      for (const { op } of commits) {
+        if (op?.kind === 'create') confirmedCreations.add(op.object.id);
+      }
+    });
+  });
   const view = await open(page, boardId);
   for (const [index, item] of [
     { label: 'Zone libre', w: 560, h: 340 }, { label: 'Zone en grille', w: 420, h: 80 },
@@ -117,8 +128,13 @@ test('les deux zones suivent le pointeur et publient la géométrie de l’aper�
     expect(object).toMatchObject({ type: 'frame', w: item.w, h: item.h });
     expect(object.x).toBeCloseTo(camera.x + (box.x - bounds.x - bounds.width / 2) / camera.zoom, 0);
     expect(object.y).toBeCloseTo(camera.y + (box.y - bounds.y - bounds.height / 2) / camera.zoom, 0);
+    // Wait for this editor's confirmation before invoking its undo history.
+    await expect.poll(() => confirmedCreations.has(object.id)).toBe(true);
   }
-  await canvas(page).press('Control+z');
+  // A grid also has an HTTP receipt. The history control enables once both channels settle.
+  const undo = button(page, 'Annuler (Ctrl+Z)');
+  await expect(undo).toBeEnabled();
+  await undo.click();
   await expect.poll(async () => (await scene(page, boardId)).objects).toMatchObject([{ w: 560, h: 340 }]);
 });
 

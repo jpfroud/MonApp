@@ -4,6 +4,18 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Actions des repères et palette Zones
+
+Le titre d’un repère cadre son objet. Le menu présente les actions autorisées en liste et en tuiles. Le clavier conserve l’extrait de consigne et revient au déclencheur avec Échap ou après une édition. [Critères](../../specs/001-tableau-collaboratif/outline-row-actions.md) · [Navigation à 340 px, liens et focus](../../.local/plan-navigation-finale.log) · [Droits, consignes et menus](../../.local/plan-roles-menus.log).
+
+La [palette Zones](../../specs/001-tableau-collaboratif/zone-palette.md) permet de choisir une zone libre ou en grille au centre, au toucher ou en glissant. La revue a confirmé deux régressions puis leur correction. Le zoom tient au-dessus du dock à 701 et 839 px. Un changement de vue ou de dimensions annule le placement en cours. Les contrôles de serveur et les actions d’annulation existants restent en service.
+
+Vite et TypeScript passent. [Matrice intégrée](../../.local/plan-zones-stables.log) avec 134 passages et un échec WebKit sur Annuler après création de la grille. Le test attend désormais la réception de l’opération et l’activation du bouton d’historique. [Neuf répétitions sur trois moteurs](../../.local/plan-zones-annuler-finale.log) passent. [Tests produit](../../.local/plan-zones-produit.log) avec 21 réussites et cinq témoins historiques non configurés. Le regroupement après repli du volet échouait aussi sur df40831. Les clics du test suivent désormais les coordonnées conservées par le canevas.
+
+La dissimulation d’une étape de présentation reste ouverte. Le voile actuel masque la vue entière pendant une présentation. La préparation privée des notes s’appuie sur un parcours dédié. [Dissimulation dans le plan Mural](https://support.mural.co/s/article/hide-steps-from-a-mural-s-outline)
+
+
+
 ## 15 décembre 2026 · Volet droit et barre du post-it
 
 Le [volet](../../specs/001-tableau-collaboratif/board-side-panel.md) affiche les principales destinations par leur nom. La sélection simple referme le volet d’accueil inutilisé en maintenant la note sous le pointeur. Le panneau Propriétés s’ouvre sur demande et regroupe les réglages avancés. La [barre du post-it](../../specs/001-tableau-collaboratif/sticky-toolbar.md) passe de 25 boutons sur 837 px à 17 boutons sur 657 px dans le même scénario de recette à 1 440 px. La palette s’ouvre à la demande. Les commandes de texte sont regroupées. Le [cadrage et les repères](../../specs/001-tableau-collaboratif/canvas-view-controls.md) ajoutent le cadrage d’une note, les niveaux de zoom et l’accès contextuel à la grille. Le déplacement clavier d’un groupe de carte mentale inclut ses membres repliés et respecte les verrous.
