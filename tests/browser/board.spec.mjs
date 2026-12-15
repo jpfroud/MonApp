@@ -561,7 +561,8 @@ test('restores a named version as a private board while current edits stay on th
   const { board } = await response.json();
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.getByRole('button', { name: 'Historique', exact: true }).click();
+  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await page.locator('#board-options-panel').getByRole('button', { name: 'Historique', exact: true }).click();
   await page.getByRole('button', { name: 'Enregistrer une version', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('textbox', { name: 'Nom de la version' }).fill('Avant la réunion');

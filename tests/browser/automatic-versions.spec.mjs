@@ -26,7 +26,8 @@ test('leaving the board after editing saves an automatic version beside named ve
   expect(named.status()).toBe(201);
   await page.locator('.board-grid').getByRole('button', { name: /^Versions de l’atelier/ }).click();
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.getByRole('button', { name: 'Historique', exact: true }).click();
+  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await page.locator('#board-options-panel').getByRole('button', { name: 'Historique', exact: true }).click();
   const filter = page.getByRole('combobox', { name: 'Afficher', exact: true });
   const preview = page.getByRole('button', { name: `Aperçu de la version ${automatic.name}`, exact: true });
   await filter.selectOption('manual');

@@ -86,7 +86,8 @@ test('the last editor leaving captures a typed grid in an automatic version and 
   expect(current.revision).toBe(capturedScene.revision + 1);
   expect(current.objects[0].text).toBe(serializeTableText(liveRows));
 
-  await button(page, 'Historique').click();
+  await button(page, 'Options du tableau').click();
+  await button(page.locator('#board-options-panel'), 'Historique').click();
   await combo(page, 'Afficher').selectOption('automatic');
   await button(page, 'Aperçu de la version ' + automatic.name).click();
   const preview = page.getByRole('dialog', { name: automatic.name, exact: true });
