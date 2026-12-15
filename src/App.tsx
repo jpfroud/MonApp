@@ -3793,6 +3793,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const viewCenter = useRef<BoardView>({ x: 320, y: 220, zoom: 1 });
   const canvasArea = useRef<HTMLDivElement>(null);
   const canvasActions = useRef<HTMLDivElement>(null);
+  const canvasSearch = useRef<HTMLDivElement>(null);
   const canvasControls = useRef<HTMLDivElement>(null);
   const [diagramSession, setDiagramSession] = useState<DiagramSession | null>(null);
   const activeDiagram = useRef<DiagramSession | null>(null);
@@ -14031,6 +14032,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             ? { object: toolbarNote, place: () => startNotePlacement(toolbarNote) } : undefined}
           selectionToolbarFocus={selectionToolbarFocusRequest}
           selectionToolbarTopBoundary={canvasActions}
+          selectionToolbarSearchBoundary={canvasSearch}
           selectionToolbarBottomBoundary={canvasControls}
           wheelMode={presenting || sharedCanvas ? undefined : canvasWheelMode}
           keyboardPan={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
@@ -14557,9 +14559,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           : workshopLoadError ? <p className="panel-empty" role="alert">L’atelier n’a pas pu être chargé.</p>
             : <p className="panel-empty" role="status">Chargement de l’atelier…</p>)}
       </aside>}
-      {!panel && <div className="show-panel"><button type="button" className="button button-secondary" onClick={() => openOutline('heading')}>
+      <div className="show-panel" ref={canvasSearch} hidden={Boolean(panel)}><button type="button" className="button button-secondary" onClick={() => openOutline('heading')}>
         <Icon name="search" size={15}/> Rechercher
-      </button></div>}
+      </button></div>
     </main>
     {boardCallOpen && boardCallStatus && (BoardCallPanel ? <BoardCallPanel status={boardCallStatus} canStart={editorRole} connected={status === 'live'}
       privateRoundActive={privateRoundActive}

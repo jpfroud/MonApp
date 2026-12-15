@@ -578,6 +578,7 @@ export interface CanvasProps {
   stickyToolbarMove?: { object: BoardObject; place: () => void };
   selectionToolbarFocus?: RefObject<HTMLButtonElement | null>;
   selectionToolbarTopBoundary?: RefObject<HTMLDivElement | null>;
+  selectionToolbarSearchBoundary?: RefObject<HTMLDivElement | null>;
   selectionToolbarBottomBoundary?: RefObject<HTMLDivElement | null>;
   tool: Tool;
   shape?: ShapeKind;

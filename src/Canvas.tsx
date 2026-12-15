@@ -1954,7 +1954,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (textLinkPreview && !displayedTextLink) setTextLinkPreview(null);
   }, [textLinkPreview, displayedTextLink]);
   const selectionToolbar = useRef<HTMLDivElement>(null);
-  const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0 });
+  const selectionToolbarSize = useRef<{ width: number; height: number; topInset: number; bottomInset: number;
+    search?: { left: number; right: number; bottom: number } }>({ width: 0, height: 0, topInset: 0, bottomInset: 0 });
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
   const selectionToolbarKey = useMemo(() => hasSelectionToolbar ? JSON.stringify(props.selectedIds) : undefined,
     [hasSelectionToolbar, props.selectedIds]);
@@ -2759,19 +2760,32 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     const edge = 8;
     const gap = 12;
-    const minTop = size.topInset + edge;
-    const maxTop = height - size.bottomInset - size.height - edge;
-
-    if (!anchor || !size.width || !size.height || width < size.width + edge * 2 || maxTop < minTop
-      || !intersects(anchor, { x: 0, y: 0, width, height })) {
+    const hideToolbar = () => {
       if (toolbar.hasAttribute('data-positioned')) {
         if (toolbar.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
         toolbar.removeAttribute('data-positioned');
       }
+    };
+    if (!anchor || !size.width || width < size.width + edge * 2 || !intersects(anchor, { x: 0, y: 0, width, height })) {
+      hideToolbar();
       return;
     }
 
     const x = clamp(anchor.x + (anchor.width - size.width) / 2, edge, width - size.width - edge);
+    const search = size.search;
+    const searchInset = search && x < search.right + edge && x + size.width > search.left - edge ? search.bottom : 0;
+    const minTop = Math.max(size.topInset, searchInset) + edge;
+    const maxBottom = height - size.bottomInset - edge;
+    const verticalRoom = `${Math.max(0, Math.floor(maxBottom - minTop))}px`;
+    if (toolbar.style.getPropertyValue('--selection-toolbar-room') !== verticalRoom) {
+      toolbar.style.setProperty('--selection-toolbar-room', verticalRoom);
+      size.height = toolbar.offsetHeight;
+    }
+    const maxTop = maxBottom - size.height;
+    if (!size.height || maxTop < minTop) {
+      hideToolbar();
+      return;
+    }
     const above = anchor.y - size.height - gap;
     const below = anchor.y + anchor.height + gap;
     // Leave the parent frame's drag handle accessible after dropping an object into it.
@@ -3318,29 +3332,30 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     // A wider toolbar at the old coordinates can steal the second click before the next canvas paint.
     toolbar.removeAttribute('data-positioned');
     const topControls = props.selectionToolbarTopBoundary?.current;
+    const searchControls = props.selectionToolbarSearchBoundary?.current;
     const bottomControls = props.selectionToolbarBottomBoundary?.current;
     const measure = () => {
       const canvasBounds = canvas.getBoundingClientRect();
       const topBounds = topControls?.getBoundingClientRect();
+      const searchBounds = searchControls?.getBoundingClientRect();
       const bottomBounds = bottomControls?.getBoundingClientRect();
       const topInset = topBounds?.height ? Math.max(0, topBounds.bottom - canvasBounds.top) : 0;
       const bottomInset = bottomBounds?.height ? Math.max(0, canvasBounds.bottom - bottomBounds.top) : 0;
-      const verticalRoom = `${Math.max(0, Math.floor(canvasBounds.height - topInset - bottomInset - 16))}px`;
-      if (toolbar.style.getPropertyValue('--selection-toolbar-room') !== verticalRoom) {
-        toolbar.style.setProperty('--selection-toolbar-room', verticalRoom);
-      }
+      const search = searchBounds?.width && searchBounds.height ? { left: searchBounds.left - canvasBounds.left,
+        right: searchBounds.right - canvasBounds.left, bottom: searchBounds.bottom - canvasBounds.top } : undefined;
       const { offsetWidth: width, offsetHeight: height } = toolbar;
-      selectionToolbarSize.current = { width, height, topInset, bottomInset };
+      selectionToolbarSize.current = { width, height, topInset, bottomInset, search };
       requestDraw();
     };
     const observer = new ResizeObserver(measure);
     observer.observe(toolbar);
     observer.observe(canvas);
     if (topControls) observer.observe(topControls);
+    if (searchControls) observer.observe(searchControls);
     if (bottomControls) observer.observe(bottomControls);
     measure();
     return () => observer.disconnect();
-  }, [selectionToolbarKey, props.selectionToolbarTopBoundary, props.selectionToolbarBottomBoundary]);
+  }, [selectionToolbarKey, props.selectionToolbarTopBoundary, props.selectionToolbarSearchBoundary, props.selectionToolbarBottomBoundary]);
 
   useEffect(() => {
     if (interaction.current?.kind === 'erase' && (props.tool !== 'eraser' || !props.canEdit)) {
