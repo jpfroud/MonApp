@@ -44,10 +44,22 @@ async function openRound(page, prompt, withBonus = false) {
   await button(panel, 'Démarrer l’activité').press('Enter');
 }
 
-async function answer(page) {
+async function answer(page, prompt) {
+  await page.bringToFront();
   const activity = page.getByRole('region', { name: 'Activités', exact: true });
-  await activity.getByRole('radio', { name: 'Bonne réponse proposée', exact: true }).press('Space');
-  await button(activity, 'Envoyer ma réponse').press('Enter');
+  await expect(activity.getByRole('heading', { name: prompt, exact: true })).toBeVisible();
+  const choice = activity.getByRole('radio', { name: 'Bonne réponse proposée', exact: true });
+  await choice.press('Space');
+  await expect(choice).toBeChecked();
+  const submit = button(activity, 'Envoyer ma réponse');
+  await expect(submit).toBeEnabled();
+  const [submitted] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/audience/round'),
+    submit.press('Enter'),
+  ]);
+  expect(submitted.status()).toBe(200);
+  const { activity: confirmed } = await submitted.json();
+  expect(confirmed).toMatchObject({ id: submitted.request().postDataJSON().id, prompt, myResponse: { value: 1, version: 1 } });
   await expect(activity.getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
 }
 
@@ -143,8 +155,8 @@ for (const { title, withBonus } of paths) test(title, async ({ browser }) => {
     await expect(quiz.getByText('Fermez toutes les manches avant de publier le classement des invités.', { exact: true })).toBeVisible();
     await button(resultsPanel(guest), 'Participer au classement').press('Enter');
     await expect(resultsPanel(guest).getByText('Inscription confirmée.', { exact: false })).toBeVisible();
-    await answer(guest);
-    await answer(ordinary);
+    await answer(guest, 'Première manche');
+    await answer(ordinary, 'Première manche');
     const additionalBallots = withBonus ? 0 : 25;
     for (let seat = 0; seat < additionalBallots; seat++) await seedRankedBallot(origin, code);
     await button(quiz, 'Clore l’activité').press('Enter');
@@ -159,8 +171,8 @@ for (const { title, withBonus } of paths) test(title, async ({ browser }) => {
     if (withBonus) await expect(guest.getByText(/^Bonus de vitesse · .*500 à 1\s*000 points/u)).toBeVisible();
     await guest.reload();
     await expect(resultsPanel(guest).getByText('Inscription confirmée.', { exact: false })).toBeVisible();
-    await answer(guest);
-    await answer(ordinary);
+    await answer(guest, 'Deuxième manche');
+    await answer(ordinary, 'Deuxième manche');
     await button(quiz, 'Clore l’activité').press('Enter');
     await expect(button(quiz, 'Clore l’activité')).toHaveCount(0);
 
