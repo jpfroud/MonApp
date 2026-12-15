@@ -6645,13 +6645,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const action = typeof target === 'string' ? target : 'zoom';
     const zoomScale = typeof target === 'string' ? undefined : target.zoom;
     if (action === 'selection' && !selectionIds?.length) return;
+    // Fit the current replica even when a scene publication is still scheduled for the next frame.
+    if ((action === 'fit' || action === 'reset') && sync.objectsDirty) publishScene();
     const keepRevealedBounds = Boolean(action === 'selection' && showOutsideCanvas && declaredCanvasBounds && selectionIds?.some(id => {
       const object = getProjectedObject(sync, id);
       return object && !canvasBoundsContainTarget(declaredCanvasBounds, object);
     }));
     resumeNavigation();
     setCameraCommand(current => ({ action, zoomScale, selectionIds, propertyFocusFrom, keepRevealedBounds, token: (current?.token ?? 0) + 1 }));
-  }, [declaredCanvasBounds, resumeNavigation, showOutsideCanvas, sync]);
+  }, [declaredCanvasBounds, publishScene, resumeNavigation, showOutsideCanvas, sync]);
   const togglePanel = (value: Panel) => setPanel(current => current === value ? null : value);
 
   function requestFocus(participant?: BoardParticipant) {
