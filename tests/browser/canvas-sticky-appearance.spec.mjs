@@ -38,7 +38,7 @@ test('sticky size presets and the border change the existing note and preserve i
   await expect(controls).toBeVisible();
   await button(controls, 'Grand').click();
   await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, w: 282, h: 240 });
-  await button(controls, 'Dimensions d’origine').click();
+  await button(controls, 'Taille par défaut').click();
   await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, ...defaultSize });
   const border = button(page, 'Bordure du post-it');
   await border.click();
@@ -47,7 +47,7 @@ test('sticky size presets and the border change the existing note and preserve i
   await border.click();
   await expect(border).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, strokeWidth: 0 });
-  await button(controls, 'Dimensions d’origine').press('Escape');
+  await button(controls, 'Taille par défaut').press('Escape');
   await expect(controls).toHaveCount(0);
   await expect(appearance).toBeFocused();
   await button(page, 'Annuler (Ctrl+Z)').click();
@@ -98,6 +98,10 @@ test('square and round keep the same note, update the silhouette, and round resi
   await page.mouse.move(east.x + 24, east.y, { steps: 4 });
   await page.mouse.up();
   await expect.poll(() => findNote(page, board, text)).toMatchObject({ id, shape: 'ellipse', w: 184, h: 184 });
+  await button(page, 'Apparence du post-it').click();
+  await button(controls, 'Taille par défaut').click();
+  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id, shape: 'ellipse', w: 160, h: 160 });
+  await button(controls, 'Taille par défaut').press('Escape');
   await canvas.dblclick({ position: { x: position.x + 85, y: position.y + 82 } });
   await expect(page.getByTestId('canvas-text-editor')).toHaveValue(text);
 });
@@ -226,7 +230,7 @@ test('sticky toolbar switches between appearance, colors and text without stacki
   await expect(formats).toHaveCount(0);
 
   await appearance.press('Enter');
-  await button(formats, 'Dimensions d’origine').focus();
+  await button(formats, 'Taille par défaut').focus();
   await page.keyboard.press('Tab');
   await expect(format).toBeFocused();
   await expect(formats).toHaveCount(0);

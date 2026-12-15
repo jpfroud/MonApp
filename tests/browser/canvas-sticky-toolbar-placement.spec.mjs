@@ -76,7 +76,7 @@ test.describe('portrait tactile à 390 × 844', () => {
     expect(collapsed.y + collapsed.height < noteTop || collapsed.y > noteBottom).toBe(true);
 
     await appearance.tap();
-    const originalSize = button(toolbar, 'Dimensions d’origine');
+    const originalSize = button(toolbar, 'Taille par défaut');
     await expect(originalSize).toBeVisible();
     await expectUnobstructedToolbar(toolbar, search);
     const searchBounds = await search.boundingBox();
@@ -102,7 +102,7 @@ test('en paysage compact, les commandes d’apparence restent visibles et renden
   const search = button(page.locator('.show-panel'), 'Rechercher');
   const appearance = button(toolbar, 'Apparence du post-it');
   await appearance.press('Enter');
-  const originalSize = button(toolbar, 'Dimensions d’origine');
+  const originalSize = button(toolbar, 'Taille par défaut');
   await expect(originalSize).toBeInViewport({ ratio: 1 });
   await expectUnobstructedToolbar(toolbar, search);
   await originalSize.press('Escape');

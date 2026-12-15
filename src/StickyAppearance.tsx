@@ -6,7 +6,7 @@ import { stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize,
   type StickyAppearancePatch, type StickyFormat, type StickySize } from './sticky-appearance';
 
 const formats: [StickyFormat, string][] = [['rectangle', 'Rectangle'], ['square', 'Carré'], ['round', 'Rond']];
-const sizes: [StickySize, string][] = [['small', 'Petit'], ['medium', 'Moyen'], ['large', 'Grand'], ['original', 'Dimensions d’origine']];
+const sizes: [StickySize, string][] = [['small', 'Petit'], ['medium', 'Moyen'], ['large', 'Grand'], ['original', 'Taille par défaut']];
 
 export function StickyAppearance({ note, gridManaged, icon, change, open, setOpen }: {
   note: BoardObject;
