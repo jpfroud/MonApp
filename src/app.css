@@ -702,7 +702,7 @@ kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; backgroun
   .outline-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-auto-flow: column; grid-auto-columns: auto; align-items: center; gap: 4px; }
   .outline-list .outline-reveal { display: flex; width: auto; min-height: 36px; gap: 4px; padding-inline: 8px; color: var(--accent-strong); }
 }
-@media (min-width: 600px) and (max-width: 839px) and (max-height: 420px) {
+@media (min-width: 600px) and (max-width: 839px) and (orientation: landscape) {
   .board-app.has-panel:has(> :is(.board-call-panel, .board-call-loading--call)) .side-panel {
     bottom: calc(-1 * var(--board-call-reserved-height));
   }

@@ -216,8 +216,8 @@ test('the call lobby distinguishes a relay outage from an active private round',
   }
 });
 
-for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 740, height: 320 }]) {
-  test(`the call lobby leaves Plan selection and note editing usable at ${viewport.width}px`, async ({ browser }) => {
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 740, height: 320 }, { width: 740, height: 421 }]) {
+  test(`the call lobby leaves Plan selection and note editing usable at ${viewport.width}×${viewport.height}`, async ({ browser }) => {
     const database = await temporaryDatabase();
     let fixture;
     let context;
