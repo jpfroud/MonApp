@@ -181,6 +181,8 @@ test('holding H temporarily replaces the current tool and cancels without changi
   await expect(canvas).toHaveCSS('cursor', 'default');
   await canvas.press('t');
   await expect(canvas).toHaveCSS('cursor', 'text');
+  await canvas.focus();
+  await expect(canvas).toBeFocused();
   await canvas.dispatchEvent('keydown', { key: 'h', code: 'KeyH', isComposing: true });
   await canvas.dispatchEvent('keyup', { key: 'h', code: 'KeyH', isComposing: true });
   await expect(canvas).toHaveCSS('cursor', 'text');

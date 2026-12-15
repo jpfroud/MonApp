@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const label = 'Créer une zone autour de la sélection';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -186,7 +186,9 @@ test('un retrait reçu avant l’aperçu ne peut pas exclure en silence un enfan
       y: node.clientHeight / 2 + note.y + note.h / 2,
     }), note);
     await canvas(peer).click({ position: pos });
-    await button(peer, 'Modifier le cadre parent').click();
+    const properties = await showObjectProperties(peer);
+    await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(note.text);
+    await button(properties, 'Modifier le cadre parent').click();
     await peer.getByRole('combobox', { name: 'Cadre parent' }).selectOption('');
     await expect.poll(async () => (await scene()).revision).toBe(before.revision + 1);
     const edited = await scene();
