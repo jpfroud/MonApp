@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const palette = page => page.getByRole('group', { name: 'Prolonger la liaison', exact: true });
@@ -54,7 +54,7 @@ async function open(page, id) {
     await page.mouse.move(cx + x, cy + y, { steps: 4 });
     await page.mouse.up();
   }
-  return { canvas, drag, pairs, bounds };
+  return { canvas, drag, pairs, bounds, view: () => views.at(-1) };
 }
 
 test('la palette reste disponible après un déplacement confirmé après affichage', async ({ page }) => {
@@ -69,17 +69,31 @@ test('la palette reste disponible après un déplacement confirmé après affich
       else client.send(wire);
     });
   });
-  const { canvas, drag } = await open(page, id);
+  const { canvas, view } = await open(page, id);
   const area = await canvas.boundingBox();
   await canvas.click({ position: { x: area.width / 2 - 150, y: area.height / 2 } });
+  const properties = await showObjectProperties(page, 'Disposition et position');
+  const horizontal = properties.getByRole('spinbutton', { name: 'Position horizontale' });
+  await expect(horizontal).toHaveValue(String(note.x));
   await canvas.press('ArrowRight');
-  await expect(page.getByRole('spinbutton', { name: 'Position horizontale' })).toHaveValue(String(note.x + 1));
+  await expect(horizontal).toHaveValue(String(note.x + 1));
   await expect(page.locator('#connection-status')).toContainText('Synchronisation');
   await expect.poll(() => Boolean(confirm)).toBe(true);
   confirm();
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  const viewport = await canvas.boundingBox();
+  const camera = view();
+  const screen = (x, y) => ({
+    x: viewport.x + viewport.width / 2 + (x - camera.x) * camera.zoom,
+    y: viewport.y + viewport.height / 2 + (y - camera.y) * camera.zoom,
+  });
+  const from = screen(note.x + 1 + note.w / 2, note.y + note.h / 2);
+  const to = screen(160, 0);
   await page.keyboard.down('c');
-  await drag();
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await page.mouse.up();
   await page.keyboard.up('c');
   await expect(palette(page)).toBeVisible();
   expect((await snapshot()).objects).toEqual([{ ...note, x: note.x + 1 }]);
