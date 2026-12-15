@@ -754,3 +754,7 @@ Une vue enregistrée sur cet appareil garde la présentation Grille, Kanban ou C
 ### Agir sur un repère du plan de présentation
 
 Le titre en liste et l’aperçu en tuiles cadrent le repère. Le menu du repère regroupe les autres actions autorisées. La poignée et le chevron restent disponibles là où l’ordre ou l’imbrication le permettent. [Critères](outline-row-actions.md)
+
+### Retrouver un fil depuis son objet
+
+Une pastille rattachée à l’objet ouvre son fil en cours dans le volet, au pointeur ou au clavier. [Critères](canvas-comment-pins.md)
