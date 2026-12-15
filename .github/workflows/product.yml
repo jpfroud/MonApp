@@ -19,7 +19,8 @@ jobs:
       - run: find server scripts tests/product tests/browser -name '*.mjs' -print0 | xargs -0 -r -n1 node --check
   unit-integration:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Keep time for the coverage report and the realtime smoke test after the product suite.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -170,9 +171,11 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
+        shard: [1, 2, 3]
     env:
       MONAPP_ALL_BROWSERS: '1'
       MONAPP_BROWSER: ${{ matrix.browser }}
+      MONAPP_BROWSER_SHARD: ${{ matrix.shard }}/3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -190,11 +193,11 @@ jobs:
           "MONAPP_OIDC_BROWSER_CERTS=$fixture" | Add-Content -LiteralPath $env:GITHUB_ENV
           "NODE_EXTRA_CA_CERTS=$(Join-Path $fixture 'ca.pem')" | Add-Content -LiteralPath $env:GITHUB_ENV
       - run: pnpm exec playwright install --with-deps "$MONAPP_BROWSER"
-      - run: pnpm test:e2e --project "$MONAPP_BROWSER"
+      - run: pnpm test:e2e --project "$MONAPP_BROWSER" --shard "$MONAPP_BROWSER_SHARD"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: monapp-browser-failures-${{ matrix.browser }}
+          name: monapp-browser-failures-${{ matrix.browser }}-${{ matrix.shard }}
           path: test-results/
   security:
     runs-on: ubuntu-24.04
