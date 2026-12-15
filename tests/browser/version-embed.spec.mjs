@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { openBoardHistory, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const certificates = process.env.MONAPP_EMBED_BROWSER_CERTS ?? process.env.MONAPP_OIDC_BROWSER_CERTS;
 const address = '127.0.0.1';
@@ -195,7 +195,7 @@ test('a frozen publication can be framed only by its chosen HTTPS site and close
     await expect.poll(async () => (await (await owner.request.get(boardPath)).json()).objects.find(object => object.id === shape.id)?.text).toBe(privateLive);
     const before = await (await owner.request.get(boardPath)).json();
 
-    await button(owner, 'Historique').click();
+    await openBoardHistory(owner);
     await button(owner, `Aperçu de la version ${name}`).click();
     const preview = owner.getByRole('dialog', { name, exact: true });
     await preview.getByText('Intégrer sur un site', { exact: true }).click();

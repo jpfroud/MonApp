@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -257,7 +257,7 @@ for (const source of ['barre', 'menu']) {
     const board = await fixture(page);
     const change = await prepareEditor(page, request, board);
     const canvas = await selectAll(page, board);
-    await button(page, 'Historique').click();
+    await openBoardHistory(page);
     const activity = delta => page.getByRole('heading', { name: 'Activité · Révision ' + (board.before.revision + delta), exact: true });
     await expect(activity(0)).toBeVisible();
     if (source === 'menu') await canvas.press('Shift+F10');

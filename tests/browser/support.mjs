@@ -116,3 +116,11 @@ export async function share(page, email, role) {
   await expect(dialog.getByText(email)).toBeVisible();
   await dialog.getByRole('button', { name: 'Terminé', exact: true }).click();
 }
+
+export async function openBoardHistory(page) {
+  const options = page.locator('#board-options-panel');
+  if (!await options.isVisible()) await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  const back = options.getByRole('button', { name: 'Retour aux options du tableau', exact: true });
+  if (await back.isVisible()) await back.click();
+  await options.getByRole('button', { name: 'Historique', exact: true }).click();
+}

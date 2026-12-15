@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const combo = (scope, name) => scope.getByRole('combobox', { name, exact: true });
@@ -60,7 +60,7 @@ test('a named version shows its saved column types and restores the old cells to
 
     const grid = await openGrid(page, source.id, object.id);
     await expect(table(grid).getByRole('columnheader')).toHaveText([/^A\s*Texte$/u, /^B\s*Décimal$/u, /^C\s*Date$/u]);
-    await button(page, 'Historique').click();
+    await openBoardHistory(page);
     await button(page, 'Enregistrer une version').click();
     const saving = page.getByRole('dialog', { name: 'Enregistrer une version', exact: true });
     const versionName = 'Avant la décision budgétaire';
@@ -90,7 +90,7 @@ test('a named version shows its saved column types and restores the old cells to
     expect((await getJson(page, fieldsPath(source.id))).fields).toEqual(liveFields);
     expect((await reader.request.get(versionPath)).status()).toBe(403);
 
-    await button(page, 'Historique').click();
+    await openBoardHistory(page);
     await openPreview.click();
     const preview = page.getByRole('dialog', { name: versionName, exact: true });
     const outline = preview.getByRole('region', { name: 'Objets de la version', exact: true });

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 
@@ -139,7 +139,7 @@ test('un changement puis son annulation pendant l’appui sur le menu invalident
     await page.bringToFront();
     await canvas.press('Control+a');
     await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
-    await button(page, 'Historique').click();
+    await openBoardHistory(page);
     const activity = delta => page.getByRole('heading', { name: 'Activité · Révision ' + (before.revision + delta), exact: true });
     await expect(activity(0)).toBeVisible();
     await canvas.press('Shift+F10');

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const writeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -83,7 +83,7 @@ test('a named version replays the frozen root deck with pause and keyboard contr
     const live = await getJson(page, path);
     expect(sockets).toEqual([`${path}/live`]);
 
-    await button(page, 'Historique').click();
+    await openBoardHistory(page);
     const opener = button(page, `Aperçu de la version ${versionName}`);
     observingReplay = true;
     await opener.click();

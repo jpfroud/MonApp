@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { makeBoard, register, showBoardOptionsGroup } from './support.mjs';
+import { makeBoard, openBoardHistory, register, showBoardOptionsGroup } from './support.mjs';
 
 test('the library defers canvas assets until a board opens and reuses them within the session', async ({ page }) => {
   const canvasScripts = [];
@@ -42,7 +42,7 @@ test('spreadsheet import and historical preview only fetch their modules when op
   await openWorkbook();
   expect(modules).toEqual([{ feature: 'ExcelGridImport', status: 200 }]);
 
-  await button(page, 'Historique').click();
+  await openBoardHistory(page);
   const opener = button(page, 'Aperçu de la version État du tableau');
   await opener.click();
   const dialog = page.getByRole('dialog', { name: 'État du tableau', exact: true });

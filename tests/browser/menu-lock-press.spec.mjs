@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -28,7 +28,7 @@ for (const input of ['Espace', 'souris']) {
     const canvas = page.getByTestId('board-canvas');
     await canvas.press('Control+Shift+a');
     await expect(page.getByText('3 objets', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Historique', exact: true }).click();
+    await openBoardHistory(page);
     const activity = value => page.getByRole('heading', { name: 'Activité · Révision ' + value, exact: true });
     await expect(activity(revision)).toBeVisible();
     await canvas.press('Shift+F10');

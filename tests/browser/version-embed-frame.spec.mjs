@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { openBoardHistory, registerByApi } from './support.mjs';
 
 const certificates = process.env.MONAPP_EMBED_BROWSER_CERTS ?? process.env.MONAPP_OIDC_BROWSER_CERTS;
 const address = '127.0.0.1';
@@ -156,7 +156,7 @@ test('a scoped HTTPS iframe publishes the saved frame tree and withdraws access 
     await liveField.blur();
     await expect.poll(async () => (await (await owner.request.get(boardPath)).json()).objects.find(object => object.id === leaf.id)?.text).toBe(liveText);
 
-    await button(owner, 'Historique').click();
+    await openBoardHistory(owner);
     await button(owner, `Aperçu de la version ${versionName}`).click();
     const preview = owner.getByRole('dialog', { name: versionName, exact: true });
     await preview.getByText('Intégrer sur un site', { exact: true }).click();

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register, share } from './support.mjs';
+import { openBoardHistory, register, share, showObjectProperties } from './support.mjs';
 
 // The page route delays an actual recovery request before forwarding it.
 test.use({ serviceWorkers: 'block' });
@@ -26,20 +26,20 @@ test('history restores one deleted object on the active board with other content
 
     const noteLink = view => view.locator('.outline-list').getByRole('button', { name: /^Note à retrouver/ });
     await noteLink(page).click();
-    await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+    const properties = await showObjectProperties(page, 'Étiquettes, liens et actions');
+    await properties.getByRole('button', { name: 'Supprimer', exact: true }).click();
     await expect(noteLink(reader)).toHaveCount(0);
     const before = await (await page.request.get(boardApi)).json();
     expect(before.objects.map(object => object.id)).toEqual([neighbor.id]);
-    const history = view => view.getByRole('button', { name: 'Historique', exact: true });
     const filter = view => view.getByRole('combobox', { name: 'Afficher l’activité', exact: true });
-    await history(reader).click();
+    await openBoardHistory(reader);
     await expect(reader.getByText('Objet supprimé', { exact: true })).toBeVisible();
     await expect(filter(reader)).toHaveCount(0);
     await expect(reader.getByRole('button', { name: /^Récupérer l’objet/ })).toHaveCount(0);
     expect((await reader.request.get(`${boardApi}/history?kind=deleted`)).status()).toBe(403);
     await reader.getByRole('button', { name: 'Rechercher', exact: true }).click();
 
-    await history(page).click();
+    await openBoardHistory(page);
     await filter(page).selectOption('deleted');
     const recoveryRequests = [];
     await page.route(`**${boardApi}/history/${before.revision}`, async route => {

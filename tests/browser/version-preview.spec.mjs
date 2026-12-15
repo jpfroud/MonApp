@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register } from './support.mjs';
+import { openBoardHistory, register } from './support.mjs';
 
 test('opening a saved version shows its frozen objects in a read-only canvas before restore', async ({ page }) => {
   await page.addInitScript(() => {
@@ -33,7 +33,7 @@ test('opening a saved version shows its frozen objects in a read-only canvas bef
     return (await response.json()).objects.find(object => object.id === memo.id).text;
   }).toBe('Compte rendu corrigé');
 
-  await page.getByRole('button', { name: 'Historique', exact: true }).click();
+  await openBoardHistory(page);
   const opener = page.getByRole('button', { name: 'Aperçu de la version Avant la relecture' });
   await opener.click();
   const dialog = page.getByRole('dialog', { name: 'Avant la relecture' });
@@ -113,7 +113,7 @@ test('the private version preview paints the saved range formatting', async ({ p
       }
     };
   }), { boardId: board.id, account: user.id, note, saved: format, updated });
-  await page.getByRole('button', { name: 'Historique', exact: true }).click();
+  await openBoardHistory(page);
   const [preview] = await Promise.all([
     page.waitForResponse(response => new URL(response.url()).pathname === `${path}/${version.id}`),
     page.getByRole('button', { name: 'Aperçu de la version Palette de l’atelier' }).click(),
@@ -169,7 +169,7 @@ test('a private version paints a saved ellipse label and reports when shape styl
   expect(saved.status()).toBe(201);
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.getByRole('button', { name: 'Historique', exact: true }).click();
+  await openBoardHistory(page);
   const open = page.getByRole('button', { name: `Aperçu de la version ${name}`, exact: true });
   await open.click();
   const dialog = page.getByRole('dialog', { name, exact: true });

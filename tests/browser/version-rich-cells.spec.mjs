@@ -2,13 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { openBoardHistory, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const liveStatus = page => page.locator('#connection-status');
 const compareLabel = 'Comparer au tableau actuel';
 const changeLabel = 'Mise en forme des cellules modifiée';
-const openHistory = page => button(page, 'Historique').click();
 const cellName = 'Préparer';
 const savedColor = 'rgb(50, 22, 117)';
 const currentColor = 'rgb(50, 104, 55)';
@@ -51,7 +50,7 @@ test('a private version shows and compares confirmed cell styles, then restores 
   await expect(liveStatus(page)).toContainText('En direct');
   const liveGrid = page.getByRole('region', { name: 'Données du tableau', exact: true });
   await expect(liveGrid.getByText(cellName, { exact: true })).toHaveCSS('color', savedColor);
-  await openHistory(page);
+  await openBoardHistory(page);
   await button(page, 'Enregistrer une version').click();
   const save = page.getByRole('dialog', { name: 'Enregistrer une version', exact: true });
   await save.getByLabel('Nom de la version', { exact: true }).fill(versionName);

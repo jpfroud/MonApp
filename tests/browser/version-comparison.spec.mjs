@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const compareLabel = 'Comparer au tableau actuel';
@@ -53,7 +53,7 @@ test('the owner compares only the confirmed revision, pages changes and loses th
     await expect.poll(() => Boolean(releaseEdit)).toBe(true);
     await expect(page.locator('#connection-status')).toContainText('Synchronisation');
 
-    await button(page, 'Historique').click();
+    await openBoardHistory(page);
     const open = button(page, 'Aperçu de la version ' + name);
     await open.click();
     const preview = page.getByRole('dialog', { name, exact: true });
@@ -158,7 +158,7 @@ test('an expired organization proof removes an open comparison before a socket c
   await page.clock.install();
   await page.goto('/?board=' + board.id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await button(page, 'Historique').click();
+  await openBoardHistory(page);
   await button(page, 'Aperçu de la version ' + name).click();
   const preview = page.getByRole('dialog', { name, exact: true });
   const panel = preview.getByRole('region', { name: 'Comparaison avec le tableau actuel', exact: true });
@@ -190,7 +190,7 @@ test('the owner confirms restoring just the saved text of an existing note', asy
   const scene = async () => await (await page.request.get(path)).json();
   await expect.poll(async () => (await scene()).revision).toBe(1);
 
-  await button(page, 'Historique').click();
+  await openBoardHistory(page);
   await button(page, 'Aperçu de la version Texte sauvegardé').click();
   const preview = page.getByRole('dialog', { name: 'Texte sauvegardé', exact: true });
   const comparison = preview.getByRole('region', { name: 'Comparaison avec le tableau actuel', exact: true });

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, openBoardHistory, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
@@ -25,7 +25,7 @@ test('a named version previews its frozen milestones and restores them to a priv
   await publish(0, first);
   await page.goto(`/?board=${boardId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await button(page, 'Historique').click();
+  await openBoardHistory(page);
   await button(page, 'Enregistrer une version').click();
   const save = page.getByRole('dialog', { name: 'Enregistrer une version', exact: true });
   const versionName = 'Calendrier avant décision';

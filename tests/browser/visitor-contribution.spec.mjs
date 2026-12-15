@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const visitorCookie = '__Host-monapp_visitor';
@@ -283,6 +283,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await newNote.click();
     const properties = owner.getByRole('complementary', { name: 'Propriétés', exact: true });
     async function expectMemberPosition({ x, y }) {
+      await showObjectProperties(owner, 'Disposition et position');
       await expect(properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toHaveValue(String(x));
       await expect(properties.getByRole('spinbutton', { name: 'Position verticale', exact: true })).toHaveValue(String(y));
     }
@@ -320,7 +321,8 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await expect(redo).toBeDisabled();
 
     const views = owner.getByRole('group', { name: 'Vues du tableau', exact: true });
-    await button(views, 'Historique').click();
+    await button(views, 'Autres vues').click();
+    await owner.getByRole('menuitem', { name: 'Historique', exact: true }).click();
     const history = owner.getByRole('complementary', { name: 'Historique', exact: true });
     const undoneEntry = history.getByRole('listitem').filter({ hasText: 'Contribution annulée' });
     const redoneEntry = history.getByRole('listitem').filter({ hasText: 'Contribution rétablie' });
