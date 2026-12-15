@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showObjectProperties } from './support.mjs';
 
 test('select all separates editable objects from explicitly included locks', async ({ page }) => {
   await registerByApi(page, 'Malo Sélection');
@@ -64,7 +64,7 @@ test('Ctrl and Command toggle complete groups and extend a marquee without impli
   await page.goto('/?board=' + board.id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const canvas = page.getByTestId('board-canvas');
-  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const properties = await showObjectProperties(page);
   const count = n => expect(properties.getByText(n + ' objets', { exact: true })).toBeVisible();
   const center = async () => {
     const box = await canvas.boundingBox();

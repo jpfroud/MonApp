@@ -36,6 +36,35 @@ async function screenPoint(canvas, world, zoom = 1) {
   return { x: surface.x + surface.width / 2 + world.x * zoom, y: surface.y + surface.height / 2 + world.y * zoom };
 }
 
+function paintedNoteBounds(canvas, fill) {
+  const [red, green, blue] = fill.slice(1).match(/../g).map(component => Number.parseInt(component, 16));
+  return canvas.evaluate((surface, color) => {
+    const { width, height } = surface;
+    const pixels = surface.getContext('2d').getImageData(0, 0, width, height).data;
+    let left = width, top = height, right = -1, bottom = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const index = (y * width + x) * 4;
+        if (pixels[index] !== color.red || pixels[index + 1] !== color.green || pixels[index + 2] !== color.blue || pixels[index + 3] !== 255) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+    }
+    if (right < 0) return null;
+    const box = surface.getBoundingClientRect();
+    return { x: box.x + left * box.width / width, y: box.y + top * box.height / height,
+      width: (right + 1 - left) * box.width / width, height: (bottom + 1 - top) * box.height / height };
+  }, { red, green, blue });
+}
+
+function toolbarLeft(note, toolbar, surface) {
+  const center = note.x - surface.x + note.width / 2;
+  const left = Math.max(8, Math.min(center - toolbar.width / 2, surface.width - toolbar.width - 8));
+  return surface.x + Math.round(left);
+}
+
 for (const width of [390, 1280]) {
   test(`a note can be formatted near the selected object and undone at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -109,7 +138,7 @@ for (const width of [390, 1280]) {
 test('formatting follows the painted selection and stays out of inline editing and read-only views', async ({ page, browser, baseURL }) => {
   await registerByApi(page, 'Camille Déplacements');
   const note = { ...initialNote, id: randomUUID() };
-  const locked = { ...initialNote, id: randomUUID(), x: 220, y: 92, locked: true };
+  const locked = { ...initialNote, id: randomUUID(), x: 220, y: 92, fill: '#d6e5f4', locked: true };
   const boardId = await importedBoard(page, [note, locked]);
   let hold = false;
   const responses = [];
@@ -121,14 +150,23 @@ test('formatting follows the painted selection and stays out of inline editing a
     });
   });
   const canvas = await openBoard(page, boardId);
+  const surface = await canvas.boundingBox();
+  expect(surface).toBeTruthy();
   const origin = await screenPoint(canvas, { x: note.x + note.w / 2, y: note.y + note.h / 2 });
   await page.mouse.click(origin.x, origin.y);
   const toolbar = formatting(page);
   await expect(toolbar).toBeVisible();
   const before = await toolbar.boundingBox();
-  expect(before).toBeTruthy();
+  const paintedBefore = await paintedNoteBounds(canvas, note.fill);
+  expect(before && paintedBefore).toBeTruthy();
+  expect(before.x).toBe(toolbarLeft(paintedBefore, before, surface));
 
   const more = toolbar.getByRole('button', { name: 'Plus d’actions pour la note', exact: true });
+  const lockLabel = 'Options de verrouillage du post-it';
+  const lockOptions = toolbar.getByRole('button', { name: lockLabel, exact: true });
+  const lockMenu = page.getByRole('menu', { name: lockLabel, exact: true });
+  const lockDialog = page.getByRole('dialog', { name: 'Verrou d’animation', exact: true });
+  await expect(lockOptions).toBeEnabled();
   const commands = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
   async function checkTransforms(available) {
     await more.press('Enter');
@@ -150,17 +188,35 @@ test('formatting follows the painted selection and stays out of inline editing a
   await expect(toolbar).toBeHidden();
   await page.mouse.up();
   await expect(toolbar).toBeVisible();
+  await expect(lockOptions).toBeDisabled();
+  await lockOptions.press('Enter');
+  await expect(lockOptions).toBeFocused();
+  await expect(lockMenu).toHaveCount(0);
+  await lockOptions.press('Space');
+  await expect(lockMenu).toHaveCount(0);
+  await expect(lockDialog).toHaveCount(0);
   const after = await toolbar.boundingBox();
-  expect(after).toBeTruthy();
+  const paintedAfter = await paintedNoteBounds(canvas, note.fill);
+  expect(after && paintedAfter).toBeTruthy();
+  expect(paintedAfter).toEqual({ ...paintedBefore, x: paintedBefore.x + shift.x, y: paintedBefore.y + shift.y });
+  expect(after.x).toBe(toolbarLeft(paintedAfter, after, surface));
   expect(after.x - before.x).toBeCloseTo(shift.x, 0);
   expect(after.y - before.y).toBeCloseTo(shift.y, 0);
   expect(after.width).toBe(before.width);
   await checkTransforms(false);
   await expect.poll(() => responses.length).toBeGreaterThan(0);
+  await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ x: note.x + shift.x, y: note.y + shift.y });
   hold = false;
   for (const release of responses) release();
   await checkTransforms(true);
-  expect(await toolbar.boundingBox()).toEqual(after);
+  await expect(lockOptions).toBeEnabled();
+  await expect.poll(() => toolbar.boundingBox()).toEqual(after);
+  expect(await paintedNoteBounds(canvas, note.fill)).toEqual(paintedAfter);
+  await lockOptions.press('Enter');
+  await lockMenu.getByRole('menuitem', { name: 'Verrouiller pour l’animation', exact: true }).press('Enter');
+  await expect(lockDialog.getByRole('button', { name: 'Confirmer le verrouillage', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(lockDialog).toHaveCount(0);
 
   await page.mouse.dblclick(origin.x + shift.x, origin.y + shift.y);
   await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
@@ -168,8 +224,6 @@ test('formatting follows the painted selection and stays out of inline editing a
   await page.keyboard.press('Escape');
   await expect(toolbar).toBeVisible();
 
-  const surface = await canvas.boundingBox();
-  expect(surface).toBeTruthy();
   await canvas.hover({ position: { x: surface.width / 4, y: surface.height / 2 } });
   const zoom = page.getByRole('button', { name: /^Niveau de zoom/ });
   await page.mouse.wheel(0, -100);

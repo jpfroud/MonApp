@@ -1985,6 +1985,7 @@ interface SyncState {
   objectsDirty: boolean;
   framesDirty: boolean;
   positionEdits: Set<string> | null;
+  confirmedPositionObjects: WeakMap<BoardObject, BoardObject>;
   publishedObjects: BoardObject[];
   publishedIndices: Map<string, number>;
   revision: number;
@@ -2580,6 +2581,12 @@ function getProjectedObject(state: SyncState, id: string) {
   return object;
 }
 
+function confirmedProjectedObject(state: SyncState, shown?: BoardObject) {
+  if (!shown) return undefined;
+  const confirmed = state.objects.get(shown.id);
+  return confirmed && (shown === confirmed || state.confirmedPositionObjects.get(shown) === confirmed) ? confirmed : undefined;
+}
+
 function projectObjects(state: SyncState) {
   if (!state.pending.size) return Array.from(state.objects.values());
   const projection = new Map(state.objects);
@@ -2603,8 +2610,10 @@ function publishProjection(state: SyncState): BoardScene {
       const fields = Object.keys(object) as (keyof BoardObject)[];
       if (fields.length !== Object.keys(previous).length || fields.some(field => field !== 'x' && field !== 'y'
         && (!Object.hasOwn(previous, field) || !Object.is(previous[field], object[field])))) break;
-      // Rattacher la sélection à l’image confirmée après la projection locale du déplacement.
-      updates.push({ index, object: previous.type !== 'image' && previous.x === object.x && previous.y === object.y ? previous : object });
+      const keepPainted = previous.type !== 'image' && previous.x === object.x && previous.y === object.y;
+      // Garder le rendu déjà publié et lier son objet à la référence confirmée par le serveur.
+      if (keepPainted && previous !== object && state.objects.get(id) === object) state.confirmedPositionObjects.set(previous, object);
+      updates.push({ index, object: keepPainted ? previous : object });
     }
     if (updates.length === edits.size) {
       const moved = updates.filter(({ index, object }) => before[index] !== object);
@@ -3825,7 +3834,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const draftWarningShown = useRef(false);
   const [sync] = useState<SyncState>(() => ({
     objects: objectIndex(initialSnapshot.objects), objectsDirty: false, framesDirty: false,
-    positionEdits: new Set(), publishedObjects: initialSnapshot.objects,
+    positionEdits: new Set(), confirmedPositionObjects: new WeakMap(), publishedObjects: initialSnapshot.objects,
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorDropActions: false, connectorStepActions: false,
@@ -11407,9 +11416,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       });
     } catch (error) { setNotice(errorText(error)); }
   }
-  const facilitatorTargetId = canEdit && board.role === 'owner' && status === 'live' && !selectedSyncedCopy
-    && !presenting && !privateRoundActive && !navigationFrame && isRootFacilitatorLockTarget(selected, sync.facilitatorLockShapes)
-    && !sync.pendingByObject.has(selected.id) ? selected.id : undefined;
+  const facilitatorCandidate = selected && sync.objects.get(selected.id);
+  const facilitatorTarget = canEdit && board.role === 'owner' && status === 'live' && !selectedSyncedCopy
+    && !presenting && !privateRoundActive && !navigationFrame && isRootFacilitatorLockTarget(facilitatorCandidate, sync.facilitatorLockShapes)
+    ? facilitatorCandidate : undefined;
+  const confirmedFacilitatorSelection = confirmedProjectedObject(sync, selected);
+  const facilitatorTargetId = facilitatorTarget && confirmedFacilitatorSelection === facilitatorTarget
+    && !sync.pendingByObject.has(facilitatorTarget.id) ? facilitatorTarget.id : undefined;
   const facilitatorScope = sync.draftScope;
   const facilitatorReady = sync.ready && sync.writeAllowed && !sync.terminal;
   const facilitatorSync = useRef(sync);
@@ -11471,7 +11484,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setQuickLock(null);
     setDialog(mode => mode === 'facilitator-lock' ? null : mode);
   }, []);
-  const quickLockCurrent = quickLock && quickLock.transport === facilitatorTransport && quickLock.object === selected
+  const quickLockCurrent = quickLock && quickLock.transport === facilitatorTransport && quickLock.object === confirmedFacilitatorSelection
     && sync.objects.get(quickLock.object.id) === quickLock.object && !breakoutSession && !sharedCanvas;
   useLayoutEffect(() => {
     if (quickLock && (dialog !== 'facilitator-lock' || !quickLockCurrent)) closeQuickLock();
@@ -12530,10 +12543,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     enqueueOperations(operations, true, {});
   }
 
-  const facilitatorLockSource = canPlaceNote && !breakoutSession && facilitatorTransport && selected
-    && sync.objects.get(selected.id) === selected && !mindMapView.hidden.has(selected.id) ? selected : undefined;
+  const facilitatorLockSource = canPlaceNote && !breakoutSession && facilitatorTransport && confirmedFacilitatorSelection
+    && !mindMapView.hidden.has(confirmedFacilitatorSelection.id) ? confirmedFacilitatorSelection : undefined;
   const stickyLockChoicesTarget = facilitatorLockSource?.type === 'sticky' && !facilitatorLockSource.locked
     ? facilitatorLockSource : undefined;
+  const showStickyLockChoices = canPlaceNote && !breakoutSession && facilitatorReady && facilitatorScope && facilitatorSocket
+    && facilitatorTarget?.type === 'sticky' && !facilitatorTarget.locked && !mindMapView.hidden.has(facilitatorTarget.id);
   const selectionContextValid = !boardContext || (!boardContext.invalidated
     && (!boardContext.stickyLockTarget || boardContext.stickyLockTarget === stickyLockChoicesTarget)
     && (!boardContext.shapeTargetSource || (canConvertToShape(shapeMenuTarget) && shapeMenuTarget.type === boardContext.shapeTargetSource))
@@ -12903,8 +12918,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setDialog(mode => mode ?? 'facilitator-lock');
     } : undefined;
 
-  async function toggleNoteLock(note: BoardObject) {
-    if (!canEdit || !sync.ready || !sync.writeAllowed || sync.objects.get(note.id) !== note || sync.pendingByObject.has(note.id)) return;
+  async function toggleNoteLock(shown: BoardObject) {
+    const note = confirmedProjectedObject(sync, shown);
+    if (!canEdit || !sync.ready || !sync.writeAllowed || !note || sync.pendingByObject.has(note.id)) return;
     if (!note.locked || !isRootFacilitatorLockTarget(note, sync.facilitatorLockShapes)) {
       updateObject({ locked: !note.locked });
       return;
@@ -12942,7 +12958,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const first = category === 'image-size' ? selection.find(image => image.id === selectedIds[0]) : selection[0];
     if (!first || selection.length !== selectedIds.length
       || (category === 'shape' && (selection.length !== 1 || !canConvertToShape(first)))
-      || (category === 'sticky-lock' && first !== stickyLockChoicesTarget)
+      || (category === 'sticky-lock' && (first !== stickyLockChoicesTarget || sync.pendingByObject.has(first.id)))
       || (category === 'packing' && !canPackSelected) || (category === 'align' && !canAlignSelected)
       || (category === 'image-size' && !imageSizeAvailable)
       || (category === 'text-alignment' && (selection.length === 1 ? !canFormatObjectText(first) : !canStyleNotes || selectionFormatPending))) return;
@@ -13581,8 +13597,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     <span className="selection-formatting__note-lock">
       <IconButton icon={toolbarNote.locked ? 'unlock' : 'lock'} label={toolbarNote.locked ? 'Déverrouiller la note' : 'Verrouiller la note'}
         disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => void toggleNoteLock(toolbarNote)}/>
-      {toolbarNote === stickyLockChoicesTarget && <SelectionMenuButton label="Options de verrouillage du post-it" icon="chevron"
-        expanded={Boolean(boardContext?.stickyLockTarget === toolbarNote && selectionContextValid)} large={canvasTouchInput}
+      {showStickyLockChoices && <SelectionMenuButton label="Options de verrouillage du post-it" icon="chevron" disabled={!stickyLockChoicesTarget}
+        expanded={Boolean(stickyLockChoicesTarget && boardContext?.stickyLockTarget === stickyLockChoicesTarget && selectionContextValid)} large={canvasTouchInput}
         onActivate={anchor => openSelectionMenu(anchor, 'sticky-lock')}/>}
     </span>
   </>;
