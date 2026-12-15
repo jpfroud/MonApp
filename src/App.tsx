@@ -15980,9 +15980,10 @@ function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, fo
   useLayoutEffect(() => {
     const target = commentTarget.current;
     if (!focusRequest || !target || focusedComment.current === focusRequest) return;
-    focusedComment.current = focusRequest;
-    target.focus({ preventScroll: true });
+    // Lay out the thread after the Activity dialog closes, before WebKit focuses it.
     target.scrollIntoView({ block: 'nearest' });
+    target.focus({ preventScroll: true });
+    if (target.ownerDocument.activeElement === target) focusedComment.current = focusRequest;
   }, [comments, focusRequest, showSelection]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
