@@ -4,6 +4,18 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Préversion de recette 78c2cd2 publiée
+
+[Préversion privée](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-78c2cd2) · [Guide OpenShift](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-78c2cd2/GUIDE-ESSAI-BASCULE.md) · [ZIP Linux amd64](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-78c2cd2/canevif-essai-volet-78c2cd2.zip). Source `78c2cd2243a35de0dd0004fcd384b24917722a2a` sur `codex/canevif-essai-78c2cd2`. ZIP de 85 331 556 octets, SHA-256 `87eef416a6496fa507983d6d1eafe32bd63a20146a03c1792bc6c170cd0d13cc`. [Reçu du téléchargement GitHub vérifié](../../.local/preversion-barre-et-volet/run-5d31a5bc5fb9/RECU-GITHUB.json).
+
+Le paquet contient la première réaction depuis la barre du post-it, les commandes qui gardent leur place pendant la confirmation de création, le résumé des filtres et la couleur repliée de Propriétés. Au-delà de 839 px, cliquer ou activer l’avatar d’un participant suit sa vue. La liste reste accessible à 390 et 360 px, où **Partager** conserve son libellé. Suppr depuis un avatar ne supprime pas la sélection.
+
+[123 passages navigateur sur la référence exacte](../../.local/recette-atelier-78c2cd2.log), sur Chromium, Firefox et WebKit. [1 659 tests produit réussis](../../.local/preversion-barre-et-volet/produit-78c2cd2.log), 38 hors configuration et aucune erreur. [CI complète lancée](https://github.com/jpfroud/MonApp/actions/runs/49575562109) avec le nouveau délai WebKit.
+
+[21 tests Linux sur l’image exacte](../../.local/preversion-barre-et-volet/run-5d31a5bc5fb9/PRODUIT-BASCULE.log), [bascule Docker depuis 545a99a](../../.local/preversion-barre-et-volet/run-5d31a5bc5fb9/BASCULE-DEUX-IMAGES.json) et [quatre rendus du ZIP avec et sans SSO](../../.local/preversion-barre-et-volet/run-5d31a5bc5fb9/ZIP-VERIFIE.json) réussis. Gitleaks et Trivy ne signalent aucun secret. Trivy ne relève aucun avis élevé ou critique et inventorie 62 composants. Semgrep ne relève aucun résultat sur 466 fichiers. La recette OpenShift réelle et la qualification à 120 éditeurs restent au programme.
+
+
+
 ## 15 décembre 2026 · Couleur dans Propriétés et contrôle de la CI
 
 Le post-it, le rectangle et l’ellipse montrent leur remplissage dans une seule commande **Couleur**. La palette ouvre les choix à la demande. Le lecteur consulte la couleur et le verrou protège l’édition. L’annulation d’un remplissage de forme préserve son contour, avec ou sans propriété explicite. Pour une note ancienne, l’annulation peut matérialiser le jaune implicite. [Palette et vérifications de rendu](../../tests/browser/property-color.spec.mjs).
