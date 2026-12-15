@@ -22,10 +22,10 @@ async function openBoard(page, boardId) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
 }
 
-async function openBoardDialog(page, name) {
+async function openBoardDialog(page, name, group = 'Insérer et importer') {
   await button(page, 'Options du tableau').click();
-  await showBoardOptionsGroup(page, 'Insérer et importer');
-  await button(page, name).click();
+  const options = await showBoardOptionsGroup(page, group);
+  await button(options, name).click();
   const dialog = page.getByRole('dialog', { name, exact: true });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -139,7 +139,7 @@ test('publishing a replication restriction disables a live editor download while
 
     await button(editorFiles, 'Fermer').click();
     await expect(editorFiles).toHaveCount(0);
-    const classification = await openBoardDialog(editor, classificationTitle);
+    const classification = await openBoardDialog(editor, classificationTitle, 'Gérer le tableau');
     const level = classification.getByRole('combobox', { name: 'Niveau', exact: true });
     await expect(level).toHaveValue('controlled');
     await expect(level).toBeEnabled();

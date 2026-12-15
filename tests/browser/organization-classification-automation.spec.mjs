@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const spaceName = 'Espace de classement';
 const policyTitle = 'Classification automatique';
@@ -144,7 +144,8 @@ test('a reviewed automation policy promotes the live board without removing the 
     await expect(dialog.getByRole('combobox', { name: 'Niveau', exact: true })).toHaveValue(high.id);
     await button(dialog.locator('.dialog-heading'), 'Fermer').click();
     await expect(dialog).toHaveCount(0);
-    const horizontal = editorPage.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
+    const properties = await showObjectProperties(editorPage, 'Disposition et position');
+    const horizontal = properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await expect(horizontal).toHaveValue('40');
     await horizontal.fill('156');
     await horizontal.press('Tab');
