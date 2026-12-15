@@ -41,6 +41,9 @@ async function openSelection(page) {
   await page.goto('/?board=' + id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect.poll(() => view).toMatchObject(startView);
+  const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+  await button(plan, 'Fermer le volet').click();
+  await expect(plan).toHaveCount(0);
 
   const before = await scene();
   const canvas = page.getByTestId('board-canvas');
@@ -121,6 +124,8 @@ test('a remote style change during a pointer press cannot reverse the intended b
   try {
     await other.goto(page.url());
     await expect(other.locator('#connection-status')).toContainText('En direct');
+    const plan = other.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    if (await plan.isVisible()) await button(plan, 'Fermer le volet').click();
     const remoteCanvas = other.getByTestId('board-canvas');
     const box = await remoteCanvas.boundingBox();
     await remoteCanvas.click({ position: { x: box.width / 2 + second.x + second.w / 2, y: box.height / 2 + second.y + second.h / 2 } });
