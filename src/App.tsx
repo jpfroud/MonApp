@@ -3625,7 +3625,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [externalPaste, setExternalPaste] = useState<ExternalPasteDraft>();
   const [canvasTouchInput, setCanvasTouchInput] = useState(false);
   const [zonePalette, setZonePalette] = useState<{ anchor: HTMLButtonElement; scope: string }>();
-  const [placingNote, setPlacingNote] = useState<{ painted: BoardObject; confirmed: BoardObject } | null>(null);
+  const [placingNote, setPlacingNote] = useState<{ painted: BoardObject; confirmed: BoardObject; scope: string | undefined } | null>(null);
   const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string } | null>(null);
   const quickDestinationInput = useRef<HTMLInputElement>(null);
   const [quickNoteTags, setQuickNoteTags] = useState<NoteTagsDialog>();
@@ -12318,10 +12318,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...frameLayoutGuard(frame), frameAppearance: { observedRevision, style: observed },
     } })]);
   }
-  // Le canevas suit l’objet peint et le placement expire si sa référence confirmée change.
-  const notePlacement = placingNote && !boardContext && tool === 'select' && canPlaceNote && selected === placingNote.painted
-    && sync.objects.get(placingNote.confirmed.id) === placingNote.confirmed && !sync.pendingByObject.has(placingNote.confirmed.id)
-    ? placingNote.painted : undefined;
+  // Le canevas suit l’objet peint. La réplique peut évoluer avant le prochain rendu.
+  const liveNotePlacement = useCallback((source: BoardObject) => placingNote?.painted === source
+    && canPlaceNote && sync.ready && sync.writeAllowed && !sync.terminal && sync.draftScope === placingNote.scope
+    && sync.objects.get(source.id) === placingNote.confirmed && !sync.pendingByObject.has(source.id), [placingNote, canPlaceNote, sync]);
+  const notePlacement = placingNote && !boardContext && tool === 'select' && selected === placingNote.painted
+    && liveNotePlacement(placingNote.painted) ? placingNote.painted : undefined;
   const selectionToolbarEnabled = contextMenuEnabled && tool === 'select' && selectedIds.length > 0
     && !notePlacement && !menu && !addMenuAnchor && !pictogramSession && !(compactBoard && showBoardPanel);
   const shapeMenuTarget = boardContext?.shapeTargetSource && boardContext.objectId ? getProjectedObject(sync, boardContext.objectId) : undefined;
@@ -12668,8 +12670,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [boardContext, contextMenuEnabled, selectionContextValid, closeBoardContext, focusBoardSurface]);
   const finishNotePlacement = useCallback((source: BoardObject) => {
-    setPlacingNote(current => current?.painted === source ? null : current);
-  }, []);
+    const current = liveNotePlacement(source);
+    setPlacingNote(placement => placement?.painted === source ? null : placement);
+    return current;
+  }, [liveNotePlacement]);
   useLayoutEffect(() => {
     if (placingNote && !notePlacement) finishNotePlacement(placingNote.painted);
   }, [finishNotePlacement, notePlacement, placingNote]);
@@ -12875,7 +12879,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!canPlaceNote || !note || note.locked || note.groupId || sync.pendingByObject.has(note.id)
       || !selected || confirmedProjectedObject(sync, selected) !== note) return;
     setTool('select');
-    setPlacingNote({ painted: selected, confirmed: note });
+    setPlacingNote({ painted: selected, confirmed: note, scope: sync.draftScope });
     focusBoardSurface();
   }
 
@@ -13601,8 +13605,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         onClick={() => openQuickNoteTags(toolbarNote)}><Icon name="tag" size={16}/></button>}
     </>}
     <span className="selection-formatting__note-lock">
-      <IconButton icon={toolbarNote.locked ? 'unlock' : 'lock'} label={toolbarNote.locked ? 'Déverrouiller la note' : 'Verrouiller la note'}
-        disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => void toggleNoteLock(toolbarNote)}/>
+      <SelectionActionButton className="icon-button" label={toolbarNote.locked ? 'Déverrouiller la note' : 'Verrouiller la note'}
+        disabled={sync.pendingByObject.has(toolbarNote.id)} change={() => void toggleNoteLock(toolbarNote)}>
+        <Icon name={toolbarNote.locked ? 'unlock' : 'lock'}/>
+      </SelectionActionButton>
       {showStickyLockChoices && <SelectionMenuButton label="Options de verrouillage du post-it" icon="chevron" disabled={!stickyLockChoicesTarget}
         expanded={Boolean(stickyLockChoicesTarget && boardContext?.stickyLockTarget === stickyLockChoicesTarget && selectionContextValid)} large={canvasTouchInput}
         onActivate={anchor => openSelectionMenu(anchor, 'sticky-lock')}/>}

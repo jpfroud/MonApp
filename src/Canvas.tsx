@@ -6293,8 +6293,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (action?.kind === 'move' && action.notePlacement) {
       const { notePlacement, onNotePlacementDone, canEdit } = current.current;
       const { width, height } = dimensions.current;
-      onNotePlacementDone?.(action.notePlacement);
-      if (!save || !canEdit || notePlacement !== action.notePlacement || objectsById.current.get(notePlacement.id) !== notePlacement
+      const stillCurrent = onNotePlacementDone?.(action.notePlacement);
+      if (!save || !canEdit || !stillCurrent || notePlacement !== action.notePlacement || objectsById.current.get(notePlacement.id) !== notePlacement
         || !canMove(notePlacement) || !contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))) return;
     }
     if (!save || !action || action.kind === 'pan') return;

@@ -113,11 +113,43 @@ test('dragging the toolbar handle previews, cancels and drops a note into a fram
   await expect.poll(() => placed(page, boardId, sticky)).toMatchObject({ x: sticky.x + dx, y: sticky.y + dy, frameParentId: frame.id });
   await expect(button(page, 'Annuler le déplacement')).toHaveCount(0);
   await expect(button(page, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
   await canvas.press('Control+z');
   await expect.poll(async () => {
     const restored = await placed(page, boardId, sticky);
     return { ...restored, frameParentId: restored.frameParentId ?? null };
   }).toEqual({ ...before.objects.find(object => object.id === sticky.id), frameParentId: null });
+});
+
+
+test('the ordinary sticky lock keeps the note observed when pressed', async ({ page, browser, baseURL }) => {
+  const colleague = await browser.newContext({ baseURL });
+  try {
+    const editor = await colleague.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Verrou'), registerByApi(editor, 'Élie Édition')]);
+    const sticky = note();
+    const boardId = await install(page, [sticky]);
+    await grantByApi(page, boardId, email, 'editor');
+    const [canvas, editorCanvas] = await Promise.all([open(page, boardId), open(editor, boardId)]);
+    await Promise.all([moveHandle(page, canvas, sticky), moveHandle(editor, editorCanvas, sticky)]);
+    const before = await scene(page, boardId);
+    const lock = button(toolbar(page), 'Verrouiller la note');
+
+    await page.bringToFront();
+    await lock.hover();
+    await page.mouse.down();
+    try {
+      await button(toolbar(editor), 'Mettre la sélection en gras').evaluate(element => element.click());
+      await expect(button(toolbar(page), 'Mettre la sélection en gras')).toHaveAttribute('aria-pressed', 'true');
+    } finally { await page.mouse.up(); }
+
+    await expect(lock).toBeVisible();
+    expect((await scene(page, boardId)).revision).toBe(before.revision + 1);
+    expect(await placed(page, boardId, sticky)).toMatchObject({ fontWeight: 'bold' });
+    expect((await placed(page, boardId, sticky)).locked).not.toBe(true);
+    await lock.click();
+    await expect.poll(() => placed(page, boardId, sticky)).toMatchObject({ fontWeight: 'bold', locked: true });
+  } finally { await colleague.close(); }
 });
 
 test('a permission change cancels a held toolbar move', async ({ page, browser, baseURL }) => {
@@ -218,6 +250,7 @@ for (const width of [390, 1280]) {
     await expect(fontSize).toHaveValue('');
 
     await button(quick, 'Déplacer la note').click();
+    await expect(button(page, 'Annuler le déplacement')).toBeVisible();
     await expect(canvas).toBeFocused();
     await canvas.press('Escape');
     await expect(quick).toBeVisible();

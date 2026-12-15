@@ -624,7 +624,7 @@ export interface CanvasProps {
     cancel: () => void;
   };
   notePlacement?: BoardObject;
-  onNotePlacementDone?: (source: BoardObject) => void;
+  onNotePlacementDone?: (source: BoardObject) => boolean;
   prototypeLink?: PrototypeCanvasLink;
   onPrototypeLinkFinish?: (link: PrototypeCanvasLink, result?: BoardObject | 'changed') => void;
   onEraseStrokes?: (ids: string[]) => void | boolean;
