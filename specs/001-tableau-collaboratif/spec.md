@@ -4,6 +4,8 @@ Statut du premier incrément en recette locale. Le 2026-11-29, l’utilisateur a
 
 ## Parcours et vérification
 
+La [palette Zones](zone-palette.md) permet de créer un cadre libre ou une zone en grille au centre ou par dépôt au point visé.
+
 Les [commandes de cadrage et de repères du canevas](canvas-view-controls.md) couvrent le zoom depuis la barre du post-it, les niveaux de zoom et l’accès direct aux réglages de grille.
 
 ### Créer et partager un tableau

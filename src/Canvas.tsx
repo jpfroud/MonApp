@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent } from 'react';
 import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacementKind, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
-  ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
+  ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview, ZonePlacementKind } from './model';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
@@ -43,6 +43,7 @@ import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
 import PictogramPalette, { type PictogramChoice } from './PictogramPalette';
 import TextPalette, { type TextChoice } from './TextPalette';
+import ZonePalette from './ZonePalette';
 import type { PlacementPointer } from './use-placement-drag';
 import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
   stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
@@ -1312,6 +1313,13 @@ export function createCanvasObjectAt(point: Point, variant: CanvasPlacementKind,
   }
   const textBox = makeObject('text', crypto.randomUUID(), origin, origin, '', [], true);
   return variant === 'heading' ? { ...textBox, fontSize: 30, fontWeight: 'bold' } : textBox;
+}
+
+export function canvasZoneSize(kind: ZonePlacementKind) {
+  if (kind === 'grid') return layoutGridArea({ x: 0, y: 0, w: 420 }, []);
+  const origin = { x: 0, y: 0 };
+  const { w, h } = makeObject('frame', '', origin, origin, '', [], true);
+  return { w, h };
 }
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se';
@@ -4257,6 +4265,32 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       imageAlt: choice.label, fill: '#00000000', strokeWidth: 0 })) pictogramPicker.close(true);
   }
 
+  function placePaletteZone(kind: ZonePlacementKind, position: PlacementPointer | undefined, commit: boolean) {
+    const canvas = surface.current;
+    const { zonePicker, canEdit, tool, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
+      canvasBounds, onInteractionError } = current.current;
+    if (!canvas || !zonePicker || kind === 'grid' && !zonePicker.gridAvailable || !canEdit || tool !== 'select'
+      || prototypeLink || notePlacement || stickySketchMode || editing.current || interaction.current
+      || activePointer.current !== null || touchGesture.current.navigating) return;
+    if (position && canvas.ownerDocument.elementFromPoint(position.clientX, position.clientY) !== canvas) return;
+    const camera = viewport.current;
+    const { width, height } = dimensions.current;
+    const { w, h } = canvasZoneSize(kind);
+    const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
+    const origin = { x: point.x - w / 2, y: point.y - h / 2 };
+    const limit = navigationFrame ?? canvasBounds;
+    if (limit && !canvasBoundsContainTarget(limit, { ...origin, w, h })) {
+      if (commit) onInteractionError?.('Choisissez un emplacement où toute la zone tient dans le canevas.');
+      return;
+    }
+    if (!commit) return { ...toScreen(origin, camera), width: w * camera.zoom, height: h * camera.zoom };
+    if (zonePicker.create(kind, origin)) {
+      manualNavigation();
+      zonePicker.close(false);
+      canvas.focus({ preventScroll: true });
+    }
+  }
+
   function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
     const { tool, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
@@ -6855,6 +6889,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       {suggestion && surface.current && <ConnectorDropPalette source={suggestion.draft.source} screen={suggestion.screen}
         canvas={surface.current} choose={chooseSuggestion} close={closeSuggestion}/>}
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
+      {props.zonePicker && paletteControls && !edit && <ZonePalette controls={paletteControls}
+        anchor={props.zonePicker.anchor} gridAvailable={props.zonePicker.gridAvailable}
+        place={placePaletteZone} close={props.zonePicker.close}/>}
       {props.pictogramPicker && paletteControls && !edit && <PictogramPalette controls={paletteControls}
         place={placePictogram} close={props.pictogramPicker.close}/>}
       {chosenTool === 'text' && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink

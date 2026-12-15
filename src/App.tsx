@@ -147,7 +147,7 @@ import { isSelectionLockTarget, stickyLockBatchLimit, type StickyLockBatchInput,
 import type { StickyUnlockAllInput, StickyUnlockAllPreview, StickyUnlockAllReceipt } from '../server/sticky-unlock-all.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
-import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyTypographyField, Tool, User } from './model';
+import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyTypographyField, Tool, User, ZonePlacementKind } from './model';
 import { applyBoardObjectPatch } from './model';
 import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasTextLinkRange, FrameDropGuard,
   TableIndependentCopyCommand, TableIndependentCopyReceipt } from './model';
@@ -172,7 +172,7 @@ type BoardContext = CanvasContextRequest & {
 type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; anchor: Point; session: symbol; scope: string; frame?: BoardObject };
 type CanvasModule = typeof import('./Canvas');
 function isPlacementControl(target: EventTarget | null) {
-  return target instanceof Element && Boolean(target.closest('.pictogram-palette, .text-palette, .sticky-palette'));
+  return target instanceof Element && Boolean(target.closest('.pictogram-palette, .text-palette, .sticky-palette, .zone-palette'));
 }
 
 const canvasPlacementShortcuts = new Map<string, CanvasPlacementKind>([
@@ -3512,6 +3512,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [boardContext, setBoardContext] = useState<BoardContext | null>(null);
   const [externalPaste, setExternalPaste] = useState<ExternalPasteDraft>();
   const [canvasTouchInput, setCanvasTouchInput] = useState(false);
+  const [zonePalette, setZonePalette] = useState<{ anchor: HTMLButtonElement; scope: string }>();
   const [placingNote, setPlacingNote] = useState<BoardObject | null>(null);
   const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string } | null>(null);
   const quickDestinationInput = useRef<HTMLInputElement>(null);
@@ -10187,6 +10188,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     onSelection([object.id]);
     setTool('select');
     if (object.type === 'text') setNodeToEdit(object.id);
+    return true;
   }, [accessLost, canEdit, canvasModule, color, declaredCanvasBounds, enqueueCanvasOperation, grid.snap, grid.style, hasRichTextWork,
     loggingOut, navigationFrame, onSelection, prototypeLink, sharedCanvas, showOutsideCanvas, workshopCreationAllowed]);
 
@@ -11633,19 +11635,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const object = sync.objects.get(id);
       return object ? [object] : [];
     }).sort((a, b) => a.y - b.y || a.x - b.x);
-    const width = 420;
-    const { h: emptyHeight } = layoutGridArea({ x: 0, y: 0, w: width }, []);
+    const { w: width, h: emptyHeight } = canvasModule.canvasZoneSize('grid');
     const x = notes.length ? Math.min(...notes.map(note => note.x)) - 20 : point?.x ?? center.x - width / 2;
     const y = notes.length ? notes[0].y - 20 : point?.y ?? center.y - emptyHeight / 2;
     if (point && declaredCanvasBounds && !canvasBoundsContainTarget(declaredCanvasBounds, { x, y, w: width, h: emptyHeight })) {
       setNotice('Choisissez un emplacement où toute la zone en grille tient dans le canevas.');
       return;
     }
-    if (editGridArea({ kind: 'create', id: crypto.randomUUID(),
-      placement: { x, y, w: width, text: 'Zone en grille', noteIds: notes.map(note => note.id) } })) {
-      setTool('select');
-      focusBoardSurface();
-    }
+    if (!editGridArea({ kind: 'create', id: crypto.randomUUID(),
+      placement: { x, y, w: width, text: 'Zone en grille', noteIds: notes.map(note => note.id) } })) return false;
+    setTool('select');
+    focusBoardSurface();
+    return true;
   }
 
   function moveGridNote(direction: -1 | 1 | 'outside') {
@@ -12381,6 +12382,45 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && !coverPicking && !prototypeLink && canEdit && workshopImagesAllowed && status === 'live' && sync.ready
     && sync.writeAllowed && !presentationOffer && !sharedPresentation && !privateRoundActive && !breakoutSession
     && !navigationFrame && !canvasOnlyActive && !stickySketchTarget && !(compactBoard && showBoardPanel);
+  const zonesAvailable = canPlaceNote && Boolean(sync.draftScope) && !breakoutSession && !sharedPresentation && !presentationOffer
+    && !canvasOnlyActive && !stickySketchTarget && !(compactBoard && showBoardPanel);
+  const showZones = zonePalette && zonesAvailable && zonePalette.scope === sync.draftScope
+    && tool === 'select' && !temporaryLaser && !menu && !boardContext && !notePlacement && !addMenuAnchor && !pictogramSession
+    ? zonePalette : undefined;
+  const closeZones = useCallback((restoreFocus: boolean) => {
+    setZonePalette(undefined);
+    if (restoreFocus) zonePalette?.anchor.focus({ preventScroll: true });
+  }, [zonePalette]);
+  useLayoutEffect(() => {
+    if (zonePalette && !showZones) {
+      setZonePalette(undefined);
+      if (document.activeElement === document.body) focusBoardSurface();
+    }
+  }, [zonePalette, showZones, focusBoardSurface]);
+
+  function openZones(anchor: HTMLButtonElement) {
+    if (showZones) { closeZones(true); return; }
+    if (!zonesAvailable || !sync.draftScope) return;
+    if (hasRichTextWork()) {
+      setNotice('Terminez la saisie en cours avant d’ajouter une zone.');
+      return;
+    }
+    setMenu(false);
+    setBoardContext(null);
+    setAddMenuAnchor(null);
+    closePictograms(false);
+    setPlacingNote(null);
+    setTool('select');
+    setZonePalette({ anchor, scope: sync.draftScope });
+  }
+
+  function placeZone(kind: ZonePlacementKind, origin: Point) {
+    if (!showZones || !sync.ready || !sync.writeAllowed || sync.terminal || cursorChatPrivate.current
+      || liveBreakoutSession.current || !checkOrganizationProof.current() || hasRichTextWork()) return false;
+    if (kind === 'grid') return gridAreaAvailable && !gridAreaSettling && Boolean(createGridArea([], origin));
+    return Boolean(insertCanvasObject(origin, 'frame'));
+  }
+
   const pictogramsAvailable = canInsertPictograms && contextMenuEnabled;
   const closePictograms = useCallback((focus: boolean) => {
     setPictogramSession(undefined);
@@ -13742,6 +13782,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           keyboardCreation={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
           onCreationShortcut={runCanvasCreationShortcut}
           onPlaceText={insertCanvasObject}
+          zonePicker={showZones ? { anchor: showZones.anchor, gridAvailable: gridAreaAvailable && !gridAreaSettling,
+            create: placeZone, close: closeZones } : undefined}
           pictogramPicker={showPictograms ? { create: createPictogram, close: closePictograms } : undefined}
           containerNavigationScope={containerNavigationScope}
           onKeyboardNavigationAnnouncement={text => setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }))}
@@ -13874,6 +13916,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }} active={!temporaryLaser && tool === item.id} disabled={!canEdit && item.id !== 'select' && item.id !== 'hand'}/>
               {item.id === 'rect' && canEdit && <IconButton icon="chevron" label="Choisir une forme" className="shape-picker-button" onClick={() => setDialog('shapes')}/>}
               {item.id === 'pen' && canEdit && <IconButton icon="chevron" label="Choisir un outil de dessin" className="shape-picker-button" onClick={() => setDialog('brushes')}/>}
+              {item.id === 'frame' && canEdit && !presenting && <button type="button" className="icon-button dock-add zone-palette-trigger"
+                aria-label="Zones" title="Zones" aria-expanded={Boolean(showZones)} aria-controls={showZones ? 'zone-palette' : undefined}
+                disabled={!zonesAvailable} onClick={event => openZones(event.currentTarget)}><Icon name="boards"/><span>Zones</span></button>}
               {item.id === 'sticky' && canEdit && !presenting && <button ref={stickyBatchTrigger} type="button" className="icon-button shape-picker-button"
                 aria-label="Ajouter des notes en série" title="Ajouter des notes en série" aria-haspopup="dialog" onClick={() => setDialog('sticky-batch')}>
                 <Icon name="chevron"/>

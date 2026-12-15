@@ -29,6 +29,7 @@ export type ApiRequest = <T>(path: string, method?: string, body?: unknown, sign
 
 export type Tool = 'select' | 'hand' | 'highlight' | 'eraser' | 'laser' | Exclude<ObjectType, 'video'>;
 export type CanvasPlacementKind = 'heading' | 'paragraph' | 'rect' | 'ellipse' | 'line' | 'frame';
+export type ZonePlacementKind = 'free' | 'grid';
 export type CanvasCreationShortcut = 'line' | 'connector' | 'image';
 export type ShapeKind = BpmnShapeKind | 'rectangle' | 'rounded-rectangle' | 'ellipse' | 'triangle' | 'diamond' | 'hexagon' | 'star'
   | 'parallelogram' | 'trapezoid' | 'pentagon' | 'chevron' | 'octagon' | 'block-arrow';
@@ -655,6 +656,8 @@ export interface CanvasProps {
   keyboardPan?: boolean;
   keyboardCreation?: boolean;
   onCreationShortcut?: (action: CanvasCreationShortcut, point: Point) => void;
+  zonePicker?: { anchor: HTMLButtonElement; gridAvailable: boolean;
+    create: (kind: ZonePlacementKind, origin: Point) => boolean; close: (restoreFocus: boolean) => void };
   pictogramPicker?: { create: (object: BoardObject) => boolean; close: (focus: boolean) => void };
   onPlaceText?: (point: Point, variant: 'heading' | 'paragraph') => void;
   onToggleStickyLock?: () => void;
