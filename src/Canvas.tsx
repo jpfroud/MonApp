@@ -1974,6 +1974,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const viewport = useRef<Viewport>({ x: 0, y: 0, zoom: 1 });
   const reportedCenter = useRef<Viewport | null>(null);
   const cameraMotion = useRef<CameraMotion | null>(null);
+  const cancelZoneDrag = useRef<(() => void) | null>(null);
   const motionPreference = useRef<MediaQueryList | null>(null);
   const focusedFrame = useRef<FrameBounds | null>(null);
   const appliedNavigationFrame = useRef<CanvasProps['navigationFrame']>(undefined);
@@ -2829,6 +2830,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const target = cameraTarget(kind);
       if (target.x === next.x && target.y === next.y && target.zoom === next.zoom) return;
     }
+    const currentView = viewport.current;
+    if (currentView.x !== next.x || currentView.y !== next.y || currentView.zoom !== next.zoom) cancelZoneDrag.current?.();
     if (kind === 'wheel') initialViewEstablished.current = true;
     const animate = kind && !(motionPreference.current ??= window.matchMedia('(prefers-reduced-motion: reduce)')).matches;
     const previousZoom = animate ? cameraMotion.current?.to.zoom ?? viewport.current.zoom : viewport.current.zoom;
@@ -3126,6 +3129,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (previous.width === width && previous.height === height && previous.ratio === ratio) return;
       const keepHorizontalOrigin = width > previous.width && height === previous.height && current.current.preserveHorizontalOriginOnResize?.();
       if (pendingSuggestion.current) closeSuggestion();
+      cancelZoneDrag.current?.();
       dimensions.current = { width, height, ratio };
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
@@ -4283,7 +4287,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (commit) onInteractionError?.('Choisissez un emplacement où toute la zone tient dans le canevas.');
       return;
     }
-    if (!commit) return { ...toScreen(origin, camera), width: w * camera.zoom, height: h * camera.zoom };
+    if (!commit) {
+      stopCameraMotion();
+      return { ...toScreen(origin, camera), width: w * camera.zoom, height: h * camera.zoom };
+    }
     if (zonePicker.create(kind, origin)) {
       manualNavigation();
       zonePicker.close(false);
@@ -6891,7 +6898,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
       {props.zonePicker && paletteControls && !edit && <ZonePalette controls={paletteControls}
         anchor={props.zonePicker.anchor} gridAvailable={props.zonePicker.gridAvailable}
-        place={placePaletteZone} close={props.zonePicker.close}/>}
+        place={placePaletteZone} cancelDrag={cancelZoneDrag} close={props.zonePicker.close}/>}
       {props.pictogramPicker && paletteControls && !edit && <PictogramPalette controls={paletteControls}
         place={placePictogram} close={props.pictogramPicker.close}/>}
       {chosenTool === 'text' && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink

@@ -22,6 +22,16 @@ async function scene(page, boardId) {
   return await response.json();
 }
 
+async function setBounds(page, boardId) {
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const { draftScope } = await scene(page, boardId);
+  const bounds = { width: 1100, height: 600 };
+  const update = await page.request.patch(`/api/boards/${boardId}/appearance/canvas-bounds`, {
+    headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds, draftScope },
+  });
+  expect(update.status()).toBe(200);
+}
+
 async function open(page, boardId) {
   const views = [];
   page.on('websocket', socket => {
@@ -175,14 +185,7 @@ test('la palette Zones reste entièrement accessible au toucher à 390 pixels', 
 test('un dépôt dont un bord dépasse le canevas est refusé pour les deux types', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   const boardId = await createBoard(page);
-  const path = `/api/boards/${boardId}`;
-  const { user } = await (await page.request.get('/api/auth/me')).json();
-  const { draftScope } = await scene(page, boardId);
-  const bounds = { width: 1100, height: 600 };
-  const bounded = await page.request.patch(path + '/appearance/canvas-bounds', {
-    headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds, draftScope },
-  });
-  expect(bounded.status()).toBe(200);
+  await setBounds(page, boardId);
   const view = await open(page, boardId);
   const before = await scene(page, boardId);
 
@@ -204,4 +207,52 @@ test('un dépôt dont un bord dépasse le canevas est refusé pour les deux type
   const after = await scene(page, boardId);
   expect(after.revision).toBe(before.revision);
   expect(after.objects).toEqual(before.objects);
+});
+
+test('les commandes Zones, Zoom et Ajuster restent accessibles à 839 et 701 pixels sur un canevas borné', async ({ page }) => {
+  const boardId = await createBoard(page);
+  await setBounds(page, boardId);
+  await page.setViewportSize({ width: 839, height: 730 });
+  await open(page, boardId);
+  const zoom = page.getByRole('button', { name: /^Niveau de zoom/u });
+  const fit = button(page, 'Ajuster au contenu (0)');
+
+  for (const width of [839, 701]) {
+    await page.setViewportSize({ width, height: 730 });
+    for (const control of [zoom, fit, trigger(page)]) {
+      await expect(control).toBeVisible();
+      const bounds = await control.boundingBox();
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+      await control.click({ trial: true });
+    }
+    await zoom.click();
+    await expect(page.getByRole('menu', { name: 'Niveaux de zoom', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await fit.click();
+    await trigger(page).click();
+    await expect(palette(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+});
+
+test('la molette annule l’aperçu en cours et laisse le zoom s’appliquer', async ({ page }) => {
+  const boardId = await createBoard(page);
+  const view = await open(page, boardId);
+  const before = await scene(page, boardId);
+  const bounds = await canvas(page).boundingBox();
+  const point = { x: bounds.x + bounds.width * .42, y: bounds.y + bounds.height * .34 };
+
+  await trigger(page).click();
+  await drag(page, 'Zone libre', point);
+  await expect(preview(page)).toBeVisible();
+  const zoomBefore = view().zoom;
+  await page.mouse.wheel(0, -100);
+  await expect.poll(() => view().zoom).toBeGreaterThan(zoomBefore);
+  await expect(preview(page)).toHaveCount(0);
+  await page.mouse.up();
+  expect((await scene(page, boardId)).revision).toBe(before.revision);
+  await expect(palette(page)).toBeVisible();
+  await choice(page, 'Zone libre').press('Enter');
+  await expect.poll(async () => (await scene(page, boardId)).objects).toHaveLength(1);
 });

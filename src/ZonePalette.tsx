@@ -1,5 +1,5 @@
 import { Grid2X2, PanelTop, X } from 'lucide-react';
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { ZonePlacementKind } from './model';
 import { usePlacementDrag, type PlaceChoice } from './use-placement-drag';
@@ -10,15 +10,20 @@ const choices = [
   { kind: 'grid', label: 'Zone en grille', Icon: Grid2X2 },
 ] as const;
 
-export default function ZonePalette({ controls, anchor, gridAvailable, place, close }: {
+export default function ZonePalette({ controls, anchor, gridAvailable, place, cancelDrag, close }: {
   controls: HTMLElement; anchor: HTMLButtonElement; gridAvailable: boolean;
-  place: PlaceChoice<ZonePlacementKind>; close: (restoreFocus: boolean) => void;
+  place: PlaceChoice<ZonePlacementKind>; cancelDrag: RefObject<(() => void) | null>;
+  close: (restoreFocus: boolean) => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   const { preview, handlers, cancel } = usePlacementDrag(place, { allowed: kind => kind === 'free' || gridAvailable });
 
   useLayoutEffect(() => { first.current?.focus({ preventScroll: true }); }, []);
+  useLayoutEffect(() => {
+    cancelDrag.current = cancel;
+    return () => { cancelDrag.current = null; };
+  }, [cancel, cancelDrag]);
   useLayoutEffect(() => {
     const dismissOutside = (event: Event) => {
       if (event.target instanceof Node && !panel.current?.contains(event.target) && !anchor.contains(event.target)) {
