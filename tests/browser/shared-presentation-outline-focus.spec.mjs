@@ -39,7 +39,7 @@ async function useHistoricalClient(page, baseURL, kind) {
 }
 
 function watchPresentation(page, path) {
-  const live = { writes: [], focusCommands: [] };
+  const live = { writes: [], focusCommands: [], states: [] };
   page.on('websocket', socket => {
     const url = new URL(socket.url());
     if (url.pathname !== path + '/live') return;
@@ -47,7 +47,10 @@ function watchPresentation(page, path) {
     socket.on('framereceived', ({ payload }) => {
       const message = JSON.parse(String(payload));
       if (message.type === 'snapshot') live.snapshot = message;
-      if (message.type === 'shared-presentation') live.presentation = message.presentation;
+      if (message.type === 'shared-presentation') {
+        live.presentation = message.presentation;
+        live.states.push(message.presentation);
+      }
     });
     socket.on('framesent', ({ payload }) => {
       const message = JSON.parse(String(payload));
@@ -126,7 +129,9 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     await expect(button(reader, 'Plan de présentation')).toHaveCount(0);
     await button(owner, 'Plan de présentation').click();
     const plan = owner.getByRole('dialog', { name: 'Plan de présentation', exact: true });
-    await expect(outlineActionsTrigger(plan, note.text)).toHaveCount(0);
+    const actions = outlineActionsTrigger(plan, note.text);
+    if (kind === 'frame' && hosting.snapshot.presentationOutlineFrameVeil) await expect(actions).toBeVisible();
+    else await expect(actions).toHaveCount(0);
     const target = button(plan, `Présenter ${note.text}`);
     await expect(target).toBeVisible();
     if (kind === 'frame') {
@@ -188,3 +193,102 @@ test('only joined participants frame a pinned sticky during the live canvas inte
 test('the live canvas interlude frames a paragraph for capable viewers and stays neutral for legacy viewers', joinedInterlude('text', false));
 test('le cadrage de zone montre toute la zone et laisse la caméra des clients précédents intacte', joinedInterlude('frame', false));
 test('un lecteur qui rejoint la présentation en cours retrouve la zone entière', joinedInterlude('frame', true));
+
+for (const supported of [true, false]) {
+  const title = supported ? 'un cadre du Plan est couvert dès son affichage en présentation'
+    : 'le Plan garde ses commandes actuelles avec un serveur sans cadre sous voile';
+  test(title, async ({ browser, baseURL, page: owner }, testInfo) => {
+    const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+    try {
+      const reader = await context.newPage();
+      const [, readerEmail] = await Promise.all([
+        registerByApi(owner, 'Sacha Animation'), registerByApi(reader, 'Camille Lecture'),
+      ]);
+      const intro = { id: randomUUID(), type: 'frame', text: 'Introduction', x: -420, y: -140, w: 360, h: 240 };
+      const target = { ...intro, id: randomUUID(), text: 'Résultats de l’atelier', x: 180 };
+      const imported = await owner.request.post('/api/boards/import', {
+        data: { name: 'Présentation des résultats', objects: [intro, target] },
+      });
+      expect(imported.status()).toBe(201);
+      const { board } = await imported.json();
+      const path = `/api/boards/${board.id}`;
+      const url = `/?board=${board.id}`;
+      await grantByApi(owner, board.id, readerEmail, 'viewer');
+      if (!supported) await owner.routeWebSocket(connection => connection.pathname === path + '/live', route => {
+        const server = route.connectToServer();
+        server.onMessage(payload => {
+          const message = JSON.parse(String(payload));
+          if (message.type !== 'snapshot') route.send(payload);
+          else {
+            delete message.presentationOutlineFrameVeil;
+            route.send(JSON.stringify(message));
+          }
+        });
+      });
+      const hosting = watchPresentation(owner, path);
+      const reading = watchPresentation(reader, path);
+      await owner.emulateMedia({ reducedMotion: 'reduce' });
+      await Promise.all([owner.goto(url), reader.goto(url)]);
+      await expect.poll(() => hosting.snapshot?.presentationOutlineFrameFocus).toBe(true);
+      expect(hosting.snapshot.presentationOutlineFrameVeil).toBe(supported ? true : undefined);
+      const scene = async () => {
+        const response = await owner.request.get(path);
+        expect(response.ok()).toBe(true);
+        const { revision, objects } = await response.json();
+        return { revision, objects };
+      };
+      const before = await scene();
+      const headers = { 'X-MonApp-Account': hosting.account, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
+      const planPath = path + '/presentation-outline';
+      const planResponse = await owner.request.get(planPath, { headers });
+      expect(planResponse.ok()).toBe(true);
+      const { outline } = await planResponse.json();
+      const pinned = await owner.request.patch(planPath, { headers, data: {
+        action: 'add', kind: 'frame', objectId: target.id, observedRevision: before.revision,
+        expectedVersion: outline.version, draftScope: hosting.snapshot.draftScope,
+      } });
+      expect(pinned.ok()).toBe(true);
+
+      await button(owner, 'Options du tableau').click();
+      await showBoardOptionsGroup(owner, 'Vues et présentation');
+      await button(owner, 'Lancer une présentation commune').click();
+      await button(reader, 'Rejoindre la présentation').click();
+      await button(owner, 'Ouvrir le canevas').click();
+      await button(owner, 'Plan de présentation').click();
+      const plan = owner.getByRole('dialog', { name: 'Plan de présentation', exact: true });
+      await expect(button(plan, `Présenter ${target.text}`)).toBeVisible();
+      const actions = outlineActionsTrigger(plan, target.text);
+      if (!supported) {
+        await expect(actions).toHaveCount(0);
+        await expect.poll(() => reading.presentation?.canvas).toBe(true);
+        return;
+      }
+
+      const step = hosting.presentation.step;
+      const last = reading.states.length;
+      await actions.press('Enter');
+      const menu = owner.getByRole('menu', { name: `Actions pour ${target.text}`, exact: true });
+      const cover = menu.getByRole('menuitem', { name: 'Présenter sous voile', exact: true });
+      await expect(cover).toBeFocused();
+      await cover.press('Enter');
+
+      const readerCanvas = reader.locator('.canvas-area');
+      await expect(readerCanvas).toHaveAttribute('data-projection-veiled', 'true');
+      await expect.poll(() => reading.presentation).toMatchObject({ frameId: target.id, step: step + 1, veiled: true });
+      const transitions = reading.states.slice(last).filter(state => state?.frameId === target.id);
+      expect(transitions.length).toBeGreaterThan(0);
+      expect(transitions.every(state => state.veiled && state.canvas !== true && state.outlineTarget === undefined)).toBe(true);
+      await expect(plan).toHaveCount(0);
+      await expect(reader.getByText('Projection en pause.', { exact: true })).toBeVisible();
+      if (testInfo.project.name === 'chromium') await owner.screenshot({ path: testInfo.outputPath('cadre-sous-voile.png') });
+
+      const veil = button(owner, 'Voile de projection');
+      await expect(veil).toHaveAttribute('aria-pressed', 'true');
+      await veil.click();
+      await expect(reader.getByRole('combobox', { name: 'Cadre présenté', exact: true })).toHaveValue(target.id);
+      await expect.poll(() => reading.presentation?.veiled).toBeUndefined();
+      expect([hosting.writes, reading.writes]).toEqual([[], []]);
+      expect(await scene()).toEqual(before);
+    } finally { await context.close(); }
+  });
+}
