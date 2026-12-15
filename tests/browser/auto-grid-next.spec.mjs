@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { grantByApi, registerByApi } from './support.mjs';
 
 const viewport = { width: 1440, height: 900 };
-const view = { x: 360, y: 240, zoom: 1 };
+const startView = { x: 360, y: 240, zoom: 1 };
 const color = '#bde9e1';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const nextNote = page => button(page, 'Enregistrer et ajouter le suivant');
@@ -24,8 +24,8 @@ async function openBoard(page, boardId, observeOperation) {
   });
   await page.goto(`/?board=${boardId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await expect.poll(() => publishedView).toEqual(view);
-  return page.getByTestId('board-canvas');
+  await expect.poll(() => publishedView).toEqual(startView);
+  return { canvas: page.getByTestId('board-canvas'), view: () => publishedView };
 }
 
 async function fixture(page, peer, { role = 'viewer', extra = 0, sourceAppearance } = {}) {
@@ -52,30 +52,38 @@ async function fixture(page, peer, { role = 'viewer', extra = 0, sourceAppearanc
     notes: notes.map(({ id, x, y, w, h }) => ({ id, expected: { x, y, w, h, parentId: null } })),
   } });
   expect(create.status()).toBe(200);
-  expect((await page.request.put(path + '/start-view', { data: view })).status()).toBe(200);
+  expect((await page.request.put(path + '/start-view', { data: startView })).status()).toBe(200);
   await grantByApi(page, board.id, email, role);
   const ordinaryCreates = [];
-  const [canvas, peerCanvas] = await Promise.all([openBoard(page, board.id, op => {
+  const [owner, collaborator] = await Promise.all([openBoard(page, board.id, op => {
     if (op?.kind === 'create' && op.object.type === 'sticky') ordinaryCreates.push(op.object.id);
   }), openBoard(peer, board.id)]);
   expect((await snapshot()).board.role).toBe(role);
-  return { grid, gridPath, source, tail, snapshot, canvas, peerCanvas, ordinaryCreates };
+  return { grid, gridPath, source, tail, snapshot, owner, collaborator, ordinaryCreates };
 }
 
-async function pointOnCanvas(canvas, { x, y }) {
+async function pointOnCanvas({ canvas, view }, { x, y }) {
   const bounds = await canvas.boundingBox();
   expect(bounds).toBeTruthy();
-  const point = { x: bounds.x + bounds.width / 2 + x - view.x, y: bounds.y + bounds.height / 2 + y - view.y };
+  const camera = view();
+  const point = { x: bounds.x + bounds.width / 2 + (x - camera.x) * camera.zoom,
+    y: bounds.y + bounds.height / 2 + (y - camera.y) * camera.zoom };
   expect(await canvas.evaluate((surface, point) => document.elementFromPoint(point.x, point.y) === surface, point)).toBe(true);
   return point;
 }
 
-async function editNote(page, canvas, note) {
-  const point = await pointOnCanvas(canvas, centre(note));
+async function editNote(page, board, note) {
+  const previousWidth = (await board.canvas.boundingBox()).width;
+  const previousView = board.view();
+  const point = await pointOnCanvas(board, centre(note));
   await page.mouse.dblclick(point.x, point.y);
   const field = editor(page);
   await expect(field).toBeFocused();
   await expect(field).toHaveValue(note.text);
+  // Automatic outline closure keeps the world origin in place and shifts the published centre.
+  if ((await board.canvas.boundingBox()).width !== previousWidth) {
+    await expect.poll(board.view).not.toEqual(previousView);
+  }
   return field;
 }
 
@@ -104,7 +112,7 @@ test('Tab and the next-note button insert into the grid order and wrap with the 
     const reader = await context.newPage();
     const f = await fixture(page, reader);
     const initial = await expectGrid(f, [f.source.text, f.tail.text]);
-    const field = await editNote(page, f.canvas, initial.ordered[0]);
+    const field = await editNote(page, f.owner, initial.ordered[0]);
     const first = 'Première idée confirmée';
     await field.fill(first);
     await field.press('Tab');
@@ -135,8 +143,11 @@ test('Tab and the next-note button insert into the grid order and wrap with the 
     await expect(field).toBeFocused();
     await expect(field).toHaveValue('');
 
-    const peerPoint = await pointOnCanvas(f.peerCanvas, centre(afterButton.ordered[1]));
+    const peerPoint = await pointOnCanvas(f.collaborator, centre(afterButton.ordered[1]));
     await reader.mouse.click(peerPoint.x, peerPoint.y);
+    await f.collaborator.canvas.press('Shift+F10');
+    await reader.getByRole('menu', { name: 'Actions de la sélection', exact: true })
+      .getByRole('menuitem', { name: 'Propriétés', exact: true }).click();
     const readerText = reader.getByRole('complementary', { name: 'Propriétés', exact: true })
       .getByRole('textbox', { name: 'Texte', exact: true });
     await expect(readerText).toHaveValue(second);
@@ -161,7 +172,7 @@ test('Tab creates a grid successor with the source outline, paper and text defau
     const f = await fixture(page, reader, { sourceAppearance: { ...appearance, linkUrl: 'https://example.test/repere' } });
     const scene = await f.snapshot();
     const source = scene.objects.find(object => object.id === f.source.id);
-    const field = await editNote(page, f.canvas, source);
+    const field = await editNote(page, f.owner, source);
     await field.fill('Première idée retenue');
     await field.press('Tab');
     await expect(field).toBeFocused();
@@ -204,7 +215,7 @@ test('a lost grid receipt reuses the same command after another text save and op
       if (attempt === 1) await release.promise;
       await route.abort('failed');
     });
-    const field = await editNote(page, f.canvas, initial.ordered[0]);
+    const field = await editNote(page, f.owner, initial.ordered[0]);
     const text = 'Piste enregistrée avant le reçu';
     await field.fill(text);
     await field.press('Tab');
@@ -218,7 +229,7 @@ test('a lost grid receipt reuses the same command after another text save and op
     await expect(field).toHaveCount(0);
     expect(await expectGrid(f, [text, '', f.tail.text])).toEqual(committed);
 
-    await editNote(page, f.canvas, committed.ordered[0]);
+    await editNote(page, f.owner, committed.ordered[0]);
     const updatedText = 'Piste corrigée après la perte du reçu';
     await field.fill(updatedText);
     await field.press('Tab');
@@ -256,7 +267,7 @@ test('a late receipt leaves the colleague’s edited successor alone and allows 
       await route.fulfill({ response });
     });
 
-    const field = await editNote(page, f.canvas, initial.ordered[0]);
+    const field = await editNote(page, f.owner, initial.ordered[0]);
     const sourceText = 'Piste enregistrée avant la collaboration';
     await field.fill(sourceText);
     await field.press('Tab');
@@ -266,7 +277,7 @@ test('a late receipt leaves the colleague’s edited successor alone and allows 
     expect(receipts[0].receipt.noteChange.id).toBe(firstSuccessor.id);
     await expect(field).toHaveValue(sourceText);
 
-    const peerField = await editNote(peer, f.peerCanvas, firstSuccessor);
+    const peerField = await editNote(peer, f.collaborator, firstSuccessor);
     const peerText = 'Idée saisie par le collègue';
     await peerField.fill(peerText);
     await peerField.press('Control+Enter');
@@ -274,11 +285,11 @@ test('a late receipt leaves the colleague’s edited successor alone and allows 
     const withPeerEdit = await expectGrid(f, [sourceText, peerText, f.tail.text]);
     expect(withPeerEdit.revision).toBe(committed.revision + 1);
     release.resolve();
-    await expect(f.canvas).toBeFocused();
+    await expect(f.owner.canvas).toBeFocused();
     await expect(field).toHaveCount(0);
     expect(await expectGrid(f, [sourceText, peerText, f.tail.text])).toEqual(withPeerEdit);
 
-    await editNote(page, f.canvas, withPeerEdit.ordered[0]);
+    await editNote(page, f.owner, withPeerEdit.ordered[0]);
     await field.evaluate(input => input.setSelectionRange(input.value.length, input.value.length));
     await field.press('Tab');
     await expect.poll(() => receipts[1]?.status).toBe(200);
@@ -314,7 +325,7 @@ test('locking the grid in another session during continuation prevents both a gr
       result = response.status();
       await route.fulfill({ response });
     });
-    const field = await editNote(page, f.canvas, initial.ordered[0]);
+    const field = await editNote(page, f.owner, initial.ordered[0]);
     const text = 'Piste confirmée avant le verrou';
     await field.fill(text);
     await field.press('Tab');
@@ -322,7 +333,7 @@ test('locking the grid in another session during continuation prevents both a gr
     const afterSave = await expectGrid(f, [text, f.tail.text]);
     expect(afterSave.ordered[0].id).toBe(f.source.id);
 
-    const peerPoint = await pointOnCanvas(f.peerCanvas, { x: f.grid.x + 335, y: f.grid.y + 2 });
+    const peerPoint = await pointOnCanvas(f.collaborator, { x: f.grid.x + 335, y: f.grid.y + 2 });
     await peer.mouse.click(peerPoint.x, peerPoint.y);
     await peer.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
     await expect.poll(async () => (await f.snapshot()).objects.find(item => item.id === f.grid.id)?.locked).toBe(true);
@@ -347,7 +358,7 @@ test('continuation at the grid capacity saves the source without creating a free
     const fullGrid = before.objects.find(item => item.id === f.grid.id);
     expect(fullGrid.gridArea.noteIds).toHaveLength(199);
     const note = before.objects.find(item => item.id === f.source.id);
-    const field = await editNote(page, f.canvas, note);
+    const field = await editNote(page, f.owner, note);
     const text = 'Piste enregistrée dans une zone pleine';
     await field.fill(text);
     await field.press('Tab');
