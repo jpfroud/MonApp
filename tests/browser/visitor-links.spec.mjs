@@ -373,12 +373,23 @@ test('a guest reads a member grid over HTTPS without a writable session', async 
     await visitor.addInitScript(labels => {
       window.visitorGridLabels = [];
       const context = CanvasRenderingContext2D.prototype;
-      const { fillText } = context;
+      const { fillText, save, restore } = context;
+      const textScopes = [];
+      // Sticky labels paint all their lines within one saved drawing state.
+      context.save = function (...args) {
+        if (this.canvas.dataset?.testid === 'board-canvas') textScopes.push([]);
+        return Reflect.apply(save, this, args);
+      };
       context.fillText = function (text, ...args) {
-        if (this.canvas.dataset?.testid === 'board-canvas' && labels.includes(text) && !window.visitorGridLabels.includes(text)) {
-          window.visitorGridLabels.push(text);
-        }
+        if (this.canvas.dataset?.testid === 'board-canvas') textScopes.at(-1)?.push(text);
         return Reflect.apply(fillText, this, [text, ...args]);
+      };
+      context.restore = function (...args) {
+        if (this.canvas.dataset?.testid === 'board-canvas') {
+          const label = textScopes.pop()?.join(' ');
+          if (labels.includes(label) && !window.visitorGridLabels.includes(label)) window.visitorGridLabels.push(label);
+        }
+        return Reflect.apply(restore, this, args);
       };
     }, [...notes.map(({ text }) => text), newText]);
     const visitReads = new Set();
