@@ -86,9 +86,11 @@ test('Draw.io previews ordered pages, creates one private board, and keeps text 
     const payload = JSON.stringify(imports[0].postDataJSON());
     expect(payload).not.toMatch(/preuve-drawio-original|id-(rect|ellipse|connector|page)-source|lien\.drawio|<mxCell/u);
 
-    await button(page, 'Rechercher').click();
-    await page.getByRole('complementary', { name: 'Rechercher', exact: true }).getByRole('button').filter({ hasText: 'Littéral' }).click();
-    const position = page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
+    const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    if (!await plan.isVisible()) await button(page, 'Rechercher').click();
+    await plan.getByRole('button', { name: /^Littéral/u }).click();
+    const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const position = properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await position.fill(String(rectangle.x + 24));
     await position.blur();
     await expect.poll(async () => (await json(await page.request.get(path))).objects.find(object => object.id === rectangle.id)?.x)
