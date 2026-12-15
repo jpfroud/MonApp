@@ -366,6 +366,135 @@ test('cut waits for the clipboard and the shared object menu keeps controls scop
     && object.id !== sticky.id && object.text === sticky.text)).toBe(true);
 });
 
+test.describe('verrou du post-it à 390 pixels', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('le cadenas ordinaire et le choix d’animation restent distincts selon les droits', async ({ page, browser, baseURL }, testInfo) => {
+    const editor = await browser.newPage({ baseURL });
+    const reader = await browser.newPage({ baseURL });
+    try {
+      const [, editorEmail, readerEmail] = await Promise.all([
+        registerByApi(page, 'Anne Verrou de la barre'), registerByApi(editor, 'Éditeur du post-it'), registerByApi(reader, 'Lectrice du post-it'),
+      ]);
+      const sticky = note();
+      const id = await install(page, [sticky]);
+      await grantByApi(page, id, editorEmail, 'editor');
+      await grantByApi(page, id, readerEmail, 'viewer');
+      const [ownerCanvas, editorCanvas, readerCanvas] = await Promise.all([open(page, id), open(editor, id), open(reader, id)]);
+      const ownerBox = await ownerCanvas.boundingBox();
+      expect(ownerBox).toBeTruthy();
+      const point = center(sticky);
+      await ownerCanvas.tap({ position: { x: ownerBox.width / 2 + point.x, y: ownerBox.height / 2 + point.y } });
+      await at(editorCanvas, point);
+      await at(readerCanvas, point);
+
+      const label = 'Options de verrouillage du post-it';
+      const choice = button(toolbar(page), label);
+      const ordinary = button(toolbar(page), 'Verrouiller la note');
+      const menu = page.getByRole('menu', { name: label, exact: true });
+      const menuOrdinary = menu.getByRole('menuitem', { name: 'Verrouiller la note', exact: true });
+      const animation = menu.getByRole('menuitem', { name: 'Verrouiller pour l’animation', exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Verrou d’animation', exact: true });
+      const state = () => scene(page, id);
+      const { revision } = await state();
+      await expect(button(editor, label)).toHaveCount(0);
+      await expect(button(toolbar(editor), 'Verrouiller la note')).toBeEnabled();
+      await expect(button(reader, label)).toHaveCount(0);
+      await expect(button(reader, 'Verrouiller la note')).toHaveCount(0);
+      const choiceBox = await choice.boundingBox();
+      const lockBox = await ordinary.boundingBox();
+      expect(choiceBox.width).toBeGreaterThanOrEqual(44);
+      expect(choiceBox.height).toBeGreaterThanOrEqual(44);
+      expect(Math.abs(choiceBox.x - lockBox.x - lockBox.width)).toBeLessThan(2);
+
+      await choice.press('Enter');
+      await expect(menuOrdinary).toBeFocused();
+      await menuOrdinary.press('ArrowDown');
+      await expect(animation).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect(choice).toBeFocused();
+      expect((await state()).revision).toBe(revision);
+
+      await ordinary.tap();
+      await expect(toolbar(editor, true)).toBeVisible();
+      await expect(button(page, label)).toHaveCount(0);
+      await expect(dialog).toHaveCount(0);
+      expect((await state()).revision).toBe(revision + 1);
+      await button(toolbar(page, true), 'Déverrouiller la note').tap();
+      await expect(toolbar(editor)).toBeVisible();
+      await expect(button(page, label)).toBeVisible();
+      expect((await state()).revision).toBe(revision + 2);
+
+      await choice.tap();
+      await expect(menu).toBeVisible();
+      const box = await menu.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('options-verrou-post-it-390.png') });
+      await animation.tap();
+      const confirm = button(dialog, 'Confirmer le verrouillage');
+      await expect(confirm).toBeFocused();
+      await confirm.press('Enter');
+      await expect(dialog).toHaveCount(0);
+      await expect(toolbar(editor, true)).toBeVisible();
+      expect((await state()).revision).toBe(revision + 3);
+      await button(toolbar(page, true), 'Déverrouiller la note').tap();
+      await expect(button(dialog, 'Confirmer le déverrouillage')).toBeVisible();
+    } finally { await Promise.all([editor.close(), reader.close()]); }
+  });
+});
+
+test('la lecture d’animation retardée ne remplace pas le verrou ordinaire concurrent', async ({ page, browser, baseURL }) => {
+  const editor = await browser.newPage({ baseURL });
+  try {
+    const [, email] = await Promise.all([registerByApi(page, 'Animation et concurrence'), registerByApi(editor, 'Verrou ordinaire concurrent')]);
+    const sticky = note();
+    const id = await install(page, [sticky]);
+    await grantByApi(page, id, email, 'editor');
+    const [canvas, editorCanvas] = await Promise.all([open(page, id), open(editor, id)]);
+    await at(canvas, center(sticky));
+    await at(editorCanvas, center(sticky));
+    const { revision } = await scene(page, id);
+    const lockPath = `/api/boards/${id}/object-lock/${sticky.id}`;
+    const writes = [];
+    page.on('request', request => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === lockPath) writes.push(request.postDataJSON());
+    });
+    await page.evaluate(path => {
+      const previous = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await previous(...args);
+        if (new URL(response.url).pathname !== path || args[1]?.method !== 'GET') return response;
+        window.fetch = previous;
+        const read = response.json.bind(response);
+        response.json = async () => {
+          const payload = await read();
+          await new Promise(resolve => {
+            window.releaseAnimationLock = () => { resolve(); return args[1].signal.aborted; };
+          });
+          return payload;
+        };
+        return response;
+      };
+    }, lockPath);
+    const label = 'Options de verrouillage du post-it';
+    await button(toolbar(page), label).press('Enter');
+    const menu = page.getByRole('menu', { name: label, exact: true });
+    await menu.getByRole('menuitem', { name: 'Verrouiller pour l’animation', exact: true }).press('Enter');
+    await page.waitForFunction(() => typeof window.releaseAnimationLock === 'function');
+    const dialog = page.getByRole('dialog', { name: 'Verrou d’animation', exact: true });
+    await expect(dialog).toBeVisible();
+    await button(toolbar(editor), 'Verrouiller la note').click();
+    await expect(toolbar(page, true)).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => window.releaseAnimationLock())).toBe(true);
+    await expect(dialog).toHaveCount(0);
+    expect(writes).toEqual([]);
+    expect(await scene(page, id)).toMatchObject({ revision: revision + 1, objects: [{ ...sticky, locked: true }] });
+  } finally { await editor.close(); }
+});
+
 test('facilitator lock from the note menu and keyboard verifies the target and restores canvas focus', async ({ page, browser, baseURL }) => {
   const other = await browser.newContext({ baseURL });
   try {

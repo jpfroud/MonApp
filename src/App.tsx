@@ -170,6 +170,7 @@ type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draft
 type BoardContext = CanvasContextRequest & {
   textSources?: readonly BoardObject[];
   invalidated?: boolean; shapeTargetSource?: 'text' | 'sticky'; exportImages?: true; arrangement?: 'packing' | 'align' | 'image-size'; textAlignment?: readonly string[];
+  stickyLockTarget?: BoardObject;
 } & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
 type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; anchor: Point; session: symbol; scope: string; frame?: BoardObject };
@@ -12434,7 +12435,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     enqueueOperations(operations, true, {});
   }
 
+  const facilitatorLockSource = canPlaceNote && !breakoutSession && facilitatorTransport && selected
+    && sync.objects.get(selected.id) === selected && !mindMapView.hidden.has(selected.id) ? selected : undefined;
+  const stickyLockChoicesTarget = facilitatorLockSource?.type === 'sticky' && !facilitatorLockSource.locked
+    ? facilitatorLockSource : undefined;
   const selectionContextValid = !boardContext || (!boardContext.invalidated
+    && (!boardContext.stickyLockTarget || boardContext.stickyLockTarget === stickyLockChoicesTarget)
     && (!boardContext.shapeTargetSource || (canConvertToShape(shapeMenuTarget) && shapeMenuTarget.type === boardContext.shapeTargetSource))
     && (!boardContext.exportImages || canExportCanvasSelection)
     && (boardContext.arrangement !== 'packing' || canPackSelected)
@@ -12795,11 +12801,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setPanel('comments');
   }
 
-  const openFacilitatorLock = canPlaceNote && !breakoutSession && facilitatorTransport && selected
-    && sync.objects.get(selected.id) === selected && !mindMapView.hidden.has(selected.id) ? () => {
-      if (activeFacilitatorTransport.current !== facilitatorTransport || sync.objects.get(selected.id) !== selected
-        || sync.pendingByObject.has(selected.id)) return;
-      setQuickLock({ object: selected, transport: facilitatorTransport });
+  const openFacilitatorLock = facilitatorTransport && facilitatorLockSource ? () => {
+      if (activeFacilitatorTransport.current !== facilitatorTransport || sync.objects.get(facilitatorLockSource.id) !== facilitatorLockSource
+        || sync.pendingByObject.has(facilitatorLockSource.id)) return;
+      setQuickLock({ object: facilitatorLockSource, transport: facilitatorTransport });
       setDialog(mode => mode ?? 'facilitator-lock');
     } : undefined;
 
@@ -12836,12 +12841,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
-  function openSelectionMenu(anchor: HTMLButtonElement, category?: 'shape' | 'packing' | 'align' | 'image-size' | 'text-alignment') {
+  function openSelectionMenu(anchor: HTMLButtonElement, category?: 'shape' | 'packing' | 'align' | 'image-size' | 'text-alignment' | 'sticky-lock') {
     if (boardContext?.anchor === anchor) { closeBoardContext(true); return; }
     const selection = getSelection().filter(object => !mindMapView.hidden.has(object.id));
     const first = category === 'image-size' ? selection.find(image => image.id === selectedIds[0]) : selection[0];
     if (!first || selection.length !== selectedIds.length
       || (category === 'shape' && (selection.length !== 1 || !canConvertToShape(first)))
+      || (category === 'sticky-lock' && first !== stickyLockChoicesTarget)
       || (category === 'packing' && !canPackSelected) || (category === 'align' && !canAlignSelected)
       || (category === 'image-size' && !imageSizeAvailable)
       || (category === 'text-alignment' && (selection.length === 1 ? !canFormatObjectText(first) : !canStyleNotes || selectionFormatPending))) return;
@@ -12868,7 +12874,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id,
       ...(category === 'shape' && canConvertToShape(first) && { shapeTargetSource: first.type }),
       ...((category === 'packing' || category === 'align' || category === 'image-size') && { arrangement: category }),
-      ...(category === 'text-alignment' && { textAlignment: selectedIds }) });
+      ...(category === 'text-alignment' && { textAlignment: selectedIds }),
+      ...(category === 'sticky-lock' && { stickyLockTarget: first }) });
   }
 
   function supportsConversion(object: BoardObject | undefined): object is ConversionObject {
@@ -13164,6 +13171,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const target = selection.find(object => object.id === context.objectId);
       if (!target) return [];
       const single = selection.length === 1 ? selection[0] : undefined;
+      if (context.stickyLockTarget) {
+        if (!single || single !== context.stickyLockTarget || single !== stickyLockChoicesTarget || !openFacilitatorLock) return [];
+        return [
+          { label: 'Verrouiller la note', icon: <Icon name="lock" size={16}/>, run: () => void toggleNoteLock(single) },
+          { label: 'Verrouiller pour l’animation', icon: <Icon name="shield" size={16}/>, run: openFacilitatorLock },
+        ];
+      }
       if (context.textAlignment) {
         if (!canFormatObjectText(single) && !noteAlignments) return [];
         const alignment = noteAlignments
@@ -13451,8 +13465,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         aria-label="Étiquettes du post-it" title="Étiquettes du post-it" aria-haspopup="dialog"
         onClick={() => openQuickNoteTags(toolbarNote)}><Icon name="tag" size={16}/></button>}
     </>}
-    <IconButton icon={toolbarNote.locked ? 'unlock' : 'lock'} label={toolbarNote.locked ? 'Déverrouiller la note' : 'Verrouiller la note'}
-      disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => void toggleNoteLock(toolbarNote)}/>
+    <span className="selection-formatting__note-lock">
+      <IconButton icon={toolbarNote.locked ? 'unlock' : 'lock'} label={toolbarNote.locked ? 'Déverrouiller la note' : 'Verrouiller la note'}
+        disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => void toggleNoteLock(toolbarNote)}/>
+      {toolbarNote === stickyLockChoicesTarget && <SelectionMenuButton label="Options de verrouillage du post-it" icon="chevron"
+        expanded={Boolean(boardContext?.stickyLockTarget === toolbarNote && selectionContextValid)} large={canvasTouchInput}
+        onActivate={anchor => openSelectionMenu(anchor, 'sticky-lock')}/>}
+    </span>
   </>;
   const selectionMenuLabel = toolbarNote ? 'Plus d’actions pour la note' : 'Plus d’actions pour la sélection';
   const selectedReactionCounts = selectedIds.length === 1 && selected?.type === 'sticky' && stickyReactionCounts.get(selected.id);
@@ -13560,7 +13579,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         </button>}
         {(toolbarNote || toolbarFrame || canvasTouchInput) && <SelectionMenuButton label={selectionMenuLabel}
           expanded={Boolean(boardContext?.anchor && !boardContext.shapeTargetSource && !boardContext.arrangement
-            && !boardContext.textAlignment && selectionContextValid)}
+            && !boardContext.textAlignment && !boardContext.stickyLockTarget && selectionContextValid)}
           large={canvasTouchInput} onActivate={openSelectionMenu}/>}
       </>}/>;
 
@@ -13918,7 +13937,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
           label={boardContext.exportImages ? 'Exporter la sélection en image' : boardContext.shapeTargetSource ? 'Convertir en forme'
             : boardContext.arrangement === 'packing' ? 'Ranger la sélection' : boardContext.arrangement === 'align' ? 'Aligner la sélection'
-            : boardContext.textAlignment ? 'Alignement du texte' : boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
+            : boardContext.textAlignment ? 'Alignement du texte' : boardContext.stickyLockTarget ? 'Options de verrouillage du post-it'
+            : boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
           actions={availableContextActions} close={closeBoardContext}/>}
         {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <BoardContextMenu
           x={externalPaste.anchor.x} y={externalPaste.anchor.y} label="Collage externe" preview={externalPaste.plan.preview}
