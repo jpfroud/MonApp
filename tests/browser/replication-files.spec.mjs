@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { expectedDownloadFilename, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -31,7 +31,7 @@ async function openBoardDialog(page, name, group = 'Insérer et importer') {
   return dialog;
 }
 
-test('publishing a replication restriction disables a live editor download while board owners retain access', async ({ page, browser, baseURL }) => {
+test('publishing a replication restriction disables a live editor download while board owners retain access', async ({ page, browser, baseURL, browserName }) => {
   test.setTimeout(120_000);
   const editorContext = await browser.newContext({ baseURL, serviceWorkers: 'block', acceptDownloads: true });
   try {
@@ -134,7 +134,7 @@ test('publishing a replication restriction disables a live editor download while
 
     await expect(ownerDownload).toBeEnabled();
     const [download] = await Promise.all([page.waitForEvent('download'), ownerDownload.click()]);
-    expect(download.suggestedFilename()).toBe(fileName);
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename(fileName, browserName));
     expect(await readFile(await download.path())).toEqual(fileBytes);
 
     await button(editorFiles, 'Fermer').click();

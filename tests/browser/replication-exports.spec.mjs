@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument } from '../../server/board-document.mjs';
-import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { expectedDownloadFilename, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -40,7 +40,7 @@ async function clipboard(target, action, entries) {
   }, { action, entries });
 }
 
-test('classification changes cancel in-flight SVG, CSV and frame JPEG exports while editing stays available', async ({ page, browser, baseURL }) => {
+test('classification changes cancel in-flight SVG, CSV and frame JPEG exports while editing stays available', async ({ page, browser, baseURL, browserName }) => {
   test.setTimeout(150_000);
   const editorContext = await browser.newContext({ baseURL, serviceWorkers: 'block', acceptDownloads: true });
   const releaseModule = Promise.withResolvers();
@@ -165,7 +165,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     await button(page, 'Options du tableau').click();
     await showBoardOptionsGroup(page, 'Exporter');
     const [download] = await Promise.all([page.waitForEvent('download'), button(page, svgCommand).click()]);
-    expect(download.suggestedFilename()).toBe(`${boardName}.svg`);
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${boardName}.svg`, browserName));
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg).toContain('<svg');
     const labels = await page.evaluate(source => {
@@ -228,7 +228,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     expect(editorDownloads).toEqual([]);
 
     const [fresh] = await Promise.all([editor.waitForEvent('download'), button(editor, csvCommand).click()]);
-    expect(fresh.suggestedFilename()).toBe(`${boardName}.csv`);
+    expect(fresh.suggestedFilename()).toBe(expectedDownloadFilename(`${boardName}.csv`, browserName));
     expect(await readFile(await fresh.path(), 'utf8')).toContain(marker);
 
     const frame = { id: 'fixture-jpeg-frame', type: 'frame', text: 'Cadre de diffusion', x: -120, y: -80, w: 240, h: 160 };
