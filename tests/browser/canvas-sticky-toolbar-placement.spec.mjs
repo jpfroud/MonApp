@@ -3,10 +3,11 @@ import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const noteHeight = 160;
 
 async function openBoard(page, notePosition) {
   await registerByApi(page, 'Camille Cadrage');
-  const note = { id: randomUUID(), type: 'sticky', text: 'Atelier mobile', w: 188, h: 160, ...notePosition };
+  const note = { id: randomUUID(), type: 'sticky', text: 'Atelier mobile', w: 188, h: noteHeight, ...notePosition };
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Barre du post-it', objects: [note] } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
@@ -59,6 +60,36 @@ test.describe('portrait tactile à 390 × 844', () => {
     await expect(border).toHaveAttribute('aria-pressed', 'true');
     await search.tap();
     await expect(button(page, 'Fermer le volet')).toBeVisible();
+  });
+
+  test('le panneau d’apparence dégage le plus possible le texte de la note', async ({ page }) => {
+    const { canvas, position } = await openBoard(page, { x: -94, y: -132 });
+    const surface = await canvas.boundingBox();
+    const noteTop = surface.y + position.y - noteHeight / 2;
+    const noteBottom = noteTop + noteHeight;
+    await canvas.tap({ position });
+    const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+    const search = button(page.locator('.show-panel'), 'Rechercher');
+    const appearance = button(toolbar, 'Apparence du post-it');
+    await expect(toolbar).toBeVisible();
+    const collapsed = await toolbar.boundingBox();
+    expect(collapsed.y + collapsed.height < noteTop || collapsed.y > noteBottom).toBe(true);
+
+    await appearance.tap();
+    const originalSize = button(toolbar, 'Dimensions d’origine');
+    await expect(originalSize).toBeVisible();
+    await expectUnobstructedToolbar(toolbar, search);
+    const searchBounds = await search.boundingBox();
+    const bottomControls = await page.locator('.canvas-bottom').boundingBox();
+    const roomAbove = noteTop - (searchBounds.y + searchBounds.height);
+    const roomBelow = bottomControls.y - noteBottom;
+    expect(roomBelow).toBeGreaterThan(roomAbove);
+    await expect.poll(async () => (await toolbar.boundingBox()).height).toBeGreaterThan(roomBelow);
+    await expect.poll(async () => (await toolbar.boundingBox()).y).toBeGreaterThan(noteBottom - noteHeight / 4);
+
+    await originalSize.press('Escape');
+    await expect(appearance).toBeFocused();
+    await expect.poll(async () => (await toolbar.boundingBox()).y).toBe(collapsed.y);
   });
 });
 

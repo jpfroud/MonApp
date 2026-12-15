@@ -2787,10 +2787,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     const above = anchor.y - size.height - gap;
-    const below = anchor.y + anchor.height + gap;
+    const anchorBottom = anchor.y + anchor.height;
+    const below = anchorBottom + gap;
     // Leave the parent frame's drag handle accessible after dropping an object into it.
     const coversParentEdge = parentTop !== undefined && above < parentTop + gap && above + size.height > parentTop - gap;
-    const preferBelow = (above < minTop || coversParentEdge) && below <= maxTop;
+    let preferBelow = (above < minTop || coversParentEdge) && below <= maxTop;
+    if (above < minTop && below > maxTop) {
+      // When both positions need clamping, keep as much of the selected object visible as possible.
+      const overlap = (top: number) => Math.max(0, Math.min(anchorBottom, top + size.height) - Math.max(anchor.y, top));
+      preferBelow = overlap(maxTop) < overlap(minTop);
+    }
     const y = clamp(preferBelow ? below : above, minTop, maxTop);
     const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     if (toolbar.style.transform !== transform) toolbar.style.transform = transform;
