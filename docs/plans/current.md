@@ -4,6 +4,16 @@
 
 À la fin du développement d’un lot, partager une version installable avec sa référence, la procédure et les parcours à essayer. Traiter les retours d’usage dès leur arrivée. Pendant le développement, garder les vérifications ciblées qui confirment les changements. Lorsque toutes les fonctionnalités du périmètre auront été développées, remettre une version fonctionnelle complète au responsable et mettre l’objectif en pause. La recette approfondie, les optimisations de performance et la qualification de l’installation partagée reprendront après son retour.
 
+## 15 décembre 2026 · Plan latéral et branche de validation a213dfd
+
+Sur ordinateur, le [Plan de présentation est une destination du volet droit](../../specs/001-tableau-collaboratif/board-side-panel.md). Passer d’un repère à l’autre conserve le volet, le focus et la vue Liste ou Tuiles. Un déplacement du canevas engagé après un cadrage en attente garde la priorité. Les champs gardent l’édition native. Couper, coller et supprimer s’appliquent au canevas quand il a le focus. Le retrait distant d’un repère et un franchissement du seuil de 840 px rétablissent un focus utilisable. L’interlude partagé et la vue compacte utilisent le dialogue.
+
+Révision `a213dfd2dbfa5642c0999b0bc91224b9f128efbd` vérifiée par Vite, TypeScript et [112 passages intégrés sur trois moteurs](../../.local/plan-lateral-verrou-final.log). Deux variantes tactiles sont propres à Chromium. [CI de la branche privée de validation](https://github.com/jpfroud/MonApp/actions/runs/49540792340) avec les neuf lots démarrés sur GitHub. L’ancienne [CI a39f6b8](https://github.com/jpfroud/MonApp/actions/runs/49535560963) a atteint les plafonds de l’intégration et des suites navigateur. Elle avait validé qualité, build, sécurité, paquet et conteneur.
+
+L’image Linux du lot a213dfd a passé le démarrage, la sauvegarde, la reprise et la bascule sur volume du test conteneur. L’assemblage OpenShift est en cours sous `.local/preversion-plan-lateral`. La recette utilisateur ouverte utilise [recette-canevif-a39f6b8](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-a39f6b8). Le prochain lot de développement révise l’ordre des actions au clic droit et l’accès au groupement.
+
+
+
 ## 15 décembre 2026 · Verrou du post-it et découpage de la CI
 
 Le [choix du verrou](../../specs/001-tableau-collaboratif/sticky-toolbar.md) est accessible depuis la barre d’un post-it éligible. Le cadenas agit directement. Une flèche ouvre le choix de l’animation pour le propriétaire. Le serveur compare toujours l’objet et le verrou courant après confirmation. Le contrôle n’enregistre pas de préférence personnelle de verrou. Vite, TypeScript et [54 passages intégrés sur les trois moteurs](../../.local/verrou-integre.log) passent. Six variantes pilotées par Chromium sont exclues des autres moteurs.
