@@ -40,13 +40,16 @@ test('remote position batches keep the canvas and outline consistent through mix
     const [, readerEmail] = await Promise.all([registerByApi(page, 'Camille Déplacements'), registerByApi(reader, 'Lou Lecture')]);
     const moving = rectangle({ x: -812, y: 163, w: 152, h: 112, text: 'Repère mobile',
       fill: '#d52c5a', opacity: 0.64, layer: 4 });
-    const beneath = rectangle({ x: 205, y: 142, w: 150, h: 114, fill: '#2259bb', layer: 1 });
+    // The active search dims unmatched shapes, so include the sampled shapes in its results.
+    const beneath = rectangle({ x: 205, y: 142, w: 150, h: 114, text: 'Repère arrière-plan', fill: '#2259bb', layer: 1 });
     const mixed = rectangle({ x: -730, y: -210, text: 'Repère couleur', fill: '#972425' });
     const reused = rectangle({ x: -610, y: -192, text: 'Repère ancien', fill: '#7b51b2' });
     const witness = rectangle({ x: 1210, y: -560, text: 'Repère témoin', fill: '#1cb48c' });
     const crowd = Array.from({ length: 16 }, (_, index) => rectangle({
       x: -1900 + index * 116, y: 756, w: 60, h: 75, fill: '#ec8d2a',
+      text: index === 15 ? 'Repère dernier déplacement du lot' : undefined,
     }));
+    const lastCrowd = crowd.at(-1);
     const fills = ['#eac654', '#72b8b1', '#8e9cd2'];
     const filler = fillerTiles.flatMap(([column, row]) => Array.from({ length: 40 }, (_, index) => rectangle({
       x: column * tileSide + 48 + (index % 8) * 112, y: row * tileSide + 75 + Math.floor(index / 8) * 130,
@@ -87,7 +90,10 @@ test('remote position batches keep the canvas and outline consistent through mix
     }
     await reader.goto(`/?board=${board.id}`);
     await openOutline();
-    await expect(outline).toHaveText([moving.text, mixed.text, reused.text, witness.text]);
+    const leadingLabels = [moving.text, beneath.text];
+    const trailingLabels = [witness.text, lastCrowd.text];
+    const initialOrder = [...leadingLabels, mixed.text, reused.text, ...trailingLabels];
+    await expect(outline).toHaveText(initialOrder);
 
     const oldPoint = [-744, 215];
     const destination = [298, 211];
@@ -97,7 +103,6 @@ test('remote position batches keep the canvas and outline consistent through mix
     const [oldPixel] = await scenePixels(canvas, [oldPoint]);
     expect(oldPixel[0]).toBeGreaterThan(oldPixel[1] + 90);
 
-    const lastCrowd = crowd.at(-1);
     const operations = [update(moving, { x: 240, y: 172 }), ...crowd.map(object => update(object, { x: object.x + 24, y: 892 }))];
     writer.send({ type: 'op-batch', id: randomUUID(), draftScope, operations });
     const lastId = operations.at(-1).id;
@@ -111,18 +116,18 @@ test('remote position batches keep the canvas and outline consistent through mix
       expect(Math.abs(overlap[channel] - expected)).toBeLessThanOrEqual(3);
     }
     expect(observedWitness).toEqual(witnessColor);
-    await expect(outline).toHaveText([moving.text, mixed.text, reused.text, witness.text]);
+    await expect(outline).toHaveText(initialOrder);
 
     const restyled = { x: -1200, y: -212, text: 'Repère recoloré', fill: '#30994f' };
     await commit(update(mixed, restyled));
-    await expect(outline).toHaveText([moving.text, restyled.text, reused.text, witness.text]);
+    await expect(outline).toHaveText([...leadingLabels, restyled.text, reused.text, ...trailingLabels]);
     await expect.poll(() => scenePixels(canvas, [[-1145, -165]])).toEqual([[48, 153, 79, 255]]);
 
     await commit({ id: randomUUID(), kind: 'delete', objectId: reused.id });
-    await expect(outline).toHaveText([moving.text, restyled.text, witness.text]);
+    await expect(outline).toHaveText([...leadingLabels, restyled.text, ...trailingLabels]);
     const replacement = { ...reused, x: -400, text: 'Repère recréé', fill: '#c65d23' };
     await commit({ id: randomUUID(), kind: 'create', object: replacement });
-    const finalOrder = [moving.text, restyled.text, witness.text, replacement.text];
+    const finalOrder = [...leadingLabels, restyled.text, ...trailingLabels, replacement.text];
     await expect(outline).toHaveText(finalOrder);
     await expect.poll(() => scenePixels(canvas, [[-345, -145]])).toEqual([[198, 93, 35, 255]]);
     await commit(update(replacement, { x: -255 }));
