@@ -152,7 +152,7 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../serv
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyTypographyField, Tool, User, ZonePlacementKind } from './model';
 import { applyBoardObjectPatch } from './model';
-import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasTextLinkRange, FrameDropGuard,
+import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCommentPin, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasTextLinkRange, FrameDropGuard,
   TableIndependentCopyCommand, TableIndependentCopyReceipt } from './model';
 import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
@@ -2502,6 +2502,39 @@ function mergeComment(comments: Comment[], comment: Comment) {
   return comments.map(entry => entry.id === comment.id ? comment : entry);
 }
 
+function commentThreadReplies(comments: readonly Comment[], focusedId?: string) {
+  const index = new Map(comments.map(comment => [comment.id, comment]));
+  const replies = new Map<string, Comment[]>();
+  for (const comment of comments) {
+    if (!comment.parentId || (comment.deletedAt && comment.id !== focusedId)) continue;
+    let root = comment.parentId;
+    let parent = index.get(root)?.parentId;
+    while (parent) {
+      root = parent;
+      parent = index.get(root)?.parentId;
+    }
+    const thread = replies.get(root);
+    if (thread) thread.push(comment);
+    else replies.set(root, [comment]);
+  }
+  return replies;
+}
+
+function pinsForCommentThreads(comments: readonly Comment[]) {
+  const replies = commentThreadReplies(comments);
+  const pins = new Map<string, CanvasCommentPin>();
+  for (const root of comments) {
+    if (!root.objectId || root.parentId || root.resolved) continue;
+    const message = root.deletedAt ? replies.get(root.id)?.[0] : root;
+    if (!message) continue;
+    const existing = pins.get(root.objectId);
+    if (existing) existing.count++;
+    else pins.set(root.objectId, { objectId: root.objectId, commentId: root.id, count: 1,
+      authorName: message.authorName, preview: message.text.replace(/\s+/gu, ' ').trim().slice(0, 140) });
+  }
+  return pins;
+}
+
 function ignorePresence() {}
 
 function objectIndex(objects: BoardObject[]) {
@@ -3241,6 +3274,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const members = memberList ?? emptyMembers;
   const [memberReadFailed, setMemberReadFailed] = useState(false);
   const [comments, setComments] = useState(initialSnapshot.comments);
+  const commentCache = useRef(comments);
+  const publishComments = useCallback((next: Comment[]) => {
+    commentCache.current = next;
+    setComments(next);
+  }, []);
+  const acceptComment = useCallback((comment: Comment) => {
+    publishComments(mergeComment(commentCache.current, comment));
+  }, [publishComments]);
+  const commentPinsByObject = useMemo(() => pinsForCommentThreads(comments), [comments]);
+  const commentPins = useMemo(() => [...commentPinsByObject.values()], [commentPinsByObject]);
   const [presentationCommentResult, setPresentationCommentResult] = useState<PresentationCommentResult>();
   const presentationCommentAttempt = useRef<PresentationCommentAttempt | undefined>(undefined);
   const livePresentationCommentScope = useRef<string | undefined>(undefined);
@@ -3638,6 +3681,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, []);
   const noteLockRequest = useRef<AbortController | null>(null);
+  const [commentPinFocus, setCommentPinFocus] = useState<{ id: string; trigger: HTMLButtonElement } | null>(null);
+  useLayoutEffect(() => {
+    if (commentPinFocus && panel !== 'comments') setCommentPinFocus(null);
+  }, [commentPinFocus, panel]);
   const [commentComposeRequest, setCommentComposeRequest] = useState<{ objectId: string } | null>(null);
   const clearCommentComposeRequest = useCallback(() => setCommentComposeRequest(null), []);
   const [grid, setGrid] = useState(() => readGridPreferences(user.id));
@@ -4731,7 +4778,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setScene({ objects: state.publishedObjects });
       setPresentationFrames([]);
       setMembers([]);
-      setComments([]);
+      publishComments([]);
       setEditingReady(false);
       setUndoHistory([]);
       setRedoHistory([]);
@@ -5544,7 +5591,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setAllowActivityAudience(Boolean(data.activityAudience));
             setAudienceRankingEnabled(Boolean(data.audienceQuizRanking));
             setMembers(data.members);
-            setComments(data.comments);
+            publishComments(data.comments);
             setCommentFollowsRevision(value => value + 1);
             inbox.refresh();
             if (cursorChatPrivate.current !== Boolean(data.privateRoundActive)) privateRoundEpoch.current++;
@@ -5728,7 +5775,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             return;
           }
           case 'access-requests-changed': setAccessRequestRevision(value => value + 1); break;
-          case 'comment': setComments(current => mergeComment(current, data.comment)); break;
+          case 'comment': acceptComment(data.comment); break;
           case 'shared-presentation-comment-result':
             if (data.requestId === presentationCommentAttempt.current?.requestId) {
               if (data.accepted || data.code !== 'internal_error') presentationCommentAttempt.current = undefined;
@@ -5994,7 +6041,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [initialBoard.id, user.id, refresh, publishScene, dispatchPending, publishView, changeFollowing, sync, warnDraftStorage, inbox.refresh, onSessionEnded, confirmRecovery, discardConnectorStep,
     discardConversion, discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
     applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, dismissBoardCall, sendBoardCall, updateReplicationAccess,
-    clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft, receiveWorkshopTools]);
+    clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft, receiveWorkshopTools,
+    publishComments, acceptComment]);
 
   useEffect(() => {
     if (!notice) return;
@@ -6544,6 +6592,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!contentReady || !linkedComment || openedComment.current === linkedComment || (sharedMode && presenting)) return;
     openedComment.current = linkedComment;
     const comment = comments.find(item => item.id === linkedComment.id);
+    setCommentPinFocus(null);
     setCommentsOnlySelection(false);
     setPanel('comments');
     if (comment?.objectId) selectAndCenter(comment.objectId, 'comments');
@@ -12126,6 +12175,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   const contextMenuEnabled = contentReady && !accessLost && !loggingOut && !dialog && !presenting && !sharedCanvas && !coverPicking && !prototypeLink;
+  const commentPinsAvailable = contextMenuEnabled && !canvasOnlyActive && !renewingSession && !privateRoundActive
+    && !breakoutSession && !navigationFrame && !presentationOpen && !sharedMode && !sharedPresentation && !presentationOffer
+    && status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
   const canDropPdf = canEdit && status === 'live' && canReadBoardFiles && workshopImagesAllowed && !declaredCanvasBounds
     && !privateRoundActive && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer && !coverPicking && !prototypeLink;
   useLayoutEffect(() => {
@@ -12914,8 +12966,29 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return changeStickyTags(id, tags, expectedTags, { accept, reject: error => setError(error || 'L’étiquette n’a pas pu être enregistrée.') });
   }
 
+  function openCommentPin(pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) {
+    if (!commentPinsAvailable || logoutPending.current || !sync.ready || sync.terminal
+      || socket.current?.readyState !== WebSocket.OPEN || !checkOrganizationProof.current()
+      || cursorChatPrivate.current || liveBreakoutSession.current || object.opacity === 0 || object.id !== pin.objectId
+      || mindMapView.hidden.has(object.id) || !confirmedProjectedObject(sync, object) || sync.pendingByObject.has(object.id)
+      || commentCache.current !== comments || commentPinsByObject.get(object.id)?.commentId !== pin.commentId) return;
+    if (selected?.id !== pin.objectId) setCommentsOnlySelection(false);
+    setCommentPinFocus({ id: pin.commentId, trigger });
+    setPanel('comments');
+  }
+
+  function closeCommentPinPanel() {
+    const trigger = commentPinFocus?.trigger;
+    setCommentPinFocus(null);
+    setPanel(null);
+    if (trigger?.isConnected && !trigger.disabled && trigger.tabIndex >= 0 && trigger.getClientRects().length) {
+      trigger.focus({ preventScroll: true });
+    } else focusBoardSurface();
+  }
+
   function openObjectComments(object: BoardObject) {
     if (!canComment) return;
+    setCommentPinFocus(null);
     setCommentsOnlySelection(true);
     setCommentComposeRequest({ objectId: object.id });
     setPanel('comments');
@@ -13960,6 +14033,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onExitCanvasOnly={canvasOnlyActive ? leaveCanvasOnly : undefined}
           stickyReactionCounts={stickyReactionCounts}
           stickyReactionAction={stickyReactionAction}
+          commentPins={commentPinsAvailable ? commentPins : undefined}
+          onOpenCommentPin={commentPinsAvailable ? openCommentPin : undefined}
           reportStickyReactionViewport={stickyReactionCountsAvailable && stickyReactionConnection && !coverPicking && scene.observedRevision !== undefined
             ? reportStickyReactionViewport : undefined}
           noteEditorLabels={sharedCanvas ? undefined : noteEditorLabels}
@@ -14279,14 +14354,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           laserActive={temporaryLaser || tool === 'laser'} onLaser={canLaser ? () => setTool(current => current === 'laser' ? 'select' : 'laser') : undefined}/>}
       </div>
       {showBoardPanel && panel && <aside className="side-panel" aria-label={panelTitles[panel]}
-        data-block-canvas-shortcuts={desktopOutlineOpen || undefined} onKeyDown={desktopOutlineOpen ? event => {
+        data-block-canvas-shortcuts={desktopOutlineOpen || (panel === 'comments' && !!commentPinFocus) || undefined}
+        onKeyDown={desktopOutlineOpen || (panel === 'comments' && commentPinFocus) ? event => {
           if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
           event.preventDefault();
           event.stopPropagation();
-          closeDesktopOutline();
+          if (desktopOutlineOpen) closeDesktopOutline();
+          else closeCommentPinPanel();
         } : undefined}>
         <div className="panel-header"><div><Icon name={panelIcons[panel]} size={16}/><h2 ref={panelHeadingRef} tabIndex={panelHeadingRef ? -1 : undefined}>{panelTitles[panel]}</h2></div><IconButton icon="close" label="Fermer le volet" ref={desktopOutlineOpen ? presentationOutlineClose : undefined} onClick={() => {
           if (desktopOutlineOpen) { closeDesktopOutline(); return; }
+          if (panel === 'comments' && commentPinFocus) { closeCommentPinPanel(); return; }
           setPanel(null);
           if (panel === 'discussion') roomChatTrigger.current?.focus({ preventScroll: true });
           else focusBoardSurface();
@@ -14535,7 +14613,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           setObjectLinkId(object.id);
           setDialog('object-link');
         }}/>}
-        {panel === 'comments' && <CommentsPanel boardId={board.id} userId={user.id} comments={comments} hiddenObjectIds={mindMapView.hidden} members={members} followRevision={commentFollowsRevision} linkedComment={linkedComment} selectedId={selected?.id} showSelection={!!selected && commentsOnlySelection} setShowSelection={setCommentsOnlySelection} canComment={canComment} canResolveAny={editorRole} onComment={comment => setComments(existing => mergeComment(existing, comment))}
+        {panel === 'comments' && <CommentsPanel boardId={board.id} userId={user.id} comments={comments} hiddenObjectIds={mindMapView.hidden} members={members} followRevision={commentFollowsRevision} focusRequest={commentPinFocus ?? linkedComment} selectedId={selected?.id} showSelection={!!selected && commentsOnlySelection} setShowSelection={setCommentsOnlySelection} canComment={canComment} canResolveAny={editorRole} onComment={acceptComment}
           composeRequest={commentComposeRequest ?? undefined} onComposeFocused={clearCommentComposeRequest}/>}
         {panel === 'discussion' && !loggingOut && (RoomChatPanel ? <RoomChatPanel boardId={board.id} userId={user.id} canPost={canComment} connected={status === 'live'}
           draft={roomChatDraft} refresh={roomChatRevision} privateWorkshop={privateRoundActive} request={request} onRead={readRoomChat}/>
@@ -15836,7 +15914,7 @@ function PresentationFrameComments({ frameId, objects, comments, writer }: {
 
 type CommentFollowSnapshot = CommentFollowPreferences & { commentIds: string[] };
 
-function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, linkedComment, followRevision, selectedId, showSelection, setShowSelection, canComment, canResolveAny, onComment, composeRequest, onComposeFocused }: { boardId: string; userId: string; comments: Comment[]; hiddenObjectIds: ReadonlySet<string>; members: Member[]; linkedComment: CommentLink; followRevision: number; selectedId: string | undefined; showSelection: boolean; setShowSelection: (checked: boolean) => void; canComment: boolean; canResolveAny: boolean; onComment: (comment: Comment) => void; composeRequest?: { objectId: string }; onComposeFocused: () => void }) {
+function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, focusRequest, followRevision, selectedId, showSelection, setShowSelection, canComment, canResolveAny, onComment, composeRequest, onComposeFocused }: { boardId: string; userId: string; comments: Comment[]; hiddenObjectIds: ReadonlySet<string>; members: Member[]; focusRequest: CommentLink; followRevision: number; selectedId: string | undefined; showSelection: boolean; setShowSelection: (checked: boolean) => void; canComment: boolean; canResolveAny: boolean; onComment: (comment: Comment) => void; composeRequest?: { objectId: string }; onComposeFocused: () => void }) {
   const [draft, setDraft] = useState('');
   const [mentions, setMentions] = useState<CommentMention[]>([]);
   const [replyTo, setReplyTo] = useState<Comment | null>(null);
@@ -15858,26 +15936,11 @@ function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, li
     }
     onComposeFocused();
   }, [canComment, composeRequest, onComposeFocused, selectedId]);
-  const threadReplies = useMemo(() => {
-    const index = new Map(comments.map(item => [item.id, item]));
-    const replies = new Map<string, Comment[]>();
-    for (const comment of comments) {
-      if (!comment.parentId || (comment.deletedAt && comment.id !== linkedComment?.id)) continue;
-      let root = comment.parentId;
-      let parent = index.get(root)?.parentId;
-      while (parent) {
-        root = parent;
-        parent = index.get(root)?.parentId;
-      }
-      const thread = replies.get(root);
-      if (thread) thread.push(comment);
-      else replies.set(root, [comment]);
-    }
-    return replies;
-  }, [comments, linkedComment]);
+  const focusedId = focusRequest?.id;
+  const threadReplies = useMemo(() => commentThreadReplies(comments, focusedId), [comments, focusedId]);
   const roots = comments.filter(comment => !comment.parentId && (!showSelection || comment.objectId === selectedId)
     && (!comment.objectId || !hiddenObjectIds.has(comment.objectId))
-    && (!comment.deletedAt || comment.id === linkedComment?.id || threadReplies.has(comment.id)));
+    && (!comment.deletedAt || comment.id === focusedId || threadReplies.has(comment.id)));
   const followsPath = `/boards/${encodeURIComponent(boardId)}/comment-follows`;
   const explicitFollows = useMemo(() => new Set(follows?.commentIds), [follows]);
   const mutedThreads = useMemo(() => new Set(follows?.mutedCommentIds), [follows]);
@@ -15916,11 +15979,11 @@ function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, li
 
   useLayoutEffect(() => {
     const target = commentTarget.current;
-    if (!linkedComment || !target || focusedComment.current === linkedComment) return;
-    focusedComment.current = linkedComment;
+    if (!focusRequest || !target || focusedComment.current === focusRequest) return;
+    focusedComment.current = focusRequest;
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: 'nearest' });
-  }, [comments, linkedComment, showSelection]);
+  }, [comments, focusRequest, showSelection]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -15958,7 +16021,7 @@ function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, li
   }
 
   function message(comment: Comment) {
-    const linked = comment.id === linkedComment?.id;
+    const linked = comment.id === focusedId;
     return <div className={`comment-message${linked ? ' comment-linked' : ''}`} tabIndex={linked ? -1 : undefined} ref={linked ? commentTarget : undefined}>
       <Avatar name={comment.authorName} small/><div>
         <strong>{comment.authorName}</strong><time dateTime={comment.createdAt}>{formatDate(comment.createdAt)}</time>
