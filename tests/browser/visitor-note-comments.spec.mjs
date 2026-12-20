@@ -204,7 +204,7 @@ test('a guest reconnects to an open thread and a delayed page cannot survive los
   }
 });
 
-test('visitors comment from the canvas and open threads catch up after a lost receipt and a burst', async ({ browser }) => {
+for (const memberRecovery of ['button', 'notification']) test(`visitors comment from the canvas and open threads catch up after a lost receipt and a burst (member recovery by ${memberRecovery})`, async ({ browser }) => {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
@@ -221,7 +221,7 @@ test('visitors comment from the canvas and open threads catch up after a lost re
   let memberCommentsPath;
   let recordBurstPages = false;
   let failMemberBridge = true;
-  let bufferNotices = false;
+  const bufferedPages = new Set();
   const bufferedNotices = new Map();
   const readerPages = [];
   const memberBridgeCursors = [];
@@ -294,7 +294,7 @@ test('visitors comment from the canvas and open threads catch up after a lost re
       await page.routeWebSocket(url, socket => {
         const upstream = socket.connectToServer();
         upstream.onMessage(message => {
-          if (bufferNotices && JSON.parse(message.toString()).type === 'visitor-comments-changed') {
+          if (bufferedPages.has(page) && JSON.parse(message.toString()).type === 'visitor-comments-changed') {
             bufferedNotices.set(page, () => socket.send(message));
           } else socket.send(message);
         });
@@ -302,9 +302,10 @@ test('visitors comment from the canvas and open threads catch up after a lost re
     }
     await controlNotices(owner, /\/api\/boards\/[^/]+\/live\?/u);
     await controlNotices(reader, '**/api/visitors/live');
-    function deliverBufferedNotices() {
-      for (const deliver of bufferedNotices.values()) deliver();
-      bufferedNotices.clear();
+    function deliverBufferedNotice(page) {
+      const deliver = bufferedNotices.get(page);
+      bufferedNotices.delete(page);
+      deliver();
     }
     await registerByApi(owner, 'Lou Recette commentaires');
     const { user } = await (await owner.request.get('/api/auth/me')).json();
@@ -427,30 +428,35 @@ test('visitors comment from the canvas and open threads catch up after a lost re
       });
       expect(response.status()).toBe(201);
     }
-    bufferNotices = true;
+    bufferedPages.add(owner).add(reader);
     for (const message of batch) await addComment(message);
     await expect.poll(() => bufferedNotices.size).toBe(2);
     await reader.bringToFront();
-    deliverBufferedNotices();
+    deliverBufferedNotice(owner);
+    deliverBufferedNotice(reader);
     await expect.poll(() => typeof releaseLimitedRead).toBe('function');
     const firstBridgeCursor = readerPages.find(({ cursor }) => cursor).cursor;
     const late = 'Commentaire pendant le rattrapage';
     await addComment(late);
     await expect.poll(() => bufferedNotices.size).toBe(2);
-    const notifyMember = bufferedNotices.get(owner);
-    bufferedNotices.get(reader)();
-    bufferedNotices.clear();
-    bufferNotices = false;
+    deliverBufferedNotice(reader);
+    bufferedPages.delete(reader);
     const releasedAt = Date.now();
     releaseLimitedRead();
 
     const memberRetry = button(ownerThread, 'Réessayer la lecture');
     await owner.bringToFront();
     await expect(memberRetry).toBeEnabled();
-    await memberRetry.click();
+    // A changed notice can retry the failed cursor by itself. Keep owner notices held
+    // until the chosen recovery action so the manual click cannot race a live refresh.
+    expect(memberBridgeCursors).toHaveLength(1);
+    if (memberRecovery === 'button') await memberRetry.click();
+    else deliverBufferedNotice(owner);
     await expect.poll(() => memberBridgeCursors.length).toBeGreaterThanOrEqual(2);
     expect(memberBridgeCursors[1]).toBe(memberBridgeCursors[0]);
-    notifyMember();
+    await expect(memberRetry).toHaveCount(0);
+    if (bufferedNotices.has(owner)) deliverBufferedNotice(owner);
+    bufferedPages.delete(owner);
     await reader.bringToFront();
     const chronological = [text, ...batch, late];
     await expect(readerThread.getByRole('listitem').locator('p')).toHaveText(chronological);
