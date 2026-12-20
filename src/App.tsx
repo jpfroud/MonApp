@@ -2230,8 +2230,8 @@ function shapeOf(object: BoardObject): ShapeKind {
   return object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
 }
 
-function isSimpleFillShape(object: BoardObject) {
-  return isShape(object) && !isMindMapNode(object) && ['rectangle', 'rounded-rectangle', 'ellipse'].includes(shapeOf(object));
+function isFillShape(object: BoardObject) {
+  return isShape(object) && !isMindMapNode(object);
 }
 
 function objectLabel(object: BoardObject) {
@@ -2370,8 +2370,8 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
     apply: <K extends StickyTypographyField>(field: K, value: NonNullable<BoardObject[K]>) => void };
   noteFills?: { activeColor: string | null; disabled: boolean; change: (value: string) => void };
 }) {
-  const simpleFillShape = Boolean(object && isSimpleFillShape(object));
-  const activeColor = canonicalFillColor(object && (object.type === 'sticky' || simpleFillShape) ? objectBodyFill(object)
+  const fillShape = Boolean(object && isFillShape(object));
+  const activeColor = canonicalFillColor(object && (object.type === 'sticky' || fillShape) ? objectBodyFill(object)
     : (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color);
   const bold = typography?.bold ?? (object?.fontWeight === 'bold');
   const italic = typography?.italic ?? (object?.fontStyle === 'italic');
@@ -2381,7 +2381,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   const formatTrigger = useRef<HTMLButtonElement>(null);
   const formatPanel = useRef<HTMLDivElement>(null);
   type Details = 'color' | 'appearance' | 'format';
-  const detailsOwner = JSON.stringify([selectionKey, Boolean(noteFills || object && !object.locked && (object.type === 'sticky' || simpleFillShape)),
+  const detailsOwner = JSON.stringify([selectionKey, Boolean(noteFills || object && !object.locked && (object.type === 'sticky' || fillShape)),
     Boolean(noteAppearance), stickyTextFormat?.key]);
   const [details, setDetails] = useState<{ owner: string; kind: Details }>();
   const openDetails = details?.owner === detailsOwner ? details.kind : undefined;
@@ -2439,7 +2439,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
       if (document.activeElement === document.body) focusCanvas();
     }
   });
-  return <div ref={controls} className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${simpleFillShape ? ' selection-formatting--shape-color' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
+  return <div ref={controls} className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${fillShape ? ' selection-formatting--shape-color' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
     aria-label={noteFills || typography || object && !object.locked ? 'Mise en forme de la sélection' : object ? 'Actions de la note verrouillée' : 'Commandes de la sélection'}
     aria-description={noteFills?.activeColor === null ? 'Les post-it sélectionnés ont des couleurs de fond différentes.' : undefined}
     onFocus={event => { focusedControl.current = event.target; }}
@@ -2455,10 +2455,10 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   }}>
     {noteFills && <StickyColorControl key={selectionKey} multiple activeColor={noteFills.activeColor} disabled={noteFills.disabled}
       open={openDetails === 'color'} setOpen={open => showDetails('color', open)} onChoose={noteFills.change}/>}
-    {object && !object.locked && (object.type === 'sticky' || simpleFillShape
-      ? <StickyColorControl key={object.id} activeColor={activeColor} shape={simpleFillShape} open={openDetails === 'color'}
+    {object && !object.locked && (object.type === 'sticky' || fillShape
+      ? <StickyColorControl key={object.id} activeColor={activeColor} shape={fillShape} open={openDetails === 'color'}
         setOpen={open => showDetails('color', open)} onChoose={value => {
-          if (update(simpleFillShape ? { fill: value } : swatchPatch(object.type, value))) rememberColor(value);
+          if (update(fillShape ? { fill: value } : swatchPatch(object.type, value))) rememberColor(value);
         }}/>
       : <SelectionColorSwatches activeColor={activeColor} onChoose={value => {
         if (update(swatchPatch(object.type, value))) rememberColor(value);
@@ -15649,7 +15649,8 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
 
 function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const isSticky = object?.type === 'sticky';
-  const simpleFillObject = object && selectionCount === 1 && (isSticky || isSimpleFillShape(object)) ? object : undefined;
+  const fillObject = object && selectionCount === 1 && (isSticky || isFillShape(object)) ? object : undefined;
+  const compactShape = Boolean(fillObject && !isSticky && !syncedCopy);
   const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;
   const canChangeContent = canChange && cardActions?.canEditContent !== false;
@@ -15669,10 +15670,15 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
   function setShapeFillSwatch(value: string) {
     if (update({ fill: value })) setColor(value);
   }
+  const quickFill = fillObject && !syncedCopy && <PropertyColorControl key={`${fillObject.id}:${canChange}`}
+    fill={objectBodyFill(fillObject)} disabled={!canChange} onChoose={isSticky ? setSwatch : setShapeFillSwatch}/>;
+  const objectLockControl = canEdit && object && (lockControl ?? <label className="checkbox-field"><input type="checkbox"
+    checked={!!object.locked} onChange={event => update({ locked: event.target.checked })}/> Verrouiller l’objet</label>);
   return <div className="panel-body properties-panel">
     <div className="property-object"><span className="outline-icon"><Icon name={icon} size={17}/></span>
       <div><strong>{title}</strong>{detail && <span>{detail}</span>}</div>
     </div>
+    {compactShape && <div className="property-primary-controls">{quickFill}{objectLockControl}</div>}
     {syncedCopy && (openSyncedSource ? <button type="button" className="button button-secondary" onClick={openSyncedSource}><Icon name="arrow" size={15}/> Ouvrir l’original</button>
       : <p className="field-hint">Original indisponible.</p>)}
     {syncedTableView}
@@ -15684,9 +15690,9 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
         {canChange && onMindMapBranch && object.mindMapParentId !== null && <button className="button button-secondary" type="button" onClick={() => onMindMapBranch(object.id, 'sibling')}>Ajouter un nœud frère</button>}
       </div>
     </fieldset>}
-    {connectedShapeActions}
-    {!isSticky && arrangement}
-    {!isSticky && styleActions}
+    {!compactShape && connectedShapeActions}
+    {!isSticky && !compactShape && arrangement}
+    {!isSticky && !compactShape && styleActions}
     {object?.type === 'frame' && <button type="button" className="button button-secondary" onClick={event => onPresenterNote(object, event.currentTarget)}><Icon name="note" size={15}/> Notes du présentateur</button>}
     {object?.type === 'frame' && onStageFrame && <button type="button" className="button button-secondary" onClick={event => onStageFrame(object, event.currentTarget)}><Icon name="frame" size={15}/> Préparer une révélation</button>}
     {frameDiagramAction}
@@ -15720,8 +15726,8 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
         {canChangeContent && onRichTextEdit && <button type="button" className="button button-secondary"
           onClick={onRichTextEdit}>Modifier le texte</button>}
       </>}
-      <PropertyDisclosure enabled={isSticky} title="Apparence et format du texte">
-      {isSticky && styleActions}
+      <PropertyDisclosure enabled={isSticky || compactShape} title="Apparence et format du texte">
+      {(isSticky || compactShape) && styleActions}
       {!syncedCopy && <fieldset disabled={!canChange}><legend>Apparence</legend><div className="style-fields">
         {lineStyle && <>
           <label>Trajet<select value={lineStyle.lineRoute} onChange={event => update({ lineRoute: event.currentTarget.value as LineRoute })}>
@@ -15766,22 +15772,23 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
         <fieldset disabled={!canChange || gridManagedNote}><legend>Position et taille</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]}><span>{['X', 'Y', 'L', 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" readOnly={field === 'h' && isGridArea(object)} onBlur={event => { const value = event.target.valueAsNumber; if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update({ [field]: value }); }}/></label>)}</div></fieldset>
       </PropertyDisclosure>
     </form>}
+    {compactShape && arrangement && <PropertyDisclosure key={`arrangement:${object?.id}`} enabled title="Disposition">{arrangement}</PropertyDisclosure>}
+    {compactShape && connectedShapeActions && <PropertyDisclosure enabled title="Formes connectées">{connectedShapeActions}</PropertyDisclosure>}
     {frameParent}
     {prototypeTarget}
     {object?.type === 'image' && canChange && onReplaceImage && <button className="button button-secondary replace-image-button" type="button" onClick={() => onReplaceImage(object)}><Icon name="upload" size={15}/> Remplacer l’image</button>}
     {object?.type === 'image' && imageAlternative}
-    {!isSticky && object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
-    {!syncedCopy && !format && object?.type !== 'video' && (simpleFillObject
-      ? <PropertyColorControl key={`${simpleFillObject.id}:${canChange}`} fill={objectBodyFill(simpleFillObject)}
-        disabled={!canChange} onChoose={isSticky ? setSwatch : setShapeFillSwatch}/>
+    {!isSticky && !compactShape && object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
+    {!compactShape && !syncedCopy && !format && object?.type !== 'video' && (fillObject
+      ? quickFill
       : <fieldset className="swatch-field" disabled={!canChange}><legend>Couleur</legend><div className="swatch-grid">{swatches.map(swatch => <button type="button" className={`swatch ${activeColor.toLowerCase() === swatch.value ? 'is-active' : ''}`} key={swatch.value} title={swatch.label} aria-label={swatch.label} aria-pressed={activeColor.toLowerCase() === swatch.value} style={{ '--swatch': swatch.value } as CSSProperties} onClick={() => setSwatch(swatch.value)}/>)}</div></fieldset>)}
-    {object && <PropertyDisclosure key={`actions:${object.id}`} enabled={isSticky} title="Étiquettes, liens et actions">
+    {object && <PropertyDisclosure key={`actions:${object.id}`} enabled={isSticky || compactShape} title={compactShape ? 'Liens et actions' : 'Étiquettes, liens et actions'}>
     {isSticky && stickyTags}
-    {isSticky && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
+    {(isSticky || compactShape) && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
     <div className="property-actions">
       <button type="button" className="button button-secondary" onClick={() => onLink(object)}><Icon name="link" size={15}/> Lien vers l’objet</button>
       {linkedCopyActions}
-      {canEdit && <><button type="button" className="button button-secondary" onClick={duplicate}><Icon name="copy" size={15}/> Dupliquer</button>{lockControl ?? <label className="checkbox-field"><input type="checkbox" checked={!!object.locked} onChange={event => update({ locked: event.target.checked })}/> Verrouiller l’objet</label>}<button type="button" className="button button-danger" onClick={remove} disabled={object.locked}><Icon name="trash" size={15}/> Supprimer</button></>}
+      {canEdit && <><button type="button" className="button button-secondary" onClick={duplicate}><Icon name="copy" size={15}/> Dupliquer</button>{!compactShape && objectLockControl}<button type="button" className="button button-danger" onClick={remove} disabled={object.locked}><Icon name="trash" size={15}/> Supprimer</button></>}
     </div></PropertyDisclosure>}
     {!object && selectionCount > 1 && canEdit && <div className="property-actions"><button type="button" className="button button-secondary" onClick={duplicate}><Icon name="copy" size={15}/> Dupliquer la sélection</button><button type="button" className="button button-danger" onClick={remove}><Icon name="trash" size={15}/> Supprimer la sélection</button></div>}
   </div>;

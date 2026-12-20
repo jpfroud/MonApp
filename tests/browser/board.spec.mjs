@@ -429,6 +429,7 @@ test('creates a diagram shape and persists its edited styles through reload and 
   await page.getByRole('dialog').getByRole('button', { name: 'Losange', exact: true }).click();
   await page.getByTestId('board-canvas').click({ position: { x: 400, y: 280 } });
   await expect.poll(async () => (await boardObjects(page, id))[0]?.shape).toBe('diamond');
+  await showObjectProperties(page, 'Apparence et format du texte');
   const shape = page.getByRole('combobox', { name: 'Forme', exact: true });
   await shape.selectOption('hexagon');
   await page.getByRole('combobox', { name: 'Alignement', exact: true }).selectOption('center');
@@ -442,6 +443,7 @@ test('creates a diagram shape and persists its edited styles through reload and 
   await page.reload();
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await page.getByRole('button', { name: /^Hexagone/ }).click();
+  await showObjectProperties(page, 'Apparence et format du texte');
   await expect(shape).toHaveValue('hexagon');
   await expect(page.getByRole('button', { name: 'Gras', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
@@ -1067,6 +1069,7 @@ test('aligns and distributes objects, then persists the front and back order', a
 
   await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
   await page.locator('.outline-list').getByRole('button', { name: /^Bloc 1/ }).click();
+  await page.getByRole('complementary', { name: 'Propriétés', exact: true }).locator('summary').filter({ hasText: /^Disposition$/u }).click();
   await page.getByRole('button', { name: 'Premier plan', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, board.id)).find(object => object.id === objects[0].id)?.layer).toBe(1);
   await page.getByRole('button', { name: 'Arrière-plan', exact: true }).click();

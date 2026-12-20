@@ -92,6 +92,7 @@ test('a connected shape resumes its original guarded batch after disconnect and 
     const properties = editor.getByRole('complementary', { name: 'Propriétés', exact: true });
     const text = properties.getByRole('textbox', { name: 'Texte', exact: true });
     await expect(text).toHaveValue(source.text);
+    await properties.locator('summary').filter({ hasText: /^Formes connectées$/u }).press('Enter');
     const directions = editor.getByRole('group', { name: 'Ajouter une forme connectée', exact: true });
     const undo = button(editor, 'Annuler (Ctrl+Z)');
     const redo = button(editor, 'Rétablir (Ctrl+Maj+Z)');

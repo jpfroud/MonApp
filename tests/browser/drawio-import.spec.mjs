@@ -236,6 +236,7 @@ test('Draw.io imports linked shapes with native movement, ungrouping and links a
     expect(final.find(object => object.id === across.id)).toMatchObject({ fromId: a.id, toId: d.id });
     expect(final.find(object => object.id === d.id).groupId).toBe(d.groupId);
     await selectA();
+    await properties.locator('summary').filter({ hasText: /^Liens et actions$/u }).click();
     const destination = properties.getByRole('link', { name: /Ouvrir le lien associé/u });
     await expect(destination).toHaveAttribute('href', drawioDocumentationUrl);
     expect(destinationRequests).toEqual([]);

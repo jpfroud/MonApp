@@ -12,6 +12,8 @@ async function select(view, label) {
   await plan.getByRole('button').filter({ hasText: label }).press('Enter');
   const properties = view.getByRole('complementary', { name: 'Propriétés', exact: true });
   await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
+  const connections = properties.locator('details:not([open]) > summary').filter({ hasText: /^Formes connectées$/u });
+  if (await connections.isVisible()) await connections.press('Enter');
 }
 
 test('an editor extends a diagram from the keyboard and can undo the pair together', async ({ page, browser, baseURL }) => {

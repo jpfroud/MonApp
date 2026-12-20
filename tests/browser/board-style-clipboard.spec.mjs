@@ -36,6 +36,8 @@ function observe(page, path, flag, type) {
 }
 
 async function liveFormat(panel, formatting) {
+  const appearance = panel.locator('details:not([open]) > summary').filter({ hasText: 'Apparence et format du texte' });
+  if (await appearance.isVisible()) await appearance.click();
   await expect(panel.getByLabel('Remplissage', { exact: true })).toHaveValue(formatting.fill);
   await expect(panel.getByLabel('Contour', { exact: true })).toHaveValue(formatting.stroke);
   await expect(panel.getByLabel('Couleur du texte', { exact: true })).toHaveValue(formatting.textColor);
@@ -81,6 +83,7 @@ test('style copied from Properties and applied by shortcut uses one live batch t
     await selectShape(editor, source);
     const panel = properties(editor);
     await expect(panel.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(source.text);
+    await panel.locator('summary').filter({ hasText: 'Apparence et format du texte' }).click();
     await button(panel, 'Copier le style').click();
     await expect(editor.getByText('Style copié.', { exact: true })).toBeVisible();
     expect(await read()).toEqual(before);

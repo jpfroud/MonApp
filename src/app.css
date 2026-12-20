@@ -466,6 +466,9 @@ a { color: inherit; }
 .table-editor .text-button:disabled { opacity: .46; }
 .swatch-field { margin-top: 15px; }
 .property-color { display: grid; gap: 5px; margin-block: 12px 8px; }
+.property-primary-controls { display: grid; gap: 9px; margin-bottom: 12px; }
+.property-primary-controls .property-color { margin-block: 0; }
+.properties-panel > .property-form + .property-disclosure { margin-top: 12px; }
 .property-color .sticky-color-trigger { width: 100%; justify-content: flex-start; padding-inline: 9px; }
 .property-color .sticky-color-trigger:disabled { opacity: 1; }
 .property-color .sticky-color-chip { flex: 0 0 17px; }

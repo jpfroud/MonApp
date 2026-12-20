@@ -165,6 +165,93 @@ test('the shape toolbar shows the true fill and keeps the outline through custom
   await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle rose.');
 });
 
+test('shapes put color and text first, retain the appearance control on conversion and reveal advanced properties on demand', async ({ page }) => {
+  const shape = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Étape à préparer',
+    x: -90, y: -70, w: 180, h: 140, fill: '#bde9e1' };
+  const boardId = await importBoard(page, [shape]);
+  await openBoard(page, boardId);
+  await selectFromSearch(page, shape);
+  const panel = properties(page);
+  const text = panel.getByRole('textbox', { name: 'Texte', exact: true });
+  const colorBox = await color(page).boundingBox();
+  const textBox = await text.boundingBox();
+  expect(colorBox.y).toBeLessThan(textBox.y);
+  const appearance = panel.locator('summary').filter({ hasText: 'Apparence et format du texte' });
+  const connection = panel.locator('summary').filter({ hasText: /^Formes connectées$/u });
+  const arrangement = panel.locator('summary').filter({ hasText: /^Disposition$/u });
+  const actions = panel.locator('summary').filter({ hasText: /^Liens et actions$/u });
+  for (const summary of [appearance, connection, arrangement, actions]) {
+    await expect(summary).toBeVisible();
+    await expect(summary.locator('..')).not.toHaveAttribute('open', '');
+  }
+  await expect(panel.getByLabel('Contour', { exact: true })).not.toBeVisible();
+  await expect(button(panel, 'À droite')).toHaveCount(0);
+  await expect(button(panel, 'Premier plan')).toHaveCount(0);
+  await expect(button(panel, 'Dupliquer')).toHaveCount(0);
+  await expect(panel.getByRole('spinbutton', { name: 'Largeur', exact: true })).toBeVisible();
+  await appearance.press('Enter');
+  await expect(panel.getByLabel('Contour', { exact: true })).toBeVisible();
+  const kind = panel.getByRole('combobox', { name: 'Forme', exact: true });
+  await kind.focus();
+  for (const shapeKind of ['diamond', 'rectangle']) {
+    await kind.selectOption(shapeKind);
+    await expect.poll(async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects[0].shape).toBe(shapeKind);
+    await expect(kind).toBeFocused();
+    await expect(appearance.locator('..')).toHaveAttribute('open', '');
+    await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle menthe.');
+  }
+  await panel.getByLabel('Contour', { exact: true }).fill('#335577');
+  await expect.poll(async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects[0])
+    .toMatchObject({ fill: '#bde9e1', stroke: '#335577' });
+  await appearance.press('Enter');
+  await expect(panel.getByLabel('Contour', { exact: true })).not.toBeVisible();
+  await connection.click();
+  await expect(button(panel, 'À droite')).toBeVisible();
+  await connection.click();
+  await arrangement.click();
+  await expect(button(panel, 'Premier plan')).toBeVisible();
+  await arrangement.click();
+  await actions.click();
+  await expect(button(panel, 'Dupliquer')).toBeVisible();
+});
+
+test('compact shape properties keep the lock reachable for an editor and the link readable for a viewer', async ({ browser, page, baseURL }) => {
+  const shape = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Consigne partagée',
+    x: -90, y: -70, w: 180, h: 140, fill: '#bde9e1', linkUrl: 'https://example.test/consigne' };
+  const boardId = await importBoard(page, [shape]);
+  const readerContext = await browser.newContext({ baseURL });
+  try {
+    const reader = await readerContext.newPage();
+    const email = await registerByApi(reader, 'Camille Lecture forme');
+    await grantByApi(page, boardId, email, 'viewer');
+    await openBoard(page, boardId);
+    await selectFromSearch(page, shape);
+    const panel = properties(page);
+    const lock = panel.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
+    const snapshot = async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects;
+    await expect(lock).toBeVisible();
+    await lock.click();
+    await expect.poll(snapshot).toMatchObject([{ id: shape.id, locked: true }]);
+    await expect(lock).toBeChecked();
+    await expect(color(page)).toBeDisabled();
+    await expect(panel.getByRole('textbox', { name: 'Texte', exact: true })).not.toBeEditable();
+    await lock.click();
+    await expect.poll(snapshot).toMatchObject([{ id: shape.id, locked: false }]);
+    await expect(lock).not.toBeChecked();
+    await expect(color(page)).toBeEnabled();
+    await expect(panel.getByRole('textbox', { name: 'Texte', exact: true })).toBeEditable();
+    await openBoard(reader, boardId);
+    await selectFromSearch(reader, shape);
+    const readPanel = properties(reader);
+    await expect(color(reader)).toBeDisabled();
+    await expect(readPanel.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true })).toHaveCount(0);
+    await readPanel.locator('summary').filter({ hasText: /^Liens et actions$/u }).press('Enter');
+    await expect(readPanel.getByRole('link', { name: /^Ouvrir le lien associé/u })).toHaveAttribute('href', shape.linkUrl);
+    await expect(button(readPanel, 'Dupliquer')).toHaveCount(0);
+    expect(await snapshot()).toHaveLength(1);
+  } finally { await readerContext.close(); }
+});
+
 test.describe('touch', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
@@ -229,6 +316,7 @@ test.describe('touch', () => {
       await expect(trigger).toHaveAccessibleDescription('Couleur actuelle rose.');
       await expect(properties(page).getByLabel('Remplissage', { exact: true })).toHaveValue('#f5c8d3');
     }
+    await properties(page).getByText('Apparence et format du texte', { exact: true }).click();
     await properties(page).getByLabel('Remplissage', { exact: true }).fill('#335577');
     await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle #335577.');
     await color(page).tap();

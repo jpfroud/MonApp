@@ -36,6 +36,7 @@ test('diagram shapes are drawn and retargeted on the canvas, then exported as th
     const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
     if (!await properties.isVisible()) await page.getByRole('group', { name: 'Vues du tableau', exact: true })
       .getByRole('button', { name: 'Propriétés', exact: true }).click();
+    await properties.locator('summary').filter({ hasText: 'Apparence et format du texte' }).press('Enter');
     await properties.getByRole('combobox', { name: 'Forme', exact: true }).selectOption('block-arrow');
     await expect.poll(async () => (await snapshot()).objects[0]).toMatchObject({ id: original.id, shape: 'block-arrow', x: original.x, y: original.y, w: original.w, h: original.h });
     await expect(reader.getByRole('complementary', { name: 'Plan du tableau', exact: true })
