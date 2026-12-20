@@ -123,7 +123,7 @@ import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyC
   readClipboardScene, selectionPlainText, writeClipboardScene, type ClipboardScene } from './clipboard';
 import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
-import { readCanvasWheelMode, saveCanvasWheelMode } from './canvas-navigation-settings';
+import { readCanvasDockPlacement, readCanvasWheelMode, saveCanvasDockPlacement, saveCanvasWheelMode } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
 import { canonicalFillColor, canvasInk, colorInput, objectBodyFill } from './canvas-object-style';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
@@ -2979,6 +2979,15 @@ const outlineColorName = (value: string) => boardColorName(value) ?? value;
 const compactBoardMedia = '(max-width: 839px)';
 const isCompactBoard = () => window.matchMedia(compactBoardMedia).matches;
 
+const sideDockMedia = '(min-width: 840px) and (min-height: 640px)';
+const hasRoomForSideDock = () => window.matchMedia(sideDockMedia).matches;
+
+function subscribeToSideDockRoom(listener: () => void) {
+  const query = window.matchMedia(sideDockMedia);
+  query.addEventListener('change', listener);
+  return () => query.removeEventListener('change', listener);
+}
+
 function subscribeToCompactBoard(listener: () => void) {
   const media = window.matchMedia(compactBoardMedia);
   media.addEventListener('change', listener);
@@ -3704,6 +3713,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const clearCommentComposeRequest = useCallback(() => setCommentComposeRequest(null), []);
   const [grid, setGrid] = useState(() => readGridPreferences(user.id));
   const [canvasWheelMode, setCanvasWheelMode] = useState(() => readCanvasWheelMode(user.id));
+  const [canvasDockPlacement, setCanvasDockPlacement] = useState(() => readCanvasDockPlacement(user.id));
+  const sideDockRoom = useSyncExternalStore(subscribeToSideDockRoom, hasRoomForSideDock);
+  const sideDock = canvasDockPlacement === 'left' && sideDockRoom;
   const lastVisibleGrid = useRef<Exclude<GridPreferences['style'], 'none'>>(grid.style === 'lines' ? 'lines' : 'dots');
   const backgroundChanges = useRef(0);
   const [showCursors, setShowCursors] = useState(true);
@@ -3864,6 +3876,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canvasActions = useRef<HTMLDivElement>(null);
   const canvasSearch = useRef<HTMLDivElement>(null);
   const canvasControls = useRef<HTMLDivElement>(null);
+  const canvasToolDock = useRef<HTMLDivElement>(null);
   const [diagramSession, setDiagramSession] = useState<DiagramSession | null>(null);
   const activeDiagram = useRef<DiagramSession | null>(null);
   const [prototypeLink, setPrototypeLink] = useState<PrototypeLinkSession | null>(null);
@@ -14238,6 +14251,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           selectionToolbarTopBoundary={canvasActions}
           selectionToolbarSearchBoundary={canvasSearch}
           selectionToolbarBottomBoundary={canvasControls}
+          selectionToolbarSideBoundary={sideDock ? canvasToolDock : undefined}
           wheelMode={presenting || sharedCanvas ? undefined : canvasWheelMode}
           keyboardPan={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
           keyboardLaser={canLaser && !coverPicking && !dialog && !projectionVeiled && !presentationOffer
@@ -14367,15 +14381,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         </div>}
         {!contentReady && <div className="canvas-empty"><p role="status">Chargement des objets du tableau…</p></div>}
         {contentReady && objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>En mode Sélection, double-cliquez pour ajouter une note.</p>}</div>}
-        <div className="canvas-bottom" ref={canvasControls}>
+        <div className="canvas-bottom" ref={canvasControls} data-dock-placement={sideDock ? 'left' : 'bottom'}>
           <div className="shortcut-control"><IconButton icon="keyboard" label="Raccourcis clavier" onClick={() => setDialog('shortcuts')}/></div>
-          <div className="tool-dock" role="toolbar" aria-label="Outils de tableau" onKeyDown={event => {
-            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          <div ref={canvasToolDock} className="tool-dock" role="toolbar" aria-label="Outils de tableau" aria-orientation={sideDock ? 'vertical' : 'horizontal'} onKeyDown={event => {
+            const previous = event.key === 'ArrowLeft' || sideDock && event.key === 'ArrowUp';
+            const next = event.key === 'ArrowRight' || sideDock && event.key === 'ArrowDown';
+            if (!previous && !next) return;
             const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
             const index = buttons.findIndex(button => button === event.target);
             if (index < 0 || !buttons.length) return;
             event.preventDefault();
-            buttons[(index + (event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length].focus();
+            buttons[(index + (previous ? -1 : 1) + buttons.length) % buttons.length].focus();
           }}>
             {tools.filter(item => workshopCanvasToolVisible(item.id, workshopDrawingAllowed, workshopShapesAllowed)).map((item, index) => <span className={index === 2 ? 'dock-separator' : 'dock-item'} key={item.id}><IconButton icon={item.icon} label={`${item.label} (${item.shortcut})`} onClick={() => {
               if (item.id === 'rect') setShape('rounded-rectangle');
@@ -15264,6 +15280,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           <option value="trackpad">Pavé tactile · Défilement pour déplacer la vue</option>
         </select></label>
         <p className="field-hint">Ctrl ou ⌘ et défilement pour zoomer dans les deux modes.</p>
+        <label>Barre d’outils sur ordinateur<select value={canvasDockPlacement} onChange={event => {
+          const placement = event.currentTarget.value === 'left' ? 'left' : 'bottom';
+          setCanvasDockPlacement(placement);
+          saveCanvasDockPlacement(user.id, placement);
+        }}>
+          <option value="bottom">En bas</option>
+          <option value="left">À gauche</option>
+        </select></label>
+        <p className="field-hint">Sur un écran compact, la barre reste en bas pour laisser plus de place au tableau.</p>
         <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => setDialog(null)}>Terminé</button></div>
       </div>
     </Dialog>}

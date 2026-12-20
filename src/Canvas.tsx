@@ -2001,8 +2001,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const selectionToolbarBounds = useRef<Box | undefined>(undefined);
   const hasCommentPins = Boolean(props.commentPins?.length);
   const focusSurface = useCallback(() => surface.current?.focus({ preventScroll: true }), []);
-  const selectionToolbarSize = useRef<{ width: number; height: number; topInset: number; bottomInset: number;
-    search?: { left: number; right: number; bottom: number } }>({ width: 0, height: 0, topInset: 0, bottomInset: 0 });
+  const selectionToolbarSize = useRef<{ width: number; height: number; topInset: number; bottomInset: number; leftInset: number;
+    search?: { left: number; right: number; bottom: number } }>({ width: 0, height: 0, topInset: 0, bottomInset: 0, leftInset: 0 });
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
   const selectionToolbarKey = useMemo(() => hasSelectionToolbar ? JSON.stringify(props.selectedIds) : undefined,
     [hasSelectionToolbar, props.selectedIds]);
@@ -2814,6 +2814,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const right = screen.x + box.width * camera.zoom + edge;
       const left = screen.x - hitSize - edge;
       const sides = right + hitSize <= width - edge || left < edge ? [right, left] : [left, right];
+      const dockEdge = selectionToolbarSize.current.leftInset;
+      if (dockEdge && right < dockEdge + edge) sides.push(dockEdge + edge);
       const centerY = screen.y - hitSize / 2;
       for (const y of [centerY, centerY - hitSize - edge, centerY + hitSize + edge]) {
         for (const x of sides) {
@@ -2877,12 +2879,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         toolbar.removeAttribute('data-positioned');
       }
     };
-    if (!anchor || !size.width || width < size.width + edge * 2 || !intersects(anchor, { x: 0, y: 0, width, height })) {
+    if (!anchor || !size.width || width < size.width + size.leftInset + edge * 2 || !intersects(anchor, { x: 0, y: 0, width, height })) {
       hideToolbar();
       return;
     }
 
-    const x = clamp(anchor.x + (anchor.width - size.width) / 2, edge, width - size.width - edge);
+    const x = clamp(anchor.x + (anchor.width - size.width) / 2, size.leftInset + edge, width - size.width - edge);
     const search = size.search;
     const searchInset = search && x < search.right + edge && x + size.width > search.left - edge ? search.bottom : 0;
     const minTop = Math.max(size.topInset, searchInset) + edge;
@@ -3459,21 +3461,29 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const topControls = props.selectionToolbarTopBoundary?.current;
     const searchControls = props.selectionToolbarSearchBoundary?.current;
     const bottomControls = props.selectionToolbarBottomBoundary?.current;
+    const sideControls = props.selectionToolbarSideBoundary?.current;
     const measure = () => {
       const canvasBounds = canvas.getBoundingClientRect();
       const topBounds = topControls?.getBoundingClientRect();
       const searchBounds = searchControls?.getBoundingClientRect();
       const bottomBounds = bottomControls?.getBoundingClientRect();
+      const sideBounds = sideControls?.getBoundingClientRect();
       const topInset = topBounds?.height ? Math.max(0, topBounds.bottom - canvasBounds.top) : 0;
       const bottomInset = bottomBounds?.height ? Math.max(0, canvasBounds.bottom - bottomBounds.top) : 0;
+      const leftInset = sideBounds?.width && sideBounds.height ? Math.max(0, Math.ceil(sideBounds.right - canvasBounds.left)) : 0;
+      selectionToolbarSize.current.leftInset = leftInset;
       const search = searchBounds?.width && searchBounds.height ? { left: searchBounds.left - canvasBounds.left,
         right: searchBounds.right - canvasBounds.left, bottom: searchBounds.bottom - canvasBounds.top } : undefined;
       if (toolbar) {
+        const sideSpace = `${leftInset}px`;
+        if (toolbar.style.getPropertyValue('--selection-toolbar-side-inset') !== sideSpace) {
+          toolbar.style.setProperty('--selection-toolbar-side-inset', sideSpace);
+        }
         const { offsetWidth: width, offsetHeight: height } = toolbar;
-        selectionToolbarSize.current = { width, height, topInset, bottomInset, search };
+        selectionToolbarSize.current = { width, height, topInset, bottomInset, leftInset, search };
       }
       if (hasCommentPins) {
-        commentPinObstacles.current = [topBounds, searchBounds, bottomBounds].flatMap(box => box?.width && box.height
+        commentPinObstacles.current = [topBounds, searchBounds, bottomBounds, sideBounds].flatMap(box => box?.width && box.height
           ? [{ x: box.left - canvasBounds.left, y: box.top - canvasBounds.top, width: box.width, height: box.height }]
           : []);
         commentPinsNeedPosition.current = true;
@@ -3486,9 +3496,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (topControls) observer.observe(topControls);
     if (searchControls) observer.observe(searchControls);
     if (bottomControls) observer.observe(bottomControls);
+    if (sideControls) observer.observe(sideControls);
     measure();
     return () => observer.disconnect();
-  }, [selectionToolbarKey, hasCommentPins, props.selectionToolbarTopBoundary, props.selectionToolbarSearchBoundary, props.selectionToolbarBottomBoundary]);
+  }, [selectionToolbarKey, hasCommentPins, props.selectionToolbarTopBoundary, props.selectionToolbarSearchBoundary, props.selectionToolbarBottomBoundary, props.selectionToolbarSideBoundary]);
 
   useEffect(() => {
     if (interaction.current?.kind === 'erase' && (props.tool !== 'eraser' || !props.canEdit)) {

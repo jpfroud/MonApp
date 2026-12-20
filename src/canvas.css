@@ -132,7 +132,7 @@
 }
 
 .monapp-canvas__selection-toolbar:has(> .selection-formatting--member) {
-  max-width: calc(100% - 16px);
+  max-width: calc(100% - 16px - var(--selection-toolbar-side-inset, 0px));
 }
 
 .selection-formatting .sticky-toolbar-move { cursor: grab; touch-action: none; user-select: none; }

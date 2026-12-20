@@ -591,6 +591,7 @@ export interface CanvasProps {
   selectionToolbarTopBoundary?: RefObject<HTMLDivElement | null>;
   selectionToolbarSearchBoundary?: RefObject<HTMLDivElement | null>;
   selectionToolbarBottomBoundary?: RefObject<HTMLDivElement | null>;
+  selectionToolbarSideBoundary?: RefObject<HTMLDivElement | null>;
   tool: Tool;
   shape?: ShapeKind;
   peers?: readonly Presence[];

@@ -213,6 +213,7 @@ test('la pastille quitte la tabulation dès que la note sort entièrement du can
   const trigger = pin(page, first);
   await expect(trigger).toBeVisible();
   await expect(trigger).toHaveAttribute('tabindex', '0');
+  await expect.poll(async () => Boolean(await paintedBounds(canvas, first.fill)) && Boolean(await paintedBounds(canvas, second.fill))).toBe(true);
   const surface = await canvas.boundingBox();
   const before = await paintedBounds(canvas, first.fill);
   const witness = await paintedBounds(canvas, second.fill);
