@@ -32,7 +32,7 @@ Retour utilisateur du 15 décembre 2026. La barre doit être familière à la s�
 
 La palette de remplissage et l'outil de création des post-it donnent accès à 24 teintes standard. Les huit teintes historiques restent immédiatement visibles et **Plus de couleurs** déplie seize teintes complémentaires, dont le jaune déjà utilisé comme fond implicite. Les noms sont identiques dans la barre flottante, les propriétés et le filtre de recherche. Au clavier, le premier choix ou la teinte active reçoit le focus à l'ouverture du groupe et Échap replie ce groupe. La palette n'élargit pas la barre fermée. Les groupes supplémentaires et les teintes personnelles restent compacts, avec un accès tactile vérifié. Au moment de créer une note, la palette permet le clic, le clavier et le glisser comme pour les teintes historiques. L'édition et l'annulation gardent les effets des opérations existantes. Les visiteurs conservent leurs huit teintes et les capacités actuelles. [Nombre de teintes des post-it dans Miro](https://help.miro.com/hc/en-us/articles/360017572374-Colors)
 
-## Palette personnelle à couvrir
+## Palette personnelle
 
 Une personne enregistre une teinte depuis **Couleur personnalisée** et la retrouve sur un autre tableau une fois connectée au même compte. La palette peut être consultée avant d’appliquer une teinte à un objet modifiable. Remplacer ou retirer une teinte de la palette agit sur les choix futurs. Le remplissage confirmé des objets du tableau garde sa propre valeur. [Couleurs mémorisées dans Mural](https://support.mural.co/s/article/choose-custom-colors)
 
