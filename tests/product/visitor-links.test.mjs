@@ -170,6 +170,11 @@ test('a guest pen checks bounds and workshop policy while retaining an independe
     return { cookie: admission.cookie, visit: issued.data.link.id, scope: await f.contributionScope(admission.cookie, issued.data.link.id), pen: '1' };
   }
   const [writer, peer] = await Promise.all([openGuest(), openGuest()]);
+  for (const method of ['GET', 'PUT']) {
+    const response = await f.call('/api/account/color-palette', { cookie: writer.cookie, account: owner.id, method,
+      ...(method === 'PUT' && { body: { colors: ['#123456'], revision: 0 } }) });
+    assert.equal(response.status, 401);
+  }
   const initial = (await f.call(visitorBoard, writer)).data;
   assert.deepEqual(initial.contribution.pen, { writable: true, history: { undo: false, redo: false } });
   const stroke = { id: randomUUID(), type: 'pen', x: 79, y: 30, w: 80, h: 25, strokeWidth: 2.5, color: '#8065e9',

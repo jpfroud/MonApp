@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { request as send } from 'node:http';
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { createStore } from '../../server/store.mjs';
+import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { oidcOptions } from '../../server/oidc.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
@@ -26,12 +29,18 @@ async function fixture(t, options = {}) {
     redirectUri: origin + login + 'callback', metadataChanges: options.metadata });
   let time = Date.now();
   const database = await temporaryDatabase();
+  if (options.rollingWithRegistry) {
+    createStore(database.path).close();
+    const db = new DatabaseSync(database.path);
+    try { db.exec(organizationSsoPolicySchema); }
+    finally { db.close(); }
+  }
   const prior = process.env.NODE_ENV;
   let app;
   t.after(async () => { await app?.close(); await database.close(); });
   process.env.NODE_ENV = 'test';
   try {
-    app = await startServer(database.path, { secureCookies: true, oidcTest: { env, now: () => time,
+    app = await startServer(database.path, { secureCookies: true, ...(options.rollingWithRegistry && { rollingAsset: () => undefined }), oidcTest: { env, now: () => time,
       fetch: (url, init) => new URL(url).pathname === '/realm/userinfo' && options.info
         ? options.info(init) : provider.fetch(url, init) } });
   } finally {
@@ -39,13 +48,13 @@ async function fixture(t, options = {}) {
     else process.env.NODE_ENV = prior;
   }
 
-  function call(path, cookie, body, requestOrigin = origin) {
-    const headers = { host: new URL(origin).host };
+  function call(path, cookie, body, requestOrigin = origin, extraHeaders = {}, method) {
+    const headers = { host: new URL(origin).host, ...extraHeaders };
     if (cookie) headers.Cookie = cookie;
     const data = body === undefined ? undefined : JSON.stringify(body);
     if (data) Object.assign(headers, { 'Content-Type': 'application/json', Origin: requestOrigin });
     return new Promise((resolve, reject) => {
-      const request = send(app.url + path, { method: data ? 'POST' : 'GET', headers }, response => {
+      const request = send(app.url + path, { method: method ?? (data ? 'POST' : 'GET'), headers }, response => {
         let contents = '';
         response.setEncoding('utf8');
         response.on('data', chunk => { contents += chunk; });
@@ -208,4 +217,22 @@ test('unverified address collision needs a fresh proof of the same subject and t
     assert.equal(association.status, 200);
     assert.deepEqual(association.data, local.data);
   }
+});
+
+test('OIDC accounts retain private palette through a new session on the extended rolling schema', async t => {
+  const { call, ready, complete } = await fixture(t, { rollingWithRegistry: true });
+  const user = await complete(await ready());
+  assert.equal(user.status, 200);
+  const palettePath = '/api/account/color-palette';
+  const pin = { 'X-MonApp-Account': user.data.user.id };
+  const value = { colors: ['#ffcc11'], revision: 1 };
+  assert.deepEqual((await call(palettePath, user.session, undefined, origin, pin)).data, { colors: [], revision: 0 });
+  assert.deepEqual((await call(palettePath, user.session, { ...value, revision: 0 }, origin, pin, 'PUT')).data, value);
+  const returning = await complete(await ready('Member', { name: 'Changement', email: 'autre@example.test' }));
+  assert.equal(returning.data.user.id, user.data.user.id);
+  assert.deepEqual((await call(palettePath, returning.session, undefined, origin, pin)).data, value);
+  const other = await complete(await ready('Other', { name, email: 'autre@example.test', email_verified: true }));
+  assert.notEqual(other.data.user.id, user.data.user.id);
+  assert.equal((await call(palettePath, other.session, undefined, origin, pin)).status, 403);
+  assert.deepEqual((await call(palettePath, other.session, undefined, origin, { 'X-MonApp-Account': other.data.user.id })).data, { colors: [], revision: 0 });
 });

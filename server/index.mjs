@@ -933,6 +933,16 @@ export function createMonAppServer({
     }
 
     const { user, hash } = auth.requireSession(request);
+    if (path === '/api/account/color-palette') {
+      if (url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
+      const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+      if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+        throw new RequestError(403, 'color_palette_account_changed', 'Rouvrez la palette avec le compte actif.');
+      }
+      if (method === 'GET') return json(response, 200, store.accountColorPalette.read(user.id, hash));
+      const input = await readJson(request, false, 1024);
+      return json(response, 200, store.accountColorPalette.replace(user.id, hash, input));
+    }
     if (path === '/api/auth/sessions' && method === 'GET') {
       return json(response, 200, store.sessions(user.id, hash, sessionQuery(url.searchParams)));
     }

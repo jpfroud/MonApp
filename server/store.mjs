@@ -2,7 +2,8 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { accountColorPaletteSchema } from './account-color-palette-schema.mjs';
+import { accountColorPaletteSchema, installAccountColorPaletteTable } from './account-color-palette-schema.mjs';
+import { createAccountColorPalette } from './account-color-palette.mjs';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, invalid, isFormattingUpdate, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
@@ -447,6 +448,100 @@ function runTransaction(db, work, mode = 'IMMEDIATE') {
   }
 }
 
+function installSchema(db, transaction, audienceQuizRankingEnabled) {
+  db.exec(schema + workshopSchema + versionSchema + versionReplaySchema + privateWorkshopSchema + noteAuthorAttributionSchema + notificationSchema
+    + cardAssignmentNotificationSchema
+    + accessRequestSchema + organizationSchema + commentFollowSchema + organizationAuditSchema + organizationDiscoverySchema
+    + boardClassificationSchema + organizationDiscoveryScheduleSchema + organizationClassificationAutomationSchema + scimDirectorySchema + scimGroupsSchema
+    + boardGroupGrantsSchema + spaceGroupGrantsSchema + boardSpaceMoveSchema + activityMaterializationsSchema + versionEmbedSchema + liveBoardEmbedSchema
+    + noteClusterSchema + backfillDraftScopes + boardReadGrantSchema + boardNoteGrantSchema + visitorSchema + organizationVisitorPolicySchema
+    + noteLastEditorSchema);
+  transaction(() => db.exec(stickyReactionsSchema));
+  transaction(() => {
+    initializeFacilitatorLocks(db);
+    initializeWorkshopTools(db);
+  });
+  const hasAuthMethod = db.prepare("SELECT 1 FROM pragma_table_info('session_metadata') WHERE name = 'auth_method'");
+  if (!hasAuthMethod.get()) transaction(() => {
+    if (!hasAuthMethod.get()) db.exec("ALTER TABLE session_metadata ADD COLUMN auth_method TEXT CHECK (auth_method IN ('password', 'oidc'))");
+  });
+  const hasOidcProofColumn = db.prepare("SELECT 1 FROM pragma_table_info('session_oidc_proofs') WHERE name = ?");
+  const oidcProofColumns = [
+    ['auth_time', 'INTEGER CHECK (auth_time >= 0)'],
+    ...['profile_fingerprint', 'subject_fingerprint'].map(column =>
+      [column, `TEXT CHECK (length(${column}) = 64 AND ${column} NOT GLOB '*[^0-9a-f]*')`]),
+  ];
+  if (oidcProofColumns.some(([column]) => !hasOidcProofColumn.get(column))) transaction(() => {
+    for (const [column, definition] of oidcProofColumns) {
+      if (!hasOidcProofColumn.get(column)) db.exec(`ALTER TABLE session_oidc_proofs ADD COLUMN ${column} ${definition}`);
+    }
+  });
+  initializeBoardReadGrantChangeFeed(db, transaction);
+  initializeNoteAuthorAttribution(db);
+  migrateNotificationKinds(db);
+  db.exec(commentRevisionSchema);
+  db.exec(boardDetailsSchema + librarySearchSchema + boardArchiveSchema + startViewSchema + boardAppearanceSchema + boardCanvasBoundsSchema + boardCoversSchema + stickyUnlockAllSchema
+    + timelineMilestoneSchema + boardBatchImportStagingSchema + boardTableFieldsSchema + boardTableSharedViewSchema);
+  db.exec(cardAssigneeSchema + deletedObjectSchema + documentSuggestionsSchema + presenterNoteSchema + presentationSequenceSchema + presentationOutlineSchema + roomChatSchema);
+  db.exec(cardDependencySchema + cardMirrorSchema + frameStageSchema + activitiesSchema + boardAttachmentsSchema + attachmentPageReceiptSchema
+    + attachmentTranscriptSchema + frameHierarchySchema);
+  transaction(() => db.exec(boardRetentionSchema));
+  transaction(() => {
+    initializeBoardSyncedCopies(db);
+    db.exec(syncedTablePresentationSchema);
+  });
+  migrateActivities(db);
+  db.exec(activityAudienceSchema + connectorStepReceiptSchema + presentationQuizSchema + organizationActivityAudienceSchema);
+  transaction(() => migratePresentationQuizTiming(db));
+  if (audienceQuizRankingEnabled) transaction(() => {
+    db.exec(activityAudienceRankingSchema);
+    initializeGuestQuizProofBundles(db);
+  });
+  transaction(() => {
+    db.exec(boardRichTextSchema + boardRichTableCellsSchema + tableCopyRecoverySchema + imageCropStoreSchema + gridAreaSchema + shapeRotationSchema);
+    initializeVersionShapeFormats(db);
+  });
+  db.exec(boardInviteSchema);
+}
+
+function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
+  const reference = new DatabaseSync(':memory:');
+  try {
+    installSchema(reference, work => runTransaction(reference, work), audienceQuizRankingEnabled);
+    if (includeOrganizationSso) reference.exec(organizationSsoPolicySchema);
+    const legacySchema = schemaDefinition(reference);
+    reference.exec(accountColorPaletteSchema);
+    return { legacySchema, paletteSchema: schemaDefinition(reference) };
+  } finally { reference.close(); }
+}
+
+// Only the explicit maintenance command calls this operation on the shared database.
+// A reader/backup can use the same check without ever executing DDL on the inspected file.
+export function inspectAccountColorPaletteMigration(db, { requireWal = true } = {}) {
+  const organizationSso = openOrganizationSsoPolicyRegistry(db, { allowEnforced: true, includeDisabled: true });
+  const ranking = Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name = 'board_presentation_quiz_guest_run_uses'").get());
+  const { legacySchema, paletteSchema } = expectedRollingSchemas(ranking, Boolean(organizationSso));
+  const installed = schemaDefinition(db);
+  if ((requireWal && db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal')
+    || db.prepare('PRAGMA user_version').get().user_version !== 0
+    || (installed !== legacySchema && installed !== paletteSchema)) throw rollingSchemaError();
+  return { hasPalette: installed === paletteSchema, paletteSchema };
+}
+
+export function installAccountColorPaletteMigration(db) {
+  return runTransaction(db, () => {
+    const { hasPalette, paletteSchema } = inspectAccountColorPaletteMigration(db);
+    if (hasPalette) return false;
+    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
+    db.exec(accountColorPaletteSchema);
+    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + 1
+      || schemaDefinition(db) !== paletteSchema
+      || db.prepare("PRAGMA quick_check('account_color_palettes')").get().quick_check !== 'ok'
+      || db.prepare("PRAGMA foreign_key_check('account_color_palettes')").get()) throw rollingSchemaError();
+    return true;
+  });
+}
+
 export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Date.now } = {}, deletedObjectOptions, {
   visitorLinksEnabled = false, visitorContributionEnabled = false, activityAudienceEnabled = false,
   audienceQuizRankingEnabled = false, directoryScope = null,
@@ -474,62 +569,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let flushCanvasWritesBeforeTransaction;
   let checkRollingVersion;
 
-  function installSchema(db, transaction) {
-    db.exec(schema + workshopSchema + versionSchema + versionReplaySchema + privateWorkshopSchema + noteAuthorAttributionSchema + notificationSchema
-      + cardAssignmentNotificationSchema
-      + accessRequestSchema + organizationSchema + commentFollowSchema + organizationAuditSchema + organizationDiscoverySchema
-      + boardClassificationSchema + organizationDiscoveryScheduleSchema + organizationClassificationAutomationSchema + scimDirectorySchema + scimGroupsSchema
-      + boardGroupGrantsSchema + spaceGroupGrantsSchema + boardSpaceMoveSchema + activityMaterializationsSchema + versionEmbedSchema + liveBoardEmbedSchema
-      + noteClusterSchema + backfillDraftScopes + boardReadGrantSchema + boardNoteGrantSchema + visitorSchema + organizationVisitorPolicySchema
-      + noteLastEditorSchema);
-    transaction(() => db.exec(stickyReactionsSchema));
-    transaction(() => {
-      initializeFacilitatorLocks(db);
-      initializeWorkshopTools(db);
-    });
-    const hasAuthMethod = db.prepare("SELECT 1 FROM pragma_table_info('session_metadata') WHERE name = 'auth_method'");
-    if (!hasAuthMethod.get()) transaction(() => {
-      if (!hasAuthMethod.get()) db.exec("ALTER TABLE session_metadata ADD COLUMN auth_method TEXT CHECK (auth_method IN ('password', 'oidc'))");
-    });
-    const hasOidcProofColumn = db.prepare("SELECT 1 FROM pragma_table_info('session_oidc_proofs') WHERE name = ?");
-    const oidcProofColumns = [
-      ['auth_time', 'INTEGER CHECK (auth_time >= 0)'],
-      ...['profile_fingerprint', 'subject_fingerprint'].map(column =>
-        [column, `TEXT CHECK (length(${column}) = 64 AND ${column} NOT GLOB '*[^0-9a-f]*')`]),
-    ];
-    if (oidcProofColumns.some(([column]) => !hasOidcProofColumn.get(column))) transaction(() => {
-      for (const [column, definition] of oidcProofColumns) {
-        if (!hasOidcProofColumn.get(column)) db.exec(`ALTER TABLE session_oidc_proofs ADD COLUMN ${column} ${definition}`);
-      }
-    });
-    initializeBoardReadGrantChangeFeed(db, transaction);
-    initializeNoteAuthorAttribution(db);
-    migrateNotificationKinds(db);
-    db.exec(commentRevisionSchema);
-    db.exec(boardDetailsSchema + librarySearchSchema + boardArchiveSchema + startViewSchema + boardAppearanceSchema + boardCanvasBoundsSchema + boardCoversSchema + stickyUnlockAllSchema
-      + timelineMilestoneSchema + boardBatchImportStagingSchema + boardTableFieldsSchema + boardTableSharedViewSchema);
-    db.exec(cardAssigneeSchema + deletedObjectSchema + documentSuggestionsSchema + presenterNoteSchema + presentationSequenceSchema + presentationOutlineSchema + roomChatSchema);
-    db.exec(cardDependencySchema + cardMirrorSchema + frameStageSchema + activitiesSchema + boardAttachmentsSchema + attachmentPageReceiptSchema
-      + attachmentTranscriptSchema + frameHierarchySchema);
-    transaction(() => db.exec(boardRetentionSchema));
-    transaction(() => {
-      initializeBoardSyncedCopies(db);
-      db.exec(syncedTablePresentationSchema);
-    });
-    migrateActivities(db);
-    db.exec(activityAudienceSchema + connectorStepReceiptSchema + presentationQuizSchema + organizationActivityAudienceSchema);
-    transaction(() => migratePresentationQuizTiming(db));
-    if (audienceQuizRankingEnabled) transaction(() => {
-      db.exec(activityAudienceRankingSchema);
-      initializeGuestQuizProofBundles(db);
-    });
-    transaction(() => {
-      db.exec(boardRichTextSchema + boardRichTableCellsSchema + tableCopyRecoverySchema + imageCropStoreSchema + gridAreaSchema + shapeRotationSchema);
-      initializeVersionShapeFormats(db);
-    });
-    db.exec(boardInviteSchema);
-  }
-
   try {
     if (rolling) db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}; PRAGMA foreign_keys = ON;
       PRAGMA synchronous = FULL; PRAGMA query_only = ON;`);
@@ -544,37 +583,31 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (readGrantSsoPolicies?.hasEnforcedPolicies) ssoRegistry = readGrantSsoPolicies;
     if (rolling) {
       // Only a private in-memory database may run migrations during a handover.
-      const reference = new DatabaseSync(':memory:');
-      try {
-        installSchema(reference, work => runTransaction(reference, work));
-        if (readGrantSsoPolicies) reference.exec(organizationSsoPolicySchema);
-        const legacySchema = schemaDefinition(reference);
-        reference.exec(accountColorPaletteSchema);
-        const paletteSchema = schemaDefinition(reference);
-        transaction(() => {
-          const installedSchema = schemaDefinition(db);
-          if (db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal'
-            || (installedSchema !== legacySchema && installedSchema !== paletteSchema)) throw rollingSchemaError();
-          const schemaVersion = db.prepare('PRAGMA schema_version');
-          const userVersion = db.prepare('PRAGMA user_version');
-          let expected = schemaVersion.get().schema_version;
-          let hasPalette = installedSchema === paletteSchema;
-          checkRollingVersion = () => {
-            if (userVersion.get().user_version !== 0) throw rollingSchemaError();
-            const current = schemaVersion.get().schema_version;
-            if (current === expected) return;
-            // Admit exactly one known additive transition after the legacy server has drained.
-            // All other changes, including undoing this transition, still invalidate the store.
-            if (hasPalette || current !== expected + 1 || schemaDefinition(db) !== paletteSchema) throw rollingSchemaError();
-            expected = current;
-            hasPalette = true;
-          };
-          checkRollingVersion();
-        }, 'DEFERRED');
-      } finally {
-        reference.close();
-      }
-    } else installSchema(db, transaction);
+      const { legacySchema, paletteSchema } = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
+      transaction(() => {
+        const installedSchema = schemaDefinition(db);
+        if (db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal'
+          || (installedSchema !== legacySchema && installedSchema !== paletteSchema)) throw rollingSchemaError();
+        const schemaVersion = db.prepare('PRAGMA schema_version');
+        const userVersion = db.prepare('PRAGMA user_version');
+        let expected = schemaVersion.get().schema_version;
+        let hasPalette = installedSchema === paletteSchema;
+        checkRollingVersion = () => {
+          if (userVersion.get().user_version !== 0) throw rollingSchemaError();
+          const current = schemaVersion.get().schema_version;
+          if (current === expected) return;
+          // Admit exactly one known additive transition after the legacy server has drained.
+          // All other changes, including undoing this transition, still invalidate the store.
+          if (hasPalette || current !== expected + 1 || schemaDefinition(db) !== paletteSchema) throw rollingSchemaError();
+          expected = current;
+          hasPalette = true;
+        };
+        checkRollingVersion();
+      }, 'DEFERRED');
+    } else {
+      installSchema(db, transaction, audienceQuizRankingEnabled);
+      transaction(() => installAccountColorPaletteTable(db));
+    }
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
@@ -4816,6 +4849,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       discoveryExecutor?.close();
       db.close();
     },
+    accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight,
     directoryGroups(organizationId, userId, cursor, principal) {
       return transaction(() => {

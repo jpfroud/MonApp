@@ -1,0 +1,48 @@
+import { lstat } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { inspectAccountColorPaletteMigration, installAccountColorPaletteMigration } from '../server/store.mjs';
+import { backupMonApp } from './backup.mjs';
+
+function verifyDatabase(path, requireWal) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    db.exec('PRAGMA busy_timeout = 2500; PRAGMA foreign_keys = ON; BEGIN');
+    const inspected = inspectAccountColorPaletteMigration(db, { requireWal });
+    const integrity = db.prepare('PRAGMA quick_check').all();
+    if (integrity.length !== 1 || integrity[0].quick_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
+      throw new Error('La base SQLite ne passe pas le contrôle d’intégrité.');
+    }
+    db.exec('COMMIT');
+    return inspected.hasPalette;
+  } finally { db.close(); }
+}
+
+export async function migrateAccountColorPalette(database, backup, { legacyDrained = false } = {}) {
+  if (!legacyDrained) throw new Error('Confirmez le retrait des anciennes instances avant la migration.');
+  const source = resolve(database);
+  const archive = resolve(backup);
+  if (source === archive || !(await lstat(source)).isFile()) throw new Error('Fichiers de migration invalides.');
+  const installed = verifyDatabase(source, true);
+  // Even a retried invocation must verify the live database. No second migration is needed.
+  if (installed) return { migrated: false };
+  await backupMonApp(source, archive);
+  verifyDatabase(archive, false);
+  const db = new DatabaseSync(source);
+  try {
+    db.exec('PRAGMA busy_timeout = 2500; PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;');
+    return { migrated: installAccountColorPaletteMigration(db) };
+  } finally { db.close(); }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { values } = parseArgs({ options: { db: { type: 'string' }, backup: { type: 'string' }, 'legacy-drained': { type: 'boolean' } } });
+  if (!values.db || !values.backup || !values['legacy-drained']) {
+    throw new Error('Usage: node scripts/migrate-account-color-palette.mjs --db <SQLite> --backup <nouvelle copie> --legacy-drained');
+  }
+  process.umask(0o007);
+  const { migrated } = await migrateAccountColorPalette(values.db, values.backup, { legacyDrained: values['legacy-drained'] });
+  console.log(migrated ? 'Palette personnelle activée après sauvegarde vérifiée.' : 'Palette personnelle déjà activée.');
+}

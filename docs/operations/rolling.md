@@ -41,10 +41,20 @@ Pour la seconde étape, reconstruire le manifeste d’entrée avec le digest de 
 
 ## Contrat de compatibilité
 
-Pour le moment, admettre seulement des binaires compatibles avec le **même schéma physique** et le même protocole des données. Tester le nouveau lecteur sur les données précédentes, puis le lecteur précédent sur les écritures nouvelles. Le démarrage roulant construit son schéma attendu en mémoire et refuse une divergence, un index de recherche obsolète ou un changement de version de schéma. Les changements de structure même additifs demandent actuellement une fenêtre séparée. Ne jamais modifier les tables pendant le recouvrement. Vérifier les règles de retour arrière métier avant d’activer de nouveaux types de données.
+Pour le moment, admettre seulement des binaires compatibles avec le **même schéma physique** et le même protocole des données. Tester le nouveau lecteur sur les données précédentes, puis le lecteur précédent sur les écritures nouvelles. Le démarrage roulant construit son schéma attendu en mémoire et refuse une divergence, un index de recherche obsolète ou un changement de version de schéma. Les changements de structure même additifs demandent une fenêtre séparée, avec l’exception bornée de la table de palette décrite ci-dessous. Ne jamais modifier les tables pendant un recouvrement avec un processus incompatible. Vérifier les règles de retour arrière métier avant d’activer de nouveaux types de données.
 
 Les sessions persistantes restent en base. Les demandes OIDC en cours sont transmises une fois par socket privée sous enveloppe chiffrée, avec vérification de la configuration du fournisseur. Une modification du secret ou du fournisseur doit être planifiée séparément. La présence, les appels et certaines animations d’atelier en mémoire ne sont pas transférés. Vérifier sur le cluster la reconnexion des navigateurs, les parcours utilisés par le site et la disponibilité de la Route pendant le remplacement des pods.
 
-### Préparation de la palette personnelle
+### Activation de la palette personnelle
 
-Le paquet de transition reconnaît les deux schémas exacts prévus pour la palette personnelle. Le second contient uniquement une table de palette supplémentaire. Ce paquet ne procède à aucune migration sur le volume et ne propose pas encore de palette persistante. Le passage roulant et le retour vers `55ff74e` restent possibles sur la base historique. La migration de la palette fera l'objet d'une étape de livraison distincte, après qualification et retrait effectif des versions historiques. Après cette migration, le paquet de transition devient la version de repli roulante. [Contrat de transition](../../specs/001-tableau-collaboratif/palette-personnelle-transition.md)
+Le paquet de transition reconnaît les deux schémas exacts prévus pour la palette personnelle. Le second contient uniquement une table de palette supplémentaire. Le passage roulant et le retour vers `55ff74e` restent possibles sur la base historique, tant que la table supplémentaire n'est pas créée.
+
+Pour activer la palette de compte sur une installation roulante, déployer et qualifier le paquet de transition, puis la version contenant le service. Vérifier la fin du déploiement et le retrait effectif de tous les anciens processus incompatibles avec la table de palette. Jusqu'à cette activation, les contrôles de couleur habituels restent disponibles et la palette personnelle n'enregistre rien. Dans le conteneur de la nouvelle version, avec le même montage et le même compte de service, exécuter la commande suivante en adaptant le chemin de sauvegarde à un fichier inexistant sur le volume. Elle vérifie la base et la sauvegarde avant de créer la table. Aucun redémarrage de l'instance roulante n'est requis.
+
+```sh
+node scripts/migrate-account-color-palette.mjs --db "$MONAPP_DB" --backup /var/lib/monapp/monapp-avant-palette.sqlite --legacy-drained
+```
+
+Si la commande est relancée après succès, elle vérifie la base et confirme que l'activation est déjà effectuée. La confirmation `--legacy-drained` suppose une vérification préalable du retrait de `55ff74e` et de toute version antérieure. Après activation, le paquet de transition devient la version de repli roulante. Il conserve les palettes dans la sauvegarde monofichier et le volume. Ne jamais retirer la table pour revenir à une version incompatible.
+
+En mode classique, le démarrage de la version qui contient le service installe automatiquement la table. Sauvegarder le volume et arrêter l'ancienne instance avant ce démarrage. [Contrat de transition](../../specs/001-tableau-collaboratif/palette-personnelle-transition.md)

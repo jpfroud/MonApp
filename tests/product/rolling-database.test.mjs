@@ -97,6 +97,7 @@ test('rolling bridge recognizes only the planned single additive palette table a
   const { open, path } = await fixture(t);
   createStore(path).close();
   const db = open(file => new DatabaseSync(file));
+  db.exec('DROP TABLE account_color_palettes');
   const before = db.prepare('PRAGMA schema_version').get().schema_version;
   const first = open(rolling);
   const second = open(rolling);
@@ -152,12 +153,13 @@ test('rolling bridge refuses an imitation palette, extra DDL, or a skipped schem
     await t.test(name, async child => {
       const { open, path } = await fixture(child);
       createStore(path).close();
+      const db = open(file => new DatabaseSync(file));
+      db.exec('DROP TABLE account_color_palettes');
       const before = open(rolling);
       const user = before.createUser('Recette', 'deny@example.test', 'fixture');
       const board = before.createBoard(user.id, 'Refus');
       const scope = before.snapshot(board.id, user.id).draftScope;
       const operation = { id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'sticky', text: 'Interdit', x: 10, y: 20, w: 120, h: 100 } };
-      const db = open(file => new DatabaseSync(file));
       db.exec(sql);
       assert.equal(before.isDatabaseReady(), false);
       assert.throws(() => before.applyOperation(board.id, user.id, operation, scope), incompatible);
