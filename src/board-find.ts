@@ -1,7 +1,7 @@
 import type { BoardObject } from './model';
 import { chartSearchText } from './board-chart-view';
 import { boardDocumentPreview } from './board-document-preview';
-import { objectBodyFill } from './canvas-object-style';
+import { canonicalFillColor, objectBodyFill } from './canvas-object-style';
 
 export const searchableObjectTypes = ['sticky', 'text', 'rect', 'ellipse', 'card', 'frame', 'connector', 'arrow', 'line', 'code', 'document', 'chart', 'video'] as const;
 export type SearchableObjectType = typeof searchableObjectTypes[number];
@@ -9,11 +9,7 @@ export type TextSearchType = SearchableObjectType | 'all';
 
 export function stickySearchColor(object: BoardObject) {
   if (object.type !== 'sticky') return;
-  const fill = objectBodyFill(object).trim().toLowerCase();
-  if (!/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/u.test(fill)) return fill;
-  const hex = fill.slice(1);
-  const expanded = hex.length <= 4 ? Array.from(hex, digit => digit + digit).join('') : hex;
-  return `#${expanded.length === 8 && expanded.endsWith('ff') ? expanded.slice(0, 6) : expanded}`;
+  return canonicalFillColor(objectBodyFill(object));
 }
 
 export function textSearchPattern(query: string, matchCase: boolean, wholeWord: boolean) {

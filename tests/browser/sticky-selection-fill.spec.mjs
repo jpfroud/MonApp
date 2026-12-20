@@ -4,6 +4,56 @@ import { registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
+test('equivalent white fills share one active swatch without rewriting either note', async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 840 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Anne Teinte identique');
+  const first = { id: randomUUID(), type: 'sticky', text: 'Blanc court', x: -210, y: -70, w: 138, h: 96, fill: '#fff' };
+  const second = { ...first, id: randomUUID(), text: 'Blanc long', x: 60, fill: '#ffffff' };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Couleurs équivalentes', objects: [first, second] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = `/api/boards/${board.id}`;
+  const read = async () => (await (await page.request.get(path)).json());
+  const before = await read();
+  expect(before.objects.map(object => object.fill).sort()).toEqual(['#fff', '#ffffff']);
+  const startView = { x: 0, y: 0, zoom: 1 };
+  expect((await page.request.put(path + '/start-view', { data: startView })).ok()).toBe(true);
+  let view;
+  const writes = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== path + '/live') return;
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'view') view = message.view;
+      if (message.type.startsWith('op')) writes.push(message);
+    });
+  });
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect.poll(() => view).toMatchObject(startView);
+  const closePanel = button(page, 'Fermer le volet');
+  if (await closePanel.isVisible()) await closePanel.click();
+  const canvas = page.getByTestId('board-canvas');
+  const bounds = await canvas.boundingBox();
+  await canvas.click({ position: { x: bounds.width / 2 + first.x + first.w / 2, y: bounds.height / 2 + first.y + first.h / 2 } });
+  await canvas.click({ position: { x: bounds.width / 2 + second.x + second.w / 2, y: bounds.height / 2 + second.y + second.h / 2 }, modifiers: ['Shift'] });
+  const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  const trigger = button(toolbar, 'Couleur des post-it');
+  await expect(trigger).toHaveAccessibleDescription('Couleur actuelle blanc.');
+  await trigger.click();
+  const white = button(toolbar, 'Appliquer la couleur Blanc');
+  await expect(white).toHaveAttribute('aria-pressed', 'true');
+  await white.click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  expect((await read()).revision).toBe(before.revision);
+  await trigger.click();
+  await button(toolbar, 'Appliquer la couleur Menthe').click();
+  await expect.poll(async () => (await read()).revision).toBe(before.revision + 2);
+  expect(writes).toHaveLength(1);
+  expect((await read()).objects.map(object => object.fill)).toEqual(['#bde9e1', '#bde9e1']);
+});
+
 test('one palette changes compatible notes together and restores their exact mixed fills', async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 840 });
   await page.emulateMedia({ reducedMotion: 'reduce' });

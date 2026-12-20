@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ChevronDown, Palette } from 'lucide-react';
+import { canonicalFillColor } from './canvas-object-style';
 
 export const boardColorSwatches = [
   { value: '#bde9e1', label: 'Menthe' }, { value: '#f9e1a9', label: 'Sable' },
@@ -8,26 +9,32 @@ export const boardColorSwatches = [
   { value: '#ffffff', label: 'Blanc' }, { value: '#c9d3e1', label: 'Gris' },
 ];
 
-export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, propertyValue }: {
+export function boardColorName(value: string) {
+  const color = canonicalFillColor(value);
+  return boardColorSwatches.find(swatch => swatch.value === color)?.label ?? (color === '#fff1a5' ? 'Jaune' : undefined);
+}
+
+export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, shape = false, propertyValue }: {
   activeColor: string | null;
   onChoose: (color: string) => void;
   disabled?: boolean;
   multiple?: boolean;
+  shape?: boolean;
   open: boolean;
   setOpen: (open: boolean) => void;
   propertyValue?: string;
 }) {
   const inProperties = propertyValue !== undefined;
-  const title = inProperties ? 'Couleur' : multiple ? 'Couleur des post-it' : 'Couleur du post-it';
+  const title = inProperties ? 'Couleur' : shape ? 'Couleur de remplissage' : multiple ? 'Couleur des post-it' : 'Couleur du post-it';
   const id = useId();
   const customId = useId();
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const customButton = useRef<HTMLButtonElement>(null);
   const [custom, setCustom] = useState(false);
-  const active = boardColorSwatches.find(swatch => swatch.value === activeColor);
+  const active = activeColor !== null ? boardColorName(activeColor) : undefined;
   const description = inProperties ? `Couleur actuelle ${propertyValue.toLowerCase()}.`
-    : active ? `Couleur actuelle ${active.label.toLowerCase()}.`
+    : active ? `Couleur actuelle ${active.toLowerCase()}.`
     : activeColor === null ? 'Plusieurs couleurs sont sélectionnées.' : 'Couleur personnalisée.';
   useLayoutEffect(() => {
     if (!open || disabled) {
@@ -146,10 +153,8 @@ export function PropertyColorControl({ fill, disabled, onChoose }: {
   onChoose: (color: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const color = fill.trim().toLowerCase();
-  const activeColor = color === '#fff' ? '#ffffff' : color;
-  const value = boardColorSwatches.find(swatch => swatch.value === activeColor)?.label
-    ?? (activeColor === '#fff1a5' ? 'Jaune' : activeColor);
+  const activeColor = canonicalFillColor(fill);
+  const value = boardColorName(activeColor) ?? activeColor;
   return <div className="property-color">
     <StickyColorControl activeColor={activeColor} disabled={disabled} open={open && !disabled} setOpen={setOpen}
       propertyValue={value} onChoose={onChoose}/>

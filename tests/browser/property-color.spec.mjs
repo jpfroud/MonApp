@@ -48,6 +48,7 @@ test('Properties shows the default yellow, returns keyboard focus and undoes one
     await selectFromSearch(page, note);
     const trigger = color(page);
     await expect(trigger).toHaveAccessibleDescription('Couleur actuelle jaune.');
+    await expect(button(page, 'Couleur du post-it')).toHaveAccessibleDescription('Couleur actuelle jaune.');
     await expect(trigger.locator('.sticky-color-chip')).toHaveCSS('background-color', 'rgb(255, 241, 165)');
     await expect(swatches(page)).toHaveCount(0);
     const snapshot = async () => (await (await page.request.get(`/api/boards/${boardId}`)).json());
@@ -128,8 +129,81 @@ test('changing and undoing a shape fill preserves its implicit or inherited outl
   }
 });
 
+test('the shape toolbar shows the true fill and keeps the outline through custom color and undo', async ({ page }) => {
+  const shape = { id: randomUUID(), type: 'ellipse', shape: 'ellipse', text: 'Décision couleur',
+    x: -90, y: -70, w: 180, h: 140, color: '#157a6e', strokeWidth: 7 };
+  const boardId = await importBoard(page, [shape]);
+  await openBoard(page, boardId);
+  await selectFromSearch(page, shape);
+  const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  const trigger = button(toolbar, 'Couleur de remplissage');
+  const palette = toolbar.getByRole('group', { name: 'Couleur de remplissage', exact: true });
+  const readShape = async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects.find(object => object.id === shape.id);
+  const before = await readShape();
+  await expect(trigger).toHaveAccessibleDescription('Couleur actuelle blanc.');
+  await expect(trigger.locator('.sticky-color-chip')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await trigger.press('Enter');
+  await expect(button(palette, 'Appliquer la couleur Blanc')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(palette).toHaveCount(0);
+  await trigger.click();
+  await button(palette, 'Couleur personnalisée').click();
+  const hex = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+  await expect(hex).toHaveValue('#ffffff');
+  await hex.fill('#345');
+  await hex.press('Enter');
+  await expect(trigger).toBeFocused();
+  await expect.poll(readShape).toEqual({ ...before, fill: '#334455' });
+  await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle #334455.');
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(readShape).toEqual({ ...before, fill: '#fff' });
+  await expect(trigger).toHaveAccessibleDescription('Couleur actuelle blanc.');
+  await trigger.click();
+  await button(palette, 'Appliquer la couleur Rose').click();
+  await expect.poll(readShape).toEqual({ ...before, fill: '#f5c8d3' });
+  await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle rose.');
+});
+
 test.describe('touch', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('the shape toolbar palette stays within the touch canvas', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const shape = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Rectangle tactile',
+      x: -90, y: -70, w: 180, h: 140, fill: '#9cf', stroke: '#186957' };
+    const boardId = await importBoard(page, [shape]);
+    const view = await page.request.put(`/api/boards/${boardId}/start-view`, { data: { x: 0, y: 0, zoom: 1 } });
+    expect(view.ok()).toBe(true);
+    await openBoard(page, boardId);
+    const closePanel = button(page, 'Fermer le volet');
+    if (await closePanel.isVisible()) await closePanel.click();
+    const canvas = page.getByTestId('board-canvas');
+    const bounds = await canvas.boundingBox();
+    await canvas.tap({ position: { x: bounds.width / 2, y: bounds.height / 2 } });
+    const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    const trigger = button(toolbar, 'Couleur de remplissage');
+    await expect(trigger).toBeVisible();
+    await trigger.tap();
+    const palette = toolbar.getByRole('group', { name: 'Couleur de remplissage', exact: true });
+    const swatch = button(palette, 'Appliquer la couleur Menthe');
+    const swatchBounds = await swatch.boundingBox();
+    expect(swatchBounds.height).toBeGreaterThanOrEqual(40);
+    expect(swatchBounds.x).toBeGreaterThanOrEqual(0);
+    expect(swatchBounds.x + swatchBounds.width).toBeLessThanOrEqual(390);
+    await button(palette, 'Couleur personnalisée').tap();
+    const hex = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+    await expect(hex).toHaveValue('#99ccff');
+    await hex.fill('#112233');
+    const apply = button(palette, 'Appliquer');
+    const applyBounds = await apply.boundingBox();
+    expect(applyBounds.x).toBeGreaterThanOrEqual(0);
+    expect(applyBounds.x + applyBounds.width).toBeLessThanOrEqual(390);
+    await apply.tap();
+    await expect(trigger).toBeFocused();
+    await expect.poll(async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects[0])
+      .toMatchObject({ id: shape.id, fill: '#112233', stroke: '#186957' });
+  });
 
   test('a narrow Properties palette changes the rectangle and ellipse and leaves custom fill available', async ({ page }) => {
     const rectangle = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Cadre horaire', x: -120, y: -70, w: 160, h: 110, fill: '#cbdcfa' };

@@ -46,6 +46,14 @@ export function objectBodyFill(object: BoardObject) {
   return object.fill ?? (object.type === 'sticky' ? object.color ?? '#fff1a5' : object.type === 'frame' ? '#ffffffc9' : '#fff');
 }
 
+export function canonicalFillColor(value: string) {
+  const fill = value.trim().toLowerCase();
+  if (!/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/u.test(fill)) return fill;
+  const hex = fill.slice(1);
+  const expanded = hex.length <= 4 ? Array.from(hex, digit => digit + digit).join('') : hex;
+  return `#${expanded.length === 8 && expanded.endsWith('ff') ? expanded.slice(0, 6) : expanded}`;
+}
+
 export function orderObjects(a: BoardObject, b: BoardObject) {
   if (a.type === 'frame' && b.type !== 'frame') return -1;
   if (b.type === 'frame' && a.type !== 'frame') return 1;

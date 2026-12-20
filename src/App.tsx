@@ -30,7 +30,7 @@ import type { DiagramBatchSubmission } from './DiagramBatchImport';
 import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameViewer';
 import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
 import BrushSettings from './BrushSettings';
-import SelectionColorSwatches, { boardColorSwatches as swatches, PropertyColorControl, StickyColorControl } from './SelectionColorSwatches';
+import SelectionColorSwatches, { boardColorName, boardColorSwatches as swatches, PropertyColorControl, StickyColorControl } from './SelectionColorSwatches';
 import CommentMentionField, { type CommentMention } from './CommentMentionField';
 import type { CommentFollowPreferences } from './CommentNotificationPreferences';
 import CommentRevisionActions from './CommentRevisionActions';
@@ -124,7 +124,7 @@ import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, conn
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { readCanvasWheelMode, saveCanvasWheelMode } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
-import { canvasInk, colorInput, objectBodyFill } from './canvas-object-style';
+import { canonicalFillColor, canvasInk, colorInput, objectBodyFill } from './canvas-object-style';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
@@ -2227,6 +2227,10 @@ function shapeOf(object: BoardObject): ShapeKind {
   return object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
 }
 
+function isSimpleFillShape(object: BoardObject) {
+  return isShape(object) && !isMindMapNode(object) && ['rectangle', 'rounded-rectangle', 'ellipse'].includes(shapeOf(object));
+}
+
 function objectLabel(object: BoardObject) {
   if (isMindMapNode(object)) return 'Nœud de carte mentale';
   if (isCardDependency(object)) return 'Dépendance de carte';
@@ -2363,8 +2367,9 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
     apply: <K extends StickyTypographyField>(field: K, value: NonNullable<BoardObject[K]>) => void };
   noteFills?: { activeColor: string | null; disabled: boolean; change: (value: string) => void };
 }) {
-  const activeColor = (object?.type === 'sticky' ? objectBodyFill(object)
-    : (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color).toLowerCase();
+  const simpleFillShape = Boolean(object && isSimpleFillShape(object));
+  const activeColor = canonicalFillColor(object && (object.type === 'sticky' || simpleFillShape) ? objectBodyFill(object)
+    : (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color);
   const bold = typography?.bold ?? (object?.fontWeight === 'bold');
   const italic = typography?.italic ?? (object?.fontStyle === 'italic');
   const focusedControl = useRef<HTMLElement | null>(null);
@@ -2373,7 +2378,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   const formatTrigger = useRef<HTMLButtonElement>(null);
   const formatPanel = useRef<HTMLDivElement>(null);
   type Details = 'color' | 'appearance' | 'format';
-  const detailsOwner = JSON.stringify([selectionKey, Boolean(noteFills || object?.type === 'sticky' && !object.locked),
+  const detailsOwner = JSON.stringify([selectionKey, Boolean(noteFills || object && !object.locked && (object.type === 'sticky' || simpleFillShape)),
     Boolean(noteAppearance), stickyTextFormat?.key]);
   const [details, setDetails] = useState<{ owner: string; kind: Details }>();
   const openDetails = details?.owner === detailsOwner ? details.kind : undefined;
@@ -2431,7 +2436,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
       if (document.activeElement === document.body) focusCanvas();
     }
   });
-  return <div ref={controls} className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
+  return <div ref={controls} className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${simpleFillShape ? ' selection-formatting--shape-color' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
     aria-label={noteFills || typography || object && !object.locked ? 'Mise en forme de la sélection' : object ? 'Actions de la note verrouillée' : 'Commandes de la sélection'}
     aria-description={noteFills?.activeColor === null ? 'Les post-it sélectionnés ont des couleurs de fond différentes.' : undefined}
     onFocus={event => { focusedControl.current = event.target; }}
@@ -2447,10 +2452,10 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   }}>
     {noteFills && <StickyColorControl key={selectionKey} multiple activeColor={noteFills.activeColor} disabled={noteFills.disabled}
       open={openDetails === 'color'} setOpen={open => showDetails('color', open)} onChoose={noteFills.change}/>}
-    {object && !object.locked && (object.type === 'sticky'
-      ? <StickyColorControl key={object.id} activeColor={activeColor} open={openDetails === 'color'}
+    {object && !object.locked && (object.type === 'sticky' || simpleFillShape
+      ? <StickyColorControl key={object.id} activeColor={activeColor} shape={simpleFillShape} open={openDetails === 'color'}
         setOpen={open => showDetails('color', open)} onChoose={value => {
-          if (update(swatchPatch(object.type, value))) rememberColor(value);
+          if (update(simpleFillShape ? { fill: value } : swatchPatch(object.type, value))) rememberColor(value);
         }}/>
       : <SelectionColorSwatches activeColor={activeColor} onChoose={value => {
         if (update(swatchPatch(object.type, value))) rememberColor(value);
@@ -2964,8 +2969,7 @@ function commitOperation(state: SyncState, operation: BoardOperation, revision: 
 }
 
 const outlinePageSize = 48;
-const outlineColorName = (value: string) => swatches.find(swatch => swatch.value === value)?.label
-  ?? (value === '#fff1a5' ? 'Jaune' : value);
+const outlineColorName = (value: string) => boardColorName(value) ?? value;
 const compactBoardMedia = '(max-width: 839px)';
 const isCompactBoard = () => window.matchMedia(compactBoardMedia).matches;
 
@@ -12632,7 +12636,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && !linkedCopyIds.has(note.id) && !mindMapView.hidden.has(note.id) && (!declaredCanvasBounds
         || canvasBoundsContainPoint(declaredCanvasBounds, { x: note.x + note.w / 2, y: note.y + note.h / 2 })));
   const selectionFills = canFormatStickySelection && sync.stickyFillBatches
-    ? new Set(lockSelection.map(note => objectBodyFill(note).toLowerCase())) : undefined;
+    ? new Set(lockSelection.map(note => canonicalFillColor(objectBodyFill(note)))) : undefined;
   const selectionTextSizes = canFormatStickySelection && sync.stickyTextSizeBatches
     ? new Set(lockSelection.map(note => note.fontSize)) : undefined;
   const selectionFormatPending = canFormatStickySelection && lockSelection.some(note => sync.pendingByObject.has(note.id));
@@ -15628,8 +15632,7 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
 
 function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const isSticky = object?.type === 'sticky';
-  const simpleFillObject = object && selectionCount === 1 && (isSticky || isShape(object) && !isMindMapNode(object)
-    && ['rectangle', 'rounded-rectangle', 'ellipse'].includes(shapeOf(object))) ? object : undefined;
+  const simpleFillObject = object && selectionCount === 1 && (isSticky || isSimpleFillShape(object)) ? object : undefined;
   const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;
   const canChangeContent = canChange && cardActions?.canEditContent !== false;
@@ -15647,8 +15650,7 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
     if (object) update(swatchPatch(object.type, value));
   }
   function setShapeFillSwatch(value: string) {
-    setColor(value);
-    update({ fill: value });
+    if (update({ fill: value })) setColor(value);
   }
   return <div className="panel-body properties-panel">
     <div className="property-object"><span className="outline-icon"><Icon name={icon} size={17}/></span>

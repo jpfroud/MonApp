@@ -292,6 +292,19 @@
   padding-inline: 0;
 }
 
+.selection-formatting--shape-color {
+  min-width: min(216px, 100%);
+}
+
+.selection-formatting--shape-color .sticky-colors-panel {
+  contain: inline-size;
+  padding-inline: 0;
+}
+
+.selection-formatting--shape-color .selection-formatting__colors {
+  flex-wrap: wrap;
+}
+
 .sticky-colors-panel {
   order: 2;
   flex: 1 1 100%;
