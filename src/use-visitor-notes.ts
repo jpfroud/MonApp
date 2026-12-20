@@ -292,6 +292,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     historyReadMinimum: 0, scope: undefined as string | undefined, controller: new AbortController(),
     confirmedSize: undefined as ConfirmedStickySize | undefined });
   const resolvedCreations = useRef(new WeakMap<LocalCreation, number>());
+  const confirmedToolbarCreations = useRef(new Map<string, { creation: LocalCreation; generation: number }>());
   const objects = useMemo(() => projections(snapshot, entries, resolvedCreations.current, connectorAnchors), [entries, snapshot, connectorAnchors]);
   const writable = Boolean(snapshot?.contribution?.writable && connection?.writable
     && (!snapshot.contribution.history || snapshotRead?.scope === connection.scope));
@@ -312,6 +313,11 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
 
   function localCreation(id: string, pending = runtime.current.entries) {
     return pending.find((entry): entry is PendingNote => entry.kind === 'note' && entry.objectId === id && entry.operation.kind === 'create');
+  }
+
+  function toolbarGeneration(id: string, generation: CanvasNoteGeneration) {
+    const confirmed = confirmedToolbarCreations.current.get(id);
+    return confirmed?.generation === generation ? confirmed.creation : generation;
   }
 
   function objectPermission(id: string, viewed = runtime.current.snapshot) {
@@ -568,9 +574,10 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   }
 
   function resizeTarget(id: string): CanvasNoteResizeTarget | undefined {
-    if (snapshot?.contribution?.noteResize !== true || !connection || snapshotRead?.scope !== connection.scope) return;
+    if (snapshot?.contribution?.noteResize !== true || !connection || snapshotRead?.scope !== connection.scope
+      || snapshotRead.connectionEpoch !== connection.epoch) return;
     const observed = snapshot.contribution.notes.find(note => note.id === id)?.createdRevision;
-    if (observed !== undefined) return { id, scope: connection.scope, generation: observed };
+    if (observed !== undefined) return { id, scope: connection.scope, generation: observed, connectionEpoch: connection.epoch };
   }
 
   function shapeResizeTarget(id: string): VisitorShapeTarget | undefined {
@@ -604,7 +611,9 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const state = runtime.current;
     const { objectType } = observed;
     const contribution = state.snapshot?.contribution;
-    if (writeScope() !== observed.scope || state.snapshotRead?.scope !== observed.scope || !contribution) return false;
+    if (writeScope() !== observed.scope || state.snapshotRead?.scope !== observed.scope || !contribution
+      || observed.connectionEpoch !== readyEpoch.current || observed.connectionEpoch !== state.connection?.epoch
+      || observed.connectionEpoch !== state.snapshotRead.connectionEpoch) return false;
     if (objectType) {
       const shape = contribution.basicShapes?.objects.find(item => item.id === observed.id);
       if (!canWriteObject(objectType) || observed.connectionEpoch !== state.connection?.epoch || shape?.type !== objectType
@@ -785,7 +794,12 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
           && receipt.createdRevision !== entry.command.expectedCreatedRevision)) throw new Error('Invalid note receipt');
       entry.receipt = receipt;
       delete entry.uncertain;
-      if (entry.kind === 'note' && entry.creation) resolvedCreations.current.set(entry.creation, receipt.createdRevision);
+      if (entry.kind === 'note' && entry.creation) {
+        resolvedCreations.current.set(entry.creation, receipt.createdRevision);
+        if (entry.operation.kind === 'create' && entry.operation.object.type === 'sticky') {
+          confirmedToolbarCreations.current.set(entry.objectId, { creation: entry.creation, generation: receipt.createdRevision });
+        }
+      }
       if (!objectType && resize && 'w' in resize.patch && 'w' in resize.values && resize.patch.w >= 16 && resize.patch.h >= 16
         && (resize.values.w !== resize.patch.w || resize.values.h !== resize.patch.h)
         && state.connection?.scope === entry.scope && state.snapshotRead?.scope === entry.scope && state.snapshot?.linkId === live.linkId
@@ -904,6 +918,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     }
     if (!linkId || scopeReplaced || snapshot?.contribution?.noteResize !== true) state.confirmedSize = undefined;
     if (!linkId || scopeReplaced) {
+      confirmedToolbarCreations.current.clear();
       const text = scopeReplaced ? latestPendingText(state.entries) : undefined;
       const label = latestPendingConnectorLabel(state.entries);
       if (label !== undefined) setConnectorDraft(current => current ?? label);
@@ -917,6 +932,12 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       else if (text !== undefined) setDraft(current => current ?? text);
     }
     if (connection) state.scope = connection.scope;
+    if (snapshot && snapshotRead?.scope === state.scope && confirmedToolbarCreations.current.size) {
+      const liveNotes = new Map(snapshot.contribution?.notes.map(note => [note.id, note.createdRevision]));
+      for (const [id, confirmed] of confirmedToolbarCreations.current) {
+        if (snapshot.revision >= confirmed.generation && liveNotes.get(id) !== confirmed.generation) confirmedToolbarCreations.current.delete(id);
+      }
+    }
     const length = state.entries.length;
     if (!snapshot?.contribution?.freeText || !snapshot?.contribution?.basicShapes || !snapshot.contribution.shapeColors
       || state.entries.some(entry => entry.objectType === 'connector' || entry.objectType === 'pen' || entry.removeNote || entry.roundCreation)) discardUnavailableWrites();
@@ -969,5 +990,5 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     canRedo: canUseHistory && Boolean(history?.redo) && targetReady(historyTarget(snapshot, 'redo')),
     noteStyleTarget, noteColorTarget, chooseColor, changeTextStyle,
     resizeTarget, shapeResizeTarget, shapeColorTarget, chooseShapeColor, resize, stickyCreationSize, appendSticky,
-    preserveDraft, clearDraft: () => setDraft(null) };
+    toolbarGeneration, preserveDraft, clearDraft: () => setDraft(null) };
 }

@@ -115,12 +115,13 @@ function VisitorReadingDialog({ object, trigger, close }: { object: VisitorTextO
   </dialog>;
 }
 
-function VisitorNoteActions({ note, format, disabled, group, chooseColor, colorEpoch, resize, textEpoch, changeTextStyle, remove, restoreFocus,
+function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor, colorEpoch, resize, textEpoch, changeTextStyle, remove, restoreFocus,
   openSize, openText }: {
   note: BoardObject;
   format?: BoardLabelTextFormat;
   disabled: boolean;
-  group: Ref<HTMLDivElement>;
+  group: (element: HTMLDivElement | null) => void;
+  epoch?: symbol;
   openSize: Ref<() => void>;
   openText: Ref<() => void>;
   chooseColor?: (color: string) => boolean;
@@ -132,6 +133,9 @@ function VisitorNoteActions({ note, format, disabled, group, chooseColor, colorE
   restoreFocus: (button: HTMLButtonElement) => void;
 }) {
   const [panel, setPanel] = useState<'color' | 'size' | 'text'>();
+  const root = useRef<HTMLDivElement | null>(null);
+  const panelEpoch = useRef(epoch);
+  const attachGroup = useCallback((element: HTMLDivElement | null) => { root.current = element; group(element); }, [group]);
   const colorId = useId();
   const colorButton = useRef<HTMLButtonElement>(null);
   const [colorSource, setColorSource] = useState<{ value: string; epoch: symbol; choose: (value: string) => boolean }>();
@@ -140,14 +144,25 @@ function VisitorNoteActions({ note, format, disabled, group, chooseColor, colorE
   const activeColor = canonicalFillColor(objectBodyFill(note));
   const closeColor = useCallback(() => {
     if (colorButton.current) restoreFocus(colorButton.current);
+    else if (document.activeElement === document.body || root.current?.contains(document.activeElement)) {
+      root.current?.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
+    }
     setPanel(undefined);
     setColorSource(undefined);
   }, [restoreFocus]);
 
   useLayoutEffect(() => {
-    if (panel === 'color' && (disabled || !chooseColor || colorSource?.epoch !== colorEpoch)) closeColor();
-  }, [panel, disabled, chooseColor, colorSource?.epoch, colorEpoch, closeColor]);
-  return <div ref={group} className="selection-formatting visitor-note-actions" role="group" aria-label="Actions du post-it"
+    const connectionChanged = panelEpoch.current !== epoch;
+    panelEpoch.current = epoch;
+    if (panel === 'color' && (disabled || !chooseColor || colorSource?.epoch !== colorEpoch || connectionChanged)) closeColor();
+    else if (panel && (disabled || connectionChanged || panel === 'size' && !resize || panel === 'text' && !changeTextStyle)) {
+      setPanel(undefined);
+      if (document.activeElement === document.body || root.current?.contains(document.activeElement)) {
+        root.current?.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
+      }
+    }
+  }, [panel, disabled, epoch, chooseColor, colorSource?.epoch, colorEpoch, closeColor, resize, changeTextStyle]);
+  return <div ref={attachGroup} className="selection-formatting visitor-note-actions" role="group" aria-label="Actions du post-it"
     onKeyDown={event => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -765,8 +780,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       ? <VisitorShapeActions key={JSON.stringify([shapePermission.id, shapePermission.type, shapePermission.createdRevision])}
         shape={selectedShape} target={shapeTarget} disabled={!shapeTarget || !notes.writable} group={setSelectionActionsGroup}
         chooseColor={notes.chooseShapeColor} requestFocus={requestSelectionFocus}/>
-      : selectedNote && noteTarget && <VisitorNoteActions group={setSelectionActionsGroup} note={selectedNote} disabled={!notes.writable}
-      key={JSON.stringify([noteTarget.id, noteTarget.scope, noteTarget.generation, notes.writable, !!textTarget, !!resizeTarget, !!colorTarget])}
+      : selectedNote && noteTarget && <VisitorNoteActions group={setSelectionActionsGroup} note={selectedNote} disabled={!notes.writable} epoch={connectionEpoch}
+      key={JSON.stringify([noteTarget.id, noteTarget.scope, notes.toolbarGeneration(noteTarget.id, noteTarget.generation), notes.writable])}
       openSize={openNoteSize} openText={openNoteText}
       format={richTextFormats?.get(selectedNote.id)}
       restoreFocus={requestSelectionFocus}

@@ -200,6 +200,45 @@ test('expanded and custom guest note colors preserve the active field, refuse ob
   });
 });
 
+test('a guest palette draft stays open when a locally created note receives its confirmed incarnation', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ guest, canvas, scene, field, writes }) => {
+    const release = Promise.withResolvers();
+    let held = false;
+    await guest.route('**/api/visitors/board*', async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (body.objects?.some(object => object.type === 'sticky')) {
+        held = true;
+        await release.promise;
+      }
+      await route.fulfill({ response });
+    });
+    const creationReceipt = guest.waitForResponse(response => response.request().method() === 'POST'
+      && new URL(response.url()).pathname === '/api/visitors/notes' && response.request().postDataJSON().kind === 'create');
+    try {
+      await canvas.dblclick();
+      await expect(field).toBeFocused();
+      await field.press('Escape');
+      expect((await creationReceipt).ok()).toBe(true);
+      await expect.poll(() => held).toBe(true);
+      const trigger = button(guest, 'Couleur du post-it');
+      const picker = guest.getByRole('group', { name: 'Couleur du post-it', exact: true });
+      await trigger.press('Enter');
+      await button(picker, 'Couleur personnalisée').press('Enter');
+      const hex = picker.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+      await hex.fill('#234567');
+      await expect(button(guest, 'Taille du post-it')).toHaveCount(0);
+      release.resolve();
+      await expect(button(guest, 'Taille du post-it')).toBeVisible();
+      await expect(hex).toHaveValue('#234567');
+      await expect(hex).toBeFocused();
+      await hex.press('Enter');
+      await expect.poll(async () => (await scene()).objects[0].color).toBe('#234567');
+      expect(writes.filter(command => command.patch?.color === '#234567')).toHaveLength(1);
+    } finally { release.resolve(); }
+  });
+});
+
 test('a guest chooses additional colors and a custom swatch with touch', async ({ browser }) => {
   await visit(browser, 'contribute', true, async ({ guest, scene, palette, paletteRequests, field }) => {
     await button(guest, 'Post-it').tap();
