@@ -57,7 +57,7 @@ test('a reader combines the latest confirmed editor and color filters without an
     const plan = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
     await plan.getByRole('button', { name: 'Filtres', exact: true }).click();
     const lastEditor = plan.getByRole('combobox', { name: 'Dernier éditeur', exact: true });
-    const color = plan.getByRole('combobox', { name: 'Couleur du post-it', exact: true });
+    const color = plan.getByRole('combobox', { name: 'Couleur de remplissage', exact: true });
     const rows = plan.locator('.outline-list li');
     await lastEditor.selectOption({ label: 'Attribution indisponible · 1' });
     await expect(rows).toHaveCount(1);

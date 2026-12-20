@@ -7,8 +7,12 @@ export const searchableObjectTypes = ['sticky', 'text', 'rect', 'ellipse', 'card
 export type SearchableObjectType = typeof searchableObjectTypes[number];
 export type TextSearchType = SearchableObjectType | 'all';
 
-export function stickySearchColor(object: BoardObject) {
-  if (object.type !== 'sticky') return;
+export function supportsFillSearch(type: BoardObject['type'] | 'all') {
+  return type === 'all' || type === 'sticky' || type === 'rect' || type === 'ellipse';
+}
+
+export function objectSearchFill(object: BoardObject) {
+  if (!supportsFillSearch(object.type)) return;
   return canonicalFillColor(objectBodyFill(object));
 }
 

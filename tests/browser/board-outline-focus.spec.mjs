@@ -437,7 +437,7 @@ test.describe('touch', () => {
     await filters.tap();
     await expect(type).toHaveValue('all');
     await expect(tagFilter).toHaveValue('');
-    await expect(color).toHaveValue('');
+    await expect(panel.getByRole('combobox', { name: 'Couleur de remplissage', exact: true })).toHaveValue('');
     await expect(editor).toHaveValue('');
     await expect(wholeWord).not.toBeChecked();
     const after = await (await page.request.get(path)).json();

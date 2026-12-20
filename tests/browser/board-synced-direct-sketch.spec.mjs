@@ -180,7 +180,10 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       await expect(result).toHaveCount(0);
       await expect(reader.getByText('Aucun objet correspondant.')).toBeVisible();
       await type.selectOption('all');
-      await colors.selectOption('');
+      const allFills = reader.getByRole('combobox', { name: 'Couleur de remplissage', exact: true });
+      await expect(allFills.locator('option[value="#fff1a5"]')).toContainText('· 0');
+      await expect(allFills.locator('option[value="#ffffff"]')).toHaveCount(0);
+      await allFills.selectOption('');
       await search.fill(neutral);
       await expect(reader.locator('.outline-row')).toHaveCount(1);
       await expect(button(reader.locator('.outline-row'), neutral)).toBeVisible();
