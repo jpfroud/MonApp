@@ -4,6 +4,9 @@ import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport, expectedDownloadFilename } from './support.mjs';
 
+// Intercept actual export replies in the legacy-response witnesses, including in WebKit.
+test.use({ serviceWorkers: 'block' });
+
 const command = 'Exporter en PowerPoint modifiable';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const deckMime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
@@ -154,15 +157,20 @@ test('editable PowerPoint downloads the confirmed rich runs and refuses a legacy
   expect(rels).toContain('Target="https://example.test/groupe?a=1&amp;b=2" TargetMode="External"');
   expect(rels).not.toContain(internalUrl);
 
+  let legacyReplies = 0;
   await page.route('**' + endpoint, async route => {
     const response = await route.fetch();
-    const { textFormats: _formats, ...legacy } = await response.json();
+    expect(response.status()).toBe(200);
+    const { textFormats: confirmed, ...legacy } = await response.json();
+    expect(confirmed).toEqual(textFormats);
+    legacyReplies++;
     await route.fulfill({ response, json: legacy });
   });
   const laterFiles = [];
   page.on('download', downloaded => laterFiles.push(downloaded));
   await (await exportAction(page)).click();
   await expect(page.getByText('Ce serveur ne confirme pas la mise en forme enrichie. Vous pouvez exporter la présentation en images.')).toBeVisible();
+  expect(legacyReplies).toBe(1);
   expect(laterFiles).toHaveLength(0);
 });
 
@@ -181,12 +189,14 @@ test('a late legacy PowerPoint response cannot flatten formatting confirmed duri
   const board = await importScene(page, 'Export pendant une édition', model);
   await openBoard(page, board.id);
   const endpoint = `/api/boards/${board.id}/presentation-sequence/editable-export`;
-  const received = Promise.withResolvers();
+  let responseHeld = false;
   const release = Promise.withResolvers();
   await page.route('**' + endpoint, async route => {
     const response = await route.fetch();
-    const { textFormats: _formats, ...legacy } = await response.json();
-    received.resolve();
+    expect(response.status()).toBe(200);
+    const { textFormats: confirmed, ...legacy } = await response.json();
+    expect(confirmed).toEqual([]);
+    responseHeld = true;
     await release.promise;
     await route.fulfill({ response, json: legacy });
   });
@@ -194,7 +204,7 @@ test('a late legacy PowerPoint response cannot flatten formatting confirmed duri
   page.on('download', downloaded => downloads.push(downloaded));
   await (await exportAction(page)).click();
   try {
-    await received.promise;
+    await expect.poll(() => responseHeld).toBe(true);
     await page.evaluate(({ boardId, account, label }) => new Promise((resolve, reject) => {
       const url = new URL(`/api/boards/${boardId}/live`, location.href);
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
