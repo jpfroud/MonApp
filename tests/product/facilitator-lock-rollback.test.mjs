@@ -7,8 +7,8 @@ import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { facilitatorLockSchema, initializeFacilitatorLocks, inspectFacilitatorLocks } from '../../server/facilitator-locks.mjs';
-import { facilitatorLockTargetSql, facilitatorLockV1, facilitatorLockV2, isFacilitatorLockTarget } from '../../server/facilitator-lock-contract.mjs';
+import { facilitatorLockClaimSchema, facilitatorLockSchema, initializeFacilitatorLocks, inspectFacilitatorLocks } from '../../server/facilitator-locks.mjs';
+import { facilitatorLockTargetSql, facilitatorLockV1, facilitatorLockV2, facilitatorLockV3, isFacilitatorLockTarget } from '../../server/facilitator-lock-contract.mjs';
 import { prepareFacilitatorLockReturn } from '../../scripts/prepare-facilitator-lock-return.mjs';
 import { checkManagedRelease } from '../../scripts/managed-release-preflight.mjs';
 
@@ -221,6 +221,71 @@ test('amendment of the claim trigger is transactional and refuses incomplete loc
     db.exec('ROLLBACK');
     assert.deepEqual(inspectFacilitatorLocks(db), original);
   });
+});
+
+test('the v3 SQL target widens only autonomous native rectangles and preserves historical v2 claims', () => {
+  using db = new DatabaseSync(':memory:');
+  const accepted = contract => db.prepare(`SELECT (${facilitatorLockTargetSql('payload', contract)}) IS 1 AS accepted FROM (SELECT ? AS payload)`);
+  const v2 = accepted(facilitatorLockV2);
+  const v3 = accepted(facilitatorLockV3);
+  const rectangle = { type: 'rect', locked: true, x: 0, y: 0, w: 200, h: 120 };
+  const cases = [
+    [rectangle, true], [{ ...rectangle, shape: 'diamond', opacity: .5 }, true],
+    [{ ...rectangle, groupId: 'group' }, false], [{ ...rectangle, frameParentId: 'frame' }, false],
+    [{ ...rectangle, mindMapParentId: null }, false], [{ ...rectangle, mindMapParentId: 'root' }, false],
+    [{ ...rectangle, prototypeTargetId: 'frame' }, false], [{ ...rectangle, prototypeBranch: {} }, false],
+    [{ ...rectangle, prototypeControl: {} }, false], [{ ...rectangle, opacity: 0 }, false],
+    [{ ...rectangle, w: 0 }, false], [{ ...rectangle, h: -1 }, false], [{ ...rectangle, w: '12' }, false],
+    [{ ...rectangle, h: 1e7 }, false], [{ ...rectangle, type: 'card' }, false], [{ ...rectangle, locked: false }, false],
+  ];
+  for (const [object, expected] of cases) {
+    assert.equal(Boolean(v3.get(JSON.stringify(object)).accepted), expected);
+    assert.equal(isFacilitatorLockTarget(object, facilitatorLockV3) && object.locked === true, expected);
+    assert.equal(Boolean(v2.get(JSON.stringify(object)).accepted), false);
+  }
+  for (const type of ['sticky', 'text', 'ellipse']) {
+    for (const fields of [{}, { opacity: 0 }, { mindMapParentId: 'root' }, { prototypeTargetId: 'frame' }, { groupId: 'group' }]) {
+      const object = { type, locked: true, ...fields };
+      assert.equal(Boolean(v3.get(JSON.stringify(object)).accepted), Boolean(v2.get(JSON.stringify(object)).accepted));
+      assert.equal(isFacilitatorLockTarget(object, facilitatorLockV3), isFacilitatorLockTarget(object, facilitatorLockV2));
+    }
+  }
+});
+
+test('V3 requires an explicitly approved compatible stopped package even while no new claims exist', t => {
+  const f = fixture(t);
+  f.mutate(db => {
+    install(db);
+    db.exec('BEGIN IMMEDIATE');
+    initializeFacilitatorLocks(db);
+    db.exec('COMMIT');
+  });
+  f.approve({ ...newProfile, facilitatorLock: facilitatorLockV3 }, true);
+  assert.equal(f.offline().safe, true, 'the bridge can also read a V2 volume');
+  f.mutate(db => db.exec(`BEGIN IMMEDIATE; CREATE TABLE board_synced_copies (board_id TEXT, id TEXT, revision INTEGER);
+    DROP TRIGGER facilitator_lock_claim_checked; ${facilitatorLockClaimSchema(facilitatorLockV3)} COMMIT;`));
+  f.approve({ ...newProfile, facilitatorLock: facilitatorLockV2 }, true);
+  assert.equal(f.offline().reason, 'facilitator_lock_v3_unsupported');
+  f.approve({ ...newProfile, facilitatorLock: facilitatorLockV3 }, true);
+  const empty = f.offline();
+  assert.equal(empty.safe, true, JSON.stringify(empty));
+  assert.equal(empty.facilitatorLockSchema, facilitatorLockV3);
+  assert.equal(empty.facilitatorLockRequiresV3, false);
+  assert.equal(checkManagedRelease(f.argument).reason, 'facilitator_lock_offline_attestation_required');
+  f.mutate(db => {
+    db.exec(`UPDATE board_objects SET payload='{"type":"rect","locked":true,"w":120,"h":80}';
+      INSERT INTO board_synced_copies VALUES ('board-fixture','object-fixture',-2);`);
+    const claim = "INSERT INTO board_facilitator_locks VALUES ('board-fixture','object-fixture',-2,'token-fixture')";
+    assert.throws(() => db.exec(claim), /monapp_facilitator_lock_target/);
+    db.exec('DELETE FROM board_synced_copies; ' + claim);
+    db.exec("INSERT INTO board_synced_copies VALUES ('board-fixture','object-fixture',-2)");
+    assert.throws(() => inspectFacilitatorLocks(db), { code: 'unknown_facilitator_lock_state' });
+    db.exec('DELETE FROM board_synced_copies');
+  });
+  assert.equal(f.offline().facilitatorLockRequiresV3, true);
+  assert.equal(f.offline().safe, true);
+  f.approve({ ...newProfile, facilitatorLock: facilitatorLockV2 }, true);
+  assert.equal(f.offline().reason, 'facilitator_lock_v3_unsupported');
 });
 
 test('a v2 schema requires a new stopped copy before v1 is admitted and keeps eligible note locks', async t => {

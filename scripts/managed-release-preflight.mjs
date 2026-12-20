@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { inspectFacilitatorLocks } from '../server/facilitator-locks.mjs';
-import { facilitatorLockV1, facilitatorLockV2 } from '../server/facilitator-lock-contract.mjs';
+import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3 } from '../server/facilitator-lock-contract.mjs';
 import { openOrganizationSsoPolicyRegistry } from '../server/organization-sso-policy.mjs';
 
 const scope = 'managed-release-preflight';
@@ -13,7 +13,7 @@ const manifestPath = '.local/build-record/sha256.txt';
 const legacyContract = 'pre-sso';
 const ssoRegistryV1 = 'organization-sso-registry-v1';
 const supportedContracts = new Set([legacyContract, ssoRegistryV1]);
-const facilitatorLockContracts = new Set([facilitatorLockV1, facilitatorLockV2]);
+const facilitatorLockContracts = new Set([facilitatorLockV1, facilitatorLockV2, facilitatorLockV3]);
 const shaPattern = /^[a-f0-9]{64}$/iu;
 const maximumEntries = 10_000;
 const requiredFiles = [
@@ -230,7 +230,7 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
       if (!expected.has('server/facilitator-locks.mjs') || !expected.has('scripts/managed-release-preflight.mjs')) {
         deny('facilitator_lock_contract_mismatch');
       }
-      if (profile.facilitatorLock === facilitatorLockV2
+      if (profile.facilitatorLock !== facilitatorLockV1
           && (!expected.has('server/facilitator-lock-contract.mjs') || !expected.has('scripts/prepare-facilitator-lock-return.mjs'))) {
         deny('facilitator_lock_contract_mismatch');
       }
@@ -260,9 +260,14 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
       report.facilitatorLockState = locks.state;
     }
     if (report.policyState === 'enforced' && profile.sso === legacyContract) deny('sso_enforcement_unsupported');
-    if (locks.contract === facilitatorLockV2) {
+    if (locks.contract === facilitatorLockV3) {
       report.facilitatorLockSchema = locks.contract;
-      if (profile.facilitatorLock !== facilitatorLockV2) deny('facilitator_lock_v2_unsupported');
+      report.facilitatorLockRequiresV3 = locks.requiresV3;
+      if (profile.facilitatorLock !== facilitatorLockV3) deny('facilitator_lock_v3_unsupported');
+      if (!offline) deny('facilitator_lock_offline_attestation_required');
+    } else if (locks.contract === facilitatorLockV2) {
+      report.facilitatorLockSchema = locks.contract;
+      if (![facilitatorLockV2, facilitatorLockV3].includes(profile.facilitatorLock)) deny('facilitator_lock_v2_unsupported');
       if (!offline) deny('facilitator_lock_offline_attestation_required');
     }
     if (locks.state === 'active') {

@@ -37,7 +37,8 @@ import { connectorAttachmentAnchor, connectorAttachmentChanged, connectorAttachm
   connectorAttachmentShape } from './connector-attachments.mjs';
 import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
 import { isSelectionLockTarget } from './sticky-lock-batch.mjs';
-import { createFacilitatorLocks, initializeFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
+import { createFacilitatorLocks, facilitatorLockClaimSchema, initializeFacilitatorLocks, inspectFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
+import { facilitatorLockV3 } from './facilitator-lock-contract.mjs';
 import { createFacilitatorLockBatches } from './facilitator-lock-batches.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
@@ -512,7 +513,10 @@ function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationS
     if (includeOrganizationSso) reference.exec(organizationSsoPolicySchema);
     const legacySchema = schemaDefinition(reference);
     reference.exec(accountColorPaletteSchema);
-    return { legacySchema, paletteSchema: schemaDefinition(reference) };
+    const paletteSchema = schemaDefinition(reference);
+    // Prepare the third exact reference in private memory. No service startup installs V3 on disk.
+    reference.exec(`DROP TRIGGER facilitator_lock_claim_checked;\n${facilitatorLockClaimSchema(facilitatorLockV3)}`);
+    return { legacySchema, paletteSchema, facilitatorV3Schema: schemaDefinition(reference) };
   } finally { reference.close(); }
 }
 
@@ -521,12 +525,12 @@ function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationS
 export function inspectAccountColorPaletteMigration(db, { requireWal = true } = {}) {
   const organizationSso = openOrganizationSsoPolicyRegistry(db, { allowEnforced: true, includeDisabled: true });
   const ranking = Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name = 'board_presentation_quiz_guest_run_uses'").get());
-  const { legacySchema, paletteSchema } = expectedRollingSchemas(ranking, Boolean(organizationSso));
+  const { legacySchema, paletteSchema, facilitatorV3Schema } = expectedRollingSchemas(ranking, Boolean(organizationSso));
   const installed = schemaDefinition(db);
   if ((requireWal && db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal')
     || db.prepare('PRAGMA user_version').get().user_version !== 0
-    || (installed !== legacySchema && installed !== paletteSchema)) throw rollingSchemaError();
-  return { hasPalette: installed === paletteSchema, paletteSchema };
+    || (installed !== legacySchema && installed !== paletteSchema && installed !== facilitatorV3Schema)) throw rollingSchemaError();
+  return { hasPalette: installed !== legacySchema, paletteSchema };
 }
 
 export function installAccountColorPaletteMigration(db) {
@@ -585,28 +589,37 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (readGrantSsoPolicies?.hasEnforcedPolicies) ssoRegistry = readGrantSsoPolicies;
     if (rolling) {
       // Only a private in-memory database may run migrations during a handover.
-      const { legacySchema, paletteSchema } = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
+      const { legacySchema, paletteSchema, facilitatorV3Schema } = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
       transaction(() => {
         const installedSchema = schemaDefinition(db);
         if (db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal'
-          || (installedSchema !== legacySchema && installedSchema !== paletteSchema)) throw rollingSchemaError();
+          || (installedSchema !== legacySchema && installedSchema !== paletteSchema && installedSchema !== facilitatorV3Schema)) throw rollingSchemaError();
+        if (installedSchema === facilitatorV3Schema) inspectFacilitatorLocks(db);
         const schemaVersion = db.prepare('PRAGMA schema_version');
         const userVersion = db.prepare('PRAGMA user_version');
         let expected = schemaVersion.get().schema_version;
-        let hasPalette = installedSchema === paletteSchema;
+        let accepted = installedSchema;
         checkRollingVersion = () => {
           if (userVersion.get().user_version !== 0) throw rollingSchemaError();
           const current = schemaVersion.get().schema_version;
           if (current === expected) return;
-          // Admit exactly one known additive transition after the legacy server has drained.
-          // All other changes, including undoing this transition, still invalidate the store.
-          if (hasPalette || current !== expected + 1 || schemaDefinition(db) !== paletteSchema) throw rollingSchemaError();
+          // Both transitions are individually attested by their exact target and the expected count of DDL statements.
+          // Palette activation must have been observed before the V3 claim trigger can be admitted.
+          const target = accepted === legacySchema ? paletteSchema : accepted === paletteSchema ? facilitatorV3Schema : undefined;
+          const increment = accepted === legacySchema ? 1 : 2;
+          if (!target || current !== expected + increment || schemaDefinition(db) !== target) throw rollingSchemaError();
+          if (target === facilitatorV3Schema) inspectFacilitatorLocks(db);
           expected = current;
-          hasPalette = true;
+          accepted = target;
         };
         checkRollingVersion();
       }, 'DEFERRED');
     } else {
+      if (inspectFacilitatorLocks(db).contract === facilitatorLockV3) {
+        // A V3 database is already migrated. Do not repair or silently replace its guard with an older one.
+        const { facilitatorV3Schema } = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
+        if (db.prepare('PRAGMA user_version').get().user_version !== 0 || schemaDefinition(db) !== facilitatorV3Schema) throw rollingSchemaError();
+      }
       installSchema(db, transaction, audienceQuizRankingEnabled);
       transaction(() => installAccountColorPaletteTable(db));
     }

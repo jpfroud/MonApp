@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
-import { facilitatorLockTargetSql, facilitatorLockV1, facilitatorLockV2, isFacilitatorLockTarget } from './facilitator-lock-contract.mjs';
+import { facilitatorLockTargetSql, facilitatorLockV1, facilitatorLockV2, facilitatorLockV3, isFacilitatorLockTarget } from './facilitator-lock-contract.mjs';
 
+const linkedRectangle = `CASE WHEN json_valid(object.payload) THEN json_extract(object.payload, '$.type') = 'rect' AND EXISTS (
+        SELECT 1 FROM board_synced_copies AS copy WHERE copy.board_id = object.board_id
+          AND copy.id = object.id AND copy.revision = object.created_revision) ELSE 0 END`;
 const lockSchema = contract => `
 CREATE TABLE IF NOT EXISTS board_facilitator_locks (
   board_id TEXT NOT NULL,
@@ -20,7 +23,7 @@ OR NOT EXISTS (
   WHERE object.board_id = NEW.board_id AND object.id = NEW.object_id
     AND object.deleted = 0 AND object.created_revision = NEW.created_revision AND board.archived = 0
     AND CASE WHEN json_valid(object.payload) THEN
-      ${facilitatorLockTargetSql('object.payload', contract)}
+      ${facilitatorLockTargetSql('object.payload', contract)}${contract === facilitatorLockV3 ? `\n      AND NOT (${linkedRectangle})` : ''}
     ELSE 0 END
 )
 BEGIN
@@ -58,9 +61,11 @@ END;
 
 export const facilitatorLockSchema = lockSchema(facilitatorLockV1);
 export const facilitatorLockSchemaV2 = lockSchema(facilitatorLockV2);
+export const facilitatorLockSchemaV3 = lockSchema(facilitatorLockV3);
 const schemas = {
   [facilitatorLockV1]: facilitatorLockSchema,
   [facilitatorLockV2]: facilitatorLockSchemaV2,
+  [facilitatorLockV3]: facilitatorLockSchemaV3,
 };
 const normalizeSchema = sql => sql.replace(/\bIF NOT EXISTS\s+/iu, '').replace(/;\s*$/u, '').replace(/\s+/gu, ' ').trim();
 const definitions = Object.fromEntries(Object.entries(schemas).map(([contract, schema]) => [
@@ -75,6 +80,7 @@ const validTarget = contract => `(CASE WHEN json_valid(object.payload) THEN ${fa
 const lockTargetRows = `FROM board_facilitator_locks AS lock
   LEFT JOIN board_objects AS object ON object.board_id = lock.board_id AND object.id = lock.object_id`;
 const legacyTarget = validTarget(facilitatorLockV1);
+const v2Target = validTarget(facilitatorLockV2);
 
 export function inspectFacilitatorLocks(db) {
   const find = db.prepare('SELECT name, type, sql FROM sqlite_schema WHERE lower(name) = ?');
@@ -85,31 +91,43 @@ export function inspectFacilitatorLocks(db) {
     return row?.name === name && row.type === type && typeof row.sql === 'string' && normalizeSchema(row.sql) === normalized;
   }));
   if (!contract) throw invalidRegistry();
-  if (!db.prepare('SELECT 1 FROM board_facilitator_locks LIMIT 1').get()) return { contract, state: 'empty', requiresV2: false };
+  if (contract === facilitatorLockV3) {
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'board_synced_copies' AND type = 'table'").get()) throw invalidRegistry();
+    try { db.prepare('SELECT board_id, id, revision FROM board_synced_copies LIMIT 0'); }
+    catch { throw invalidRegistry(); }
+  }
+  if (!db.prepare('SELECT 1 FROM board_facilitator_locks LIMIT 1').get()) {
+    return { contract, state: 'empty', requiresV2: false, ...(contract === facilitatorLockV3 && { requiresV3: false }) };
+  }
 
   const invalid = db.prepare(`SELECT 1 ${lockTargetRows} LEFT JOIN boards AS board ON board.id = lock.board_id
     WHERE object.deleted IS NOT 0 OR object.created_revision IS NOT lock.created_revision
       OR board.archived IS NULL OR board.archived NOT IN (0, 1)
-      OR NOT (${validTarget(contract)}) LIMIT 1`).get();
+      OR NOT (${validTarget(contract)})${contract === facilitatorLockV3 ? ` OR (${linkedRectangle})` : ''} LIMIT 1`).get();
   if (invalid) throw invalidRegistry();
-  const requiresV2 = contract === facilitatorLockV2
+  const requiresV2 = contract !== facilitatorLockV1
     && Boolean(db.prepare(`SELECT 1 ${lockTargetRows} WHERE NOT (${legacyTarget}) LIMIT 1`).get());
-  return { contract, state: 'active', requiresV2 };
+  const requiresV3 = contract === facilitatorLockV3
+    && Boolean(db.prepare(`SELECT 1 ${lockTargetRows} WHERE NOT (${v2Target}) LIMIT 1`).get());
+  return { contract, state: 'active', requiresV2, ...(contract === facilitatorLockV3 && { requiresV3 }) };
 }
 
 function requireLockTransaction(db) {
   if (!db.isTransaction) throw new Error('Facilitator lock schema change requires a transaction');
 }
 
+export function facilitatorLockClaimSchema(contract) {
+  return definitions[contract].find(({ name }) => name === claimTrigger).sql;
+}
+
 function replaceClaim(db, contract) {
-  const { sql } = definitions[contract].find(({ name }) => name === claimTrigger);
-  db.exec(`DROP TRIGGER ${claimTrigger};\n${sql}`);
+  db.exec(`DROP TRIGGER ${claimTrigger};\n${facilitatorLockClaimSchema(contract)}`);
 }
 
 export function initializeFacilitatorLocks(db) {
   requireLockTransaction(db);
   const { contract } = inspectFacilitatorLocks(db);
-  if (contract === facilitatorLockV2) return;
+  if (contract === facilitatorLockV2 || contract === facilitatorLockV3) return;
   if (contract === null) db.exec(facilitatorLockSchemaV2);
   else replaceClaim(db, facilitatorLockV2);
   if (inspectFacilitatorLocks(db).contract !== facilitatorLockV2) throw invalidRegistry();
@@ -157,7 +175,7 @@ export function createFacilitatorLocks(db) {
   return {
     requireArchiveAllowed(boardId) {
       if (newerBoardLocks.get(boardId)) {
-        throw new RequestError(409, 'facilitator_lock_archive_blocked', 'Levez les verrous d’animation des textes et ellipses avant d’archiver.');
+        throw new RequestError(409, 'facilitator_lock_archive_blocked', 'Levez les verrous d’animation des textes et formes avant d’archiver.');
       }
     },
     requireMutable(boardId, objectId) {

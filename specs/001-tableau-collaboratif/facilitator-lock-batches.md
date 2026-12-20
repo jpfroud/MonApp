@@ -24,3 +24,5 @@ Le serveur négocie `facilitatorLockBatches=1` et renvoie `facilitatorLockBatche
 - [x] VA1 à VA4 · Vérifications ciblées du service et des gestes, revue indépendante et revue des droits.
 
 Les six scénarios du service et les dix scénarios de gestes couvrent notamment le refus avant toute écriture, le changement de cible pendant l’appui, la réponse perdue et la reconnexion du même onglet. La revue a conduit à conserver la demande pendant la reconnexion et à expliquer la portée de chaque action sur une sélection mixte.
+
+L'extension aux rectangles et formes géométriques natives attend l'activation d'un nouveau contrat SQLite. Le [plan de transition V3](facilitator-lock-v3-transition.md) décrit le paquet de reconnaissance, les garde-fous et le chemin de retour à qualifier avant d'élargir ces critères.
