@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { reactionChoices } from './BoardReactions';
 import type { ApiRequest, ReactionKind } from './model';
 import './sticky-note-reactions.css';
@@ -12,9 +13,10 @@ type Props = {
   request: ApiRequest;
   connection: WebSocket;
   toggleCurrent?: boolean;
+  compact?: boolean;
 };
 
-export default function StickyNoteReactions({ boardId, accountId, objectId, observedRevision, request, connection, toggleCurrent }: Props) {
+export default function StickyNoteReactions({ boardId, accountId, objectId, observedRevision, request, connection, toggleCurrent, compact }: Props) {
   const [state, setState] = useState<State>();
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -86,18 +88,86 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
     {!state && !error && <p className="field-hint" role="status">Chargement des réactions…</p>}
     {state && <>
       <p className="field-hint" role="status">{count} {count === 1 ? 'réaction' : 'réactions'}</p>
-      <ul className="sticky-note-reactions" aria-label="Réactions et compteurs">
+      <ul className={`sticky-note-reactions${compact ? ' sticky-note-reactions--compact' : ''}`} aria-label="Réactions et compteurs">
         {reactionChoices.map(({ kind, emoji, label }) => {
           const reaction = state.reactions.find(item => item.kind === kind);
           const total = reaction?.count ?? 0;
           if (!state.writable && total === 0) return null;
-          const content = <><span className="reaction-choice-emoji" aria-hidden="true">{emoji}</span><span>{label}</span><strong>{total}</strong></>;
+          const content = <><span className="reaction-choice-emoji" aria-hidden="true">{emoji}</span><span className={compact ? 'sr-only' : undefined}>{label}</span><strong>{total}</strong></>;
           return <li key={kind}>{state.writable
             ? <button className="sticky-note-reaction" type="button" aria-pressed={reaction?.mine === true} aria-disabled={busy}
-              onClick={() => void toggle(kind, reaction?.mine !== true)}>{content}</button>
+              title={compact ? label : undefined} onClick={() => void toggle(kind, reaction?.mine !== true)}>{content}</button>
             : <span className="sticky-note-reaction">{content}</span>}</li>;
         })}
       </ul>
     </>}
   </>;
+}
+
+export function StickyReactionPicker({ anchor, close, ...props }: Props & {
+  anchor: HTMLButtonElement;
+  close: (restoreFocus: boolean) => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useLayoutEffect(() => {
+    const panel = root.current!;
+    const toolbar = anchor.closest('.monapp-canvas__selection-toolbar');
+    const canvas = toolbar?.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('.monapp-canvas__surface');
+    function place() {
+      if (!anchor.isConnected || (toolbar && !toolbar.hasAttribute('data-positioned')) || !anchor.getClientRects().length) {
+        closeRef.current(true);
+        return;
+      }
+      const gap = 8;
+      const trigger = anchor.getBoundingClientRect();
+      const bounds = panel.getBoundingClientRect();
+      const above = trigger.top - bounds.height - gap;
+      const below = trigger.bottom + gap;
+      const top = above >= gap || below + bounds.height > window.innerHeight - gap ? above : below;
+      panel.style.top = `${Math.max(gap, Math.min(top, window.innerHeight - bounds.height - gap))}px`;
+      panel.style.left = `${Math.max(gap, Math.min(trigger.left + (trigger.width - bounds.width) / 2, window.innerWidth - bounds.width - gap))}px`;
+    }
+    function outside(event: Event) {
+      if (event.target instanceof Node && !panel.contains(event.target) && !anchor.contains(event.target)) closeRef.current(false);
+    }
+    place();
+    panel.focus({ preventScroll: true });
+    const sizes = new ResizeObserver(place);
+    sizes.observe(panel);
+    sizes.observe(anchor);
+    const position = new MutationObserver(place);
+    if (toolbar) position.observe(toolbar, { attributes: true, attributeFilter: ['style', 'data-positioned'] });
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('focusin', outside, true);
+    window.addEventListener('resize', place);
+    return () => {
+      const hadFocus = panel.contains(document.activeElement);
+      sizes.disconnect();
+      position.disconnect();
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('focusin', outside, true);
+      window.removeEventListener('resize', place);
+      // An access or session change can remove the picker while it still owns focus.
+      if (hadFocus) requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return;
+        if (anchor.isConnected && !anchor.disabled && getComputedStyle(anchor).visibility === 'visible') anchor.focus({ preventScroll: true });
+        else if (canvas?.isConnected) canvas.focus({ preventScroll: true });
+      });
+    };
+  }, [anchor]);
+
+  return createPortal(<div ref={root} className="sticky-reaction-picker" role="dialog" aria-label="Réactions du post-it" tabIndex={-1}
+    data-block-canvas-shortcuts onKeyDown={event => {
+      event.stopPropagation();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close(true);
+      }
+    }}>
+    <div className="sticky-reaction-picker__heading"><span>Réactions du post-it</span>
+      <button type="button" className="sticky-reaction-picker__close" aria-label="Fermer" onClick={() => close(true)}>×</button></div>
+    <StickyNoteReactions {...props} compact/>
+  </div>, document.body);
 }

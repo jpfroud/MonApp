@@ -25,3 +25,80 @@ button.sticky-note-reaction { cursor: pointer; }
 button.sticky-note-reaction[aria-disabled='true'] { cursor: progress; }
 button.sticky-note-reaction[aria-pressed='true'] { box-shadow: inset 0 0 0 1px currentColor; }
 .sticky-note-reaction strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+
+.sticky-reaction-picker {
+  position: fixed;
+  z-index: 45;
+  box-sizing: border-box;
+  width: min(292px, calc(100vw - 16px));
+  min-height: min(112px, calc(100dvh - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  color: var(--ink, #293d4b);
+  box-shadow: var(--shadow);
+  outline: none;
+}
+
+.sticky-reaction-picker__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sticky-reaction-picker__close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.sticky-reaction-picker .field-hint { margin: 3px 0 0; }
+.sticky-note-reactions--compact {
+  grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
+  gap: 3px;
+  margin-top: 6px;
+}
+
+.sticky-note-reactions--compact .sticky-note-reaction {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-height: 48px;
+  padding: 3px;
+  border: 1px solid transparent;
+  font-size: 12px;
+}
+
+.sticky-note-reactions--compact .reaction-choice-emoji { font-size: 21px; line-height: 24px; }
+.sticky-note-reactions--compact .sticky-note-reaction strong { margin: 0; }
+.sticky-note-reactions--compact button.sticky-note-reaction:hover,
+.sticky-reaction-picker__close:hover { background: #e8f6f4; color: #005e5c; }
+.sticky-note-reactions--compact button.sticky-note-reaction[aria-pressed='true'] {
+  background: #e8f6f4;
+  color: #005e5c;
+  border-color: #347976;
+  box-shadow: none;
+}
+.sticky-note-reactions--compact button.sticky-note-reaction:focus-visible,
+.sticky-reaction-picker__close:focus-visible { outline: 2px solid #347976; outline-offset: -2px; }
+
+@media (any-pointer: coarse) {
+  .sticky-reaction-picker { width: min(312px, calc(100vw - 16px)); min-height: min(130px, calc(100dvh - 16px)); }
+  .sticky-reaction-picker__close { width: 44px; height: 44px; }
+  .sticky-note-reactions--compact { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); }
+}

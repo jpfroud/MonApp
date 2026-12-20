@@ -19,7 +19,7 @@ import BoardOwnership from './BoardOwnership';
 import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from './BoardContextMenu';
 import BoardOptionsMenu from './BoardOptionsMenu';
 import BoardReactions, { reactionChoices, ReactionsPicker } from './BoardReactions';
-import StickyNoteReactions from './StickyNoteReactions';
+import StickyNoteReactions, { StickyReactionPicker } from './StickyNoteReactions';
 import { usePressAction } from './use-press-action';
 import { useStickyReactionCounts } from './use-sticky-reaction-counts';
 import { SyncedCopyForm, supportsSyncedCopy, syncedCopyClipboardText, syncedCopyLinkFromClipboard, useSyncedBoardCopies, type SyncedCopyAttempt } from './BoardSyncedCopies';
@@ -12306,7 +12306,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     stickyReactionViewer.current?.select(objectIds);
   }, [board.role, stickyReactionConnection, stickyReactionViewer]);
   const activeStickyReactions = stickyReactionConnection && stickyReactionTarget
-    && sync.objects.get(stickyReactionTarget.id)?.type === 'sticky' && !linkedCopyIds.has(stickyReactionTarget.id) ? stickyReactionTarget : undefined;
+    && sync.objects.get(stickyReactionTarget.id)?.type === 'sticky' && !linkedCopyIds.has(stickyReactionTarget.id)
+    && (!stickyReactionTarget.origin || (!dialog && selectedIds.length === 1 && selectedIds[0] === stickyReactionTarget.id
+      && !sync.pendingByObject.has(stickyReactionTarget.id))) ? stickyReactionTarget : undefined;
   const directReactionConnection = stickyReactionToggleAvailable && canComment && contextMenuEnabled && !activeStickyReactions
     ? stickyReactionConnection : null;
   const reactionToggle = useRef<{ objectId: string; controller: AbortController } | null>(null);
@@ -13923,13 +13925,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             onActivate={anchor => openSelectionMenu(anchor, 'shape')}/>}
         {toolbarReactionNote && <button key={toolbarReactionNote.id} className="icon-button"
           type="button" aria-label="Réactions du post-it" aria-haspopup="dialog"
+          aria-expanded={Boolean(activeStickyReactions?.origin && activeStickyReactions.id === toolbarReactionNote.id)}
           title={selectedReactionSummary || 'Ajouter une réaction'} aria-description={selectedReactionSummary || undefined}
           disabled={!toolbarReactionSource || sync.pendingByObject.has(toolbarReactionNote.id)}
           onClick={event => {
             const { id } = toolbarReactionNote;
             if (!toolbarReactionSource || confirmedProjectedObject(sync, toolbarReactionNote) !== toolbarReactionSource
               || sync.pendingByObject.has(id)) return;
-            setStickyReactionTarget({ id, observedRevision: scene.observedRevision ?? sync.revision, origin: event.currentTarget });
+            setStickyReactionTarget(activeStickyReactions?.origin && activeStickyReactions.id === id ? undefined
+              : { id, observedRevision: scene.observedRevision ?? sync.revision, origin: event.currentTarget });
           }}>
           <Icon name="spark" size={16}/>
         </button>}
@@ -15338,17 +15342,25 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <MemberVisitorNoteComments key={visitorCommentObjectId} boardId={board.id} accountId={user.id} objectId={visitorCommentObjectId}
         connection={status === 'live' && sync.ready && socket.current?.readyState === WebSocket.OPEN ? socket.current : null}/>
     </Dialog>}
-    {activeStickyReactions && stickyReactionConnection && <Dialog title="Réactions du post-it" icon="spark"
-      restoreFocus={activeStickyReactions.origin} onClose={() => {
-        setStickyReactionTarget(undefined);
-        requestAnimationFrame(() => {
-          if (document.activeElement !== activeStickyReactions.origin && !document.querySelector('dialog[open]')) focusBoardSurface();
-        });
-      }}>
-      <StickyNoteReactions key={`${board.id}/${user.id}/${board.role}/${activeStickyReactions.id}`} boardId={board.id} accountId={user.id}
-        objectId={activeStickyReactions.id} observedRevision={activeStickyReactions.observedRevision} request={request} connection={stickyReactionConnection}
-        toggleCurrent={stickyReactionToggleAvailable}/>
-    </Dialog>}
+    {activeStickyReactions && stickyReactionConnection && (activeStickyReactions.origin
+      ? <StickyReactionPicker key={`${board.id}/${user.id}/${board.role}/${activeStickyReactions.id}`} boardId={board.id} accountId={user.id}
+          objectId={activeStickyReactions.id} observedRevision={activeStickyReactions.observedRevision} request={request} connection={stickyReactionConnection}
+          toggleCurrent={stickyReactionToggleAvailable} anchor={activeStickyReactions.origin} close={restoreFocus => {
+            setStickyReactionTarget(undefined);
+            if (restoreFocus) requestAnimationFrame(() => {
+              const origin = activeStickyReactions.origin;
+              if (origin?.isConnected && getComputedStyle(origin).visibility === 'visible' && !origin.disabled) origin.focus({ preventScroll: true });
+              else focusBoardSurface();
+            });
+          }}/>
+      : <Dialog title="Réactions du post-it" icon="spark" onClose={() => {
+          setStickyReactionTarget(undefined);
+          requestAnimationFrame(focusBoardSurface);
+        }}>
+          <StickyNoteReactions key={`${board.id}/${user.id}/${board.role}/${activeStickyReactions.id}`} boardId={board.id} accountId={user.id}
+            objectId={activeStickyReactions.id} observedRevision={activeStickyReactions.observedRevision} request={request} connection={stickyReactionConnection}
+            toggleCurrent={stickyReactionToggleAvailable}/>
+        </Dialog>)}
     {dialog === 'comment-preferences' && !loggingOut && <Dialog title="Notifications du tableau" icon="bell" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {CommentPreferences ? <CommentPreferences key={`${board.id}/${user.id}`} boardId={board.id} accountId={user.id} revision={commentFollowsRevision} request={request}/>
         : commentPreferencesLoadError ? <p className="form-error" role="alert">Les préférences n’ont pas pu être chargées.</p>

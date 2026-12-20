@@ -50,6 +50,8 @@ test('a reader sees the confirmed count as another board member adds and removes
     await grantByApi(page, board.id, email, 'viewer');
     const author = await openNoteReactions(page, board.id, 'toolbar');
     await expect(author.getByRole('status')).toHaveText('0 réactions');
+    await expect(author).toHaveClass('sticky-reaction-picker');
+    await expect(author.getByRole('listitem')).toHaveCount(6);
     const reader = await openNoteReactions(viewer, board.id);
     const approve = author.getByRole('button', { name: /^Approuver/u });
     await expect(reader.getByRole('status')).toHaveText('0 réactions');
@@ -153,14 +155,72 @@ test('confirmed reaction chips are painted on visible notes before opening the a
     await viewer.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
 
+    await accessible.press('Enter');
+    await expect(panel.getByRole('status')).toHaveText('1 réaction');
+    await expect(panel.getByRole('button', { name: /^Célébrer/u })).toHaveCount(0);
+
     const workshop = `${boardPath}/private-workshop`;
     const started = await page.request.post(workshop, { headers, data: { action: 'start', anonymous: true, allowOthersToClose: false } });
     expect(started.status()).toBe(200);
     await paint([]);
     await expect(accessible).toHaveCount(0);
+    await expect(panel).toHaveCount(0);
+    await expect(canvas).toBeFocused();
     const { round } = await started.json();
     expect((await page.request.post(workshop, { headers, data: { action: 'close', roundId: round.id } })).status()).toBe(200);
     await paint(['🎉 1']);
+  } finally { await context.close(); }
+});
+
+test('the compact selection picker stays near the trigger and supports touch, outside dismissal and personal counts', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
+  try {
+    const page = await context.newPage();
+    await registerByApi(page, 'Ciel Atelier');
+    const note = { id: randomUUID(), type: 'sticky', text: 'Choisir une réaction', x: -84, y: -64, w: 168, h: 128 };
+    const seeded = await page.request.post('/api/boards/import', { data: { name: 'Réactions tactiles', objects: [note] } });
+    expect(seeded.status()).toBe(201);
+    const { board } = await seeded.json();
+    const boardPath = `/api/boards/${board.id}`;
+    expect((await page.request.put(`${boardPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await page.goto(`/?board=${board.id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    const canvas = page.getByTestId('board-canvas');
+    const bounds = await canvas.boundingBox();
+    const centre = { x: bounds.width / 2, y: bounds.height / 2 };
+    await canvas.tap({ position: centre });
+    const trigger = page.getByRole('button', { name: label, exact: true });
+    await expect(trigger).toBeVisible();
+    await trigger.tap();
+    const panel = page.getByRole('dialog', { name: label, exact: true });
+    await expect(panel.getByRole('status')).toHaveText('0 réactions');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(async () => {
+      const box = await panel.boundingBox();
+      const anchor = await trigger.boundingBox();
+      return Math.min(Math.abs(box.y + box.height - anchor.y), Math.abs(anchor.y + anchor.height - box.y));
+    }).toBeLessThanOrEqual(10);
+    const box = await panel.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(7);
+    expect(box.x + box.width).toBeLessThanOrEqual(383);
+    expect(box.y).toBeGreaterThanOrEqual(7);
+    expect(box.y + box.height).toBeLessThanOrEqual(837);
+    const love = panel.getByRole('button', { name: /^J’adore/u });
+    await love.tap();
+    await expect(love).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.getByRole('status')).toHaveText('1 réaction');
+    expect((await love.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await canvas.tap({ position: { x: 25, y: bounds.height / 2 + 112 } });
+    await expect(panel).toHaveCount(0);
+    await canvas.tap({ position: centre });
+    await trigger.tap();
+    await expect(panel.getByRole('status')).toHaveText('1 réaction');
+    await expect(love).toHaveAttribute('aria-pressed', 'true');
+    await love.tap();
+    await expect(panel.getByRole('status')).toHaveText('0 réactions');
+    await panel.getByRole('button', { name: 'Fermer' }).tap();
+    await expect(panel).toHaveCount(0);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   } finally { await context.close(); }
 });
 
