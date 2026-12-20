@@ -95,6 +95,62 @@ test('drop a colored note at the pointer using the saved size and current camera
   expect(sticky.y + sticky.h / 2).toBeCloseTo(view.y - 60, 0);
 });
 
+test('extended note colors support keyboard creation, pointer drag and undo', async ({ page }) => {
+  const { scene } = await open(page);
+  await note(page).press('Enter');
+  const more = button(palette(page), 'Plus de couleurs');
+  const extra = palette(page).getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
+  await expect(palette(page).getByRole('button', { name: /^Post-it /u })).toHaveCount(8);
+  await more.press('Enter');
+  await expect(extra.getByRole('button', { name: /^Post-it /u })).toHaveCount(16);
+  const yellow = button(extra, 'Post-it Jaune');
+  await expect(yellow).toBeFocused();
+  await yellow.press('ArrowDown');
+  await expect(button(extra, 'Post-it Glacier')).toBeFocused();
+  await button(extra, 'Post-it Glacier').press('Escape');
+  await expect(more).toBeFocused();
+  await expect(extra).toHaveCount(0);
+  await more.press('Enter');
+  await yellow.press('Enter');
+  await expect(editor(page)).toBeFocused();
+  await editor(page).press('Escape');
+  await expect.poll(async () => (await scene()).objects).toMatchObject([{ type: 'sticky', color: '#fff1a5' }]);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await scene()).objects).toEqual([]);
+  await note(page).click();
+  await more.click();
+  const canvas = await surface(page).boundingBox();
+  const target = { x: canvas.x + canvas.width / 2 + 150, y: canvas.y + 170 };
+  await startDrag(page, 'Post-it Glacier', target);
+  const preview = page.locator('.sticky-palette-preview');
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveCSS('background-color', 'rgb(183, 229, 244)');
+  await page.mouse.up();
+  await expect(editor(page)).toBeFocused();
+  await editor(page).press('Escape');
+  await expect.poll(async () => (await scene()).objects).toMatchObject([{ type: 'sticky', color: '#b7e5f4' }]);
+});
+
+test('expanded creation palette stays within a phone and creates an additional color by touch', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    const page = await context.newPage();
+    const { scene } = await open(page);
+    await note(page).tap();
+    await button(palette(page), 'Plus de couleurs').tap();
+    const extra = palette(page).getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
+    const box = await palette(page).boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    const swatch = button(extra, 'Post-it Turquoise');
+    expect((await swatch.boundingBox()).height).toBeGreaterThanOrEqual(40);
+    await swatch.tap();
+    await expect(editor(page)).toBeFocused();
+    await editor(page).press('Escape');
+    await expect.poll(async () => (await scene()).objects).toMatchObject([{ type: 'sticky', color: '#9eddd7' }]);
+  } finally { await context.close(); }
+});
+
 test('keyboard and tap create at the center on a phone, preserving the existing tool and batch shortcuts', async ({ browser, browserName, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true });
   try {

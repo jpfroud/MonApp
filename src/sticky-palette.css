@@ -44,6 +44,11 @@
 }
 .sticky-palette-colors[data-format='rectangle'] span { aspect-ratio: 1.28; }
 .sticky-palette-colors[data-format='round'] span { border-radius: 50%; }
+.sticky-palette button.sticky-palette-more { display: flex; width: 100%; height: 32px; justify-content: center; gap: 5px; font-size: 12px; }
+.sticky-palette-more[aria-expanded='true'] svg { rotate: 180deg; }
+.sticky-palette-extended { max-height: 80px; overflow-y: auto; }
+@media (max-height: 500px) { .sticky-palette:has(.sticky-palette-more) { max-height: calc(100dvh - 100px); overflow-y: auto; } }
+@media (pointer: coarse) { .sticky-palette button.sticky-palette-more { min-height: 40px; } }
 .sticky-palette-personal { border-top: 1px solid var(--border); padding-block-start: 5px; font-size: 12px; }
 .sticky-palette-personal .sticky-palette-colors { margin-block-start: 2px; max-height: 120px; overflow-y: auto; }
 .sticky-palette p { color: #526576; font-size: 12px; text-align: center; text-wrap: balance; }

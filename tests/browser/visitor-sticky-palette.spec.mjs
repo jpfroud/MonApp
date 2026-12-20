@@ -82,6 +82,7 @@ test('a guest drags one square colored note, types immediately and the member se
     await canvas.press('n');
     await expect(button(palette, 'Post-it Menthe')).toBeFocused();
     await expect(palette.getByRole('button', { name: /^Post-it /u })).toHaveCount(8);
+    await expect(button(palette, 'Plus de couleurs')).toHaveCount(0);
     await expect(button(palette, 'Rond')).toBeVisible();
     await button(palette, 'Carré').click();
     const box = await canvas.boundingBox();

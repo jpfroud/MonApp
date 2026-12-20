@@ -110,6 +110,9 @@ for (const width of [390, 1280]) {
     const hex = toolbar.getByRole('textbox', { name: 'Hexadécimal', exact: true });
     await gray.focus();
     await gray.press('Tab');
+    const more = toolbar.getByRole('button', { name: 'Plus de couleurs', exact: true });
+    await expect(more).toBeFocused();
+    await more.press('Tab');
     await expect(custom).toBeFocused();
     await custom.press('Tab');
     await expect(colors).toHaveAttribute('aria-expanded', 'false');

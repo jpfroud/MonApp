@@ -252,8 +252,98 @@ test('compact shape properties keep the lock reachable for an editor and the lin
   } finally { await readerContext.close(); }
 });
 
+test('expanded member colors are named consistently, keep the desktop row compact and undo independently', async ({ page }) => {
+  const note = { id: randomUUID(), type: 'sticky', text: 'Nuancier témoin', x: -90, y: -70, w: 180, h: 140 };
+  const boardId = await importBoard(page, [note]);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const personal = await page.request.put('/api/account/color-palette', {
+    headers: { 'X-MonApp-Account': user.id }, data: { colors: ['#112233'], revision: 0 },
+  });
+  expect(personal.ok()).toBe(true);
+  await openBoard(page, boardId);
+  await selectFromSearch(page, note);
+  const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  const trigger = button(toolbar, 'Couleur du post-it');
+  const extra = toolbar.getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
+  const more = button(toolbar, 'Plus de couleurs');
+  const custom = button(toolbar, 'Couleur personnalisée');
+  const yellow = button(extra, 'Appliquer la couleur Jaune');
+  const readNote = async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects[0];
+  await expect(trigger).toHaveAccessibleDescription('Couleur actuelle jaune.');
+  const closedWidth = (await toolbar.boundingBox()).width;
+  await trigger.press('Enter');
+  await expect(toolbar.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(8);
+  await expect(extra).toHaveCount(0);
+  const personalGroup = toolbar.getByRole('group', { name: 'Mes couleurs', exact: true });
+  await expect(personalGroup).toBeVisible();
+  expect((await personalGroup.boundingBox()).width).toBeLessThanOrEqual(331);
+  await expect(custom).toBeVisible();
+  await expect.poll(() => more.evaluate(element => Math.abs(element.getBoundingClientRect().y - element.nextElementSibling.getBoundingClientRect().y))).toBeLessThan(8);
+  await page.screenshot({ path: test.info().outputPath('palette-compacte.png') });
+  await more.press('Enter');
+  await expect(extra.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(16);
+  await expect(yellow).toHaveAttribute('aria-pressed', 'true');
+  await expect(yellow).toBeFocused();
+  await page.screenshot({ path: test.info().outputPath('palette-etendue.png') });
+  await yellow.press('Escape');
+  await expect(more).toBeFocused();
+  await expect(extra).toHaveCount(0);
+  await more.press('Enter');
+  await button(extra, 'Appliquer la couleur Glacier').press('Enter');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAccessibleDescription('Couleur actuelle glacier.');
+  await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle glacier.');
+  await expect.poll(async () => (await readNote()).fill).toBe('#b7e5f4');
+  expect(Math.abs((await toolbar.boundingBox()).width - closedWidth)).toBeLessThan(8);
+  await page.getByTestId('board-canvas').press('Control+f');
+  const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+  await button(plan, 'Filtres').click();
+  await expect(plan.getByRole('combobox', { name: 'Couleur du post-it', exact: true }).locator('option[value="#b7e5f4"]')).toHaveText('Glacier · 1');
+  await selectFromSearch(page, note);
+  await color(page).press('Enter');
+  const propertyPalette = swatches(page);
+  await button(propertyPalette, 'Plus de couleurs').press('Enter');
+  const propertyExtra = propertyPalette.getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
+  await expect(button(propertyExtra, 'Appliquer la couleur Glacier')).toBeFocused();
+  await button(propertyExtra, 'Appliquer la couleur Jaune').click();
+  await expect.poll(async () => (await readNote()).fill).toBe('#fff1a5');
+  await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle jaune.');
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await readNote()).fill).toBe('#b7e5f4');
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle jaune.');
+});
+
 test.describe('touch', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('the additional member swatches stay bounded and can be chosen by touch', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const shape = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Rectangle tactile étendu',
+      x: -90, y: -70, w: 180, h: 140, fill: '#fff', stroke: '#186957' };
+    const boardId = await importBoard(page, [shape]);
+    expect((await page.request.put(`/api/boards/${boardId}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBe(true);
+    await openBoard(page, boardId);
+    const closePanel = button(page, 'Fermer le volet');
+    if (await closePanel.isVisible()) await closePanel.click();
+    const canvas = page.getByTestId('board-canvas');
+    const bounds = await canvas.boundingBox();
+    await canvas.tap({ position: { x: bounds.width / 2, y: bounds.height / 2 } });
+    const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    const trigger = button(toolbar, 'Couleur de remplissage');
+    await trigger.tap();
+    await button(toolbar, 'Plus de couleurs').tap();
+    const extra = toolbar.getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
+    const boundsExtra = await extra.boundingBox();
+    expect(boundsExtra.x).toBeGreaterThanOrEqual(0);
+    expect(boundsExtra.x + boundsExtra.width).toBeLessThanOrEqual(390);
+    expect(boundsExtra.height).toBeLessThan(140);
+    const lin = button(extra, 'Appliquer la couleur Lin');
+    await lin.tap();
+    await expect(trigger).toBeFocused();
+    await expect.poll(async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects[0])
+      .toMatchObject({ fill: '#efe8d6', stroke: '#186957' });
+  });
 
   test('the shape toolbar palette stays within the touch canvas', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });

@@ -10,9 +10,22 @@ export const boardColorSwatches = [
   { value: '#ffffff', label: 'Blanc' }, { value: '#c9d3e1', label: 'Gris' },
 ];
 
+// Member-only additions. The historical swatches remain the complete visitor palette.
+export const extendedBoardColorSwatches = [
+  { value: '#fff1a5', label: 'Jaune' }, { value: '#ffc89b', label: 'Abricot' },
+  { value: '#f6a99d', label: 'Corail' }, { value: '#efa9c4', label: 'Framboise' },
+  { value: '#ffe0cf', label: 'Pêche' }, { value: '#f5b5e3', label: 'Pivoine' },
+  { value: '#e9c4f4', label: 'Lavande' }, { value: '#b7c2ef', label: 'Iris' },
+  { value: '#b7e5f4', label: 'Glacier' }, { value: '#9eddd7', label: 'Turquoise' },
+  { value: '#bde4ae', label: 'Pistache' }, { value: '#c5d6b7', label: 'Sauge' },
+  { value: '#e3dc9b', label: 'Olive claire' }, { value: '#f5d18c', label: 'Ocre clair' },
+  { value: '#e7c7af', label: 'Argile' }, { value: '#efe8d6', label: 'Lin' },
+];
+
 export function boardColorName(value: string) {
   const color = canonicalFillColor(value);
-  return boardColorSwatches.find(swatch => swatch.value === color)?.label ?? (color === '#fff1a5' ? 'Jaune' : undefined);
+  return boardColorSwatches.find(swatch => swatch.value === color)?.label
+    ?? extendedBoardColorSwatches.find(swatch => swatch.value === color)?.label;
 }
 
 export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, shape = false, propertyValue }: {
@@ -29,13 +42,17 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   const title = inProperties ? 'Couleur' : shape ? 'Couleur de remplissage' : multiple ? 'Couleur des post-it' : 'Couleur du post-it';
   const id = useId();
   const customId = useId();
+  const moreId = useId();
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const customButton = useRef<HTMLButtonElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const morePanel = useRef<HTMLDivElement>(null);
   const manageButton = useRef<HTMLButtonElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const restoreEditFocus = useRef(false);
   const [custom, setCustom] = useState(false);
+  const [more, setMore] = useState(false);
   const [managing, setManaging] = useState(false);
   const [managedColor, setManagedColor] = useState<string>();
   const [editingColor, setEditingColor] = useState<string>();
@@ -49,6 +66,7 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   useLayoutEffect(() => {
     if (!open || disabled) {
       setCustom(false);
+      setMore(false);
       setManaging(false);
       setManagedColor(undefined);
       setEditingColor(undefined);
@@ -68,6 +86,18 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
       : manageButton.current && !manageButton.current.disabled ? manageButton.current : customButton.current;
     target?.focus({ preventScroll: !inProperties });
   }, [custom, open, disabled, inProperties]);
+
+  useLayoutEffect(() => {
+    if (!open || disabled || !more) return;
+    const target = morePanel.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:not(:disabled)')
+      ?? morePanel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    target?.focus({ preventScroll: !inProperties });
+  }, [open, disabled, more, inProperties]);
+
+  function closeMore() {
+    setMore(false);
+    moreButton.current?.focus({ preventScroll: !inProperties });
+  }
 
   function close() {
     setOpen(false);
@@ -124,6 +154,8 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
     event.preventDefault();
     if (custom && event.currentTarget === panel.current) {
       closeCustom();
+    } else if (more && event.currentTarget === panel.current) {
+      closeMore();
     } else if (managing && manageButton.current && event.currentTarget === panel.current) {
       setManaging(false);
       manageButton.current?.focus({ preventScroll: !inProperties });
@@ -147,12 +179,29 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
     </button>
     {open && <div ref={panel} id={id} className="sticky-colors-panel" role="group" aria-label={title} onKeyDown={handleKeys}>
       <div className="sticky-color-options">
-        {!custom && <SelectionColorSwatches activeColor={activeColor} disabled={disabled} onChoose={choose}/>}
+        {!custom && <>
+          <SelectionColorSwatches activeColor={activeColor} disabled={disabled} onChoose={choose}/>
+          <button ref={moreButton} type="button" className="button button-secondary sticky-color-custom-action sticky-color-more" disabled={disabled}
+            aria-expanded={more} aria-controls={more ? moreId : undefined} onClick={() => {
+              if (more) closeMore();
+              else { setManaging(false); setMore(true); }
+            }}>Plus de couleurs <ChevronDown size={12} aria-hidden="true"/></button>
+        </>}
+        <button ref={customButton} type="button" className="button button-secondary sticky-color-custom-action" disabled={disabled}
+          aria-expanded={custom} aria-controls={custom ? customId : undefined} onClick={() => {
+            if (custom) closeCustom();
+            else { setEditingColor(undefined); setCustom(true); }
+          }}>
+          Couleur personnalisée
+        </button>
+        {!custom && more && <div ref={morePanel} id={moreId} className="extended-color-palette" role="group" aria-label="Couleurs supplémentaires">
+          <SelectionColorSwatches swatches={extendedBoardColorSwatches} activeColor={activeColor} disabled={disabled} onChoose={choose}/>
+        </div>}
         {!custom && colors.length > 0 && <div className="personal-color-palette" role="group" aria-label="Mes couleurs">
           <div className="personal-color-heading">
             <strong>Mes couleurs</strong>
             <button type="button" className="button button-secondary sticky-color-custom-action" ref={manageButton}
-              aria-pressed={managing} disabled={disabled || busy} onClick={() => setManaging(current => !current)}>
+              aria-pressed={managing} disabled={disabled || busy} onClick={() => { setMore(false); setManaging(current => !current); }}>
               Gérer mes couleurs
             </button>
           </div>
@@ -175,13 +224,6 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
               aria-label={`Retirer la couleur ${managed}`} onClick={() => void removeColor()}>Retirer</button>
           </div>}
         </div>}
-        <button ref={customButton} type="button" className="button button-secondary sticky-color-custom-action" disabled={disabled}
-          aria-expanded={custom} aria-controls={custom ? customId : undefined} onClick={() => {
-            if (custom) closeCustom();
-            else { setEditingColor(undefined); setCustom(true); }
-          }}>
-          Couleur personnalisée
-        </button>
         {custom && !disabled && <CustomFillEditor key={editingColor ? 'edit' : 'custom'} id={customId} activeColor={editingColor ?? activeColor}
           inProperties={inProperties} choose={choose} editing={Boolean(editingColor)} busy={busy}
           remember={palette ? remember : undefined} remembered={(value, closeEditor, restoreFocus) => {
@@ -276,13 +318,14 @@ export function PropertyColorControl({ fill, disabled, onChoose }: {
   </div>;
 }
 
-export default function SelectionColorSwatches({ activeColor, onChoose, disabled }: {
+export default function SelectionColorSwatches({ activeColor, onChoose, disabled, swatches = boardColorSwatches }: {
   activeColor: string | null;
   onChoose: (color: string) => void;
   disabled?: boolean;
+  swatches?: ReadonlyArray<{ value: string; label: string }>;
 }) {
   return <div className="selection-formatting__colors">
-    {boardColorSwatches.map(({ value, label }) => <button key={value} type="button" className="selection-formatting__color"
+    {swatches.map(({ value, label }) => <button key={value} type="button" className="selection-formatting__color"
       title={label} aria-label={`Appliquer la couleur ${label}`} aria-pressed={activeColor === value}
       style={{ '--selection-swatch': value } as CSSProperties} disabled={disabled} onClick={() => onChoose(value)}/>)}
   </div>;
