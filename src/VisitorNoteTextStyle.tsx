@@ -1,33 +1,49 @@
-import { Type } from 'lucide-react';
+import { ChevronDown, Type } from 'lucide-react';
 import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { stickyLabelFontSize } from './board-rich-text-canvas';
-import { canvasInk, colorInput } from './canvas-object-style';
+import { canvasInk, canonicalFillColor, colorInput, textStyle } from './canvas-object-style';
 import type { BoardObject } from './model';
+import { boardColorName, VisitorColorPalette } from './SelectionColorSwatches';
 import type { VisitorNoteTextStyleChange } from './visitor-board-api';
 
 const alignmentOptions = [['left', 'À gauche'], ['center', 'Centré'], ['right', 'À droite']] as const;
 type TextAlign = typeof alignmentOptions[number][0];
 
-export default function VisitorNoteTextStyle({ note, format, disabled, open, onOpen, openFromMenu, update, restoreFocus }: {
+export default function VisitorNoteTextStyle({ note, format, disabled, open, onOpen, openFromMenu, epoch, update, restoreFocus }: {
   note: BoardObject;
   format?: BoardLabelTextFormat;
   disabled: boolean;
   open: boolean;
   onOpen: (open: boolean) => void;
   openFromMenu: Ref<() => void>;
+  epoch: symbol;
   update: (change: VisitorNoteTextStyleChange) => boolean;
   restoreFocus: (button: HTMLButtonElement) => void;
 }) {
   const id = useId();
+  const colorId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const colorTrigger = useRef<HTMLButtonElement>(null);
   const mode = useRef<HTMLSelectElement>(null);
   const [sizeDraft, setSizeDraft] = useState<{ value: string; before: number }>();
   const [message, setMessage] = useState('');
+  const [colorSource, setColorSource] = useState<{ value: string; epoch: symbol; before: string | null;
+    update: (change: VisitorNoteTextStyleChange) => boolean }>();
+  const [colorFeedback, setColorFeedback] = useState('');
+  const activeColor = canonicalFillColor(textStyle(note).textColor);
+  const paletteOpen = open && !disabled && colorSource?.epoch === epoch;
 
   useLayoutEffect(() => {
     if (open) mode.current?.focus({ preventScroll: true });
   }, [open]);
+
+  useLayoutEffect(() => {
+    if (colorSource && !paletteOpen) {
+      setColorSource(undefined);
+      if (open && colorTrigger.current) restoreFocus(colorTrigger.current);
+    }
+  }, [colorSource, paletteOpen, open, restoreFocus]);
 
   function show() {
     if (disabled) return;
@@ -43,8 +59,14 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
   useImperativeHandle(openFromMenu, () => show);
 
   function close() {
+    setColorSource(undefined);
     if (trigger.current) restoreFocus(trigger.current);
     onOpen(false);
+  }
+
+  function closeColor() {
+    if (colorTrigger.current) restoreFocus(colorTrigger.current);
+    setColorSource(undefined);
   }
 
   function apply(change: VisitorNoteTextStyleChange) {
@@ -84,7 +106,15 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
     <button ref={trigger} type="button" className="visitor-note-text-style__toggle" title="Format du texte du post-it"
       aria-label="Format du texte du post-it" aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled}
       onClick={open ? close : show}><Type size={16} aria-hidden="true"/></button>
-    {open && <div id={id} className="visitor-note-text-style__panel" role="group" aria-label="Format du texte">
+    {open && <div id={id} className="visitor-note-text-style__panel" role="group" aria-label="Format du texte"
+      onFocusCapture={event => {
+        // Keep focused controls inside this panel without scrolling the surrounding canvas.
+        const panel = event.currentTarget;
+        const top = panel.getBoundingClientRect().top + panel.clientTop;
+        const target = event.target.getBoundingClientRect();
+        if (target.top < top) panel.scrollTop += target.top - top;
+        else if (target.bottom > top + panel.clientHeight) panel.scrollTop += target.bottom - top - panel.clientHeight;
+      }}>
       <label>Mode de taille du texte<select ref={mode} value={fontSize == null ? 'auto' : 'manual'}
         disabled={disabled} onChange={event => setMode(event.currentTarget.value)}>
         <option value="auto">Automatique</option><option value="manual">Manuelle</option>
@@ -105,8 +135,24 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
         <button type="button" className="selection-formatting__italic" title="Italique" aria-label="Italique" aria-pressed={italic} disabled={disabled}
           onClick={() => apply({ field: 'fontStyle', before: note.fontStyle ?? null, after: italic ? 'normal' : 'italic' })}>I</button>
       </div>
-      <label>Couleur du texte<input type="color" disabled={disabled} value={colorInput(note.textColor, canvasInk)} onChange={event =>
-        apply({ field: 'textColor', before: note.textColor ?? null, after: event.currentTarget.value })}/></label>
+      <button ref={colorTrigger} type="button" className="visitor-note-text-style__color" disabled={disabled}
+        aria-label="Couleur du texte" aria-description={`Couleur actuelle ${(boardColorName(activeColor) ?? activeColor).toLowerCase()}.`}
+        aria-expanded={paletteOpen} aria-controls={paletteOpen ? colorId : undefined} onClick={() => {
+          if (paletteOpen) closeColor();
+          else {
+            setColorFeedback('');
+            setColorSource({ value: activeColor, epoch, before: note.textColor ?? null, update });
+          }
+        }}>
+        <span className="sticky-color-chip" style={{ backgroundColor: activeColor }} aria-hidden="true"/>
+        Couleur du texte <ChevronDown size={12} aria-hidden="true"/>
+      </button>
+      {paletteOpen && colorSource && <VisitorColorPalette id={colorId} title="Palette de couleur du texte"
+        activeColor={colorSource.value} sampleColor={colorInput(colorSource.value, canvasInk)} disabled={disabled}
+        requestFocus={restoreFocus} close={closeColor} feedback={colorFeedback} choose={color => {
+          if (colorSource.update({ field: 'textColor', before: colorSource.before, after: color })) closeColor();
+          else setColorFeedback('La couleur a changé. Fermez puis rouvrez la palette.');
+        }}/>}
       {message && <p className="form-error" role="alert">{message}</p>}
     </div>}
   </div>;

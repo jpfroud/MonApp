@@ -115,7 +115,7 @@ function VisitorReadingDialog({ object, trigger, close }: { object: VisitorTextO
   </dialog>;
 }
 
-function VisitorNoteActions({ note, format, disabled, group, chooseColor, colorEpoch, resize, changeTextStyle, remove, restoreFocus,
+function VisitorNoteActions({ note, format, disabled, group, chooseColor, colorEpoch, resize, textEpoch, changeTextStyle, remove, restoreFocus,
   openSize, openText }: {
   note: BoardObject;
   format?: BoardLabelTextFormat;
@@ -126,6 +126,7 @@ function VisitorNoteActions({ note, format, disabled, group, chooseColor, colorE
   chooseColor?: (color: string) => boolean;
   colorEpoch?: symbol;
   resize?: ComponentProps<typeof VisitorNoteSize>['resize'];
+  textEpoch?: symbol;
   changeTextStyle?: (change: VisitorNoteTextStyleChange) => boolean;
   remove?: () => void;
   restoreFocus: (button: HTMLButtonElement) => void;
@@ -175,7 +176,7 @@ function VisitorNoteActions({ note, format, disabled, group, chooseColor, colorE
       }}/>}
     {resize && <VisitorNoteSize geometry={{ x: note.x, y: note.y, w: note.w, h: note.h }} disabled={disabled} open={panel === 'size'}
       openFromMenu={openSize} onOpen={open => setPanel(open ? 'size' : undefined)} resize={resize}/>}
-    {changeTextStyle && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'}
+    {changeTextStyle && textEpoch && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'} epoch={textEpoch}
       openFromMenu={openText} onOpen={open => setPanel(open ? 'text' : undefined)} update={changeTextStyle} restoreFocus={restoreFocus}/>}
     {remove && <button type="button" aria-label="Supprimer le post-it" title="Supprimer le post-it" disabled={disabled}
       onPointerDown={event => {
@@ -771,7 +772,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       restoreFocus={requestSelectionFocus}
       colorEpoch={colorTarget?.connectionEpoch} chooseColor={colorTarget ? color => notes.chooseColor(colorTarget, color) : undefined}
       resize={resizeTarget ? (before, after) => notes.resize({ ...resizeTarget, geometry: before }, after) : undefined}
-      changeTextStyle={textTarget ? change => notes.changeTextStyle(textTarget, change) : undefined}
+      textEpoch={textTarget?.connectionEpoch} changeTextStyle={textTarget ? change => notes.changeTextStyle(textTarget, change) : undefined}
       remove={removalTarget ? () => { if (notes.removeNote(removalTarget)) focusCanvas(); } : undefined}/>;
     return <div className="visitor-board">
       <header><div><h1>{snapshot.board.name}</h1><span>{contributionLink ? 'Contribution au tableau' : 'Lecture seule'}</span>

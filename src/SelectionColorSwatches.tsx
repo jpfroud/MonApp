@@ -10,7 +10,7 @@ export const boardColorSwatches = [
   { value: '#ffffff', label: 'Blanc' }, { value: '#c9d3e1', label: 'Gris' },
 ];
 
-// Additional fixed colors shown when the palette is expanded.
+// Additional standard swatches shared by members and contributors.
 export const extendedBoardColorSwatches = [
   { value: '#fff1a5', label: 'Jaune' }, { value: '#ffc89b', label: 'Abricot' },
   { value: '#f6a99d', label: 'Corail' }, { value: '#efa9c4', label: 'Framboise' },

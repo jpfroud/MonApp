@@ -31,6 +31,16 @@ Le client de recette a également été servi avec le serveur historique exact `
 
 [Recette HTTPS de création et de note](../../tests/browser/visitor-sticky-palette.spec.mjs) · [Recette HTTPS de formes](../../tests/browser/visitor-contribution.spec.mjs) · [Contrat de contribution](contracts/contribution.md)
 
+## Couleur du texte du post-it
+
+Dans **Format du texte du post-it**, le bouton **Couleur du texte** annonce la teinte du libellé et ouvre la palette commune de 24 teintes. Le sélecteur personnalisé garde un brouillon visuel et hexadécimal, confirmé par **Appliquer** ou Entrée. Un choix de la teinte déjà active conserve l'historique. Échap ferme les sous-panneaux successivement et ramène le focus au bouton de couleur puis au réglage de texte. Dans un petit canevas, la zone de réglage défile intérieurement pour montrer la commande au clavier.
+
+La palette capture la valeur explicite de `textColor`, l'incarnation du post-it et celle de sa connexion. Une modification concurrente du même champ impose de rouvrir le choix. Les autres champs et les formats de plage, y compris les liens canoniques filtrés dans la projection visiteur, restent disponibles selon les droits existants. L'annulation reconstitue la valeur antérieure ou son absence. Le serveur historique accepte déjà ce champ et ses préimages. Le visiteur ne consulte pas de palette de compte. La couleur d'une zone de texte autonome reste réservée aux membres selon le contrat actuel de contribution à ces objets.
+
+Recette HTTPS locale du candidat avec des bases éphémères, quatre scénarios par moteur sur Chromium, Firefox et WebKit, soit 12 réussites avec le serveur courant et 12 avec le serveur historique exact `55ff74e38cbf8bc1440d2744be41af5ed9e7fffe`. Les chemins couvrent le clavier, le toucher, la lecture seule, la révocation, l'annulation, le choix identique sans écriture, le conflit et la préservation des liens privés. Deux scénarios produit du contrat existant sur les préimages et le texte enrichi ont également réussi.
+
+[Recette de palette et de concurrence](../../tests/browser/visitor-sticky-palette.spec.mjs) · [Recette de typographie et de liens](../../tests/browser/visitor-contribution.spec.mjs)
+
 ## Format rond pour les contributeurs
 
 Complément à [US2](spec.md#us2--travailler-avec-un-membre-depuis-un-navigateur-vierge) et au [plan 015](plan.md). Le format fait partie du post-it natif. Aucun droit, historique, stockage local, service ni migration supplémentaire.

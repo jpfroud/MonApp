@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { CanvasNoteGeneration, CanvasNoteGeometry, CanvasNoteObservation, CanvasNoteResizeObservation, CanvasNoteResizeTarget } from './Canvas';
-import { canonicalFillColor, objectBodyFill } from './canvas-object-style';
+import { canonicalFillColor, objectBodyFill, textStyle } from './canvas-object-style';
 import { isGridArea } from './grid-area';
 import { nextStickyX } from './sticky-appearance';
 import { applyOperation, type BoardNoteTextStylePatch, type BoardObject, type BoardOperation, type CanvasProps,
@@ -19,8 +19,8 @@ type ShapeColorExpected = { fill: string | null } | { stroke: string | null };
 type NoteExpected = NoteFields | ColorFields | ShapeColorExpected | CanvasNoteGeometry | BoardNoteTextStylePatch;
 type NotePatch = NoteFields | { color: string } | { fill: string } | { stroke: string } | CanvasNoteGeometry | BoardNoteTextStylePatch;
 type NoteStyleCapability = 'noteColor' | 'noteTextStyle';
-type NoteStyleTarget = { id: string; scope: string; generation: CanvasNoteGeneration };
-type NoteColorTarget = NoteStyleTarget & { connectionEpoch: symbol; colors: { color: string | null; fill: string | null } };
+type NoteStyleTarget = { id: string; scope: string; generation: CanvasNoteGeneration; connectionEpoch: symbol };
+type NoteColorTarget = NoteStyleTarget & { colors: { color: string | null; fill: string | null } };
 
 function isVisitorHexColor(value: unknown): value is string {
   return typeof value === 'string' && value.length === 7 && /^#[0-9a-f]{6}$/iu.test(value);
@@ -511,14 +511,16 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   }
 
   function noteStyleTarget(id: string, capability: NoteStyleCapability): NoteStyleTarget | undefined {
-    if (snapshot?.contribution?.[capability] !== true || !connection || snapshotRead?.scope !== connection.scope) return;
+    if (snapshot?.contribution?.[capability] !== true || !connection || snapshotRead?.scope !== connection.scope
+      || snapshotRead.connectionEpoch !== connection.epoch) return;
     const observed = snapshot.contribution.notes.find(note => note.id === id)?.createdRevision ?? localCreation(id, entries)?.creation;
-    if (observed !== undefined) return { id, scope: connection.scope, generation: observed };
+    if (observed !== undefined) return { id, scope: connection.scope, generation: observed, connectionEpoch: connection.epoch };
   }
 
   function observedNoteStyle(target: NoteStyleTarget, capability: NoteStyleCapability) {
     const state = runtime.current;
     if (writeScope() !== target.scope || state.snapshotRead?.scope !== target.scope
+      || state.connection?.epoch !== target.connectionEpoch || state.snapshotRead.connectionEpoch !== target.connectionEpoch
       || state.snapshot?.contribution?.[capability] !== true) return;
     const currentGeneration = generation(target.id);
     const resolved = typeof target.generation === 'number' ? target.generation : resolvedCreations.current.get(target.generation);
@@ -532,9 +534,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   function noteColorTarget(id: string): NoteColorTarget | undefined {
     const target = noteStyleTarget(id, 'noteColor');
     const current = objects.find(object => object.id === id);
-    if (target && current?.type === 'sticky' && !current.locked && !current.groupId && connection
-      && snapshotRead?.connectionEpoch === connection.epoch) {
-      return { ...target, connectionEpoch: connection.epoch, colors: { color: current.color ?? null, fill: current.fill ?? null } };
+    if (target && current?.type === 'sticky' && !current.locked && !current.groupId) {
+      return { ...target, colors: { color: current.color ?? null, fill: current.fill ?? null } };
     }
   }
 
@@ -554,8 +555,10 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
 
   function changeTextStyle(target: NoteStyleTarget, change: VisitorNoteTextStyleChange) {
     const { field, before, after } = change;
+    if (field === 'textColor' && !isVisitorHexColor(after)) return false;
     const current = observedNoteStyle(target, 'noteTextStyle');
     if (!current || (current[field] ?? null) !== before) return false;
+    if (field === 'textColor' && canonicalFillColor(textStyle(current).textColor) === after.toLowerCase()) return true;
     if (before === after) return true;
     const values: BoardNoteTextStylePatch = { [field]: before };
     const patch: BoardNoteTextStylePatch = { [field]: after };

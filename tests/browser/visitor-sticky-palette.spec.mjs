@@ -226,6 +226,150 @@ test('a guest chooses additional colors and a custom swatch with touch', async (
   });
 });
 
+test('guest text colors use the shared palette and keep field-level history and conflict checks', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ owner, path, guest, canvas, scene, writes, paletteRequests, field, revoke }) => {
+    await canvas.dblclick();
+    await field.fill('Texte à colorer');
+    await field.press('Control+Enter');
+    await expect.poll(async () => (await scene()).objects[0]?.text).toBe('Texte à colorer');
+    const note = (await scene()).objects[0];
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+
+    const format = button(guest, 'Format du texte du post-it');
+    const panel = guest.getByRole('group', { name: 'Format du texte', exact: true });
+    const trigger = button(panel, 'Couleur du texte');
+    const picker = panel.getByRole('group', { name: 'Palette de couleur du texte', exact: true });
+    const more = button(picker, 'Plus de couleurs');
+    const custom = button(picker, 'Couleur personnalisée');
+    const hex = picker.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+    async function openPalette() {
+      if (!await panel.isVisible()) await format.press('Enter');
+      await trigger.press('Enter');
+      await expect(picker).toBeVisible();
+    }
+    await openPalette();
+    await expect(trigger).toHaveAccessibleDescription('Couleur actuelle #29263d.');
+    await expect(picker.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(8);
+    await more.press('Enter');
+    const extra = picker.getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
+    await expect(extra.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(16);
+    await expect(button(extra, 'Appliquer la couleur Jaune')).toBeFocused();
+    await button(extra, 'Appliquer la couleur Iris').press('Enter');
+    await expect.poll(async () => (await scene()).objects[0].textColor).toBe('#b7c2ef');
+    const colorWrite = writes.find(command => command.patch?.textColor === '#b7c2ef');
+    expect(colorWrite).toMatchObject({ objectId: note.id, expected: { textColor: null }, patch: { textColor: '#b7c2ef' } });
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAccessibleDescription('Couleur actuelle iris.');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    const confirmedCount = writes.length;
+    await openPalette();
+    await more.press('Enter');
+    await expect(button(extra, 'Appliquer la couleur Iris')).toBeFocused();
+    await button(extra, 'Appliquer la couleur Iris').press('Enter');
+    await expect(picker).toHaveCount(0);
+    expect(writes).toHaveLength(confirmedCount);
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => (await scene()).objects[0].textColor ?? null).toBeNull();
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene()).objects[0].textColor).toBe('#b7c2ef');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+
+    await owner.goto(`/?board=${path.split('/').at(-1)}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    await owner.evaluate(({ path, account }) => {
+      const url = new URL(`${path}/live`, location.href);
+      url.protocol = 'wss:';
+      url.searchParams.set('account', account);
+      const socket = new WebSocket(url);
+      window.canevifPaletteMember = { socket, scope: null };
+      socket.addEventListener('message', ({ data }) => {
+        const message = JSON.parse(data);
+        if (message.type === 'snapshot') window.canevifPaletteMember.scope = message.draftScope;
+      });
+    }, { path, account: user.id });
+    await expect.poll(() => owner.evaluate(() => Boolean(window.canevifPaletteMember.scope))).toBe(true);
+    async function memberPatch(patch) {
+      await owner.evaluate(({ id, patch }) => {
+        const { socket, scope } = window.canevifPaletteMember;
+        socket.send(JSON.stringify({ type: 'op', draftScope: scope, op: { id: crypto.randomUUID(), kind: 'update', objectId: id, patch } }));
+      }, { id: note.id, patch });
+    }
+
+    await guest.bringToFront();
+    await openPalette();
+    await custom.press('Enter');
+    await hex.fill('#xyz');
+    await expect(button(picker, 'Appliquer')).toBeDisabled();
+    await hex.fill('#123');
+    await expect(picker.getByLabel('Sélecteur de couleur', { exact: true })).toHaveValue('#112233');
+    const count = writes.length;
+    await memberPatch({ fontWeight: 'bold' });
+    await expect(button(panel, 'Gras')).toHaveAttribute('aria-pressed', 'true');
+    await expect(hex).toHaveValue('#123');
+    expect(writes).toHaveLength(count);
+    await hex.press('Enter');
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ fontWeight: 'bold', textColor: '#112233' });
+    expect(writes.slice(count)).toEqual([expect.objectContaining({ expected: { textColor: '#b7c2ef' }, patch: { textColor: '#112233' } })]);
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+
+    await openPalette();
+    await custom.press('Enter');
+    await hex.fill('#234567');
+    await memberPatch({ textColor: '#345678' });
+    await expect(trigger).toHaveAccessibleDescription('Couleur actuelle #345678.');
+    const before = writes.length;
+    if (await picker.isVisible()) {
+      await hex.press('Enter');
+      await expect(picker.getByRole('alert')).toContainText('La couleur a changé');
+      await hex.press('Escape');
+      await expect(custom).toBeFocused();
+      await custom.press('Escape');
+      await expect(trigger).toBeFocused();
+    } else await expect(picker).toHaveCount(0);
+    expect(writes).toHaveLength(before);
+    expect((await scene()).objects[0]).toMatchObject({ fontWeight: 'bold', textColor: '#345678' });
+
+    await openPalette();
+    await custom.press('Enter');
+    await expect(hex).toHaveValue('#345678');
+    await hex.fill('#123456');
+    expect((await revoke()).ok()).toBe(true);
+    await expect(trigger).toHaveCount(0);
+    await expect(hex).toHaveCount(0);
+    expect(writes).toHaveLength(before);
+    expect(paletteRequests).toEqual([]);
+  });
+});
+
+test('a guest confirms a visual text color with touch without storing a palette', async ({ browser }) => {
+  await visit(browser, 'contribute', true, async ({ guest, scene, palette, writes, paletteRequests, field }) => {
+    await button(guest, 'Post-it').tap();
+    await button(palette, 'Post-it Menthe').tap();
+    await expect(field).toBeFocused();
+    await field.press('Escape');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await button(guest, 'Format du texte du post-it').tap();
+    const trigger = button(guest, 'Couleur du texte');
+    await expect(trigger).toBeVisible();
+    expect((await trigger.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await trigger.tap();
+    const picker = guest.getByRole('group', { name: 'Palette de couleur du texte' });
+    await button(picker, 'Couleur personnalisée').tap();
+    const count = writes.length;
+    await picker.getByLabel('Sélecteur de couleur', { exact: true }).fill('#18375a');
+    await expect(picker.getByRole('textbox', { name: 'Hexadécimal', exact: true })).toHaveValue('#18375a');
+    expect(writes).toHaveLength(count);
+    await button(picker, 'Appliquer').tap();
+    await expect.poll(async () => (await scene()).objects[0].textColor).toBe('#18375a');
+    expect(writes.slice(count)).toEqual([expect.objectContaining({ expected: { textColor: null }, patch: { textColor: '#18375a' } })]);
+    await expect(trigger).toBeFocused();
+    await button(guest, 'Annuler').tap();
+    await expect.poll(async () => (await scene()).objects[0].textColor ?? null).toBeNull();
+    expect(paletteRequests).toEqual([]);
+  });
+});
+
 test('a guest changes an additional shape fill and custom contour by touch', async ({ browser }) => {
   await visit(browser, 'contribute', true, async ({ guest, canvas, scene, paletteRequests }) => {
     const tools = guest.getByRole('toolbar', { name: 'Outils de contribution' });
@@ -300,13 +444,27 @@ test('a guest can dismiss the palette, tap a color on a phone and cannot complet
 });
 
 test('a read-only guest never receives the palette or writes a note', async ({ browser }) => {
-  await visit(browser, 'read', false, async ({ guest, canvas, scene, palette, writes }) => {
+  await visit(browser, 'read', false, async ({ guest, canvas, scene, palette, writes, paletteRequests }) => {
+    const before = (await scene()).objects;
+    expect(before).toHaveLength(1);
     await expect(button(guest, 'Post-it')).toHaveCount(0);
     await canvas.press('n');
     await expect(palette).toHaveCount(0);
+    await canvas.click();
+    await expect(button(guest, 'Format du texte du post-it')).toHaveCount(0);
+    await expect(button(guest, 'Couleur du texte')).toHaveCount(0);
     await canvas.dblclick({ position: { x: 350, y: 170 } });
     expect(writes).toHaveLength(0);
-    expect((await scene()).objects).toEqual([]);
+    expect(paletteRequests).toEqual([]);
+    expect((await scene()).objects).toEqual(before);
+  }, async (owner, path, scene) => {
+    await owner.goto('/?board=' + path.split('/').at(-1));
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    await owner.getByTestId('board-canvas').dblclick();
+    const editor = owner.getByTestId('canvas-text-editor');
+    await editor.fill('En lecture');
+    await editor.press('Control+Enter');
+    await expect.poll(async () => (await scene()).objects[0]?.text).toBe('En lecture');
   });
 });
 

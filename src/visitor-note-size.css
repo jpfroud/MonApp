@@ -109,6 +109,26 @@
   gap: 3px;
 }
 
+.selection-formatting .visitor-note-text-style__color {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  padding-inline: 5px;
+  font-size: .75rem;
+  white-space: normal;
+}
+
+.visitor-note-text-style__color .sticky-color-chip { flex: 0 0 17px; }
+.visitor-note-text-style__color[aria-expanded='true'] { background: #e8f4f3; }
+.visitor-note-text-style__panel > .visitor-color-palette { overflow: visible; }
+@media (pointer: coarse) {
+  .selection-formatting .visitor-note-text-style__color { min-height: 44px; }
+}
+
 /* The canvas reveals the toolbar just before focus moves to a control. */
 .visitor-note-actions,
 .visitor-note-actions * {
