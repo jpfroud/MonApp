@@ -118,3 +118,87 @@ test('remote cursor positions update only the cursor layer and keep the particip
     finally { await readerContext.close(); }
   }
 });
+
+test('hiding my cursor clears its location and chat, survives reconnection and keeps the other participants visible', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1100, height: 800 },
+    reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    const reader = await context.newPage();
+    await registerByApi(page, 'Anne Curseur masqué');
+    const email = await registerByApi(reader, 'Camille Lecture du curseur');
+    const created = await page.request.post('/api/boards/import', { data: {
+      name: 'Curseur personnel', objects: [{ id: randomUUID(), type: 'sticky', text: 'Repère', x: -40, y: -70, w: 80, h: 60 }],
+    } });
+    expect(created.status()).toBe(201);
+    const { board } = await created.json();
+    const path = `/api/boards/${board.id}`;
+    expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBe(true);
+    await grantByApi(page, board.id, email, 'viewer');
+    const before = await (await page.request.get(path)).json();
+    const frames = [];
+    const connections = [];
+    await page.routeWebSocket(url => url.pathname === `${path}/live`, route => {
+      connections.push(route);
+      const peer = route.connectToServer();
+      route.onMessage(raw => {
+        const message = JSON.parse(String(raw));
+        if (message.type === 'presence' || message.type === 'cursor-chat') frames.push(message);
+        peer.send(raw);
+      });
+    });
+    await Promise.all([page.goto(`/?board=${board.id}`), reader.goto(`/?board=${board.id}`)]);
+    await Promise.all([expect(page.locator('#connection-status')).toContainText('En direct'), expect(reader.locator('#connection-status')).toContainText('En direct')]);
+    const cursor = actor => actor.locator('canvas.monapp-canvas__surface[aria-hidden="true"]');
+    const move = async (actor, offset) => {
+      const surface = await actor.getByTestId('board-canvas').boundingBox();
+      await actor.mouse.move(surface.x + surface.width / 2 + offset, surface.y + surface.height / 2);
+      await settledPaint(actor);
+    };
+    const toggle = async name => {
+      await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+      const options = await showBoardOptionsGroup(page, 'Affichage');
+      await options.getByRole('button', { name, exact: true }).click();
+    };
+    await expect(reader.getByRole('button', { name: '2 participants en ligne', exact: true })).toBeVisible();
+    await move(page, -150);
+    await expect.poll(() => sampleCursor(cursor(reader))).toEqual([true, false]);
+
+    const chat = page.getByRole('button', { name: 'Chat du curseur', exact: true });
+    await chat.click();
+    const field = page.getByRole('textbox', { name: 'Message temporaire', exact: true });
+    await field.fill('Message avant de masquer');
+    await expect(reader.getByText('Message avant de masquer', { exact: true })).toBeVisible();
+    await toggle('Masquer mon curseur');
+    await expect.poll(() => sampleCursor(cursor(reader))).toEqual([false, false]);
+    await expect(reader.getByText('Message avant de masquer', { exact: true })).toHaveCount(0);
+    await expect(field).toHaveCount(0);
+    await expect(chat).toHaveCount(0);
+    await expect.poll(() => frames.filter(item => item.type === 'presence').at(-1)).toMatchObject({ active: false, x: 0, y: 0 });
+    expect(frames.filter(item => item.type === 'cursor-chat').at(-1)).toMatchObject({ text: '' });
+    expect(frames.filter(item => item.type === 'cursor-chat').at(-1)).not.toHaveProperty('x');
+
+    const hiddenFrom = frames.length;
+    await move(page, 100);
+    await move(page, -150);
+    await page.getByTestId('board-canvas').press(',');
+    await expect(field).toHaveCount(0);
+    expect(frames.slice(hiddenFrom).filter(item => item.type === 'presence' && item.active)).toEqual([]);
+    await expect.poll(() => sampleCursor(cursor(reader))).toEqual([false, false]);
+    await move(reader, 100);
+    await expect.poll(() => sampleCursor(cursor(page))).toEqual([false, true]);
+
+    await connections.at(-1).close({ code: 1012, reason: 'Reconnect test' });
+    await expect.poll(() => connections.length).toBeGreaterThanOrEqual(2);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await move(page, -150);
+    await expect.poll(() => sampleCursor(cursor(reader))).toEqual([false, false]);
+    expect(frames.slice(hiddenFrom).filter(item => item.type === 'presence' && item.active)).toEqual([]);
+    await expect(reader.getByRole('button', { name: '2 participants en ligne', exact: true })).toBeVisible();
+
+    await toggle('Afficher mon curseur');
+    await expect(chat).toBeVisible();
+    await move(page, 100);
+    await expect.poll(() => sampleCursor(cursor(reader))).toEqual([false, true]);
+    expect(await (await page.request.get(path)).json()).toMatchObject({ revision: before.revision, objects: before.objects });
+  } finally { await context.close(); }
+});

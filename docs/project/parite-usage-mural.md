@@ -2,6 +2,8 @@
 
 La recette de création et de manipulation sur le canevas est prioritaire. Les références Mural servent à identifier les choix disponibles et le nombre d’étapes pour les utiliser. L’interface de Canevif garde sa propre identité. Les critères de charge et d’installation du projet restent des conditions de livraison.
 
+Dans **Options du tableau → Affichage**, **Masquer mon curseur** suspend la publication du pointeur depuis le tableau ouvert et ferme le chat du curseur. La personne reste présente dans les participants et voit les autres curseurs. Le choix reste actif lors d’une reconnexion du tableau et **Afficher mon curseur** reprend la publication au prochain mouvement. Le mode **Masquer les curseurs** règle toujours l’affichage personnel des autres participants. [Curseurs dans Mural](https://learning.mural.co/lessons/hide-and-show-cursors) · [Recette](../../tests/browser/canvas-remote-presence.spec.mjs)
+
 Dans **Navigation du canevas**, chaque membre peut choisir l’ouverture des tableaux avec le volet droit fermé sur ordinateur. Le choix reste indépendant pour chaque compte sur le même appareil. La recherche, les commentaires et les propriétés s’ouvrent ensuite à la demande. [Recette](../../tests/browser/canvas-startup-panel.spec.mjs)
 
 **Format du texte** propose les commandes directes de famille, d’encre, de soulignement, de barré, de liste et de lien sur le libellé complet d’un post-it, d’un texte ou d’une forme compatible. L’action **Modifier le texte** permet ensuite de formater une plage. Le lien textuel garde son formulaire et sa confirmation séparés du lien de l’objet. [Recette](../../tests/browser/canvas-rich-text.spec.mjs)

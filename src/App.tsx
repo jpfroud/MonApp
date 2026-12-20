@@ -3739,6 +3739,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const lastVisibleGrid = useRef<Exclude<GridPreferences['style'], 'none'>>(grid.style === 'lines' ? 'lines' : 'dots');
   const backgroundChanges = useRef(0);
   const [showCursors, setShowCursors] = useState(true);
+  const [ownCursorHidden, setOwnCursorHidden] = useState(false);
+  const ownCursorHiddenRef = useRef(false);
   const [showMinimap, setShowMinimap] = useState(false);
   const [showShapeDimensions, setShowShapeDimensions] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -4199,7 +4201,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canComment = !accessLost && !loggingOut && contentReady && board.role !== 'viewer';
   const canLaser = !accessLost && !loggingOut && contentReady && editorRole && status === 'live'
     && (!sharedMode || sharedCanvas || (sharedPresentation?.id === sharedMode && Boolean(sharedPresentation.canControl)));
-  const canChat = cursorChatAllowed && canEdit && status === 'live' && !privateRoundActive && !presenting;
+  const canChat = cursorChatAllowed && canEdit && status === 'live' && !privateRoundActive && !presenting && !ownCursorHidden;
   const sequencePath = `/boards/${encodeURIComponent(initialBoard.id)}/presentation-sequence`;
   const presentationOutlinePath = `/boards/${encodeURIComponent(initialBoard.id)}/presentation-outline`;
   const remoteOutline = sharedCanvas && sync.presentationOutlineFocus && sharedPresentation?.canControl === true
@@ -6457,7 +6459,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [seedDemo, contentReady, status, enqueue, finishDemo, sync]);
 
   const handlePresence = useCallback((point: Point | null) => {
-    if (activeDiagram.current) return;
+    if (activeDiagram.current || (point && ownCursorHiddenRef.current)) return;
     if (point) moveCursorChatPointer(point);
     const connection = socket.current;
     if (!sync.ready || connection?.readyState !== WebSocket.OPEN || connection.bufferedAmount > 32_768) return;
@@ -6466,6 +6468,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     lastPresence.current = now;
     connection.send(JSON.stringify({ type: 'presence', x: point?.x ?? 0, y: point?.y ?? 0, active: !!point }));
   }, [moveCursorChatPointer, sync]);
+
+  function toggleOwnCursor() {
+    const hidden = !ownCursorHiddenRef.current;
+    ownCursorHiddenRef.current = hidden;
+    setOwnCursorHidden(hidden);
+    if (!hidden) {
+      lastPresence.current = -Infinity;
+      return;
+    }
+    closeCursorChat();
+    const connection = socket.current;
+    if (sync.ready && connection?.readyState === WebSocket.OPEN) {
+      connection.send(JSON.stringify({ type: 'presence', x: 0, y: 0, active: false }));
+    }
+  }
 
   const shareLaser = useCallback((points: Point[] | null) => {
     const connection = socket.current;
@@ -14160,6 +14177,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               }}><Icon name="settings" size={16}/> Vérifier l’accessibilité</button>
               <button type="button" onClick={() => { toggleGrid(); setMenu(false); }}><Icon name="boards" size={16}/> {gridVisible ? 'Masquer la grille' : 'Afficher la grille'}</button>
               <button type="button" onClick={() => { setShowCursors(value => !value); setMenu(false); }}><Icon name="select" size={16}/> {showCursors ? 'Masquer les curseurs' : 'Afficher les curseurs'}</button>
+              <button type="button" title={ownCursorHidden ? 'Reprendre le partage de votre curseur' : 'Suspend aussi le chat du curseur'}
+                onClick={() => { toggleOwnCursor(); setMenu(false); }}><Icon name="select" size={16}/> {ownCursorHidden ? 'Afficher mon curseur' : 'Masquer mon curseur'}</button>
               </> },
               { label: 'Insérer et importer', icon: <Icon name="upload" size={16}/>, actions: <>
               <button type="button" onClick={() => {
@@ -15567,6 +15586,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       { icon: 'discussion', label: 'Discussion du tableau', action: () => setPanel('discussion') },
       { icon: 'people', label: 'Atelier', action: () => setPanel('workshop') },
       { icon: 'people', label: 'Participants en ligne', action: () => setDialog('people') },
+      { icon: 'select', label: ownCursorHidden ? 'Afficher mon curseur' : 'Masquer mon curseur', action: toggleOwnCursor },
       ...(canChat ? [{ icon: 'comment' as const, label: 'Chat du curseur', action: openCursorChat }] : []),
       { icon: 'bell', label: 'Activité', action: () => setDialog('inbox') },
       ...(canComment && status === 'live' ? [{ icon: 'spark' as const, label: 'Réagir', action: openReactions }] : []),

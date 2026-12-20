@@ -29,7 +29,11 @@ export function useCursorChat(socket: { current: WebSocket | null }, view: { cur
 
   const send = useCallback((text: string) => {
     const connection = socket.current;
-    if (!epoch.current || connection?.readyState !== WebSocket.OPEN || connection.bufferedAmount > 32_768) return;
+    if (!epoch.current || connection?.readyState !== WebSocket.OPEN || (text && connection.bufferedAmount > 32_768)) return;
+    if (!text) {
+      connection.send(JSON.stringify({ type: 'cursor-chat', epoch: epoch.current, text: '' }));
+      return;
+    }
     const point = pointer.current ?? view.current;
     connection.send(JSON.stringify({ type: 'cursor-chat', epoch: epoch.current, text, x: point.x, y: point.y }));
   }, [socket, view]);
