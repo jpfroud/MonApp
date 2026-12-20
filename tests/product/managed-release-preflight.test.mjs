@@ -99,9 +99,11 @@ test('the container runtime inventory covers its packaged tools and is accepted 
   const healthPath = 'scripts/container-healthcheck.mjs';
   const storagePath = 'scripts/container-storage.mjs';
   const preparationPath = 'scripts/prepare-organization-sso.mjs';
+  const migrationPath = 'scripts/migrate-account-color-palette.mjs';
   f.write(healthPath, 'the container health probe');
   f.write(storagePath, 'storage preparation for the container');
   f.write(preparationPath, 'offline SSO preparation for the container');
+  f.write(migrationPath, 'account color palette migration for the container');
   const lockPreparationPath = 'scripts/prepare-facilitator-lock-return.mjs';
   f.write(lockPreparationPath, 'offline facilitator lock preparation for the container');
   f.write('scripts/managed-release-preflight.mjs', 'the packaged rollback gate');
@@ -117,8 +119,13 @@ test('the container runtime inventory covers its packaged tools and is accepted 
   assert.ok(manifest.split('\n').includes(digest('the container health probe') + '  ' + healthPath));
   assert.ok(manifest.split('\n').includes(digest('storage preparation for the container') + '  ' + storagePath));
   assert.ok(manifest.split('\n').includes(digest('offline SSO preparation for the container') + '  ' + preparationPath));
+  assert.ok(manifest.split('\n').includes(digest('account color palette migration for the container') + '  ' + migrationPath));
   assert.ok(manifest.split('\n').includes(digest('offline facilitator lock preparation for the container') + '  ' + lockPreparationPath));
   f.approve(manifest);
+  assert.equal(f.inspect().safe, true);
+  f.write(migrationPath, 'changed migration');
+  assert.equal(f.inspect().reason, 'release_integrity_failed');
+  f.write(migrationPath, 'account color palette migration for the container');
   assert.equal(f.inspect().safe, true);
   f.write(preparationPath, 'changed preparation');
   assert.equal(f.inspect().reason, 'release_integrity_failed');
