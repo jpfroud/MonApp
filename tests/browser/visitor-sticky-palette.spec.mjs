@@ -226,6 +226,44 @@ test('a guest chooses additional colors and a custom swatch with touch', async (
   });
 });
 
+test('a guest changes an additional shape fill and custom contour by touch', async ({ browser }) => {
+  await visit(browser, 'contribute', true, async ({ guest, canvas, scene, paletteRequests }) => {
+    const tools = guest.getByRole('toolbar', { name: 'Outils de contribution' });
+    await tools.getByRole('combobox', { name: 'Formes' }).selectOption('rect');
+    const canvasBox = await canvas.boundingBox();
+    await canvas.tap({ position: { x: canvasBox.width / 2 - 60, y: canvasBox.height / 2 - 40 } });
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ type: 'rect' });
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    const shape = (await scene()).objects[0];
+    await button(guest, 'Sélection').tap();
+    await canvas.tap({ position: { x: canvasBox.width / 2 + shape.x + shape.w / 2, y: canvasBox.height / 2 + shape.y + shape.h / 2 } });
+    const actions = guest.getByRole('group', { name: 'Actions de la forme', exact: true });
+    const fill = button(actions, 'Remplissage');
+    const contour = button(actions, 'Contour');
+    for (const trigger of [fill, contour]) {
+      await expect(trigger).toBeVisible();
+      expect((await trigger.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    }
+    await fill.tap();
+    const fillPalette = actions.getByRole('group', { name: 'Palette de remplissage', exact: true });
+    await button(fillPalette, 'Plus de couleurs').tap();
+    const extra = fillPalette.getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
+    await button(extra, 'Appliquer la couleur Pistache').tap();
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ fill: '#bde4ae', stroke: shape.stroke });
+    await expect(fill).toBeFocused();
+    await contour.tap();
+    const contourPalette = actions.getByRole('group', { name: 'Palette de contour', exact: true });
+    await button(contourPalette, 'Couleur personnalisée').tap();
+    await contourPalette.getByLabel('Sélecteur de couleur', { exact: true }).fill('#2468ac');
+    await button(contourPalette, 'Appliquer').tap();
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ fill: '#bde4ae', stroke: '#2468ac' });
+    await expect(contour).toBeFocused();
+    await button(guest, 'Annuler').tap();
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ fill: '#bde4ae', stroke: shape.stroke });
+    expect(paletteRequests).toEqual([]);
+  });
+});
+
 test('a guest can dismiss the palette, tap a color on a phone and cannot complete a drag after revocation', async ({ browser }) => {
   await visit(browser, 'contribute', true, async ({ guest, canvas, scene, palette, writes, field, revoke }) => {
     await button(guest, 'Post-it').tap();

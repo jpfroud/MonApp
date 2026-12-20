@@ -52,6 +52,7 @@
   font-size: .78rem;
   font-weight: 650;
 }
+@media (pointer: coarse) { .selection-formatting .visitor-shape-actions__trigger { min-height: 44px; } }
 .visitor-shape-actions__trigger[aria-expanded='true'] { background: #e8f4f3; }
 .visitor-shape-actions__trigger:disabled { opacity: .48; }
 .visitor-shape-actions__color { width: 13px; height: 13px; border: 2px solid #879aad; border-radius: 4px; }
