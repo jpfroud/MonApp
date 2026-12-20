@@ -111,12 +111,19 @@ test('a predecessor cannot advertise the object command or substitute global his
     expect(removed).toBe(true);
     await expect(menu.getByRole('menuitem', { name: label, exact: true })).toHaveCount(0);
     const historyPath = `/api/boards/${board.id}/object-history/${note.id}`;
-    await page.route(url => url.pathname === historyPath, route => route.fulfill({ json: {
+    let limited = true;
+    await page.route(url => url.pathname === historyPath, route => limited
+      ? route.fulfill({ status: 429, json: { code: 'rate_limited', message: 'Patientez avant de consulter à nouveau l’activité de l’objet.' } })
+      : route.fulfill({ json: {
       history: [{ revision: 1, kind: 'update', objectId: 'unrelated', authorName: 'HISTORIQUE GLOBAL', createdAt: new Date().toISOString() }],
     } }));
     const capable = await openContext(page, board, note);
     await capable.getByRole('menuitem', { name: label, exact: true }).click();
     const panel = page.getByRole('complementary', { name: label, exact: true });
+    await expect(panel.getByRole('alert')).toHaveText('Patientez avant de consulter à nouveau l’activité de l’objet.');
+    await expect(panel.locator('.history-list')).toHaveCount(0);
+    limited = false;
+    await panel.getByRole('button', { name: 'Actualiser l’activité' }).click();
     await expect(panel.getByRole('alert')).toHaveText('Le service ne propose pas cette activité ciblée.');
     await expect(panel.getByText('HISTORIQUE GLOBAL')).toHaveCount(0);
     await expect(panel.locator('.history-list')).toHaveCount(0);

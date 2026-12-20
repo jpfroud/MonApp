@@ -1,9 +1,38 @@
 import { anonymousWorkshopIdentity } from './private-workshop.mjs';
-import { invalid } from './validation.mjs';
+import { invalid, RequestError } from './validation.mjs';
 
 const pageSize = 50;
 const scanRevisions = 2000;
-const scanBytes = 16 * 1024 * 1024;
+const scanBytes = 4 * 1024 * 1024;
+
+export function createObjectActivityRateLimit({ now = Date.now } = {}) {
+  const memberLimit = 30;
+  const windowMs = 60_000;
+  const burst = 24;
+  const refillPerMs = 240 / windowMs;
+  const members = new Map();
+  let global = burst;
+  let last = now();
+  const limited = () => new RequestError(429, 'rate_limited', 'Patientez avant de consulter à nouveau l’activité de l’objet.');
+
+  return accountId => {
+    const time = now();
+    global = Math.min(burst, global + Math.max(0, time - last) * refillPerMs);
+    last = Math.max(last, time);
+    let member = members.get(accountId);
+    if (!member || member.until <= time) {
+      if (!member && members.size >= 4096) {
+        for (const [id, entry] of members) if (entry.until <= time) members.delete(id);
+        if (members.size >= 4096) throw limited();
+      }
+      member = { count: 0, until: time + windowMs };
+    }
+    if (member.count >= memberLimit || global < 1) throw limited();
+    member.count++;
+    members.set(accountId, member);
+    global--;
+  };
+}
 
 export function objectActivityQuery(params) {
   const keys = [...params.keys()];

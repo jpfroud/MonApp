@@ -39,7 +39,7 @@ import { syncedCopyInput, syncedCopyNavigationCursor, syncedTableEditBodyLimit, 
 import { createBoardVersionCaptureExecutor } from './board-version-capture.mjs';
 import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { deletedObjectRestoreInput, historyFilter } from './deleted-objects.mjs';
-import { objectActivityQuery } from './object-activity.mjs';
+import { createObjectActivityRateLimit, objectActivityQuery } from './object-activity.mjs';
 import { documentSuggestionBodyLimit, documentSuggestionInput } from './document-suggestions.mjs';
 import { facilitatorLockChange, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
 import { facilitatorLockBatchInput } from './facilitator-lock-batches.mjs';
@@ -425,7 +425,7 @@ export function createMonAppServer({
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
   const limitBoardReadGrants = createVisitorRateLimits();
   const limitStickyReactions = createVisitorRateLimits();
-  const limitObjectActivity = createVisitorRateLimits();
+  const limitObjectActivity = createObjectActivityRateLimit();
   const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits() : undefined;
   const reserveEmbedTransfer = versionEmbedsOrigin ? createAttachmentTransfers() : null;
   const limitActivity = createAudienceRateLimits();
@@ -1904,7 +1904,7 @@ export function createMonAppServer({
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'object_activity_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
-        limitObjectActivity('read', user.id);
+        limitObjectActivity(user.id);
         return json(response, 200, store.readObjectActivity(boardId, user.id, principal,
           identifier(segment(itemId)), objectActivityQuery(url.searchParams), live.nativeObjectEditContextBlocked(boardId)));
       }

@@ -1,17 +1,27 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { get as httpGet } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { createMonAppServer } from '../../server/index.mjs';
+import { createObjectActivityRateLimit } from '../../server/object-activity.mjs';
+import { account, connectBoard, request, temporaryDatabase } from './support.mjs';
 
 const note = { id: 'target', type: 'sticky', text: 'Contenu confidentiel de recette', x: -100, y: -50, w: 200, h: 100 };
 const other = { ...note, id: 'other', text: 'Autre note de recette', x: 300 };
 
+async function startService(dbPath) {
+  const app = createMonAppServer({ dbPath, authRateLimit: false, staticDir: null });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  return { ...app, url: `http://127.0.0.1:${app.server.address().port}` };
+}
+
 async function fixture(t) {
   const db = await temporaryDatabase();
-  let app = await startServer(db.path, { staticDir: null });
+  let app = await startService(db.path);
   const sockets = new Set();
   async function stop() {
     await Promise.all([...sockets].map(socket => socket.close()));
@@ -30,8 +40,8 @@ async function fixture(t) {
   for (const [member, role] of [[editor, 'editor'], [viewer, 'viewer']]) {
     assert.equal((await call(owner, path + '/share', 'POST', { email: member.email, role })).status, 200);
   }
-  async function open(actor, capable = true) {
-    const socket = connectBoard(app.url, id, actor.cookie, [['account', actor.id], ...(capable ? [['objectActivity', '1']] : [])]);
+  async function open(actor, capable = true, features = []) {
+    const socket = connectBoard(app.url, id, actor.cookie, [['account', actor.id], ...(capable ? [['objectActivity', '1']] : []), ...features]);
     sockets.add(socket);
     await socket.open;
     const snapshot = await socket.next(message => message.type === 'snapshot');
@@ -46,7 +56,7 @@ async function fixture(t) {
   }
   return { db, id, owner, editor, viewer, outsider, path, call, open, edit,
     read: (actor, objectId, revision, page = '') => call(actor, `${path}/object-history/${objectId}?observedRevision=${revision}${page}`),
-    stop, restart: async () => { app = await startServer(db.path, { staticDir: null }); } };
+    stop, restart: async () => { app = await startService(db.path); }, drain: () => app.drain(), resume: () => app.resume(), url: () => app.url };
 }
 
 test('object history is negotiated, reader scoped, anonymous when required and limited to the current object incarnation', async t => {
@@ -170,6 +180,81 @@ test('activity paginates sparse ranges and full pages without gaps, exposing onl
   page = await next(page);
   assert.deepEqual(page.history.map(entry => entry.revision), [5, 4, 3, 2, 1]);
   assert.equal(page.nextBefore, null);
+});
+
+test('object history has a dedicated per-account quota and a global burst limit', () => {
+  let time = 0;
+  const take = createObjectActivityRateLimit({ now: () => time });
+  for (let index = 0; index < 24; index++) take(`account-${index}`);
+  assert.throws(() => take('new-account'), { status: 429, code: 'rate_limited' });
+  time += 250;
+  take('new-account');
+  assert.throws(() => take('another-account'), { status: 429, code: 'rate_limited' });
+  for (let index = 0; index < 30; index++) {
+    time += 1000;
+    take('repeated-account');
+  }
+  assert.throws(() => take('repeated-account'), { status: 429, code: 'rate_limited' });
+  take('independent-account');
+  time += 60_000;
+  take('repeated-account');
+});
+
+test('excessive HTTP reads return 429 without returning or disabling the global history', async t => {
+  const f = await fixture(t);
+  const results = await Promise.all(Array.from({ length: 40 }, () => f.read(f.viewer, note.id, 0)));
+  const accepted = results.filter(result => result.status === 200);
+  const denied = results.filter(result => result.status === 429);
+  assert.ok(accepted.length > 0 && accepted.length <= 30);
+  assert.ok(denied.length > 0);
+  assert.equal(accepted.length + denied.length, results.length);
+  for (const result of denied) {
+    assert.equal(result.data.code, 'rate_limited');
+    assert.equal(Object.hasOwn(result.data, 'history'), false);
+  }
+  assert.equal((await f.call(f.viewer, f.path + '/history')).status, 200);
+});
+
+test('live presentation and breakout restrictions end on the service drain, while private workshop data remains protected', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner, true, [['presentationVeil', '1']]);
+  const frames = [0, 1].map(index => ({ id: randomUUID(), type: 'frame', text: `Groupe ${index + 1}`, x: -300 + index * 700, y: -250, w: 600, h: 500 }));
+  let revision;
+  for (const object of frames) revision = await f.edit(owner, { kind: 'create', object });
+  const draftScope = owner.snapshot.draftScope;
+  owner.socket.send({ type: 'breakout-start', draftScope, rooms: frames.map(frame => ({ frameId: frame.id, name: frame.text })), assignments: [] });
+  const { session } = await owner.socket.next(event => event.type === 'breakout-state' && event.session !== null);
+  assert.equal((await f.read(f.viewer, note.id, revision)).status, 409);
+  owner.socket.send({ type: 'breakout-stop', draftScope, id: session.id });
+  await owner.socket.next(event => event.type === 'breakout-state' && event.session === null);
+  assert.equal((await f.read(f.viewer, note.id, revision)).status, 200);
+  owner.socket.send({ type: 'shared-presentation-start', draftScope });
+  await owner.socket.next(event => event.type === 'shared-presentation' && event.presentation !== null);
+  assert.equal((await f.read(f.viewer, note.id, revision)).status, 409);
+  await f.drain();
+  // Use a new TCP connection, as drain closes the fetch pool's idle keep-alive sockets.
+  const freshRead = () => new Promise((resolve, reject) => {
+    const url = `${f.url()}${f.path}/object-history/${note.id}?observedRevision=${revision}`;
+    httpGet(url, { agent: false, headers: { Cookie: f.viewer.cookie, 'X-MonApp-Account': f.viewer.id } }, response => {
+      response.resume();
+      response.once('end', () => resolve(response.statusCode));
+    }).once('error', reject);
+  });
+  assert.equal(await freshRead(), 503);
+  f.resume();
+  // The host connection was ended by drain, so the presentation has ended too.
+  assert.equal(await freshRead(), 200);
+  const oldWorkshop = f.path + '/private-workshop';
+  const started = await f.call(f.owner, oldWorkshop, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  await f.drain();
+  await f.stop();
+  await f.restart();
+  const protectedResult = await f.read(f.viewer, note.id, revision);
+  assert.equal(protectedResult.status, 409);
+  assert.equal(protectedResult.data.code, 'object_activity_unavailable');
+  assert.equal((await f.call(f.owner, oldWorkshop, 'POST', { action: 'close', roundId: started.data.round.id })).status, 200);
+  assert.equal((await f.read(f.viewer, note.id, revision)).status, 200);
 });
 
 test('the exact predecessor serves its global history and never a targeted response', { skip: !process.env.MONAPP_OBJECT_ACTIVITY_PREVIOUS }, async t => {
