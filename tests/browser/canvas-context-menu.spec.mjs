@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, expectedDownloadFilename } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, expectedDownloadFilename, showObjectProperties } from './support.mjs';
 
 const boardActions = page => page.getByRole('menu', { name: 'Actions du tableau', exact: true });
 const objectActions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -479,7 +479,8 @@ test('a pending layer step keeps the properties buttons in place when only the n
   const { canvas, view } = await openBoard(page, boardId);
   await rightAt(canvas, view(), { x: -285, y: 0 });
   await action(objectActions(page), 'Propriétés').click();
-  const order = page.getByRole('group', { name: 'Ordre des calques' });
+  const properties = await showObjectProperties(page, 'Disposition');
+  const order = properties.getByRole('group', { name: 'Ordre des calques' });
   const advance = order.getByRole('button', { name: 'Avancer d’un niveau' });
   await advance.scrollIntoViewIfNeeded();
   const box = await advance.boundingBox();
@@ -528,6 +529,7 @@ test('a single layer step preserves ties through properties, undo, redo and a co
     await expect.poll(async () => (await snapshot(page, boardId)).objects).toEqual(moved.objects);
     await rightAt(canvas, view(), point);
     await action(objectActions(page), 'Propriétés').click();
+    await showObjectProperties(page, 'Disposition');
     await button('Reculer d’un niveau').click();
     await expect.poll(order).toBe('ABCD');
     await undo.click();
