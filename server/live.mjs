@@ -208,6 +208,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.stickyReactions && { stickyReactions: true }),
       ...(client.stickyReactionCountsPrincipal && { stickyReactionCounts: true, stickyReactionToggle: true }),
       ...(client.noteEditors && { noteEditorBadges: store.hasNoteLastEditorBadges(client.boardId), stickyInformation: true }),
+      ...(client.objectActivity && { objectActivity: true }),
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
       ...(richText && { richText: { version: 1, labelTypes: client.richTextFeatures.shapeLabels
         ? [...editableRichTextLabelTypes, ...richTextShapeLabelTypes] : editableRichTextLabelTypes,
@@ -1530,6 +1531,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const stickyReactions = url.searchParams.getAll('stickyReactions');
       const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
       const noteEditors = url.searchParams.getAll('noteEditors');
+      const objectActivity = url.searchParams.getAll('objectActivity');
       const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
       const lists = richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1';
       const links = richTextSupported && richTextLinks.length === 1 && richTextLinks[0] === '1';
@@ -1603,6 +1605,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         stickyReactionCountsPrincipal: accounts.length === 1 && stickyReactionCounts.length === 1 && stickyReactionCounts[0] === '1'
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         noteEditors: accounts.length === 1 && noteEditors.length === 1 && noteEditors[0] === '1',
+        objectActivity: accounts.length === 1 && objectActivity.length === 1 && objectActivity[0] === '1',
         richTextSupported,
         richTextFeatures: { lists, links, shapeLabels, cells, cellLists, cellLinks },
         richCopy: canCopyRichText,

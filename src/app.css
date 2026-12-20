@@ -544,6 +544,8 @@ a { color: inherit; }
 .version-filter select { width: 100%; padding: 5px; border: 1px solid var(--border); border-radius: 6px; }
 .history-filter { margin-block: 8px; }
 .history-actions { display: grid; justify-items: end; gap: 4px; }
+.object-activity-pagination { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.object-activity-pagination button[aria-disabled='true'] { opacity: .55; cursor: default; }
 .version-preview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(155px, 26%); min-width: 0; gap: 10px; }
 .version-preview-canvas { position: relative; min-height: min(54dvh, 465px); overflow: hidden; border: 1px solid var(--border); border-radius: 9px; }
 .version-preview-canvas > .monapp-canvas { position: absolute; inset: 0; }

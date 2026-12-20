@@ -1705,7 +1705,7 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
 }
 
 type LocaleStatus = 'connecting' | 'live' | 'offline';
-type Panel = 'outline' | 'presentation-outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'workshop';
+type Panel = 'outline' | 'presentation-outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'object-history' | 'workshop';
 
 function BoardPanelNavigation({ panel, select, openPresentationOutline, compact, outlineTrigger }: {
   panel: Panel;
@@ -1745,6 +1745,7 @@ function BoardPanelNavigation({ panel, select, openPresentationOutline, compact,
   </div>;
 }
 type StickyInformationTarget = { id: string; observedRevision: number; connection: WebSocket; role: Role };
+type ObjectActivityTarget = { id: string; observedRevision: number; connection: WebSocket; role: Role };
 type StickyInformation = { revision: number; note: { id: string; type: 'sticky'; text: string }; editor: NoteEditor | null };
 type ImageCropLease = { scope: string; connection: WebSocket; role: Role };
 type ImageCropTarget = { object: BoardObject; lease: ImageCropLease; controller: AbortController; trigger?: HTMLElement };
@@ -3801,6 +3802,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [outlineEditor, setOutlineEditor] = useState('');
   const [noteEditorBadges, setNoteEditorBadges] = useState<boolean>();
   const [stickyInformationSupported, setStickyInformationSupported] = useState(false);
+  const [objectActivitySupported, setObjectActivitySupported] = useState(false);
+  const [objectActivityTarget, setObjectActivityTarget] = useState<ObjectActivityTarget>();
+  const objectActivityCurrent = useRef<ObjectActivityTarget | undefined>(undefined);
+  const objectActivityHeading = useRef<HTMLHeadingElement>(null);
+  const boardHistoryHeading = useRef<HTMLHeadingElement>(null);
   const [imageCropSupported, setImageCropSupported] = useState(false);
   const [connectorAttachmentSupported, setConnectorAttachmentSupported] = useState(false);
   const [stickyInformation, setStickyInformation] = useState<StickyInformationTarget>();
@@ -4900,7 +4906,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         presentationOutlineParagraphs: '1', presentationOutlineFrames: '1',
         presentationOutlineFocus: '1',
         presentationOutlineParagraphFocus: '1', presentationOutlineFrameFocus: '1', presentationOutlineFrameVeil: '1',
-        stickyReactions: '1', stickyReactionCounts: '1', noteEditors: '1',
+        stickyReactions: '1', stickyReactionCounts: '1', noteEditors: '1', objectActivity: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
       const connection = new WebSocket(`${protocol}//${window.location.host}/api/boards/${encodeURIComponent(initialBoard.id)}/live?${liveQuery}`);
@@ -5251,6 +5257,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
           if (operation.kind !== 'update' || leavesSticky) {
             setStickyInformation(current => current?.id === objectId ? undefined : current);
+          }
+          if (objectActivityCurrent.current?.id === objectId && (operation.kind !== 'update' || operation.patch.type !== undefined)) {
+            objectActivityCurrent.current = undefined;
+            setObjectActivityTarget(undefined);
           }
           if ((operation.kind === 'create' ? operation.object : state.objects.get(objectId))?.type === 'sticky'
             && (operation.kind !== 'update' || textFormat !== undefined || Object.keys(operation.patch).some(field =>
@@ -5616,6 +5626,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setVisitorCommentObjectId(current => current && state.objects.get(current)?.type === 'sticky' ? current : undefined);
             setNoteEditorBadges(data.noteEditorBadges);
             setStickyInformationSupported(data.stickyInformation === true);
+            setObjectActivitySupported(data.objectActivity === true);
+            objectActivityCurrent.current = undefined;
+            setObjectActivityTarget(undefined);
             setImageCropSupported(data.imageCropActions === true);
             setConnectorAttachmentSupported(data.connectorAttachmentActions === true);
             setStickyInformation(undefined);
@@ -11912,11 +11925,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const zoomLabel = `${zoomPercent}%`;
   const panelTitles: Record<Panel, string> = { outline: 'Plan du tableau', 'presentation-outline': 'Plan de présentation',
-    properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', workshop: 'Atelier' };
+    properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', 'object-history': 'Activité de l’objet', workshop: 'Atelier' };
   const panelHeadingRef = desktopOutlineOpen ? presentationOutlineHeading : panel === 'outline' ? outlineHeading
-    : panel === 'properties' ? propertyHeading : panel === 'discussion' ? roomChatHeading : undefined;
+    : panel === 'properties' ? propertyHeading : panel === 'discussion' ? roomChatHeading : panel === 'object-history' ? objectActivityHeading
+      : panel === 'history' ? boardHistoryHeading : undefined;
   const panelIcons: Record<Panel, IconName> = { outline: 'layers', 'presentation-outline': 'layers',
-    properties: 'settings', comments: 'comment', discussion: 'discussion', history: 'history', workshop: 'people' };
+    properties: 'settings', comments: 'comment', discussion: 'discussion', history: 'history', 'object-history': 'history', workshop: 'people' };
   function changeGrid(preferences: GridPreferences) {
     if (preferences.style !== 'none') lastVisibleGrid.current = preferences.style;
     setGrid(preferences);
@@ -12280,6 +12294,48 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || connection?.readyState !== WebSocket.OPEN || !authorizeNoteEditor()) return;
     setStickyInformation({ id, observedRevision: sync.revision, role: board.role, connection });
     setDialog('sticky-information');
+  }
+
+  const canReadObjectActivity = objectActivitySupported && contentReady && !accessLost && !loggingOut && !renewingSession
+    && status === 'live' && sync.ready && !sync.terminal && !privateRoundActive && !breakoutSession && !navigationFrame
+    && !presenting && !sharedCanvas && !sharedMode && !sharedPresentation && !presentationOpen && !presentationOffer
+    && !coverPicking && !prototypeLink && !canvasOnlyActive && socket.current?.readyState === WebSocket.OPEN;
+  function objectActivityObject(id: string) {
+    const object = sync.objects.get(id);
+    const shown = getProjectedObject(sync, id);
+    if (!object || !shown || object.opacity === 0 || shown.opacity === 0 || isCardMirror(object) || linkedCopyIds.has(id) || mindMapView.hidden.has(id)) return;
+    if (declaredCanvasBounds && [object, shown].some(item => !canvasBoundsContainPoint(declaredCanvasBounds,
+      { x: item.x + item.w / 2, y: item.y + item.h / 2 }))) return;
+    return object;
+  }
+  function objectActivityScopeCurrent(target: ObjectActivityTarget) {
+    return objectActivityCurrent.current === target && socket.current === target.connection
+      && target.connection.readyState === WebSocket.OPEN && !sync.terminal && replication.current.role === target.role && !replication.current.revoked
+      && !logoutPending.current && !cursorChatPrivate.current && !liveBreakoutSession.current
+      && Boolean(objectActivityObject(target.id));
+  }
+  const activeObjectActivity = panel === 'object-history' && canReadObjectActivity && objectActivityTarget
+    && objectActivityScopeCurrent(objectActivityTarget) ? objectActivityTarget : undefined;
+  useLayoutEffect(() => {
+    if (objectActivityTarget && !activeObjectActivity) {
+      objectActivityCurrent.current = undefined;
+      setObjectActivityTarget(undefined);
+    }
+  }, [objectActivityTarget, activeObjectActivity]);
+  function returnToBoardHistory() {
+    setPanel('history');
+    requestAnimationFrame(() => boardHistoryHeading.current?.focus({ preventScroll: true }));
+  }
+  function openObjectActivity(id: string, refresh = false) {
+    const connection = socket.current;
+    if (!canReadObjectActivity || !objectActivityObject(id) || sync.pendingByObject.has(id) || connection?.readyState !== WebSocket.OPEN
+      || !checkOrganizationProof.current() || (!refresh && (selectionContext.current.selectedIds.length !== 1
+        || selectionContext.current.selectedIds[0] !== id))) return;
+    const target = { id, observedRevision: scene.observedRevision ?? sync.revision, role: board.role, connection };
+    objectActivityCurrent.current = target;
+    setObjectActivityTarget(target);
+    setPanel('object-history');
+    requestAnimationFrame(() => objectActivityHeading.current?.focus({ preventScroll: true }));
   }
 
   const contextMenuEnabled = contentReady && !accessLost && !loggingOut && !dialog && !presenting && !sharedCanvas && !coverPicking && !prototypeLink;
@@ -13567,6 +13623,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (sticky && canReadStickyInformation && stickyInformationObject(sticky.id) && !sync.pendingByObject.has(sticky.id)) {
         add('Objet', 'Informations du post-it', 'people', () => openStickyInformation(sticky.id));
       }
+      if (single && canReadObjectActivity && objectActivityObject(single.id) && !sync.pendingByObject.has(single.id)) {
+        add('Objet', 'Activité de l’objet', 'history', () => openObjectActivity(single.id));
+      }
       if (single && context.announceSelection) add('Objet', 'Annoncer la sélection', 'keyboard', context.announceSelection);
       if (context.enterContainer) add('Objet', context.enterContainer.kind === 'frame' ? 'Entrer dans le cadre' : 'Entrer dans le groupe',
         'keyboard', context.enterContainer.run);
@@ -14797,6 +14856,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           draft={roomChatDraft} refresh={roomChatRevision} privateWorkshop={privateRoundActive} request={request} onRead={readRoomChat}/>
           : roomChatLoadError ? <p className="panel-empty" role="alert">La discussion n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>
             : <p className="panel-empty" role="status">Chargement de la discussion…</p>)}
+        {panel === 'object-history' && (activeObjectActivity
+          ? <ObjectActivityPanel key={`${board.id}/${user.id}/${activeObjectActivity.id}/${activeObjectActivity.observedRevision}`}
+              boardId={board.id} accountId={user.id} target={activeObjectActivity}
+              objectTitle={objectLabel(objectActivityObject(activeObjectActivity.id)!)}
+              objectText={objectActivityObject(activeObjectActivity.id)?.text?.trim().slice(0, 100)}
+              current={() => objectActivityScopeCurrent(activeObjectActivity) && checkOrganizationProof.current()}
+              refresh={() => openObjectActivity(activeObjectActivity.id, true)} back={returnToBoardHistory}/>
+          : <div className="panel-body"><button type="button" className="button button-secondary" onClick={returnToBoardHistory}>Historique du tableau</button>
+              <p className="panel-empty" role="status">L’activité de cet objet n’est plus disponible.</p></div>)}
         {panel === 'history' && <HistoryPanel boardId={board.id} revision={revision} objects={objects} canRecover={canEdit && status === 'live'}
           openObject={id => selectAndCenter(id, 'history')} recoverObject={recoverHistoryObject}
           canManageVersions={board.role === 'owner'} versionListRevision={versionListRevision} onSaveVersion={() => setDialog('save-version')}
@@ -16634,6 +16702,82 @@ const visitorHistoryLabels = { undo: 'Contribution annulée', redo: 'Contributio
 function historyLabel(entry: HistoryRevision) {
   if (entry.visitorHistoryAction) return visitorHistoryLabels[entry.visitorHistoryAction];
   return entry.restoredFromRevision === undefined ? historyLabels[entry.kind] : 'Objet récupéré';
+}
+
+type ObjectActivityPage = {
+  scope: 'object-activity-v1'; objectId: string; createdRevision: number; observedRevision: number; nextBefore: number | null;
+  history: (Pick<HistoryRevision, 'revision' | 'kind' | 'authorName' | 'createdAt' | 'visitorHistoryAction'> & { restored?: true })[];
+};
+type ObjectActivityQuery = { createdRevision?: number; before?: number };
+const objectActivityDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+
+function ObjectActivityPanel({ boardId, accountId, target, objectTitle, objectText, current, refresh, back }: {
+  boardId: string; accountId: string; target: ObjectActivityTarget; objectTitle: string; objectText?: string;
+  current: () => boolean; refresh: () => void; back: () => void;
+}) {
+  const [query, setQuery] = useState<ObjectActivityQuery>({});
+  const [result, setResult] = useState<{ target: ObjectActivityTarget; query: ObjectActivityQuery; page?: ObjectActivityPage; error?: string }>();
+  const page = result?.target === target && result.query === query ? result.page : undefined;
+  const error = result?.target === target && result.query === query ? result.error : undefined;
+  const authorize = useRef(current);
+  authorize.current = current;
+  useEffect(() => {
+    const controller = new AbortController();
+    const valid = () => !controller.signal.aborted && authorize.current();
+    if (!valid()) return;
+    const params = new URLSearchParams({ observedRevision: String(target.observedRevision) });
+    if (query.before !== undefined && query.createdRevision !== undefined) {
+      params.set('before', String(query.before));
+      params.set('createdRevision', String(query.createdRevision));
+    }
+    void request<ObjectActivityPage>(`/boards/${encodeURIComponent(boardId)}/object-history/${encodeURIComponent(target.id)}?${params}`,
+      'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': accountId }).then(data => {
+      if (!valid()) return;
+      if (data.scope !== 'object-activity-v1' || data.objectId !== target.id || data.observedRevision !== target.observedRevision
+        || !Number.isSafeInteger(data.createdRevision) || data.createdRevision > data.observedRevision
+        || (query.createdRevision !== undefined && data.createdRevision !== query.createdRevision)
+        || !Array.isArray(data.history) || data.history.length > 50
+        || data.history.some((entry, index) => !entry || !Number.isSafeInteger(entry.revision)
+          || entry.revision < Math.max(1, data.createdRevision) || entry.revision > target.observedRevision
+          || (query.before !== undefined && entry.revision >= query.before) || (index > 0 && entry.revision >= data.history[index - 1].revision)
+          || !['create', 'update', 'delete'].includes(entry.kind) || typeof entry.authorName !== 'string'
+          || typeof entry.createdAt !== 'string' || Number.isNaN(Date.parse(entry.createdAt)))
+        || (data.nextBefore !== null && (!Number.isSafeInteger(data.nextBefore) || data.nextBefore <= Math.max(0, data.createdRevision)
+          || data.nextBefore > data.observedRevision || (query.before !== undefined && data.nextBefore >= query.before)))) {
+        setResult({ target, query, error: 'Le service ne propose pas cette activité ciblée.' });
+        return;
+      }
+      setResult({ target, query, page: data });
+    }).catch(failure => {
+      if (valid()) setResult({ target, query, error: failure instanceof ApiRequestError && failure.status === 404
+        ? 'L’activité de cet objet est indisponible sur ce service.' : errorText(failure) });
+    });
+    return () => controller.abort();
+  }, [boardId, accountId, target, query]);
+
+  const next = page?.nextBefore;
+  return <div className="panel-body">
+    <button type="button" className="button button-secondary" onClick={back}>Historique du tableau</button>
+    <h3 className="revision-label">{objectTitle} · Révision {target.observedRevision}</h3>
+    {objectText && <p className="field-hint" style={{ overflowWrap: 'anywhere' }}>{objectText}</p>}
+    <button type="button" className="text-button" onClick={() => { setQuery({}); refresh(); }}>Actualiser l’activité</button>
+    {error && <p role="alert" className="form-error">{error}</p>}
+    {!page && !error && <p role="status" className="panel-empty">Chargement de l’activité…</p>}
+    {page && !page.history.length && <p className="panel-empty">{page.nextBefore === null ? 'Aucune modification dans cette période.' : 'Aucune modification dans cette période. Vous pouvez remonter plus loin.'}</p>}
+    {page && !!page.history.length && <ul className="history-list">{page.history.map(entry => <li key={entry.revision}>
+      <Icon name="history" size={15}/><span><strong>{entry.visitorHistoryAction ? visitorHistoryLabels[entry.visitorHistoryAction] : entry.restored ? 'Objet récupéré' : historyLabels[entry.kind]}</strong>
+        <small>{entry.authorName} · {objectActivityDate.format(new Date(entry.createdAt))}</small></span><span className="history-number">#{entry.revision}</span>
+    </li>)}</ul>}
+    {page && <span className="sr-only" role="status">{page.history.length} {page.history.length === 1 ? 'événement affiché' : 'événements affichés'}</span>}
+    <div className="object-activity-pagination">
+      <button type="button" className="text-button" aria-disabled={query.before === undefined} onClick={() => {
+        if (query.before !== undefined) setQuery({});
+      }}>Activité récente</button>
+      <button type="button" className="button button-secondary" aria-disabled={next == null} onClick={() => {
+        if (page && next != null) setQuery({ before: next, createdRevision: page.createdRevision });
+      }}>Activité plus ancienne</button>
+    </div>
+  </div>;
 }
 
 function HistoryPanel({ boardId, revision, objects, canRecover, openObject, recoverObject, canManageVersions, versionListRevision, onSaveVersion, onPreviewVersion, onRestoreVersion }: { boardId: string; revision: number; objects: BoardObject[]; canRecover: boolean; openObject: (id: string) => boolean; recoverObject: (entry: HistoryRevision, operationId: string) => Promise<void>; canManageVersions: boolean; versionListRevision: number; onSaveVersion: () => void; onPreviewVersion: (version: BoardVersion, trigger: HTMLButtonElement) => void; onRestoreVersion: (version: BoardVersion) => void }) {

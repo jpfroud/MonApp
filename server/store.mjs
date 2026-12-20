@@ -57,6 +57,7 @@ import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, sh
 import { isTextBackgroundTarget } from './text-background.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
 import { checkStickyClearContent, stickyClearChanged, stickyClearUnavailable } from './sticky-clear.mjs';
+import { createObjectActivityReader } from './object-activity.mjs';
 import { checkLayerStepOrder, layerStepChanged } from './layer-step.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
@@ -3904,6 +3905,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   const stickyReactions = createStickyReactions(db);
+  const objectActivity = createObjectActivityReader(db);
 
   function canReceiveStickyReactions(board) {
     return Boolean(board && !privateWorkshop.isActive(board.id));
@@ -6740,6 +6742,27 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         return { changed, hasBadges: noteLastEditor.hasBadges(boardId) };
       });
+    },
+    readObjectActivity(boardId, userId, principal, objectId, query, breakoutActive) {
+      return transaction(() => {
+        requireCurrentSession(userId, principal.sessionHash, Date.now());
+        const board = requireBoardWithSso(boardId, userId, undefined, principal);
+        if (breakoutActive || privateWorkshop.isActive(boardId)) {
+          throw new RequestError(409, 'object_activity_unavailable', 'L’activité de l’objet est suspendue pendant l’atelier.');
+        }
+        const row = statement.objectById.get(boardId, objectId);
+        if (!row || row.deleted) throw missingObject();
+        const object = JSON.parse(row.payload);
+        const { bounds } = boardCanvasBounds.read(boardId);
+        if (object.opacity === 0 || object.cardMirrorOf !== undefined || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
+          || (bounds && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) {
+          throw missingObject();
+        }
+        if (row.created_revision > query.observedRevision || query.observedRevision > board.revision
+          || (query.createdRevision !== undefined && query.createdRevision !== row.created_revision)
+          || statement.objectTypeConvertedSince.get(boardId, objectId, query.observedRevision)) throw objectReplaced();
+        return objectActivity(boardId, objectId, row.created_revision, query);
+      }, 'DEFERRED');
     },
     history(boardId, userId, deletedOnly = false, principal) {
       return transaction(() => {

@@ -39,6 +39,7 @@ import { syncedCopyInput, syncedCopyNavigationCursor, syncedTableEditBodyLimit, 
 import { createBoardVersionCaptureExecutor } from './board-version-capture.mjs';
 import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { deletedObjectRestoreInput, historyFilter } from './deleted-objects.mjs';
+import { objectActivityQuery } from './object-activity.mjs';
 import { documentSuggestionBodyLimit, documentSuggestionInput } from './document-suggestions.mjs';
 import { facilitatorLockChange, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
 import { facilitatorLockBatchInput } from './facilitator-lock-batches.mjs';
@@ -424,6 +425,7 @@ export function createMonAppServer({
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
   const limitBoardReadGrants = createVisitorRateLimits();
   const limitStickyReactions = createVisitorRateLimits();
+  const limitObjectActivity = createVisitorRateLimits();
   const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits() : undefined;
   const reserveEmbedTransfer = versionEmbedsOrigin ? createAttachmentTransfers() : null;
   const limitActivity = createAudienceRateLimits();
@@ -1354,7 +1356,7 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -1895,6 +1897,16 @@ export function createMonAppServer({
           { ids: ids.map(id => identifier(id)), show, observedRevision, draftScope: identifier(draftScope) });
         if (changed) live.publishNoteLastEditorBadges(boardId, hasBadges);
         return json(response, 200, { hasBadges });
+      }
+      case 'object-history': {
+        if (method !== 'GET' || !itemId) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'object_activity_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        }
+        limitObjectActivity('read', user.id);
+        return json(response, 200, store.readObjectActivity(boardId, user.id, principal,
+          identifier(segment(itemId)), objectActivityQuery(url.searchParams), live.nativeObjectEditContextBlocked(boardId)));
       }
       case 'history':
         if (method === 'GET' && !itemId) return json(response, 200, { history: store.history(boardId, user.id, historyFilter(url.searchParams), organizationMemberPrincipal(request, user, hash)) });
