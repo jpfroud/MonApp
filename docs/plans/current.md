@@ -1,5 +1,15 @@
 # Plan actif et passage de relais
 
+## 21 décembre 2026 · Préversion de recette b101c3d publiée
+
+La [préversion `recette-canevif-b101c3d`](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-b101c3d) est publiée au commit `b101c3de32e21c58e92edb490a3c1732e47ece46`. Les quatre pièces ont été retéléchargées et leur SHA-256 est identique. L'archive ZIP de 85 354 496 octets a l'empreinte `2132c3f03294c136ca735ca87f8c15148b210e1b1fcb4f0f7df448b323ea6152`. [Guide OpenShift](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-b101c3d/GUIDE-ESSAI-BASCULE.md) · [Reçu GitHub](../../.local/preversion-palette-compte/run-f94f318d1fb6/RECU-GITHUB.json) · [Empreintes des téléchargements](../../.local/preversion-palette-compte/run-f94f318d1fb6/RECU-TELECHARGEMENTS-GITHUB.json)
+
+La recette ciblée confirme 212 passages distincts sur les trois moteurs avec égalité des 20 couches et de la configuration du candidat antérieur `88418e6`, puis trois reprises du test corrigé sur `b101c3d`. Quatre essais tactiles sont conditionnels au protocole Chromium. Les 39 tests Linux, le témoin invité sécurisé, les trois bascules depuis `68d187e`, `55ff74e` et `f547f00`, la migration SQLite après retrait des anciens processus et les quatre rendus OpenShift réussissent. Les scanners ne relèvent aucune alerte haute ou critique. [Qualification](../../.local/preversion-palette-compte/run-f94f318d1fb6/RECU-QUALIFICATION.json) · [Recette navigateur](../../.local/preversion-palette-compte/run-f94f318d1fb6/RECU-NAVIGATEURS-IMAGE.json) · [Capture des propriétés](../../.local/preversion-palette-compte/proprietes-b101c3d.png) · [Capture de la palette](../../.local/preversion-palette-compte/palette-b101c3d.png)
+
+La [CI b101c3d](https://github.com/jpfroud/MonApp/actions/runs/50693067560) a passé la construction, la sécurité, la qualité, l'artefact et les tests conteneur. Le test du manifeste simulé omettait le script de migration pourtant présent dans le paquet réel. Le témoin corrigé `4b6048d` contrôle aussi son empreinte et le refus d'une altération (12 tests produit réussis). Les lots navigateur hébergés sont en cours.
+
+Après la publication, la branche de travail poursuit la parité d'usage, jusqu'à 50 % de crédits restants. La préférence de volet droit au démarrage et le réglage de couleur du paragraphe sont intégrés. Les palettes invité, les réactions compactes et la mise en forme directe des formes sont en cours d'intégration et de validation générale ciblée.
+
 ## 21 décembre 2026 · Candidat de palette personnelle et confort de navigation
 
 Le prochain paquet intègre la palette privée par compte, 24 teintes disponibles pour les membres, les commandes de contour et d’opacité des formes, les propriétés réorganisées des formes natives, la recherche par remplissage et la barre d’outils latérale optionnelle. Le paquet `f547f00` publié le 20 décembre constitue le repli roulant après activation de la table de palette. La commande de migration préserve l’archive SQLite monofichier et exige le retrait vérifié des anciennes versions. [Contrat de transition](../../specs/001-tableau-collaboratif/palette-personnelle-transition.md)
