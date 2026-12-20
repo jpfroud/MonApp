@@ -1,7 +1,8 @@
 import { Circle, RectangleHorizontal, Square, X } from 'lucide-react';
-import { useCallback, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useCallback, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { boardColorSwatches } from './SelectionColorSwatches';
+import { useAccountColorPalette } from './AccountColorPalette';
 import { defaultStickyDimensions, stickySize, type StickyFormat } from './sticky-appearance';
 import type { StickyGeometry } from './model';
 import { usePlacementDrag, type PlaceChoice } from './use-placement-drag';
@@ -44,12 +45,21 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
   const { preview, handlers } = usePlacementDrag(place, {
     epoch: visitorEpoch, suspended, allowed: choice => roundNotes || choice.shape !== 'ellipse',
   });
+  const { palette } = useAccountColorPalette(!visitorEpoch && !suspended);
 
   useLayoutEffect(() => {
     if (controls.contains(document.activeElement) || document.activeElement instanceof HTMLCanvasElement) {
       firstColor.current?.focus({ preventScroll: true });
     }
   }, [controls, visitorEpoch]);
+
+  function navigateColors(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+    const index = buttons.findIndex(button => button === event.target);
+    event.preventDefault();
+    buttons[(index + (event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length]?.focus();
+  }
 
   if (suspended) return null;
   return <>
@@ -72,13 +82,7 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
           <X size={16} aria-hidden="true"/>
         </button>
       </div>
-      <div className="sticky-palette-colors" data-format={format} onKeyDown={event => {
-        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-        const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
-        const index = buttons.findIndex(button => button === event.target);
-        event.preventDefault();
-        buttons[(index + (event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length].focus();
-      }}>
+      <div className="sticky-palette-colors" data-format={format} onKeyDown={navigateColors}>
         {boardColorSwatches.map(({ value, label }, index) => {
           const choice = { color: value, ...dimensions };
           return <button key={value} type="button" ref={index === 0 ? firstColor : undefined}
@@ -88,6 +92,15 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
           </button>;
         })}
       </div>
+      {palette && palette.colors.length > 0 && <div className="sticky-palette-personal" role="group" aria-label="Mes couleurs">
+        <strong>Mes couleurs</strong>
+        <div className="sticky-palette-colors" data-format={format} onKeyDown={navigateColors}>
+          {palette.colors.map(value => <button key={value} type="button" aria-label={`Post-it ${value}`} title={`Post-it ${value}`}
+            {...handlers({ color: value, ...dimensions })}>
+            <span style={{ backgroundColor: value }}/>
+          </button>)}
+        </div>
+      </div>}
       <p>Glissez une couleur ou cliquez pour créer au centre.</p>
     </div>, controls)}
     {preview && <div className="sticky-palette-preview" aria-hidden="true" style={{

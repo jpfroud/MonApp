@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ChevronDown, Palette } from 'lucide-react';
 import { canonicalFillColor } from './canvas-object-style';
+import { personalColorLimit, useAccountColorPalette } from './AccountColorPalette';
 
 export const boardColorSwatches = [
   { value: '#bde9e1', label: 'Menthe' }, { value: '#f9e1a9', label: 'Sable' },
@@ -31,7 +32,14 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const customButton = useRef<HTMLButtonElement>(null);
+  const manageButton = useRef<HTMLButtonElement>(null);
   const [custom, setCustom] = useState(false);
+  const [managing, setManaging] = useState(false);
+  const [managedColor, setManagedColor] = useState<string>();
+  const [editingColor, setEditingColor] = useState<string>();
+  const { palette, busy, message, save } = useAccountColorPalette(open && !disabled);
+  const colors = palette?.colors ?? [];
+  const managed = managedColor && colors.includes(managedColor) ? managedColor : colors[0];
   const active = activeColor !== null ? boardColorName(activeColor) : undefined;
   const description = inProperties ? `Couleur actuelle ${propertyValue.toLowerCase()}.`
     : active ? `Couleur actuelle ${active.toLowerCase()}.`
@@ -39,6 +47,9 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   useLayoutEffect(() => {
     if (!open || disabled) {
       setCustom(false);
+      setManaging(false);
+      setManagedColor(undefined);
+      setEditingColor(undefined);
       return;
     }
     const target = panel.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:not(:disabled)')
@@ -55,6 +66,31 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
     if (disabled) return;
     onChoose(value);
     close();
+  }
+
+  function closeCustom() {
+    setCustom(false);
+    setEditingColor(undefined);
+    customButton.current?.focus({ preventScroll: !inProperties });
+  }
+
+  async function remember(value: string) {
+    if (!palette || busy || disabled || colors.includes(value)) return false;
+    if (editingColor ? !colors.includes(editingColor) : colors.length >= personalColorLimit) return false;
+    const next = editingColor ? colors.map(color => color === editingColor ? value : color) : [...colors, value];
+    return save(next);
+  }
+
+  async function removeColor() {
+    if (!managed || busy || disabled) return;
+    const next = colors.filter(color => color !== managed);
+    if (await save(next)) {
+      setManagedColor(undefined);
+      if (!next.length) {
+        setManaging(false);
+        if (document.activeElement === document.body) customButton.current?.focus({ preventScroll: !inProperties });
+      } else if (document.activeElement === document.body) manageButton.current?.focus({ preventScroll: !inProperties });
+    }
   }
 
   function handleKeys(event: KeyboardEvent) {
@@ -74,8 +110,10 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
     event.stopPropagation();
     event.preventDefault();
     if (custom && event.currentTarget === panel.current) {
-      setCustom(false);
-      customButton.current?.focus({ preventScroll: !inProperties });
+      closeCustom();
+    } else if (managing && manageButton.current && event.currentTarget === panel.current) {
+      setManaging(false);
+      manageButton.current?.focus({ preventScroll: !inProperties });
     } else close();
   }
 
@@ -97,11 +135,48 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
     {open && <div ref={panel} id={id} className="sticky-colors-panel" role="group" aria-label={title} onKeyDown={handleKeys}>
       <div className="sticky-color-options">
         {!custom && <SelectionColorSwatches activeColor={activeColor} disabled={disabled} onChoose={choose}/>}
+        {!custom && colors.length > 0 && <div className="personal-color-palette" role="group" aria-label="Mes couleurs">
+          <div className="personal-color-heading">
+            <strong>Mes couleurs</strong>
+            <button type="button" className="button button-secondary sticky-color-custom-action" ref={manageButton}
+              aria-pressed={managing} disabled={disabled || busy} onClick={() => setManaging(current => !current)}>
+              Gérer mes couleurs
+            </button>
+          </div>
+          <div className="selection-formatting__colors personal-color-swatches">
+            {colors.map(value => <button key={value} type="button" className="selection-formatting__color"
+              title={value} aria-label={`${managing ? 'Sélectionner la couleur' : 'Appliquer ma couleur'} ${value}`}
+              aria-pressed={(managing ? managed : activeColor) === value} disabled={disabled || managing && busy}
+              style={{ '--selection-swatch': value } as CSSProperties} onClick={() => {
+                if (managing) setManagedColor(value);
+                else choose(value);
+              }}/>)}
+          </div>
+          {managing && managed && <div className="personal-color-actions">
+            <button type="button" className="button button-secondary sticky-color-custom-action" disabled={disabled || busy}
+              aria-label={`Modifier la couleur ${managed}`} onClick={() => {
+                setEditingColor(managed);
+                setCustom(true);
+              }}>Modifier</button>
+            <button type="button" className="button button-secondary sticky-color-custom-action" disabled={disabled || busy}
+              aria-label={`Retirer la couleur ${managed}`} onClick={() => void removeColor()}>Retirer</button>
+          </div>}
+        </div>}
         <button ref={customButton} type="button" className="button button-secondary sticky-color-custom-action" disabled={disabled}
-          aria-expanded={custom} aria-controls={custom ? customId : undefined} onClick={() => setCustom(current => !current)}>
+          aria-expanded={custom} aria-controls={custom ? customId : undefined} onClick={() => {
+            if (custom) closeCustom();
+            else { setEditingColor(undefined); setCustom(true); }
+          }}>
           Couleur personnalisée
         </button>
-        {custom && !disabled && <CustomFillEditor id={customId} activeColor={activeColor} inProperties={inProperties} choose={choose}/>}
+        {custom && !disabled && <CustomFillEditor key={editingColor ?? 'custom'} id={customId} activeColor={editingColor ?? activeColor}
+          inProperties={inProperties} choose={choose} editing={Boolean(editingColor)} busy={busy}
+          remember={palette ? remember : undefined} remembered={value => {
+            setManagedColor(value);
+            closeCustom();
+          }} saveDisabled={value => colors.includes(value)
+            || (editingColor ? !colors.includes(editingColor) : colors.length >= personalColorLimit)}/>}
+        {message && <p className="personal-color-message" role="status">{message}</p>}
       </div>
     </div>}
   </>;
@@ -114,11 +189,16 @@ function normalizedHexFill(draft: string) {
   return '';
 }
 
-function CustomFillEditor({ id, activeColor, inProperties, choose }: {
+function CustomFillEditor({ id, activeColor, inProperties, choose, editing, remember, remembered, busy, saveDisabled }: {
   id: string;
   activeColor: string | null;
   inProperties: boolean;
   choose: (value: string) => void;
+  editing: boolean;
+  remember?: (value: string) => Promise<boolean>;
+  remembered: (value: string) => void;
+  busy: boolean;
+  saveDisabled: (value: string) => boolean;
 }) {
   const initialHex = normalizedHexFill(activeColor ?? boardColorSwatches[0].value);
   const [draft, setDraft] = useState(initialHex);
@@ -136,14 +216,28 @@ function CustomFillEditor({ id, activeColor, inProperties, choose }: {
     if (color) setSample(color);
   }
 
+  async function saveColor() {
+    if (!remember || busy || !value || saveDisabled(value)) return;
+    const saved = await remember(value);
+    if (!hexInput.current?.isConnected) return;
+    if (saved) remembered(value);
+    else if (document.activeElement === document.body) hexInput.current.focus({ preventScroll: !inProperties });
+  }
+
   return <form id={id} className="sticky-color-custom-form" onSubmit={event => {
     event.preventDefault();
-    if (value) choose(value);
+    if (!value) return;
+    if (!editing) choose(value);
+    else void saveColor();
   }}>
     <label>Hexadécimal<input ref={hexInput} value={draft} placeholder="#112233" maxLength={16}
       spellCheck={false} autoComplete="off" aria-invalid={Boolean(draft && !value)} onChange={event => changeDraft(event.currentTarget.value)}/></label>
     <input type="color" aria-label="Sélecteur de couleur" value={sample} onChange={event => changeDraft(event.currentTarget.value)}/>
-    <button type="submit" className="button button-primary sticky-color-custom-action" disabled={!value}>Appliquer</button>
+    {editing ? <button type="submit" className="button button-primary sticky-color-custom-action"
+      disabled={!value || !remember || busy || saveDisabled(value)}>Enregistrer</button>
+      : <><button type="submit" className="button button-primary sticky-color-custom-action" disabled={!value}>Appliquer</button>
+        {remember && <button type="button" className="button button-secondary sticky-color-custom-action"
+          disabled={!value || busy || saveDisabled(value)} onClick={() => void saveColor()}>Mémoriser dans mes couleurs</button>}</>}
   </form>;
 }
 

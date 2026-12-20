@@ -28,6 +28,8 @@ Retour utilisateur du 15 décembre 2026. La barre doit être familière à la s�
 
 Une personne enregistre une teinte depuis **Couleur personnalisée** et la retrouve sur un autre tableau une fois connectée au même compte. La palette peut être consultée avant d’appliquer une teinte à un objet modifiable. Remplacer ou retirer une teinte de la palette agit sur les choix futurs. Le remplissage confirmé des objets du tableau garde sa propre valeur. [Couleurs mémorisées dans Mural](https://support.mural.co/s/article/choose-custom-colors)
 
+**Mémoriser dans mes couleurs** conserve le code de couleur sans modifier la sélection. **Mes couleurs** apparaît après les teintes usuelles dans la barre et les propriétés, avec **Gérer mes couleurs** pour remplacer ou retirer une teinte. La palette de création des post-it réutilise les teintes par clic, clavier ou glisser. La liste est relue à chaque ouverture et la révision confirmée empêche une modification concurrente d’écraser la palette. En cas de conflit, la liste est relue et la modification reste à confirmer par la personne. Sans service compatible, le choix hexadécimal et son application à l’objet restent disponibles.
+
 La recette couvrira deux sessions du même compte, un autre compte sur le même tableau, l’annulation de l’application à un objet, le rôle de lecture et l’usage pendant une bascule. Les palettes appartiennent au compte. La couleur d’un objet continue de suivre les droits du tableau. Les instances de deux versions successives doivent permettre le parcours documenté pendant leur coexistence.
 
 ## Vérification du verrou du post-it
