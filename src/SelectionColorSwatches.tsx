@@ -10,7 +10,7 @@ export const boardColorSwatches = [
   { value: '#ffffff', label: 'Blanc' }, { value: '#c9d3e1', label: 'Gris' },
 ];
 
-// Member-only additions. The historical swatches remain the complete visitor palette.
+// Additional fixed colors shown when the palette is expanded.
 export const extendedBoardColorSwatches = [
   { value: '#fff1a5', label: 'Jaune' }, { value: '#ffc89b', label: 'Abricot' },
   { value: '#f6a99d', label: 'Corail' }, { value: '#efa9c4', label: 'Framboise' },
@@ -246,16 +246,16 @@ function normalizedHexFill(draft: string) {
   return '';
 }
 
-function CustomFillEditor({ id, activeColor, inProperties, choose, editing, remember, remembered, busy, saveDisabled }: {
+function CustomFillEditor({ id, activeColor, inProperties, choose, editing = false, remember, remembered, busy = false, saveDisabled = () => false }: {
   id: string;
   activeColor: string | null;
   inProperties: boolean;
   choose: (value: string) => void;
-  editing: boolean;
+  editing?: boolean;
   remember?: (value: string) => Promise<boolean>;
-  remembered: (value: string, closeEditor: boolean, restoreFocus: boolean) => void;
-  busy: boolean;
-  saveDisabled: (value: string) => boolean;
+  remembered?: (value: string, closeEditor: boolean, restoreFocus: boolean) => void;
+  busy?: boolean;
+  saveDisabled?: (value: string) => boolean;
 }) {
   const initialHex = normalizedHexFill(activeColor ?? boardColorSwatches[0].value);
   const [draft, setDraft] = useState(initialHex);
@@ -284,7 +284,7 @@ function CustomFillEditor({ id, activeColor, inProperties, choose, editing, reme
     if (saved) {
       const activeElement = document.activeElement;
       const restoreFocus = activeElement === document.body || Boolean(form.current?.contains(activeElement));
-      remembered(value, generation === draftGeneration.current, restoreFocus);
+      remembered?.(value, generation === draftGeneration.current, restoreFocus);
     } else if (document.activeElement === document.body) hexInput.current.focus({ preventScroll: !inProperties });
   }
 
@@ -303,6 +303,79 @@ function CustomFillEditor({ id, activeColor, inProperties, choose, editing, reme
         {remember && <button type="button" className="button button-secondary sticky-color-custom-action"
           disabled={!value || busy || saveDisabled(value)} onClick={() => void saveColor()}>Mémoriser dans mes couleurs</button>}</>}
   </form>;
+}
+
+// A visitor's choices are limited to the session and object. This component never opens the account palette.
+export function VisitorColorPalette({ id, title, activeColor, sampleColor = activeColor, disabled, choose, close, requestFocus, feedback }: {
+  id: string;
+  title: string;
+  activeColor: string;
+  sampleColor?: string;
+  disabled: boolean;
+  choose: (value: string) => void;
+  close: () => void;
+  requestFocus: (button: HTMLButtonElement) => void;
+  feedback?: string;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const morePanel = useRef<HTMLDivElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const customButton = useRef<HTMLButtonElement>(null);
+  const moreId = useId();
+  const customId = useId();
+  const [more, setMore] = useState(false);
+  const [custom, setCustom] = useState(false);
+
+  function firstColor(group: HTMLDivElement | null) {
+    return group?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:not(:disabled)')
+      ?? group?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+  }
+
+  useLayoutEffect(() => {
+    const first = firstColor(panel.current);
+    if (!disabled && first) requestFocus(first);
+  }, [disabled, requestFocus]);
+
+  useLayoutEffect(() => {
+    if (more && !custom && !disabled) firstColor(morePanel.current)?.focus({ preventScroll: true });
+  }, [more, disabled]);
+
+  function closeMore() {
+    setMore(false);
+    moreButton.current?.focus({ preventScroll: true });
+  }
+
+  function closeCustom() {
+    setCustom(false);
+    customButton.current?.focus({ preventScroll: true });
+  }
+
+  return <div ref={panel} id={id} role="group" aria-label={title} className="visitor-color-palette sticky-colors-panel"
+    onKeyDown={event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (custom) closeCustom();
+      else if (more) closeMore();
+      else close();
+    }}>
+    <div className="sticky-color-options">
+      {!custom && <>
+        <SelectionColorSwatches activeColor={activeColor} disabled={disabled} onChoose={choose}/>
+        <button ref={moreButton} type="button" className="button button-secondary sticky-color-custom-action sticky-color-more"
+          disabled={disabled} aria-expanded={more} aria-controls={more ? moreId : undefined}
+          onClick={() => more ? closeMore() : setMore(true)}>Plus de couleurs <ChevronDown size={12} aria-hidden="true"/></button>
+      </>}
+      <button ref={customButton} type="button" className="button button-secondary sticky-color-custom-action"
+        disabled={disabled} aria-expanded={custom} aria-controls={custom ? customId : undefined}
+        onClick={() => custom ? closeCustom() : setCustom(true)}>Couleur personnalisée</button>
+      {!custom && more && <div ref={morePanel} id={moreId} className="extended-color-palette" role="group" aria-label="Couleurs supplémentaires">
+        <SelectionColorSwatches swatches={extendedBoardColorSwatches} activeColor={activeColor} disabled={disabled} onChoose={choose}/>
+      </div>}
+      {custom && !disabled && <CustomFillEditor id={customId} activeColor={sampleColor} inProperties={false} choose={choose}/>}
+      {feedback && <p className="form-error" role="alert">{feedback}</p>}
+    </div>
+  </div>;
 }
 
 export function PropertyColorControl({ color, target, disabled, onChoose }: {

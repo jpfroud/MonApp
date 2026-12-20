@@ -1,4 +1,11 @@
-import { createMonAppServer } from '../../server/index.mjs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+// A historical server can serve the current test UI to exercise its original visitor protocol.
+const previousServer = process.env.MONAPP_VISITOR_COLOR_PREVIOUS_SERVER;
+const { createMonAppServer } = previousServer
+  ? await import(pathToFileURL(previousServer).href)
+  : await import('../../server/index.mjs');
 
 export function makeVisitorApp(origin, dbPath) {
   const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
@@ -12,6 +19,6 @@ export function makeVisitorApp(origin, dbPath) {
   }
   try {
     apply(settings);
-    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false });
+    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false, ...(previousServer && { staticDir: resolve('dist') }) });
   } finally { apply(before); }
 }

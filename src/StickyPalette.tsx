@@ -58,9 +58,13 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
   }, [controls, visitorEpoch]);
 
   useLayoutEffect(() => {
-    if (suspended || visitorEpoch) setMore(false);
+    setMore(false);
+  }, [visitorEpoch]);
+
+  useLayoutEffect(() => {
+    if (suspended) setMore(false);
     else if (more) firstExtra.current?.focus({ preventScroll: true });
-  }, [suspended, visitorEpoch, more]);
+  }, [suspended, more]);
 
   function closeMore() {
     setMore(false);
@@ -109,7 +113,7 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
           </button>;
         })}
       </div>
-      {!visitorEpoch && <>
+      <>
         <button ref={moreButton} type="button" className="sticky-palette-more" aria-expanded={more}
           aria-controls={more ? moreId : undefined} onClick={() => more ? closeMore() : setMore(true)}>
           Plus de couleurs <ChevronDown aria-hidden="true" size={12}/>
@@ -122,7 +126,7 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
             <span style={{ backgroundColor: value }}/>
           </button>)}
         </div>}
-      </>}
+      </>
       {palette && palette.colors.length > 0 && <div className="sticky-palette-personal" role="group" aria-label="Mes couleurs">
         <strong>Mes couleurs</strong>
         <div className="sticky-palette-colors" data-format={format} onKeyDown={navigateColors}>

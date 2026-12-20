@@ -9,6 +9,19 @@
   grid-row: 1;
 }
 
+.selection-formatting.visitor-note-actions > .visitor-note-color__trigger {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  grid-column: 1;
+  width: 42px;
+}
+
+@media (pointer: coarse) {
+  .selection-formatting.visitor-note-actions > .visitor-note-color__trigger { min-width: 40px; min-height: 44px; }
+}
+
 .visitor-note-size,
 .visitor-note-text-style {
   display: contents;

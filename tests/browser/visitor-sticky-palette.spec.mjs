@@ -42,7 +42,9 @@ async function visit(browser, role, mobile, run, prepare) {
     const grant = await link.json();
     const guest = await openContext(mobile);
     const writes = [];
+    const paletteRequests = [];
     guest.on('request', request => {
+      if (new URL(request.url()).pathname === '/api/account/color-palette') paletteRequests.push(request.method());
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/visitors/notes') writes.push(request.postDataJSON());
     });
     const editable = role === 'contribute';
@@ -54,7 +56,7 @@ async function visit(browser, role, mobile, run, prepare) {
     expect((await (await guest.request.get('/api/auth/me')).json()).user).toBeNull();
     const palette = guest.getByRole('group', { name: 'Créer un post-it', exact: true });
     const revoke = () => owner.request.delete(path + '/visitor-link/' + grant.link.id, { headers });
-    await run({ guest, canvas, scene, writes, palette, revoke, field: guest.getByTestId('canvas-text-editor') });
+    await run({ owner, path, guest, canvas, scene, writes, paletteRequests, palette, revoke, field: guest.getByTestId('canvas-text-editor') });
   } finally {
     await Promise.all(contexts.map(context => context.close()));
     tls.closeAllConnections();
@@ -63,8 +65,8 @@ async function visit(browser, role, mobile, run, prepare) {
   }
 }
 
-async function dragColor(guest, palette, target) {
-  const color = await button(palette, 'Post-it Rose').boundingBox();
+async function dragColor(guest, palette, target, label = 'Post-it Rose') {
+  const color = await button(palette, label).boundingBox();
   await guest.mouse.move(color.x + color.width / 2, color.y + color.height / 2);
   await guest.mouse.down();
   await guest.mouse.move(target.x, target.y, { steps: 6 });
@@ -82,12 +84,13 @@ test('a guest drags one square colored note, types immediately and the member se
     await canvas.press('n');
     await expect(button(palette, 'Post-it Menthe')).toBeFocused();
     await expect(palette.getByRole('button', { name: /^Post-it /u })).toHaveCount(8);
-    await expect(button(palette, 'Plus de couleurs')).toHaveCount(0);
+    await expect(button(palette, 'Plus de couleurs')).toBeVisible();
     await expect(button(palette, 'Rond')).toBeVisible();
     await button(palette, 'Carré').click();
+    await button(palette, 'Plus de couleurs').click();
     const box = await canvas.boundingBox();
     const target = { x: box.x + box.width / 2 - 140, y: box.y + Math.floor(box.height / 2) - 80 };
-    const rect = await dragColor(guest, palette, target);
+    const rect = await dragColor(guest, palette, target, 'Post-it Glacier');
     expect(rect.width).toBe(160);
     expect(rect.height).toBe(160);
     expect(rect.x + rect.width / 2).toBeCloseTo(target.x, 0);
@@ -99,7 +102,7 @@ test('a guest drags one square colored note, types immediately and the member se
     await field.fill('Étape suivante');
     await field.press('Control+Enter');
     await expect.poll(async () => (await scene()).objects).toMatchObject([
-      { type: 'sticky', text: 'Étape suivante', color: '#f5c8d3', w: 160, h: 160, x: -220, y: target.y - box.y - box.height / 2 - 80 },
+      { type: 'sticky', text: 'Étape suivante', color: '#b7e5f4', w: 160, h: 160, x: -220, y: target.y - box.y - box.height / 2 - 80 },
     ]);
     // Guests keep their own defaults even 40 units from the square pink paper.
     await canvas.dblclick({ position: { x: box.width / 2 - 20, y: target.y - box.y } });
@@ -108,7 +111,118 @@ test('a guest drags one square colored note, types immediately and the member se
     await expect.poll(async () => (await scene()).objects).toHaveLength(2);
     const next = (await scene()).objects.find(item => !item.text);
     expect(next).toMatchObject({ type: 'sticky', w: 188, h: 160 });
-    expect(next.color).not.toBe('#f5c8d3');
+    expect(next.color).not.toBe('#b7e5f4');
+  });
+});
+
+test('expanded and custom guest note colors preserve the active field, refuse obsolete choices and never read an account palette', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ owner, path, guest, canvas, scene, palette, writes, paletteRequests, field, revoke }) => {
+    await canvas.press('n');
+    const more = button(palette, 'Plus de couleurs');
+    await more.press('Enter');
+    const extra = palette.getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
+    await expect(extra.getByRole('button', { name: /^Post-it /u })).toHaveCount(16);
+    await expect(button(extra, 'Post-it Jaune')).toBeFocused();
+    const colorChoice = button(extra, 'Post-it Glacier');
+    await colorChoice.press('Escape');
+    await expect(more).toBeFocused();
+    await more.press('Enter');
+    await colorChoice.press('Enter');
+    await expect(field).toBeFocused();
+    await field.fill('Note couleur visiteur');
+    await field.press('Control+Enter');
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ color: '#b7e5f4', text: 'Note couleur visiteur' });
+    const note = (await scene()).objects[0];
+    const trigger = button(guest, 'Couleur du post-it');
+    const picker = guest.getByRole('group', { name: 'Couleur du post-it', exact: true });
+    await trigger.press('Enter');
+    await expect(picker.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(8);
+    await button(picker, 'Couleur personnalisée').press('Enter');
+    const hex = picker.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+    await hex.fill('#ggg');
+    await expect(button(picker, 'Appliquer')).toBeDisabled();
+    await hex.fill('#123');
+    await expect(picker.getByLabel('Sélecteur de couleur', { exact: true })).toHaveValue('#112233');
+    await expect(button(picker, 'Mémoriser dans mes couleurs')).toHaveCount(0);
+    await hex.press('Enter');
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ color: '#112233' });
+    const saved = writes.find(command => command.patch?.color === '#112233');
+    expect(saved).toMatchObject({ objectId: note.id, expected: { color: '#b7e5f4', fill: null }, patch: { color: '#112233' } });
+    await expect(trigger).toBeFocused();
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => (await scene()).objects[0].color).toBe('#b7e5f4');
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene()).objects[0].color).toBe('#112233');
+
+    // The guest opens a palette before a remote member changes the note's effective fill.
+    await trigger.press('Enter');
+    await owner.goto(`/?board=${path.split('/').at(-1)}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    await owner.getByTestId('board-canvas').press('Control+f');
+    await owner.getByRole('searchbox', { name: 'Rechercher un objet', exact: true }).fill(note.text);
+    await owner.getByRole('complementary', { name: 'Plan du tableau', exact: true }).getByRole('button', { name: new RegExp(`^${note.text}`) }).click();
+    const ownerBar = owner.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    await button(ownerBar, 'Couleur du post-it').press('Enter');
+    await button(ownerBar, 'Appliquer la couleur Rose').press('Enter');
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ fill: '#f5c8d3' });
+    await guest.bringToFront();
+    await expect(trigger).toHaveAccessibleDescription('Couleur actuelle rose.');
+    const count = writes.length;
+    // A replacement of the visitor capability snapshot can close the panel. If it stays open,
+    // its captured color must be rejected before issuing a write.
+    if (await picker.isVisible()) {
+      await button(picker, 'Appliquer la couleur Menthe').click();
+      await expect(picker.getByRole('alert')).toContainText('La couleur a changé');
+      await button(picker, 'Appliquer la couleur Menthe').press('Escape');
+      await expect(trigger).toBeFocused();
+    } else await expect(picker).toHaveCount(0);
+    expect(writes).toHaveLength(count);
+    await trigger.press('Enter');
+    await button(picker, 'Couleur personnalisée').press('Enter');
+    await hex.fill('#456789');
+    const beforeFill = (await scene()).objects[0];
+    await hex.press('Enter');
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ fill: '#456789', color: beforeFill.color });
+    const fillWrite = writes.find(command => command.patch?.fill === '#456789');
+    expect(fillWrite).toMatchObject({ expected: { color: beforeFill.color, fill: beforeFill.fill }, patch: { fill: '#456789' } });
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ fill: beforeFill.fill, color: beforeFill.color });
+    await expect(button(guest, 'Rétablir')).toBeEnabled();
+    const confirmedCount = writes.length;
+    await trigger.press('Enter');
+    await button(picker, 'Couleur personnalisée').press('Enter');
+    await hex.fill('#654321');
+    expect((await revoke()).ok()).toBe(true);
+    await expect(trigger).toHaveCount(0);
+    await expect(hex).toHaveCount(0);
+    expect(writes).toHaveLength(confirmedCount);
+    expect(paletteRequests).toEqual([]);
+  });
+});
+
+test('a guest chooses additional colors and a custom swatch with touch', async ({ browser }) => {
+  await visit(browser, 'contribute', true, async ({ guest, scene, palette, paletteRequests, field }) => {
+    await button(guest, 'Post-it').tap();
+    await button(palette, 'Plus de couleurs').tap();
+    const extra = palette.getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
+    const box = await palette.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await button(extra, 'Post-it Turquoise').tap();
+    await expect(field).toBeFocused();
+    await field.press('Escape');
+    await expect.poll(async () => (await scene()).objects[0].color).toBe('#9eddd7');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    const trigger = button(guest, 'Couleur du post-it');
+    await trigger.tap();
+    const picker = guest.getByRole('group', { name: 'Couleur du post-it', exact: true });
+    await button(picker, 'Couleur personnalisée').tap();
+    const native = picker.getByLabel('Sélecteur de couleur', { exact: true });
+    await native.fill('#abcdef');
+    await expect(picker.getByRole('textbox', { name: 'Hexadécimal', exact: true })).toHaveValue('#abcdef');
+    await button(picker, 'Appliquer').tap();
+    await expect.poll(async () => (await scene()).objects[0].color).toBe('#abcdef');
+    expect(paletteRequests).toEqual([]);
   });
 });
 

@@ -25,7 +25,7 @@ L’invité ouvre le lien et rejoint le tableau sans adresse e-mail ni inscripti
 
 8. Le contributeur choisit **Rectangle** ou **Ellipse** dans les outils du canevas et place la forme par clic ou glisser. Il peut déplacer une forme autorisée ou la redimensionner par ses coins. Les membres voient la forme et chaque changement de géométrie confirmé. L’annulation et le rétablissement suivent l’historique de la visite.
 
-9. Après avoir sélectionné un rectangle ou une ellipse autorisés, le contributeur choisit **Remplissage** ou **Contour** puis une couleur dans la palette. Le membre et le lecteur reçoivent la couleur confirmée. L’annulation et le rétablissement concernent la seule propriété choisie.
+9. Après avoir sélectionné un rectangle ou une ellipse autorisés, le contributeur choisit **Remplissage** ou **Contour**, puis une des 24 teintes standard ou un code hexadécimal dans le sélecteur personnalisé. Le membre et le lecteur reçoivent la couleur confirmée. L’annulation et le rétablissement concernent la seule propriété choisie.
 
 10. Après avoir ouvert un tableau autorisé, le contributeur voit les changements confirmés du texte simple et de la géométrie à mesure qu’il travaille avec un membre. Un changement ou une confirmation de cette famille n’exige pas le rechargement du tableau entier. Si les changements ne peuvent plus être appliqués dans l’ordre, la visite reprend depuis une scène autorisée. Les éditions confirmées restent visibles après reconnexion ou redémarrage.
 

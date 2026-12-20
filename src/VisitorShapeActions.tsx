@@ -1,7 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
-import { objectBodyFill } from './canvas-object-style';
+import { canonicalFillColor, objectBodyFill } from './canvas-object-style';
 import type { BoardObject } from './model';
-import SelectionColorSwatches from './SelectionColorSwatches';
+import { VisitorColorPalette } from './SelectionColorSwatches';
 import type { VisitorShapeColor } from './visitor-board-api';
 import type { VisitorShapeTarget } from './use-visitor-notes';
 
@@ -18,10 +18,8 @@ export default function VisitorShapeActions({ shape, target, disabled, group, ch
   requestFocus: (button: HTMLButtonElement) => void;
 }) {
   const paletteId = useId();
-  const palette = useRef<HTMLDivElement>(null);
   const triggers = useRef<Partial<Record<VisitorShapeColor, HTMLButtonElement | null>>>({});
-  const wasOpen = useRef(false);
-  const [panel, setPanel] = useState<{ field: VisitorShapeColor; before: string | null; target: VisitorShapeTarget }>();
+  const [panel, setPanel] = useState<{ field: VisitorShapeColor; before: string | null; sampleColor: string; target: VisitorShapeTarget }>();
   const [feedback, setFeedback] = useState('');
   const close = useCallback((field: VisitorShapeColor) => {
     const trigger = triggers.current[field];
@@ -30,18 +28,9 @@ export default function VisitorShapeActions({ shape, target, disabled, group, ch
   }, [requestFocus]);
 
   useLayoutEffect(() => {
-    if (!panel) { wasOpen.current = false; return; }
-    if (disabled || target?.connectionEpoch !== panel.target.connectionEpoch) { close(panel.field); return; }
-    const first = palette.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
-      ?? palette.current?.querySelector<HTMLButtonElement>('button');
-    if (first) {
-      if (wasOpen.current) first.focus({ preventScroll: true });
-      else requestFocus(first);
-    }
-    wasOpen.current = true;
-  }, [panel, disabled, target?.connectionEpoch, close, requestFocus]);
+    if (panel && (disabled || target?.connectionEpoch !== panel.target.connectionEpoch)) close(panel.field);
+  }, [panel, disabled, target?.connectionEpoch, close]);
 
-  const explicitColor = panel && shape[panel.field]?.toLowerCase();
   return <div ref={group} className="selection-formatting visitor-shape-actions" role="group" aria-label="Actions de la forme"
     onKeyDown={event => {
       if (event.key !== 'Escape' || !panel) return;
@@ -58,7 +47,7 @@ export default function VisitorShapeActions({ shape, target, disabled, group, ch
           if (open) close(field);
           else if (target) {
             setFeedback('');
-            setPanel({ field, target, before: shape[field] ?? null });
+            setPanel({ field, target, before: shape[field] ?? null, sampleColor: canonicalFillColor(preview) });
           }
         }}>
         <span className="visitor-shape-actions__color" style={field === 'fill' ? { backgroundColor: preview } : { borderColor: preview }}
@@ -66,12 +55,11 @@ export default function VisitorShapeActions({ shape, target, disabled, group, ch
         {shapeColorNames[field]}
       </button>;
     })}
-    {panel && <div ref={palette} id={paletteId} className="visitor-shape-actions__palette" role="group" aria-label={paletteNames[panel.field]}>
-      <SelectionColorSwatches activeColor={explicitColor ?? ''} disabled={disabled} onChoose={color => {
+    {panel && <VisitorColorPalette key={panel.field} id={paletteId} title={paletteNames[panel.field]}
+      activeColor={panel.before ? canonicalFillColor(panel.before) : ''} sampleColor={panel.sampleColor} disabled={disabled}
+      requestFocus={requestFocus} close={() => close(panel.field)} feedback={feedback} choose={color => {
         if (chooseColor(panel.target, panel.field, panel.before, color)) close(panel.field);
         else setFeedback('La couleur a changé. Fermez puis rouvrez la palette.');
-      }}/>
-      {feedback && <p className="form-error" role="alert">{feedback}</p>}
-    </div>}
+      }}/>}
   </div>;
 }

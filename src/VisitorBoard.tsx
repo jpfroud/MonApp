@@ -1,13 +1,13 @@
-import { Circle, Hand, Keyboard, MessageSquare, MousePointer2, MoveDiagonal, Palette, Pen, RectangleHorizontal, Redo2, Shapes, StickyNote, Trash2, Type, Undo2, Waypoints, X } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+import { ChevronDown, Circle, Hand, Keyboard, MessageSquare, MousePointer2, MoveDiagonal, Palette, Pen, RectangleHorizontal, Redo2, Shapes, StickyNote, Trash2, Type, Undo2, Waypoints, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentProps, type KeyboardEvent, type Ref } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import BoardContextMenu from './BoardContextMenu';
 import CodeBlockEditor from './CodeBlockEditor';
 import { defaultBrushPresets } from './brush-settings';
-import { objectBodyFill } from './canvas-object-style';
+import { canonicalFillColor, objectBodyFill } from './canvas-object-style';
 import type { BoardObject, CameraCommand, CanvasContextRequest } from './model';
-import SelectionColorSwatches from './SelectionColorSwatches';
+import { boardColorName, VisitorColorPalette } from './SelectionColorSwatches';
 import VisitorConnectorPicker from './VisitorConnectorPicker';
 import VisitorConnectorStyleActions from './VisitorConnectorStyleActions';
 import VisitorNoteSize from './VisitorNoteSize';
@@ -115,7 +115,7 @@ function VisitorReadingDialog({ object, trigger, close }: { object: VisitorTextO
   </dialog>;
 }
 
-function VisitorNoteActions({ note, format, disabled, group, chooseColor, resize, changeTextStyle, remove, restoreFocus,
+function VisitorNoteActions({ note, format, disabled, group, chooseColor, colorEpoch, resize, changeTextStyle, remove, restoreFocus,
   openSize, openText }: {
   note: BoardObject;
   format?: BoardLabelTextFormat;
@@ -124,23 +124,55 @@ function VisitorNoteActions({ note, format, disabled, group, chooseColor, resize
   openSize: Ref<() => void>;
   openText: Ref<() => void>;
   chooseColor?: (color: string) => boolean;
+  colorEpoch?: symbol;
   resize?: ComponentProps<typeof VisitorNoteSize>['resize'];
   changeTextStyle?: (change: VisitorNoteTextStyleChange) => boolean;
   remove?: () => void;
   restoreFocus: (button: HTMLButtonElement) => void;
 }) {
-  const [panel, setPanel] = useState<'size' | 'text'>();
+  const [panel, setPanel] = useState<'color' | 'size' | 'text'>();
+  const colorId = useId();
+  const colorButton = useRef<HTMLButtonElement>(null);
+  const [colorSource, setColorSource] = useState<{ value: string; epoch: symbol; choose: (value: string) => boolean }>();
+  const [colorFeedback, setColorFeedback] = useState('');
   const removalPress = useRef<{ pointerId: number; remove: () => void } | null>(null);
+  const activeColor = canonicalFillColor(objectBodyFill(note));
+  const closeColor = useCallback(() => {
+    if (colorButton.current) restoreFocus(colorButton.current);
+    setPanel(undefined);
+    setColorSource(undefined);
+  }, [restoreFocus]);
+
+  useLayoutEffect(() => {
+    if (panel === 'color' && (disabled || !chooseColor || colorSource?.epoch !== colorEpoch)) closeColor();
+  }, [panel, disabled, chooseColor, colorSource?.epoch, colorEpoch, closeColor]);
   return <div ref={group} className="selection-formatting visitor-note-actions" role="group" aria-label="Actions du post-it"
     onKeyDown={event => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      event.currentTarget.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
+      if (panel === 'color') closeColor();
+      else event.currentTarget.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
     }}>
-    {chooseColor && <div role="group" aria-label="Couleur du post-it">
-      <SelectionColorSwatches activeColor={objectBodyFill(note).toLowerCase()} disabled={disabled} onChoose={chooseColor}/>
-    </div>}
+    {chooseColor && <button ref={colorButton} type="button" className="visitor-note-color__trigger" aria-label="Couleur du post-it"
+      aria-description={`Couleur actuelle ${(boardColorName(activeColor) ?? activeColor).toLowerCase()}.`} title="Couleur du post-it"
+      aria-expanded={panel === 'color'} aria-controls={panel === 'color' ? colorId : undefined} disabled={disabled}
+      onClick={() => {
+        if (panel === 'color') closeColor();
+        else if (colorEpoch) {
+          setColorFeedback('');
+          setColorSource({ value: activeColor, epoch: colorEpoch, choose: chooseColor });
+          setPanel('color');
+        }
+      }}>
+      <span className="sticky-color-chip" style={{ backgroundColor: activeColor }} aria-hidden="true"/>
+      <ChevronDown size={12} aria-hidden="true"/>
+    </button>}
+    {panel === 'color' && colorSource && <VisitorColorPalette id={colorId} title="Couleur du post-it" activeColor={colorSource.value}
+      disabled={disabled} requestFocus={restoreFocus} close={closeColor} feedback={colorFeedback} choose={color => {
+        if (colorSource.choose(color)) closeColor();
+        else setColorFeedback('La couleur a changé. Fermez puis rouvrez la palette.');
+      }}/>}
     {resize && <VisitorNoteSize geometry={{ x: note.x, y: note.y, w: note.w, h: note.h }} disabled={disabled} open={panel === 'size'}
       openFromMenu={openSize} onOpen={open => setPanel(open ? 'size' : undefined)} resize={resize}/>}
     {changeTextStyle && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'}
@@ -300,7 +332,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     const selectedNote = id && snapshot?.contribution
       ? notes.objects.find(object => object.id === id && object.type === 'sticky' && !object.locked && !object.groupId)
       : undefined;
-    const colorTarget = selectedNote && notes.noteStyleTarget(selectedNote.id, 'noteColor');
+    const colorTarget = selectedNote && notes.noteColorTarget(selectedNote.id);
     const resizeTarget = selectedNote && notes.resizeTarget(selectedNote.id);
     const textTarget = selectedNote && notes.noteStyleTarget(selectedNote.id, 'noteTextStyle');
     const removalTarget = selectedNote && notes.noteRemovalTarget(selectedNote.id);
@@ -345,9 +377,14 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
 
   function focusNoteColor() {
     const group = selectionActionsGroup.current;
-    const button = group?.querySelector<HTMLButtonElement>('.selection-formatting__color[aria-pressed="true"]')
-      ?? group?.querySelector<HTMLButtonElement>('.selection-formatting__color');
-    button?.focus({ preventScroll: true });
+    const trigger = group?.querySelector<HTMLButtonElement>('.visitor-note-color__trigger');
+    if (!trigger || trigger.disabled) return;
+    if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
+    else {
+      const button = group?.querySelector<HTMLButtonElement>('.visitor-color-palette .selection-formatting__color[aria-pressed="true"]')
+        ?? group?.querySelector<HTMLButtonElement>('.visitor-color-palette .selection-formatting__color');
+      (button ?? trigger).focus({ preventScroll: true });
+    }
   }
 
   function showNoteMenu(request: CanvasContextRequest) {
@@ -732,7 +769,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       openSize={openNoteSize} openText={openNoteText}
       format={richTextFormats?.get(selectedNote.id)}
       restoreFocus={requestSelectionFocus}
-      chooseColor={colorTarget ? color => notes.chooseColor(colorTarget, color) : undefined}
+      colorEpoch={colorTarget?.connectionEpoch} chooseColor={colorTarget ? color => notes.chooseColor(colorTarget, color) : undefined}
       resize={resizeTarget ? (before, after) => notes.resize({ ...resizeTarget, geometry: before }, after) : undefined}
       changeTextStyle={textTarget ? change => notes.changeTextStyle(textTarget, change) : undefined}
       remove={removalTarget ? () => { if (notes.removeNote(removalTarget)) focusCanvas(); } : undefined}/>;

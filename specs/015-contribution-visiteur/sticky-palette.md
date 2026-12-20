@@ -4,9 +4,9 @@ Un invité autorisé à contribuer doit pouvoir choisir une couleur avant de dé
 
 ## Critères et plan
 
-- PV1. Dans une visite en écriture, **Post-it** ou la touche **N** sur le tableau ouvre la palette. Les huit couleurs de la sélection sont disponibles. La forme rectangulaire et la forme carrée utilisent les dimensions et la couleur déjà acceptées par la commande visiteur. Le [format rond](#format-rond-pour-les-contributeurs) dépend de la capacité négociée.
+- PV1. Dans une visite en écriture, **Post-it** ou la touche **N** sur le tableau ouvre la palette. Les huit couleurs usuelles et les seize teintes de **Plus de couleurs** sont disponibles. La forme rectangulaire et la forme carrée utilisent les dimensions et la couleur déjà acceptées par la commande visiteur. Le [format rond](#format-rond-pour-les-contributeurs) dépend de la capacité négociée.
 - PV2. Le glisser dépose la note sous le pointeur. Le clic, le toucher ou Entrée sur une couleur la placent au centre. Un clic sur le fond garde le comportement de création au point visé. La saisie s’ouvre pour une seule note. La taille initiale reprend le dernier redimensionnement confirmé pendant cette visite, sans transfert entre visites.
-- PV3. Sur petit écran, la palette se place sous les commandes du haut. Elle ne masque pas les outils de navigation. Échap ferme la palette et rend le focus au canevas. Une interruption, un deuxième contact ou un relâchement sur les commandes annulent le glisser.
+- PV3. Sur petit écran, la palette se place sous les commandes du haut. Elle ne masque pas les outils de navigation. Échap replie d’abord les teintes supplémentaires lorsqu’elles sont ouvertes, puis ferme la palette et rend le focus au canevas. Une interruption, un deuxième contact ou un relâchement sur les commandes annulent le glisser.
 - PV4. La lecture seule et la suspension de l’écriture retirent la palette. L’identité de la connexion délimite le tracé et le dépôt, y compris si la connexion change avant le relâchement.
 - PV5. Entre 360 et 412 pixels, les outils de contribution tiennent sur une ligne avec un sélecteur de forme natif illustré. Les actions d’un post-it, y compris le retrait, occupent une ligne à partir de 320 pixels.
 - PV6. La création au-dessus d’une grille déverrouillée produit une note libre, sans insertion dans la grille. Une grille verrouillée refuse le dépôt avec un message et sans écriture.
@@ -20,6 +20,16 @@ Réutiliser le composant de choix de couleur, la projection de la caméra et la 
 - [x] PV1 et PV2 · Brancher les outils, l’aperçu et le composeur.
 - [x] PV3 et PV4 · Exercer les contrôles clavier et tactile, la lecture et la révocation pendant un dépôt.
 - [x] PV5 et PV6 · [Vérifier sur les trois moteurs](../../tests/browser/visitor-sticky-palette.spec.mjs) les barres, le format après confirmation de taille et les deux états de grille.
+
+## Extension des couleurs visiteurs
+
+Les 24 teintes standard partagées avec les membres sont utilisables lors de la création d'un post-it. **Plus de couleurs** est accessible au clavier et au toucher et conserve le geste de glisser. La barre du post-it sélectionné présente une commande de couleur compacte. Les palettes **Remplissage** et **Contour** des formes autorisées donnent accès aux mêmes teintes et au sélecteur visuel ou hexadécimal. Les choix saisis sont normalisés sur six chiffres hexadécimaux. Les visiteurs n'ont pas de palette personnelle de compte et aucune requête de ce service n'est effectuée.
+
+La cellule de couleur du post-it conserve la paire attendue `{color, fill}` et l'incarnation de la connexion lors de l'ouverture de la palette. Le client compare ces valeurs avant une écriture et refuse de réappliquer une saisie obsolète. La forme conserve le champ sélectionné et sa valeur explicite, y compris l'absence de valeur. L'annulation garde les garanties des messages existants. Échap revient d'abord au bouton du sélecteur ou à celui des teintes supplémentaires, puis rend le focus à la commande de couleur. Le retrait des droits, le changement de cible ou de connexion annulent le choix courant. Le serveur historique `55ff74e` acceptait déjà ces codes et les mêmes commandes avec leurs préimages.
+
+Le client de recette a également été servi avec le serveur historique exact `55ff74e38cbf8bc1440d2744be41af5ed9e7fffe`. Les douze parcours ciblés ont réussi sur Chromium, Firefox et WebKit au fil des passes et du rejeu ciblé après adaptation du témoin de retrait du panneau. Ils couvrent le glisser, le toucher, la modification des deux champs du fond, la réouverture après un changement concurrent, le contour de forme et le retour à l'absence de remplissage. Le mode de recette `MONAPP_VISITOR_COLOR_PREVIOUS_SERVER` désigne le fichier `server/index.mjs` du checkout historique, tandis que le rendu utilise le `dist` candidat.
+
+[Recette HTTPS de création et de note](../../tests/browser/visitor-sticky-palette.spec.mjs) · [Recette HTTPS de formes](../../tests/browser/visitor-contribution.spec.mjs) · [Contrat de contribution](contracts/contribution.md)
 
 ## Format rond pour les contributeurs
 

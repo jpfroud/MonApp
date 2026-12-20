@@ -337,6 +337,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await guest.bringToFront();
     await guestCanvas.click({ position: { x: bounds.width / 2 + relocated.x + relocated.w / 2,
       y: bounds.height / 2 + relocated.y + relocated.h / 2 } });
+    await button(guest, 'Couleur du post-it').press('Enter');
     const palette = guest.getByRole('group', { name: 'Couleur du post-it', exact: true });
     const mintButton = button(palette, 'Appliquer la couleur Menthe');
     await expect(mintButton).toBeEnabled();
@@ -381,6 +382,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     const colorRedoneRevision = coloredRevision + 2;
     await colorHistory('redo', 'Control+Shift+z', colorRedoneRevision, coloredNote, mint);
     if (process.env.CANEVIF_VISITOR_CAPTURE === '1' && testInfo.project.name === 'chromium') {
+      await button(guest, 'Couleur du post-it').press('Enter');
       await expect(mintButton).toHaveAttribute('aria-pressed', 'true');
       await guest.screenshot({ path: testInfo.outputPath('palette-visiteur.png') });
     }
@@ -1935,7 +1937,7 @@ test('a guest changes shape colors independently and restores an absent fill', a
     const name = 'Remplissage et contour';
     const rectangle = { id: randomUUID(), type: 'rect', shape: 'rectangle', x: -295, y: -110, w: 166, h: 111 };
     const ellipse = { id: randomUUID(), type: 'ellipse', shape: 'ellipse', x: 65, y: -76, w: 180, h: 136,
-      fill: '#bde9e120', stroke: '#7157d7' };
+      fill: '#13579b20', stroke: '#7157d7' };
     const imported = await owner.request.post('/api/boards/import', { headers: account,
       data: { name, objects: [rectangle, ellipse] } });
     expect(imported.status()).toBe(201);
@@ -1992,13 +1994,18 @@ test('a guest changes shape colors independently and restores an absent fill', a
     async function selectShape(shape) {
       await surface.click({ position: { x: bounds.width / 2 + shape.x + shape.w / 2, y: bounds.height / 2 + shape.y + shape.h / 2 } });
     }
-    async function choose(field, color) {
+    async function choose(field, color, customValue) {
       const isFill = field === 'fill';
       const control = button(actions, isFill ? 'Remplissage' : 'Contour');
       await expect(control).toBeEnabled();
       await control.press('Enter');
       const palette = guest.getByRole('group', { name: isFill ? 'Palette de remplissage' : 'Palette de contour', exact: true });
-      await button(palette, `Appliquer la couleur ${color}`).click();
+      if (customValue) {
+        await button(palette, 'Couleur personnalisée').press('Enter');
+        const hex = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+        await hex.fill(customValue);
+        await hex.press('Enter');
+      } else await button(palette, `Appliquer la couleur ${color}`).click();
       await expect(palette).toHaveCount(0);
       await expect(control).toBeFocused();
     }
@@ -2027,16 +2034,16 @@ test('a guest changes shape colors independently and restores an absent fill', a
     await expect.poll(() => legacyAt(start.revision)).toMatchObject({ revision: start.revision });
     await selectShape(rectangle);
     const fillRequest = writeResponse(guest, command => command.kind === 'update' && command.shapeColor === 'fill');
-    await choose('fill', 'Menthe');
+    await choose('fill', 'Menthe', '#13579b');
     const colored = await confirmation(fillRequest);
-    expect(colored.command).toMatchObject({ objectType: 'rect', objectId: rectangle.id, expected: { fill: null }, patch: { fill: '#bde9e1' } });
-    expect(objectIn(await memberScene(), rectangle)).toMatchObject({ fill: '#bde9e1' });
+    expect(colored.command).toMatchObject({ objectType: 'rect', objectId: rectangle.id, expected: { fill: null }, patch: { fill: '#13579b' } });
+    expect(objectIn(await memberScene(), rectangle)).toMatchObject({ fill: '#13579b' });
     const legacy = await guestScene(false);
     expect(legacy.contribution).not.toHaveProperty('shapeColors');
     expect(legacy.contribution.history.undo).toBeNull();
     expect(legacy.contribution.basicShapes.history.undo).toBeNull();
     expect(legacy.contribution.basicShapes.objects).toEqual(start.contribution.basicShapes.objects);
-    expect(objectIn(legacy, rectangle)).toMatchObject({ fill: '#bde9e1' });
+    expect(objectIn(legacy, rectangle)).toMatchObject({ fill: '#13579b' });
     const legacyUndo = { id: randomUUID(), kind: 'undo', objectType: 'rect', targetOperationId: colored.command.id };
     for (const data of [legacyUndo, { ...legacyUndo, shapeColor: 'fill' }]) {
       const refused = await guest.request.post(notesPath, {
@@ -2055,7 +2062,7 @@ test('a guest changes shape colors independently and restores an absent fill', a
     expect(objectIn(snapshotAfterUndo, rectangle)).toEqual({ ...rectangle, ...movement });
     expect(objectIn(await memberScene(), rectangle)).not.toHaveProperty('fill');
     await historyAction('redo', colored.command.id, 'rect', 'fill');
-    expect(objectIn(await memberScene(), rectangle)).toEqual({ ...rectangle, ...movement, fill: '#bde9e1' });
+    expect(objectIn(await memberScene(), rectangle)).toEqual({ ...rectangle, ...movement, fill: '#13579b' });
     await expect(button(actions, 'Contour')).toBeEnabled();
 
     const competingPosition = { x: movement.x + 13, y: movement.y + 7 };
@@ -2076,15 +2083,15 @@ test('a guest changes shape colors independently and restores an absent fill', a
     } finally { releaseHeldWrite(); }
     expect((await move).status()).toBe(409);
     await confirmation(followingColor);
-    expect(objectIn(await memberScene(), rectangle)).toMatchObject({ ...competingPosition, fill: '#bde9e1', stroke: '#f5c8d3' });
+    expect(objectIn(await memberScene(), rectangle)).toMatchObject({ ...competingPosition, fill: '#13579b', stroke: '#f5c8d3' });
 
     await selectShape(ellipse);
     const strokeRequest = writeResponse(guest, command => command.kind === 'update' && command.shapeColor === 'stroke');
-    await choose('stroke', 'Bleu');
+    await choose('stroke', 'Bleu', '#2468ac');
     const outlined = await confirmation(strokeRequest);
     expect(outlined.command).toMatchObject({ objectId: ellipse.id, objectType: 'ellipse',
-      expected: { stroke: ellipse.stroke }, patch: { stroke: '#cbdcfa' } });
-    expect(objectIn(await memberScene(), ellipse)).toEqual({ ...ellipse, stroke: '#cbdcfa' });
+      expected: { stroke: ellipse.stroke }, patch: { stroke: '#2468ac' } });
+    expect(objectIn(await memberScene(), ellipse)).toEqual({ ...ellipse, stroke: '#2468ac' });
 
     holdNextWrite = true;
     dropNextWrite = true;
@@ -2105,7 +2112,7 @@ test('a guest changes shape colors independently and restores an absent fill', a
     await expect(retry).toHaveCount(0);
     await expect(tools.getByRole('combobox', { name: 'Formes', exact: true })).toBeEnabled();
     expect((await memberScene()).revision).toBe(outlined.receipt.revision);
-    expect(objectIn(await memberScene(), ellipse)).toEqual({ ...ellipse, stroke: '#cbdcfa' });
+    expect(objectIn(await memberScene(), ellipse)).toEqual({ ...ellipse, stroke: '#2468ac' });
   } finally {
     releaseHeldWrite();
     await Promise.all(contexts.map(context => context.close()));

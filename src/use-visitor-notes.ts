@@ -1,12 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { CanvasNoteGeneration, CanvasNoteGeometry, CanvasNoteObservation, CanvasNoteResizeObservation, CanvasNoteResizeTarget } from './Canvas';
-import { objectBodyFill } from './canvas-object-style';
+import { canonicalFillColor, objectBodyFill } from './canvas-object-style';
 import { isGridArea } from './grid-area';
 import { nextStickyX } from './sticky-appearance';
 import { applyOperation, type BoardNoteTextStylePatch, type BoardObject, type BoardOperation, type CanvasProps,
   type CanvasRichTextResult, type StickyGeometry } from './model';
-import { boardColorSwatches } from './SelectionColorSwatches';
 import { visitorConnectorObject } from './visitor-connector';
 import { VisitorRequestError, visitorRequest, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
   type VisitorBasicShapeType, type VisitorConnectorAnchor, type VisitorConnectorField, type VisitorConnectorFieldValue,
@@ -21,6 +20,11 @@ type NoteExpected = NoteFields | ColorFields | ShapeColorExpected | CanvasNoteGe
 type NotePatch = NoteFields | { color: string } | { fill: string } | { stroke: string } | CanvasNoteGeometry | BoardNoteTextStylePatch;
 type NoteStyleCapability = 'noteColor' | 'noteTextStyle';
 type NoteStyleTarget = { id: string; scope: string; generation: CanvasNoteGeneration };
+type NoteColorTarget = NoteStyleTarget & { connectionEpoch: symbol; colors: { color: string | null; fill: string | null } };
+
+function isVisitorHexColor(value: unknown): value is string {
+  return typeof value === 'string' && value.length === 7 && /^#[0-9a-f]{6}$/iu.test(value);
+}
 export type VisitorNoteRemovalTarget = { id: string; scope: string; epoch: symbol; generation: number; revision: number };
 export type VisitorShapeTarget = CanvasNoteResizeTarget & { objectType: VisitorBasicShapeType; connectionEpoch: symbol };
 type ConfirmedStickySize = { boardId: string; scope: string; size: StickyGeometry };
@@ -525,10 +529,23 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (current?.type === 'sticky' && !current.locked && !current.groupId) return current;
   }
 
-  function chooseColor(target: NoteStyleTarget, color: string) {
+  function noteColorTarget(id: string): NoteColorTarget | undefined {
+    const target = noteStyleTarget(id, 'noteColor');
+    const current = objects.find(object => object.id === id);
+    if (target && current?.type === 'sticky' && !current.locked && !current.groupId && connection
+      && snapshotRead?.connectionEpoch === connection.epoch) {
+      return { ...target, connectionEpoch: connection.epoch, colors: { color: current.color ?? null, fill: current.fill ?? null } };
+    }
+  }
+
+  function chooseColor(target: NoteColorTarget, color: string) {
+    const state = runtime.current;
+    if (!isVisitorHexColor(color) || target.connectionEpoch !== state.connection?.epoch
+      || target.connectionEpoch !== state.snapshotRead?.connectionEpoch) return false;
     const current = observedNoteStyle(target, 'noteColor');
-    if (!current || objectBodyFill(current).toLowerCase() === color) return false;
-    const expected = { color: current.color ?? null, fill: current.fill ?? null };
+    const expected = target.colors;
+    if (!current || (current.color ?? null) !== expected.color || (current.fill ?? null) !== expected.fill) return false;
+    if (canonicalFillColor(objectBodyFill(current)) === color.toLowerCase()) return true;
     const patch = expected.fill === null ? { color } : { fill: color };
     const operation = { id: crypto.randomUUID(), kind: 'update' as const, objectId: target.id, patch };
     return enqueue({ kind: 'note', operation, objectId: target.id, scope: target.scope,
@@ -566,7 +583,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   function chooseShapeColor(target: VisitorShapeTarget, field: VisitorShapeColor, before: string | null, color: string) {
     const state = runtime.current;
     if (writeScope() !== target.scope || target.connectionEpoch !== state.connection?.epoch || !canWriteCapability('shapeColors')
-      || !boardColorSwatches.some(swatch => swatch.value === color)) return false;
+      || !isVisitorHexColor(color)) return false;
     const permitted = state.snapshot?.contribution?.basicShapes?.objects.find(item => item.id === target.id);
     if (permitted?.type !== target.objectType || permitted.createdRevision !== target.generation) return false;
     const current = projections(state.snapshot, state.entries, resolvedCreations.current, state.connectorAnchors)
@@ -947,7 +964,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     penAvailable, penWritable, roundNotesWritable,
     history, historyAction, canUndo: canUseHistory && Boolean(history?.undo) && targetReady(historyTarget(snapshot, 'undo')),
     canRedo: canUseHistory && Boolean(history?.redo) && targetReady(historyTarget(snapshot, 'redo')),
-    noteStyleTarget, chooseColor, changeTextStyle,
+    noteStyleTarget, noteColorTarget, chooseColor, changeTextStyle,
     resizeTarget, shapeResizeTarget, shapeColorTarget, chooseShapeColor, resize, stickyCreationSize, appendSticky,
     preserveDraft, clearDraft: () => setDraft(null) };
 }
