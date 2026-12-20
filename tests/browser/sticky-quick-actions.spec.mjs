@@ -680,3 +680,65 @@ test('quick facilitator lock supports root text and ellipses and skips framed co
   await canvas.press('Control+Shift+s');
   await expect(dialog).toHaveCount(0);
 });
+
+test('ordinary single shape locks are available in the toolbar, context menu and keyboard without lifting facilitator protection', async ({ page, browser, baseURL }) => {
+  const editorContext = await browser.newContext({ baseURL });
+  const readerContext = await browser.newContext({ baseURL });
+  try {
+    const editor = await editorContext.newPage();
+    const reader = await readerContext.newPage();
+    const [, editorEmail, readerEmail] = await Promise.all([
+      registerByApi(page, 'Formes et animation'), registerByApi(editor, 'Formes et édition'), registerByApi(reader, 'Formes et lecture'),
+    ]);
+    const rectangle = { id: randomUUID(), x: -220, y: -70, w: 165, h: 110, type: 'rect', text: 'Départ' };
+    const oval = { id: randomUUID(), x: 65, y: -70, w: 170, h: 110, type: 'ellipse', text: 'Arrivée' };
+    const id = await install(page, [rectangle, oval]);
+    await grantByApi(page, id, editorEmail, 'editor');
+    await grantByApi(page, id, readerEmail, 'viewer');
+    const [canvas, editorCanvas, readerCanvas] = await Promise.all([open(page, id), open(editor, id), open(reader, id)]);
+    const lock = 'Verrouiller la forme', unlock = 'Déverrouiller la forme';
+    const expectLocked = (object, locked) => expect.poll(async () => Boolean((await placed(page, id, object)).locked)).toBe(locked);
+
+    for (const shape of [rectangle, oval]) {
+      await at(readerCanvas, center(shape), 'right');
+      await expect(item(reader, lock)).toHaveCount(0);
+      await expect(item(reader, unlock)).toHaveCount(0);
+      await reader.keyboard.press('Escape');
+      await readerCanvas.press('Control+Shift+l');
+
+      await at(editorCanvas, center(shape));
+      await expect(button(toolbar(editor), lock)).toBeVisible();
+      await button(toolbar(editor), lock).click();
+      await expectLocked(shape, true);
+      await expect(button(editor, unlock)).toBeVisible();
+      await at(editorCanvas, center(shape), 'right');
+      await item(editor, unlock).click();
+      await expectLocked(shape, false);
+
+      await at(canvas, center(shape));
+      await canvas.press('Control+Shift+l');
+      await expectLocked(shape, true);
+      await expect(button(page, unlock)).toBeVisible();
+      await canvas.press('Meta+Shift+l');
+      await expectLocked(shape, false);
+    }
+
+    await at(canvas, center(oval), 'right');
+    await item(page, 'Verrouiller pour l’animation').click();
+    const dialog = page.getByRole('dialog', { name: 'Verrou d’animation', exact: true });
+    await button(dialog, 'Confirmer le verrouillage').click();
+    await expectLocked(oval, true);
+    await at(editorCanvas, center(oval), 'right');
+    await item(editor, unlock).click();
+    await expect(editor.getByText('Le verrou d’animation se gère dans les propriétés.', { exact: true })).toBeVisible();
+    await expectLocked(oval, true);
+    await expect(editor.getByRole('dialog', { name: 'Verrou d’animation', exact: true })).toHaveCount(0);
+
+    await button(page, unlock).click();
+    await expect(button(dialog, 'Confirmer le déverrouillage')).toBeEnabled();
+    await button(dialog, 'Confirmer le déverrouillage').click();
+    await expectLocked(oval, false);
+  } finally {
+    await Promise.all([editorContext.close(), readerContext.close()]);
+  }
+});
