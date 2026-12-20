@@ -159,6 +159,7 @@ import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextF
 import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
 import { StickyAppearance } from './StickyAppearance';
+import { ShapeAppearance } from './ShapeAppearance';
 import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
 import { nextStickyX, type StickyAppearancePatch } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
@@ -2380,7 +2381,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   const formatId = useId();
   const formatTrigger = useRef<HTMLButtonElement>(null);
   const formatPanel = useRef<HTMLDivElement>(null);
-  type Details = 'color' | 'appearance' | 'format';
+  type Details = 'color' | 'appearance' | 'shape-style' | 'format';
   const detailsOwner = JSON.stringify([selectionKey, Boolean(noteFills || object && !object.locked && (object.type === 'sticky' || fillShape)),
     Boolean(noteAppearance), stickyTextFormat?.key]);
   const [details, setDetails] = useState<{ owner: string; kind: Details }>();
@@ -2463,13 +2464,15 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
       : <SelectionColorSwatches activeColor={activeColor} onChoose={value => {
         if (update(swatchPatch(object.type, value))) rememberColor(value);
       }}/>)}
+    {fillShape && object && !object.locked && <ShapeAppearance key={detailsOwner} shape={object} change={update}
+      open={openDetails === 'shape-style'} setOpen={open => showDetails('shape-style', open)}/>}
     {noteAppearance && <StickyAppearance {...noteAppearance} key={detailsOwner}
       open={openDetails === 'appearance'} setOpen={open => showDetails('appearance', open)}/>}
     {(typography || object && !object.locked) && <div className="selection-formatting__text">
       {formatText && <button ref={stickyTextFormat ? formatTrigger : undefined} type="button" aria-label="Format du texte"
         title="Police, styles, listes et liens" aria-expanded={stickyTextFormat ? formatOpen : undefined}
         aria-controls={formatOpen ? formatId : undefined} onKeyDown={formatKeys}
-        onClick={stickyTextFormat ? () => formatOpen ? closeFormat() : showDetails('format', true) : formatText}>
+        onClick={stickyTextFormat ? () => formatOpen ? closeFormat() : showDetails('format', true) : () => { setDetails(undefined); formatText(); }}>
         <Icon name="text" size={16}/>
       </button>}
       <StyleToggle kind="bold" pressed={bold} disabled={typography?.pending}
