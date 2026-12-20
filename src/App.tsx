@@ -125,7 +125,7 @@ import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, conn
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { readCanvasDockPlacement, readCanvasStartupPanel, readCanvasWheelMode, saveCanvasDockPlacement, saveCanvasStartupPanel, saveCanvasWheelMode } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
-import { canonicalFillColor, canvasInk, colorInput, objectBodyFill } from './canvas-object-style';
+import { canonicalFillColor, canvasInk, colorInput, objectBodyFill, renderedLabelColor, textBackgroundInk, textStyle } from './canvas-object-style';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
@@ -2252,6 +2252,12 @@ function defaultTextColor(object: BoardObject) {
   return object.type === 'text' ? object.color ?? '#29263d' : object.type === 'frame' ? '#676581' : '#29263d';
 }
 
+function renderedParagraphInk(object: BoardObject, background: BoardBackground, textBackground?: string) {
+  const appearance = boardBackgrounds[background];
+  const surfaceInk = textBackground ? textBackgroundInk(textBackground) : 'ink' in appearance ? appearance.ink : undefined;
+  return renderedLabelColor(object, textStyle(object).textColor, surfaceInk);
+}
+
 function swatchPatch(type: BoardObject['type'], value: string): Extract<BoardOperation, { kind: 'update' }>['patch'] {
   if (type === 'text') return { textColor: value };
   if (type === 'pen' || type === 'arrow' || type === 'line' || type === 'connector') return { color: value, stroke: value };
@@ -2350,9 +2356,10 @@ type StickySelectionTextFormat = {
   apply: (format: BoardLabelTextFormat | null) => void;
 };
 
-function SelectionFormatting({ object, color, update, rememberColor, focusCanvas, formatText, stickyTextFormat, textAlignment, textBackgroundControl, noteActions, noteSizeControls, noteAppearance, sketchAction, frameControls, menuAction, noteFills, typography, selectionKey }: {
+function SelectionFormatting({ object, color, paragraphInk, update, rememberColor, focusCanvas, formatText, stickyTextFormat, textAlignment, textBackgroundControl, noteActions, noteSizeControls, noteAppearance, sketchAction, frameControls, menuAction, noteFills, typography, selectionKey }: {
   object?: BoardObject;
   color: string;
+  paragraphInk?: string;
   update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean;
   rememberColor: (color: string) => void;
   focusCanvas: () => void;
@@ -2372,8 +2379,9 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   noteFills?: { activeColor: string | null; disabled: boolean; change: (value: string) => void };
 }) {
   const fillShape = Boolean(object && isFillShape(object));
+  const paragraph = object?.type === 'text';
   const activeColor = canonicalFillColor(object && (object.type === 'sticky' || fillShape) ? objectBodyFill(object)
-    : (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color);
+    : paragraph ? paragraphInk ?? textStyle(object).textColor : object?.fill ?? object?.color ?? color);
   const bold = typography?.bold ?? (object?.fontWeight === 'bold');
   const italic = typography?.italic ?? (object?.fontStyle === 'italic');
   const focusedControl = useRef<HTMLElement | null>(null);
@@ -2382,7 +2390,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   const formatTrigger = useRef<HTMLButtonElement>(null);
   const formatPanel = useRef<HTMLDivElement>(null);
   type Details = 'color' | 'appearance' | 'shape-style' | 'format';
-  const detailsOwner = JSON.stringify([selectionKey, Boolean(noteFills || object && !object.locked && (object.type === 'sticky' || fillShape)),
+  const detailsOwner = JSON.stringify([selectionKey, Boolean(noteFills || object && !object.locked && (object.type === 'sticky' || fillShape || paragraph)),
     Boolean(noteAppearance), stickyTextFormat?.key]);
   const [details, setDetails] = useState<{ owner: string; kind: Details }>();
   const openDetails = details?.owner === detailsOwner ? details.kind : undefined;
@@ -2440,7 +2448,7 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
       if (document.activeElement === document.body) focusCanvas();
     }
   });
-  return <div ref={controls} className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${fillShape ? ' selection-formatting--shape-color' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
+  return <div ref={controls} className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${fillShape || paragraph ? ' selection-formatting--compact-color' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
     aria-label={noteFills || typography || object && !object.locked ? 'Mise en forme de la sélection' : object ? 'Actions de la note verrouillée' : 'Commandes de la sélection'}
     aria-description={noteFills?.activeColor === null ? 'Les post-it sélectionnés ont des couleurs de fond différentes.' : undefined}
     onFocus={event => { focusedControl.current = event.target; }}
@@ -2456,10 +2464,11 @@ function SelectionFormatting({ object, color, update, rememberColor, focusCanvas
   }}>
     {noteFills && <StickyColorControl key={selectionKey} multiple activeColor={noteFills.activeColor} disabled={noteFills.disabled}
       open={openDetails === 'color'} setOpen={open => showDetails('color', open)} onChoose={noteFills.change}/>}
-    {object && !object.locked && (object.type === 'sticky' || fillShape
-      ? <StickyColorControl key={object.id} activeColor={activeColor} shape={fillShape} open={openDetails === 'color'}
+    {object && !object.locked && (object.type === 'sticky' || fillShape || paragraph
+      ? <StickyColorControl key={object.id} activeColor={activeColor} target={paragraph ? 'text' : fillShape ? 'shape' : undefined} open={openDetails === 'color'}
         setOpen={open => showDetails('color', open)} onChoose={value => {
-          if (update(fillShape ? { fill: value } : swatchPatch(object.type, value))) rememberColor(value);
+          if (paragraph && activeColor === canonicalFillColor(value)) return;
+          if (update(fillShape ? { fill: value } : swatchPatch(object.type, value)) && !paragraph) rememberColor(value);
         }}/>
       : <SelectionColorSwatches activeColor={activeColor} onChoose={value => {
         if (update(swatchPatch(object.type, value))) rememberColor(value);
@@ -3060,7 +3069,7 @@ function bodyOf(operation: BoardOperation): OperationBody {
   }
 }
 
-function invertOperation(operation: BoardOperation, previous: BoardObject | undefined, styleBackground?: BoardBackground): OperationBody | null {
+function invertOperation(operation: BoardOperation, previous: BoardObject | undefined, styleBackground?: BoardBackground, paragraphInk?: string): OperationBody | null {
   if (operation.kind === 'create') return { kind: 'delete', objectId: operation.object.id };
   if (!previous) return null;
   if (operation.kind === 'delete') return { kind: 'create', object: previous };
@@ -3153,7 +3162,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
       patch.fontSize = previous.fontSize ?? null;
       continue;
     }
-    let value = previous[key] ?? defaults[key];
+    let value = key === 'textColor' && paragraphInk !== undefined ? paragraphInk : previous[key] ?? defaults[key];
     if (key === 'text' && operation.expectedText !== undefined) value = operation.expectedText ?? '';
     if (key === 'imageAlt' && operation.expectedImageAlt !== undefined) value = operation.expectedImageAlt;
     if (key === 'tags' && operation.expectedTags !== undefined) value = operation.expectedTags;
@@ -6341,7 +6350,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (operation.kind !== 'update') retireSyncedObject(id);
       if (operations.length === 1) confirmed ||= confirmsSingleOperation(operation, previous);
       if (track) {
-        const inverse = invertOperation(operation, previous, atomic?.styleBackground);
+        // Historical servers accept an explicit ink in the inverse, but do not accept resetting an implicit paragraph ink to null.
+        const paragraphInk = previous?.type === 'text' && previous.textColor === undefined && operation.kind === 'update'
+          && Object.hasOwn(operation.patch, 'textColor') ? renderedParagraphInk(previous, background,
+            privateRoundActive || breakoutSession ? undefined : sync.textBackgrounds.get(id)) : undefined;
+        const inverse = invertOperation(operation, previous, atomic?.styleBackground, paragraphInk);
         if (inverse) {
           undo.push(inverse);
           const forward = bodyOf(operation);
@@ -6406,7 +6419,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } else dispatchPending();
     refresh();
     return true;
-  }, [canEdit, dispatchPending, linkedCopyIds, presentationOffer, presentationOpen, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage, workshopCreationAllowed, workshopToolAllowed]);
+  }, [background, breakoutSession, canEdit, dispatchPending, linkedCopyIds, presentationOffer, presentationOpen, privateRoundActive, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage, workshopCreationAllowed, workshopToolAllowed]);
 
   const enqueue = useCallback((operation: BoardOperation, track = true) => enqueueOperations([operation], track), [enqueueOperations]);
   const enqueueAtomic = useCallback((operations: BoardOperation[]) => enqueueOperations(operations, true, {}), [enqueueOperations]);
@@ -13691,6 +13704,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && sync.ready && status === 'live' && !privateRoundActive && !breakoutSession && !navigationFrame
     && !presenting && !sharedPresentation && !presentationOffer ? formattingTarget : undefined;
   const selectedTextBackground = textBackgroundTarget ? scene.textBackgrounds?.get(textBackgroundTarget.id) ?? '' : '';
+  const selectedParagraphInk = selected?.type === 'text' && !selectedSyncedCopy ? renderedParagraphInk(selected, background,
+    privateRoundActive || breakoutSession ? undefined : scene.textBackgrounds?.get(selected.id)) : undefined;
   const toolbarFrame = selected?.type === 'frame' && selectedIds.length === 1 && canPlaceNote && !selectedSyncedCopy
     && !selected.locked && sync.frameAppearance ? selected : undefined;
   const zoneStyleScope = sync.draftScope;
@@ -13816,7 +13831,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectionToolbar = selectionToolbarEnabled && (focusToolbarNote || formattingTarget || toolbarFrame || selectionLock || singleShapeLock || cropToolbarImage || attachmentToolbar
     || canFormatStickySelection || packingAvailable || alignmentAvailable || imageSizeAvailable || canvasTouchInput)
     && (!boardContext || boardContext.anchor)
-    && <SelectionFormatting object={formattingTarget} color={color} update={updateObject}
+    && <SelectionFormatting object={formattingTarget} color={color} paragraphInk={selectedParagraphInk} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface}
       selectionKey={JSON.stringify([board.id, sync.draftScope, selectedIds])} noteActions={toolbarNoteActions} noteSizeControls={sizeSelectionActions ?? toolbarNoteTextSize}
       formatText={canFormatObjectText(formattingTarget) ? () => setRichTextEditRequest({ id: formattingTarget.id }) : undefined}
@@ -14612,7 +14627,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
              <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
                editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={linkedCopyIds.has(object.id) && !syncedCopies.has(object.id)}/>)}</ul>
         </div>}
-        {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} members={members} selectionCount={selectedIds.length} canEdit={canEdit} color={color} update={updateObject} setColor={setColor} remove={removeSelected} duplicate={duplicateSelection}
+        {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} paragraphInk={selectedParagraphInk} members={members} selectionCount={selectedIds.length} canEdit={canEdit} color={color} update={updateObject} setColor={setColor} remove={removeSelected} duplicate={duplicateSelection}
           stickyFontSize={stickyFontSize} hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
           onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}
@@ -15687,8 +15702,9 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
   </fieldset>;
 }
 
-function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
+function ObjectProperties({ object, paragraphInk, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; paragraphInk?: string; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const isSticky = object?.type === 'sticky';
+  const paragraph = object?.type === 'text' && !syncedCopy && selectionCount === 1;
   const fillObject = object && selectionCount === 1 && (isSticky || isFillShape(object)) ? object : undefined;
   const compactShape = Boolean(fillObject && !isSticky && !syncedCopy);
   const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
@@ -15711,7 +15727,11 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
     if (update({ fill: value })) setColor(value);
   }
   const quickFill = fillObject && !syncedCopy && <PropertyColorControl key={`${fillObject.id}:${canChange}`}
-    fill={objectBodyFill(fillObject)} disabled={!canChange} onChoose={isSticky ? setSwatch : setShapeFillSwatch}/>;
+    color={objectBodyFill(fillObject)} disabled={!canChange} onChoose={isSticky ? setSwatch : setShapeFillSwatch}/>;
+  const quickTextColor = paragraph && paragraphInk !== undefined && <PropertyColorControl key={`ink:${object.id}:${canChange}`}
+    color={paragraphInk} target="text" disabled={!canChange} onChoose={value => {
+      if (canonicalFillColor(paragraphInk) !== canonicalFillColor(value)) update({ textColor: value });
+    }}/>;
   const objectLockControl = canEdit && object && (lockControl ?? <label className="checkbox-field"><input type="checkbox"
     checked={!!object.locked} onChange={event => update({ locked: event.target.checked })}/> Verrouiller l’objet</label>);
   return <div className="panel-body properties-panel">
@@ -15719,6 +15739,7 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
       <div><strong>{title}</strong>{detail && <span>{detail}</span>}</div>
     </div>
     {compactShape && <div className="property-primary-controls">{quickFill}{objectLockControl}</div>}
+    {quickTextColor}
     {syncedCopy && (openSyncedSource ? <button type="button" className="button button-secondary" onClick={openSyncedSource}><Icon name="arrow" size={15}/> Ouvrir l’original</button>
       : <p className="field-hint">Original indisponible.</p>)}
     {syncedTableView}
@@ -15802,7 +15823,7 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
         </select></label>}
         {(object.type !== 'sticky' || object.fontSize !== undefined)
           && <StyleNumber label="Taille du texte" value={object.fontSize ?? defaultFontSize(object)} min={8} max={128} update={fontSize => update({ fontSize })}/>}
-        <label>Couleur du texte<input type="color" value={colorInput(object.textColor, colorInput(defaultTextColor(object), '#29263d'))} onChange={event => update({ textColor: event.target.value })}/></label>
+        {!paragraph && <label>Couleur du texte<input type="color" value={colorInput(object.textColor, colorInput(defaultTextColor(object), '#29263d'))} onChange={event => update({ textColor: event.target.value })}/></label>}
         {!lineStyle && <label>Alignement<select value={object.textAlign ?? (object.type === 'sticky' ? 'center' : 'left')} onChange={event => update({ textAlign: event.target.value as BoardObject['textAlign'] })}><option value="left">À gauche</option><option value="center">Centré</option><option value="right">À droite</option></select></label>}
         <div className="text-style-buttons"><button type="button" className="button button-secondary" aria-pressed={object.fontWeight === 'bold'} onClick={() => update({ fontWeight: object.fontWeight === 'bold' ? 'normal' : 'bold' })}>Gras</button><button type="button" className="button button-secondary" aria-pressed={object.fontStyle === 'italic'} onClick={() => update({ fontStyle: object.fontStyle === 'italic' ? 'normal' : 'italic' })}>Italique</button></div>
       </div></fieldset>}
@@ -15819,7 +15840,7 @@ function ObjectProperties({ object, gridManagedNote, stickyFontSize, hasRichText
     {object?.type === 'image' && canChange && onReplaceImage && <button className="button button-secondary replace-image-button" type="button" onClick={() => onReplaceImage(object)}><Icon name="upload" size={15}/> Remplacer l’image</button>}
     {object?.type === 'image' && imageAlternative}
     {!isSticky && !compactShape && object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
-    {!compactShape && !syncedCopy && !format && object?.type !== 'video' && (fillObject
+    {!paragraph && !compactShape && !syncedCopy && !format && object?.type !== 'video' && (fillObject
       ? quickFill
       : <fieldset className="swatch-field" disabled={!canChange}><legend>Couleur</legend><div className="swatch-grid">{swatches.map(swatch => <button type="button" className={`swatch ${activeColor.toLowerCase() === swatch.value ? 'is-active' : ''}`} key={swatch.value} title={swatch.label} aria-label={swatch.label} aria-pressed={activeColor.toLowerCase() === swatch.value} style={{ '--swatch': swatch.value } as CSSProperties} onClick={() => setSwatch(swatch.value)}/>)}</div></fieldset>)}
     {object && <PropertyDisclosure key={`actions:${object.id}`} enabled={isSticky || compactShape} title={compactShape ? 'Liens et actions' : 'Étiquettes, liens et actions'}>

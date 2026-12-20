@@ -292,11 +292,11 @@
   padding-inline: 0;
 }
 
-.selection-formatting--shape-color {
+.selection-formatting--compact-color {
   min-width: min(216px, 100%);
 }
 
-.selection-formatting--shape-color .sticky-colors-panel {
+.selection-formatting--compact-color .sticky-colors-panel {
   contain: inline-size;
   padding-inline: 0;
 }
@@ -339,7 +339,7 @@
   .selection-formatting .shape-style-trigger { min-width: 40px; }
 }
 
-.selection-formatting--shape-color .selection-formatting__colors {
+.selection-formatting--compact-color .selection-formatting__colors {
   flex-wrap: wrap;
 }
 

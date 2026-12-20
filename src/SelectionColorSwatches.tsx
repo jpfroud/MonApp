@@ -28,18 +28,18 @@ export function boardColorName(value: string) {
     ?? extendedBoardColorSwatches.find(swatch => swatch.value === color)?.label;
 }
 
-export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, shape = false, propertyValue }: {
+export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, target, propertyValue }: {
   activeColor: string | null;
   onChoose: (color: string) => void;
   disabled?: boolean;
   multiple?: boolean;
-  shape?: boolean;
+  target?: 'shape' | 'text';
   open: boolean;
   setOpen: (open: boolean) => void;
   propertyValue?: string;
 }) {
   const inProperties = propertyValue !== undefined;
-  const title = inProperties ? 'Couleur' : shape ? 'Couleur de remplissage' : multiple ? 'Couleur des post-it' : 'Couleur du post-it';
+  const title = target === 'text' ? 'Couleur du texte' : inProperties ? 'Couleur' : target === 'shape' ? 'Couleur de remplissage' : multiple ? 'Couleur des post-it' : 'Couleur du post-it';
   const id = useId();
   const customId = useId();
   const moreId = useId();
@@ -62,6 +62,7 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   const active = activeColor !== null ? boardColorName(activeColor) : undefined;
   const description = inProperties ? `Couleur actuelle ${propertyValue.toLowerCase()}.`
     : active ? `Couleur actuelle ${active.toLowerCase()}.`
+    : target === 'text' && activeColor ? `Couleur actuelle ${activeColor}.`
     : activeColor === null ? 'Plusieurs couleurs sont sélectionnées.' : 'Couleur personnalisée.';
   useLayoutEffect(() => {
     if (!open || disabled) {
@@ -174,7 +175,7 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
       }} onKeyDown={handleKeys}>
       {activeColor ? <span className="sticky-color-chip" style={{ backgroundColor: activeColor }} aria-hidden="true"/>
         : <Palette size={16} aria-hidden="true"/>}
-      {inProperties && <><span>Couleur</span><span className="property-color-value">{propertyValue}</span></>}
+      {inProperties && <><span>{title}</span><span className="property-color-value">{propertyValue}</span></>}
       {(!inProperties || !disabled) && <ChevronDown size={12} aria-hidden="true"/>}
     </button>
     {open && <div ref={panel} id={id} className="sticky-colors-panel" role="group" aria-label={title} onKeyDown={handleKeys}>
@@ -304,16 +305,17 @@ function CustomFillEditor({ id, activeColor, inProperties, choose, editing, reme
   </form>;
 }
 
-export function PropertyColorControl({ fill, disabled, onChoose }: {
-  fill: string;
+export function PropertyColorControl({ color, target, disabled, onChoose }: {
+  color: string;
+  target?: 'text';
   disabled: boolean;
   onChoose: (color: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const activeColor = canonicalFillColor(fill);
+  const activeColor = canonicalFillColor(color);
   const value = boardColorName(activeColor) ?? activeColor;
   return <div className="property-color">
-    <StickyColorControl activeColor={activeColor} disabled={disabled} open={open && !disabled} setOpen={setOpen}
+    <StickyColorControl activeColor={activeColor} target={target} disabled={disabled} open={open && !disabled} setOpen={setOpen}
       propertyValue={value} onChoose={onChoose}/>
   </div>;
 }
