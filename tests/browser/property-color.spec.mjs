@@ -298,7 +298,7 @@ test('expanded member colors are named consistently, keep the desktop row compac
   await page.getByTestId('board-canvas').press('Control+f');
   const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
   await button(plan, 'Filtres').click();
-  await expect(plan.getByRole('combobox', { name: 'Couleur du post-it', exact: true }).locator('option[value="#b7e5f4"]')).toHaveText('Glacier · 1');
+  await expect(plan.getByRole('combobox', { name: 'Couleur de remplissage', exact: true }).locator('option[value="#b7e5f4"]')).toHaveText('Glacier · 1');
   await selectFromSearch(page, note);
   await color(page).press('Enter');
   const propertyPalette = swatches(page);

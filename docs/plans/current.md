@@ -1,5 +1,13 @@
 # Plan actif et passage de relais
 
+## 21 décembre 2026 · Candidat de palette personnelle et confort de navigation
+
+Le prochain paquet intègre la palette privée par compte, 24 teintes disponibles pour les membres, les commandes de contour et d’opacité des formes, les propriétés réorganisées des formes natives, la recherche par remplissage et la barre d’outils latérale optionnelle. Le paquet `f547f00` publié le 20 décembre constitue le repli roulant après activation de la table de palette. La commande de migration préserve l’archive SQLite monofichier et exige le retrait vérifié des anciennes versions. [Contrat de transition](../../specs/001-tableau-collaboratif/palette-personnelle-transition.md)
+
+Les parcours navigateur locaux avec l’API réelle passent sur les trois moteurs. Le premier lot intégré confirme 130 cas et deux cas tactiles conditionnels ignorés. Les essais suivants vérifient les couleurs étendues, les 45 parcours de contour et de propriétés, les 15 parcours de recherche et les 48 parcours de disposition et navigation. Deux témoins historiques sensibles au moment de peinture ou de remise de focus ont réussi lors de reprises isolées. Les nouvelles recettes de dock confirment les préférences indépendantes, le retour sur écran compact, le placement de notes et un repère de commentaires proche du centre vertical des outils. Le témoin Docker de migration du candidat `88418e6` confirme la sauvegarde, les écritures concurrentes, la palette et le retour `f547f00`. Le lot de recette sur image détecte un ancien libellé de recherche dans le test de couleur étendue. La qualification de l’image corrigée se poursuit.
+
+La recette hébergée de `f547f00` confirme les contrôles produit, sécurité, construction Linux et les trois lots Chromium. Un lot Firefox est en échec et les lots WebKit poursuivent. [CI hébergée](https://github.com/jpfroud/MonApp/actions/runs/50688687096). Les lots invités (plus de couleurs et choix personnalisé) et couleur de texte autonome se préparent dans des worktrees isolés pour la prochaine tranche.
+
 ## 20 décembre 2026 · Préversion de recette f547f00
 
 La [préversion `recette-canevif-f547f00`](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-f547f00) est publiée au commit `f547f001079ed48c8b7f0c2e21394a6d760f8fac`, avec le [guide OpenShift](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-f547f00/GUIDE-ESSAI-BASCULE.md). Les quatre fichiers retéléchargés ont leurs empreintes d’origine. [Reçu GitHub](../../.local/preversion-palette-personnelle/run-6db08799fd22/RECU-GITHUB.json) · [Empreintes](../../.local/preversion-palette-personnelle/run-6db08799fd22/RECU-TELECHARGEMENTS-GITHUB.json)

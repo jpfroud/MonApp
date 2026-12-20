@@ -4,6 +4,8 @@ Le paquet `55ff74e` exige un schéma physique identique à sa référence. Ajout
 
 ## Étape 1 — paquet de transition
 
+Le [paquet de transition `recette-canevif-f547f00`](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-f547f00) est publié au commit `f547f001079ed48c8b7f0c2e21394a6d760f8fac`. Il constitue la version de repli compatible avec le schéma étendu après activation de la palette personnelle.
+
 - Construire deux références SQLite privées à partir du schéma normal et des options actives. La seconde ajoute exclusivement `account_color_palettes` avec sa définition exacte dans [`server/account-color-palette-schema.mjs`](../../server/account-color-palette-schema.mjs). Admettre au démarrage roulant l'une ou l'autre, toujours en WAL et `user_version = 0`.
 - Au démarrage, ne créer aucune table supplémentaire sur un volume existant ou neuf avec le paquet de transition. Aucune API de palette personnelle n'est ouverte à cette étape. Les choix de couleur actuels restent utilisables. Le paquet historique et le paquet de transition s'échangent les écritures et peuvent encore revenir l'un à l'autre sur la base historique.
 - Si un processus est déjà ouvert sur le schéma historique, le seul changement de schéma admis est un incrément unique de `schema_version` qui aboutit exactement à la seconde référence. Toute autre modification ou suppression de cette table après admission invalide les transactions soumises à la garde et la disponibilité. La vérification s'effectue dans la transaction avant l'écriture. La référence est liée aux options de l'instance comme auparavant.
