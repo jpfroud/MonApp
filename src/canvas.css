@@ -287,7 +287,7 @@
 }
 
 /* Expanded controls wrap at the width of the commands above them. */
-.selection-formatting--note :is(.sticky-colors-panel, .sticky-appearance, .sticky-selection-text-format) {
+.selection-formatting--note :is(.sticky-colors-panel, .sticky-appearance, .selection-text-format) {
   contain: inline-size;
   padding-inline: 0;
 }
@@ -296,7 +296,7 @@
   min-width: min(216px, 100%);
 }
 
-.selection-formatting--compact-color .sticky-colors-panel {
+.selection-formatting--compact-color :is(.sticky-colors-panel, .selection-text-format) {
   contain: inline-size;
   padding-inline: 0;
 }
@@ -372,7 +372,7 @@
   .sticky-color-custom-form input[type='color'] { min-width: 40px; }
 }
 
-.sticky-selection-text-format {
+.selection-text-format {
   order: 3;
   flex: 1 1 100%;
   min-width: 0;
@@ -380,7 +380,7 @@
   border-top: 1px solid #e3eaf0;
 }
 
-.sticky-selection-text-format .monapp-rich-text-toolbar {
+.selection-text-format .monapp-rich-text-toolbar {
   position: static;
   width: fit-content;
   max-width: 100%;
@@ -390,20 +390,24 @@
   box-shadow: none;
 }
 
-.selection-formatting .sticky-selection-text-format button {
+.selection-formatting .selection-text-format button {
   width: auto;
   height: auto;
   padding-inline: 5px;
 }
 
-.selection-formatting .sticky-selection-text-format .monapp-rich-text-toolbar__edit {
+.selection-formatting .selection-text-format .monapp-rich-text-toolbar__edit {
   background: #e8f4f3;
   font-size: .79rem;
 }
 
+.selection-text-format .monapp-rich-text-toolbar[data-link-open] {
+  width: min(390px, 100%);
+}
+
 @media (pointer: coarse) {
-  .sticky-selection-text-format .monapp-rich-text-toolbar :is(button, select, label) { min-height: 40px; }
-  .selection-formatting .sticky-selection-text-format button { min-width: 38px; }
+  .selection-text-format .monapp-rich-text-toolbar :is(button, select, label) { min-height: 40px; }
+  .selection-formatting .selection-text-format button { min-width: 38px; }
 }
 
 .selection-formatting .sticky-colors-panel .selection-formatting__color {

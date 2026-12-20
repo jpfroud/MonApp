@@ -256,12 +256,193 @@ test('whole-note formatting rejects a concurrent format and closes when editing 
     await expect(button(member, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
     await expect(button(member, 'Barrer')).toHaveAttribute('aria-pressed', 'false');
     expect(await snapshot()).toMatchObject({ revision: before.revision + 1, objects: before.objects });
+    await button(member, 'Lien du texte').click();
+    const address = member.getByRole('textbox', { name: 'Adresse du lien', exact: true });
+    await address.fill('https://example.test/decisions');
+    await button(page, 'Barrer').click();
+    await expect(button(member, 'Barrer')).toHaveAttribute('aria-pressed', 'true');
+    await button(member, 'Appliquer le lien').click();
+    await expect(member.getByRole('group', { name: 'Mise en forme du texte', exact: true }).getByRole('alert')).toHaveText('La sélection ou le texte a changé. Sélectionnez de nouveau le passage.');
+    expect(await snapshot()).toMatchObject({ revision: before.revision + 2, objects: before.objects });
+    await address.press('Escape');
+    await expect(address).toHaveCount(0);
     await button(member, 'Souligner').focus();
     await grantByApi(page, board.id, email, 'viewer');
     await expect(button(member, 'Format du texte')).toHaveCount(0);
     await expect(button(member, 'Souligner')).toHaveCount(0);
     await expect(canvas(member)).toBeFocused();
-    expect(await snapshot()).toMatchObject({ revision: before.revision + 1, objects: before.objects });
+    expect(await snapshot()).toMatchObject({ revision: before.revision + 2, objects: before.objects });
+  } finally { await member.close(); }
+});
+
+for (const type of ['sticky', 'text', 'rect', 'ellipse']) {
+  test(`whole-label formatting and links from the ${type} selection`, async ({ page, browser, baseURL }, testInfo) => {
+    const reader = await browser.newPage({ baseURL });
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await registerByApi(page, 'Mise en forme directe');
+      const email = await registerByApi(reader, 'Lecture de la mise en forme');
+      const text = 'Décisions et suites';
+      const object = { id: randomUUID(), type, text, x: -145, y: -70, w: 290, h: 140,
+        ...(type === 'text' ? {} : { fill: '#fff3a5' }) };
+      const created = await page.request.post('/api/boards/import', { data: { name: 'Police et lien de la sélection', objects: [object] } });
+      expect(created.status()).toBe(201);
+      const { board } = await created.json();
+      await grantByApi(page, board.id, email, 'viewer');
+      const path = `/api/boards/${board.id}`;
+      if (type === 'text') {
+        const { draftScope } = await (await page.request.get(path)).json();
+        expect((await page.request.patch(path + '/appearance', { data: { background: 'night', draftScope } })).ok()).toBe(true);
+      }
+      let delayLink = false;
+      const pendingFrames = [];
+      await page.routeWebSocket(url => url.pathname === `${path}/live`, downstream => {
+        downstream.connectToServer().onMessage(raw => {
+          const message = JSON.parse(String(raw));
+          if (delayLink && message.type === 'op' && message.op?.objectId === object.id && Object.hasOwn(message, 'textFormat')) {
+            pendingFrames.push(() => downstream.send(raw));
+          } else downstream.send(raw);
+        });
+      });
+      const messages = await receiveRichText(reader, board.id);
+      const published = () => messages.filter(message => message.op?.objectId === object.id).at(-1)?.textFormat?.label;
+      await Promise.all([page.goto(`/?board=${board.id}#object=${object.id}`), reader.goto(`/?board=${board.id}#object=${object.id}`)]);
+      await Promise.all([live(page), live(reader)]);
+      const props = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+      await button(props, 'Fermer le volet').click();
+      const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+      const trigger = button(selection, 'Format du texte');
+      const panel = selection.getByRole('group', { name: 'Mise en forme du texte', exact: true });
+      await trigger.press('Enter');
+      await expect(editor(page)).toHaveCount(0);
+      await expect(button(reader, 'Format du texte')).toHaveCount(0);
+      const family = panel.getByRole('combobox', { name: 'Police' });
+      await expect(family).toBeFocused();
+      await family.selectOption('serif');
+      await expect.poll(() => published()?.runs?.[0]?.family).toBe('serif');
+      await expect(family).not.toHaveAttribute('aria-disabled', 'true');
+      await button(panel, 'Souligner').click();
+      await expect(button(panel, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
+      await button(panel, 'Liste à puces').click();
+      await expect(button(panel, 'Liste à puces')).toHaveAttribute('aria-pressed', 'true');
+      const ink = panel.getByRole('combobox', { name: 'Couleur du texte', exact: true });
+      await ink.selectOption({ label: 'Bleu' });
+      const color = type === 'text' ? '#aad0ff' : '#174b86';
+      const originalLabel = {
+        basis: text,
+        runs: [{ start: 0, end: text.length, family: 'serif', underline: true, color }],
+        list: [{ start: 0, kind: 'bullet', depth: 1 }],
+      };
+      await expect.poll(published).toEqual(originalLabel);
+      const linkButton = button(panel, 'Lien du texte');
+      await expect(linkButton).not.toHaveAttribute('aria-disabled', 'true');
+      await linkButton.click();
+      const address = panel.getByRole('textbox', { name: 'Adresse du lien', exact: true });
+      await expect(address).toBeFocused();
+      const bounds = await panel.boundingBox();
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+      await address.fill('javascript:alert(1)');
+      await button(panel, 'Appliquer le lien').click();
+      await expect(panel.getByRole('alert')).toHaveText('Saisissez une adresse HTTP ou HTTPS complète.');
+      const link = 'https://example.test/decisions';
+      await address.fill(link);
+      delayLink = true;
+      await button(panel, 'Appliquer le lien').click();
+      const linked = { ...originalLabel, runs: [{ ...originalLabel.runs[0], link }] };
+      await expect.poll(published).toEqual(linked);
+      await expect.poll(() => pendingFrames.length).toBe(1);
+      await expect(address).toHaveValue(link);
+      await expect(address).toHaveAttribute('readonly', '');
+      await expect(address).toBeFocused();
+      await expect(button(panel, 'Appliquer le lien')).toBeDisabled();
+      delayLink = false;
+      pendingFrames.forEach(release => release());
+      await expect(address).toHaveCount(0);
+      await expect(editor(page)).toHaveCount(0);
+      await expect(linkButton).not.toHaveAttribute('aria-disabled', 'true');
+
+      await linkButton.click();
+      await expect(address).toHaveValue(link);
+      await button(panel, 'Retirer le lien').click();
+      await expect.poll(published).toEqual(originalLabel);
+      await expect(address).toHaveCount(0);
+      await expect(linkButton).not.toHaveAttribute('aria-disabled', 'true');
+      await linkButton.press('Escape');
+      await expect(trigger).toBeFocused();
+      await expect(panel).toHaveCount(0);
+      await button(page, 'Annuler (Ctrl+Z)').click();
+      await expect.poll(published).toEqual(linked);
+      await expect.poll(() => page.request.get(path).then(response => response.json())).toMatchObject({ objects: [expect.objectContaining({ id: object.id, text })] });
+      await trigger.press('Enter');
+      if (type === 'rect' && testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('format-direct-forme.png') });
+      await button(panel, 'Modifier le texte').click();
+      await expect(editor(page)).toBeFocused();
+      await expect.poll(() => editor(page).evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe(text);
+    } finally { await reader.close(); }
+  });
+}
+
+test('revoking editing rights closes a pending whole-label link without replaying it on a later grant', async ({ page, browser, baseURL }) => {
+  const member = await browser.newPage({ baseURL });
+  try {
+    await registerByApi(page, 'Propriétaire du lien');
+    const email = await registerByApi(member, 'Éditeur du lien');
+    const object = { id: randomUUID(), type: 'rect', text: 'Lien à confirmer', x: -145, y: -70, w: 290, h: 140 };
+    const created = await page.request.post('/api/boards/import', { data: { name: 'Révocation du lien', objects: [object] } });
+    expect(created.status()).toBe(201);
+    const { board } = await created.json();
+    const path = `/api/boards/${board.id}`;
+    const before = (await (await page.request.get(path)).json()).revision;
+    await grantByApi(page, board.id, email, 'editor');
+    const messages = await receiveRichText(page, board.id);
+    const held = [];
+    let hold = true;
+    await member.routeWebSocket(url => url.pathname === `${path}/live`, downstream => {
+      downstream.connectToServer().onMessage(raw => {
+        const message = JSON.parse(String(raw));
+        if (hold && message.type === 'op' && message.op?.objectId === object.id && Object.hasOwn(message, 'textFormat')) {
+          held.push(() => downstream.send(raw));
+        } else downstream.send(raw);
+      });
+    });
+    const entry = `/?board=${board.id}#object=${object.id}`;
+    await Promise.all([page.goto(entry), member.goto(`/?board=${board.id}`)]);
+    await Promise.all([live(page), live(member)]);
+    const plan = member.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    await plan.getByRole('searchbox', { name: 'Rechercher un objet' }).fill(object.text);
+    await plan.getByRole('button', { name: new RegExp(`^${object.text}`) }).click();
+    await button(member.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Fermer le volet').click();
+    const target = member.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    await button(target, 'Format du texte').click();
+    const panel = target.getByRole('group', { name: 'Mise en forme du texte', exact: true });
+    await button(panel, 'Lien du texte').click();
+    const address = panel.getByRole('textbox', { name: 'Adresse du lien', exact: true });
+    const url = 'https://example.test/decisions';
+    await address.fill(url);
+    await button(panel, 'Appliquer le lien').click();
+    await expect.poll(() => messages.find(message => message.op?.objectId === object.id)?.textFormat?.label.runs?.[0]?.link).toBe(url);
+    await expect.poll(() => held.length).toBe(1);
+    await expect(address).toHaveAttribute('readonly', '');
+    await expect(address).toBeFocused();
+    await grantByApi(page, board.id, email, 'viewer');
+    await expect(panel).toHaveCount(0);
+    await expect(button(member, 'Format du texte')).toHaveCount(0);
+    hold = false;
+    // The old socket may have been closed during the role change. Either way its receipt must not reopen an editor.
+    held.forEach(deliver => deliver());
+    await expect(canvas(member)).toBeFocused();
+    expect((await (await page.request.get(path)).json()).revision).toBe(before + 1);
+
+    await grantByApi(page, board.id, email, 'editor');
+    await member.goto(entry);
+    await live(member);
+    await button(member.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Fermer le volet').click();
+    await button(target, 'Format du texte').click();
+    await button(panel, 'Lien du texte').click();
+    await expect(address).toHaveValue(url);
+    await expect(address).toBeEnabled();
+    expect((await (await page.request.get(path)).json()).revision).toBe(before + 1);
   } finally { await member.close(); }
 });
 

@@ -4,6 +4,8 @@ La recette de création et de manipulation sur le canevas est prioritaire. Les r
 
 Dans **Navigation du canevas**, chaque membre peut choisir l’ouverture des tableaux avec le volet droit fermé sur ordinateur. Le choix reste indépendant pour chaque compte sur le même appareil. La recherche, les commentaires et les propriétés s’ouvrent ensuite à la demande. [Recette](../../tests/browser/canvas-startup-panel.spec.mjs)
 
+**Format du texte** propose les commandes directes de famille, d’encre, de soulignement, de barré, de liste et de lien sur le libellé complet d’un post-it, d’un texte ou d’une forme compatible. L’action **Modifier le texte** permet ensuite de formater une plage. Le lien textuel garde son formulaire et sa confirmation séparés du lien de l’objet. [Recette](../../tests/browser/canvas-rich-text.spec.mjs)
+
 ## Parcours prioritaire · Post-it et objets du canevas
 
 | Parcours | Comportement à prouver dans Canevif |

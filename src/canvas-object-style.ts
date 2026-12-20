@@ -1,4 +1,6 @@
 import type { BoardObject } from './model';
+import type { boardBackgrounds } from './board-background';
+import { bpmnObjectGeometry } from './bpmn-shape';
 
 export const canvasInk = '#29263d';
 
@@ -44,6 +46,17 @@ export function textBackgroundInk(background: string) {
 
 export function objectBodyFill(object: BoardObject) {
   return object.fill ?? (object.type === 'sticky' ? object.color ?? '#fff1a5' : object.type === 'frame' ? '#ffffffc9' : '#fff');
+}
+
+export function labelInkAppearance(object: BoardObject, appearance: typeof boardBackgrounds[keyof typeof boardBackgrounds], textBackground?: string) {
+  const bpmn = bpmnObjectGeometry(object);
+  const onBoardSurface = object.type === 'text' || object.type === 'frame' || (bpmn && bpmn.outline !== 'rounded-rectangle');
+  const surfaceInk = textBackground ? textBackgroundInk(textBackground) : onBoardSurface && 'ink' in appearance ? appearance.ink : undefined;
+  return {
+    foreground: renderedLabelColor(object, textStyle(object, Boolean(bpmn)).textColor, surfaceInk),
+    background: textBackground ?? (onBoardSurface ? appearance.surface : objectBodyFill(object)),
+    surface: appearance.surface,
+  };
 }
 
 export function canonicalFillColor(value: string) {

@@ -125,7 +125,7 @@ import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, conn
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { readCanvasDockPlacement, readCanvasStartupPanel, readCanvasWheelMode, saveCanvasDockPlacement, saveCanvasStartupPanel, saveCanvasWheelMode } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
-import { canonicalFillColor, canvasInk, colorInput, objectBodyFill, renderedLabelColor, textBackgroundInk, textStyle } from './canvas-object-style';
+import { canonicalFillColor, colorInput, labelInkAppearance, objectBodyFill, textStyle } from './canvas-object-style';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
@@ -2253,9 +2253,7 @@ function defaultTextColor(object: BoardObject) {
 }
 
 function renderedParagraphInk(object: BoardObject, background: BoardBackground, textBackground?: string) {
-  const appearance = boardBackgrounds[background];
-  const surfaceInk = textBackground ? textBackgroundInk(textBackground) : 'ink' in appearance ? appearance.ink : undefined;
-  return renderedLabelColor(object, textStyle(object).textColor, surfaceInk);
+  return labelInkAppearance(object, boardBackgrounds[background], textBackground).foreground;
 }
 
 function swatchPatch(type: BoardObject['type'], value: string): Extract<BoardOperation, { kind: 'update' }>['patch'] {
@@ -2346,17 +2344,19 @@ function SelectionActionButton({ className, title, label, pressed, disabled, cha
     {...bindPress(change, disabled)}>{children}</button>;
 }
 
-type StickySelectionTextFormat = {
+type SelectionTextFormat = {
   key: string;
+  source: BoardObject;
   text: string;
   format: BoardLabelTextFormat | null;
   ink: { foreground: string; background: string; surface: string };
   lists: boolean;
+  links: boolean;
   busy: boolean;
-  apply: (format: BoardLabelTextFormat | null) => void;
+  apply: (format: BoardLabelTextFormat | null) => boolean | Promise<boolean>;
 };
 
-function SelectionFormatting({ object, color, paragraphInk, update, rememberColor, focusCanvas, formatText, stickyTextFormat, textAlignment, textBackgroundControl, noteActions, noteSizeControls, noteAppearance, sketchAction, frameControls, menuAction, noteFills, typography, selectionKey }: {
+function SelectionFormatting({ object, color, paragraphInk, update, rememberColor, focusCanvas, formatText, labelFormat, textAlignment, textBackgroundControl, noteActions, noteSizeControls, noteAppearance, sketchAction, frameControls, menuAction, noteFills, typography, selectionKey }: {
   object?: BoardObject;
   color: string;
   paragraphInk?: string;
@@ -2364,7 +2364,7 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
   rememberColor: (color: string) => void;
   focusCanvas: () => void;
   formatText?: () => void;
-  stickyTextFormat?: StickySelectionTextFormat;
+  labelFormat?: SelectionTextFormat;
   textAlignment?: ReactNode;
   textBackgroundControl?: ReactNode;
   noteActions?: ReactNode;
@@ -2391,7 +2391,7 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
   const formatPanel = useRef<HTMLDivElement>(null);
   type Details = 'color' | 'appearance' | 'shape-style' | 'format';
   const detailsOwner = JSON.stringify([selectionKey, Boolean(noteFills || object && !object.locked && (object.type === 'sticky' || fillShape || paragraph)),
-    Boolean(noteAppearance), stickyTextFormat?.key]);
+    Boolean(noteAppearance), labelFormat?.key]);
   const [details, setDetails] = useState<{ owner: string; kind: Details }>();
   const openDetails = details?.owner === detailsOwner ? details.kind : undefined;
   const formatOpen = openDetails === 'format';
@@ -2448,6 +2448,12 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
       if (document.activeElement === document.body) focusCanvas();
     }
   });
+  useLayoutEffect(() => () => {
+    const control = focusedControl.current;
+    if (control) requestAnimationFrame(() => {
+      if (!control.isConnected && document.activeElement === document.body) focusCanvas();
+    });
+  }, [focusCanvas]);
   return <div ref={controls} className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${fillShape || paragraph ? ' selection-formatting--compact-color' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
     aria-label={noteFills || typography || object && !object.locked ? 'Mise en forme de la sélection' : object ? 'Actions de la note verrouillée' : 'Commandes de la sélection'}
     aria-description={noteFills?.activeColor === null ? 'Les post-it sélectionnés ont des couleurs de fond différentes.' : undefined}
@@ -2478,10 +2484,10 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
     {noteAppearance && <StickyAppearance {...noteAppearance} key={detailsOwner}
       open={openDetails === 'appearance'} setOpen={open => showDetails('appearance', open)}/>}
     {(typography || object && !object.locked) && <div className="selection-formatting__text">
-      {formatText && <button ref={stickyTextFormat ? formatTrigger : undefined} type="button" aria-label="Format du texte"
-        title="Police, styles, listes et liens" aria-expanded={stickyTextFormat ? formatOpen : undefined}
+      {formatText && <button ref={labelFormat ? formatTrigger : undefined} type="button" aria-label="Format du texte"
+        title="Police, styles, listes et liens" aria-expanded={labelFormat ? formatOpen : undefined}
         aria-controls={formatOpen ? formatId : undefined} onKeyDown={formatKeys}
-        onClick={stickyTextFormat ? () => formatOpen ? closeFormat() : showDetails('format', true) : () => { setDetails(undefined); formatText(); }}>
+        onClick={labelFormat ? () => formatOpen ? closeFormat() : showDetails('format', true) : () => { setDetails(undefined); formatText(); }}>
         <Icon name="text" size={16}/>
       </button>}
       <StyleToggle kind="bold" pressed={bold} disabled={typography?.pending}
@@ -2492,16 +2498,18 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
           : update({ fontStyle: italic ? 'normal' : 'italic' })}/>
       {textAlignment}
     </div>}
-    {stickyTextFormat && formatOpen && formatText && <div ref={formatPanel} id={formatId} className="sticky-selection-text-format" onKeyDown={formatKeys}>
-      <BoardRichTextToolbar text={stickyTextFormat.text} format={stickyTextFormat.format}
-        selection={{ start: 0, end: stickyTextFormat.text.length }} disabled={stickyTextFormat.busy}
-        textInk={stickyTextFormat.ink} listEnabled={stickyTextFormat.lists} onChange={stickyTextFormat.apply}
+    {labelFormat && formatOpen && formatText && <div ref={formatPanel} id={formatId} className="selection-text-format" onKeyDown={formatKeys}>
+      <BoardRichTextToolbar text={labelFormat.text} format={labelFormat.format}
+        selection={{ start: 0, end: labelFormat.text.length }} disabled={labelFormat.busy}
+        textInk={labelFormat.ink} listEnabled={labelFormat.lists} onChange={labelFormat.apply}
+        linkContext={labelFormat.source} onLinkChange={labelFormat.links ? (previous, next) =>
+          previous.text === labelFormat.text && sameRichTextFormat(previous.format, labelFormat.format) && labelFormat.apply(next) : undefined}
         onListChange={kind => {
-          if (!stickyTextFormat.text) return;
-          const next = toggleBoardRichTextList(stickyTextFormat.text, stickyTextFormat.format,
-            { start: 0, end: stickyTextFormat.text.length }, kind);
+          if (!labelFormat.text) return;
+          const next = toggleBoardRichTextList(labelFormat.text, labelFormat.format,
+            { start: 0, end: labelFormat.text.length }, kind);
           if (!next.ok) return 'Ce changement ne peut pas conserver la structure de la liste.';
-          stickyTextFormat.apply(next.format);
+          labelFormat.apply(next.format);
         }} editSelection={() => { showDetails('format', false); formatText(); }}/>
     </div>}
     {textBackgroundControl}
@@ -13813,21 +13821,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const pictogramTarget = cropToolbarImage && canRecolorPictogram(cropToolbarImage)
     && cropToolbarImage.url.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0') ? cropToolbarImage : undefined;
   const attachmentToolbar = !connectorAttachmentBusy && connectorAttachmentSource(selected);
-  const expectedStickyTextFormat = toolbarNote ? sync.richTextFormats.get(toolbarNote.id) ?? null : null;
-  const stickyTextFormat = toolbarNote && canFormatObjectText(toolbarNote) ? {
-    key: JSON.stringify([toolbarNote.id, richTextScope]),
-    text: normalizeBoardRichTextLines(toolbarNote.text ?? ''),
-    format: expectedStickyTextFormat,
-    ink: { foreground: toolbarNote.textColor ?? canvasInk, background: objectBodyFill(toolbarNote), surface: boardBackgrounds[background].surface },
-    lists: sync.richTextLists && Boolean(toolbarNote.text),
-    busy: richTextWriting || richCellWriting || sync.pendingByObject.has(toolbarNote.id),
+  const expectedLabelFormat = formattingTarget ? sync.richTextFormats.get(formattingTarget.id) ?? null : null;
+  const labelEditingAvailable = status === 'live' && sync.ready && sync.writeAllowed && socket.current?.readyState === WebSocket.OPEN;
+  const labelFormat = selectedIds.length === 1 && canFormatObjectText(formattingTarget) ? {
+    key: JSON.stringify([formattingTarget.id, formattingTarget.type, richTextScope]),
+    source: formattingTarget,
+    text: normalizeBoardRichTextLines(formattingTarget.text ?? ''),
+    format: expectedLabelFormat,
+    ink: labelInkAppearance(formattingTarget, boardBackgrounds[background],
+      formattingTarget.type === 'text' ? scene.textBackgrounds?.get(formattingTarget.id) : undefined),
+    lists: sync.richTextLists && Boolean(formattingTarget.text),
+    links: sync.richTextLinks,
+    busy: !labelEditingAvailable || richTextWriting || richCellWriting || sync.pendingByObject.has(formattingTarget.id),
     apply: (format: BoardLabelTextFormat | null) => {
-      const source = toolbarNote;
+      const source = formattingTarget;
       if (selectionContext.current.selectedIds.length !== 1 || selectionContext.current.selectedIds[0] !== source.id
-        || !canFormatObjectText(source) || hasRichTextWork() || !source.text || sameRichTextFormat(expectedStickyTextFormat, format)) return;
-      void submitRichText(source.id, source.text, expectedStickyTextFormat, source.text, format);
+        || !canFormatObjectText(source) || !labelEditingAvailable || hasRichTextWork() || !source.text) return false;
+      if (sameRichTextFormat(expectedLabelFormat, format)) return true;
+      return submitRichText(source.id, source.text, expectedLabelFormat, source.text, format).then(result => result === true);
     },
-  } satisfies StickySelectionTextFormat : undefined;
+  } satisfies SelectionTextFormat : undefined;
   const selectionToolbar = selectionToolbarEnabled && (focusToolbarNote || formattingTarget || toolbarFrame || selectionLock || singleShapeLock || cropToolbarImage || attachmentToolbar
     || canFormatStickySelection || packingAvailable || alignmentAvailable || imageSizeAvailable || canvasTouchInput)
     && (!boardContext || boardContext.anchor)
@@ -13835,7 +13848,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       rememberColor={setColor} focusCanvas={focusBoardSurface}
       selectionKey={JSON.stringify([board.id, sync.draftScope, selectedIds])} noteActions={toolbarNoteActions} noteSizeControls={sizeSelectionActions ?? toolbarNoteTextSize}
       formatText={canFormatObjectText(formattingTarget) ? () => setRichTextEditRequest({ id: formattingTarget.id }) : undefined}
-      stickyTextFormat={stickyTextFormat}
+      labelFormat={labelFormat}
       textAlignment={(canFormatObjectText(formattingTarget) || canStyleNotes) && <SelectionMenuButton disabled={selectionFormatPending} label="Alignement du texte" icon="alignText" large={canvasTouchInput}
         expanded={Boolean(boardContext?.anchor && boardContext.textAlignment && selectionContextValid)}
         onActivate={anchor => openSelectionMenu(anchor, 'text-alignment')}/>}

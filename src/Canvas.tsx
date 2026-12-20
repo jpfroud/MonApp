@@ -17,7 +17,7 @@ import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
 import { defaultBrushPresets, resolveBrushPreset } from './brush-settings';
 import { cardMirrorContentChanged, cardMirrorSource, isCardMirror, resolveCardMirror } from './card-mirrors';
-import { canvasInk as INK, objectBodyFill, orderObjects, renderedLabelColor, textBackgroundInk, textStyle } from './canvas-object-style';
+import { canvasInk as INK, labelInkAppearance, objectBodyFill, orderObjects, renderedLabelColor, textBackgroundInk, textStyle } from './canvas-object-style';
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type AlignmentTargets, type GuideBox } from './alignment-guides';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
@@ -1633,17 +1633,6 @@ function selectionDamageBox(object: BoardObject, zoom: number, hasHandles: boole
   const padding = (selectionOutlinePadding + handle + selectionStrokeWidth / 2 + 1) * (rotated ? Math.SQRT2 : 1) / zoom;
   const area = rotatedShapeBounds(object, { x: object.x, y: object.y, w: object.w, h: object.h });
   return { x: area.x - padding, y: area.y - padding, width: area.w + 2 * padding, height: area.h + 2 * padding };
-}
-
-function editorTextInk(object: BoardObject, appearance: typeof boardBackgrounds[keyof typeof boardBackgrounds], textBackground?: string) {
-  const bpmn = bpmnObjectGeometry(object);
-  const onBoardSurface = object.type === 'text' || object.type === 'frame' || (bpmn && bpmn.outline !== 'rounded-rectangle');
-  const surfaceInk = textBackground ? textBackgroundInk(textBackground) : onBoardSurface && 'ink' in appearance ? appearance.ink : undefined;
-  return {
-    foreground: renderedLabelColor(object, textStyle(object, Boolean(bpmn)).textColor, surfaceInk),
-    background: textBackground ?? (onBoardSurface ? appearance.surface : objectBodyFill(object)),
-    surface: appearance.surface,
-  };
 }
 
 function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<string, BoardObject>, area: { width: number; height: number },
@@ -7352,7 +7341,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             style={{ left: 0, top: 0, pointerEvents: 'auto' }}
             baseMarks={{ bold: editedObject?.fontWeight === 'bold', italic: editedObject?.fontStyle === 'italic' }}
             textInk={editedObject && !props.notePermissions && !richTextReadOnly
-              ? editorTextInk(editedObject, boardBackgrounds[props.background ?? defaultBoardBackground], editTextBackground) : undefined}
+              ? labelInkAppearance(editedObject, boardBackgrounds[props.background ?? defaultBoardBackground], editTextBackground) : undefined}
             styleClipboard={props.textStyleClipboard && !richTextReadOnly ? { hasStyle: props.textStyleClipboard.hasStyle,
               copy: () => transferEditorTextStyle('copy'), apply: () => transferEditorTextStyle('apply') } : undefined}
             listEnabled={props.richTextLists}

@@ -22,6 +22,8 @@ Un éditeur transforme des lignes en liste à puces ou numérotée. Il continue 
 
 Une éditrice sélectionne une portion de texte, ajoute une destination et peut la corriger ou la retirer. Le lien du reste de l’objet conserve son rôle propre. La modification d’un lien ne déclenche aucune navigation. Une personne habilitée à lire l’objet peut ouvrir la destination par une action explicite au clavier, au pointeur ou au toucher. La destination est lisible avant activation.
 
+Depuis la barre **Format du texte**, une édition membre d’un post-it, d’un paragraphe, d’un rectangle ou d’une ellipse peut modifier le libellé complet sans ouvrir le composeur : famille, encre, soulignement, barré, listes et lien du texte. Les types et commandes suivent les capacités annoncées par le serveur. Le formulaire de lien vérifie la destination, conserve la saisie jusqu’au reçu, puis ferme sur confirmation. Un conflit d’édition, une perte du droit ou une sélection remplacée empêche le brouillon de s’appliquer à une autre cible. **Modifier le texte** ouvre le composeur pour travailler sur une plage précise. [Recette](../../tests/browser/canvas-rich-text.spec.mjs)
+
 **Essai indépendant** · Un post-it possède un lien d’objet et deux liens sur des mots distincts. Depuis une autre session, atteindre et ouvrir chacun des deux liens textuels par son nom. Vérifier que glisser, sélectionner et éditer restent possibles. Retirer un lien et confirmer que l’autre lien et celui de l’objet sont intacts. Une destination refusée laisse intact le texte et les marques précédentes.
 
 ### US4 · Conserver et transmettre sans écrasement · P1
