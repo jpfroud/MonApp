@@ -11990,7 +11990,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   function moveGridNote(direction: -1 | 1 | 'outside') {
-    if (!selected || !selectedGridParent) return;
+    if (!gridAreaAvailable || gridAreaSettling || !selected || selected.locked || !selectedGridParent || selectedGridParent.locked) return;
     const currentIndex = selectedGridParent.gridArea.noteIds.indexOf(selected.id);
     if (currentIndex < 0) return;
     const destination: Extract<GridAreaEdit, { kind: 'note' }>['destination'] = direction === 'outside'
@@ -14740,12 +14740,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           gridManagedNote={Boolean(selectedGridParent)}
           frameParent={selectedGridParent ? <fieldset className="arrangement-controls">
             <legend>Zone en grille</legend><p className="field-hint">{selectedGridParent.text}</p>
-            {gridAreaAvailable && selected && !selected.locked && !selectedGridParent.locked && <div className="arrangement-buttons">
-              <button type="button" className="button button-secondary" disabled={gridAreaBusy || selectedGridParent.gridArea.noteIds[0] === selected.id}
+            {gridAreaAvailable && selected && !selected.locked && !selectedGridParent.locked && <div className="arrangement-buttons grid-note-controls">
+              <button type="button" className="button button-secondary" aria-disabled={gridAreaSettling || selectedGridParent.gridArea.noteIds[0] === selected.id}
                 onClick={() => moveGridNote(-1)}>Monter dans la zone</button>
-              <button type="button" className="button button-secondary" disabled={gridAreaBusy || selectedGridParent.gridArea.noteIds.at(-1) === selected.id}
+              <button type="button" className="button button-secondary" aria-disabled={gridAreaSettling || selectedGridParent.gridArea.noteIds.at(-1) === selected.id}
                 onClick={() => moveGridNote(1)}>Descendre dans la zone</button>
-              <button type="button" className="button button-secondary" disabled={gridAreaBusy}
+              <button type="button" className="button button-secondary" aria-disabled={gridAreaSettling}
                 onClick={() => moveGridNote('outside')}>Retirer de la zone</button>
             </div>}
           </fieldset> : selected && selected.rotationActive !== true && !isGridArea(selected) && presentationFrames.some(frame => !isGridArea(frame))

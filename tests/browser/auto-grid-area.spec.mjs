@@ -8,7 +8,7 @@ const button = (page, name) => page.getByRole('button', { name, exact: true });
 const object = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });
 const centre = ({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 });
 
-test.use({ viewport, reducedMotion: 'reduce' });
+test.use({ viewport, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
 async function openBoard(page, boardId, objectId) {
   let publishedView;
@@ -177,19 +177,65 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
     const remove = button(page, 'Retirer de la zone');
     await expect(down).toBeDisabled();
     await expect(up).toBeEnabled();
-    await up.focus();
-    await page.keyboard.press('Enter');
-    await gridState(reader, board, grid, [notes[2], notes[1], notes[0]], 420);
-    await expect(down).toBeEnabled();
-    await down.focus();
-    await page.keyboard.press('Space');
-    await gridState(reader, board, grid, reorderedNotes, 420);
-    await expect(remove).toBeEnabled();
-    await remove.focus();
-    await page.keyboard.press('Enter');
-    const keyboardCompact = await gridState(reader, board, grid, [notes[2], notes[0]], 420);
-    expect(keyboardCompact.objects.get(notes[1].id).frameParentId ?? null).toBeNull();
-    await expect(height(reader)).toHaveValue('100');
+    const mutation = board.path + '/grid-areas';
+    let releaseFirstWrite;
+    const firstWrite = new Promise(resolve => { releaseFirstWrite = resolve; });
+    const writes = [];
+    await page.route(url => url.pathname === mutation, async route => {
+      if (route.request().method() === 'POST') {
+        writes.push(route.request().postDataJSON());
+        if (writes.length === 1) await firstWrite;
+      }
+      await route.continue();
+    });
+    try {
+      await page.bringToFront();
+      await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
+      await up.focus();
+      await expect(up).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => writes.length).toBe(1);
+      await expect(up).toBeDisabled();
+      await expect(up).toBeFocused();
+      await expect(down).toBeDisabled();
+      await expect(remove).toBeDisabled();
+      // The focused action and adjacent controls stay reachable but cannot enqueue another write.
+      await page.keyboard.press('Space');
+      await page.keyboard.press('Tab');
+      await expect(down).toBeFocused();
+      await page.keyboard.press('Enter');
+      releaseFirstWrite();
+      await gridState(reader, board, grid, [notes[2], notes[1], notes[0]], 420);
+      await expect(down).toBeEnabled();
+      await expect(down).toBeFocused();
+      await page.keyboard.press('Space');
+      await gridState(reader, board, grid, reorderedNotes, 420);
+      await expect(remove).toBeEnabled();
+      await page.keyboard.press('Tab');
+      await expect(remove).toBeFocused();
+      await page.keyboard.press('Enter');
+      const keyboardCompact = await gridState(reader, board, grid, [notes[2], notes[0]], 420);
+      expect(keyboardCompact.objects.get(notes[1].id).frameParentId ?? null).toBeNull();
+      await expect(height(reader)).toHaveValue('100');
+      expect(writes).toHaveLength(3);
+    } finally { releaseFirstWrite(); }
+
+    const { user: readerAccount } = await (await reader.request.get('/api/auth/me')).json();
+    await grantByApi(page, board.id, readerAccount.email, 'editor');
+    await openBoard(reader, board.id, notes[0].id);
+    const readerRemove = button(reader, 'Retirer de la zone');
+    await expect(readerRemove).toBeEnabled();
+    await reader.bringToFront();
+    await expect.poll(() => reader.evaluate(() => document.hasFocus())).toBe(true);
+    await readerRemove.focus();
+    await expect(readerRemove).toBeFocused();
+    const beforeWithdrawal = await scene(reader, board);
+    await grantByApi(page, board.id, readerAccount.email, 'viewer');
+    await expect(button(reader, 'Monter dans la zone')).toHaveCount(0);
+    await expect(button(reader, 'Descendre dans la zone')).toHaveCount(0);
+    await expect(readerRemove).toHaveCount(0);
+    await reader.keyboard.press('Enter');
+    expect((await scene(reader, board)).revision).toBe(beforeWithdrawal.revision);
   } finally { await readerContext.close(); }
 });
 
