@@ -473,6 +473,7 @@ test('copies connected objects between boards and tracks a group as a single und
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const canvas = page.getByTestId('board-canvas');
   await canvas.press('Control+a');
+  await expect(page.getByText('3 objets', { exact: true })).toBeVisible();
   const copy = await clipboard(canvas, 'copy');
   expect(copy.handled).toBe(true);
   expect(copy.content.find(([type]) => type === 'text/plain')[1]).toContain('MonApp/1\n');
@@ -504,7 +505,10 @@ test('copies connected objects between boards and tracks a group as a single und
   await expect(page.getByText('3 objets', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, target)).length).toBe(3);
+  // The server acknowledges the redo independently of the visible client projection.
+  await expect(page.locator('.outline-count')).toHaveText('3 éléments');
   await canvas.press('Control+a');
+  await expect(page.getByText('3 objets', { exact: true })).toBeVisible();
   await canvas.press('Delete');
   await expect.poll(async () => (await boardObjects(page, target)).length).toBe(0);
   await undo.click();

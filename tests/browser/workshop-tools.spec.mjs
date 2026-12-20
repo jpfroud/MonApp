@@ -539,14 +539,25 @@ for (const [scenario, shapesGrouped, textPlacement] of [
   ['a loose mixed selection', false, 'loose'],
   ['a group and loose text objects', true, 'loose'],
 ]) test(`a participant duplicates and undoes ${scenario} while the shape tool is withdrawn`, async ({ browser, baseURL, page }) => {
-  const context = await browser.newContext({ baseURL });
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
   try {
     const editor = await context.newPage();
+    let holdRedoProjection = false;
+    const heldRedo = [];
+    await editor.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      const upstream = socket.connectToServer();
+      upstream.onMessage(message => {
+        const data = JSON.parse(String(message));
+        if (holdRedoProjection && data.type === 'ops' && data.operations.every(entry => entry.op.kind === 'create')) {
+          heldRedo.push(() => socket.send(message));
+        } else socket.send(message);
+      });
+    });
     const [, email] = await Promise.all([registerByApi(page, 'Noa Atelier groupe'), registerByApi(editor, 'Jo Atelier groupe')]);
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const shapeGroup = shapesGrouped ? { groupId: randomUUID() } : {};
     const textGroup = textPlacement === 'grouped' ? shapeGroup : {};
-    const rectangle = { id: randomUUID(), ...shapeGroup, type: 'rect', text: 'Premier repère', x: -250, y: -70, w: 200, h: 140 };
+    const rectangle = { id: randomUUID(), ...shapeGroup, type: 'rect', text: 'Premier repère', x: -250, y: -70, w: 200, h: 140, fill: '#d83b40' };
     const ellipse = { id: randomUUID(), ...shapeGroup, type: 'ellipse', text: 'Autre repère', x: 70, y: -70, w: 160, h: 100 };
     const url = 'https://example.test/repere';
     const textObjects = textPlacement !== 'none' ? [
@@ -566,6 +577,13 @@ for (const [scenario, shapesGrouped, textPlacement] of [
     const { board } = await imported.json();
     const path = `/api/boards/${board.id}`;
     await grantByApi(page, board.id, email, 'editor');
+    expect((await page.request.put(path + '/start-view', { headers, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    const copiesRequested = [];
+    editor.on('request', request => {
+      if (request.method() !== 'POST' || !request.url().endsWith(path + '/workshop/duplicate-shapes')) return;
+      const { items } = request.postDataJSON();
+      if (items) copiesRequested.push(items.map(item => item.sourceId));
+    });
     await Promise.all([open(page, board.id), open(editor, board.id)]);
     const scene = async () => (await page.request.get(path)).json();
     const readFormats = async () => {
@@ -580,8 +598,20 @@ for (const [scenario, shapesGrouped, textPlacement] of [
     await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
 
     const canvas = editor.getByTestId('board-canvas');
-    const bounds = await canvas.boundingBox();
-    const position = { x: bounds.width / 2 + rectangle.x + 12, y: bounds.height / 2 + rectangle.y + 12 };
+    const positionAt = async (x, y) => {
+      const bounds = await canvas.boundingBox();
+      return { x: bounds.width / 2 + x, y: bounds.height / 2 + y };
+    };
+    const cloneOnly = { x: rectangle.x + rectangle.w + 14, y: rectangle.y + rectangle.h + 14 };
+    const copyPainted = () => canvas.evaluate((surface, point) => {
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const [r, g, b, a] = surface.getContext('2d').getImageData(
+        Math.floor((surface.clientWidth / 2 + point.x) * ratio),
+        Math.floor((surface.clientHeight / 2 + point.y) * ratio), 1, 1).data;
+      return r === 216 && g === 59 && b === 64 && a === 255;
+    }, cloneOnly);
+    const ids = objects => objects.map(object => object.id).sort();
+    const selectionCount = count => editor.getByText(`${count} objets`, { exact: true });
     const expectCopies = async () => {
       await expect.poll(async () => (await scene()).objects.length).toBe(sources.length * 2);
       const copies = (await scene()).objects.filter(item => !sources.some(source => source.id === item.id));
@@ -603,23 +633,52 @@ for (const [scenario, shapesGrouped, textPlacement] of [
       return copies;
     };
     const selectAll = textPlacement === 'loose';
+    await editor.bringToFront();
     if (selectAll) await canvas.press('Control+a');
-    else await canvas.click({ position });
+    else await canvas.click({ position: await positionAt(rectangle.x + rectangle.w / 2, rectangle.y + rectangle.h / 2) });
+    await expect(selectionCount(sources.length)).toBeVisible();
     await editor.keyboard.press(shapesGrouped ? 'Control+d' : 'Meta+d');
     const copied = await expectCopies();
-
+    await expect.poll(copyPainted).toBe(true);
+    expect(copiesRequested[0].sort()).toEqual(ids(sources));
     await button(editor, 'Annuler (Ctrl+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+    await expect.poll(copyPainted).toBe(false);
+    await expect(selectionCount(sources.length)).toHaveCount(0);
+    holdRedoProjection = selectAll;
     await button(editor, 'Rétablir (Ctrl+Maj+Z)').click();
     const restored = await expectCopies();
     expect(restored.some(item => copied.some(copy => item.id === copy.id))).toBe(false);
     if (shapesGrouped) expect(restored.find(item => item.groupId).groupId).not.toBe(copied.find(item => item.groupId).groupId);
 
-    if (selectAll) await canvas.press('Control+a');
-    await canvas.click({ button: 'right', position });
+    expect(copiesRequested[1].sort()).toEqual(ids(sources));
+    if (selectAll) {
+      await expect.poll(() => heldRedo.length).toBeGreaterThan(0);
+      expect(await copyPainted()).toBe(false);
+      // Selecting while the redo is committed but still invisible must select only the displayed sources.
+      await canvas.press('Control+a');
+      await expect(selectionCount(sources.length)).toBeVisible();
+      holdRedoProjection = false;
+      for (const deliver of heldRedo.splice(0)) deliver();
+      await expect.poll(copyPainted).toBe(true);
+      const prepared = editor.waitForResponse(response => response.url().endsWith(path + '/workshop/duplicate-shapes')
+        && Array.isArray(response.request().postDataJSON().preparePaste));
+      await canvas.press('Control+c');
+      const preparation = await prepared;
+      expect(preparation.status()).toBe(200);
+      expect(preparation.request().postDataJSON().preparePaste.sort()).toEqual(ids(sources));
+      await canvas.press('Control+a');
+      await expect(selectionCount(sources.length * 2)).toBeVisible();
+    } else await expect.poll(copyPainted).toBe(true);
+    await canvas.click({ button: 'right', position: await positionAt(cloneOnly.x, cloneOnly.y) });
+    const expectedSources = selectAll ? [...sources, ...restored] : restored;
+    await expect(selectionCount(expectedSources.length)).toBeVisible();
     const menu = editor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
     await menu.getByRole('menuitem', { name: 'Dupliquer', exact: true }).click();
     await expect.poll(async () => (await scene()).objects.length).toBe(sources.length * (selectAll ? 4 : 3));
+    expect(copiesRequested).toHaveLength(3);
+    expect(copiesRequested[2].sort()).toEqual(ids(expectedSources));
+    await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
   } finally { await context.close(); }
 });
 
