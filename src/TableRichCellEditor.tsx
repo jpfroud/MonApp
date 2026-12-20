@@ -6,7 +6,7 @@ import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
 import { boardRichTextFontFamily } from './board-rich-text-fonts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList } from './board-rich-text-layout';
 import { changeBoardRichTextListWithKey, toggleBoardRichTextList } from './board-rich-text-list-edit';
-import { applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle, type BoardRichTextSelection } from './board-rich-text-selection';
+import type { BoardRichTextSelection } from './board-rich-text-selection';
 import type { CanvasTextLinkRange } from './model';
 import { tableCellLimit } from './table';
 import './board-rich-text-editor.css';
@@ -85,9 +85,7 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
   const [conflict, setConflict] = useState(false);
   const [composing, setComposing] = useState(false);
   const [error, setError] = useState('');
-  const canStyle = !locked && !attempt && !conflict && !composing && Boolean(selection && selection.start < selection.end);
   const canEditList = lists && !locked && !attempt && !composing && !conflict;
-  const sample = canStyle && selection ? sampleBoardRichTextSelectionStyle(text, format, selection) : undefined;
   const dirty = Boolean(attempt) || text !== anchor.expectedText || JSON.stringify(format) !== JSON.stringify(anchor.expectedTextFormat);
 
   useLayoutEffect(() => {
@@ -220,14 +218,6 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
         setError('');
       }} onFinish={() => void finish()} finishLabel={attempt && !saving && !conflict ? 'Réessayer' : 'Terminer'}/>
     <div className="table-rich-cell-controls">
-      <label>Couleur personnalisée<input type="color" disabled={!canStyle}
-        value={sample?.ok && sample.style.color ? sample.style.color : '#33495d'}
-        onChange={event => {
-          if (!selection || !canStyle || composition.current) return;
-          const next = applyBoardRichTextSelectionStyle(text, format, selection, { color: event.currentTarget.value });
-          if (next.ok) { setFormat(next.format); setError(''); }
-          else setError('Sélectionnez des caractères entiers pour changer leur couleur.');
-        }}/></label>
       {format && <button className="text-button" type="button" disabled={locked || Boolean(attempt) || composing}
         onClick={() => { if (!composition.current) { setFormat(null); setError(''); } }}>Retirer la mise en forme de la cellule</button>}
       <button className="text-button" type="button" disabled={saving} onClick={close}>{conflict ? 'Fermer' : 'Annuler'}</button>

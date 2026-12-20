@@ -5,6 +5,7 @@ import { maxObjectLinkLength, normalizeObjectLink } from '../server/object-link.
 import { boardRichTextLinks } from './board-rich-text-links';
 import { applyBoardRichTextSelectionLink, applyBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
 import { canvasInk, colorContrast } from './canvas-object-style';
+import { StickyColorControl } from './SelectionColorSwatches';
 import './board-rich-text-fonts.css';
 import './board-rich-text-editor.css';
 
@@ -15,6 +16,7 @@ type BaseMarks = { bold?: boolean; italic?: boolean };
 type TextInkAppearance = { foreground: string; background: string; surface: string };
 export type BoardRichTextLinkSelection = { text: string; format: BoardLabelTextFormat | null; selection: TextSelection };
 type LinkDraft = BoardRichTextLinkSelection & { address: string; removable: boolean; context?: object };
+type ColorDraft = BoardRichTextLinkSelection & { context?: object };
 
 const markControls = [
   { key: 'bold', label: 'Gras', Icon: Bold },
@@ -153,12 +155,15 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
 }) {
   const feedbackId = useId();
   const linkFormId = useId();
+  const colorPanelId = useId();
   const linkButton = useRef<HTMLButtonElement>(null);
   const linkInput = useRef<HTMLInputElement>(null);
+  const colorTrigger = useRef<HTMLSelectElement>(null);
   const [feedback, setFeedback] = useState('');
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
   const [linkError, setLinkError] = useState('');
   const [linkSaving, setLinkSaving] = useState(false);
+  const [colorDraft, setColorDraft] = useState<ColorDraft>();
   const hasSelection = !!selection && selection.start < selection.end;
   const available = !disabled && !styleDisabled && hasSelection;
   const controlDisabled = editSelection ? !hasSelection : !available;
@@ -186,7 +191,25 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
       return;
     }
     setFeedback('');
+    setColorDraft(undefined);
     onChange(result.format);
+  }
+
+  function openColorPalette() {
+    if (!available || !selection) return;
+    setLinkDraft(null);
+    setLinkError('');
+    setFeedback('');
+    setColorDraft({ text, format, selection: { ...selection }, context: linkContext });
+  }
+
+  function applyPaletteColor(value: string) {
+    if (!colorDraft || !selection || colorDraft.text !== text || colorDraft.format !== format
+      || colorDraft.context !== linkContext || colorDraft.selection.start !== selection.start || colorDraft.selection.end !== selection.end) {
+      setFeedback('La sélection ou le texte a changé. Sélectionnez de nouveau le passage.');
+      return;
+    }
+    apply({ color: value });
   }
 
   function closeLink() {
@@ -199,6 +222,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     if (linkSaving) return;
     if (linkDraft) { closeLink(); return; }
     if (!available || !selection) return;
+    setColorDraft(undefined);
     const links = boardRichTextLinks(text, format);
     const existing = links.find(link => link.start <= selection.start && selection.end <= link.end);
     setLinkError('');
@@ -240,6 +264,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   return <div className="monapp-rich-text-toolbar" role="group" aria-label="Mise en forme du texte"
     data-selection-format={Boolean(editSelection) || undefined}
     data-link-open={Boolean(onLinkChange && linkDraft) || undefined}
+    data-color-palette-open={Boolean(textInk && colorDraft) || undefined}
     data-continuation={Boolean(onContinue) || undefined}
     data-style-clipboard={Boolean(styleClipboard) || undefined}
     data-text-color={Boolean(textInk) || undefined}
@@ -254,14 +279,33 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     {textInk && <label className="monapp-rich-text-toolbar__color"
       style={{ '--rich-text-ink': colorPreview } as CSSProperties}>
       <Type aria-hidden="true"/>
-      <select aria-label="Couleur du texte" title="Couleur du texte" disabled={controlDisabled} aria-disabled={controlAriaDisabled} {...selectGuards} value={colorValue}
+      <select ref={colorTrigger} aria-label="Couleur du texte" title="Couleur du texte" disabled={controlDisabled} aria-disabled={controlAriaDisabled}
+        aria-controls={colorDraft ? colorPanelId : undefined} {...selectGuards} value={colorValue}
+        onKeyDown={event => {
+          selectGuards?.onKeyDown(event);
+          if (colorDraft && event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            setColorDraft(undefined);
+          }
+          if (colorDraft && event.key === 'Tab') {
+            const trigger = colorTrigger.current;
+            requestAnimationFrame(() => {
+              if (!trigger?.isConnected) return;
+              const active = trigger.ownerDocument.activeElement;
+              if (active !== trigger && !trigger.ownerDocument.getElementById(colorPanelId)?.contains(active)) setColorDraft(undefined);
+            });
+          }
+        }}
         onChange={event => {
           const value = event.currentTarget.value;
-          if (!value || colors.some(choice => choice.value === value)) apply({ color: value || null });
+          if (value === 'palette') openColorPalette();
+          else if (!value || colors.some(choice => choice.value === value)) apply({ color: value || null });
         }}>
         <option value="">Par défaut</option>
-        {colorValue === 'current' && <option value="current" disabled>{color === 'mixed' ? 'Couleurs mélangées' : 'Couleur personnalisée'}</option>}
+        {colorValue === 'current' && <option value="current" disabled>{color === 'mixed' ? 'Couleurs mélangées' : `Couleur ${color}`}</option>}
         {colors.map(({ label, value }) => <option key={value} value={value}>{label}</option>)}
+        <option value="palette">Palette et couleurs personnalisées…</option>
       </select>
     </label>}
     <div className="monapp-rich-text-toolbar__marks">
@@ -281,6 +325,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
         aria-disabled={controlAriaDisabled} onPointerDown={editSelection ? undefined : keepTextFocus}
         onClick={() => {
           if (disabled || styleDisabled || (editSelection && !hasSelection)) return;
+          setColorDraft(undefined);
           const error = onListChange(kind);
           if (editSelection) setFeedback(error ?? '');
         }}><Icon aria-hidden="true" /></button>)}
@@ -317,6 +362,9 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
         <span>Suivant</span>
       </button>}
     </div>
+    {textInk && colorDraft && <StickyColorControl target="text" activeColor={color === 'mixed' ? null : colorPreview ?? null}
+      externalTrigger={colorTrigger} panelId={colorPanelId} disabled={!available} open setOpen={open => { if (!open) setColorDraft(undefined); }}
+      onChoose={applyPaletteColor}/>}
     {onLinkChange && linkDraft && <form className="monapp-rich-text-link-editor" id={linkFormId} aria-label="Modifier le lien du texte"
       onSubmit={event => { event.preventDefault(); void saveLink(false); }} onKeyDown={event => {
         if (event.key !== 'Escape') return;

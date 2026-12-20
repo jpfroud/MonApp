@@ -2561,11 +2561,28 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (typeof style.lineHeight === 'string') editor.current.style.lineHeight = style.lineHeight;
       const toolbar = richToolbar.current?.firstElementChild;
       if (toolbar instanceof HTMLElement && typeof style.left === 'number' && typeof style.top === 'number') {
-        const x = clamp(style.left, 8, Math.max(8, width - toolbar.offsetWidth - 8));
+        const { topInset, bottomInset, leftInset, search } = selectionToolbarSize.current;
+        const edge = 8;
+        const sideSpace = `${leftInset}px`;
+        if (toolbar.style.getPropertyValue('--rich-toolbar-side-inset') !== sideSpace) toolbar.style.setProperty('--rich-toolbar-side-inset', sideSpace);
+        const minLeft = leftInset + edge;
+        const x = clamp(style.left, minLeft, Math.max(minLeft, width - toolbar.offsetWidth - edge));
+        const searchInset = search && x < search.right + edge && x + toolbar.offsetWidth > search.left - edge ? search.bottom : 0;
+        const minTop = Math.max(topInset, searchInset) + edge;
+        const maxBottom = height - bottomInset - edge;
+        const room = `${Math.max(0, Math.floor(maxBottom - minTop))}px`;
+        const resized = toolbar.style.getPropertyValue('--rich-toolbar-room') !== room;
+        if (resized) toolbar.style.setProperty('--rich-toolbar-room', room);
         const above = style.top - toolbar.offsetHeight - 8;
         const below = style.top + Number(style.height) + 8;
-        const y = clamp(above >= 8 ? above : below, 8, Math.max(8, height - toolbar.offsetHeight - 8));
+        const y = clamp(above >= minTop ? above : below, minTop, Math.max(minTop, maxBottom - toolbar.offsetHeight));
         toolbar.style.transform = `translate(${x}px, ${y}px)`;
+        if (resized && toolbar.contains(toolbar.ownerDocument.activeElement)) {
+          const visible = toolbar.getBoundingClientRect();
+          const focused = toolbar.ownerDocument.activeElement?.getBoundingClientRect();
+          if (focused && focused.bottom > visible.bottom) toolbar.scrollTop += focused.bottom - visible.bottom;
+          else if (focused && focused.top < visible.top) toolbar.scrollTop -= visible.top - focused.top;
+        }
       }
     }
     if (damage) context.restore();
@@ -3444,7 +3461,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useLayoutEffect(() => {
     const toolbar = selectionToolbar.current;
     const canvas = surface.current;
-    if ((!toolbar && !hasCommentPins) || !canvas) return;
+    if ((!toolbar && !hasCommentPins && !richToolbar.current) || !canvas) return;
     // A wider toolbar at the old coordinates can steal the second click before the next canvas paint.
     toolbar?.removeAttribute('data-positioned');
     const topControls = props.selectionToolbarTopBoundary?.current;
@@ -3460,9 +3477,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const topInset = topBounds?.height ? Math.max(0, topBounds.bottom - canvasBounds.top) : 0;
       const bottomInset = bottomBounds?.height ? Math.max(0, canvasBounds.bottom - bottomBounds.top) : 0;
       const leftInset = sideBounds?.width && sideBounds.height ? Math.max(0, Math.ceil(sideBounds.right - canvasBounds.left)) : 0;
-      selectionToolbarSize.current.leftInset = leftInset;
       const search = searchBounds?.width && searchBounds.height ? { left: searchBounds.left - canvasBounds.left,
         right: searchBounds.right - canvasBounds.left, bottom: searchBounds.bottom - canvasBounds.top } : undefined;
+      Object.assign(selectionToolbarSize.current, { topInset, bottomInset, leftInset, search });
       if (toolbar) {
         const sideSpace = `${leftInset}px`;
         if (toolbar.style.getPropertyValue('--selection-toolbar-side-inset') !== sideSpace) {
@@ -3488,7 +3505,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (sideControls) observer.observe(sideControls);
     measure();
     return () => observer.disconnect();
-  }, [selectionToolbarKey, hasCommentPins, props.selectionToolbarTopBoundary, props.selectionToolbarSearchBoundary, props.selectionToolbarBottomBoundary, props.selectionToolbarSideBoundary]);
+  }, [selectionToolbarKey, hasCommentPins, edit?.rich?.session, props.selectionToolbarTopBoundary, props.selectionToolbarSearchBoundary, props.selectionToolbarBottomBoundary, props.selectionToolbarSideBoundary]);
 
   useEffect(() => {
     if (interaction.current?.kind === 'erase' && (props.tool !== 'eraser' || !props.canEdit)) {
@@ -5011,7 +5028,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const toolbar = richToolbar.current;
     if (target instanceof Node && (target === editor.current || toolbar?.contains(target))) return true;
     // WebKit can report no focus target when a link action is pressed.
-    return target === null && toolbar?.firstElementChild?.hasAttribute('data-link-open') === true;
+    return target === null && Boolean(toolbar?.firstElementChild?.matches('[data-link-open], [data-color-palette-open]'));
   }
 
   async function saveAndContinueSticky() {
@@ -7324,7 +7341,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             }
           }}
         />
-        {edit.rich && <div ref={richToolbar} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+        {edit.rich && <div ref={richToolbar} className="monapp-canvas__rich-toolbar" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
           onBlur={event => {
             if (keepsRichEditorOpen(event.relatedTarget)) return;
             stopEditing(true);

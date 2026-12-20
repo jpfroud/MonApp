@@ -194,6 +194,13 @@ test('a typed text cell confirms stable row and column identities and paints its
     await page.keyboard.press('Enter');
     await expect(composer(edit)).toBeVisible();
     await applyBold(composer(edit), 'Retrouver');
+    const draft = composer(edit);
+    await draft.getByRole('combobox', { name: 'Couleur du texte', exact: true }).selectOption('palette');
+    const colors = draft.getByRole('group', { name: 'Couleur du texte', exact: true });
+    await button(colors, 'Couleur personnalisée').click();
+    await colors.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#345678');
+    await button(colors, 'Appliquer').click();
+    await expect(draft.locator('.table-rich-cell-preview').getByText('Retrouver', { exact: true })).toHaveCSS('color', 'rgb(52, 86, 120)');
     await page.locator('.breadcrumb-home').click();
     await expect(page.getByText('Enregistrez ou annulez le brouillon de texte avant de quitter le tableau.', { exact: true })).toBeVisible();
     await expect(composer(edit)).toBeVisible();
@@ -201,12 +208,13 @@ test('a typed text cell confirms stable row and column identities and paints its
     await expect(composer(edit)).toHaveCount(0);
     await expect(button(edit, 'Modifier la cellule B2')).toBeFocused();
     await expect(grid(view).getByText('Retrouver', { exact: true })).toHaveCSS('font-weight', '700');
+    await expect(grid(view).getByText('Retrouver', { exact: true })).toHaveCSS('color', 'rgb(52, 86, 120)');
     await expect(grid(view).getByText('Voisin intact', { exact: true })).toBeVisible();
     await expect(button(view, 'Modifier la cellule B2')).toHaveCount(0);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ objectId: object.id, expectedText: 'Retrouver la note', text: 'Retrouver la note', expectedTextFormat: null,
       rowId: sent[0].expectedTableFields.rowLayout.ids[0], columnId: sent[0].expectedTableFields.fields[1].id,
-      textFormat: { version: 1, label: { basis: 'Retrouver la note', runs: [{ start: 0, end: 9, bold: true }] } } });
+      textFormat: { version: 1, label: { basis: 'Retrouver la note', runs: [{ start: 0, end: 9, bold: true, color: '#345678' }] } } });
 
     const reloaded = await openGrid(reader, board.id, object.id);
     await expect(grid(reloaded).getByText('Retrouver', { exact: true })).toHaveCSS('font-weight', '700');

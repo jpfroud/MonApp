@@ -2409,7 +2409,8 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
   useLayoutEffect(() => {
     if (!formatOpen) return;
     const control = formatPanel.current?.querySelector<HTMLElement>(':is(button, select):enabled:not([aria-disabled="true"])');
-    (control ?? formatTrigger.current)?.focus({ preventScroll: true });
+    const toolbar = controls.current;
+    (control ?? formatTrigger.current)?.focus({ preventScroll: !toolbar || toolbar.scrollHeight <= toolbar.clientHeight });
   }, [formatOpen]);
 
   useEffect(() => {

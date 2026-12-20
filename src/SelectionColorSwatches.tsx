@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { ChevronDown, Palette } from 'lucide-react';
 import { canonicalFillColor } from './canvas-object-style';
 import { personalColorLimit, useAccountColorPalette } from './AccountColorPalette';
@@ -28,7 +28,19 @@ export function boardColorName(value: string) {
     ?? extendedBoardColorSwatches.find(swatch => swatch.value === color)?.label;
 }
 
-export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, target, propertyValue }: {
+function focusColorControl(control: HTMLElement | null | undefined, preventScroll: boolean) {
+  if (!control) return;
+  const toolbar = control.closest<HTMLElement>('.selection-formatting--member, .monapp-canvas__rich-toolbar > .monapp-rich-text-toolbar');
+  control.focus({ preventScroll: Boolean(toolbar) || preventScroll });
+  if (toolbar && toolbar.scrollHeight > toolbar.clientHeight) {
+    const visible = toolbar.getBoundingClientRect();
+    const target = control.getBoundingClientRect();
+    if (target.bottom > visible.bottom) toolbar.scrollTop += target.bottom - visible.bottom;
+    else if (target.top < visible.top) toolbar.scrollTop -= visible.top - target.top;
+  }
+}
+
+export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, target, propertyValue, externalTrigger, panelId }: {
   activeColor: string | null;
   onChoose: (color: string) => void;
   disabled?: boolean;
@@ -37,10 +49,14 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   open: boolean;
   setOpen: (open: boolean) => void;
   propertyValue?: string;
+  externalTrigger?: RefObject<HTMLElement | null>;
+  panelId?: string;
 }) {
   const inProperties = propertyValue !== undefined;
+  const preventScroll = !inProperties && !externalTrigger;
   const title = target === 'text' ? 'Couleur du texte' : inProperties ? 'Couleur' : target === 'shape' ? 'Couleur de remplissage' : multiple ? 'Couleur des post-it' : 'Couleur du post-it';
-  const id = useId();
+  const generatedId = useId();
+  const id = panelId ?? generatedId;
   const customId = useId();
   const moreId = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -75,8 +91,8 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
     }
     const target = panel.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:not(:disabled)')
       ?? panel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
-    target?.focus({ preventScroll: !inProperties });
-  }, [open, disabled, inProperties]);
+    focusColorControl(target, preventScroll);
+  }, [open, disabled, preventScroll]);
 
   useLayoutEffect(() => {
     if (custom || !restoreEditFocus.current) return;
@@ -85,24 +101,24 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
     if (!open || disabled || activeElement !== document.body && !panel.current?.contains(activeElement)) return;
     const target = editButton.current && !editButton.current.disabled ? editButton.current
       : manageButton.current && !manageButton.current.disabled ? manageButton.current : customButton.current;
-    target?.focus({ preventScroll: !inProperties });
-  }, [custom, open, disabled, inProperties]);
+    focusColorControl(target, preventScroll);
+  }, [custom, open, disabled, preventScroll]);
 
   useLayoutEffect(() => {
     if (!open || disabled || !more) return;
     const target = morePanel.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:not(:disabled)')
       ?? morePanel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
-    target?.focus({ preventScroll: !inProperties });
-  }, [open, disabled, more, inProperties]);
+    focusColorControl(target, preventScroll);
+  }, [open, disabled, more, preventScroll]);
 
   function closeMore() {
     setMore(false);
-    moreButton.current?.focus({ preventScroll: !inProperties });
+    focusColorControl(moreButton.current, preventScroll);
   }
 
   function close() {
     setOpen(false);
-    button.current?.focus({ preventScroll: !inProperties });
+    focusColorControl(externalTrigger?.current ?? button.current, preventScroll);
   }
 
   function choose(value: string) {
@@ -115,7 +131,7 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
     restoreEditFocus.current = Boolean(editingColor) && restoreFocus;
     setCustom(false);
     setEditingColor(undefined);
-    if (restoreFocus && !editingColor) customButton.current?.focus({ preventScroll: !inProperties });
+    if (restoreFocus && !editingColor) focusColorControl(customButton.current, preventScroll);
   }
 
   async function remember(value: string) {
@@ -132,8 +148,8 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
       setManagedColor(undefined);
       if (!next.length) {
         setManaging(false);
-        if (document.activeElement === document.body) customButton.current?.focus({ preventScroll: !inProperties });
-      } else if (document.activeElement === document.body) manageButton.current?.focus({ preventScroll: !inProperties });
+        if (document.activeElement === document.body) focusColorControl(customButton.current, preventScroll);
+      } else if (document.activeElement === document.body) focusColorControl(manageButton.current, preventScroll);
     }
   }
 
@@ -142,7 +158,7 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
     if (event.key === 'Tab') {
       // Check after native tab navigation. Pointer presses on neighbouring controls
       // must complete before an expanded palette changes the toolbar position.
-      const trigger = button.current;
+      const trigger = externalTrigger?.current ?? button.current;
       requestAnimationFrame(() => {
         if (!trigger?.isConnected) return;
         const active = trigger.ownerDocument.activeElement;
@@ -159,12 +175,12 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
       closeMore();
     } else if (managing && manageButton.current && event.currentTarget === panel.current) {
       setManaging(false);
-      manageButton.current?.focus({ preventScroll: !inProperties });
+      focusColorControl(manageButton.current, preventScroll);
     } else close();
   }
 
   return <>
-    <button ref={button} type="button" className={inProperties ? 'sticky-color-trigger button button-secondary' : 'sticky-color-trigger'}
+    {!externalTrigger && <button ref={button} type="button" className={inProperties ? 'sticky-color-trigger button button-secondary' : 'sticky-color-trigger'}
       aria-label={title} aria-description={description}
       title={title} aria-expanded={open} aria-controls={open ? id : undefined}
       disabled={!multiple && disabled} aria-disabled={multiple && disabled || undefined}
@@ -177,7 +193,7 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
         : <Palette size={16} aria-hidden="true"/>}
       {inProperties && <><span>{title}</span><span className="property-color-value">{propertyValue}</span></>}
       {(!inProperties || !disabled) && <ChevronDown size={12} aria-hidden="true"/>}
-    </button>
+    </button>}
     {open && <div ref={panel} id={id} className="sticky-colors-panel" role="group" aria-label={title} onKeyDown={handleKeys}>
       <div className="sticky-color-options">
         {!custom && <>
@@ -226,7 +242,7 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
           </div>}
         </div>}
         {custom && !disabled && <CustomFillEditor key={editingColor ? 'edit' : 'custom'} id={customId} activeColor={editingColor ?? activeColor}
-          inProperties={inProperties} choose={choose} editing={Boolean(editingColor)} busy={busy}
+          inProperties={!preventScroll} choose={choose} editing={Boolean(editingColor)} busy={busy}
           remember={palette ? remember : undefined} remembered={(value, closeEditor, restoreFocus) => {
             setManagedColor(value);
             if (closeEditor) closeCustom(restoreFocus);
@@ -265,7 +281,7 @@ function CustomFillEditor({ id, activeColor, inProperties, choose, editing = fal
   const draftGeneration = useRef(0);
   const value = normalizedHexFill(draft);
   useLayoutEffect(() => {
-    hexInput.current?.focus({ preventScroll: !inProperties });
+    focusColorControl(hexInput.current, !inProperties);
     hexInput.current?.select();
   }, [inProperties]);
 
@@ -285,7 +301,7 @@ function CustomFillEditor({ id, activeColor, inProperties, choose, editing = fal
       const activeElement = document.activeElement;
       const restoreFocus = activeElement === document.body || Boolean(form.current?.contains(activeElement));
       remembered?.(value, generation === draftGeneration.current, restoreFocus);
-    } else if (document.activeElement === document.body) hexInput.current.focus({ preventScroll: !inProperties });
+    } else if (document.activeElement === document.body) focusColorControl(hexInput.current, !inProperties);
   }
 
   return <form ref={form} id={id} className="sticky-color-custom-form" onSubmit={event => {

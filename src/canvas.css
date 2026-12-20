@@ -154,6 +154,10 @@
 
 .selection-formatting--member {
   flex-wrap: wrap;
+  max-block-size: var(--selection-toolbar-room, 320px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .selection-formatting__colors,
@@ -401,7 +405,7 @@
   font-size: .79rem;
 }
 
-.selection-text-format .monapp-rich-text-toolbar[data-link-open] {
+.selection-text-format .monapp-rich-text-toolbar:is([data-link-open], [data-color-palette-open]) {
   width: min(390px, 100%);
 }
 

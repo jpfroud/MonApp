@@ -10,6 +10,8 @@ Une éditrice ouvre le texte d’un post-it, sélectionne « quand même », cho
 
 Dans le composeur membre, **Couleur du texte** applique une encre à la plage sélectionnée. Les choix tiennent compte du fond du libellé. **Par défaut** retire la couleur explicite de la plage et reprend l’encre de l’objet en conservant ses liens et ses autres marques. [Couleur du texte dans Mural](https://support.mural.co/s/article/Update-text-formatting)
 
+Le choix **Palette et couleurs personnalisées** ouvre la même palette que celle des objets, depuis la mise en forme d’une plage ou d’un libellé complet et le composeur d’une cellule. Les cinq teintes adaptées au fond restent accessibles directement. Les 24 teintes usuelles, la saisie hexadécimale, le sélecteur visuel et les couleurs personnelles s’appliquent à la sélection. Mémoriser une nouvelle couleur modifie la palette du compte avant toute application au texte. En l’absence du service de palette personnelle, les couleurs usuelles et personnalisées sont disponibles. Une sélection ou un format changé pendant l’ouverture interrompt l’application. Échap rend le focus au choix de couleur. [Recette](../../tests/browser/canvas-rich-text-color.spec.mjs) · [Cellules](../../tests/browser/table-rich-cell.spec.mjs)
+
 **Essai indépendant** · Sur « C’est quand même pas mal », sélectionner au clavier une plage comprenant un caractère accentué, appliquer deux styles et changer la famille uniquement sur cette plage. Valider, rouvrir, annuler puis rétablir. Vérifier la distinction des styles, le texte exact et le maintien de la taille automatique ou choisie. Refaire une modification avec une composition IME et sélectionner une plage au toucher.
 
 ### US2 · Structurer des listes · P1

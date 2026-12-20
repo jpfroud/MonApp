@@ -96,6 +96,17 @@
 .monapp-rich-text-toolbar[data-style-clipboard],
 .monapp-rich-text-toolbar[data-text-color] { flex-wrap: wrap; }
 .monapp-rich-text-toolbar[data-link-open] { flex-wrap: wrap; width: min(390px, calc(100% - 16px)); }
+.monapp-rich-text-toolbar[data-color-palette-open] { flex-wrap: wrap; width: min(390px, calc(100% - 16px)); }
+.monapp-canvas__rich-toolbar > .monapp-rich-text-toolbar {
+  max-width: calc(100% - 16px - var(--rich-toolbar-side-inset, 0px));
+  max-block-size: var(--rich-toolbar-room, calc(100% - 16px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.monapp-rich-text-toolbar .sticky-colors-panel { min-width: 0; white-space: normal; }
+.monapp-rich-text-toolbar .sticky-colors-panel .selection-formatting__colors { flex-wrap: wrap; }
+.monapp-rich-text-toolbar .sticky-colors-panel .selection-formatting__color { min-width: 28px; min-height: 28px; }
 .monapp-rich-text-link-editor { flex: 1 0 100%; min-width: 0; border-top: 1px solid var(--border, #d6e0e0); padding: 6px; }
 .monapp-rich-text-link-editor label { display: grid; gap: 4px; font-size: .79rem; }
 .monapp-rich-text-link-editor input { min-width: 0; width: 100%; padding: 7px; border: 1px solid #bdc9d0; border-radius: 5px; }
