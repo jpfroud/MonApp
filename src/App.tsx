@@ -123,7 +123,7 @@ import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyC
   readClipboardScene, selectionPlainText, writeClipboardScene, type ClipboardScene } from './clipboard';
 import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
-import { readCanvasDockPlacement, readCanvasWheelMode, saveCanvasDockPlacement, saveCanvasWheelMode } from './canvas-navigation-settings';
+import { readCanvasDockPlacement, readCanvasStartupPanel, readCanvasWheelMode, saveCanvasDockPlacement, saveCanvasStartupPanel, saveCanvasWheelMode } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
 import { canonicalFillColor, canvasInk, colorInput, objectBodyFill } from './canvas-object-style';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
@@ -3411,7 +3411,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
   const [textStyleClipboard, setTextStyleClipboard] = useState<{ style: BoardRichTextStyleSample; scope: string; epoch: number } | null>(null);
   const compactBoard = useSyncExternalStore(subscribeToCompactBoard, isCompactBoard);
-  const [panel, setPanel] = useState<Panel | null>(() => isCompactBoard() ? null : 'outline');
+  const [canvasStartupPanel, setCanvasStartupPanel] = useState(() => readCanvasStartupPanel(user.id));
+  const [panel, setPanel] = useState<Panel | null>(() => isCompactBoard() || canvasStartupPanel === 'closed' ? null : 'outline');
   const outlineOpenedByUser = useRef(false);
   const preserveCanvasOrigin = useRef(false);
   const [canvasOnly, setCanvasOnly] = useState(false);
@@ -15289,6 +15290,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           <option value="left">À gauche</option>
         </select></label>
         <p className="field-hint">Sur un écran compact, la barre reste en bas pour laisser plus de place au tableau.</p>
+        <label>Volet droit à l’ouverture<select value={canvasStartupPanel} onChange={event => {
+          const next = event.currentTarget.value === 'closed' ? 'closed' : 'outline';
+          setCanvasStartupPanel(next);
+          saveCanvasStartupPanel(user.id, next);
+        }}>
+          <option value="outline">Plan du tableau</option>
+          <option value="closed">Volet fermé</option>
+        </select></label>
+        <p className="field-hint">Ce choix s’applique à la prochaine ouverture d’un tableau avec ce compte sur cet appareil.</p>
         <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => setDialog(null)}>Terminé</button></div>
       </div>
     </Dialog>}

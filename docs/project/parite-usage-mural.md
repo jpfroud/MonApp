@@ -2,6 +2,8 @@
 
 La recette de création et de manipulation sur le canevas est prioritaire. Les références Mural servent à identifier les choix disponibles et le nombre d’étapes pour les utiliser. L’interface de Canevif garde sa propre identité. Les critères de charge et d’installation du projet restent des conditions de livraison.
 
+Dans **Navigation du canevas**, chaque membre peut choisir l’ouverture des tableaux avec le volet droit fermé sur ordinateur. Le choix reste indépendant pour chaque compte sur le même appareil. La recherche, les commentaires et les propriétés s’ouvrent ensuite à la demande. [Recette](../../tests/browser/canvas-startup-panel.spec.mjs)
+
 ## Parcours prioritaire · Post-it et objets du canevas
 
 | Parcours | Comportement à prouver dans Canevif |
