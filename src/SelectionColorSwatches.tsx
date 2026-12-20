@@ -33,6 +33,8 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   const panel = useRef<HTMLDivElement>(null);
   const customButton = useRef<HTMLButtonElement>(null);
   const manageButton = useRef<HTMLButtonElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const restoreEditFocus = useRef(false);
   const [custom, setCustom] = useState(false);
   const [managing, setManaging] = useState(false);
   const [managedColor, setManagedColor] = useState<string>();
@@ -57,6 +59,16 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
     target?.focus({ preventScroll: !inProperties });
   }, [open, disabled, inProperties]);
 
+  useLayoutEffect(() => {
+    if (custom || !restoreEditFocus.current) return;
+    restoreEditFocus.current = false;
+    const activeElement = document.activeElement;
+    if (!open || disabled || activeElement !== document.body && !panel.current?.contains(activeElement)) return;
+    const target = editButton.current && !editButton.current.disabled ? editButton.current
+      : manageButton.current && !manageButton.current.disabled ? manageButton.current : customButton.current;
+    target?.focus({ preventScroll: !inProperties });
+  }, [custom, open, disabled, inProperties]);
+
   function close() {
     setOpen(false);
     button.current?.focus({ preventScroll: !inProperties });
@@ -68,10 +80,11 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
     close();
   }
 
-  function closeCustom() {
+  function closeCustom(restoreFocus = true) {
+    restoreEditFocus.current = Boolean(editingColor) && restoreFocus;
     setCustom(false);
     setEditingColor(undefined);
-    customButton.current?.focus({ preventScroll: !inProperties });
+    if (restoreFocus && !editingColor) customButton.current?.focus({ preventScroll: !inProperties });
   }
 
   async function remember(value: string) {
@@ -154,7 +167,7 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
           </div>
           {managing && managed && <div className="personal-color-actions">
             <button type="button" className="button button-secondary sticky-color-custom-action" disabled={disabled || busy}
-              aria-label={`Modifier la couleur ${managed}`} onClick={() => {
+              aria-label={`Modifier la couleur ${managed}`} ref={editButton} onClick={() => {
                 setEditingColor(managed);
                 setCustom(true);
               }}>Modifier</button>
@@ -169,11 +182,12 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
           }}>
           Couleur personnalisée
         </button>
-        {custom && !disabled && <CustomFillEditor key={editingColor ?? 'custom'} id={customId} activeColor={editingColor ?? activeColor}
+        {custom && !disabled && <CustomFillEditor key={editingColor ? 'edit' : 'custom'} id={customId} activeColor={editingColor ?? activeColor}
           inProperties={inProperties} choose={choose} editing={Boolean(editingColor)} busy={busy}
-          remember={palette ? remember : undefined} remembered={value => {
+          remember={palette ? remember : undefined} remembered={(value, closeEditor, restoreFocus) => {
             setManagedColor(value);
-            closeCustom();
+            if (closeEditor) closeCustom(restoreFocus);
+            else if (editingColor) setEditingColor(value);
           }} saveDisabled={value => colors.includes(value)
             || (editingColor ? !colors.includes(editingColor) : colors.length >= personalColorLimit)}/>}
         {message && <p className="personal-color-message" role="status">{message}</p>}
@@ -196,7 +210,7 @@ function CustomFillEditor({ id, activeColor, inProperties, choose, editing, reme
   choose: (value: string) => void;
   editing: boolean;
   remember?: (value: string) => Promise<boolean>;
-  remembered: (value: string) => void;
+  remembered: (value: string, closeEditor: boolean, restoreFocus: boolean) => void;
   busy: boolean;
   saveDisabled: (value: string) => boolean;
 }) {
@@ -204,6 +218,8 @@ function CustomFillEditor({ id, activeColor, inProperties, choose, editing, reme
   const [draft, setDraft] = useState(initialHex);
   const [sample, setSample] = useState(initialHex || boardColorSwatches[0].value);
   const hexInput = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const draftGeneration = useRef(0);
   const value = normalizedHexFill(draft);
   useLayoutEffect(() => {
     hexInput.current?.focus({ preventScroll: !inProperties });
@@ -211,6 +227,7 @@ function CustomFillEditor({ id, activeColor, inProperties, choose, editing, reme
   }, [inProperties]);
 
   function changeDraft(next: string) {
+    draftGeneration.current++;
     setDraft(next);
     const color = normalizedHexFill(next);
     if (color) setSample(color);
@@ -218,13 +235,17 @@ function CustomFillEditor({ id, activeColor, inProperties, choose, editing, reme
 
   async function saveColor() {
     if (!remember || busy || !value || saveDisabled(value)) return;
+    const generation = draftGeneration.current;
     const saved = await remember(value);
     if (!hexInput.current?.isConnected) return;
-    if (saved) remembered(value);
-    else if (document.activeElement === document.body) hexInput.current.focus({ preventScroll: !inProperties });
+    if (saved) {
+      const activeElement = document.activeElement;
+      const restoreFocus = activeElement === document.body || Boolean(form.current?.contains(activeElement));
+      remembered(value, generation === draftGeneration.current, restoreFocus);
+    } else if (document.activeElement === document.body) hexInput.current.focus({ preventScroll: !inProperties });
   }
 
-  return <form id={id} className="sticky-color-custom-form" onSubmit={event => {
+  return <form ref={form} id={id} className="sticky-color-custom-form" onSubmit={event => {
     event.preventDefault();
     if (!value) return;
     if (!editing) choose(value);

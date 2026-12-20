@@ -272,6 +272,52 @@ test('a late save keeps a later custom color draft intact', async ({ page }) => 
   } finally { releaseWrite(); }
 });
 
+for (const editing of [false, true]) {
+  test(`a late ${editing ? 'replacement' : 'addition'} keeps a newer draft in the same form`, async ({ page }) => {
+    await registerByApi(page, 'Brouillon de couleur');
+    const ownerId = await account(page);
+    const palettes = new Map(editing ? [[ownerId, { colors: ['#123456'], revision: 1 }]] : []), seen = [];
+    let releaseWrite;
+    const delayed = new Promise(resolve => { releaseWrite = resolve; });
+    await mockPalette(page, ownerId, palettes, seen, true, () => delayed);
+    const first = note(), id = await board(page, [first]);
+    try {
+      await open(page, id);
+      await select(page, first);
+      const palette = toolbar(page);
+      await button(palette, 'Couleur du post-it').press('Enter');
+      const custom = button(palette, 'Couleur personnalisée');
+      if (editing) {
+        await button(personal(palette), 'Gérer mes couleurs').click();
+        const modify = button(personal(palette), 'Modifier la couleur #123456');
+        await modify.click();
+        const initial = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+        await initial.press('Escape');
+        await expect(modify).toBeFocused();
+        await modify.press('Enter');
+      } else await custom.press('Enter');
+      const hex = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+      await hex.fill('#112233');
+      const commit = button(palette, editing ? 'Enregistrer' : 'Mémoriser dans mes couleurs');
+      await commit.click();
+      await expect.poll(() => seen.filter(entry => entry.method === 'PUT').length).toBe(1);
+      await hex.fill('#445566');
+      releaseWrite();
+      await expect(commit).toBeEnabled();
+      await expect(hex).toHaveValue('#445566');
+      await expect(hex).toBeFocused();
+      expect(palettes.get(ownerId)).toEqual({ colors: ['#112233'], revision: editing ? 2 : 1 });
+      await commit.click();
+      const saved = editing ? ['#445566'] : ['#112233', '#445566'];
+      await expect.poll(() => palettes.get(ownerId)).toEqual({ colors: saved, revision: editing ? 3 : 2 });
+      if (editing) await expect(button(personal(palette), 'Modifier la couleur #445566')).toBeFocused();
+      else await expect(custom).toBeFocused();
+      await expect(hex).toHaveCount(0);
+      expect((await snapshot(page, id)).objects[0].fill).toBe('#fff1a5');
+    } finally { releaseWrite(); }
+  });
+}
+
 test.describe('touch', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
