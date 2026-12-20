@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createStore } from '../../server/store.mjs';
@@ -123,6 +123,12 @@ test('rolling serves boards without palette DDL, activates the API during contro
   const backup = await temporary();
   await assert.rejects(migrateAccountColorPalette(db.path, backup.path), /retrait/);
   assert.equal(existsSync(backup.path), false);
+  const occupied = await temporary();
+  writeFileSync(occupied.path, 'Sauvegarde de recette existante');
+  await assert.rejects(migrateAccountColorPalette(db.path, occupied.path, { legacyDrained: true }), { code: 'EEXIST' });
+  assert.equal(readFileSync(occupied.path, 'utf8'), 'Sauvegarde de recette existante');
+  assert.equal((await call(app, user)).status, 404);
+  assert.equal((await request(app.url, '/api/ready')).status, 200);
   const [migration, ...writes] = await Promise.all([
     migrateAccountColorPalette(db.path, backup.path, { legacyDrained: true }),
     ...Array.from({ length: 6 }, (_, index) => request(app.url, '/api/boards', { cookie: user.cookie, method: 'POST', body: { name: `Pendant ${index}` } })),
