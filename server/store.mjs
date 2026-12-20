@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { accountColorPaletteSchema } from './account-color-palette-schema.mjs';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, invalid, isFormattingUpdate, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
@@ -547,14 +548,26 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       try {
         installSchema(reference, work => runTransaction(reference, work));
         if (readGrantSsoPolicies) reference.exec(organizationSsoPolicySchema);
+        const legacySchema = schemaDefinition(reference);
+        reference.exec(accountColorPaletteSchema);
+        const paletteSchema = schemaDefinition(reference);
         transaction(() => {
+          const installedSchema = schemaDefinition(db);
           if (db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal'
-            || schemaDefinition(db) !== schemaDefinition(reference)) throw rollingSchemaError();
+            || (installedSchema !== legacySchema && installedSchema !== paletteSchema)) throw rollingSchemaError();
           const schemaVersion = db.prepare('PRAGMA schema_version');
           const userVersion = db.prepare('PRAGMA user_version');
-          const expected = schemaVersion.get().schema_version;
+          let expected = schemaVersion.get().schema_version;
+          let hasPalette = installedSchema === paletteSchema;
           checkRollingVersion = () => {
-            if (schemaVersion.get().schema_version !== expected || userVersion.get().user_version !== 0) throw rollingSchemaError();
+            if (userVersion.get().user_version !== 0) throw rollingSchemaError();
+            const current = schemaVersion.get().schema_version;
+            if (current === expected) return;
+            // Admit exactly one known additive transition after the legacy server has drained.
+            // All other changes, including undoing this transition, still invalidate the store.
+            if (hasPalette || current !== expected + 1 || schemaDefinition(db) !== paletteSchema) throw rollingSchemaError();
+            expected = current;
+            hasPalette = true;
           };
           checkRollingVersion();
         }, 'DEFERRED');

@@ -1,0 +1,20 @@
+# Transition de schéma pour la palette personnelle
+
+Le paquet `55ff74e` exige un schéma physique identique à sa référence. Ajouter une table en sa présence invalide sa disponibilité. Le stockage de compte sera une table indépendante dans la même base. La sauvegarde et la restauration conservent leur archive SQLite monofichier et la clé étrangère garde le cycle de vie du compte.
+
+## Étape 1 — paquet de transition
+
+- Construire deux références SQLite privées à partir du schéma normal et des options actives. La seconde ajoute exclusivement `account_color_palettes` avec sa définition exacte dans [`server/account-color-palette-schema.mjs`](../../server/account-color-palette-schema.mjs). Admettre au démarrage roulant l'une ou l'autre, toujours en WAL et `user_version = 0`.
+- Au démarrage, ne créer aucune table supplémentaire sur un volume existant ou neuf. Aucune API de palette personnelle n'est ouverte à cette étape. Les choix de couleur actuels restent utilisables. Le paquet historique et le paquet de transition s'échangent les écritures et peuvent encore revenir l'un à l'autre sur la base historique.
+- Si un processus est déjà ouvert sur le schéma historique, le seul changement de schéma admis est un incrément unique de `schema_version` qui aboutit exactement à la seconde référence. Toute autre modification ou suppression de cette table après admission invalide les transactions soumises à la garde et la disponibilité. La vérification s'effectue dans la transaction avant l'écriture. La référence est liée aux options de l'instance comme auparavant.
+
+## Étape 2 — migration et service (à réaliser)
+
+- Avant d'activer la migration, qualifier et déployer le paquet de transition, puis vérifier le retrait effectif des processus de `55ff74e` et de toute version antérieure qui exige l'ancien schéma. Attendre la fin de la bascule et la sortie des réplicas. Faire une sauvegarde vérifiée du volume. Ce contrôle opérateur reste obligatoire. La présence d'un paquet compatible sur un volume ne prouve pas à elle seule le retrait des processus historiques.
+- Fournir un chemin de migration explicite qui crée exclusivement la table prévue dans une transaction et vérifie l'ancienne définition, la nouvelle définition et l'intégrité de la base. Ne jamais lancer cette DDL au démarrage roulant. La recette de l'étape 2 devra vérifier la continuité d'écritures pendant la migration dans une installation isolée de qualification.
+- Après migration, la version de repli roulante est le paquet de transition. `55ff74e` refuse correctement l'ouverture du schéma étendu. Ne pas supprimer la table pour revenir à ce paquet historique. Tant que la migration n'a pas été appliquée, le retour direct à `55ff74e` continue de fonctionner.
+- Une fois la table présente, la nouvelle API `GET /api/account/color-palette` renvoie `{ colors: string[], revision: number }`, avec `[]` et `0` pour un compte sans palette. `PUT` reçoit ces champs, vérifie la révision de manière atomique, retourne la nouvelle révision et refuse avec HTTP 409 un concurrent obsolète. La liste contient au plus 24 teintes distinctes `#rrggbb` minuscules. Les entrées invalides sont refusées. Les deux opérations exigent la session active et l'en-tête `X-MonApp-Account` égal au compte authentifié. La table est privée au compte et le service ne modifie aucun objet du tableau. Sur une version sans service ou base non migrée, le client doit conserver le sélecteur courant et ne pas annoncer un enregistrement inexistant.
+
+## Vérifications
+
+Les scénarios de [`rolling-database.test.mjs`](../../tests/product/rolling-database.test.mjs) couvrent les démarrages sans DDL, l'admission de la table exacte, les opérations de tableau après la transition, le redémarrage du paquet de transition, la sauvegarde et la restauration avec la table additionnelle et les refus des autres schémas. Le témoin historique utilise les sources exactes de `55ff74e` sur un volume synthétique partagé, puis ferme tous ses processus avant la création expérimentale de la table. Le déploiement, la commande de migration de l'étape 2, l'API et la recette fonctionnelle de la palette restent à réaliser.

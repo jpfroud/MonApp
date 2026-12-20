@@ -4,6 +4,8 @@ import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createStore } from '../../server/store.mjs';
+import { accountColorPaletteSchema } from '../../server/account-color-palette-schema.mjs';
+import { backupMonApp } from '../../scripts/backup.mjs';
 import { temporaryDatabase } from './support.mjs';
 
 const rolling = path => createStore(path, {}, {}, undefined, { rolling: true });
@@ -89,4 +91,80 @@ test('readiness handles closed and in-memory standalone stores', () => {
   assert.equal(store.isDatabaseReady(), true);
   store.close();
   assert.equal(store.isDatabaseReady(), false);
+});
+
+test('rolling bridge recognizes only the planned single additive palette table and keeps board writes available', async t => {
+  const { open, path } = await fixture(t);
+  createStore(path).close();
+  const db = open(file => new DatabaseSync(file));
+  const before = db.prepare('PRAGMA schema_version').get().schema_version;
+  const first = open(rolling);
+  const second = open(rolling);
+  assert.equal(first.isDatabaseReady(), true);
+  assert.equal(second.isDatabaseReady(), true);
+  assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'account_color_palettes'").get(), undefined);
+  assert.equal(db.prepare('PRAGMA schema_version').get().schema_version, before);
+
+  const account = first.createUser('Recette', 'palette@example.test', 'fixture');
+  const board = second.createBoard(account.id, 'Migration de recette');
+  const scope = second.snapshot(board.id, account.id).draftScope;
+  const op = text => ({ id: randomUUID(), kind: 'create',
+    object: { id: randomUUID(), type: 'sticky', text, x: 10, y: 20, w: 120, h: 100 } });
+  assert.equal(first.applyOperation(board.id, account.id, op('Avant'), scope).revision, 1);
+
+  // Simulate the separately authorized migration after the legacy server has drained.
+  db.exec(accountColorPaletteSchema);
+  assert.equal(db.prepare('PRAGMA schema_version').get().schema_version, before + 1);
+  assert.equal(first.isDatabaseReady(), true);
+  assert.equal(second.applyOperation(board.id, account.id, op('Après'), scope).revision, 2);
+  const rollback = open(rolling);
+  assert.equal(rollback.isDatabaseReady(), true);
+  assert.equal(rollback.snapshot(board.id, account.id).revision, 2);
+  assert.equal(rollback.applyOperation(board.id, account.id, op('Retour'), scope).revision, 3);
+  assert.deepEqual(first.snapshot(board.id, account.id).objects.map(note => note.text).sort(), ['Après', 'Avant', 'Retour']);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 0);
+
+  const colors = JSON.stringify(['#abcdef']);
+  db.prepare('INSERT INTO account_color_palettes (user_id, revision, colors) VALUES (?, ?, ?)').run(account.id, 1, colors);
+  const backup = await temporaryDatabase();
+  t.after(() => backup.close());
+  await backupMonApp(path, backup.path);
+  const restored = createStore(backup.path);
+  try { assert.equal(restored.snapshot(board.id, account.id).revision, 3); }
+  finally { restored.close(); }
+  const restoredDb = new DatabaseSync(backup.path, { readOnly: true });
+  try { assert.equal(restoredDb.prepare('SELECT colors FROM account_color_palettes WHERE user_id = ?').get(account.id).colors, colors); }
+  finally { restoredDb.close(); }
+
+  db.exec('DROP TABLE account_color_palettes');
+  assert.equal(first.isDatabaseReady(), false);
+  assert.throws(() => rollback.applyOperation(board.id, account.id, op('Interdit'), scope), incompatible);
+});
+
+test('rolling bridge refuses an imitation palette, extra DDL, or a skipped schema generation', async t => {
+  const scenarios = [
+    { name: 'imitation palette', sql: 'CREATE TABLE account_color_palettes (user_id TEXT PRIMARY KEY)', startup: false },
+    { name: 'extra table', sql: accountColorPaletteSchema + 'CREATE TABLE future (id INTEGER)', startup: false },
+    { name: 'skipped schema generations', sql: 'CREATE TABLE future (id INTEGER); DROP TABLE future;' + accountColorPaletteSchema, startup: true },
+    { name: 'unsupported user_version', sql: accountColorPaletteSchema + 'PRAGMA user_version = 1;', startup: false },
+  ];
+  for (const { name, sql, startup } of scenarios) {
+    await t.test(name, async child => {
+      const { open, path } = await fixture(child);
+      createStore(path).close();
+      const before = open(rolling);
+      const user = before.createUser('Recette', 'deny@example.test', 'fixture');
+      const board = before.createBoard(user.id, 'Refus');
+      const scope = before.snapshot(board.id, user.id).draftScope;
+      const operation = { id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'sticky', text: 'Interdit', x: 10, y: 20, w: 120, h: 100 } };
+      const db = open(file => new DatabaseSync(file));
+      db.exec(sql);
+      assert.equal(before.isDatabaseReady(), false);
+      assert.throws(() => before.applyOperation(board.id, user.id, operation, scope), incompatible);
+      assert.equal(db.prepare('SELECT revision FROM boards WHERE id = ?').get(board.id).revision, 0);
+      // A restarted process checks the exact physical schema, since no prior generation is known.
+      if (startup) assert.equal(open(rolling).isDatabaseReady(), true);
+      else assert.throws(() => rolling(path), incompatible);
+    });
+  }
 });
