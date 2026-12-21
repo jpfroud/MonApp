@@ -8826,6 +8826,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     enqueueOperations(stickyClearOperations(stickyClear), false, {
       stickyClear,
       accept: afterRevision => {
+        // The restored contents and the history controls must become current together.
+        publishScene();
         retire();
         const entry: HistoryEntry = { order: restoring && previous ? previous.order : order, undo: [], redo: [], atomic: true,
           afterRevision, stickyClear: { ...stickyClear, guard: { ...stickyClear.guard, observedRevision: afterRevision } } };
@@ -8843,7 +8845,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setNotice(message || 'Les post-it ont changé. La sélection est restée en place.');
       },
     });
-  }, [enqueueOperations, sync]);
+  }, [enqueueOperations, publishScene, sync]);
 
   const changeLayerStepHistory = useCallback((entry: HistoryEntry, action: 'undo' | 'redo') => {
     const command = entry.layerStep;

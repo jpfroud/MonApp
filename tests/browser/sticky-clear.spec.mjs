@@ -127,6 +127,38 @@ test('Ctrl et ⌘ + Retour arrière vident uniquement la note sélectionnée et 
   await expect.poll(async () => (await archive()).objects).toEqual([board.second]);
 });
 
+test('a confirmed undo publishes the restored contents before the next keyboard clear, even between animation frames', async ({ page }) => {
+  const board = await fixture(page);
+  const { before, archive, first } = board;
+  const { canvas, position } = await open(page, board);
+  const undo = button(page, 'Annuler (Ctrl+Z)');
+  await canvas.click({ position });
+  await canvas.press('Control+Backspace');
+  await expect.poll(archive).toEqual(emptied(before, 1, [first.id]));
+  await expect(undo).toBeEnabled();
+  await canvas.press('Shift+F10');
+  await expect(menu(page)).toBeVisible();
+  await expect(clear(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const native = window.requestAnimationFrame;
+    const held = [];
+    window.requestAnimationFrame = callback => native.call(window, time => held.push(() => callback(time)));
+    window.releaseRestoredNoteFrames = () => {
+      window.requestAnimationFrame = native;
+      held.splice(0).forEach(callback => callback());
+      delete window.releaseRestoredNoteFrames;
+    };
+  });
+  try {
+    await undo.click();
+    await expect.poll(archive).toEqual({ ...before, revision: before.revision + 2 });
+    await expect(undo).toBeDisabled();
+    await canvas.press('Meta+Backspace');
+    await expect.poll(archive).toEqual(emptied(before, 3, [first.id]));
+  } finally { await page.evaluate(() => window.releaseRestoredNoteFrames?.()); }
+});
+
 test('un changement puis son annulation pendant l’appui sur le menu invalident le lot', async ({ page, browser, baseURL }) => {
   const board = await fixture(page);
   const { before, archive } = board;

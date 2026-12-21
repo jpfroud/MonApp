@@ -24,6 +24,8 @@ Négocier `stickyClearBatches=1` et la capacité `stickyClearBatches: true` sur 
 
 Le scénario de perte de réponse couvre aussi l’entrée en séance avant le rejeu. Une indisponibilité temporaire ne retire plus la commande de l’historique. Le relâchement du modificateur avant Retour arrière et le déplacement du menu pendant l’appui disposent de tests de régression.
 
+La confirmation d’une annulation actualise immédiatement le contenu et l’historique dans la scène. Un nouveau raccourci de vidage fonctionne même entre deux rafraîchissements graphiques. Le scénario contrôlé retient les callbacks de rafraîchissement jusqu’au deuxième vidage et vérifie la révision persistée.
+
 ## Extension prévue · réactions du lot
 
 Le geste Mural du 10 décembre inclut aussi les réactions. Pour atteindre cette parité, proposer un vidage et une annulation atomiques du contenu et des réactions, y compris si le lot ne contient que des réactions. L'autorisation spécifique de vider l'ensemble des réactions appartient à l'éditeur qui peut vider la note dans son contexte courant. Les mutations individuelles restent personnelles et soumises aux droits existants. L'extension reste suspendue pendant les ateliers privés, les présentations et les répartitions de groupes, et exclut les copies liées et les cibles protégées. Garder les commentaires et les croquis.
