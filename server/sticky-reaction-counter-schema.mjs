@@ -20,7 +20,7 @@ const increment = row => `
 const counterSql = `CREATE TABLE IF NOT EXISTS ${stickyReactionCounterTable} (
     board_id TEXT NOT NULL,
     object_id TEXT NOT NULL,
-    created_revision INTEGER NOT NULL CHECK (created_revision >= 0),
+    created_revision INTEGER NOT NULL CHECK (created_revision BETWEEN -9007199254740991 AND 9007199254740991),
     counter INTEGER NOT NULL CHECK (counter BETWEEN 1 AND 9007199254740991),
     PRIMARY KEY (board_id, object_id, created_revision),
     FOREIGN KEY (board_id, object_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE

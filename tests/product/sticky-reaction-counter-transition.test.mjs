@@ -291,3 +291,33 @@ test('the exact historical binary works before transition; its v1 SQL remains co
   assert.equal(f.counter(), 2);
   assert.equal(f.scene().revision, f.createdRevision);
 });
+
+test('imported note incarnations remain valid before and after the counter transition and on author cascade', async t => {
+  const { db, first, second, owner, note } = await fixture(t);
+  const before = first.importBoard(owner.user.id, 'Import avant transition', [note]);
+  const importedGeneration = boardId => db.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?')
+    .get(boardId, note.id).created_revision;
+  const counters = boardId => db.prepare(`SELECT counter FROM ${stickyReactionCounterTable} WHERE board_id = ? AND object_id = ? AND created_revision = ?`)
+    .get(boardId, note.id, importedGeneration(boardId))?.counter ?? 0;
+  const mutate = (store, boardId, present) => store.stickyReactions.write(boardId, owner.user.id, owner.principal, note.id,
+    { kind: 'approve', present, createdRevision: importedGeneration(boardId) });
+  assert.ok(importedGeneration(before.id) < 0);
+  assert.equal(mutate(first, before.id, true).changed, true);
+  assert.equal(installStickyReactionCounterMigration(db), true);
+  assert.equal(counters(before.id), 0);
+  assert.equal(mutate(second, before.id, false).changed, true);
+  assert.equal(counters(before.id), 1);
+  assert.equal(mutate(first, before.id, true).changed, true);
+  assert.equal(counters(before.id), 2);
+  const after = second.importBoard(owner.user.id, 'Import après transition', [note]);
+  assert.ok(importedGeneration(after.id) < 0);
+  assert.equal(mutate(first, after.id, true).changed, true);
+  assert.equal(counters(after.id), 1);
+  const retiring = first.createUser('Compte synthétique', randomUUID() + '@example.test', 'fixture-unused');
+  db.prepare('INSERT INTO board_sticky_reactions VALUES (?, ?, ?, ?, ?)').run(after.id, note.id, importedGeneration(after.id), retiring.id, 'laugh');
+  assert.equal(counters(after.id), 2);
+  db.prepare('DELETE FROM users WHERE id = ?').run(retiring.id);
+  assert.equal(counters(after.id), 3);
+  assert.equal(first.isDatabaseReady(), true);
+  assert.equal(second.isDatabaseReady(), true);
+});
