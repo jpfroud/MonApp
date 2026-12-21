@@ -61,6 +61,21 @@ En mode classique, le démarrage de la version qui contient le service installe 
 
 ### Paquet de transition du verrou d’animation V3
 
-Le prochain paquet de transition reconnaît les empreintes exactes du schéma historique, de la palette activée et de la palette avec le déclencheur du verrou d’animation V3. Il continue à servir les verrous V2 et permet au propriétaire de retirer les protections de rectangle déjà présentes dans une base V3. Les commandes de pose de protections V3 et la migration du volume restent réservées à un paquet ultérieur. Une mise à jour roulante vers ce paquet de transition conserve le schéma physique installé.
+Le paquet de transition `816c342` reconnaît les empreintes exactes du schéma historique, de la palette activée et de la palette avec le déclencheur du verrou d’animation V3. Il continue à servir les verrous V2 et permet au propriétaire de retirer les protections de rectangle déjà présentes dans une base V3. Les commandes de pose de protections V3 et la migration du volume restent réservées à un paquet ultérieur. Une mise à jour roulante vers ce paquet de transition conserve le schéma physique installé.
 
 La qualification et le déploiement complet de ce paquet sont les prérequis du futur changement de déclencheur. Après cette activation future, ce paquet constituera le repli roulant qui respecte les protections V3 et permet leur retrait autorisé. Le retour vers un lecteur antérieur au paquet de transition ne sera plus compatible avec la base V3. Voir le [contrat des verrous V3](../../specs/001-tableau-collaboratif/facilitator-lock-v3-transition.md).
+
+
+### Activation des verrous d’animation V3 (version future)
+
+Cette procédure est utilisable seulement lorsque l’image immuable de transition capable de retirer les protections V3 a été publiée, déployée et qualifiée en repli sur le site. Vérifier la disponibilité de tous les processus roulants compatibles, la palette déjà activée sur chacun et le retrait effectif des processus incompatibles. Le responsable doit avoir éprouvé la restauration d'une sauvegarde, vérifié l'espace de stockage disponible et conserver le registre d'approbation de l'image de repli `facilitatorLock: sqlite-v3`. Les sessions et les tableaux continuent d'utiliser le volume partagé.
+
+Avec le même montage et le même compte de service dans le conteneur de la future version, exécuter la commande de maintenance explicite. Le chemin de sauvegarde désigne un nouveau fichier.
+
+```sh
+node scripts/migrate-facilitator-lock-v3.mjs --db "$MONAPP_DB" --backup /var/lib/monapp/monapp-avant-verrous-v3.sqlite --legacy-drained --rollback-ready
+```
+
+Les deux confirmations attestent ces contrôles opérateur. La commande vérifie l'exactitude du schéma, les revendications et l'intégrité, publie une sauvegarde SQLite monofichier et remplace le seul déclencheur d'admission sous transaction immédiate. Elle accepte une relance après succès en vérifiant la base V3. Si la sauvegarde existe après un échec avant activation, conserver ce fichier et choisir un nouveau chemin pour une tentative ultérieure. Le démarrage de l'application n'exécute pas cette migration.
+
+Le service roulant compatible observe la transition exacte et continue d’écrire. Une instance classique doit être arrêtée pour la commande explicite puis redémarrée afin de reconnaître V3. Le retour applicatif utilise l'image de transition V3, qui conserve les protections et permet au propriétaire de les lever. Un retour à V2 nécessite une opération hors ligne dédiée. Voir [le contrat de transition](../../specs/001-tableau-collaboratif/facilitator-lock-v3-transition.md).

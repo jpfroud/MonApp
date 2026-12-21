@@ -48,6 +48,7 @@ jobs:
             server/
             scripts/backup.mjs
             scripts/migrate-account-color-palette.mjs
+            scripts/migrate-facilitator-lock-v3.mjs
             scripts/check-classification-rollback.mjs
             scripts/managed-release-preflight.mjs
             scripts/prepare-facilitator-lock-return.mjs
@@ -71,7 +72,7 @@ jobs:
       - name: Vérifier le contenu de livraison
         run: |
           manifest=.local/build-record/sha256.txt
-          for file in dist/index.html server/index.mjs scripts/backup.mjs scripts/migrate-account-color-palette.mjs scripts/check-classification-rollback.mjs scripts/managed-release-preflight.mjs scripts/prepare-facilitator-lock-return.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml .local/build-record/sbom.json .local/build-record/build.json; do
+          for file in dist/index.html server/index.mjs scripts/backup.mjs scripts/migrate-account-color-palette.mjs scripts/migrate-facilitator-lock-v3.mjs scripts/check-classification-rollback.mjs scripts/managed-release-preflight.mjs scripts/prepare-facilitator-lock-return.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml .local/build-record/sbom.json .local/build-record/build.json; do
             test -f "$file"
             awk -v path="$file" 'substr($0, 67) == path { count++ } END { exit count != 1 }' "$manifest"
           done

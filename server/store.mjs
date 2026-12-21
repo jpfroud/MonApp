@@ -38,7 +38,7 @@ import { connectorAttachmentAnchor, connectorAttachmentChanged, connectorAttachm
 import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
 import { isSelectionLockTarget } from './sticky-lock-batch.mjs';
 import { createFacilitatorLocks, facilitatorLockClaimSchema, initializeFacilitatorLocks, inspectFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
-import { facilitatorLockV3 } from './facilitator-lock-contract.mjs';
+import { facilitatorLockV2, facilitatorLockV3 } from './facilitator-lock-contract.mjs';
 import { createFacilitatorLockBatches } from './facilitator-lock-batches.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
@@ -526,7 +526,7 @@ function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationS
 
 // Only the explicit maintenance command calls this operation on the shared database.
 // A reader/backup can use the same check without ever executing DDL on the inspected file.
-export function inspectAccountColorPaletteMigration(db, { requireWal = true } = {}) {
+function inspectExactMigrationSchema(db, requireWal) {
   const organizationSso = openOrganizationSsoPolicyRegistry(db, { allowEnforced: true, includeDisabled: true });
   const ranking = Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name = 'board_presentation_quiz_guest_run_uses'").get());
   const { legacySchema, paletteSchema, facilitatorV3Schema } = expectedRollingSchemas(ranking, Boolean(organizationSso));
@@ -534,7 +534,44 @@ export function inspectAccountColorPaletteMigration(db, { requireWal = true } = 
   if ((requireWal && db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal')
     || db.prepare('PRAGMA user_version').get().user_version !== 0
     || (installed !== legacySchema && installed !== paletteSchema && installed !== facilitatorV3Schema)) throw rollingSchemaError();
+  return { installed, legacySchema, paletteSchema, facilitatorV3Schema };
+}
+
+export function inspectAccountColorPaletteMigration(db, { requireWal = true } = {}) {
+  const { installed, legacySchema, paletteSchema } = inspectExactMigrationSchema(db, requireWal);
   return { hasPalette: installed !== legacySchema, paletteSchema };
+}
+
+export function inspectFacilitatorV3Migration(db, { requireWal = true } = {}) {
+  const { installed, paletteSchema, facilitatorV3Schema } = inspectExactMigrationSchema(db, requireWal);
+  if (installed !== paletteSchema && installed !== facilitatorV3Schema) throw rollingSchemaError();
+  const hasV3 = installed === facilitatorV3Schema;
+  const { contract } = inspectFacilitatorLocks(db);
+  if (contract !== (hasV3 ? facilitatorLockV3 : facilitatorLockV2)) throw rollingSchemaError();
+  return { hasV3, facilitatorV3Schema };
+}
+
+function requireMigrationIntegrity(db) {
+  const integrity = db.prepare('PRAGMA quick_check').all();
+  if (integrity.length !== 1 || integrity[0].quick_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
+    throw Object.assign(new Error('La base SQLite ne passe pas le contrôle d’intégrité.'), { code: 'sqlite_integrity_failed' });
+  }
+}
+
+export function installFacilitatorV3Migration(db) {
+  return runTransaction(db, () => {
+    const { hasV3, facilitatorV3Schema } = inspectFacilitatorV3Migration(db);
+    requireMigrationIntegrity(db);
+    if (hasV3) return false;
+    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
+    db.exec(`DROP TRIGGER facilitator_lock_claim_checked;\n${facilitatorLockClaimSchema(facilitatorLockV3)}`);
+    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + 2
+      || schemaDefinition(db) !== facilitatorV3Schema) throw rollingSchemaError();
+    const { contract, requiresV3 } = inspectFacilitatorLocks(db);
+    if (contract !== facilitatorLockV3 || requiresV3) throw rollingSchemaError();
+    requireMigrationIntegrity(db);
+    return true;
+  });
 }
 
 export function installAccountColorPaletteMigration(db) {
