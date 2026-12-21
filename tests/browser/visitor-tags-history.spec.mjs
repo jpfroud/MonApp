@@ -328,3 +328,100 @@ test('the contour bridge restores a previous absent stroke and hides the head fr
     ]);
   });
 });
+
+test('guest contour palette preserves fill, supports the keyboard and recovers a lost confirmation', async ({ browser }) => {
+  let armed = false;
+  let committed;
+  let duplicate;
+  function intercept(request, response) {
+    const path = new URL(request.url, 'https://localhost').pathname;
+    if (path === '/api/visitors/board' && committed) delete request.headersDistinct['x-monapp-visitor-sticky-stroke'];
+    if (path !== '/api/visitors/notes' || request.method !== 'POST' || !armed) return;
+    const { writeHead, end } = response;
+    const loseReceipt = !committed;
+    response.writeHead = function (status, ...args) {
+      return writeHead.call(this, loseReceipt && status === 200 ? 503 : status, ...args);
+    };
+    response.end = function (body, ...args) {
+      const receipt = JSON.parse(String(body));
+      if (loseReceipt && receipt.operationId) {
+        committed = receipt;
+        return end.call(this, '{"code":"fixture_unconfirmed"}', ...args);
+      }
+      if (receipt.duplicate) duplicate = receipt;
+      return end.call(this, body, ...args);
+    };
+  }
+  await visitTags(browser, async ({ guest, canvas, scene, writes, note }) => {
+    const trigger = button(guest, 'Couleur du contour');
+    const palette = guest.getByRole('group', { name: 'Couleur du contour', exact: true });
+    await trigger.press('Enter');
+    await expect(button(palette, 'Appliquer la couleur Bleu')).toBeVisible();
+    await button(palette, 'Appliquer la couleur Bleu').press('Enter');
+    await expect.poll(async () => (await scene())[0].stroke).toBe('#cbdcfa');
+    await expect(trigger).toBeFocused();
+    expect((await scene())[0].color).toBe(note.color);
+    expect((await scene())[0].fill).toBe(note.fill);
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => Object.hasOwn((await scene())[0], 'stroke')).toBe(false);
+    await expect(button(guest, 'Rétablir')).toBeEnabled();
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene())[0].stroke).toBe('#cbdcfa');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await canvas.press('Shift+F10');
+    await guest.getByRole('menuitem', { name: 'Couleur du contour', exact: true }).press('Enter');
+    await button(palette, 'Couleur personnalisée').press('Enter');
+    const hex = palette.getByRole('textbox', { name: 'Hexadécimal' });
+    await expect(hex).toBeFocused();
+    await hex.fill('#234567');
+    armed = true;
+    await button(palette, 'Appliquer').press('Enter');
+    await expect.poll(async () => (await scene())[0].stroke).toBe('#234567');
+    const retry = button(guest, 'Réessayer l’enregistrement');
+    await expect(retry).toBeEnabled();
+    await expect(trigger).toHaveCount(0);
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    expect(duplicate).toMatchObject({ operationId: committed.operationId, revision: committed.revision, duplicate: true });
+    const placements = writes.filter(command => command.stickyAppearanceField === 'stroke' && command.kind === 'update');
+    expect(placements).toHaveLength(3);
+    expect(placements[1]).toEqual(placements[2]);
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => (await scene())[0].stroke).toBe('#cbdcfa');
+  }, false, intercept);
+});
+
+test('contour controls fit a guest phone toolbar and palette', async ({ browser }) => {
+  await visitTags(browser, async ({ guest, scene }) => {
+    const actions = guest.getByRole('group', { name: 'Actions du post-it' });
+    const rows = await actions.evaluate(element => new Set(Array.from(element.querySelectorAll('button'), item => item.getBoundingClientRect())
+      .filter(box => box.width > 0).map(box => Math.round(box.top + box.height / 2))).size);
+    expect(rows).toBe(1);
+    await button(guest, 'Couleur du contour').tap({ timeout: 5000 });
+    const palette = guest.getByRole('group', { name: 'Couleur du contour', exact: true });
+    await expect.poll(async () => {
+      const box = await palette.boundingBox({ timeout: 5000 });
+      return Boolean(box && box.x >= 0 && box.x + box.width <= 390);
+    }).toBe(true);
+    await button(palette, 'Appliquer la couleur Bleu').tap({ timeout: 5000 });
+    await expect.poll(async () => (await scene())[0].stroke).toBe('#cbdcfa');
+  }, true);
+});
+
+test('the exact contour bridge offers compensation but does not advertise placement', async ({ browser }) => {
+  test.skip(!process.env.MONAPP_VISITOR_COLOR_PREVIOUS_SERVER, 'Run against the exact V13 contour bridge server.');
+  await visitTags(browser, async ({ database, boardId, note, guest, scene }) => {
+    await expect(button(guest, 'Couleur du contour')).toHaveCount(0);
+    seedAppearanceHistory(database.path, boardId, note, '#234567', 'stroke');
+    await guest.reload();
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await expect(button(guest, 'Couleur du contour')).toHaveCount(0);
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => Object.hasOwn((await scene())[0], 'stroke')).toBe(false);
+    await expect(button(guest, 'Rétablir')).toBeEnabled();
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene())[0].stroke).toBe('#234567');
+  });
+});

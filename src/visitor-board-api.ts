@@ -10,6 +10,7 @@ export interface VisitorNotePermission {
   connectorAnchor?: true;
   removable?: true;
   tagsWritable?: true;
+  strokeWritable?: true;
 }
 
 export interface VisitorNoteComment {
@@ -73,6 +74,7 @@ export interface VisitorSnapshot {
     noteRemoval?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyTagsHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyStrokeHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };
+    stickyStroke?: true;
     stickyTags?: true;
     pen?: { writable: boolean; history: Record<VisitorNoteHistoryAction, boolean> };
     freeText?: {

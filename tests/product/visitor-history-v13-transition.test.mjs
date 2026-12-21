@@ -492,12 +492,14 @@ test('the stroke bridge compensates only the negotiated contour field and recove
   }
   const both = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true };
   const view = (store, caps = both) => tagSnapshot(f, store, caps);
+  const bridgePath = process.env.MONAPP_VISITOR_STROKE_BRIDGE_STORE;
+  const bridge = bridgePath && f.openStore((await import(pathToFileURL(bridgePath).href)).createStore);
   assert.equal(view(first).snapshot.contribution.stickyStroke, undefined);
   assert.equal(view(first).snapshot.contribution.stickyStrokeHistory.history.undo, true);
   assert.equal(view(first, {}).snapshot.contribution.history.undo, null);
   const before = f.state(first);
   assert.equal(write(second, command).duplicate, true);
-  assert.throws(() => write(second, { ...command, id: randomUUID() }), { code: 'visitor_note_stroke_unavailable' });
+  if (bridge) assert.throws(() => write(bridge, { ...command, id: randomUUID() }), { code: 'visitor_note_stroke_unavailable' });
   assert.throws(() => write(second, { ...command, patch: { stroke: '#ffffff' } }), { code: 'visitor_operation_conflict' });
   assert.equal(f.state(first).revision, before.revision);
   const scope = before.draftScope;
@@ -535,4 +537,53 @@ test('the previous exact tags binary masks the stroke head and keeps its compati
   assert.equal(current.snapshot.contribution.stickyStrokeHistory.history.undo, true);
   assert.equal(f.state(old).objects[0].stroke, '#123456');
   assert.equal(f.state(old).objects[0].x, 0);
+});
+
+const exactStrokeBridge = process.env.MONAPP_VISITOR_STROKE_BRIDGE_STORE;
+test('visitor contour placement negotiates separately, checks CAS and survives the exact replay bridge and backup', { skip: !exactStrokeBridge }, async t => {
+  const { createStore: replayBridge } = await import(pathToFileURL(exactStrokeBridge).href);
+  const f = await fixture(t);
+  const { first, second, owner, board, note, created } = f;
+  const caps = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true, stickyStroke: true };
+  const decode = value => visitorNoteOperation(value, ...Array(11).fill(false), true, true);
+  const newColor = (before, after) => decode({ id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedCreatedRevision: created.createdRevision, stickyAppearanceField: 'stroke', expected: { stroke: before }, patch: { stroke: after } });
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  assert.equal(tagSnapshot(f, first, caps).snapshot.contribution.stickyStroke, undefined);
+  const initial = newColor(null, '#123456');
+  assert.throws(() => write(first, initial), { code: 'visitor_note_stroke_unavailable' });
+  assert.throws(() => newColor(null, 'red'));
+  installVisitorHistoryV13Migration(f.db);
+  const projection = tagSnapshot(f, first, caps);
+  assert.equal(projection.snapshot.contribution.stickyStroke, true);
+  assert.equal(projection.snapshot.contribution.notes[0].strokeWritable, true);
+  const receipt = write(first, initial);
+  assert.equal(write(second, initial).duplicate, true);
+  assert.equal(f.state(first).objects[0].stroke, '#123456');
+  assert.equal(f.state(first).objects[0].color, undefined);
+  assert.throws(() => write(second, newColor(null, '#ffffff')), { code: 'visitor_note_changed' });
+  const old = f.openStore(replayBridge);
+  assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyStroke, undefined);
+  assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyStrokeHistory.history.undo, true);
+  assert.equal(write(old, initial).duplicate, true);
+  assert.throws(() => write(old, newColor('#123456', '#aaaaaa')), { code: 'visitor_note_stroke_unavailable' });
+  const scope = f.state(first).draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: true } }, scope);
+  assert.throws(() => write(second, newColor('#123456', '#aaaaaa')), { code: 'visitor_note_stroke_unavailable' });
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: false } }, scope);
+  const backupPath = f.archive('v13-stroke-active');
+  const { backupMonApp } = await import('../../scripts/backup.mjs');
+  await backupMonApp(f.path, backupPath);
+  const restored = replayBridge(backupPath, {}, {}, undefined, options);
+  try {
+    assert.equal(write(restored, initial).duplicate, true);
+    const history = kind => decode({ id: randomUUID(), kind, targetOperationId: receipt.operationId, stickyAppearanceField: 'stroke' });
+    write(restored, history('undo'));
+    assert.equal(Object.hasOwn(f.state(restored).objects[0], 'stroke'), false);
+    write(restored, history('redo'));
+    assert.equal(f.state(restored).objects[0].stroke, '#123456');
+  } finally { restored.close(); }
 });

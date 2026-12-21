@@ -802,13 +802,13 @@ export function createMonAppServer({
           shapeColors: visitorShapeColorsCapability(request), connectors: visitorConnectorsCapability(request),
           connectorStyles: visitorConnectorStylesCapability(request), noteRemoval: visitorNoteRemovalCapability(request), pen: visitorPenCapability(request),
           roundNotes: visitorRoundNotesCapability(request), freeTextStyle: visitorFreeTextStyleCapability(request),
-          stickyTagsHistory: visitorStickyTagsHistoryCapability(request), stickyTags: visitorStickyTagsCapability(request), stickyStrokeHistory: visitorStickyStrokeHistoryCapability(request) };
+          stickyTagsHistory: visitorStickyTagsHistoryCapability(request), stickyTags: visitorStickyTagsCapability(request), stickyStrokeHistory: visitorStickyStrokeHistoryCapability(request), stickyStroke: visitorStickyStrokeCapability(request) };
         if (channel && version === null) {
           if (!visitorLive) throw new RequestError(409, 'visitor_projection_channel_unavailable', 'Reconnectez le flux de ce tableau.');
           return json(response, 200, visitorLive.snapshotForProjection(channel, sessionHash, linkId, caps));
         }
         return json(response, 200, store.visitorLinks.snapshot(sessionHash, version, linkId, caps.freeText, caps.basicShapes,
-          caps.shapeColors, caps.connectors, caps.connectorStyles, caps.noteRemoval, caps.pen, caps.roundNotes, caps.freeTextStyle, caps.stickyTagsHistory, caps.stickyTags, caps.stickyStrokeHistory));
+          caps.shapeColors, caps.connectors, caps.connectorStyles, caps.noteRemoval, caps.pen, caps.roundNotes, caps.freeTextStyle, caps.stickyTagsHistory, caps.stickyTags, caps.stickyStrokeHistory, caps.stickyStroke));
       }
       if (method === 'POST' && path === '/api/visitors/notes' && visitorContributionEnabled) {
         requireCanonicalOrigin(request, visitorOrigin);

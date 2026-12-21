@@ -17,7 +17,7 @@ import { createWorkshopTools, hasWorkshopMixedTypes, initializeWorkshopTools, is
 import { createStickyReactions, stickyReactionsSchema } from './sticky-reactions.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStickyTagTarget, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStyledConnector,
-  visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags, visitorStickyTagsValues }
+  visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags, visitorStickyTagsValues, visitorStickyStrokeValues }
   from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
@@ -2341,6 +2341,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (signature(prior) === signature(values.patch.tags)) throw invalid('Les étiquettes sont déjà à jour.');
       return commitVisitorScene(session, { id, kind: 'update', objectId, patch: values.patch },
         expectedCreatedRevision, { tags: prior }, 'tags');
+    }
+    if (stickyAppearanceField === 'stroke') {
+      const object = readVisitorStickyTagTarget(boardId, objectId, expectedCreatedRevision, 'stroke');
+      const values = visitorStickyStrokeValues(expected, patch);
+      const prior = object.stroke ?? null;
+      if (prior !== values.expected.stroke) throw new RequestError(409, 'visitor_note_changed', 'Le contour a changé depuis votre dernière lecture.');
+      if (prior === values.patch.stroke) throw invalid('Le contour est déjà à jour.');
+      return commitVisitorScene(session, { id, kind: 'update', objectId, patch: values.patch }, expectedCreatedRevision, { stroke: prior }, 'stroke');
     }
     if (request.kind === 'delete' && request.removeNote === true) return removeVisitorNote(session, id, objectId, expectedCreatedRevision);
     if (connectorField) {

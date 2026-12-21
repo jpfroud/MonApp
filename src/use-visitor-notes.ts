@@ -16,12 +16,12 @@ import type { VisitorLiveConnection } from './use-visitor-live';
 type NoteFields = { text: string } | { x: number; y: number };
 type ColorFields = { color: string | null; fill: string | null };
 type ShapeColorExpected = { fill: string | null } | { stroke: string | null };
-type NoteExpected = NoteFields | ColorFields | ShapeColorExpected | CanvasNoteGeometry | BoardNoteTextStylePatch | { tags: string[] | null };
+type NoteExpected = NoteFields | ColorFields | ShapeColorExpected | CanvasNoteGeometry | BoardNoteTextStylePatch | { tags: string[] | null } | { stroke: string | null };
 type NotePatch = NoteFields | { color: string } | { fill: string } | { stroke: string } | CanvasNoteGeometry | BoardNoteTextStylePatch | { tags: string[] };
 type NoteStyleCapability = 'noteColor' | 'noteTextStyle' | 'freeTextStyle';
 type NoteStyleTarget = { id: string; scope: string; generation: CanvasNoteGeneration; connectionEpoch: symbol; objectType?: 'text' };
 type NoteColorTarget = NoteStyleTarget & { colors: { color: string | null; fill: string | null } };
-export type VisitorStickyTagsTarget = { id: string; scope: string; generation: number; connectionEpoch: symbol };
+export type VisitorStickyAppearanceTarget = { id: string; scope: string; generation: number; connectionEpoch: symbol };
 
 function isVisitorHexColor(value: unknown): value is string {
   return typeof value === 'string' && value.length === 7 && /^#[0-9a-f]{6}$/iu.test(value);
@@ -34,7 +34,7 @@ type VisitorCreation = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'> &
     | { type: VisitorBasicShapeType; stroke: string; fill: string; shape?: BoardObject['shape'] }
     | { type: 'pen'; points: NonNullable<BoardObject['points']>; color: string; strokeWidth: number });
 type VisitorCommandTarget = { objectType?: VisitorObjectType; freeTextStyle?: true; shapeColor?: VisitorShapeColor; connectorField?: VisitorConnectorField; removeNote?: true; stickyAppearanceField?: 'tags' | 'stroke' };
-type NegotiatedCapability = 'freeText' | 'freeTextStyle' | 'basicShapes' | 'shapeColors' | 'connectors' | 'connectorStyles' | 'noteRemoval' | 'pen' | 'roundNotes' | 'stickyTagsHistory' | 'stickyTags' | 'stickyStrokeHistory';
+type NegotiatedCapability = 'freeText' | 'freeTextStyle' | 'basicShapes' | 'shapeColors' | 'connectors' | 'connectorStyles' | 'noteRemoval' | 'pen' | 'roundNotes' | 'stickyTagsHistory' | 'stickyTags' | 'stickyStrokeHistory' | 'stickyStroke';
 type NoteCommand = { id: string; kind: 'create'; object: VisitorCreation }
   | ({ id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch } & VisitorCommandTarget);
 type RichTextCommand = { id: string; kind: 'rich-text'; objectId: string; expectedCreatedRevision: number;
@@ -119,7 +119,7 @@ function objectCapability(objectType: VisitorObjectType) {
 function commandCapability({ objectType, freeTextStyle, shapeColor, connectorField, removeNote, roundCreation, stickyAppearanceField, kind }: VisitorCommandTarget & { roundCreation?: true; kind?: string }): NegotiatedCapability | undefined {
   if (roundCreation) return 'roundNotes';
   if (stickyAppearanceField === 'tags') return kind === 'note' ? 'stickyTags' : 'stickyTagsHistory';
-  if (stickyAppearanceField === 'stroke') return 'stickyStrokeHistory';
+  if (stickyAppearanceField === 'stroke') return kind === 'note' ? 'stickyStroke' : 'stickyStrokeHistory';
   if (freeTextStyle) return 'freeTextStyle';
   if (removeNote) return 'noteRemoval';
   if (connectorField) return 'connectorStyles';
@@ -131,6 +131,8 @@ function pendingCapability(entry: Pending, snapshot: VisitorSnapshot | null) {
   // An entry without a command has never been sent and still needs the placement capability.
   if (entry.kind === 'note' && entry.stickyAppearanceField === 'tags' && entry.command?.kind === 'update'
       && !hasCapability(snapshot, 'stickyTags')) return 'stickyTagsHistory';
+  if (entry.kind === 'note' && entry.stickyAppearanceField === 'stroke' && entry.command?.kind === 'update'
+      && !hasCapability(snapshot, 'stickyStroke')) return 'stickyStrokeHistory';
   return commandCapability(entry);
 }
 
@@ -600,7 +602,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       original: { generation: target.generation, values, patch } });
   }
 
-  function stickyTagsTarget(id: string): VisitorStickyTagsTarget | undefined {
+  function stickyTagsTarget(id: string): VisitorStickyAppearanceTarget | undefined {
     if (!freshCapability(snapshot, connection, snapshotRead, 'stickyTags') || !connection) return;
     const permission = snapshot?.contribution?.notes.find(note => note.id === id && note.tagsWritable);
     if (permission) return { id, scope: connection.scope, generation: permission.createdRevision, connectionEpoch: connection.epoch };
@@ -610,7 +612,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     return entries.some(entry => entry.kind === 'note' && entry.stickyAppearanceField === 'tags' && entry.objectId === id);
   }
 
-  function changeStickyTags(target: VisitorStickyTagsTarget, next: string[], expected: string[], accept?: () => void) {
+  function changeStickyTags(target: VisitorStickyAppearanceTarget, next: string[], expected: string[], accept?: () => void) {
     const state = runtime.current;
     if (writeScope() !== target.scope || state.connection?.epoch !== target.connectionEpoch || !canWriteCapability('stickyTags')
       || !state.snapshot?.contribution?.notes.some(note => note.id === target.id && note.createdRevision === target.generation && note.tagsWritable)
@@ -620,6 +622,29 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const operation = { id: crypto.randomUUID(), kind: 'update' as const, objectId: target.id, patch: { tags: next } };
     return enqueue({ kind: 'note', operation, objectId: target.id, scope: target.scope, stickyAppearanceField: 'tags', acceptTags: accept,
       original: { generation: target.generation, values: { tags: current.tags ?? null }, patch: { tags: next } } });
+  }
+
+  function stickyStrokeTarget(id: string): (VisitorStickyAppearanceTarget & { before: string | null }) | undefined {
+    if (!freshCapability(snapshot, connection, snapshotRead, 'stickyStroke') || !connection) return;
+    const permission = snapshot?.contribution?.notes.find(note => note.id === id && note.strokeWritable);
+    const object = snapshot?.objects.find(item => item.id === id);
+    if (permission && object) return { id, scope: connection.scope, generation: permission.createdRevision,
+      connectionEpoch: connection.epoch, before: object.stroke ?? null };
+  }
+
+  function changeStickyStroke(target: VisitorStickyAppearanceTarget & { before: string | null }, color: string) {
+    const state = runtime.current;
+    if (!isVisitorHexColor(color) || writeScope() !== target.scope || state.connection?.epoch !== target.connectionEpoch
+      || !canWriteCapability('stickyStroke')
+      || !state.snapshot?.contribution?.notes.some(note => note.id === target.id && note.createdRevision === target.generation && note.strokeWritable)
+      || state.entries.some(entry => entry.kind !== 'history' && entry.objectId === target.id)) return false;
+    const current = state.snapshot.objects.find(object => object.id === target.id && object.type === 'sticky' && !object.locked && !object.groupId);
+    if (!current || (current.stroke ?? null) !== target.before) return false;
+    if (target.before === color) return true;
+    const patch = { stroke: color };
+    const operation = { id: crypto.randomUUID(), kind: 'update' as const, objectId: target.id, patch };
+    return enqueue({ kind: 'note', operation, objectId: target.id, scope: target.scope, stickyAppearanceField: 'stroke',
+      original: { generation: target.generation, values: { stroke: target.before }, patch } });
   }
 
   function resizeTarget(id: string): CanvasNoteResizeTarget | undefined {
@@ -760,12 +785,13 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const freeTextStyleConflict = entry.kind === 'note' && entry.freeTextStyle && entry.original
       && error.status === 409 && error.code === 'visitor_note_changed' ? Object.keys(entry.original.patch)[0] : undefined;
     const freeTextStyleUnavailable = entry.freeTextStyle && error.code === 'visitor_free_text_style_unavailable';
-    const tagsConflict = entry.stickyAppearanceField === 'tags' && (error.status === 403 || error.code === 'visitor_note_changed' || error.code === 'visitor_note_tags_unavailable');
+    const appearanceConflict = entry.stickyAppearanceField && (error.status === 403 || error.code === 'visitor_note_changed'
+      || error.code === 'visitor_note_tags_unavailable' || error.code === 'visitor_note_stroke_unavailable');
     const rejected = state.entries.filter(item => item.kind !== 'history' && item.objectId === entry.objectId && !item.receipt
       && (!shapeValueConflict || (item.objectType === entry.objectType && item.shapeColor === entry.shapeColor))
       && (!freeTextStyleConflict || item.kind === 'note' && item.freeTextStyle && item.original && Object.hasOwn(item.original.patch, freeTextStyleConflict))
       && (!freeTextStyleUnavailable || item.freeTextStyle)
-      && (!tagsConflict || item.stickyAppearanceField === 'tags')
+      && (!appearanceConflict || item.stickyAppearanceField === entry.stickyAppearanceField)
       && (!connectorValueConflict || item.connectorField === entry.connectorField));
     const text = latestPendingText(rejected.filter(item => item.kind === 'note'));
     if (text !== undefined) setDraft(text);
@@ -774,7 +800,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     state.entries = state.entries.filter(item => !rejected.includes(item));
     const conflict = error.status === 404 || (error.status === 409 && error.code !== 'visitor_private_workshop');
     for (const item of rejected) if (item.kind === 'rich-text') item.complete(conflict ? 'conflict' : false);
-    setNotice(tagsConflict ? 'Les étiquettes ont changé. Vérifiez la note avant de réessayer.'
+    setNotice(appearanceConflict ? (entry.stickyAppearanceField === 'tags' ? 'Les étiquettes ont changé. Vérifiez la note avant de réessayer.'
+        : 'Le contour a changé. Vérifiez la note avant de réessayer.')
       : entry.kind === 'connector-style' && error.code !== 'visitor_private_workshop'
         ? 'Le réglage du connecteur n’a pas été enregistré. Sélectionnez sa version actuelle pour reprendre.'
         : noticeFor(error, entry.objectType));
@@ -941,6 +968,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       ? 'Les réglages du connecteur ne sont plus disponibles.'
       : discarded.some(entry => entry.objectType === 'connector')
       ? 'Les extrémités ont changé ou la création de connecteurs est indisponible.'
+      : discarded.some(entry => entry.stickyAppearanceField === 'stroke')
+      ? 'Le contour n’est plus disponible.'
       : discarded.some(entry => entry.stickyAppearanceField === 'tags')
       ? 'Les étiquettes ne sont plus disponibles.'
       : discarded.some(entry => entry.freeTextStyle)
@@ -1043,7 +1072,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (capability === 'roundNotes') return roundNotesWritable;
     if (capability === 'pen') return penWritable;
     if (capability === 'freeTextStyle') return freeTextStyleWritable;
-    if (capability === 'stickyTagsHistory' || capability === 'stickyTags' || capability === 'stickyStrokeHistory') return writable && freshCapability(snapshot, connection, snapshotRead, capability);
+    if (capability === 'stickyTagsHistory' || capability === 'stickyTags' || capability === 'stickyStrokeHistory' || capability === 'stickyStroke') return writable && freshCapability(snapshot, connection, snapshotRead, capability);
     return capability !== 'freeText' || freeTextWritable;
   }
   const retryEntry = entries.find(entry => !entry.receipt);
@@ -1053,7 +1082,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     connectorsAvailable, connectorsWritable, connectorAnchors, connect,
     connectorStylesAvailable, connectorStyleTarget, changeConnectorStyle, connectorDraft,
     preserveConnectorDraft: setConnectorDraft, clearConnectorDraft: () => setConnectorDraft(null),
-    noteRemovalAvailable, noteRemovalTarget, removeNote, stickyTagsTarget, stickyTagsPending, changeStickyTags,
+    noteRemovalAvailable, noteRemovalTarget, removeNote, stickyTagsTarget, stickyTagsPending, changeStickyTags, stickyStrokeTarget, changeStickyStroke,
     penAvailable, penWritable, roundNotesWritable,
     history, historyAction, canUndo: canUseHistory && Boolean(history?.undo) && capabilityReady(commandCapability(historyTarget(snapshot, 'undo'))),
     canRedo: canUseHistory && Boolean(history?.redo) && capabilityReady(commandCapability(historyTarget(snapshot, 'redo'))),
