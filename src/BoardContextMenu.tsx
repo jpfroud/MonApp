@@ -13,12 +13,21 @@ export type BoardContextAction = {
   checked?: boolean;
   checkType?: 'checkbox';
   disabled?: boolean;
+  shortcut?: string;
 };
 
 type BoardContextMenuPosition = { x: number; y: number; anchor?: undefined }
   | { anchor: HTMLButtonElement; x?: undefined; y?: undefined };
 
 const menuInitial = (label: string) => label.trimStart().normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase('fr').at(0);
+
+function shortcutLabel(shortcut: string) {
+  const alternatives = shortcut.split(' ');
+  const mac = /mac|iphone|ipad/iu.test(navigator.platform);
+  const selected = alternatives.find(value => value.startsWith(mac ? 'Meta' : 'Control')) ?? alternatives[0];
+  return selected.replace('Control', 'Ctrl').replace('Meta', '⌘').replace('Shift', 'Maj')
+    .replace('Delete', 'Suppr').replace('Backspace', '⌫');
+}
 
 export function blocksCanvasShortcuts(target: EventTarget | null) {
   return target instanceof Element && Boolean(target.closest('[data-block-canvas-shortcuts]'));
@@ -142,13 +151,15 @@ export default function BoardContextMenu({ x, y, anchor, sideBoundary, label, pr
         const run = () => { close(true); action.run(); };
         return <button key={action.label} type="button"
           role={action.checked === undefined ? 'menuitem' : action.checkType === 'checkbox' ? 'menuitemcheckbox' : 'menuitemradio'}
+          aria-label={action.label} aria-keyshortcuts={action.shortcut}
+          data-shortcut={action.shortcut ? shortcutLabel(action.shortcut) : undefined}
           aria-checked={action.checked} disabled={action.disabled} tabIndex={-1}
           className={action.danger ? 'board-context-menu__danger' : undefined}
           {...(action.captureOnPress ? bindPress(run) : { onClick: run })}>
           {action.icon}<span>{action.label}</span>
         </button>;
       });
-      return group ? <div key={group} className="board-context-menu__group" role="group" aria-label={group}>{buttons}</div>
+      return group ? <div key={`${group}:${index}`} className="board-context-menu__group" role="group" aria-label={group}>{buttons}</div>
         : <Fragment key={index}>{buttons}</Fragment>;
     })}
   </div>, container);

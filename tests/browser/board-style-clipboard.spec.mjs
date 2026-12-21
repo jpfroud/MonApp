@@ -267,3 +267,40 @@ test('connection style transfer disappears without the negotiated capability whi
   await canvas(page).press('ControlOrMeta+Alt+c');
   expect(writes).toEqual([]);
 });
+
+test('native shape style is available from the context menu with familiar keyboard hints', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Menu Style'), registerByApi(reader, 'Lecture Menu Style')]);
+    const source = shape('ellipse', 'ellipse', -250, -145, 'Source', copiedStyle);
+    const target = shape('rect', 'diamond', 30, -40, 'Cible', originalStyle);
+    const imported = await page.request.post('/api/boards/import', { data: { name: 'Menu style forme', objects: [source, target] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    await grantByApi(page, board.id, email, 'viewer');
+    expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await Promise.all([open(page, board.id), open(reader, board.id)]);
+    await reader.bringToFront();
+    const readerMenu = await rightConnection(reader, source);
+    await expect(readerMenu.getByRole('menuitem', { name: 'Copier le style', exact: true })).toHaveCount(0);
+    await expect(readerMenu.getByRole('menuitem', { name: 'Appliquer le style', exact: true })).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+    await page.bringToFront();
+    const menu = await rightConnection(page, source);
+    const copy = menu.getByRole('menuitem', { name: 'Copier le style', exact: true });
+    await expect(copy).toHaveAttribute('aria-keyshortcuts', 'Control+Alt+C Meta+Alt+C');
+    await expect(copy).toHaveAttribute('data-shortcut', /Alt/);
+    await expect(menu.getByRole('menuitem', { name: 'Dupliquer', exact: true })).toHaveAttribute('aria-keyshortcuts', 'Control+D Meta+D');
+    await copy.press('Enter');
+    const targetMenu = await rightConnection(page, target);
+    const apply = targetMenu.getByRole('menuitem', { name: 'Appliquer le style', exact: true });
+    await expect(apply).toHaveAttribute('aria-keyshortcuts', 'Control+Alt+V Meta+Alt+V');
+    await apply.click();
+    const read = async () => (await (await reader.request.get(path)).json()).objects.find(object => object.id === target.id);
+    await expect.poll(read).toEqual({ ...target, ...copiedStyle });
+    await canvas(page).press('ControlOrMeta+z');
+    await expect.poll(read).toEqual(target);
+  } finally { await context.close(); }
+});

@@ -14293,8 +14293,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }));
       }
       const actions: BoardContextAction[] = [];
+      const shortcuts: Record<string, string> = {
+        Copier: 'Control+C Meta+C', Couper: 'Control+X Meta+X', Dupliquer: 'Control+D Meta+D',
+        'Copier le style': 'Control+Alt+C Meta+Alt+C', 'Appliquer le style': 'Control+Alt+V Meta+Alt+V',
+        Grouper: 'Control+G Meta+G', Dissocier: 'Control+Shift+G Meta+Shift+G', Supprimer: 'Delete',
+      };
       const add = (group: string, label: string, name: IconName, run: () => void, danger?: boolean) => {
-        actions.push({ group, label, icon: <Icon name={name} size={16}/>, run, danger });
+        actions.push({ group, label, icon: <Icon name={name} size={16}/>, run, danger, shortcut: shortcuts[label] });
       };
       const sticky = single?.type === 'sticky' ? single : undefined;
       const writable = canEdit && !selectedSyncedCopy && single && !single.locked;
@@ -14311,12 +14316,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         add('Actions courantes', 'Coller ici', 'copy', () => void pasteBoardContext(context));
         add('Actions courantes', 'Dupliquer', 'layers', duplicateSelection);
       }
-      if (canReplicateSelection && selectedIds.length === 1 && styleObject(single) && (single.type === 'sticky' || isConnectionLine(single))) {
+      if (canReplicateSelection && selectedIds.length === 1 && styleObject(single)) {
         add('Actions courantes', 'Copier le style', 'copy', copySelectionStyle);
       }
       if (canReplicateSelection && styleClipboard && styleClipboard.scope === currentEditScope
         && styleClipboard.epoch === replication.current.epoch && selection.some(object => styleObject(object) && !object.locked
-          && (styleClipboard.style.kind === 'sticky' && object.type === 'sticky' || styleClipboard.style.kind === 'connection' && isConnectionLine(object)))) {
+          && (styleClipboard.style.kind === 'connection') === isConnectionLine(object)
+          && (object.type === 'sticky') === (styleClipboard.style.kind === 'sticky'))) {
         add('Actions courantes', 'Appliquer le style', 'edit', applySelectionStyle);
       }
       if (single && canComment) {
@@ -14376,14 +14382,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         add('Objet', 'Raccorder une extrémité', 'connector', () => openConnectorAttachment(single));
       }
       if (canFormatObjectText(single)) {
-        add('Objet', 'Format du texte', 'text', () => setRichTextEditRequest({ id: single.id }));
+        add('Mise en forme', 'Format du texte', 'text', () => setRichTextEditRequest({ id: single.id }));
       }
       if (canFormatObjectText(single) || canStyleNotes && !selectionFormatPending || canFormatMindMapSelection && !mindMapFormatPending) {
-        add('Objet', 'Alignement du texte', 'alignText', () => setBoardContext({ ...context, textAlignment: selectedIds }));
+        add('Mise en forme', 'Alignement du texte', 'alignText', () => setBoardContext({ ...context, textAlignment: selectedIds }));
       }
       if (noteCommands) {
-        if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Objet', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
-        add('Objet', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleObjectLock(sticky));
+        if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Actions courantes', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
+        add('Actions courantes', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleObjectLock(sticky));
       }
       if (singleShapeLock && single === singleShapeLock && !sync.pendingByObject.has(single.id)) {
         actions.push({ group: 'Objet', label: shapeLockLabel,
@@ -14421,7 +14427,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (selectedTagNotes && !selectionTagsPending) {
         add('Objet', 'Étiquettes de la sélection', 'tag', openSelectionTags);
       } else if (sticky && canEditQuickNoteTags && !sticky.locked && sticky.opacity !== 0 && !linkedCopyIds.has(sticky.id)) {
-        add('Objet', 'Étiquettes du post-it', 'tag', () => openQuickNoteTags(sticky));
+        add('Mise en forme', 'Étiquettes du post-it', 'tag', () => openQuickNoteTags(sticky));
       }
       if (single) {
         if (sticky && stickyReactionConnection && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id)) {
@@ -14450,12 +14456,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if (clearIntent && selection.length === selectedIds.length) {
         actions.push({ group: 'Suppression', label: 'Vider le contenu', icon: <Icon name="eraser" size={16}/>,
-          run: clearStickyContent, captureOnPress: true, danger: true });
+          run: clearStickyContent, captureOnPress: true, danger: true, shortcut: 'Control+Backspace Meta+Backspace' });
       }
       if (canEdit && selection.some(object => !object.locked)) {
         add('Suppression', 'Supprimer', 'trash', removeSelected, true);
       }
-      return actions;
+      const groupOrder = ['Actions courantes', 'Mise en forme', 'Objet', 'Ordre', 'Échanges', 'Presse-papiers', 'Export', 'Suppression'];
+      return actions.sort((first, second) => groupOrder.indexOf(first.group ?? '') - groupOrder.indexOf(second.group ?? ''));
     }
     const actions: BoardContextAction[] = [];
     if (context.leaveContainer) actions.push({ label: 'Sortir du conteneur', icon: <Icon name="keyboard" size={16}/>, run: context.leaveContainer });

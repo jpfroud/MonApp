@@ -51,7 +51,7 @@ test('object actions put editing first and group or ungroup in one reversible st
     }
     const before = await snapshot(page, boardId);
     await rightAt(canvas, view(), notePoint);
-    await expect(quickActions).toHaveText(['Couper', 'Copier', 'Coller ici', 'Dupliquer', 'Commenter la note']);
+    await expect(quickActions).toHaveText(['Couper', 'Copier', 'Coller ici', 'Dupliquer', 'Copier le style', 'Commenter la note', 'Déplacer la note', 'Verrouiller la note']);
     await expect(quickActions.first()).toBeFocused();
     await editor.keyboard.press('ArrowDown');
     await expect(action(quick, 'Copier')).toBeFocused();

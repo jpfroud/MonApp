@@ -36,6 +36,20 @@
   }
 }
 
+.board-context-menu:has(button[data-shortcut]) { width: min(278px, calc(100vw - 16px)); }
+.board-context-menu button > span { flex: 1 1 auto; min-width: 0; }
+.board-context-menu button[data-shortcut]::after {
+  content: attr(data-shortcut);
+  flex: none;
+  color: #64788b;
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .board-context-menu button[data-shortcut]::after { display: none; }
+}
+
 .board-context-menu button:disabled { opacity: .55; }
 
 .board-context-menu button:enabled:hover,
