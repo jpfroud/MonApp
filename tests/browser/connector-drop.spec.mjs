@@ -110,7 +110,9 @@ test('la palette au clavier isole les commandes et le presse-papiers de la séle
   const { canvas, drag } = await open(page, id);
   const area = await canvas.boundingBox();
   await canvas.click({ position: { x: area.width / 2 + 120, y: area.height / 2 - 155 } });
-  await expect(page.getByRole('spinbutton', { name: 'Position horizontale' })).toHaveValue('50');
+  const properties = await showObjectProperties(page);
+  await expect(properties.getByRole('spinbutton', { name: 'Position horizontale' })).toHaveValue('50');
+  await canvas.focus();
   await page.keyboard.down('c');
   await drag();
   await page.keyboard.up('c');
@@ -121,7 +123,7 @@ test('la palette au clavier isole les commandes et le presse-papiers de la séle
   await page.keyboard.press('Delete');
   await page.keyboard.press('Backspace');
   await expect(first).toBeFocused();
-  await expect(page.getByRole('spinbutton', { name: 'Position horizontale' })).toHaveValue('50');
+  await expect(properties.getByRole('spinbutton', { name: 'Position horizontale' })).toHaveValue('50');
   const received = await first.evaluate(element => {
     const calls = [];
     for (const type of ['copy', 'cut', 'paste']) {
