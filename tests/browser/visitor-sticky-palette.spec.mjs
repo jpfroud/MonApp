@@ -235,7 +235,10 @@ test('a guest palette draft stays open when a locally created note receives its 
       await hex.press('Enter');
       await expect.poll(async () => (await scene()).objects[0].color).toBe('#234567');
       expect(writes.filter(command => command.patch?.color === '#234567')).toHaveLength(1);
-    } finally { release.resolve(); }
+    } finally {
+      release.resolve();
+      await guest.unrouteAll({ behavior: 'wait' });
+    }
   });
 });
 
