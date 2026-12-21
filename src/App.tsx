@@ -14201,9 +14201,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       : singleShapeLock ? () => void toggleObjectLock(singleShapeLock) : selectionLockAction(lockSelection, !lockSelection.some(note => note.locked))?.run
     : undefined;
   const toolbarSizeTarget = toolbarNote && toolbarNoteSize !== undefined ? toolbarNote
-    : isMindMapNode(formattingTarget) ? formattingTarget : undefined;
+    : formattingTarget && (formattingTarget.type === 'text' || isShape(formattingTarget)) ? formattingTarget : undefined;
   const toolbarFontSize = toolbarSizeTarget?.type === 'sticky' ? toolbarNoteSize
     : toolbarSizeTarget ? textStyle(toolbarSizeTarget).fontSize : undefined;
+  const labelSizePending = toolbarSizeTarget?.type === 'text'
+    && Array.from(sync.pendingByObject.get(toolbarSizeTarget.id)?.values() ?? []).some(isTextResize);
   const toolbarTextSize = toolbarSizeTarget && toolbarFontSize !== undefined && <>
     {([-2, 2] as const).map(step => {
       const label = step > 0 ? 'Augmenter la taille du texte' : 'Réduire la taille du texte';
@@ -14211,10 +14213,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const next = Math.max(8, Math.min(128, original + step));
       return <Fragment key={step}>
         <button type="button" aria-label={label} title={label} disabled={step < 0 ? next >= original : next <= original}
-          onClick={() => updateObject({ fontSize: next })}>A{step > 0 ? '+' : '−'}</button>
+          aria-disabled={labelSizePending || undefined} onClick={() => { if (!labelSizePending) updateObject({ fontSize: next }); }}>A{step > 0 ? '+' : '−'}</button>
         {step < 0 && <StickyTextSizeInput key={toolbarSizeTarget.id}
-          label={toolbarSizeTarget.type === 'sticky' ? undefined : 'Taille du texte du nœud'}
-          value={toolbarSizeTarget.type === 'sticky' ? toolbarSizeTarget.fontSize : original} fittedSize={original}
+          label={toolbarSizeTarget.type === 'sticky' ? undefined : isMindMapNode(toolbarSizeTarget) ? 'Taille du texte du nœud' : 'Taille du texte'}
+          value={toolbarSizeTarget.type === 'sticky' ? toolbarSizeTarget.fontSize : original} fittedSize={original} busy={labelSizePending}
           commit={fontSize => updateObject({ fontSize })}/>}
       </Fragment>;
     })}
@@ -16205,6 +16207,7 @@ function ObjectProperties({ object, paragraphInk, gridManagedNote, stickyFontSiz
   const paragraph = object?.type === 'text' && !syncedCopy && selectionCount === 1;
   const fillObject = object && selectionCount === 1 && (isSticky || isShape(object)) ? object : undefined;
   const compactShape = Boolean(fillObject && !isSticky && !syncedCopy);
+  const compactObject = compactShape || paragraph;
   const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;
   const canChangeContent = canChange && cardActions?.canEditContent !== false;
@@ -16236,8 +16239,7 @@ function ObjectProperties({ object, paragraphInk, gridManagedNote, stickyFontSiz
     <div className="property-object"><span className="outline-icon"><Icon name={icon} size={17}/></span>
       <div><strong>{title}</strong>{detail && <span>{detail}</span>}</div>
     </div>
-    {compactShape && <div className="property-primary-controls">{quickFill}{objectLockControl}</div>}
-    {quickTextColor}
+    {compactObject && <div className="property-primary-controls">{quickFill}{quickTextColor}{objectLockControl}</div>}
     {syncedCopy && (openSyncedSource ? <button type="button" className="button button-secondary" onClick={openSyncedSource}><Icon name="arrow" size={15}/> Ouvrir l’original</button>
       : <p className="field-hint">Original indisponible.</p>)}
     {syncedTableView}
@@ -16250,8 +16252,8 @@ function ObjectProperties({ object, paragraphInk, gridManagedNote, stickyFontSiz
       </div>
     </fieldset>}
     {!compactShape && connectedShapeActions}
-    {!isSticky && !compactShape && arrangement}
-    {!isSticky && !compactShape && styleActions}
+    {!isSticky && !compactObject && arrangement}
+    {!isSticky && !compactObject && styleActions}
     {object?.type === 'frame' && <button type="button" className="button button-secondary" onClick={event => onPresenterNote(object, event.currentTarget)}><Icon name="note" size={15}/> Notes du présentateur</button>}
     {object?.type === 'frame' && onStageFrame && <button type="button" className="button button-secondary" onClick={event => onStageFrame(object, event.currentTarget)}><Icon name="frame" size={15}/> Préparer une révélation</button>}
     {frameDiagramAction}
@@ -16285,8 +16287,8 @@ function ObjectProperties({ object, paragraphInk, gridManagedNote, stickyFontSiz
         {canChangeContent && onRichTextEdit && <button type="button" className="button button-secondary"
           onClick={onRichTextEdit}>Modifier le texte</button>}
       </>}
-      <PropertyDisclosure enabled={isSticky || compactShape} title="Apparence et format du texte">
-      {(isSticky || compactShape) && styleActions}
+      <PropertyDisclosure enabled={isSticky || compactObject} title="Apparence et format du texte">
+      {(isSticky || compactObject) && styleActions}
       {!syncedCopy && <fieldset disabled={!canChange}><legend>Apparence</legend><div className="style-fields">
         {lineStyle && <>
           <label>Trajet<select value={lineStyle.lineRoute} onChange={event => update({ lineRoute: event.currentTarget.value as LineRoute })}>
@@ -16326,8 +16328,8 @@ function ObjectProperties({ object, paragraphInk, gridManagedNote, stickyFontSiz
         <div className="text-style-buttons"><button type="button" className="button button-secondary" aria-pressed={object.fontWeight === 'bold'} onClick={() => update({ fontWeight: object.fontWeight === 'bold' ? 'normal' : 'bold' })}>Gras</button><button type="button" className="button button-secondary" aria-pressed={object.fontStyle === 'italic'} onClick={() => update({ fontStyle: object.fontStyle === 'italic' ? 'normal' : 'italic' })}>Italique</button></div>
       </div></fieldset>}
       </PropertyDisclosure>
-      <PropertyDisclosure enabled={isSticky} title="Disposition et position">
-        {isSticky && arrangement}
+      <PropertyDisclosure enabled={isSticky || paragraph} title="Disposition et position">
+        {(isSticky || paragraph) && arrangement}
         <fieldset disabled={!canChange || gridManagedNote}><legend>Position et taille</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]}><span>{['X', 'Y', 'L', 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" readOnly={field === 'h' && isGridArea(object)} onBlur={event => { const value = event.target.valueAsNumber; if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update({ [field]: value }); }}/></label>)}</div></fieldset>
       </PropertyDisclosure>
     </form>}
@@ -16337,17 +16339,17 @@ function ObjectProperties({ object, paragraphInk, gridManagedNote, stickyFontSiz
     {prototypeTarget}
     {object?.type === 'image' && canChange && onReplaceImage && <button className="button button-secondary replace-image-button" type="button" onClick={() => onReplaceImage(object)}><Icon name="upload" size={15}/> Remplacer l’image</button>}
     {object?.type === 'image' && imageAlternative}
-    {!isSticky && !compactShape && object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
+    {!isSticky && !compactObject && object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
     {!paragraph && !compactShape && !syncedCopy && !format && object?.type !== 'video' && (fillObject
       ? quickFill
       : <fieldset className="swatch-field" disabled={!canChange}><legend>Couleur</legend><div className="swatch-grid">{swatches.map(swatch => <button type="button" className={`swatch ${activeColor.toLowerCase() === swatch.value ? 'is-active' : ''}`} key={swatch.value} title={swatch.label} aria-label={swatch.label} aria-pressed={activeColor.toLowerCase() === swatch.value} style={{ '--swatch': swatch.value } as CSSProperties} onClick={() => setSwatch(swatch.value)}/>)}</div></fieldset>)}
-    {object && <PropertyDisclosure key={`actions:${object.id}`} enabled={isSticky || compactShape} title={compactShape ? 'Liens et actions' : 'Étiquettes, liens et actions'}>
+    {object && <PropertyDisclosure key={`actions:${object.id}`} enabled={isSticky || compactObject} title={compactObject ? 'Liens et actions' : 'Étiquettes, liens et actions'}>
     {isSticky && stickyTags}
-    {(isSticky || compactShape) && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
+    {(isSticky || compactObject) && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
     <div className="property-actions">
       <button type="button" className="button button-secondary" onClick={() => onLink(object)}><Icon name="link" size={15}/> Lien vers l’objet</button>
       {linkedCopyActions}
-      {canEdit && <><button type="button" className="button button-secondary" onClick={duplicate}><Icon name="copy" size={15}/> Dupliquer</button>{!compactShape && objectLockControl}<button type="button" className="button button-danger" onClick={remove} disabled={object.locked}><Icon name="trash" size={15}/> Supprimer</button></>}
+      {canEdit && <><button type="button" className="button button-secondary" onClick={duplicate}><Icon name="copy" size={15}/> Dupliquer</button>{!compactObject && objectLockControl}<button type="button" className="button button-danger" onClick={remove} disabled={object.locked}><Icon name="trash" size={15}/> Supprimer</button></>}
     </div></PropertyDisclosure>}
     {!object && selectionCount > 1 && canEdit && <div className="property-actions"><button type="button" className="button button-secondary" onClick={duplicate}><Icon name="copy" size={15}/> Dupliquer la sélection</button><button type="button" className="button button-danger" onClick={remove}><Icon name="trash" size={15}/> Supprimer la sélection</button></div>}
   </div>;

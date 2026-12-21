@@ -52,3 +52,10 @@ L’essai PT7 reproduisait la disparition de « B » sous Chromium. La marge int
 Après les premiers retours de revue, les six scénarios de poignées passent sous Chromium, Firefox et WebKit, soit 18 passages. Les 19 tests produit de `text-resize.test.mjs` et de `board-svg.test.mjs` passent. La vérification TypeScript et la compilation Vite réussissent avec les avertissements Vite déjà indiqués.
 
 La dernière revue a permis de reproduire sous Chromium deux régressions. Pendant une confirmation de largeur, une saisie refusée de 30 restait affichée à la place de 23. Le champ rétablit désormais la valeur précédente et indique pourquoi le changement a été refusé. Un titre enrichi de 240 × 86 perdait aussi sa seconde ligne dès son ouverture. Les essais PT5 à PT7 passent dans les trois navigateurs, soit 12 passages, y compris les deux lignes du titre à taille initiale et réduite. Les 20 tests produit ciblés du texte et du SVG, le typage et la compilation réussissent.
+
+## Accès direct et volet des propriétés — 21 décembre 2026
+
+- [x] Pour un texte autonome ou une forme native sélectionnée et modifiable, la barre de sélection propose directement la taille du libellé et les deux boutons d’ajustement. Les bornes et l’historique existants s’appliquent, y compris la taille implicite d’un paragraphe.
+- [x] Pendant la confirmation d’une prise de redimensionnement de texte, les boutons et le champ direct sont indisponibles jusqu’au reçu. Le volet des propriétés conserve son contrôle de concurrence.
+- [x] Le volet d’un paragraphe présente la couleur du texte et le verrou. Les autres paramètres restent accessibles dans les sections Apparence, Disposition et Liens et actions, fermées initialement.
+- [x] Les essais `label-quick-size`, `paragraph-color`, `shape-quick-style` et `text-resize` passent sur Chromium, Firefox et WebKit (39 passages), dont la barre à 390 pixels et l’impossibilité d’émettre une autre modification de taille pendant le reçu. TypeScript et Vite réussissent.

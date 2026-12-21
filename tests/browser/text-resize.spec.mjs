@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 import { rotateShapePoint } from '../../server/shape-rotation.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -90,7 +90,8 @@ test('paragraph sides keep the font and a corner scales the rich preview with ex
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(archive).toMatchObject({ objects: [object], textFormats, revision: before.revision + 2 });
   await expect(button(page, 'Rétablir (Ctrl+Maj+Z)')).toBeEnabled();
-  await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue(String(object.w));
+  const properties = await showObjectProperties(page, 'Disposition et position');
+  await expect(properties.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue(String(object.w));
 
   await page.mouse.move(...screen(120, 50));
   await expect(surface).toHaveCSS('cursor', 'nwse-resize');
@@ -241,7 +242,13 @@ test('a delayed receipt blocks the next text gesture until the server confirms t
   await page.mouse.move(...screen(180, 0), { steps: 4 });
   await page.mouse.up();
   await expect.poll(() => Boolean(release)).toBe(true);
-  const size = page.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
+  const toolbarSize = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })
+    .getByRole('spinbutton', { name: 'Taille du texte', exact: true });
+  await expect(toolbarSize).toHaveAttribute('aria-disabled', 'true');
+  await expect(button(page, 'Augmenter la taille du texte')).toHaveAttribute('aria-disabled', 'true');
+  await expect(toolbarSize).toHaveValue('23');
+  const properties = await showObjectProperties(page, 'Apparence et format du texte');
+  const size = properties.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
   await size.fill('30');
   await size.blur();
   expect(await size.inputValue()).toBe('23');
@@ -286,8 +293,10 @@ test('undoing a manual font size preserves the earlier width history and implici
   await expect.poll(async () => (await archive()).revision).toBe(before.revision + 1);
   const wider = (await archive()).objects[0];
   await expect.poll(() => receipts.has(before.revision + 1)).toBe(true);
-  await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue(String(Math.round(wider.w * 10) / 10));
-  const size = page.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
+  const properties = await showObjectProperties(page, 'Disposition et position');
+  await expect(properties.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue(String(Math.round(wider.w * 10) / 10));
+  await showObjectProperties(page, 'Apparence et format du texte');
+  const size = properties.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
   await size.fill('30');
   await size.blur();
   await expect.poll(async () => (await archive()).objects[0].fontSize).toBe(30);

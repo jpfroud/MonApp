@@ -1,0 +1,94 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+
+const button = (where, name) => where.getByRole('button', { name, exact: true });
+const toolbar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+const sizeField = page => toolbar(page).getByRole('spinbutton', { name: 'Taille du texte', exact: true });
+
+async function seed(page, objects) {
+  await registerByApi(page, 'Anne Taille des libellés');
+  const response = await page.request.post('/api/boards/import', { data: { name: 'Libellés', objects } });
+  expect(response.status()).toBe(201);
+  const { board } = await response.json();
+  expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBe(true);
+  const read = async object => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(item => item.id === object.id);
+  return { board, read };
+}
+
+async function open(page, board, object) {
+  await page.goto(`/?board=${board.id}${object ? '#object=' + object.id : ''}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+}
+
+test('paragraph settings stay concise and size is available directly on paragraph and native shape selections', async ({ page, browser, baseURL }) => {
+  await page.setViewportSize({ width: 1360, height: 860 });
+  const paragraph = { id: randomUUID(), type: 'text', x: -250, y: -70, w: 240, h: 160, text: 'Un paragraphe', fontSize: 30 };
+  const shape = { id: randomUUID(), type: 'rect', x: 80, y: -70, w: 180, h: 140, text: 'Une forme', fontSize: 17 };
+  const { board, read } = await seed(page, [paragraph, shape]);
+  await open(page, board, paragraph);
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties.getByRole('textbox', { name: 'Texte' })).toHaveValue(paragraph.text);
+  await expect(button(properties, 'Couleur du texte')).toBeVisible();
+  await expect(properties.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true })).toBeVisible();
+  for (const title of ['Apparence et format du texte', 'Disposition et position', 'Liens et actions']) {
+    const section = properties.locator('summary').getByText(title, { exact: true });
+    await expect(section).toBeVisible();
+    expect(await section.evaluate(item => item.closest('details').open)).toBe(false);
+  }
+  await expect(properties.getByRole('spinbutton', { name: 'Taille du texte', exact: true })).toBeHidden();
+  await expect(sizeField(page)).toHaveValue('30');
+  await button(toolbar(page), 'Augmenter la taille du texte').click();
+  await expect.poll(() => read(paragraph)).toEqual({ ...paragraph, fontSize: 32 });
+  await sizeField(page).fill('41');
+  await sizeField(page).press('Enter');
+  await expect.poll(() => read(paragraph)).toEqual({ ...paragraph, fontSize: 41 });
+  await expect(sizeField(page)).toHaveValue('41');
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(() => read(paragraph)).toEqual({ ...paragraph, fontSize: 32 });
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(() => read(paragraph)).toEqual({ ...paragraph, fontSize: 41 });
+  await showObjectProperties(page, 'Apparence et format du texte');
+  await expect(properties.getByRole('spinbutton', { name: 'Taille du texte', exact: true })).toHaveValue('41');
+  await showObjectProperties(page, 'Disposition et position');
+  await expect(properties.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('240');
+  await showObjectProperties(page, 'Liens et actions');
+  await expect(properties.getByRole('region', { name: 'Lien associé' })).toBeVisible();
+
+  await open(page, board, shape);
+  await page.reload();
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(sizeField(page)).toHaveValue('17');
+  await button(toolbar(page), 'Réduire la taille du texte').press('Enter');
+  await expect.poll(() => read(shape)).toEqual({ ...shape, fontSize: 15 });
+  const context = await browser.newContext({ baseURL, viewport: { width: 1360, height: 860 } });
+  try {
+    const reader = await context.newPage();
+    const email = await registerByApi(reader, 'Lectrice des libellés');
+    await grantByApi(page, board.id, email, 'viewer');
+    await open(reader, board, shape);
+    await expect(reader.getByRole('complementary', { name: 'Propriétés' })).toBeVisible();
+    await expect(button(reader, 'Augmenter la taille du texte')).toHaveCount(0);
+    await expect(button(reader, 'Réduire la taille du texte')).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test.describe('text size at a narrow viewport', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('paragraph size controls remain accessible from the canvas', async ({ page }) => {
+    const paragraph = { id: randomUUID(), type: 'text', x: -120, y: -45, w: 240, h: 90, text: 'Texte compact', fontSize: 26 };
+    const { board, read } = await seed(page, [paragraph]);
+    await open(page, board);
+    const canvas = page.getByTestId('board-canvas');
+    const bounds = await canvas.boundingBox();
+    await canvas.tap({ position: { x: bounds.width / 2, y: bounds.height / 2 } });
+    const plus = button(toolbar(page), 'Augmenter la taille du texte');
+    await expect(plus).toBeVisible();
+    await plus.scrollIntoViewIfNeeded();
+    await expect(plus).toBeInViewport();
+    await plus.tap();
+    await expect.poll(() => read(paragraph)).toEqual({ ...paragraph, fontSize: 28 });
+    await expect(sizeField(page)).toHaveValue('28');
+  });
+});
