@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const frame = (text, x) => ({ id: randomUUID(), type: 'frame', x, y: 30, w: 420, h: 260, text });
 
@@ -18,7 +18,8 @@ async function notesFor(view, boardId, frameId) {
 
 async function openNotes(view) {
   await expect(view.locator('#connection-status')).toContainText('En direct');
-  await view.getByRole('button', { name: 'Notes du présentateur', exact: true }).click();
+  const properties = await showObjectProperties(view, 'Animation et présentation');
+  await properties.getByRole('button', { name: 'Notes du présentateur', exact: true }).click();
   const dialog = view.getByRole('dialog', { name: 'Notes du présentateur', exact: true });
   await expect(dialog.getByRole('textbox', { name: 'Notes privées du cadre' })).toBeEditable();
   return dialog;

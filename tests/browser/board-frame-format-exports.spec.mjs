@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerByApiWithLegacyCanvasLayout as registerByApi, expectedDownloadFilename } from './support.mjs';
+import { registerByApiWithLegacyCanvasLayout as registerByApi, expectedDownloadFilename, showObjectProperties } from './support.mjs';
 
 const svgCommand = 'Exporter le cadre en SVG';
 const pdfCommand = 'Exporter les cadres sélectionnés en PDF';
@@ -170,6 +170,7 @@ test('a reader downloads a standalone nested SVG and a PDF in frame selection or
     await expect(reader.locator('.zoom-percent')).toHaveText('100%');
     await selectAt(reader, nested.x + 14, nested.y - 10);
     await expect(panel(reader).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(nested.text);
+    await showObjectProperties(reader, 'Exporter la zone');
     await expect(button(panel(reader), pdfCommand)).toBeEnabled();
     const svg = await download(reader, button(panel(reader), svgCommand), testInfo.outputPath('cadre-selection.svg'));
     expect(svg.name).toBe(expectedDownloadFilename(`${nested.text}.svg`, browserName));
@@ -207,6 +208,7 @@ test('a reader downloads a standalone nested SVG and a PDF in frame selection or
     expect(await snapshot()).toEqual(baseline);
 
     await selectAt(reader, nested.x + 14, nested.y - 10);
+    await showObjectProperties(reader, 'Exporter la zone');
     await expect(button(panel(reader), svgCommand)).toBeEnabled();
     await publish(true);
     await expect(button(panel(reader), svgCommand)).toHaveCount(0);

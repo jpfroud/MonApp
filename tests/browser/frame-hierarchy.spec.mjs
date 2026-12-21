@@ -34,7 +34,7 @@ test('a nested frame and its contents move and undo together while presentation 
     const { id } = (await imported.json()).board;
     await grantByApi(page, id, email, 'viewer');
     await Promise.all([
-      openObject(page, id, inner.id),
+      openObject(page, id, inner.id, 'Disposition et position'),
       openObject(reader, id, note.id, 'Disposition et position'),
     ]);
     await expect(horizontal(reader)).toBeDisabled();
@@ -47,7 +47,7 @@ test('a nested frame and its contents move and undo together while presentation 
     await expect(chooseParent).toHaveCount(0);
     await expect.poll(async () => (await snapshot(reader, id)).objects.find(object => object.id === inner.id)?.frameParentId).toBe(outer.id);
 
-    await openObject(page, id, outer.id);
+    await openObject(page, id, outer.id, 'Disposition et position');
     const before = await snapshot(reader, id);
     const offset = 185;
     const movedIds = new Set([outer.id, inner.id, note.id]);
@@ -128,6 +128,7 @@ test('canvas dragging nests frames, moves their contents together and allows a C
     expect(Math.abs(moved.x - destination.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(moved.y - destination.y)).toBeLessThanOrEqual(1);
     // The next drag targets this position on the canvas after the editor has published it.
+    await showObjectProperties(page, 'Disposition et position');
     await expect(horizontal(page)).toHaveValue(String(Math.round(moved.x * 10) / 10));
     await expect(page.getByRole('spinbutton', { name: 'Position verticale', exact: true }))
       .toHaveValue(String(Math.round(moved.y * 10) / 10));

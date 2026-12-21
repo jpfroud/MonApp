@@ -239,8 +239,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     await expect.poll(async () => (await snapshot()).objects.some(object => object.type === 'frame' && object.text === frame.text)).toBe(true);
     const beforeFrameExport = await snapshot();
     const beforeDownloads = [...editorDownloads];
-    await button(editor, 'Propriétés').click();
-    const properties = editor.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const properties = await showObjectProperties(editor, 'Exporter la zone');
     const frameExport = button(properties, jpegCommand);
     await expect(frameExport).toBeEnabled();
     await editor.evaluate(() => {

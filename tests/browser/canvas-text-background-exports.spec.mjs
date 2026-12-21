@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
-import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const inFrame = '#2070c0';
@@ -106,8 +106,7 @@ test('member board, frame and selection exports include only the confirmed text 
     }, free.id);
     await page.goto(`/?board=${board.id}#object=${frame.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-    if (!await properties.isVisible()) await button(page, 'Propriétés').click();
+    const properties = await showObjectProperties(page, 'Exporter la zone');
     await expect(button(properties, 'Exporter le cadre en JPEG')).toBeVisible();
     const boardAction = async name => {
       await button(page, 'Options du tableau').click();

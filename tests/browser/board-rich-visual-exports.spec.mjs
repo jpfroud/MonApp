@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const link = 'https://example.test/guide-interne';
@@ -27,8 +27,7 @@ async function openRichBoard(page) {
   const { board } = await response.json();
   await page.goto(`/?board=${board.id}#object=${frame.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-  if (!await properties.isVisible()) await button(page, 'Propriétés').click();
+  const properties = await showObjectProperties(page, 'Exporter la zone');
   await expect(button(properties, 'Exporter le cadre en JPEG')).toBeVisible();
   return properties;
 }
