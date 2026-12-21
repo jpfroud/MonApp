@@ -215,3 +215,55 @@ test('native text and shape offer their associated link directly with concurrent
     await expect(dialog(page)).toHaveCount(0);
   } finally { await Promise.all([editorContext.close(), readerContext.close()]); }
 });
+
+
+test('a resynchronized board closes a link draft after a removal and restoration that happened off screen', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const editor = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Référence reconnectée'), registerByApi(editor, 'Éditeur distant')]);
+    const shape = { id: randomUUID(), type: 'rect', x: -80, y: -70, w: 165, h: 110, text: 'Référence' };
+    const imported = await page.request.post('/api/boards/import', { data: { name: 'Lien et bascule', objects: [shape] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    await grantByApi(page, board.id, email, 'editor');
+    const path = `/api/boards/${board.id}`;
+    let firstSocket, connections = 0, suppress = false;
+    const snapshots = [];
+    await page.routeWebSocket(url => url.pathname === path + '/live', downstream => {
+      const connection = ++connections;
+      if (connection === 1) firstSocket = downstream;
+      downstream.connectToServer().onMessage(raw => {
+        const message = JSON.parse(String(raw));
+        if (connection === 1 && suppress && ['op', 'ops', 'snapshot'].includes(message.type)) return;
+        if (message.type === 'snapshot') snapshots.push(message.revision);
+        downstream.send(raw);
+      });
+    });
+    const url = `/?board=${board.id}#object=${shape.id}`;
+    await Promise.all([page.goto(url), editor.goto(url)]);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await expect(editor.locator('#connection-status')).toContainText('En direct');
+    await page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })
+      .getByRole('button', { name: 'Ajouter un lien associé', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Lien associé à l’objet', exact: true });
+    await dialog.getByRole('textbox', { name: 'Lien associé' }).fill('https://links.example.test/brouillon');
+    const read = async () => (await (await page.request.get(path)).json());
+    const before = await read();
+    suppress = true;
+    const canvas = editor.getByTestId('board-canvas');
+    await canvas.press('Delete');
+    await expect.poll(async () => (await read()).objects.length).toBe(0);
+    await expect(editor.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
+    await canvas.press('Control+z');
+    await expect.poll(async () => (await read()).objects.map(object => object.id)).toEqual([shape.id]);
+    await expect(dialog).toBeVisible();
+    await firstSocket.close({ code: 4001, reason: 'Lien de recette interrompu' });
+    await expect.poll(() => snapshots.length).toBeGreaterThanOrEqual(2);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await expect(dialog).toHaveCount(0);
+    const after = await read();
+    expect(after.revision).toBe(before.revision + 2);
+    expect(after.objects[0].linkUrl ?? null).toBeNull();
+  } finally { await context.close(); }
+});

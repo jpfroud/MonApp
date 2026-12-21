@@ -5953,6 +5953,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.sent.clear();
             if (data.revision !== state.revision || data.objects.length !== state.objects.size) {
               setBoardContext(current => current?.objectId ? { ...current, invalidated: true } : current);
+              setQuickDestination(current => current ? { ...current, invalidated: true } : current);
               if (prototypeReading.current) {
                 prototypeProjection.current = { epoch: prototypeProjection.current.epoch + 1, incarnations: new Map() };
                 immediatePublicationPending.current = true;
@@ -16360,6 +16361,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {destinationObject && <Dialog title={destinationObject.type === 'sticky' ? 'Lien du post-it' : 'Lien associé à l’objet'}
       icon="link" onClose={closeQuickDestination} initialFocus={quickDestinationInput}>
       <ObjectDestination key={destinationObject.id} url={destinationObject.linkUrl} editable inputRef={quickDestinationInput} update={linkUrl => {
+        const source = confirmedProjectedObject(sync, destinationObject);
+        const activeSelection = selectionContext.current.selectedIds;
+        if (!source || source.locked || richTextLinkedCopies.current.has(source.id) || !sync.ready || !sync.writeAllowed || sync.terminal
+          || quickDestination?.scope !== sync.draftScope || activeSelection.length !== 1 || activeSelection[0] !== source.id
+          || sync.pendingByObject.has(source.id) || logoutPending.current || !checkOrganizationProof.current()
+          || (source.linkUrl ?? null) !== (destinationObject.linkUrl ?? null)) {
+          setNotice('Le tableau ou le lien a changé. Vérifiez la sélection avant d’enregistrer.');
+          return false;
+        }
         if (!updateObject({ linkUrl })) return false;
         closeQuickDestination();
         return true;
