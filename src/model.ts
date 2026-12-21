@@ -372,6 +372,7 @@ export interface Snapshot {
   stickyTextSizeBatches?: boolean;
   stickyTypographyBatches?: boolean;
   mindMapStyleBatches?: boolean;
+  mindMapRichFontBatches?: boolean;
   shapeRotation?: boolean;
   labelRotation?: boolean;
   textResize?: boolean;

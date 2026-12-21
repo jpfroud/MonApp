@@ -1,0 +1,57 @@
+import { boardRichTextFamilies, normalizeEditableLabelFormat } from './board-rich-text.mjs';
+import { atomicLifecycleMessageLimit, coordinate, identifier, invalid, requireRecord, signature } from './validation.mjs';
+
+export const mindMapRichFontBatchType = 'op-batch-mind-map-rich-font';
+
+// Whole-label family changes preserve all non-family markings, including list structure and links.
+export function withMindMapFamily(text, format, family) {
+  if (family !== null && !boardRichTextFamilies.includes(family)) throw invalid('La famille de caractères est inconnue.');
+  const label = normalizeEditableLabelFormat(format, text, { lists: true, links: true })?.label;
+  const { family: _family, ...defaults } = label?.defaults ?? {};
+  if (family !== null) defaults.family = family;
+  const runs = (label?.runs ?? []).map(({ family: _family, ...run }) => run)
+    .filter(run => Object.keys(run).length > 2);
+  const list = label?.list;
+  if (!Object.keys(defaults).length && !runs.length && !list?.length) return null;
+  return normalizeEditableLabelFormat({ version: 1, label: { basis: (text ?? '').replace(/\r\n?/gu, '\n'),
+    ...(Object.keys(defaults).length && { defaults }), ...(runs.length && { runs }), ...(list?.length && { list }) } }, text, { lists: true, links: true });
+}
+
+export function mindMapRichFontInput(input) {
+  const guard = requireRecord(input.mindMapRichFont);
+  const { observedRevision, items } = guard;
+  if (Object.keys(input).length !== 5 || Object.keys(guard).length !== 2
+    || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || !Array.isArray(items) || items.length < 2 || items.length > 200
+    || !Array.isArray(input.operations) || input.operations.length !== items.length) {
+    throw invalid('Indiquez les formats de 2 à 200 nœuds et la révision du tableau.');
+  }
+  const ids = new Set(), targets = new Set();
+  const keys = ['objectId', 'text', 'before', 'after', 'x', 'y', 'w', 'h', 'parentId', 'mindMapParentId', 'groupId'];
+  const nullableId = value => value === null ? null : identifier(value);
+  const operations = [];
+  const normalized = items.map((item, index) => {
+    const { objectId, text, before, after, x, y, w, h, parentId, mindMapParentId, groupId } = requireRecord(item);
+    const operation = requireRecord(input.operations[index]);
+    const id = identifier(operation.id);
+    if (Object.keys(item).length !== keys.length || keys.some(key => !Object.hasOwn(item, key))
+      || (text !== null && (typeof text !== 'string' || text.length > 8192)) || Object.keys(operation).length !== 4
+      || operation.kind !== 'update' || operation.objectId !== identifier(objectId) || targets.has(objectId) || ids.has(id)
+      || Object.keys(requireRecord(operation.patch)).length) throw invalid('Visez une seule fois chaque nœud, sans modifier son texte.');
+    ids.add(id); targets.add(objectId);
+    const expected = normalizeEditableLabelFormat(before, text, { lists: true, links: true });
+    const next = normalizeEditableLabelFormat(after, text, { lists: true, links: true });
+    if (signature(expected) !== signature(before) || signature(next) !== signature(after)
+      || signature(withMindMapFamily(text, expected, null)) !== signature(withMindMapFamily(text, next, null))) {
+      throw invalid('Le changement de police doit conserver les autres marques, listes et liens.');
+    }
+    if (coordinate(w) <= 0 || coordinate(h) <= 0) throw invalid('La géométrie des nœuds doit être visible.');
+    operations.push({ id, kind: 'update', objectId, patch: {} });
+    return { objectId, text, before: expected, after: next, x: coordinate(x), y: coordinate(y), w, h,
+      parentId: nullableId(parentId), mindMapParentId: nullableId(mindMapParentId), groupId: nullableId(groupId) };
+  });
+  if (!normalized.some(item => signature(item.before) !== signature(item.after))) throw invalid('La police est déjà identique.');
+  const maximum = { ...input, id: input.id.padEnd(36, '0'), operations: operations.map(op => ({ ...op, id: op.id.padEnd(36, '0') })),
+    mindMapRichFont: { observedRevision: Number.MAX_SAFE_INTEGER, items: normalized } };
+  if (Buffer.byteLength(JSON.stringify(maximum)) > atomicLifecycleMessageLimit) throw invalid('Cette action groupée serait trop volumineuse à annuler.');
+  return { operations, observedRevision, items: normalized };
+}

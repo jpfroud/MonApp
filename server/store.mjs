@@ -1293,6 +1293,34 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return true;
   }
 
+  function checkMindMapRichFontBatch(board, { observedRevision, items }) {
+    if (observedRevision > board.revision) throw objectReplaced();
+    const bounds = boardCanvasBounds.read(board.id).bounds;
+    const nodes = [];
+    const targets = items.map(item => {
+      const current = statement.objectById.get(board.id, item.objectId);
+      if (!current || current.deleted || current.created_revision > observedRevision
+        || statement.objectTypeConvertedSince.get(board.id, item.objectId, observedRevision)) throw objectReplaced();
+      const object = JSON.parse(current.payload);
+      if (boardSyncedCopies.isLinked(board.id, object.id, current.created_revision)) throw syncedCopyReadOnly();
+      if (object.type !== 'rect' || object.mindMapParentId !== item.mindMapParentId || (object.groupId ?? null) !== item.groupId
+        || object.w !== item.w || object.h !== item.h || object.opacity === 0 || object.w <= 0 || object.h <= 0
+        || (bounds && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) {
+        throw frameLayoutChanged();
+      }
+      checkFrameLayout(object, item);
+      facilitatorLocks.requireMutable(board.id, object.id);
+      if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+      const format = boardRichText.read(board.id, object.id, current.created_revision);
+      if ((object.text ?? null) !== item.text || signature(format) !== signature(item.before)) throw richTextChanged();
+      nodes.push(object);
+      return { guards: { expectedText: item.text }, generation: current.created_revision, format: item.after,
+        formatChanged: signature(item.before) !== signature(item.after) };
+    });
+    requireIndependentCopyGroups(board.id, nodes, frameLayoutChanged);
+    return targets;
+  }
+
   function writeSceneOperation(boardId, userId, operation, revision, time, {
     requireUnlocked = false, validatedFrameBatch = false, validatedFrameDrop = false,
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
@@ -4730,7 +4758,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeOperationBatch(board, userId, operations, id, scope,
-    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, liveWorkshop } = {}) {
+    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, mindMapRichFontBatch, liveWorkshop } = {}) {
     const boardId = board.id;
     const stickyFormat = stickyFormattingBatch(operations);
     const mindMapFormat = mindMapStyleBatch(operations);
@@ -4743,6 +4771,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const frameDropBatchHash = frameDropBatch && createHash('sha256').update(signature([id, operations])).digest('hex');
       const imageSizeBatchHash = imageSizeBatch && createHash('sha256').update(signature([id, scope, imageSizeBatch])).digest('hex');
       const stickyClearBatchHash = stickyClearBatch && createHash('sha256').update(signature([id, scope, stickyClearBatch])).digest('hex');
+      const mindMapRichFontHash = mindMapRichFontBatch && createHash('sha256').update(signature([id, scope, mindMapRichFontBatch])).digest('hex');
       const layerStepBatchHash = layerStepBatch && createHash('sha256').update(signature([id, scope, layerStepBatch])).digest('hex');
       const stickyFormatHash = stickyFormat && {
         [`${stickyFormat.guard}BatchHash`]:
@@ -4772,6 +4801,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           : frameDropBatchHash ? operationSignature({ ...operation, frameDropBatchHash })
             : imageSizeBatchHash ? operationSignature({ ...operation, imageSizeBatchHash })
             : stickyClearBatchHash ? operationSignature({ ...operation, stickyClearBatchHash })
+            : mindMapRichFontHash ? operationSignature({ ...operation, richTextHash: mindMapRichFontHash })
             : layerStepBatchHash ? operationSignature({ ...operation, layerStepBatchHash })
             : stickyFormatHash ? operationSignature({ ...operation, ...stickyFormatHash })
               : mindMapStyleBatchHash ? operationSignature({ ...operation, mindMapStyleBatchHash }) : undefined;
@@ -4790,6 +4820,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       // A workshop can start after commit but before the author receives the receipt.
       if (stickyClearBatch && (liveWorkshop || privateWorkshop.isActive(boardId))) throw stickyClearUnavailable();
+      if (mindMapRichFontBatch && (liveWorkshop || privateWorkshop.isActive(boardId))) {
+        throw new RequestError(409, 'mind_map_style_unavailable', 'Quittez l’atelier privé, la présentation ou les sous-groupes pour mettre en forme les nœuds.');
+      }
       if (richCopy?.gridCut && privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
       fresh = true;
       let cutRecovery;
@@ -4828,7 +4861,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       if (isFormattingUpdate(operations[0]) && replicationRestricted(board)) throw formattingRestricted();
       if (imageSizeBatch) checkImageSizeBatch(board, imageSizeBatch);
-      const clearTargets = stickyClearBatch && checkStickyClearBatch(board, stickyClearBatch);
+      const formatTargets = stickyClearBatch ? checkStickyClearBatch(board, stickyClearBatch)
+        : mindMapRichFontBatch && checkMindMapRichFontBatch(board, mindMapRichFontBatch);
       if (layerStepBatch) checkLayerStepBatch(board, layerStepBatch);
       if (frameDropBatch) checkFrameDropBatch(board, frameDropBatch);
       const validatedFrameBatch = !frameDropBatch && (mindMapFormat
@@ -4840,7 +4874,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const cutExpiry = cutScopeHash ? Date.parse(time) + deletedObjectRecoveryWindowMs : undefined;
       const writeBatch = () => operations.map((operation, index) => {
         const revision = board.revision + index + 1;
-        const target = clearTargets?.[index];
+        const target = formatTargets?.[index];
         const format = operation.kind === 'create' ? formats?.get(operation.object.id) : target?.format;
         if (cutExpiry !== undefined && richCopy.expected.objects[index].type === 'frame') {
           presenterNotes.captureCut(boardId, operation.objectId, revision, cutExpiry);
@@ -4891,7 +4925,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         ? richTextChanged() : error;
       if (!isTerminalFailure(failure)) throw failure;
       db.exec('ROLLBACK TO arrangement; RELEASE arrangement;');
-      if (!frameDropBatch && ((!richCopy && !stickyClearBatch) || fresh)) statement.rememberRejection.run(scope, 'batch', id, failure.code);
+      if (!frameDropBatch && ((!richCopy && !stickyClearBatch && !mindMapRichFontBatch) || fresh)) statement.rememberRejection.run(scope, 'batch', id, failure.code);
       if (fresh) for (const { id: operationId } of operations) statement.rememberRejection.run(scope, 'op', operationId, failure.code);
       return { rejection: failure };
     }
@@ -6575,6 +6609,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (privateWorkshop.isActive(boardId)) throw new RequestError(409, 'mind_map_style_unavailable', 'Quittez l’atelier privé pour mettre en forme les nœuds.');
         if (replicationRestricted(board)) throw formattingRestricted();
         return writeOperationBatch(board, userId, operations, id, scope);
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    applyMindMapRichFontBatch(boardId, userId, batch, id, scope, sessionHash, principal, liveWorkshop) {
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+        if (replicationRestricted(board)) throw formattingRestricted();
+        return writeOperationBatch(board, userId, batch.operations, id, scope, { mindMapRichFontBatch: batch, liveWorkshop });
       });
       if (result.rejection) throw result.rejection;
       return result;

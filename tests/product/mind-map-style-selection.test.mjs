@@ -5,11 +5,31 @@ import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { applyOperation } from '../../src/model.ts';
 import { atomicUpdateMessageLimit } from '../../server/validation.mjs';
+import { withMindMapFamily, mindMapRichFontBatchType } from '../../server/mind-map-rich-font.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const node = (text, fields = {}) => ({ id: randomUUID(), type: 'rect', mindMapParentId: null, text, x: -180, y: 0, w: 176, h: 56, ...fields });
 const update = (objectId, patch) => ({ id: randomUUID(), kind: 'update', objectId, patch });
 const capability = ['mindMapStyleBatches', '1'];
+const richRead = [['richText', '1'], ['richTextLists', '1'], ['richTextLinks', '1']];
+const richShape = [...richRead, ['richTextShapeLabels', '1']];
+const richFont = [...richShape, ['mindMapRichFontBatches', '1']];
+
+function fontCommand(scene, objects, formats, family) {
+  return { type: mindMapRichFontBatchType, id: randomUUID(), draftScope: scene.draftScope,
+    operations: objects.map(object => update(object.id, {})), mindMapRichFont: { observedRevision: scene.revision,
+      items: objects.map(object => {
+        const text = object.text ?? null, before = formats.get(object.id) ?? null;
+        return { objectId: object.id, text, before, after: withMindMapFamily(text, before, family),
+          x: object.x, y: object.y, w: object.w, h: object.h, parentId: object.frameParentId ?? null,
+          mindMapParentId: object.mindMapParentId, groupId: object.groupId ?? null };
+      }) } };
+}
+
+function reverseFont(scene, batch) {
+  return { ...batch, id: randomUUID(), operations: batch.operations.map(op => update(op.objectId, {})),
+    mindMapRichFont: { observedRevision: scene.revision, items: batch.mindMapRichFont.items.map(item => ({ ...item, before: item.after, after: item.before })) } };
+}
 
 function command(scene, field, choices) {
   return { type: 'op-batch', id: randomUUID(), draftScope: scene.draftScope, operations: choices.map(([object, value]) => ({
@@ -44,8 +64,8 @@ async function fixture(t, objects, textFormats = [], factory = startServer) {
   }
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, editor, reader] = await Promise.all(['Célia Carte', 'Noa Édition', 'Lou Lecture'].map(name => account(app.url, name)));
-  const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body, headers: {
-    'X-MonApp-Account': actor.id, 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Version': '2',
+  const call = (actor, path, method = 'GET', body, extraHeaders) => request(app.url, path, { cookie: actor.cookie, method, body, headers: {
+    'X-MonApp-Account': actor.id, 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Version': '2', ...extraHeaders,
   } });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Carte mentale', format: 'canevif-board', version: 2,
     scene: { objects, textFormats } });
@@ -273,6 +293,124 @@ test('mind-map styles respect hidden, linked and out-of-bounds targets and activ
   assert.deepEqual((await f.scene()).objects.filter(object => [root.id, child.id].includes(object.id)).map(object => object.fill), ['#123456', '#123456']);
 });
 
+test('collective font replaces only family, preserves empty label defaults and projects atomic commits by capability', async t => {
+  const root = node('Carte');
+  const child = node('Piste\nSuite', { x: 120, mindMapParentId: root.id });
+  const empty = node('', { x: 300, mindMapParentId: root.id });
+  const format = { version: 1, label: { basis: child.text, defaults: { family: 'sans', underline: true },
+    runs: [{ start: 0, end: 5, family: 'serif', bold: true, link: 'https://example.test/guide' }, { start: 6, end: 11, italic: true, color: '#123456' }],
+    list: [{ start: 0, kind: 'bullet', depth: 1 }, { start: 6, kind: 'ordered', depth: 1 }] } };
+  const original = [{ objectId: child.id, format }];
+  const f = await fixture(t, [root, child, empty], original);
+  const [writer, legacy, noShapes, reader, unnegotiated] = await Promise.all([
+    f.open(f.owner, richFont), f.open(f.reader, []), f.open(f.reader, richRead), f.open(f.reader, richShape), f.open(f.editor, richShape),
+  ]);
+  assert.equal(writer.snapshot.mindMapRichFontBatches, true);
+  assert.equal(unnegotiated.snapshot.mindMapRichFontBatches, undefined);
+  assert.equal((await f.open(f.owner, [...richFont, ['mindMapRichFontBatches', '1']])).snapshot.mindMapRichFontBatches, undefined);
+  assert.equal((await f.open(f.owner, [['mindMapRichFontBatches', '1']])).snapshot.mindMapRichFontBatches, undefined);
+  const before = await f.scene();
+  const expected = new Map([[child.id, format]]);
+  const batch = fontCommand(before, before.objects, expected, 'mono');
+  await reject(unnegotiated.client, { ...batch, draftScope: unnegotiated.snapshot.draftScope }, 'invalid_request');
+  const readOnly = await f.open(f.reader, richFont);
+  await reject(readOnly.client, batch, 'write_scope_changed');
+  await commit(writer.client, batch, before.revision);
+  for (const [index, item] of batch.mindMapRichFont.items.entries()) {
+    const op = batch.operations[index];
+    for (const target of [writer, reader]) {
+      const event = await target.client.next(message => message.op?.id === op.id);
+      assert.deepEqual(event.textFormat, item.after);
+    }
+    for (const target of [legacy, noShapes]) {
+      const event = await target.client.next(message => message.op?.id === op.id);
+      assert.equal(event.textFormat, undefined);
+    }
+  }
+  const styled = await f.scene();
+  assert.deepEqual(styled.objects, before.objects);
+  const archive = async () => {
+    const response = await f.call(f.owner, f.path + '/native-archive', 'GET', undefined, { 'X-MonApp-Native-Archive-Links': '1' });
+    assert.equal(response.status, 200);
+    return response;
+  };
+  assert.deepEqual((await archive()).data.textFormats.map(entry => entry.format.label.defaults.family).sort(), ['mono', 'mono', 'mono']);
+  const changedChild = (await archive()).data.textFormats.find(entry => entry.objectId === child.id).format;
+  assert.deepEqual(changedChild.label.runs, [{ start: 0, end: 5, bold: true, link: 'https://example.test/guide' }, { start: 6, end: 11, italic: true, color: '#123456' }]);
+  assert.deepEqual(changedChild.label.list, format.label.list);
+  await f.restart();
+  const reopened = await f.open(f.owner, richFont);
+  await replay(reopened.client, batch, before.revision);
+  const undo = reverseFont(styled, batch);
+  await commit(reopened.client, undo, styled.revision);
+  assert.deepEqual((await archive()).data.textFormats, original);
+  const undone = await f.scene();
+  const redo = reverseFont(undone, undo);
+  await commit(reopened.client, redo, undone.revision);
+  const blankFormat = withMindMapFamily('', null, 'mono');
+  const typed = { id: randomUUID(), kind: 'update', objectId: empty.id, observedRevision: undone.revision + 3,
+    expectedText: '', expectedTextFormat: blankFormat, patch: { text: 'Nouveau' }, textFormat: withMindMapFamily('Nouveau', null, 'mono') };
+  reopened.client.send({ type: 'op-rich-text', draftScope: reopened.snapshot.draftScope, op: typed });
+  assert.equal((await reopened.client.next(message => message.op?.id === typed.id || message.opId === typed.id)).type, 'op');
+  const typedScene = await f.scene();
+  await reject(reopened.client, reverseFont(typedScene, redo), 'rich_text_changed');
+  assert.deepEqual(await f.scene(), typedScene);
+});
+
+test('collective font CAS rejects unrelated format changes, malformed pairs and changed node geometry', async t => {
+  const root = node('Carte');
+  const child = node('Piste', { x: 120, mindMapParentId: root.id });
+  const f = await fixture(t, [root, child]);
+  const writer = await f.open(f.owner, richFont), peer = await f.open(f.editor, richShape);
+  const before = await f.scene();
+  const make = () => fontCommand(before, before.objects, new Map(), 'mono');
+  const invalid = make();
+  invalid.mindMapRichFont.items[1].after.label.defaults.underline = true;
+  await reject(writer.client, invalid, 'invalid_request');
+  const stale = make();
+  const individual = { id: randomUUID(), kind: 'update', objectId: child.id, observedRevision: before.revision,
+    expectedText: child.text, expectedTextFormat: null, patch: {}, textFormat: withMindMapFamily(child.text, null, 'serif') };
+  peer.client.send({ type: 'op-rich-text', draftScope: peer.snapshot.draftScope, op: individual });
+  assert.equal((await peer.client.next(message => message.op?.id === individual.id || message.opId === individual.id)).type, 'op');
+  const edited = await f.scene();
+  await reject(writer.client, stale, 'rich_text_changed');
+  assert.deepEqual(await f.scene(), edited);
+  const geometryStale = fontCommand(edited, edited.objects, new Map([[child.id, individual.textFormat]]), 'mono');
+  assert.equal((await single(peer.client, peer.snapshot.draftScope, update(child.id, { x: child.x + 5 }))).type, 'op');
+  const moved = await f.scene();
+  await reject(writer.client, geometryStale, 'frame_layout_changed');
+  assert.deepEqual(await f.scene(), moved);
+  const locked = fontCommand(moved, moved.objects, new Map([[child.id, individual.textFormat]]), 'mono');
+  assert.equal((await single(peer.client, peer.snapshot.draftScope, update(child.id, { locked: true }))).type, 'op');
+  await reject(writer.client, locked, 'object_locked');
+});
+
+test('collective font admits 200 imported nodes and bounds the complete reversible command', { timeout: 20_000 }, async t => {
+  const root = node('Carte', { id: 'm'.repeat(128), groupId: 'g'.repeat(128) });
+  const objects = [root, ...Array.from({ length: 199 }, (_, index) => node(`Piste ${index} ${'a'.repeat(130)}`, {
+    id: `${'n'.repeat(125)}${index.toString().padStart(3, '0')}`, groupId: root.groupId, mindMapParentId: root.id, x: (index + 1) * 180,
+  }))];
+  const f = await fixture(t, objects);
+  const { client } = await f.open(f.owner, richFont);
+  const before = await f.scene();
+  const batch = fontCommand(before, before.objects, new Map(), 'mono');
+  assert.ok(Buffer.byteLength(JSON.stringify(batch)) > atomicUpdateMessageLimit);
+  assert.ok(Buffer.byteLength(JSON.stringify(batch)) <= 512 * 1024);
+  const oversized = fontCommand(before, before.objects.map(object => ({ ...object, text: 'a'.repeat(1500) })), new Map(), 'mono');
+  assert.ok(Buffer.byteLength(JSON.stringify(oversized)) > 512 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(oversized)) <= 1024 * 1024);
+  await reject(client, oversized, 'invalid_request');
+  assert.deepEqual(await f.scene(), before);
+  await commit(client, batch, before.revision);
+  const styled = await f.scene();
+  assert.equal(styled.revision, before.revision + 200);
+  assert.deepEqual(styled.objects, before.objects);
+  await commit(client, reverseFont(styled, batch), styled.revision);
+  const restored = await f.scene();
+  assert.equal(restored.revision, styled.revision + 200);
+  assert.deepEqual(restored.objects, before.objects);
+});
+
 for (const variable of ['MONAPP_MIND_MAP_STYLE_PREVIOUS_55', 'MONAPP_MIND_MAP_STYLE_PREVIOUS_B101']) {
   test(`mind-map style preserves exact values and receipts across rolling downgrade via ${variable}`, {
     timeout: 20_000, skip: !process.env[variable],
@@ -308,5 +446,46 @@ for (const variable of ['MONAPP_MIND_MAP_STYLE_PREVIOUS_55', 'MONAPP_MIND_MAP_ST
     await replay(current.client, batch, before.revision);
     await replay(current.client, undo, styled.revision);
     assert.deepEqual(await f.scene(), olderEdit);
+  });
+  test(`collective family survives rolling downgrade with rich-aware prior clients via ${variable}`, {
+    timeout: 20_000, skip: !process.env[variable],
+  }, async t => {
+    const predecessor = await historicalFactory(process.env[variable]);
+    const root = node('Carte');
+    const child = node('Piste', { x: 120, mindMapParentId: root.id });
+    const f = await fixture(t, [root, child], [], predecessor);
+    const legacy = await f.open(f.owner, richFont);
+    assert.equal(legacy.snapshot.mindMapRichFontBatches, undefined);
+    await f.restart();
+    const writer = await f.open(f.owner, richFont);
+    const before = await f.scene();
+    const batch = fontCommand(before, before.objects, new Map(), 'mono');
+    await commit(writer.client, batch, before.revision);
+    const styled = await f.scene();
+    await f.restart(predecessor);
+    const old = await f.open(f.owner, richFont);
+    assert.equal(old.snapshot.mindMapRichFontBatches, undefined);
+    assert.equal(old.snapshot.textFormats.length, 2);
+    assert.ok(old.snapshot.textFormats.every(entry => entry.format.label.defaults.family === 'mono'));
+    old.client.send(batch);
+    assert.equal((await old.client.next(message => message.type === 'error')).code, 'invalid_request');
+    const item = batch.mindMapRichFont.items[0];
+    const reused = { ...batch.operations[0], observedRevision: before.revision, expectedText: item.text,
+      expectedTextFormat: item.before, textFormat: item.after };
+    old.client.send({ type: 'op-rich-text', draftScope: old.snapshot.draftScope, op: reused });
+    assert.equal((await old.client.next(message => message.opId === reused.id)).code, 'operation_id_conflict');
+    const edit = { id: randomUUID(), kind: 'update', objectId: child.id, observedRevision: styled.revision,
+      expectedText: child.text, expectedTextFormat: withMindMapFamily(child.text, null, 'mono'), patch: {},
+      textFormat: withMindMapFamily(child.text, null, 'serif') };
+    old.client.send({ type: 'op-rich-text', draftScope: old.snapshot.draftScope, op: edit });
+    assert.equal((await old.client.next(message => message.op?.id === edit.id || message.opId === edit.id)).type, 'op');
+    await f.restart();
+    const current = await f.open(f.owner, richFont);
+    await replay(current.client, batch, before.revision);
+    assert.equal(current.snapshot.textFormats.find(entry => entry.objectId === child.id).format.label.defaults.family, 'serif');
+    assert.equal(current.snapshot.textFormats.find(entry => entry.objectId === root.id).format.label.defaults.family, 'mono');
+    const beforeUndo = await f.scene();
+    await reject(current.client, reverseFont(beforeUndo, batch), 'rich_text_changed');
+    assert.deepEqual(await f.scene(), beforeUndo);
   });
 }
