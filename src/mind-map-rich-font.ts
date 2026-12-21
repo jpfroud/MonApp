@@ -1,13 +1,14 @@
 import type { BoardLabelTextFormat, BoardRichTextFamily } from '../server/board-rich-text.mjs';
-import { mindMapRichFontBatchType, stickyRichFontBatchType, withMindMapFamily } from '../server/mind-map-rich-font.mjs';
+import { mindMapRichFontBatchType, stickyRichFontBatchType, objectRichFontBatchType, withMindMapFamily } from '../server/mind-map-rich-font.mjs';
 import type { BoardObject, BoardOperation } from './model';
 
 type FontItem = {
   objectId: string; text: string | null; before: BoardLabelTextFormat | null; after: BoardLabelTextFormat | null;
   x: number; y: number; w: number; h: number; parentId: string | null; mindMapParentId?: string | null; groupId: string | null;
+  labelType?: BoardObject['type']; shape?: BoardObject['shape'] | null; rotation?: number | null; rotationActive?: boolean | null;
 };
 
-export type SelectionRichFont = { target: 'mindMap' | 'sticky'; draftScope: string; guard: { observedRevision: number; items: FontItem[] } };
+export type SelectionRichFont = { target: 'mindMap' | 'sticky' | 'objects'; draftScope: string; guard: { observedRevision: number; items: FontItem[] } };
 
 export function effectiveLabelFamilies(format: BoardLabelTextFormat | null): Set<BoardRichTextFamily> {
   const label = format?.label;
@@ -30,7 +31,9 @@ export function selectionRichFontIntent(target: SelectionRichFont['target'], obj
     const before = formats.get(object.id) ?? null;
     return { objectId: object.id, text, before, after: withMindMapFamily(text, before, family),
       x: object.x, y: object.y, w: object.w, h: object.h, parentId: object.frameParentId ?? null,
-      ...(target === 'mindMap' && { mindMapParentId: object.mindMapParentId }), groupId: object.groupId ?? null };
+      ...(target === 'mindMap' && { mindMapParentId: object.mindMapParentId }), groupId: object.groupId ?? null,
+      ...(target === 'objects' && { labelType: object.type, shape: object.shape ?? null, rotation: object.rotation ?? null,
+        rotationActive: object.rotationActive ?? null }) };
   });
   return { target, draftScope, guard: { observedRevision, items } };
 }
@@ -44,9 +47,10 @@ export function selectionRichFontOperations(font: SelectionRichFont): BoardOpera
 }
 
 export function selectionRichFontMessage(id: string, operations: BoardOperation[], font: SelectionRichFont) {
-  const sticky = font.target === 'sticky';
-  return JSON.stringify({ type: sticky ? stickyRichFontBatchType : mindMapRichFontBatchType, id, draftScope: font.draftScope, operations,
-    [sticky ? 'stickyRichFont' : 'mindMapRichFont']: font.guard });
+  const { type, field } = font.target === 'objects' ? { type: objectRichFontBatchType, field: 'objectRichFont' }
+    : font.target === 'sticky' ? { type: stickyRichFontBatchType, field: 'stickyRichFont' }
+      : { type: mindMapRichFontBatchType, field: 'mindMapRichFont' };
+  return JSON.stringify({ type, id, draftScope: font.draftScope, operations, [field]: font.guard });
 }
 
 export function selectionRichFontFits(id: string, operations: BoardOperation[], font: SelectionRichFont, limit: number) {

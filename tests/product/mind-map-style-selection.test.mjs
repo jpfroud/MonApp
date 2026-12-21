@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { applyOperation } from '../../src/model.ts';
 import { atomicUpdateMessageLimit } from '../../server/validation.mjs';
-import { withMindMapFamily, mindMapRichFontBatchType, stickyRichFontBatchType } from '../../server/mind-map-rich-font.mjs';
+import { withMindMapFamily, mindMapRichFontBatchType, stickyRichFontBatchType, objectRichFontBatchType } from '../../server/mind-map-rich-font.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const node = (text, fields = {}) => ({ id: randomUUID(), type: 'rect', mindMapParentId: null, text, x: -180, y: 0, w: 176, h: 56, ...fields });
@@ -15,7 +15,25 @@ const richRead = [['richText', '1'], ['richTextLists', '1'], ['richTextLinks', '
 const richShape = [...richRead, ['richTextShapeLabels', '1']];
 const richFont = [...richShape, ['mindMapRichFontBatches', '1']];
 const stickyFont = [...richRead, ['stickyRichFontBatches', '1']];
+const objectFont = [...richShape, ['objectRichFontBatches', '1']];
 const note = (text, fields = {}) => ({ id: randomUUID(), type: 'sticky', text, x: -180, y: 0, w: 132, h: 107, ...fields });
+const label = (type, text, fields = {}) => ({ id: randomUUID(), type, text, x: -180, y: 0, w: 160, h: 100, ...fields });
+
+function objectFontCommand(scene, objects, formats, family) {
+  return { type: objectRichFontBatchType, id: randomUUID(), draftScope: scene.draftScope,
+    operations: objects.map(object => update(object.id, {})), objectRichFont: { observedRevision: scene.revision,
+      items: objects.map(object => {
+        const text = object.text ?? null, before = formats.get(object.id) ?? null;
+        return { objectId: object.id, text, before, after: withMindMapFamily(text, before, family),
+          x: object.x, y: object.y, w: object.w, h: object.h, parentId: object.frameParentId ?? null, groupId: object.groupId ?? null,
+          labelType: object.type, shape: object.shape ?? null, rotation: object.rotation ?? null, rotationActive: object.rotationActive ?? null };
+      }) } };
+}
+
+function reverseObjectFont(scene, batch) {
+  return { ...batch, id: randomUUID(), operations: batch.operations.map(op => update(op.objectId, {})),
+    objectRichFont: { observedRevision: scene.revision, items: batch.objectRichFont.items.map(item => ({ ...item, before: item.after, after: item.before })) } };
+}
 
 function stickyFontCommand(scene, objects, formats, family) {
   return { type: stickyRichFontBatchType, id: randomUUID(), draftScope: scene.draftScope,
@@ -560,6 +578,155 @@ test('pre-existing mind-map family receipts stay replayable without granting the
   fallback.client.send(sticky);
   assert.equal((await fallback.client.next(message => message.type === 'error')).code, 'invalid_request');
   await replay(fallback.client, original, before.revision);
+});
+
+test('one family formats autonomous text and simple shapes, retaining rich marks, empty defaults and each object geometry', async t => {
+  const paragraph = label('text', 'Piste\nSuite', { fontSize: 24, textAlign: 'left', textColor: '#111111', linkUrl: 'https://example.test/paragraph' });
+  const rectangle = label('rect', 'Libellé', { x: 120, w: 180, h: 80, shape: 'rounded-rectangle', rotation: 17, rotationActive: true, stroke: '#123456' });
+  const empty = label('ellipse', '', { x: 360, w: 90, h: 90, fill: '#bde9e1' });
+  const paragraphFormat = { version: 1, label: { basis: paragraph.text, defaults: { underline: true },
+    runs: [{ start: 0, end: 5, family: 'serif', bold: true, link: 'https://example.test/guide' },
+      { start: 6, end: 11, italic: true, color: '#123456' }],
+    list: [{ start: 0, kind: 'bullet', depth: 1 }, { start: 6, kind: 'ordered', depth: 1 }] } };
+  const shapeFormat = { version: 1, label: { basis: rectangle.text, defaults: { family: 'serif' }, runs: [{ start: 0, end: 3, italic: true }] } };
+  const original = [{ objectId: paragraph.id, format: paragraphFormat }, { objectId: rectangle.id, format: shapeFormat }];
+  const f = await fixture(t, [paragraph, rectangle, empty], original);
+  const writer = await f.open(f.owner, objectFont), legacy = await f.open(f.reader, []);
+  const textReader = await f.open(f.reader, richRead), shapeReader = await f.open(f.reader, richShape);
+  const noCapability = await f.open(f.editor, [...richFont, ['stickyRichFontBatches', '1']]);
+  assert.equal(writer.snapshot.objectRichFontBatches, true);
+  assert.equal(noCapability.snapshot.objectRichFontBatches, undefined);
+  assert.equal((await f.open(f.owner, [...richRead, ['objectRichFontBatches', '1']])).snapshot.objectRichFontBatches, undefined);
+  const before = await f.scene();
+  const formats = new Map(original.map(({ objectId, format }) => [objectId, format]));
+  const batch = objectFontCommand(before, before.objects, formats, 'mono');
+  await reject(noCapability.client, { ...batch, draftScope: noCapability.snapshot.draftScope }, 'invalid_request');
+  const readOnly = await f.open(f.reader, objectFont);
+  await reject(readOnly.client, batch, 'write_scope_changed');
+  await commit(writer.client, batch, before.revision);
+  for (const [index, item] of batch.objectRichFont.items.entries()) {
+    const op = batch.operations[index];
+    for (const target of [writer, shapeReader]) {
+      assert.deepEqual((await target.client.next(message => message.op?.id === op.id)).textFormat, item.after);
+    }
+    assert.equal((await legacy.client.next(message => message.op?.id === op.id)).textFormat, undefined);
+    assert.deepEqual((await textReader.client.next(message => message.op?.id === op.id)).textFormat,
+      item.labelType === 'text' ? item.after : undefined);
+  }
+  const styled = await f.scene();
+  assert.deepEqual(styled.objects, before.objects);
+  const archive = async () => (await f.call(f.owner, f.path + '/native-archive')).data.textFormats;
+  assert.deepEqual((await archive()).map(entry => entry.format.label.defaults.family).sort(), ['mono', 'mono', 'mono']);
+  const richParagraph = (await archive()).find(entry => entry.objectId === paragraph.id).format;
+  assert.deepEqual(richParagraph.label.runs, [{ start: 0, end: 5, bold: true, link: 'https://example.test/guide' },
+    { start: 6, end: 11, italic: true, color: '#123456' }]);
+  assert.deepEqual(richParagraph.label.list, paragraphFormat.label.list);
+  const undo = reverseObjectFont(styled, batch);
+  await commit(writer.client, undo, styled.revision);
+  const byId = (a, b) => a.objectId.localeCompare(b.objectId);
+  assert.deepEqual((await archive()).sort(byId), original.toSorted(byId));
+  const undone = await f.scene();
+  const redo = reverseObjectFont(undone, undo);
+  await commit(writer.client, redo, undone.revision);
+  assert.deepEqual((await f.scene()).objects, before.objects);
+  const typed = { id: randomUUID(), kind: 'update', objectId: empty.id, observedRevision: undone.revision + 3,
+    expectedText: '', expectedTextFormat: withMindMapFamily('', null, 'mono'), patch: { text: 'Nouveau' },
+    textFormat: withMindMapFamily('Nouveau', null, 'mono') };
+  writer.client.send({ type: 'op-rich-text', draftScope: writer.snapshot.draftScope, op: typed });
+  assert.equal((await writer.client.next(message => message.op?.id === typed.id || message.opId === typed.id)).type, 'op');
+  const typedScene = await f.scene();
+  await reject(writer.client, reverseObjectFont(typedScene, redo), 'rich_text_changed');
+  assert.deepEqual(await f.scene(), typedScene);
+});
+
+test('object family rejects wrong type or geometry witnesses, incomplete groups, concurrent text formats and private workshops', async t => {
+  const text = label('text', 'Paragraphe'), shape = label('rect', 'Forme', { x: 120, shape: 'rectangle' });
+  const locked = label('ellipse', 'Verrou', { x: 320, locked: true });
+  const groupId = randomUUID(), grouped = label('text', 'Groupe', { x: 460, groupId }), other = label('rect', 'Pair', { x: 620, groupId });
+  const mapNode = node('Carte', { x: 810 });
+  const f = await fixture(t, [text, shape, locked, grouped, other, mapNode]);
+  const writer = await f.open(f.owner, objectFont), peer = await f.open(f.editor, richShape);
+  const before = await f.scene(), command = (objects = [text, shape], scene = before, formats = new Map()) => objectFontCommand(scene, objects, formats, 'mono');
+  await reject(writer.client, command([text, locked]), 'object_locked');
+  await reject(writer.client, command([text, grouped]), 'frame_layout_changed');
+  await reject(writer.client, command([text, mapNode]), 'frame_layout_changed');
+  const falseType = command();
+  falseType.objectRichFont.items[1].labelType = 'ellipse';
+  await reject(writer.client, falseType, 'frame_layout_changed');
+  const falseRotation = command();
+  falseRotation.objectRichFont.items[1].rotation = 12;
+  await reject(writer.client, falseRotation, 'frame_layout_changed');
+  const falseMark = command();
+  falseMark.objectRichFont.items[1].after.label.defaults.bold = true;
+  await reject(writer.client, falseMark, 'invalid_request');
+  const staleShape = command();
+  assert.equal((await single(peer.client, peer.snapshot.draftScope, update(shape.id, { shape: 'triangle' }))).type, 'op');
+  const reshaped = await f.scene();
+  await reject(writer.client, staleShape, 'frame_layout_changed');
+  const current = reshaped.objects.filter(object => object.id === text.id || object.id === shape.id);
+  const staleFormat = command(current, reshaped);
+  const individual = { id: randomUUID(), kind: 'update', objectId: text.id, observedRevision: reshaped.revision,
+    expectedText: text.text, expectedTextFormat: null, patch: {}, textFormat: withMindMapFamily(text.text, null, 'serif') };
+  peer.client.send({ type: 'op-rich-text', draftScope: peer.snapshot.draftScope, op: individual });
+  assert.equal((await peer.client.next(message => message.op?.id === individual.id || message.opId === individual.id)).type, 'op');
+  const changed = await f.scene();
+  await reject(writer.client, staleFormat, 'rich_text_changed');
+  assert.deepEqual(await f.scene(), changed);
+  const format = new Map([[text.id, individual.textFormat]]);
+  const round = await f.call(f.owner, f.path + '/private-workshop', 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(round.status, 200);
+  const observingPrivate = await f.open(f.owner, objectFont);
+  await reject(observingPrivate.client, command(current, { ...changed, draftScope: observingPrivate.snapshot.draftScope }, format), 'object_rich_font_unavailable');
+  assert.equal((await f.call(f.owner, f.path + '/private-workshop', 'POST', { action: 'close', roundId: round.data.round.id })).status, 200);
+  const final = await f.scene(), valid = await f.open(f.owner, objectFont);
+  await commit(valid.client, command(current, { ...final, draftScope: valid.snapshot.draftScope }, format), final.revision);
+});
+
+test('an object family batch admits 200 imported text and shape labels with long identifiers', async t => {
+  const objects = Array.from({ length: 200 }, (_, index) => label(index % 2 ? 'text' : 'rect', 'Libellé', {
+    id: 'legacy-label-' + 'n'.repeat(90) + index.toString().padStart(3, '0'), x: index * 160,
+  }));
+  const f = await fixture(t, objects);
+  const writer = await f.open(f.owner, objectFont), before = await f.scene();
+  const command = objectFontCommand(before, before.objects, new Map(), 'mono');
+  await commit(writer.client, command, before.revision);
+  const styled = await f.scene();
+  assert.deepEqual(styled.objects, before.objects);
+  await commit(writer.client, reverseObjectFont(styled, command), styled.revision);
+  assert.equal((await f.scene()).revision, before.revision + 400);
+});
+
+const priorObjectFontServer = process.env.MONAPP_OBJECT_RICH_FONT_PREVIOUS;
+test('the exact prior 2c14539 server reads newly formatted text and shapes while refusing the unfamiliar group command', {
+  timeout: 20_000, skip: !priorObjectFontServer,
+}, async t => {
+  const previous = await historicalFactory(priorObjectFontServer);
+  const text = label('text', 'Texte'), shape = label('ellipse', 'Forme', { x: 120, w: 90, h: 90 });
+  const f = await fixture(t, [text, shape], [], previous);
+  const old = await f.open(f.owner, objectFont);
+  assert.equal(old.snapshot.objectRichFontBatches, undefined);
+  await f.restart();
+  const writer = await f.open(f.owner, objectFont), before = await f.scene();
+  const command = objectFontCommand(before, before.objects, new Map(), 'mono');
+  await commit(writer.client, command, before.revision);
+  const styled = await f.scene();
+  await f.restart(previous);
+  const fallback = await f.open(f.owner, objectFont);
+  assert.equal(fallback.snapshot.objectRichFontBatches, undefined);
+  assert.equal(fallback.snapshot.textFormats.length, 2);
+  assert.ok(fallback.snapshot.textFormats.every(entry => entry.format.label.defaults.family === 'mono'));
+  fallback.client.send(command);
+  assert.equal((await fallback.client.next(message => message.type === 'error')).code, 'invalid_request');
+  const item = command.objectRichFont.items[0];
+  const reused = { ...command.operations[0], observedRevision: before.revision, expectedText: item.text,
+    expectedTextFormat: item.before, textFormat: item.after };
+  fallback.client.send({ type: 'op-rich-text', draftScope: fallback.snapshot.draftScope, op: reused });
+  assert.equal((await fallback.client.next(message => message.opId === reused.id)).code, 'operation_id_conflict');
+  await f.restart();
+  const current = await f.open(f.owner, objectFont);
+  await replay(current.client, command, before.revision);
+  await commit(current.client, reverseObjectFont(styled, command), styled.revision);
+  assert.deepEqual((await f.scene()).objects, before.objects);
 });
 
 test('collective font CAS rejects unrelated format changes, malformed pairs and changed node geometry', async t => {

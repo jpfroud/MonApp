@@ -64,6 +64,35 @@ async function seedSticky(page) {
   return { id, path, headers, first, second, textFormats, read, startView };
 }
 
+async function seedObjects(page) {
+  await page.setViewportSize({ width: 1300, height: 840 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Anne Police des objets');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Shape-Labels': '1',
+    'X-MonApp-Native-Archive-Links': '1' };
+  const first = { id: randomUUID(), type: 'text', text: 'Projet\nItération', x: -250, y: -70, w: 190, h: 110,
+    fontSize: 24, textAlign: 'left', textColor: '#123456' };
+  const second = { id: randomUUID(), type: 'rect', text: '', x: 30, y: -70, w: 176, h: 108, shape: 'rounded-rectangle',
+    rotation: 17, rotationActive: true, stroke: '#123456', fill: '#bde9e1' };
+  const textFormats = [{ objectId: first.id, format: { version: 1, label: { basis: first.text,
+    defaults: { underline: true }, runs: [{ start: 0, end: 6, family: 'serif', bold: true, link: 'https://example.test/guide' },
+      { start: 7, end: 16, italic: true, color: '#123456' }],
+    list: [{ start: 0, kind: 'bullet', depth: 1 }, { start: 7, kind: 'ordered', depth: 1 }] } } }];
+  const imported = await page.request.post('/api/boards/import', { headers, data: { name: 'Police collective des objets', format: 'canevif-board', version: 2,
+    scene: { objects: [first, second], textFormats } } });
+  expect(imported.status()).toBe(201);
+  const { board: { id } } = await imported.json(), path = `/api/boards/${id}`, startView = { x: 0, y: 0, zoom: 1 };
+  expect((await page.request.put(path + '/start-view', { headers, data: startView })).status()).toBe(200);
+  const read = async () => {
+    const response = await page.request.get(path, { headers });
+    expect(response.status()).toBe(200);
+    const { revision, objects } = await response.json();
+    return { revision, objects };
+  };
+  return { id, path, headers, first, second, textFormats, read, startView };
+}
+
 async function open(page, board) {
   let view;
   const writes = [];
@@ -325,6 +354,81 @@ test('a prior server retains individual sticky formatting and scalar selection c
   await expect(button(toolbar(page), 'Format du texte')).toBeVisible();
   await pick(board.first, true);
   await expect(button(toolbar(page), 'Mettre la sélection en gras')).toBeVisible();
+  await expect(button(toolbar(page), 'Format du texte')).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
+test('a Shift-selected text and rotated shape receive one font family while preserving layout and rich formatting', async ({ page, browser, baseURL }) => {
+  const board = await seedObjects(page);
+  const context = await browser.newContext({ baseURL, viewport: { width: 1300, height: 840 }, reducedMotion: 'reduce' });
+  try {
+    const reader = await context.newPage();
+    const email = await registerByApi(reader, 'Lectrice police des objets');
+    await grantByApi(page, board.id, email, 'viewer');
+    const view = await open(page, board), original = await board.read();
+    await view.pick(board.first);
+    await view.pick(board.second, true);
+    const buttonFormat = button(toolbar(page), 'Format du texte');
+    await buttonFormat.press('Enter');
+    const family = toolbar(page).getByRole('combobox', { name: 'Police', exact: true });
+    await expect(family).toBeFocused();
+    await expect(family).toHaveValue('');
+    const readFormats = async () => {
+      const archive = await page.request.get(board.path + '/native-archive', { headers: board.headers });
+      expect(archive.status()).toBe(200);
+      return (await archive.json()).textFormats.sort((a, b) => a.objectId.localeCompare(b.objectId));
+    };
+    const before = await readFormats();
+    const label = before[0].format.label;
+    const expected = [
+      { objectId: board.first.id, format: { version: 1, label: { ...label, defaults: { ...label.defaults, family: 'mono' },
+        runs: label.runs.map(({ family, ...mark }) => mark) } } },
+      { objectId: board.second.id, format: { version: 1, label: { basis: '', defaults: { family: 'mono' } } } },
+    ].sort((a, b) => a.objectId.localeCompare(b.objectId));
+    await family.selectOption('mono');
+    await expect.poll(readFormats).toEqual(expected);
+    await expect.poll(board.read).toEqual({ revision: original.revision + 2, objects: original.objects });
+    await expect(family).toHaveValue('mono');
+    await family.press('Escape');
+    await expect(buttonFormat).toBeFocused();
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(readFormats).toEqual(before);
+    await expect.poll(board.read).toEqual({ revision: original.revision + 4, objects: original.objects });
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(readFormats).toEqual(expected);
+    await expect.poll(board.read).toEqual({ revision: original.revision + 6, objects: original.objects });
+    expect(view.writes.map(packet => packet.type)).toEqual(Array(3).fill('op-batch-object-rich-font'));
+    await view.canvas.press('Escape');
+    await view.edit(board.second);
+    const editor = page.getByTestId('canvas-text-editor');
+    await expect(editor).toBeVisible();
+    await editor.fill('Nouveau titre');
+    await editor.press('Control+Enter');
+    await expect.poll(async () => (await readFormats()).find(entry => entry.objectId === board.second.id)?.format.label).toEqual({
+      basis: 'Nouveau titre', defaults: { family: 'mono' },
+    });
+    await reader.bringToFront();
+    const readerView = await open(reader, board);
+    await readerView.pick(board.first);
+    await readerView.pick(board.second, true);
+    await expect(button(toolbar(reader), 'Format du texte')).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test('a prior server retains single text formatting while hiding the collective text-and-shape family command', async ({ page }) => {
+  const board = await seedObjects(page);
+  await page.routeWebSocket('**/api/boards/*/live?*', route => {
+    const server = route.connectToServer();
+    server.onMessage(raw => {
+      const frame = JSON.parse(raw.toString());
+      if (frame.type === 'snapshot') delete frame.objectRichFontBatches;
+      route.send(JSON.stringify(frame));
+    });
+  });
+  const { pick, writes } = await open(page, board);
+  await pick(board.first);
+  await expect(button(toolbar(page), 'Format du texte')).toBeVisible();
+  await pick(board.second, true);
   await expect(button(toolbar(page), 'Format du texte')).toHaveCount(0);
   expect(writes).toEqual([]);
 });

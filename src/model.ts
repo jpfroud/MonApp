@@ -391,6 +391,7 @@ export interface Snapshot {
   mindMapStyleBatches?: boolean;
   mindMapRichFontBatches?: boolean;
   stickyRichFontBatches?: boolean;
+  objectRichFontBatches?: boolean;
   connectionStyleBatches?: boolean;
   shapeRotation?: boolean;
   labelRotation?: boolean;
