@@ -120,8 +120,30 @@ function VisitorReadingDialog({ object, trigger, close }: { object: VisitorTextO
   </dialog>;
 }
 
+function VisitorStrokeWidthControl({ value, disabled, choose }: { value: number; disabled: boolean; choose: (width: number) => void }) {
+  const [draft, setDraft] = useState(String(value));
+  const width = Number(draft);
+  const valid = draft.trim() !== '' && Number.isFinite(width) && width >= 0 && width <= 32;
+  return <fieldset className="visitor-stroke-width" disabled={disabled}>
+    <legend>Épaisseur du contour</legend>
+    <div className="visitor-stroke-width__presets">
+      {[0, 1, 2, 4, 8].map(option => <button key={option} type="button" className="button button-secondary"
+        aria-label={option === 0 ? 'Masquer le contour' : `Épaisseur ${option}`} aria-pressed={option === value}
+        onClick={() => choose(option)}>{option === 0 ? 'Aucun' : option}</button>)}
+    </div>
+    <form className="visitor-stroke-width__manual" onSubmit={event => {
+      event.preventDefault();
+      if (valid) choose(width);
+    }}>
+      <label>Épaisseur personnalisée<input type="number" min={0} max={32} step="any" value={draft}
+        onChange={event => setDraft(event.currentTarget.value)}/></label>
+      <button type="submit" className="button button-secondary" disabled={!valid}>Appliquer l’épaisseur</button>
+    </form>
+  </fieldset>;
+}
+
 function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor, colorEpoch, resize, textEpoch, changeTextStyle, remove, restoreFocus, effectiveInk,
-  openSize, openText, openTags, changeTags, tagsPending, availableTags, chooseStroke, strokeEpoch }: {
+  openSize, openText, openTags, changeTags, tagsPending, availableTags, chooseStroke, strokeEpoch, chooseStrokeWidth, strokeWidthEpoch }: {
   note: BoardObject;
   format?: BoardLabelTextFormat;
   effectiveInk?: string;
@@ -138,6 +160,8 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
   colorEpoch?: symbol;
   chooseStroke?: (color: string) => boolean;
   strokeEpoch?: symbol;
+  chooseStrokeWidth?: (width: number) => boolean;
+  strokeWidthEpoch?: symbol;
   resize?: ComponentProps<typeof VisitorNoteSize>['resize'];
   textEpoch?: symbol;
   changeTextStyle?: (change: VisitorNoteTextStyleChange) => boolean;
@@ -155,7 +179,8 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
   const tagsPanel = useRef<HTMLDivElement>(null);
   const colorButton = useRef<HTMLButtonElement>(null);
   const strokeButton = useRef<HTMLButtonElement>(null);
-  const [colorSource, setColorSource] = useState<{ value: string; sampleColor?: string; epoch: symbol; choose: (value: string) => boolean }>();
+  const [colorSource, setColorSource] = useState<{ value: string; sampleColor?: string; epoch: symbol; choose: (value: string) => boolean;
+    width?: { value: number; epoch: symbol; choose: (width: number) => boolean } }>();
   const [colorFeedback, setColorFeedback] = useState('');
   const removalPress = useRef<{ pointerId: number; remove: () => void } | null>(null);
   const activeColor = canonicalFillColor(objectBodyFill(note));
@@ -230,7 +255,11 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
       disabled={disabled} requestFocus={restoreFocus} close={closeColor} feedback={colorFeedback} choose={color => {
         if (colorSource.choose(color)) closeColor();
         else setColorFeedback('La couleur a changé. Fermez puis rouvrez la palette.');
-      }}/>}
+      }} additionalControls={panel === 'stroke' && colorSource.width && chooseStrokeWidth && colorSource.width.epoch === strokeWidthEpoch
+        ? <VisitorStrokeWidthControl value={colorSource.width.value} disabled={disabled} choose={width => {
+          if (colorSource.width?.choose(width)) closeColor();
+          else setColorFeedback('L’épaisseur a changé. Fermez puis rouvrez la palette.');
+        }}/> : undefined}/>}
     {resize && <VisitorNoteSize geometry={{ x: note.x, y: note.y, w: note.w, h: note.h }} format={stickyFormat(note)} disabled={disabled} open={panel === 'size'}
       openFromMenu={openSize} onOpen={open => setPanel(open ? 'size' : undefined)} resize={resize}/>}
     {changeTextStyle && textEpoch && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'} epoch={textEpoch} effectiveInk={effectiveInk}
@@ -243,7 +272,9 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
         else if (strokeEpoch) {
           setColorFeedback('');
           setColorSource({ value: note.stroke ? canonicalFillColor(note.stroke) : '', sampleColor: canonicalFillColor(stickyBorderInk(note)),
-            epoch: strokeEpoch, choose: chooseStroke });
+            epoch: strokeEpoch, choose: chooseStroke, ...(chooseStrokeWidth && strokeWidthEpoch && {
+              width: { value: note.strokeWidth ?? 1, epoch: strokeWidthEpoch, choose: chooseStrokeWidth }
+            }) });
           setPanel('stroke');
         }
       }}>
@@ -428,11 +459,12 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     const removalTarget = sticky && selectedNote ? notes.noteRemovalTarget(selectedNote.id) : undefined;
     const tagTarget = sticky && selectedNote ? notes.stickyTagsTarget(selectedNote.id) : undefined;
     const strokeTarget = sticky && selectedNote ? notes.stickyStrokeTarget(selectedNote.id) : undefined;
-    return { selectedNote, colorTarget, resizeTarget, textTarget, removalTarget, tagTarget, strokeTarget,
-      formattingTarget: resizeTarget ?? colorTarget ?? textTarget ?? tagTarget ?? strokeTarget };
+    const strokeWidthTarget = sticky && selectedNote ? notes.stickyStrokeWidthTarget(selectedNote.id) : undefined;
+    return { selectedNote, colorTarget, resizeTarget, textTarget, removalTarget, tagTarget, strokeTarget, strokeWidthTarget,
+      formattingTarget: resizeTarget ?? colorTarget ?? textTarget ?? tagTarget ?? strokeTarget ?? strokeWidthTarget };
   }
 
-  const { selectedNote, colorTarget, resizeTarget, textTarget, removalTarget, tagTarget, strokeTarget, formattingTarget } =
+  const { selectedNote, colorTarget, resizeTarget, textTarget, removalTarget, tagTarget, strokeTarget, strokeWidthTarget, formattingTarget } =
     noteTargets(tool === 'select' && selectedIds.length === 1 ? selectedIds[0] : undefined);
   const menuComment = noteMenu?.comment;
   const currentMenuComment = menuComment && currentCommentTarget(snapshot, connection, snapshotRead, menuComment.objectId);
@@ -886,6 +918,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       restoreFocus={requestSelectionFocus}
       colorEpoch={colorTarget?.connectionEpoch} chooseColor={colorTarget ? color => notes.chooseColor(colorTarget, color) : undefined}
       strokeEpoch={strokeTarget?.connectionEpoch} chooseStroke={strokeTarget ? color => notes.changeStickyStroke(strokeTarget, color) : undefined}
+      strokeWidthEpoch={strokeWidthTarget?.connectionEpoch} chooseStrokeWidth={strokeWidthTarget ? width => notes.changeStickyStrokeWidth(strokeWidthTarget, width) : undefined}
       resize={resizeTarget ? (before, after) => notes.resize({ ...resizeTarget, geometry: before }, after) : undefined}
       textEpoch={textTarget?.connectionEpoch} changeTextStyle={textTarget ? change => notes.changeTextStyle(textTarget, change) : undefined}
       remove={removalTarget ? () => { if (notes.removeNote(removalTarget)) focusCanvas(); } : undefined}/>;

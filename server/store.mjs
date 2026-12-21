@@ -17,7 +17,7 @@ import { createWorkshopTools, hasWorkshopMixedTypes, initializeWorkshopTools, is
 import { createStickyReactions, stickyReactionsSchema } from './sticky-reactions.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStickyTagTarget, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStickyStrokeWidthValue, isVisitorStyledConnector,
-  visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags, visitorStickyTagsValues, visitorStickyStrokeValues }
+  visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags, visitorStickyTagsValues, visitorStickyStrokeValues, visitorStickyStrokeWidthValues }
   from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
@@ -2349,6 +2349,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (prior !== values.expected.stroke) throw new RequestError(409, 'visitor_note_changed', 'Le contour a changé depuis votre dernière lecture.');
       if (prior === values.patch.stroke) throw invalid('Le contour est déjà à jour.');
       return commitVisitorScene(session, { id, kind: 'update', objectId, patch: values.patch }, expectedCreatedRevision, { stroke: prior }, 'stroke');
+    }
+    if (stickyAppearanceField === 'strokeWidth') {
+      const object = readVisitorStickyTagTarget(boardId, objectId, expectedCreatedRevision, 'strokeWidth');
+      const values = visitorStickyStrokeWidthValues(expected, patch);
+      const prior = object.strokeWidth ?? null;
+      if (prior !== values.expected.strokeWidth) throw new RequestError(409, 'visitor_note_changed', 'L’épaisseur du contour a changé.');
+      if (prior === values.patch.strokeWidth) throw invalid('L’épaisseur est déjà à jour.');
+      return commitVisitorScene(session, { id, kind: 'update', objectId, patch: values.patch }, expectedCreatedRevision, { strokeWidth: prior }, 'strokeWidth');
     }
     if (request.kind === 'delete' && request.removeNote === true) return removeVisitorNote(session, id, objectId, expectedCreatedRevision);
     if (connectorField) {

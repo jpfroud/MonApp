@@ -281,7 +281,7 @@ function portableObject(canonical) {
 function projectionCapabilities(options) {
   return [options?.freeText === true, options?.basicShapes === true, options?.shapeColors === true,
     options?.connectors === true, options?.connectorStyles === true, options?.noteRemoval === true, options?.pen === true,
-    options?.roundNotes === true, options?.freeTextStyle === true, options?.stickyTagsHistory === true, options?.stickyTags === true, options?.stickyStrokeHistory === true, options?.stickyStroke === true, options?.stickyStrokeWidthHistory === true];
+    options?.roundNotes === true, options?.freeTextStyle === true, options?.stickyTagsHistory === true, options?.stickyTags === true, options?.stickyStrokeHistory === true, options?.stickyStroke === true, options?.stickyStrokeWidthHistory === true, options?.stickyStrokeWidth === true];
 }
 
 function touchedProjectionObjects(rows, after, through) {
@@ -445,7 +445,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
   }
 
   function snapshotContext(session, sessionHash, supportsFreeText, supportsBasicShapes, supportsShapeColors, supportsConnectors,
-    supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes, supportsFreeTextStyle, supportsStickyTagsHistory, supportsStickyTagsWrite, supportsStickyStrokeHistory, supportsStickyStrokeWrite, supportsStickyStrokeWidthHistory) {
+    supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes, supportsFreeTextStyle, supportsStickyTagsHistory, supportsStickyTagsWrite, supportsStickyStrokeHistory, supportsStickyStrokeWrite, supportsStickyStrokeWidthHistory, supportsStickyStrokeWidthWrite) {
     const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
     const background = readBackground(id);
     const startView = readStartView(id);
@@ -458,8 +458,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     const writable = history ? !privateRound(id) : false;
     const stickyTags = Boolean(history?.stickyTags && supportsStickyTagsWrite);
     const stickyStroke = Boolean(history?.stickyStroke && supportsStickyStrokeWrite);
+    const stickyStrokeWidth = Boolean(history?.stickyStrokeWidth && supportsStickyStrokeWidthWrite);
     const contribution = history ? { writable, noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
-      ...(stickyTags && { stickyTags: true }), ...(stickyStroke && { stickyStroke: true }),
+      ...(stickyTags && { stickyTags: true }), ...(stickyStroke && { stickyStroke: true }), ...(stickyStrokeWidth && { stickyStrokeWidth: true }),
       ...(supportsRoundNotes && { roundNotes: true }),
       ...(writable && session.note_comments && { noteComments: true }),
       history: history.heads } : null;
@@ -559,9 +560,10 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           const removable = noteRemoval && contribution.writable && richTextWritable && isVisitorRemovableNote(canonical);
           const tagsWritable = contribution.stickyTags && contribution.writable && isVisitorStickyTagTarget(canonical);
           const strokeWritable = contribution.stickyStroke && contribution.writable && isVisitorStickyTagTarget(canonical);
+          const strokeWidthWritable = contribution.stickyStrokeWidth && contribution.writable && isVisitorStickyTagTarget(canonical);
           const access = { id: object.id, createdRevision: row.created_revision, textEditable: storedFormat === null,
             richTextWritable, ...(connectorAnchor && { connectorAnchor: true }), ...(removable && { removable: true }),
-            ...(tagsWritable && { tagsWritable: true }), ...(strokeWritable && { strokeWritable: true }) };
+            ...(tagsWritable && { tagsWritable: true }), ...(strokeWritable && { strokeWritable: true }), ...(strokeWidthWritable && { strokeWidthWritable: true }) };
           countBytes(Buffer.byteLength(JSON.stringify(access)) + 1);
           permissions.push(access);
         }
@@ -676,9 +678,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     },
     snapshot(sessionHash, cachedVersion, linkPin = null, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,
       supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false, supportsRoundNotes = false,
-      supportsFreeTextStyle = false, supportsStickyTagsHistory = false, supportsStickyTagsWrite = false, supportsStickyStrokeHistory = false, supportsStickyStrokeWrite = false, supportsStickyStrokeWidthHistory = false) {
+      supportsFreeTextStyle = false, supportsStickyTagsHistory = false, supportsStickyTagsWrite = false, supportsStickyStrokeHistory = false, supportsStickyStrokeWrite = false, supportsStickyStrokeWidthHistory = false, supportsStickyStrokeWidthWrite = false) {
       return readSnapshot(sessionHash, cachedVersion, linkPin, [supportsFreeText, supportsBasicShapes, supportsShapeColors,
-        supportsConnectors, supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes, supportsFreeTextStyle, supportsStickyTagsHistory, supportsStickyTagsWrite, supportsStickyStrokeHistory, supportsStickyStrokeWrite, supportsStickyStrokeWidthHistory]);
+        supportsConnectors, supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes, supportsFreeTextStyle, supportsStickyTagsHistory, supportsStickyTagsWrite, supportsStickyStrokeHistory, supportsStickyStrokeWrite, supportsStickyStrokeWidthHistory, supportsStickyStrokeWidthWrite]);
     },
     projectionSnapshot(sessionHash, linkId, capabilities) {
       if (!linkId) throw accessUnavailable();
@@ -822,9 +824,6 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           requireReceiptTarget(session.id, previous.object_id, previous.created_revision, previous.kind, objectType, anchors, connectorField, stickyAppearanceField);
           return { receipt: { operationId: request.id, objectId: previous.object_id, createdRevision: previous.created_revision,
             revision: previous.revision, duplicate: true } };
-        }
-        if (stickyAppearanceField === 'strokeWidth' && request.kind === 'update') {
-          throw new RequestError(409, 'visitor_note_stroke_unavailable', 'La modification de l’épaisseur est indisponible.');
         }
         if (request.kind === 'rich-text') {
           requireReceiptTarget(session.id, request.objectId, request.expectedCreatedRevision, 'update', objectType);

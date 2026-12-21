@@ -451,3 +451,53 @@ test('the border-width bridge preserves zero and restores the implicit width', a
     ]);
   });
 });
+
+for (const touch of [false, true]) test(`visitor sets border width with ${touch ? 'touch' : 'keyboard'}, retaining contour color and undo`, async ({ browser }) => {
+  await visitTags(browser, async ({ guest, scene }) => {
+    const trigger = button(guest, 'Couleur du contour');
+    const palette = guest.getByRole('group', { name: 'Couleur du contour', exact: true });
+    const width = palette.getByRole('group', { name: 'Épaisseur du contour', exact: true });
+    const activate = async control => touch ? control.tap() : control.press('Enter');
+    await activate(trigger);
+    await activate(button(palette, 'Appliquer la couleur Bleu'));
+    await expect.poll(async () => (await scene())[0].stroke).toBe('#cbdcfa');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await activate(trigger);
+    await expect(button(width, 'Épaisseur 1')).toHaveAttribute('aria-pressed', 'true');
+    await activate(button(width, 'Masquer le contour'));
+    await expect.poll(async () => (await scene())[0].strokeWidth).toBe(0);
+    expect((await scene())[0].stroke).toBe('#cbdcfa');
+    await expect(trigger).toHaveAttribute('aria-description', 'Contour masqué.');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await activate(button(guest, 'Annuler'));
+    await expect.poll(async () => Object.hasOwn((await scene())[0], 'strokeWidth')).toBe(false);
+    await expect(button(guest, 'Rétablir')).toBeEnabled();
+    await activate(button(guest, 'Rétablir'));
+    await expect.poll(async () => (await scene())[0].strokeWidth).toBe(0);
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await activate(trigger);
+    await expect(button(width, 'Masquer le contour')).toHaveAttribute('aria-pressed', 'true');
+    const custom = width.getByRole('spinbutton', { name: 'Épaisseur personnalisée', exact: true });
+    await custom.fill('2.5');
+    await activate(button(width, 'Appliquer l’épaisseur'));
+    await expect.poll(async () => (await scene())[0].strokeWidth).toBe(2.5);
+    expect((await scene())[0].stroke).toBe('#cbdcfa');
+  }, touch);
+});
+
+test('the exact border-width bridge restores history and leaves width editing unavailable', async ({ browser }) => {
+  test.skip(!process.env.MONAPP_VISITOR_COLOR_PREVIOUS_SERVER, 'Run against the exact V13 width bridge.');
+  await visitTags(browser, async ({ database, boardId, note, guest, scene }) => {
+    await button(guest, 'Couleur du contour').press('Enter');
+    await expect(guest.getByRole('group', { name: 'Épaisseur du contour', exact: true })).toHaveCount(0);
+    await guest.keyboard.press('Escape');
+    seedAppearanceHistory(database.path, boardId, note, 0, 'strokeWidth');
+    await guest.reload();
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => Object.hasOwn((await scene())[0], 'strokeWidth')).toBe(false);
+    await expect(button(guest, 'Rétablir')).toBeEnabled();
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene())[0].strokeWidth).toBe(0);
+  });
+});

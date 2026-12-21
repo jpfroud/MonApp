@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject, type ReactNode } from 'react';
 import { ChevronDown, Palette } from 'lucide-react';
 import { canonicalFillColor } from './canvas-object-style';
 import { personalColorLimit, useAccountColorPalette } from './AccountColorPalette';
@@ -331,7 +331,7 @@ function CustomFillEditor({ id, activeColor, inProperties, choose, editing = fal
 }
 
 // A visitor's choices are limited to the session and object. This component never opens the account palette.
-export function VisitorColorPalette({ id, title, activeColor, sampleColor = activeColor, disabled, choose, close, requestFocus, feedback }: {
+export function VisitorColorPalette({ id, title, activeColor, sampleColor = activeColor, disabled, choose, close, requestFocus, feedback, additionalControls }: {
   id: string;
   title: string;
   activeColor: string;
@@ -341,6 +341,7 @@ export function VisitorColorPalette({ id, title, activeColor, sampleColor = acti
   close: () => void;
   requestFocus: (button: HTMLButtonElement) => void;
   feedback?: string;
+  additionalControls?: ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const morePanel = useRef<HTMLDivElement>(null);
@@ -400,6 +401,7 @@ export function VisitorColorPalette({ id, title, activeColor, sampleColor = acti
       {custom && !disabled && <CustomFillEditor id={customId} activeColor={sampleColor} inProperties={false} choose={choose}/>}
       {feedback && <p className="form-error" role="alert">{feedback}</p>}
     </div>
+    {additionalControls}
   </div>;
 }
 

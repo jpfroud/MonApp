@@ -616,7 +616,11 @@ test('the border-width bridge restores implicit width, zero and a submitted rece
   assert.equal(view(first, {}).snapshot.contribution.history.undo, null);
   const before = f.state(first);
   assert.equal(write(second, command).duplicate, true);
-  assert.throws(() => write(second, { ...command, id: randomUUID() }), { code: 'visitor_note_stroke_unavailable' });
+  const bridgePath = process.env.MONAPP_VISITOR_WIDTH_BRIDGE_STORE;
+  if (bridgePath) {
+    const old = f.openStore((await import(pathToFileURL(bridgePath).href)).createStore);
+    assert.throws(() => write(old, { ...command, id: randomUUID() }), { code: 'visitor_note_stroke_unavailable' });
+  }
   assert.throws(() => write(second, { ...command, patch: { strokeWidth: 2 } }), { code: 'visitor_operation_conflict' });
   assert.equal(f.state(first).revision, before.revision);
   if (previousWidthStore) {
@@ -640,4 +644,48 @@ test('the border-width bridge restores implicit width, zero and a submitted rece
     patch: { strokeWidth: 3 } }, scope);
   assert.throws(() => write(second, history('undo')), { code: 'visitor_history_conflict' });
   assert.equal(f.state(first).objects[0].strokeWidth, 3);
+});
+
+const exactWidthBridge = process.env.MONAPP_VISITOR_WIDTH_BRIDGE_STORE;
+test('visitor width placement compares raw prior width including zero and the exact bridge recovers and compensates', { skip: !exactWidthBridge }, async t => {
+  const { createStore: replayBridge } = await import(pathToFileURL(exactWidthBridge).href);
+  const f = await fixture(t);
+  const { first, second, owner, board, note, created } = f;
+  const caps = { stickyStrokeHistory: true, stickyStroke: true, stickyStrokeWidthHistory: true, stickyStrokeWidth: true };
+  const decode = value => visitorNoteOperation(value, ...Array(13).fill(false), true, true);
+  const change = (prior, width) => decode({ id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedCreatedRevision: created.createdRevision, stickyAppearanceField: 'strokeWidth', expected: { strokeWidth: prior }, patch: { strokeWidth: width } });
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  const hide = change(null, 0);
+  assert.throws(() => write(first, hide), { code: 'visitor_note_stroke_unavailable' });
+  installVisitorHistoryV13Migration(f.db);
+  const projection = tagSnapshot(f, first, caps).snapshot;
+  assert.equal(projection.contribution.stickyStrokeWidth, true);
+  assert.equal(projection.contribution.notes[0].strokeWidthWritable, true);
+  const hidden = write(first, hide);
+  assert.equal(f.state(first).objects[0].strokeWidth, 0);
+  assert.equal(write(second, hide).duplicate, true);
+  assert.throws(() => write(second, change(null, 2)), { code: 'visitor_note_changed' });
+  assert.throws(() => write(second, { ...change(0, 2), expectedCreatedRevision: created.createdRevision + 1 }), { code: 'object_replaced' });
+  const old = f.openStore(replayBridge);
+  assert.equal(old.isDatabaseReady(), true);
+  assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyStrokeWidth, undefined);
+  assert.equal(write(old, hide).duplicate, true);
+  assert.throws(() => write(old, change(0, 2)), { code: 'visitor_note_stroke_unavailable' });
+  const scope = f.state(first).draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: true } }, scope);
+  assert.throws(() => write(second, change(0, 2)), { code: 'visitor_note_stroke_unavailable' });
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: false } }, scope);
+  const history = (kind, target = hidden.operationId) => decode({ id: randomUUID(), kind, targetOperationId: target, stickyAppearanceField: 'strokeWidth' });
+  write(old, history('undo'));
+  assert.equal(Object.hasOwn(f.state(first).objects[0], 'strokeWidth'), false);
+  write(second, history('redo'));
+  assert.equal(f.state(first).objects[0].strokeWidth, 0);
+  const widened = write(first, change(0, 2.5));
+  assert.equal(f.state(second).objects[0].strokeWidth, 2.5);
+  write(old, history('undo', widened.operationId));
+  assert.equal(f.state(first).objects[0].strokeWidth, 0);
 });
