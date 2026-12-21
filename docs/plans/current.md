@@ -1,5 +1,15 @@
 # Plan actif et passage de relais
 
+## 21 décembre 2026 · Gel du candidat atelier
+
+Le candidat de recette rassemble les lots fonctionnels précédents, les capacités V13 de style visiteur et l’ouverture de styles de liaison de carte mentale via deux paramètres désactivés à l’installation. Depuis `2c14539`, la première bascule ne nécessite aucune DDL. Les migrations V3 et V13 restent explicites. Le bridge des compteurs de réactions reste sans activation; l’extension de vidage des réactions n’est pas encore livrée. Les conditions de retour après activation sont décrites dans `docs/operations/rolling.md`.
+
+La police collective des post-it passe 18/18 produit, avec le dernier paquet publié et les témoins historiques exacts. La recette intégrée police/verrous passe 82 passages, deux gestes tactiles conditionnels. Le correctif `a56455e` issu de `cf5b3df` stabilise l’état de la barre visiteur pendant la confirmation de création. Le défaut d’ordre snapshot/reçu a été reproduit de manière déterministe et corrigé sur les trois moteurs. Le test Firefox historique a réussi lors de 42 essais isolés avant correction; le mécanisme de cet incident particulier reste incertain. Les 15 parcours ciblés du correctif réussissent et trois reprises confirment la fermeture lors d’un remplacement réel d’incarnation. La recette intégrée V13 sur 138 parcours est en cours.
+
+`51dff96` (issu de `5ad3b79`) ajoute les informations ciblées des textes et formes. Les trois contrôles produit, dont l’ancien `2c14539` exact, et les 21 passages navigateur isolés réussissent. La revue indépendante confirme droits, anonymat, requête ciblée, absence de fuite et ancien contrat du post-it. `8d06cbc` (issu de `054c8df`) généralise la famille de police à 2–200 textes et formes compatibles, sans modifier la géométrie ou les autres marques. Le lot isolé passe 21/21 produit avec les serveurs précédents et 18/18 navigateur sur les trois moteurs. Le diff d’intégration est revu; les preuves Linux du candidat exact restent à produire.
+
+La qualification en cours utilise `.local/preversion-atelier`, avec six transitions réelles entre images, les huit sources historiques exactes, 16 rendus OpenShift, produit, navigateur et scans. Le paquet source et image devra rester figé pendant ces essais. Le travail de développement suivant est isolé en dehors de ce gel. Aucun nouveau paquet n’est publié à cet instant. Dernier quota 57 % restant; l’objectif est de s’arrêter à 50 % sur un jalon stable.
+
 ## 21 décembre 2026 · Intégration de la prochaine préversion
 
 La préversion privée publiée reste [recette-canevif-2c14539](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-2c14539). La branche locale `codex/canevif-suite-v3`, dans `D:/dev/Canevif-Suite-V3`, rassemble les lots fonctionnels suivants en vue de la prochaine recette. Le dernier relevé du quota est de 59 % restants. La consigne est de poursuivre jusqu’à 50 % et de s’arrêter à un jalon stable.
