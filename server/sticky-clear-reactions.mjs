@@ -45,7 +45,8 @@ export function stickyClearReactionBatchInput(input) {
       text: content[index].text, tags: content[index].tags, linkUrl: content[index].linkUrl,
     },
   })), stickyClear: { ...detail, direction: 'restore', observedRevision: Number.MAX_SAFE_INTEGER,
-    rootOperationId: '0'.repeat(36), previousOperationId: '0'.repeat(36),
+    rootOperationId: (rootOperationId ?? batch.operations[0].id).padEnd(36, '0'),
+    previousOperationId: (previousOperationId ?? batch.operations[0].id).padEnd(36, '0'),
     items: items.map(item => ({ ...item, counter: Number.MAX_SAFE_INTEGER, createdRevision: -Number.MAX_SAFE_INTEGER })),
   } };
   if (Buffer.byteLength(JSON.stringify(largest)) > atomicUpdateMessageLimit) throw invalid('Cette action groupée serait trop volumineuse à annuler.');
