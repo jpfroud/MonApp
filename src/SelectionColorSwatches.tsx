@@ -40,7 +40,7 @@ function focusColorControl(control: HTMLElement | null | undefined, preventScrol
   }
 }
 
-export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, target, propertyValue, externalTrigger, panelId, label }: {
+export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, target, propertyValue, externalTrigger, panelId, label, unavailable }: {
   activeColor: string | null;
   onChoose: (color: string) => void;
   disabled?: boolean;
@@ -52,6 +52,7 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   propertyValue?: string;
   externalTrigger?: RefObject<HTMLElement | null>;
   panelId?: string;
+  unavailable?: string;
 }) {
   const inProperties = propertyValue !== undefined;
   const preventScroll = !inProperties && !externalTrigger;
@@ -183,8 +184,8 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
 
   return <>
     {!externalTrigger && <button ref={button} type="button" className={inProperties ? 'sticky-color-trigger button button-secondary' : 'sticky-color-trigger'}
-      aria-label={title} aria-description={description}
-      title={title} aria-expanded={open} aria-controls={open ? id : undefined}
+      aria-label={title} aria-description={unavailable ?? description}
+      title={unavailable ? `${title} — ${unavailable}` : title} aria-expanded={open} aria-controls={open ? id : undefined}
       disabled={!multiple && disabled} aria-disabled={multiple && disabled || undefined}
       onClick={() => {
         if (disabled) return;

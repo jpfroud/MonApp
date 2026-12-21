@@ -1,0 +1,312 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { pathToFileURL } from 'node:url';
+import { test } from 'node:test';
+import { applyOperation } from '../../src/model.ts';
+import { atomicUpdateMessageLimit } from '../../server/validation.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+
+const node = (text, fields = {}) => ({ id: randomUUID(), type: 'rect', mindMapParentId: null, text, x: -180, y: 0, w: 176, h: 56, ...fields });
+const update = (objectId, patch) => ({ id: randomUUID(), kind: 'update', objectId, patch });
+const capability = ['mindMapStyleBatches', '1'];
+
+function command(scene, field, choices) {
+  return { type: 'op-batch', id: randomUUID(), draftScope: scene.draftScope, operations: choices.map(([object, value]) => ({
+    ...update(object.id, { [field]: value }), expectedFrameLayout: { x: object.x, y: object.y, parentId: object.frameParentId ?? null,
+      mindMapStyle: { observedRevision: scene.revision, w: object.w, h: object.h, mindMapParentId: object.mindMapParentId,
+        groupId: object.groupId ?? null, field, value: object[field] ?? null, ...(field === 'stroke' && { legacyColor: object.color ?? null }) },
+    },
+  })) };
+}
+
+async function historicalFactory(modulePath) {
+  const { createMonAppServer } = await import(pathToFileURL(modulePath).href);
+  return async (dbPath, options) => {
+    const app = createMonAppServer({ dbPath, ...options });
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };
+  };
+}
+
+async function fixture(t, objects, textFormats = [], factory = startServer) {
+  const database = await temporaryDatabase();
+  const options = { staticDir: null, secureCookies: false, authRateLimit: false };
+  let app = await factory(database.path, options);
+  const clients = new Set();
+  async function stop() {
+    await Promise.all([...clients].map(client => client.close()));
+    clients.clear();
+    const stopped = app;
+    app = undefined;
+    await stopped?.close();
+  }
+  t.after(async () => { try { await stop(); } finally { await database.close(); } });
+  const [owner, editor, reader] = await Promise.all(['Célia Carte', 'Noa Édition', 'Lou Lecture'].map(name => account(app.url, name)));
+  const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body, headers: {
+    'X-MonApp-Account': actor.id, 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Version': '2',
+  } });
+  const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Carte mentale', format: 'canevif-board', version: 2,
+    scene: { objects, textFormats } });
+  assert.equal(imported.status, 201, imported.data.message);
+  const boardId = imported.data.board.id;
+  const path = `/api/boards/${boardId}`;
+  for (const [member, role] of [[editor, 'editor'], [reader, 'viewer']]) {
+    assert.equal((await call(owner, path + '/share', 'POST', { email: member.email, role })).status, 200);
+  }
+  async function open(actor = owner, query = [capability]) {
+    const client = connectBoard(app.url, boardId, actor.cookie, [['account', actor.id], ...query]);
+    clients.add(client);
+    await client.open;
+    return { client, snapshot: await client.next(message => message.type === 'snapshot') };
+  }
+  async function scene(actor = owner) {
+    const response = await call(actor, path);
+    assert.equal(response.status, 200);
+    return response.data;
+  }
+  return { owner, editor, reader, path, call, open, scene, async restart(next = startServer) {
+    await stop();
+    app = await next(database.path, { ...options, rollingAsset: async () => undefined });
+  } };
+}
+
+async function commit(client, batch, before) {
+  client.send(batch);
+  for (const [index, { id, objectId, patch }] of batch.operations.entries()) {
+    const event = await client.next(message => message.op?.id === id || (message.type === 'batch-error' && message.id === batch.id));
+    assert.equal(event.type, 'op', event.code);
+    assert.deepEqual(event.op, { id, kind: 'update', objectId, patch });
+    assert.equal(event.revision, before + index + 1);
+  }
+}
+
+async function reject(client, batch, code) {
+  client.send(batch);
+  assert.equal((await client.next(message => message.type === 'batch-error' && message.id === batch.id)).code, code);
+}
+
+async function single(client, scope, op) {
+  client.send({ type: 'op', draftScope: scope, op });
+  return client.next(message => message.op?.id === op.id || message.opId === op.id);
+}
+
+async function replay(client, batch, previousRevision) {
+  client.send(batch);
+  for (const [index, operation] of batch.operations.entries()) {
+    const ack = await client.next(message => message.type === 'ack' && message.opId === operation.id);
+    assert.equal(ack.revision, previousRevision + index + 1);
+  }
+}
+
+test('mind-map style negotiation publishes plain deltas, restores absence and replays exact receipts', async t => {
+  const root = node('Carte');
+  const child = node('Piste', { x: 120, mindMapParentId: root.id, fontSize: 24 });
+  const f = await fixture(t, [root, child]);
+  const [{ client: author, snapshot }, { client: prior, snapshot: oldSnapshot }, { client: reader }] = await Promise.all([
+    f.open(), f.open(f.reader, []), f.open(f.reader),
+  ]);
+  assert.equal(snapshot.mindMapStyleBatches, true);
+  assert.equal(oldSnapshot.mindMapStyleBatches, undefined);
+  assert.equal((await f.open(f.owner, [capability, capability])).snapshot.mindMapStyleBatches, undefined);
+  const before = await f.scene();
+  const sized = command(before, 'fontSize', [[root, 28], [child, 32]]);
+  await reject((await f.open(f.owner, [])).client, sized, 'invalid_request');
+  await commit(author, sized, before.revision);
+  let historicalProjection = oldSnapshot.objects;
+  for (const operation of sized.operations) {
+    const event = await prior.next(message => message.op?.id === operation.id);
+    assert.deepEqual(event.op, { id: operation.id, kind: 'update', objectId: operation.objectId, patch: operation.patch });
+    historicalProjection = applyOperation(historicalProjection, event.op);
+  }
+  const confirmed = await f.scene();
+  assert.deepEqual(historicalProjection, confirmed.objects);
+  await replay(author, sized, before.revision);
+  await reject(author, { ...sized, id: randomUUID(), operations: sized.operations.toReversed() }, 'operation_id_conflict');
+  const undo = command(confirmed, 'fontSize', confirmed.objects.map((object, index) => [object, before.objects[index].fontSize ?? null]));
+  await commit(author, undo, confirmed.revision);
+  const restored = await f.scene();
+  assert.deepEqual(restored.objects, before.objects);
+  const refreshed = await prior.next(message => message.type === 'snapshot' && message.revision === restored.revision);
+  assert.equal(refreshed.mindMapStyleBatches, undefined);
+  assert.deepEqual(refreshed.objects, before.objects);
+  let modernProjection = confirmed.objects;
+  for (const operation of undo.operations) modernProjection = applyOperation(modernProjection, (await reader.next(message => message.op?.id === operation.id)).op);
+  assert.deepEqual(modernProjection, before.objects);
+  await f.restart();
+  const fresh = await f.open();
+  await replay(fresh.client, undo, confirmed.revision);
+  assert.equal((await f.scene()).revision, restored.revision);
+});
+
+test('mind-map style batches reject stale fields, incarnation and relation guards, permissions and rich overrides atomically', async t => {
+  const root = node('Carte');
+  const child = node('Piste', { x: 80, mindMapParentId: root.id, fill: '#ffffff' });
+  const locked = node('Verrou', { x: 260, mindMapParentId: root.id, locked: true });
+  const rich = node('Marqué', { x: 500, mindMapParentId: root.id });
+  const groupId = randomUUID();
+  const grouped = node('Regroupé', { groupId, x: 80, y: 80 });
+  const groupPeer = node('Autre groupe', { groupId, x: 250, y: 80 });
+  const unrelated = { ...node('Forme ordinaire'), mindMapParentId: undefined, x: 430, y: 80 };
+  const format = { version: 1, label: { basis: rich.text, runs: [{ start: 0, end: 3, bold: true, italic: true, color: '#123456' }] } };
+  const f = await fixture(t, [root, child, locked, rich, grouped, groupPeer, unrelated], [{ objectId: rich.id, format }]);
+  const [{ client: writer, snapshot }, { client: peer, snapshot: peerView }, { client: reader, snapshot: readView }] = await Promise.all([f.open(), f.open(f.editor), f.open(f.reader)]);
+  const before = await f.scene();
+  const make = (field = 'fill', value = '#bde9e1', target = child, scene = before) => command(scene, field, [[root, value], [target, value]]);
+  const unauthorized = make();
+  await reject(reader, { ...unauthorized, draftScope: readView.draftScope }, 'forbidden');
+  await reject(writer, make('fill', '#bde9e1', locked), 'object_locked');
+  await reject(writer, make('fill', '#bde9e1', grouped), 'frame_layout_changed');
+  await reject(writer, command(before, 'fill', [[root, '#bde9e1'], [{ ...unrelated, mindMapParentId: null }, '#bde9e1']]), 'frame_layout_changed');
+  for (const [field, value] of [['fontWeight', 'bold'], ['fontStyle', 'italic'], ['textColor', '#aabbcc']]) {
+    await reject(writer, make(field, value, rich), 'mind_map_rich_style');
+  }
+  assert.deepEqual(await f.scene(), before);
+  const stale = make();
+  const wrongParent = make();
+  wrongParent.operations[1].expectedFrameLayout.mindMapStyle.mindMapParentId = null;
+  await reject(writer, wrongParent, 'frame_layout_changed');
+  const wrongGeometry = make();
+  wrongGeometry.operations[1].expectedFrameLayout.mindMapStyle.w++;
+  await reject(writer, wrongGeometry, 'frame_layout_changed');
+  const wrongFallback = make('stroke', '#123456');
+  wrongFallback.operations[1].expectedFrameLayout.mindMapStyle.legacyColor = '#111111';
+  await reject(writer, wrongFallback, 'mind_map_style_changed');
+  const malformed = make();
+  malformed.operations[1].patch = { fill: '#bde9e1', stroke: '#123456' };
+  await reject(writer, malformed, 'invalid_request');
+  await reject(writer, make('fontSize', 129), 'invalid_request');
+  const singleton = command(before, 'fill', [[root, '#bde9e1']]);
+  await reject(writer, singleton, 'invalid_request');
+  assert.equal((await single(writer, snapshot.draftScope, make().operations[0])).code, 'invalid_request');
+  assert.equal((await single(peer, peerView.draftScope, update(child.id, { fill: '#abcdef' }))).type, 'op');
+  const current = await f.scene();
+  await reject(writer, stale, 'mind_map_style_changed');
+  assert.deepEqual(await f.scene(), current);
+  assert.equal((await single(peer, peerView.draftScope, update(child.id, { fill: child.fill }))).type, 'op');
+  const reversion = await f.scene();
+  await reject((await f.open()).client, stale, 'mind_map_style_changed');
+  assert.deepEqual(await f.scene(), reversion);
+  const styled = command(reversion, 'fontSize', [[root, 26], [rich, 30]]);
+  await commit(writer, styled, reversion.revision);
+  const archive = await f.call(f.owner, f.path + '/native-archive');
+  assert.equal(archive.status, 200);
+  assert.deepEqual(archive.data.textFormats, [{ objectId: rich.id, format }]);
+  const reborn = reversion.objects.find(object => object.id === child.id);
+  const replacing = command(await f.scene(), 'stroke', [[root, '#222222'], [reborn, '#222222']]);
+  assert.equal((await single(writer, snapshot.draftScope, { id: randomUUID(), kind: 'delete', objectId: child.id })).type, 'op');
+  assert.equal((await single(writer, snapshot.draftScope, { id: randomUUID(), kind: 'create', object: reborn })).type, 'op');
+  const after = await f.scene();
+  await reject(writer, replacing, 'object_replaced');
+  assert.deepEqual(await f.scene(), after);
+});
+
+test('the 200-node cohort fits in one guarded message even with long imported identifiers', { timeout: 20_000 }, async t => {
+  const root = node('Origine', { id: 'r'.repeat(128), groupId: 'g'.repeat(128), color: '#123456', stroke: 'x'.repeat(64) });
+  const objects = [root, ...Array.from({ length: 199 }, (_, index) => node(`Piste ${index}`, {
+    id: `${'n'.repeat(125)}${index.toString().padStart(3, '0')}`, groupId: root.groupId, mindMapParentId: root.id,
+    x: (index + 1) * 180, color: 'z'.repeat(64), stroke: 'x'.repeat(64),
+  }))];
+  const f = await fixture(t, objects);
+  const { client } = await f.open();
+  const before = await f.scene();
+  const batch = command(before, 'stroke', before.objects.map(object => [object, '#123456']));
+  assert.ok(Buffer.byteLength(JSON.stringify(batch)) > atomicUpdateMessageLimit);
+  assert.ok(Buffer.byteLength(JSON.stringify(batch)) <= 512 * 1024);
+  await commit(client, batch, before.revision);
+  const after = await f.scene();
+  assert.equal(after.revision, before.revision + 200);
+  assert.ok(after.objects.every(object => object.stroke === '#123456'));
+  const undo = command(after, 'stroke', after.objects.map(object => [object, 'x'.repeat(64)]));
+  await commit(client, undo, after.revision);
+  assert.deepEqual((await f.scene()).objects, before.objects);
+});
+
+test('mind-map styles respect hidden, linked and out-of-bounds targets and active workshops', async t => {
+  const root = node('Carte');
+  const child = node('Piste', { x: 80, mindMapParentId: root.id });
+  const hidden = node('Masqué', { x: 240, opacity: 0 });
+  const outside = node('Hors cadre', { x: 950 });
+  const rooms = [node('Salle A', { type: 'frame', mindMapParentId: undefined, x: -310, y: -360, w: 300, h: 220 }),
+    node('Salle B', { type: 'frame', mindMapParentId: undefined, x: 10, y: -360, w: 300, h: 220 })];
+  const f = await fixture(t, [root, child, hidden, outside, ...rooms]);
+  const { client: writer, snapshot } = await f.open();
+  let scene = await f.scene();
+  await reject(writer, command(scene, 'fill', [[root, '#123456'], [hidden, '#123456']]), 'frame_layout_changed');
+  const source = node('Source liée');
+  const imported = await f.call(f.owner, '/api/boards/import', 'POST', { name: 'Source', format: 'canevif-board', version: 2,
+    scene: { objects: [source], textFormats: [] } });
+  assert.equal(imported.status, 201);
+  const copyId = randomUUID();
+  const linked = await f.call(f.owner, f.path + '/synced-copies', 'POST', { id: copyId, sourceBoardId: imported.data.board.id,
+    sourceObjectId: source.id, draftScope: snapshot.draftScope, x: 170, y: 180 });
+  assert.equal(linked.status, 201, linked.data.code);
+  scene = await f.scene();
+  const copy = scene.objects.find(object => object.id === copyId);
+  await reject(writer, command(scene, 'fill', [[root, '#123456'], [{ ...copy, mindMapParentId: null }, '#123456']]), 'synced_copy_read_only');
+  const bounds = await f.call(f.owner, f.path + '/appearance/canvas-bounds', 'PATCH', { draftScope: snapshot.draftScope,
+    expectedVersion: 0, bounds: { width: 720, height: 900 } });
+  assert.equal(bounds.status, 200);
+  scene = await f.scene();
+  await reject(writer, command(scene, 'fill', [[root, '#123456'], [outside, '#123456']]), 'frame_layout_changed');
+  const cohort = () => command(scene, 'fill', [[root, '#123456'], [child, '#123456']]);
+  const peer = await f.open(f.editor);
+  writer.send({ type: 'shared-presentation-start', draftScope: snapshot.draftScope });
+  const { presentation } = await peer.client.next(message => message.type === 'shared-presentation' && message.presentation);
+  await reject(writer, cohort(), 'mind_map_style_unavailable');
+  writer.send({ type: 'shared-presentation-stop', draftScope: snapshot.draftScope, id: presentation.id });
+  await peer.client.next(message => message.type === 'shared-presentation' && !message.presentation);
+  writer.send({ type: 'breakout-start', draftScope: snapshot.draftScope,
+    rooms: rooms.map(({ id, text }) => ({ frameId: id, name: text })), assignments: [] });
+  const { session } = await writer.next(message => message.type === 'breakout-state' && message.session);
+  await reject(writer, cohort(), 'mind_map_style_unavailable');
+  writer.send({ type: 'breakout-stop', draftScope: snapshot.draftScope, id: session.id });
+  await writer.next(message => message.type === 'breakout-state' && !message.session);
+  const round = await f.call(f.owner, f.path + '/private-workshop', 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(round.status, 200);
+  await reject(writer, cohort(), 'mind_map_style_unavailable');
+  assert.equal((await f.call(f.owner, f.path + '/private-workshop', 'POST', { action: 'close', roundId: round.data.round.id })).status, 200);
+  assert.deepEqual((await f.scene()).objects, scene.objects);
+  scene = await f.scene();
+  await commit(writer, cohort(), scene.revision);
+  assert.deepEqual((await f.scene()).objects.filter(object => [root.id, child.id].includes(object.id)).map(object => object.fill), ['#123456', '#123456']);
+});
+
+for (const variable of ['MONAPP_MIND_MAP_STYLE_PREVIOUS_55', 'MONAPP_MIND_MAP_STYLE_PREVIOUS_B101']) {
+  test(`mind-map style preserves exact values and receipts across rolling downgrade via ${variable}`, {
+    timeout: 20_000, skip: !process.env[variable],
+  }, async t => {
+    const predecessor = await historicalFactory(process.env[variable]);
+    const root = node('Racine');
+    const child = node('Piste', { x: 120, mindMapParentId: root.id, textColor: '#112233' });
+    const f = await fixture(t, [root, child], [], predecessor);
+    assert.equal((await f.open()).snapshot.mindMapStyleBatches, undefined);
+    await f.restart();
+    const { client, snapshot } = await f.open();
+    assert.equal(snapshot.mindMapStyleBatches, true);
+    const before = await f.scene();
+    const batch = command(before, 'textColor', [[root, '#654321'], [child, '#654321']]);
+    await commit(client, batch, before.revision);
+    const styled = await f.scene();
+    const undo = command(styled, 'textColor', styled.objects.map((object, index) => [object, before.objects[index].textColor ?? null]));
+    await commit(client, undo, styled.revision);
+    const restored = await f.scene();
+    await f.restart(predecessor);
+    const historical = await f.open();
+    assert.equal(historical.snapshot.mindMapStyleBatches, undefined);
+    assert.deepEqual(historical.snapshot.objects, before.objects);
+    await reject(historical.client, batch, 'invalid_request');
+    const { expectedFrameLayout, ...reused } = batch.operations[0];
+    assert.equal((await single(historical.client, historical.snapshot.draftScope, reused)).code, 'operation_id_conflict');
+    const edit = await single(historical.client, historical.snapshot.draftScope, update(child.id, { fill: '#123456' }));
+    assert.equal(edit.type, 'op');
+    assert.equal(edit.revision, restored.revision + 1);
+    const olderEdit = await f.scene();
+    await f.restart();
+    const current = await f.open();
+    await replay(current.client, batch, before.revision);
+    await replay(current.client, undo, styled.revision);
+    assert.deepEqual(await f.scene(), olderEdit);
+  });
+}

@@ -144,7 +144,8 @@ export function operationInput(input, allowStickyBatch = false) {
       } else {
         const allowFillReset = allowStickyBatch && isRecord(expectedFrameLayout) && Object.hasOwn(expectedFrameLayout, 'stickyFill');
         const allowTypographyReset = allowStickyBatch && isRecord(expectedFrameLayout) && Object.hasOwn(expectedFrameLayout, 'stickyTypography');
-        fields = validateObjectFields(patch, currentTags, { allowFontSizeReset: true, allowSketchReset: true, allowFillReset, allowTypographyReset });
+        const allowMindMapStyleReset = allowStickyBatch && isRecord(expectedFrameLayout) && Object.hasOwn(expectedFrameLayout, 'mindMapStyle');
+        fields = validateObjectFields(patch, currentTags, { allowFontSizeReset: true, allowSketchReset: true, allowFillReset, allowTypographyReset, allowMindMapStyleReset });
       }
       if (Object.hasOwn(fields, 'mindMapParentId')) throw invalid('Le parent d’un nœud de carte mentale ne peut pas être modifié.');
       if (Object.hasOwn(fields, 'cardDependency')) throw invalid('Une dépendance est définie à la création du connecteur.');
@@ -200,6 +201,10 @@ export function operationInput(input, allowStickyBatch = false) {
       if (frameLayout?.stickyTags && (!comparesTags || Object.keys(fields).length !== 1 || !Object.hasOwn(fields, 'tags'))) {
         throw invalid('Indiquez les étiquettes observées avant de modifier uniquement les étiquettes.');
       }
+      if (frameLayout?.mindMapStyle && (Object.keys(fields).length !== 1 || !Object.hasOwn(fields, frameLayout.mindMapStyle.field)
+        || !validMindMapStyleSize(frameLayout.mindMapStyle.field, fields[frameLayout.mindMapStyle.field]))) {
+        throw invalid('Modifiez uniquement le style observé sur chaque nœud.');
+      }
       if (Boolean(frameLayout?.shapeRotation) !== Object.hasOwn(fields, 'rotationActive')
         || frameLayout?.shapeRotation && (Object.keys(fields).length !== 2 || !Object.hasOwn(fields, 'rotation')
           || fields.rotationActive && (fields.rotation === 0 || Math.abs(fields.rotation) > 180))) throw invalid('Rotation attendue de la forme invalide.');
@@ -227,7 +232,7 @@ export function operationInput(input, allowStickyBatch = false) {
         }
       }
       if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance && !frameLayout.stickySketch && !frameLayout.stickyFill && !frameLayout.stickyTextSize
-        && !frameLayout.stickyTypography && !frameLayout.stickyTags && !frameLayout.frameAppearance && !frameLayout.shapeRotation && !frameLayout.textResize
+        && !frameLayout.stickyTypography && !frameLayout.stickyTags && !frameLayout.mindMapStyle && !frameLayout.frameAppearance && !frameLayout.shapeRotation && !frameLayout.textResize
         && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
       }
@@ -356,18 +361,33 @@ function frameLayoutComparison(input, allowStickyBatch) {
   const sizingText = Object.hasOwn(guard, 'stickyTextSize');
   const stylingText = Object.hasOwn(guard, 'stickyTypography');
   const tagging = Object.hasOwn(guard, 'stickyTags');
+  const stylingMindMap = Object.hasOwn(guard, 'mindMapStyle');
   const stylingFrame = Object.hasOwn(guard, 'frameAppearance');
   const rotating = Object.hasOwn(guard, 'shapeRotation');
   const resizingText = Object.hasOwn(guard, 'textResize');
   const modeCount = Number(resizing) + Number(dropping) + Number(styling) + Number(drawing)
-    + Number(filling) + Number(sizingText) + Number(stylingText) + Number(tagging) + Number(stylingFrame) + Number(rotating) + Number(resizingText);
-  if (((resizing || filling || sizingText || stylingText || tagging) && !allowStickyBatch) || modeCount > 1
+    + Number(filling) + Number(sizingText) + Number(stylingText) + Number(tagging) + Number(stylingMindMap) + Number(stylingFrame) + Number(rotating) + Number(resizingText);
+  if (((resizing || filling || sizingText || stylingText || tagging || stylingMindMap) && !allowStickyBatch) || modeCount > 1
     || (allowStickyBatch && (dropping || drawing || stylingFrame || rotating || resizingText))
     || Object.keys(guard).length !== 3 + modeCount
     || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
     throw invalid('Position de cadre attendue invalide.');
   }
   const layout = { x: coordinate(guard.x), y: coordinate(guard.y), parentId: guard.parentId === null ? null : identifier(guard.parentId) };
+  if (stylingMindMap) {
+    const witness = requireRecord(guard.mindMapStyle);
+    const { observedRevision, w, h, field, value, mindMapParentId, groupId, legacyColor } = witness;
+    if (!mindMapStyleFields.has(field) || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+      || !validMindMapStyleSize(field, value)
+      || Object.keys(witness).length !== (field === 'stroke' ? 8 : 7)
+      || Object.hasOwn(witness, 'legacyColor') !== (field === 'stroke')
+      || !Object.hasOwn(witness, 'value')) throw invalid('Style observé du nœud invalide.');
+    return { ...layout, mindMapStyle: { observedRevision, w: dimension(w), h: dimension(h),
+      mindMapParentId: mindMapParentId === null ? null : identifier(mindMapParentId), groupId: groupId === null ? null : identifier(groupId),
+      field, value: value === null ? null : validateObjectFields({ [field]: value })[field],
+      ...(field === 'stroke' && { legacyColor: legacyColor === null ? null : color(legacyColor) }),
+    } };
+  }
   if (resizingText) {
     const { observedRevision, w, h, fontSize, rotation, active } = requireRecord(guard.textResize);
     if (Object.keys(guard.textResize).length !== 6 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
@@ -724,6 +744,27 @@ export function stickyResizeBatchRevision(operations) {
 }
 
 const stickyTypographyFields = new Set(['fontWeight', 'fontStyle', 'textAlign']);
+const mindMapStyleFields = new Set(['fill', 'stroke', 'fontSize', 'fontWeight', 'fontStyle', 'textColor', 'textAlign']);
+
+function validMindMapStyleSize(field, value) {
+  return field !== 'fontSize' || value === null || typeof value === 'number' && Number.isFinite(value) && value >= 8 && value <= 128;
+}
+
+export function mindMapStyleBatch(operations) {
+  const first = operations.find(operation => operation.expectedFrameLayout?.mindMapStyle)?.expectedFrameLayout.mindMapStyle;
+  if (!first) return undefined;
+  const { field, observedRevision } = first;
+  if (operations.length < 2 || operations.length > 200
+    || new Set(operations.map(operation => operation.id)).size !== operations.length
+    || new Set(operations.map(operation => operation.objectId)).size !== operations.length
+    || operations.some(operation => operation.kind !== 'update' || Object.keys(operation).length !== 5
+      || operation.expectedFrameLayout?.mindMapStyle?.field !== field
+      || operation.expectedFrameLayout.mindMapStyle.observedRevision !== observedRevision
+      || Object.keys(operation.patch).length !== 1 || !Object.hasOwn(operation.patch, field))) {
+    throw invalid('Appliquez le même réglage à au moins deux nœuds distincts depuis la même révision.');
+  }
+  return { field, observedRevision };
+}
 
 function stickyAppearanceAction(patch) {
   const keys = Object.keys(patch);
@@ -778,6 +819,10 @@ export function atomicUpdateOperations(input) {
     if (operation.expectedCardDetails !== undefined) throw invalid('Une modification de description ou d’estimation porte sur une seule carte à la fois.');
     return operation;
   });
+  if (mindMapStyleBatch(operations)) {
+    if (input.some(item => Object.keys(item).length !== 5)) throw invalid('Action groupée de carte mentale invalide.');
+    return operations;
+  }
   stickyResizeBatchRevision(operations);
   const stickyFormat = stickyFormattingBatch(operations);
   const comparesText = operations[0].expectedText !== undefined;
@@ -1091,13 +1136,14 @@ const fieldValidators = new Map([
   ['cardAssigneeId', cardAssignee],
 ]);
 
-function validateObjectFields(input, currentTags, { allowFontSizeReset = false, allowSketchReset = false, allowFillReset = false, allowTypographyReset = false } = {}) {
+function validateObjectFields(input, currentTags, { allowFontSizeReset = false, allowSketchReset = false, allowFillReset = false, allowTypographyReset = false, allowMindMapStyleReset = false } = {}) {
   const fields = {};
   for (const [key, value] of Object.entries(requireRecord(input))) {
     const validate = fieldValidators.get(key);
     if (!validate) throw invalid('Propriété d’objet invalide.');
     if (value === null && (allowFontSizeReset && key === 'fontSize' || allowSketchReset && key === 'stickySketch'
-      || allowFillReset && key === 'fill' || allowTypographyReset && stickyTypographyFields.has(key))) fields[key] = null;
+      || allowFillReset && key === 'fill' || allowTypographyReset && stickyTypographyFields.has(key)
+      || allowMindMapStyleReset && mindMapStyleFields.has(key))) fields[key] = null;
     else fields[key] = key === 'tags' && currentTags ? tagsInput(value, { existing: currentTags }) : validate(value);
   }
   return fields;

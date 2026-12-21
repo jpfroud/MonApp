@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { accountColorPaletteSchema, installAccountColorPaletteTable } from './account-color-palette-schema.mjs';
 import { createAccountColorPalette } from './account-color-palette.mjs';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
-import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, invalid, isFormattingUpdate, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
+import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { prepareCompetingWrites } from './visitor-note-history.mjs';
@@ -152,6 +152,8 @@ const forbidden = () => new RequestError(403, 'forbidden', 'Cette action requier
 const missingBoard = () => new RequestError(404, 'board_not_found', 'Tableau introuvable.');
 const missingObject = () => new RequestError(409, 'object_not_found', 'Cet objet a été supprimé ou n’existe plus.');
 const terminalOperationErrors = new Set(['object_not_found', 'object_exists', 'object_locked', 'object_replaced', 'operation_id_conflict', 'invalid_request', 'card_assignee_unavailable', 'text_changed', 'table_fields_changed', 'image_alt_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'frame_stage_protected', 'frame_layout_changed', 'prototype_target_changed', 'prototype_target_unavailable', 'prototype_branch_changed', 'prototype_branch_unavailable', 'prototype_branch_private_workshop', 'prototype_branch_version_required', 'video_attachment_unavailable', 'synced_copy_read_only', 'board_replication_restricted', 'connected_shape_private_workshop', 'diagram_move_private_workshop']);
+terminalOperationErrors.add('mind_map_style_changed');
+terminalOperationErrors.add('mind_map_rich_style');
 
 const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.');
 const tableFieldsChanged = () => new RequestError(409, 'table_fields_changed', 'Les champs de la grille ont changé. Actualisez la grille avant de réessayer.');
@@ -164,6 +166,8 @@ const connectedShapePrivateWorkshop = () => new RequestError(409, 'connected_sha
 const diagramMovePrivateWorkshop = () => new RequestError(409, 'diagram_move_private_workshop', 'Terminez l’atelier privé avant de déplacer une forme dans le diagramme.');
 const objectReplaced = () => new RequestError(409, 'object_replaced', 'L’objet récupéré n’est plus présent dans sa version d’origine.');
 const richTextChanged = () => new RequestError(409, 'rich_text_changed', 'Le texte ou sa mise en forme a changé. Relisez la version actuelle.');
+const mindMapStyleChanged = () => new RequestError(409, 'mind_map_style_changed', 'Le style d’un nœud a changé. Vérifiez la sélection avant de réessayer.');
+const mindMapRichStyle = () => new RequestError(409, 'mind_map_rich_style', 'Ce réglage contient des marques de texte enrichi. Modifiez le texte de ce nœud individuellement.');
 const richCopyRecoveryUnavailable = () => new RequestError(409, 'rich_copy_recovery_unavailable',
   'Cette action ne peut pas conserver tous les objets et leurs données pour l’annulation. Réduisez la sélection.');
 const gridCutRecoveryExpired = () => new RequestError(409, 'grid_cut_recovery_expired', 'Le délai pour annuler cette coupe est dépassé.');
@@ -1047,6 +1051,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'sticky_fill_changed') return stickyFillChanged();
     if (code === 'sticky_typography_changed') return stickyTypographyChanged();
     if (code === 'sticky_text_size_changed') return stickyTextSizeChanged();
+    if (code === 'mind_map_style_changed') return mindMapStyleChanged();
+    if (code === 'mind_map_rich_style') return mindMapRichStyle();
     if (code === 'text_background_changed') return new RequestError(409, code, 'L’arrière-plan du texte a changé.');
     if (code === 'sticky_sketch_changed') return stickySketchChanged();
     if (code === 'sticky_sketch_private_workshop') return stickySketchWorkshop();
@@ -1216,6 +1222,34 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return true;
   }
 
+  function checkMindMapStyleBatch(board, operations, format) {
+    if (format.observedRevision > board.revision) throw objectReplaced();
+    const bounds = boardCanvasBounds.read(board.id).bounds;
+    const mark = { fontWeight: 'bold', fontStyle: 'italic', textColor: 'color' }[format.field];
+    const nodes = operations.map(operation => {
+      const current = statement.objectById.get(board.id, operation.objectId);
+      if (!current || current.deleted || current.created_revision > format.observedRevision) throw objectReplaced();
+      const object = JSON.parse(current.payload);
+      const guard = operation.expectedFrameLayout.mindMapStyle;
+      if (boardSyncedCopies.isLinked(board.id, object.id, current.created_revision)) throw syncedCopyReadOnly();
+      if (object.type !== 'rect' || object.mindMapParentId === undefined || object.mindMapParentId !== guard.mindMapParentId
+        || (object.groupId ?? null) !== guard.groupId || object.w !== guard.w || object.h !== guard.h
+        || object.opacity === 0 || object.w <= 0 || object.h <= 0 || (bounds
+          && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) {
+        throw frameLayoutChanged();
+      }
+      checkFrameLayout(object, operation.expectedFrameLayout);
+      if ((object[format.field] ?? null) !== guard.value
+        || format.field === 'stroke' && (object.color ?? null) !== guard.legacyColor) throw mindMapStyleChanged();
+      if (mark && boardRichText.read(board.id, object.id, current.created_revision)?.label.runs?.some(run => Object.hasOwn(run, mark))) {
+        throw mindMapRichStyle();
+      }
+      return object;
+    });
+    requireIndependentCopyGroups(board.id, nodes, frameLayoutChanged);
+    return true;
+  }
+
   function writeSceneOperation(boardId, userId, operation, revision, time, {
     requireUnlocked = false, validatedFrameBatch = false, validatedFrameDrop = false,
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
@@ -1301,7 +1335,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const stickyTextSize = operation.expectedFrameLayout?.stickyTextSize;
       const stickyTypography = operation.expectedFrameLayout?.stickyTypography;
       const stickyTags = operation.expectedFrameLayout?.stickyTags;
+      const mindMapStyle = operation.expectedFrameLayout?.mindMapStyle;
       if ((stickyFill || stickyTextSize || stickyTypography || stickyTags) && !validatedFrameBatch) throw invalid('Appliquez le format par le lot de post-it.');
+      if (mindMapStyle && !validatedFrameBatch) throw invalid('Appliquez le format par le lot de nœuds.');
       const sketch = operation.expectedFrameLayout?.stickySketch;
       if (sketch && (!current || current.deleted || current.created_revision > sketch.observedRevision
         || sketch.observedRevision > previousBoardRevision)) throw objectReplaced();
@@ -1403,7 +1439,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const resetsFontSize = operation.patch.fontSize === null;
         const restoresShapeSize = objectTypeConversion && object.type === 'text' && isConversionShapeType(operation.patch.type);
         const restoresVisitorTextSize = object.type === 'text' && visitorStyleField === 'fontSize';
-        if (resetsFontSize && object.type !== 'sticky' && !restoresShapeSize && !textResize && !restoresVisitorTextSize) throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
+        if (resetsFontSize && object.type !== 'sticky' && !restoresShapeSize && !textResize && !restoresVisitorTextSize && !mindMapStyle) throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
         const changesNoteFontSize = object.type === 'sticky' && operation.patch.fontSize !== undefined;
         const updatesTableFields = Object.hasOwn(operation.patch, 'tableFields');
         if (updatesTableFields && (object.type !== 'table' || operation.expectedText === undefined || !operation.expectedTableFields ||
@@ -1522,6 +1558,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (sketch && storedPatch.stickySketch === null) delete next.stickySketch;
           if (stickyFill && storedPatch.fill === null) delete next.fill;
           if (stickyTypography && storedPatch[stickyTypography.field] === null) delete next[stickyTypography.field];
+          if (mindMapStyle && storedPatch[mindMapStyle.field] === null) delete next[mindMapStyle.field];
           if (visitorStyleField !== null && storedPatch[visitorStyleField] === null) delete next[visitorStyleField];
           if (visitorRichTextReset) delete next.text;
           if (objectTypeConversion) {
@@ -4653,6 +4690,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, liveWorkshop } = {}) {
     const boardId = board.id;
     const stickyFormat = stickyFormattingBatch(operations);
+    const mindMapFormat = mindMapStyleBatch(operations);
     // A frame drop uses the first operation ID as its batch ID. Its per-operation receipts also hold terminal rejections.
     const rejected = !frameDropBatch && statement.batchRejection.get(scope, id);
     if (rejected) throw previousRejection(rejected.code);
@@ -4667,6 +4705,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         [`${stickyFormat.guard}BatchHash`]:
           createHash('sha256').update(signature([id, operations])).digest('hex'),
       };
+      const mindMapStyleBatchHash = mindMapFormat && createHash('sha256').update(signature([id, operations])).digest('hex');
       const formats = richCopy && new Map(richCopy.textFormats.map(({ objectId, format }) => [objectId, format]));
       const gridIds = richCopy?.gridIds;
       const cutScopeHash = richCopy?.gridCut && createHash('sha256').update(scope).digest('hex');
@@ -4691,7 +4730,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             : imageSizeBatchHash ? operationSignature({ ...operation, imageSizeBatchHash })
             : stickyClearBatchHash ? operationSignature({ ...operation, stickyClearBatchHash })
             : layerStepBatchHash ? operationSignature({ ...operation, layerStepBatchHash })
-            : stickyFormatHash ? operationSignature({ ...operation, ...stickyFormatHash }) : undefined;
+            : stickyFormatHash ? operationSignature({ ...operation, ...stickyFormatHash })
+              : mindMapStyleBatchHash ? operationSignature({ ...operation, mindMapStyleBatchHash }) : undefined;
         // Exact old receipts remain replayable, but every fresh cut publishes the new proof.
         const previousPayload = cut ? richPayload({ ...gridProof, ...generation, cutScopeHash,
           observedRevision: richCopy.expected.observedRevision }) : undefined;
@@ -4748,7 +4788,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const clearTargets = stickyClearBatch && checkStickyClearBatch(board, stickyClearBatch);
       if (layerStepBatch) checkLayerStepBatch(board, layerStepBatch);
       if (frameDropBatch) checkFrameDropBatch(board, frameDropBatch);
-      const validatedFrameBatch = !frameDropBatch && checkFrameBatch(board, operations, stickyFormat);
+      const validatedFrameBatch = !frameDropBatch && (mindMapFormat
+        ? checkMindMapStyleBatch(board, operations, mindMapFormat) : checkFrameBatch(board, operations, stickyFormat));
       const time = revisionTime();
       let fieldChanges;
       let notificationRecipients;
@@ -6464,6 +6505,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
         if (privateWorkshop.isActive(boardId)) throw stickyAppearanceWorkshop();
+        if (replicationRestricted(board)) throw formattingRestricted();
+        return writeOperationBatch(board, userId, operations, id, scope);
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    applyMindMapStyleBatch(boardId, userId, operations, id, scope, sessionHash, principal) {
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+        if (privateWorkshop.isActive(boardId)) throw new RequestError(409, 'mind_map_style_unavailable', 'Quittez l’atelier privé pour mettre en forme les nœuds.');
         if (replicationRestricted(board)) throw formattingRestricted();
         return writeOperationBatch(board, userId, operations, id, scope);
       });

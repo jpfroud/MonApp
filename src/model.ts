@@ -248,6 +248,7 @@ export interface FrameDropGuard {
 
 export type BoardNoteTextStyle = Pick<BoardObject, 'fontSize' | 'textAlign' | 'fontWeight' | 'fontStyle' | 'textColor'>;
 export type StickyTypographyField = 'fontWeight' | 'fontStyle' | 'textAlign';
+export type MindMapStyleField = StickyTypographyField | 'fontSize' | 'textColor' | 'fill' | 'stroke';
 export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: BoardNoteTextStyle[Field] | null };
 
 type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl' | 'stickySketch'
@@ -281,6 +282,8 @@ export type BoardOperation =
         stickyTextSize?: { observedRevision: number; fontSize: number | null };
         stickyTypography?: { observedRevision: number; field: StickyTypographyField; value: Required<BoardNoteTextStyle>[StickyTypographyField] | null };
         stickyTags?: { observedRevision: number };
+        mindMapStyle?: { observedRevision: number; w: number; h: number; mindMapParentId: string | null; groupId: string | null;
+          field: MindMapStyleField; value: string | number | null; legacyColor?: string | null };
         stickyAppearance?: { w: number; h: number; shape: ShapeKind; strokeWidth: number; observedRevision: number };
         stickySketch?: { observedRevision: number; strokes: StickySketch | null };
         frameAppearance?: { observedRevision: number; style: Partial<FrameAppearance> } }; expectedDiagramMove?: DiagramMoveGuard;
@@ -367,6 +370,7 @@ export interface Snapshot {
   stickyFillBatches?: boolean;
   stickyTextSizeBatches?: boolean;
   stickyTypographyBatches?: boolean;
+  mindMapStyleBatches?: boolean;
   shapeRotation?: boolean;
   labelRotation?: boolean;
   textResize?: boolean;
@@ -708,7 +712,8 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     ...(color != null && { color }), ...(fill != null && { fill }), ...(shape != null && { shape }), ...(stroke != null && { stroke }),
     ...(strokeWidth != null && { strokeWidth }), ...(stickySketch != null && { stickySketch }) };
   if (updated.rotationActive === false) delete updated.rotationActive;
-  if (fontSize === null && (object.type === 'sticky' || object.type === 'text' || patch.type !== undefined)) delete updated.fontSize;
+  const mindMapNode = object.type === 'rect' && object.mindMapParentId !== undefined;
+  if (fontSize === null && (object.type === 'sticky' || object.type === 'text' || patch.type !== undefined || mindMapNode)) delete updated.fontSize;
   if (object.type === 'sticky' || patch.type !== undefined) {
     if (textAlign === null) delete updated.textAlign;
     if (fontWeight === null) delete updated.fontWeight;
@@ -721,6 +726,14 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     if (patch.type !== undefined && strokeWidth === null) delete updated.strokeWidth;
     if (stickySketch === null) delete updated.stickySketch;
     if (patch.type !== undefined && patch.type !== 'sticky' && patch.tags?.length === 0) delete updated.tags;
+  }
+  if (mindMapNode) {
+    if (textAlign === null) delete updated.textAlign;
+    if (fontWeight === null) delete updated.fontWeight;
+    if (fontStyle === null) delete updated.fontStyle;
+    if (textColor === null) delete updated.textColor;
+    if (fill === null) delete updated.fill;
+    if (stroke === null) delete updated.stroke;
   }
   omitDefaultFrameAppearance(updated);
   return updated;
