@@ -91,8 +91,8 @@ const definitions = [
   { type: 'trigger', name: 'board_sticky_clear_reaction_end_incarnation', sql: `CREATE TRIGGER IF NOT EXISTS board_sticky_clear_reaction_end_incarnation
     AFTER UPDATE OF deleted, created_revision, payload ON board_objects
     WHEN NEW.deleted <> 0 OR NEW.created_revision <> OLD.created_revision OR json_extract(NEW.payload, '$.type') IS NOT 'sticky'
-    BEGIN DELETE FROM ${receipts} WHERE EXISTS (SELECT 1 FROM ${notes} n
-      WHERE ${sameReceipt('n', receipts)} AND n.board_id = OLD.board_id AND n.object_id = OLD.id); END;` },
+    BEGIN DELETE FROM ${receipts} WHERE (board_id, actor_id, receipt_id) IN
+      (SELECT board_id, actor_id, receipt_id FROM ${notes} WHERE board_id = OLD.board_id AND object_id = OLD.id); END;` },
 ];
 
 export const stickyReactionCompensationObjects = definitions.map(definition => definition.name);

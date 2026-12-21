@@ -10,7 +10,7 @@ import { stickyReactionCompensationReceipts as receipts, stickyReactionCompensat
   stickyReactionCompensationEntries as entries, stickyReactionCompensationSchema, stickyReactionCompensationObjects,
   stickyReactionCompensationContract, stickyReactionCompensationSchemaIncrement, inspectStickyReactionCompensationObjects,
   stickyReactionCompensationConsistent } from '../../server/sticky-reaction-compensation-schema.mjs';
-import { stickyReactionCounterSchema, stickyReactionCounterSchemaIncrement, stickyReactionCounterTable } from '../../server/sticky-reaction-counter-schema.mjs';
+import { stickyReactionCounterSchema, stickyReactionCounterSchemaIncrement, stickyReactionCounterTable, stickyReactionCounterObjects, inspectStickyReactionCounterObjects } from '../../server/sticky-reaction-counter-schema.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { backupMonApp } from '../../scripts/backup.mjs';
 import { temporaryDatabase } from './support.mjs';
@@ -106,6 +106,75 @@ test('a bridge serves both historical shapes without startup activation and reco
   assert.equal(f.react(f.second, false).changed, true);
   assert.equal(f.counter(), 2);
   assert.equal(f.open(createStore, false).isDatabaseReady(), true);
+});
+
+test('a classic historical process rejects a reaction contract appearing after startup and remains incompatible', async t => {
+  const f = await fixture(t);
+  const classic = f.open(createStore, false);
+  assert.equal(classic.isDatabaseReady(), true);
+  assert.equal(f.react(classic, true).changed, true);
+  assert.equal(installStickyReactionCounterMigration(f.db), true);
+  assert.equal(f.first.isDatabaseReady(), true);
+  assert.equal(f.second.isDatabaseReady(), true);
+  assert.equal(classic.isDatabaseReady(), false);
+  assert.throws(() => f.react(classic, false), incompatible);
+  assert.equal(installStickyReactionCompensationMigration(f.db), true);
+  assert.equal(f.first.isDatabaseReady(), true);
+  assert.equal(f.second.isDatabaseReady(), true);
+  assert.equal(classic.isDatabaseReady(), false);
+  assert.throws(() => f.react(classic, false), incompatible);
+  const migrated = f.open(createStore, false);
+  assert.equal(migrated.isDatabaseReady(), true);
+  assert.equal(f.react(migrated, false).changed, true);
+  // Synthetic removal of the new contracts must never resume the old process.
+  // An operator may not downgrade the schema this way on a live volume.
+  for (const name of [...stickyReactionCompensationObjects].reverse()) {
+    const object = f.db.prepare('SELECT type FROM sqlite_schema WHERE name = ?').get(name);
+    if (object) f.db.exec(`DROP ${object.type} ${name}`);
+  }
+  for (const name of [...stickyReactionCounterObjects].reverse()) {
+    const object = f.db.prepare('SELECT type FROM sqlite_schema WHERE name = ?').get(name);
+    if (object) f.db.exec(`DROP ${object.type} ${name}`);
+  }
+  assert.equal(inspectStickyReactionCompensationObjects(f.db), 'absent');
+  assert.equal(inspectStickyReactionCounterObjects(f.db), 'absent');
+  assert.equal(classic.isDatabaseReady(), false);
+  assert.throws(() => f.react(classic, true), incompatible);
+  assert.equal(migrated.isDatabaseReady(), false);
+  assert.throws(() => f.react(migrated, true), incompatible);
+  const restarted = f.open(createStore, false);
+  assert.equal(restarted.isDatabaseReady(), true);
+  assert.equal(f.react(restarted, true).changed, true);
+});
+
+test('a classic historical process preserves unrelated fixture DDL before a reaction contract is installed', async t => {
+  const f = await fixture(t);
+  const classic = f.open(createStore, false);
+  f.db.exec('CREATE TABLE unrelated_fixture (id INTEGER PRIMARY KEY)');
+  assert.equal(classic.isDatabaseReady(), true);
+  assert.equal(f.react(classic, true).changed, true);
+  f.db.exec('DROP TABLE unrelated_fixture');
+  assert.equal(classic.isDatabaseReady(), true);
+  assert.equal(f.react(classic, false).changed, true);
+});
+
+test('ending an incarnation targets only the indexed cohorts and purges every matched receipt', async t => {
+  const f = await fixture(t);
+  f.activate();
+  f.capture();
+  f.capture();
+  assert.equal(rows(f.db)[0].length, 2);
+  const trigger = f.db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'board_sticky_clear_reaction_end_incarnation'").get().sql;
+  const deletion = trigger.match(/BEGIN (DELETE FROM [\s\S]+); END$/u)?.[1];
+  assert.ok(deletion);
+  const plan = f.db.prepare(`EXPLAIN QUERY PLAN ${deletion.replaceAll('OLD.board_id', '?').replaceAll('OLD.id', '?')}`)
+    .all(f.board.id, f.note.id).map(row => row.detail);
+  assert.ok(plan.some(detail => detail.includes(`SEARCH ${receipts} USING PRIMARY KEY`)), plan.join(' | '));
+  assert.ok(plan.some(detail => detail.includes(`SEARCH ${notes} USING COVERING INDEX board_sticky_clear_reaction_object`)), plan.join(' | '));
+  assert.ok(!plan.some(detail => detail.includes(`SCAN ${receipts}`)), plan.join(' | '));
+  f.apply({ kind: 'delete', objectId: f.note.id });
+  assert.deepEqual(rows(f.db), empty);
+  assert.equal(stickyReactionCompensationConsistent(f.db), true);
 });
 
 test('compensation captures private identities and immutable receipt/scope with guarded witnesses and ordinary v1 mutations', async t => {
@@ -251,6 +320,7 @@ test('the exact predecessor accepts the counter contract before compensation and
   const { createStore: previousStore } = await import(pathToFileURL(previous).href);
   const f = await fixture(t);
   const historical = f.open(previousStore);
+  const classicBeforeCounter = f.open(previousStore, false);
   assert.equal(f.react(historical, true).changed, true);
   installStickyReactionCounterMigration(f.db);
   assert.equal(historical.isDatabaseReady(), true);
@@ -265,6 +335,11 @@ test('the exact predecessor accepts the counter contract before compensation and
   assert.equal(oldClassic.isDatabaseReady(), false);
   assert.throws(() => f.react(historical, true), incompatible);
   assert.throws(() => f.react(oldClassic, true), incompatible);
+  // The predecessor classic process opened before either contract is incompatible
+  // according to its probe but retains the historical write path. Drain it first.
+  assert.equal(classicBeforeCounter.isDatabaseReady(), false);
+  assert.equal(f.react(classicBeforeCounter, true).changed, true);
+  assert.equal(f.react(f.first, false).changed, true);
   assert.throws(() => f.open(previousStore), incompatible);
   assert.throws(() => f.open(previousStore, false), incompatible);
   f.capture();

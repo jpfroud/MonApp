@@ -844,16 +844,36 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       installSchema(db, transaction, audienceQuizRankingEnabled);
       transaction(() => installAccountColorPaletteTable(db));
+      const schemaVersion = db.prepare('PRAGMA schema_version');
+      const userVersion = db.prepare('PRAGMA user_version');
       if (reactionCounterGeneration !== undefined) {
-        const schemaVersion = db.prepare('PRAGMA schema_version');
-        const userVersion = db.prepare('PRAGMA user_version');
         // A classic process may serve the already migrated volume, but it must
         // never keep writing after a subsequent physical change removes a counter trigger.
         checkRollingVersion = () => {
           if (userVersion.get().user_version !== 0 || schemaVersion.get().schema_version !== reactionCounterGeneration) throw rollingSchemaError();
         };
-        checkRollingVersion();
+      } else {
+        const reactionSchemaAppeared = () => hasNamedSchemaObjects(db, stickyReactionCounterObjects)
+          || hasNamedSchemaObjects(db, stickyReactionCompensationObjects);
+        // The classic startup may run historical DDL. Capture its completed generation
+        // and reject a counter or compensation transition without restarting.
+        let expected = transaction(() => {
+          if (reactionSchemaAppeared()) throw rollingSchemaError();
+          return schemaVersion.get().schema_version;
+        }, 'DEFERRED');
+        let incompatible = false;
+        checkRollingVersion = () => {
+          if (incompatible) throw rollingSchemaError();
+          const generation = schemaVersion.get().schema_version;
+          if (generation === expected) return;
+          if (reactionSchemaAppeared()) {
+            incompatible = true;
+            throw rollingSchemaError();
+          }
+          expected = generation;
+        };
       }
+      checkRollingVersion();
     }
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
