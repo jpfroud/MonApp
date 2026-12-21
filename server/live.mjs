@@ -89,10 +89,10 @@ export function publicOperation(operation) {
     || operation.expectedCardDetails !== undefined || operation.expectedFrameLayout !== undefined || operation.expectedPrototypeTargetId !== undefined
     || operation.expectedPrototypeBranch !== undefined || operation.expectedPrototypeRevision !== undefined || operation.prototypeBranchVersion !== undefined
     || operation.expectedDocumentRevision !== undefined || operation.stickyFillBatchHash !== undefined || operation.stickyClearBatchHash !== undefined
-    || operation.stickyTextSizeBatchHash !== undefined || operation.stickyTypographyBatchHash !== undefined) {
+    || operation.stickyTextSizeBatchHash !== undefined || operation.stickyTypographyBatchHash !== undefined || operation.stickyTagsBatchHash !== undefined) {
     const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedPrototypeTargetId,
       expectedPrototypeBranch, expectedPrototypeRevision, prototypeBranchVersion, expectedDocumentRevision,
-      stickyFillBatchHash, stickyTextSizeBatchHash, stickyTypographyBatchHash, stickyClearBatchHash, ...applied } = operation;
+      stickyFillBatchHash, stickyTextSizeBatchHash, stickyTypographyBatchHash, stickyTagsBatchHash, stickyClearBatchHash, ...applied } = operation;
     return applied;
   }
   if (operation.expectedCreatedRevision !== undefined) {
@@ -168,6 +168,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorStepActions: true,
+      stickyTagBatches: true,
       connectorAttachmentActions: true, diagramMoves: true, documentMerges: true,
       imageCropActions: true,
       ...(client.pictogramColorPrincipal && { pictogramColors: true }),
@@ -1005,7 +1006,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const explicitScope = lifecycleKind || frameDrop || imageSize || layerStep || stickyClear;
     const scope = writeScope(client, explicitScope ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
-    const byteLimit = lifecycleKind || frameDrop ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
+    const largeTagBatch = input.type === 'op-batch' && Array.isArray(input.operations)
+      && input.operations[0]?.expectedFrameLayout?.stickyTags !== undefined;
+    const byteLimit = lifecycleKind || frameDrop || largeTagBatch ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
     if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
     if (stickyClear !== Object.hasOwn(input, 'stickyClear') || (stickyClear && !client.stickyClearBatches)) {
       throw invalid('Cette connexion ne prend pas en charge le vidage des post-it.');
@@ -1043,12 +1046,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const stickyFillBatch = operations[0].expectedFrameLayout?.stickyFill !== undefined;
     const stickyTextSizeBatch = operations[0].expectedFrameLayout?.stickyTextSize !== undefined;
     const stickyTypographyBatch = operations[0].expectedFrameLayout?.stickyTypography !== undefined;
-    const stickyFormatting = stickyFillBatch || stickyTextSizeBatch || stickyTypographyBatch;
+    const stickyTagBatch = operations[0].expectedFrameLayout?.stickyTags !== undefined;
+    const stickyFormatting = stickyFillBatch || stickyTextSizeBatch || stickyTypographyBatch || stickyTagBatch;
     if (stickyFormatting) {
       if (input.draftScope === undefined || Object.keys(input).length !== 4) {
         throw invalid('Indiquez la portée d’édition pour mettre en forme les post-it.');
       }
       if (client.room.breakoutSession || client.room.sharedPresentation) {
+        if (stickyTagBatch) throw new RequestError(409, 'sticky_tags_unavailable',
+          'Quittez l’atelier en sous-groupes ou la présentation avant de modifier les étiquettes.');
         if (stickyTypographyBatch) throw new RequestError(409, 'sticky_typography_unavailable',
           'Quittez l’atelier en sous-groupes ou la présentation avant de changer ces styles de texte.');
         throw stickyFillBatch

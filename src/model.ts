@@ -280,6 +280,7 @@ export type BoardOperation =
         stickyFill?: { observedRevision: number; fill: string | null; color: string | null };
         stickyTextSize?: { observedRevision: number; fontSize: number | null };
         stickyTypography?: { observedRevision: number; field: StickyTypographyField; value: Required<BoardNoteTextStyle>[StickyTypographyField] | null };
+        stickyTags?: { observedRevision: number };
         stickyAppearance?: { w: number; h: number; shape: ShapeKind; strokeWidth: number; observedRevision: number };
         stickySketch?: { observedRevision: number; strokes: StickySketch | null };
         frameAppearance?: { observedRevision: number; style: Partial<FrameAppearance> } }; expectedDiagramMove?: DiagramMoveGuard;
@@ -449,6 +450,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     imageSizeBatches?: true;
     layerStepBatches?: true;
     stickyClearBatches?: true;
+    stickyTagBatches?: true;
     tableIndependentCopies?: true;
     objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)

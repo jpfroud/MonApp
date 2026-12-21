@@ -1168,7 +1168,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         } else if (stickyFormat.guard === 'stickyTypography') {
           const { field, value } = operation.expectedFrameLayout.stickyTypography;
           if ((object[field] ?? null) !== value) throw stickyTypographyChanged();
-        } else if ((object.fontSize ?? null) !== operation.expectedFrameLayout.stickyTextSize.fontSize) {
+        } else if (stickyFormat.guard === 'stickyTextSize' && (object.fontSize ?? null) !== operation.expectedFrameLayout.stickyTextSize.fontSize) {
           throw stickyTextSizeChanged();
         }
       }
@@ -1270,7 +1270,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const stickyFill = operation.expectedFrameLayout?.stickyFill;
       const stickyTextSize = operation.expectedFrameLayout?.stickyTextSize;
       const stickyTypography = operation.expectedFrameLayout?.stickyTypography;
-      if ((stickyFill || stickyTextSize || stickyTypography) && !validatedFrameBatch) throw invalid('Appliquez le format par le lot de post-it.');
+      const stickyTags = operation.expectedFrameLayout?.stickyTags;
+      if ((stickyFill || stickyTextSize || stickyTypography || stickyTags) && !validatedFrameBatch) throw invalid('Appliquez le format par le lot de post-it.');
       const sketch = operation.expectedFrameLayout?.stickySketch;
       if (sketch && (!current || current.deleted || current.created_revision > sketch.observedRevision
         || sketch.observedRevision > previousBoardRevision)) throw objectReplaced();

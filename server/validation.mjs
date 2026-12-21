@@ -197,6 +197,9 @@ export function operationInput(input, allowStickyBatch = false) {
       if (frameLayout?.stickyTextSize && (Object.keys(fields).length !== 1 || !Object.hasOwn(fields, 'fontSize'))) {
         throw invalid('Indiquez la taille observée avant de modifier uniquement la taille du texte.');
       }
+      if (frameLayout?.stickyTags && (!comparesTags || Object.keys(fields).length !== 1 || !Object.hasOwn(fields, 'tags'))) {
+        throw invalid('Indiquez les étiquettes observées avant de modifier uniquement les étiquettes.');
+      }
       if (Boolean(frameLayout?.shapeRotation) !== Object.hasOwn(fields, 'rotationActive')
         || frameLayout?.shapeRotation && (Object.keys(fields).length !== 2 || !Object.hasOwn(fields, 'rotation')
           || fields.rotationActive && (fields.rotation === 0 || Math.abs(fields.rotation) > 180))) throw invalid('Rotation attendue de la forme invalide.');
@@ -224,7 +227,7 @@ export function operationInput(input, allowStickyBatch = false) {
         }
       }
       if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance && !frameLayout.stickySketch && !frameLayout.stickyFill && !frameLayout.stickyTextSize
-        && !frameLayout.stickyTypography && !frameLayout.frameAppearance && !frameLayout.shapeRotation && !frameLayout.textResize
+        && !frameLayout.stickyTypography && !frameLayout.stickyTags && !frameLayout.frameAppearance && !frameLayout.shapeRotation && !frameLayout.textResize
         && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
       }
@@ -352,12 +355,13 @@ function frameLayoutComparison(input, allowStickyBatch) {
   const filling = Object.hasOwn(guard, 'stickyFill');
   const sizingText = Object.hasOwn(guard, 'stickyTextSize');
   const stylingText = Object.hasOwn(guard, 'stickyTypography');
+  const tagging = Object.hasOwn(guard, 'stickyTags');
   const stylingFrame = Object.hasOwn(guard, 'frameAppearance');
   const rotating = Object.hasOwn(guard, 'shapeRotation');
   const resizingText = Object.hasOwn(guard, 'textResize');
   const modeCount = Number(resizing) + Number(dropping) + Number(styling) + Number(drawing)
-    + Number(filling) + Number(sizingText) + Number(stylingText) + Number(stylingFrame) + Number(rotating) + Number(resizingText);
-  if (((resizing || filling || sizingText || stylingText) && !allowStickyBatch) || modeCount > 1
+    + Number(filling) + Number(sizingText) + Number(stylingText) + Number(tagging) + Number(stylingFrame) + Number(rotating) + Number(resizingText);
+  if (((resizing || filling || sizingText || stylingText || tagging) && !allowStickyBatch) || modeCount > 1
     || (allowStickyBatch && (dropping || styling || drawing || stylingFrame || rotating || resizingText))
     || Object.keys(guard).length !== 3 + modeCount
     || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
@@ -407,6 +411,13 @@ function frameLayoutComparison(input, allowStickyBatch) {
       throw invalid('La révision observée de la taille du texte est invalide.');
     }
     return { ...layout, stickyTextSize: { observedRevision, fontSize: fontSize === null ? null : dimension(fontSize) } };
+  }
+  if (tagging) {
+    const { observedRevision } = requireRecord(guard.stickyTags);
+    if (Object.keys(guard.stickyTags).length !== 1 || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
+      throw invalid('La révision observée des étiquettes est invalide.');
+    }
+    return { ...layout, stickyTags: { observedRevision } };
   }
   if (stylingFrame) {
     const appearance = requireRecord(guard.frameAppearance);
@@ -716,16 +727,18 @@ const stickyTypographyFields = new Set(['fontWeight', 'fontStyle', 'textAlign'])
 
 export function stickyFormattingBatch(operations) {
   const layout = operations.find(({ expectedFrameLayout: expected }) =>
-    expected?.stickyFill || expected?.stickyTextSize || expected?.stickyTypography)?.expectedFrameLayout;
+    expected?.stickyFill || expected?.stickyTextSize || expected?.stickyTypography || expected?.stickyTags)?.expectedFrameLayout;
   if (!layout) return undefined;
-  const guard = layout.stickyFill ? 'stickyFill' : layout.stickyTextSize ? 'stickyTextSize' : 'stickyTypography';
-  const field = guard === 'stickyFill' ? 'fill' : guard === 'stickyTextSize' ? 'fontSize' : layout.stickyTypography.field;
+  const guard = layout.stickyTags ? 'stickyTags' : layout.stickyFill ? 'stickyFill' : layout.stickyTextSize ? 'stickyTextSize' : 'stickyTypography';
+  const field = guard === 'stickyTags' ? 'tags' : guard === 'stickyFill' ? 'fill' : guard === 'stickyTextSize' ? 'fontSize' : layout.stickyTypography.field;
   const { observedRevision } = layout[guard];
   if (operations.length < 2 || operations.length > 200 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
     || new Set(operations.map(operation => operation.objectId)).size !== operations.length
     || operations.some(operation => operation.kind !== 'update' || operation.expectedFrameLayout?.[guard]?.observedRevision !== observedRevision
       || guard === 'stickyTypography' && operation.expectedFrameLayout.stickyTypography.field !== field
+      || guard === 'stickyTags' && (operation.expectedTags === undefined || Object.keys(operation).length !== 6)
       || Object.keys(operation.patch).length !== 1 || !Object.hasOwn(operation.patch, field))) {
+    if (guard === 'stickyTags') throw invalid('Modifiez les étiquettes de post-it distincts depuis la même révision.');
     if (guard === 'stickyTypography') throw invalid('Appliquez le même réglage de texte à au moins deux post-it depuis la même révision.');
     throw invalid(guard === 'stickyFill' ? 'Appliquez le fond à au moins deux post-it distincts depuis la même révision.'
       : 'Appliquez la taille de texte à au moins deux post-it distincts depuis la même révision.');
@@ -741,7 +754,7 @@ export function atomicUpdateOperations(input) {
     if (requireRecord(item).kind !== 'update') throw invalid('Seules les modifications d’objets sont autorisées dans une action groupée.');
     const operation = operationInput(item, true);
     if (operation.expectedImageAlt !== undefined) throw invalid('Une modification de texte alternatif porte sur une seule image à la fois.');
-    if (operation.expectedTags !== undefined) throw invalid('Une modification d’étiquettes porte sur une seule note à la fois.');
+    if (operation.expectedTags !== undefined && !operation.expectedFrameLayout?.stickyTags) throw invalid('Une modification d’étiquettes porte sur une seule note à la fois.');
     if (operation.expectedCardDates !== undefined) throw invalid('Une modification de dates porte sur une seule carte à la fois.');
     if (operation.expectedCardDetails !== undefined) throw invalid('Une modification de description ou d’estimation porte sur une seule carte à la fois.');
     return operation;
@@ -756,7 +769,9 @@ export function atomicUpdateOperations(input) {
   for (const operation of operations) {
     const keys = Object.keys(operation.patch);
     if (guardedFrameMove && objects.has(operation.objectId)) throw invalid('Un déplacement de cadre exige des objets distincts.');
-    if (comparesText) {
+    if (stickyFormat?.guard === 'stickyTags') {
+      objects.add(operation.objectId);
+    } else if (comparesText) {
       const textOnly = keys.length === 1 && keys[0] === 'text';
       const typedCells = operation.expectedTableFields && keys.length === (keys.includes('tableRowLayout') ? 3 : 2)
         && keys.includes('text') && keys.includes('tableFields');

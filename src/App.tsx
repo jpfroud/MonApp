@@ -59,7 +59,7 @@ import type { RoomChatDraft } from './RoomChatPanel';
 import type { DocumentSuggestionTransport } from './DocumentSuggestions';
 import type { DocumentMergeAnchor } from './BoardDocumentEditor';
 import type { FrameStageDrafts } from './FrameStage';
-import StickyTags from './StickyTags';
+import StickyTags, { StickySelectionTags } from './StickyTags';
 import type { StickyBatchSubmission } from './StickyBatch';
 import TableEditor, { type TableEditorExpansion, type TableFieldChange, type TableTimelineResizeAnchor } from './TableEditor';
 import type { TableEditorRichCells, TableRichCellCommand, TableRichCellIdentity } from './TableRichCellEditor';
@@ -141,7 +141,7 @@ import { outlineSources } from './outline-branches';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
 import type { OutlineTitleProof } from './OutlineTitleEditor';
 import { shapeVertices } from './shape-geometry';
-import { stickyTagKey, stickyTagLength } from './sticky-tags';
+import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags';
 import { maximumSummaryNotes } from './note-summary';
 import { parseTableText, tableFromCsv, tableFromNotes } from './table';
 import { atomicLifecycleMessageLimit, atomicUpdateMessageLimit, detachVideoAttachment } from '../server/validation.mjs';
@@ -1759,7 +1759,7 @@ type ConnectorAttachmentInput = { action: 'reattach'; connectorId: string; obser
 type ConnectorAttachmentReceipt = { requestId: string; connectorId: string; revision: number };
 type OutlineFocus = 'heading' | 'search';
 type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'canvas-navigation' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-tags' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'image-crop' | 'connector-attachment' | 'wireframe' | 'brushes' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
-type NoteTagsDialog = { id: string; scope: string; connection: WebSocket; epoch: number; token: symbol; error?: string };
+type NoteTagsDialog = { ids: string[]; scope: string; connection: WebSocket; epoch: number; observedRevision: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
 type NoteClusterReceipt = { requestId: string; frameId: string; firstRevision: number; lastRevision: number };
@@ -2005,6 +2005,7 @@ interface SyncState {
   stickyFillBatches: boolean;
   stickyTextSizeBatches: boolean;
   stickyTypographyBatches: boolean;
+  stickyTagBatches: boolean;
   stickyAppearance: boolean;
   shapeRotation: boolean;
   labelRotation: boolean;
@@ -2737,8 +2738,12 @@ function isStickyTypography(operation: BoardOperation) {
   return operation.kind === 'update' && operation.expectedFrameLayout?.stickyTypography !== undefined;
 }
 
+function isStickyTagBatch(operation: BoardOperation) {
+  return operation.kind === 'update' && operation.expectedFrameLayout?.stickyTags !== undefined;
+}
+
 function isStickySelectionFormat(operation: BoardOperation) {
-  return isStickyFill(operation) || isStickyTextSize(operation) || isStickyTypography(operation);
+  return isStickyFill(operation) || isStickyTextSize(operation) || isStickyTypography(operation) || isStickyTagBatch(operation);
 }
 
 function isShapeRotation(operation: BoardOperation | OperationBody | undefined) {
@@ -2795,9 +2800,10 @@ function isFrameDrop(operation: BoardOperation | undefined): operation is FrameD
   return operation?.kind === 'update' && operation.expectedFrameLayout?.drop !== undefined;
 }
 
-const staleLayoutHistoryCodes = new Set(['frame_layout_changed', 'sticky_fill_changed', 'sticky_text_size_changed', 'sticky_typography_changed', 'object_replaced', 'object_not_found', 'synced_copy_read_only']);
+const staleLayoutHistoryCodes = new Set(['frame_layout_changed', 'sticky_fill_changed', 'sticky_text_size_changed', 'sticky_typography_changed', 'tags_changed', 'object_replaced', 'object_not_found', 'synced_copy_read_only']);
 const stickyFillUnavailable = 'Reconnectez le tableau à un serveur compatible avec la couleur groupée des post-it.';
 const stickyTypographyUnavailable = 'Reconnectez le tableau à un serveur compatible avec le formatage de plusieurs post-it.';
+const stickyTagBatchUnavailable = 'Reconnectez le tableau à un serveur compatible avec les étiquettes de plusieurs post-it.';
 const stickyTextSizeUnavailable = 'Reconnectez le tableau à un serveur compatible avec la taille de texte groupée des post-it.';
 
 function isDocumentMerge(operation: BoardOperation | undefined) {
@@ -3197,6 +3203,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
         w: operation.patch.w ?? previous.w, h: operation.patch.h ?? previous.h,
         observedRevision: operation.expectedFrameLayout.stickyResize.observedRevision,
       } }),
+      ...(operation.expectedFrameLayout.stickyTags && { stickyTags: operation.expectedFrameLayout.stickyTags }),
       ...(operation.expectedFrameLayout.stickyAppearance && { stickyAppearance: {
         w: operation.patch.w ?? previous.w, h: operation.patch.h ?? previous.h,
         shape: operation.patch.shape ?? previous.shape ?? 'rounded-rectangle', strokeWidth: operation.patch.strokeWidth ?? previous.strokeWidth ?? 1,
@@ -3949,7 +3956,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, connectedShapeActions: false, connectorDropActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
-    stickyFillBatches: false, stickyTextSizeBatches: false, stickyTypographyBatches: false, stickyAppearance: false,
+    stickyFillBatches: false, stickyTextSizeBatches: false, stickyTypographyBatches: false, stickyTagBatches: false, stickyAppearance: false,
     shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
     presentationOutlineParagraphs: false, presentationOutlineFrames: false, presentationOutlineFocus: false,
     presentationOutlineParagraphFocus: false, presentationOutlineFrameFocus: false, presentationOutlineFrameVeil: false,
@@ -4530,6 +4537,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (batchId && atomic && !state.stickyTypographyBatches && atomic.operations.some(isStickyTypography)) {
         rejectBatch(state, batchId, stickyTypographyUnavailable, 'sticky_typography_unavailable');
         setNotice(stickyTypographyUnavailable);
+        refresh();
+        continue;
+      }
+      if (batchId && atomic && !state.stickyTagBatches && atomic.operations.some(isStickyTagBatch)) {
+        rejectBatch(state, batchId, stickyTagBatchUnavailable, 'sticky_tags_unavailable');
+        setNotice(stickyTagBatchUnavailable);
         refresh();
         continue;
       }
@@ -5131,6 +5144,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.stickyFillBatches = false;
         state.stickyTextSizeBatches = false;
         state.stickyTypographyBatches = false;
+        state.stickyTagBatches = false;
         state.stickyAppearance = false;
         state.shapeRotation = false;
         state.textBackgroundEdits = false;
@@ -5285,6 +5299,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
           if (operation.kind === 'delete' || leavesSticky) {
             setVisitorCommentObjectId(current => current === objectId ? undefined : current);
+            setQuickNoteTags(current => current?.ids.includes(objectId) ? undefined : current);
           }
           if (operation.kind === 'delete') {
             setBoardContext(current => current && (current.anchor ? current.selectedIds.includes(objectId) : current.objectId === objectId)
@@ -5498,6 +5513,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.stickyFillBatches = data.stickyFillBatches === true;
             state.stickyTextSizeBatches = data.stickyTextSizeBatches === true;
             state.stickyTypographyBatches = data.stickyTypographyBatches === true;
+            state.stickyTagBatches = data.stickyTagBatches === true;
             state.stickyAppearance = data.stickyAppearance === true;
             state.shapeRotation = data.shapeRotation === true;
             state.textBackgroundEdits = data.textBackgroundEdits === true && Array.isArray(data.textBackgrounds);
@@ -6200,11 +6216,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     const stickyTextSize = operations.some(isStickyTextSize);
     const stickyTypography = operations.some(isStickyTypography);
-    const stickySelectionFormat = stickyTypography || stickyTextSize || operations.some(isStickyFill);
-    const supportsFormat = stickyTypography ? sync.stickyTypographyBatches : stickyTextSize ? sync.stickyTextSizeBatches : sync.stickyFillBatches;
+    const stickyTagBatch = operations.some(isStickyTagBatch);
+    const stickySelectionFormat = stickyTagBatch || stickyTypography || stickyTextSize || operations.some(isStickyFill);
+    const supportsFormat = stickyTagBatch ? sync.stickyTagBatches : stickyTypography ? sync.stickyTypographyBatches : stickyTextSize ? sync.stickyTextSizeBatches : sync.stickyFillBatches;
     if (stickySelectionFormat && (!atomic || !supportsFormat
       || !sync.ready || !sync.draftScope || socket.current?.readyState !== WebSocket.OPEN)) {
-      setNotice(stickyTypography ? stickyTypographyUnavailable : stickyTextSize ? stickyTextSizeUnavailable : stickyFillUnavailable);
+      setNotice(stickyTagBatch ? stickyTagBatchUnavailable : stickyTypography ? stickyTypographyUnavailable : stickyTextSize ? stickyTextSizeUnavailable : stickyFillUnavailable);
       return false;
     }
     if (stickySelectionFormat && (!replication.current.allowed || cursorChatPrivate.current || liveBreakoutSession.current
@@ -6346,7 +6363,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setNotice('Une action groupée accepte jusqu’à 200 opérations compatibles.');
         return false;
       }
-      const limit = kind === 'update' && !frameDrop ? atomicUpdateMessageLimit : atomicLifecycleMessageLimit;
+      const limit = kind === 'update' && !frameDrop && !stickyTagBatch ? atomicUpdateMessageLimit : atomicLifecycleMessageLimit;
       if (stickyClear ? !stickyClearFits(batchId, stickyClear, limit)
         : new TextEncoder().encode(atomicBatchMessage(batchId, operations, sync.draftScope, connectedShape, richSelection, layerStep)).byteLength > limit) {
         setNotice('Le lot dépasse la taille autorisée. Réduisez le nombre d’objets.');
@@ -12246,23 +12263,33 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && quickDestinationTarget?.id === quickDestination.id ? quickDestinationTarget : undefined;
   const canEditQuickNoteTags = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
     && !presenting && !sharedCanvas && !privateRoundActive && !navigationFrame && !coverPicking && !prototypeLink;
-  const quickTagsNote = dialog === 'sticky-tags' && canEditQuickNoteTags && quickNoteTags?.scope === sync.draftScope
-    && quickNoteTags?.connection === socket.current && quickNoteTags?.epoch === privateRoundEpoch.current
-    && selected?.type === 'sticky' && selected.id === quickNoteTags?.id && !selected.locked && selected.opacity !== 0
+  const selectedTagNotes = canEditQuickNoteTags && canReplicateContent && sync.stickyTagBatches
+    && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer
+    && selectedIds.length >= 2 && selectedIds.length <= 200 && arrangementSelection.length === selectedIds.length
+    && arrangementSelection.every(note => note.type === 'sticky' && !note.locked && note.opacity !== 0 && note.w > 0 && note.h > 0
+      && !linkedCopyIds.has(note.id) && !mindMapView.hidden.has(note.id) && (!declaredCanvasBounds
+        || canvasBoundsContainPoint(declaredCanvasBounds, { x: note.x + note.w / 2, y: note.y + note.h / 2 })))
+    ? arrangementSelection : undefined;
+  const selectionTagsPending = !!selectedTagNotes?.some(note => sync.pendingByObject.has(note.id));
+  const activeTagDialog = dialog === 'sticky-tags' && canEditQuickNoteTags && !!quickNoteTags && quickNoteTags.scope === sync.draftScope
+    && quickNoteTags.connection === socket.current && quickNoteTags.epoch === privateRoundEpoch.current
+    && quickNoteTags.ids.length === selectedIds.length && quickNoteTags.ids.every((id, index) => id === selectedIds[index]);
+  const quickTagsNote = activeTagDialog && selected?.type === 'sticky' && !selected.locked && selected.opacity !== 0
     && !linkedCopyIds.has(selected.id) ? selected : undefined;
+  const quickTagsSelection = activeTagDialog && selectedTagNotes ? selectedTagNotes : undefined;
   const closeQuickNoteTags = useCallback(() => {
     restoreQuickTagsFocus.current = true;
     setQuickNoteTags(undefined);
     setDialog(current => current === 'sticky-tags' ? null : current);
   }, []);
   useLayoutEffect(() => {
-    if (dialog === 'sticky-tags' && !quickTagsNote) closeQuickNoteTags();
+    if (dialog === 'sticky-tags' && !quickTagsNote && !quickTagsSelection) closeQuickNoteTags();
     else if (dialog !== 'sticky-tags' && quickNoteTags) setQuickNoteTags(undefined);
     if (dialog === null && restoreQuickTagsFocus.current) {
       restoreQuickTagsFocus.current = false;
       focusBoardSurface();
     }
-  }, [closeQuickNoteTags, dialog, focusBoardSurface, quickNoteTags, quickTagsNote]);
+  }, [closeQuickNoteTags, dialog, focusBoardSurface, quickNoteTags, quickTagsNote, quickTagsSelection]);
   const canReadStickyInformation = stickyInformationSupported && noteEditorSurface && !breakoutSession && !sharedCanvas;
   function stickyInformationObject(id: string) {
     const object = sync.objects.get(id);
@@ -13139,13 +13166,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!canEditQuickNoteTags || !connection || connection.readyState !== WebSocket.OPEN || !scope
       || selectedIds.length !== 1 || selected?.id !== note.id || linkedCopyIds.has(note.id)
       || note.locked || note.opacity === 0 || !sync.objects.has(note.id) || !checkOrganizationProof.current()) return;
-    setQuickNoteTags({ id: note.id, scope, connection, epoch: privateRoundEpoch.current, token: Symbol() });
+    setQuickNoteTags({ ids: [note.id], scope, connection, epoch: privateRoundEpoch.current,
+      observedRevision: scene.observedRevision ?? sync.revision, token: Symbol() });
     setDialog('sticky-tags');
   }
 
   function writeQuickNoteTags(tags: string[], expectedTags: string[], accept?: () => void) {
     if (!quickNoteTags || !quickTagsNote) return false;
-    const { id, scope, connection, epoch, token } = quickNoteTags;
+    const { ids: [id], scope, connection, epoch, token } = quickNoteTags;
     const note = sync.objects.get(id);
     const role = replication.current.role;
     if (!sync.writeAllowed || sync.terminal || sync.draftScope !== scope || socket.current !== connection
@@ -13156,6 +13184,43 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
     setError();
     return changeStickyTags(id, tags, expectedTags, { accept, reject: error => setError(error || 'L’étiquette n’a pas pu être enregistrée.') });
+  }
+
+  function openSelectionTags() {
+    const connection = socket.current;
+    const scope = sync.draftScope;
+    if (!selectedTagNotes || selectionTagsPending || !connection || connection.readyState !== WebSocket.OPEN || !scope
+      || selectionContext.current.selectedIds !== selectedIds || !checkOrganizationProof.current()
+      || selectedTagNotes.some(note => sync.objects.get(note.id) !== note)) return;
+    setQuickNoteTags({ ids: [...selectedIds], scope, connection, epoch: privateRoundEpoch.current,
+      observedRevision: scene.observedRevision ?? sync.revision, token: Symbol() });
+    setDialog('sticky-tags');
+  }
+
+  function changeSelectionTags(label: string, remove: boolean, accept?: () => void) {
+    if (!quickNoteTags || !quickTagsSelection || selectionTagsPending || !stickyTagLabel(label)) return false;
+    const { ids, scope, connection, epoch, token, observedRevision } = quickNoteTags;
+    const role = replication.current.role;
+    if (!sync.writeAllowed || sync.terminal || sync.draftScope !== scope || socket.current !== connection
+      || connection.readyState !== WebSocket.OPEN || (role !== 'owner' && role !== 'editor')
+      || replication.current.revoked || replication.current.renewingSession || logoutPending.current
+      || epoch !== privateRoundEpoch.current || cursorChatPrivate.current || breakoutNavigation.current
+      || selectionContext.current.selectedIds.length !== ids.length
+      || !ids.every((id, index) => id === selectionContext.current.selectedIds[index])
+      || quickTagsSelection.some(note => sync.objects.get(note.id) !== note || sync.pendingByObject.has(note.id))) return false;
+    const key = stickyTagKey(label);
+    const operations = quickTagsSelection.map(note => {
+      const current = note.tags ?? [];
+      const hasTag = current.some(tag => stickyTagKey(tag) === key);
+      const tags = remove ? current.filter(tag => stickyTagKey(tag) !== key) : hasTag ? current : [...current, label];
+      return newOperation({ kind: 'update', objectId: note.id, patch: { tags }, expectedTags: current,
+        expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision } } });
+    });
+    if (operations.some(op => op.kind !== 'update' || !op.patch.tags || op.patch.tags.length > stickyTagLimit)
+      || operations.every(op => op.kind === 'update' && op.expectedTags?.length === op.patch.tags?.length)) return false;
+    const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
+    setError();
+    return enqueueOperations(operations, true, { accept, reject: error => setError(error || 'Les étiquettes n’ont pas pu être enregistrées.') });
   }
 
   function openCommentPin(pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) {
@@ -13720,6 +13785,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         add('Ordre', 'Mettre au premier plan', 'layers', () => executeArrangement('front'));
         add('Ordre', 'Mettre à l’arrière-plan', 'layers', () => executeArrangement('back'));
       }
+      if (selectedTagNotes && !selectionTagsPending) {
+        add('Objet', 'Étiquettes de la sélection', 'tag', openSelectionTags);
+      } else if (sticky && canEditQuickNoteTags && !sticky.locked && sticky.opacity !== 0 && !linkedCopyIds.has(sticky.id)) {
+        add('Objet', 'Étiquettes du post-it', 'tag', () => openQuickNoteTags(sticky));
+      }
       if (single) {
         if (sticky && stickyReactionConnection && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id)) {
           add('Échanges', 'Réactions du post-it', 'spark', () => setStickyReactionTarget({ id: sticky.id, observedRevision: sync.revision }));
@@ -13923,7 +13993,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     },
   } satisfies SelectionTextFormat : undefined;
   const selectionToolbar = selectionToolbarEnabled && (focusToolbarNote || formattingTarget || toolbarFrame || selectionLock || singleShapeLock || cropToolbarImage || attachmentToolbar
-    || canFormatStickySelection || packingAvailable || alignmentAvailable || imageSizeAvailable || canvasTouchInput)
+    || canFormatStickySelection || selectedTagNotes || packingAvailable || alignmentAvailable || imageSizeAvailable || canvasTouchInput)
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} paragraphInk={selectedParagraphInk} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface}
@@ -13965,6 +14035,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         icon={<Icon name="settings" size={16}/>} busy={sync.pendingByObject.has(toolbarFrame.id)}
         change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>}
       menuAction={<>
+        {selectedTagNotes && <button type="button" className="icon-button" ref={quickTagsButton}
+          aria-label="Étiquettes de la sélection" title="Étiquettes de la sélection" aria-haspopup="dialog"
+          aria-disabled={selectionTagsPending || undefined} onClick={openSelectionTags}><Icon name="tag" size={16}/></button>}
         {singleShapeLock && <SelectionActionButton className="icon-button" label={singleShapeLock.locked ? 'Déverrouiller la forme' : 'Verrouiller la forme'}
           disabled={sync.pendingByObject.has(singleShapeLock.id)} change={() => void toggleObjectLock(singleShapeLock)}>
           <Icon name={singleShapeLock.locked ? 'unlock' : 'lock'}/>
@@ -15326,6 +15399,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {quickTagsNote && <Dialog title="Étiquettes du post-it" icon="tag" onClose={closeQuickNoteTags} initialFocus={quickTagsInput}>
       <StickyTags key={quickTagsNote.id} tags={quickTagsNote.tags ?? []} canEdit available={boardTags} update={writeQuickNoteTags}
         inputRef={quickTagsInput} showHeading={false}/>
+      {quickNoteTags?.error && <p className="form-error" role="alert">{quickNoteTags.error}</p>}
+    </Dialog>}
+    {quickTagsSelection && <Dialog title="Étiquettes de la sélection" icon="tag" onClose={closeQuickNoteTags} initialFocus={quickTagsInput}>
+      <StickySelectionTags notes={quickTagsSelection} pending={selectionTagsPending} available={boardTags}
+        change={changeSelectionTags} inputRef={quickTagsInput}/>
       {quickNoteTags?.error && <p className="form-error" role="alert">{quickNoteTags.error}</p>}
     </Dialog>}
     {destinationObject && <Dialog title={destinationObject.type === 'sticky' ? 'Lien du post-it' : 'Lien associé à l’objet'}

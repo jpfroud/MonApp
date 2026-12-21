@@ -8,6 +8,8 @@ Dans **Navigation du canevas**, chaque membre peut choisir l’ouverture des tab
 
 **Format du texte** propose les commandes directes de famille, d’encre, de soulignement, de barré, de liste et de lien sur le libellé complet d’un post-it, d’un texte ou d’une forme compatible. L’action **Modifier le texte** permet ensuite de formater une plage. Le lien textuel garde son formulaire et sa confirmation séparés du lien de l’objet. [Recette](../../tests/browser/canvas-rich-text.spec.mjs)
 
+La barre et le menu du clic droit d’une sélection de post-it ouvrent **Étiquettes de la sélection**. Chaque étiquette indique le nombre de notes qui la portent. Ajouter, réutiliser ou retirer une étiquette s’applique à l’ensemble de la sélection, avec une seule annulation. Une note pleine ou une modification concurrente empêche toute écriture partielle. [Étiquettes dans Miro](https://help.miro.com/hc/en-us/articles/360017572054-Sticky-notes) · [Critères](../../specs/001-tableau-collaboratif/sticky-tags-selection.md) · [Recette](../../tests/browser/sticky-tags-selection.spec.mjs)
+
 ## Parcours prioritaire · Post-it et objets du canevas
 
 | Parcours | Comportement à prouver dans Canevif |
