@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createStore, installStickyReactionCounterMigration, installStickyReactionCompensationMigration } from '../../server/store.mjs';
-import { stickyClearReactionBatchInput, stickyClearReactionBatchType } from '../../server/sticky-clear-reactions.mjs';
+import { createStickyReactionCompensation, stickyClearReactionBatchInput, stickyClearReactionBatchType, stickyClearReactionContentHash } from '../../server/sticky-clear-reactions.mjs';
+import { publicOperation } from '../../server/live.mjs';
 import { stickyReactionCompensationReceipts as receipts, stickyReactionCompensationNotes as notes,
   stickyReactionCompensationEntries as entries, stickyReactionCompensationConsistent } from '../../server/sticky-reaction-compensation-schema.mjs';
 import { stickyReactionCounterTable } from '../../server/sticky-reaction-counter-schema.mjs';
@@ -90,6 +91,13 @@ test('store-only V2 clears and restores content and private reactions atomically
   assert.equal(f.scene().objects[0].fontSize, f.note.fontSize);
   assert.equal(stickyReactionCompensationConsistent(f.db), true);
   assert.equal(JSON.stringify(cleared).includes(f.reactor.user.id), false);
+  for (const operation of command.operations) {
+    const stored = JSON.parse(f.db.prepare('SELECT payload FROM board_operations WHERE board_id = ? AND operation_id = ?').get(f.board.id, operation.id).payload);
+    assert.match(stored.stickyClearReactionBatchHash, /^[a-f0-9]{64}$/u);
+    assert.match(stored.stickyClearReactionContentHash, /^[a-f0-9]{64}$/u);
+    assert.deepEqual(publicOperation(stored), operation);
+    assert.deepEqual(publicOperation({ ...stored, expectedText: 'private' }), operation);
+  }
   assert.equal(JSON.stringify(f.first.nativeArchiveScene(f.board.id, f.owner.user.id, f.owner.principal)).includes(f.reactor.user.id), false);
   assert.deepEqual(f.send(command, f.second, f.owner, true), { ...cleared, duplicate: true });
   const restore = f.command('restore', cleared.reactionCompensation);
@@ -234,4 +242,40 @@ test('V2 undo message budget reserves exact long durable receipt IDs and full si
   last.text = patch.text += 'z';
   assert.ok(bytes() > limit && bytes() <= limit + 2);
   assert.throws(() => stickyClearReactionBatchInput(wire), { code: 'invalid_request' });
+});
+
+
+test('guarded compensation advancement and final cohort re-read fail closed if an injected guard interrupts the transaction', async t => {
+  const injections = [
+    ['note update ignored', `BEFORE UPDATE ON ${notes} BEGIN SELECT RAISE(IGNORE); END`],
+    ['receipt update ignored', `BEFORE UPDATE ON ${receipts} BEGIN SELECT RAISE(IGNORE); END`],
+    ['receipt purged after update', `AFTER UPDATE ON ${receipts} BEGIN
+      DELETE FROM ${receipts} WHERE board_id = NEW.board_id AND actor_id = NEW.actor_id AND receipt_id = NEW.receipt_id; END`],
+  ];
+  for (const [label, trigger] of injections) await t.test(label, async child => {
+    const f = await fixture(child);
+    f.react(f.old, f.reactor, f.note, 'love', true);
+    const clear = f.send(f.command());
+    const restore = f.command('restore', clear.reactionCompensation);
+    const before = f.state();
+    // TEMP trigger on this fixture connection only. It simulates a later
+    // durable guard interrupting a prepared action, without changing the exact
+    // bridge's persistent schema or attempting to bypass its rolling checks.
+    f.db.exec(`CREATE TEMP TRIGGER injected_compensation_guard ${trigger};`);
+    const service = createStickyReactionCompensation(f.db, { now: Date.now, eligibleReactor: () => true });
+    const batch = stickyClearReactionBatchInput(restore), digest = stickyClearReactionContentHash(batch);
+    f.db.exec('BEGIN IMMEDIATE');
+    try {
+      const finish = service.prepare(f.board.id, f.owner.user.id, f.scope, batch, digest);
+      const head = batch.operations[0].id;
+      const time = new Date().toISOString();
+      f.db.prepare('INSERT INTO board_operations VALUES (?, ?, ?, ?, ?, ?)').run(f.board.id, before.revision + 1, f.owner.user.id,
+        head, JSON.stringify({ ...batch.operations[0], stickyClearReactionContentHash: digest }), time);
+      assert.throws(() => finish(head), unavailable);
+    } finally { f.db.exec('ROLLBACK; DROP TRIGGER injected_compensation_guard;'); }
+    assert.deepEqual(f.state(), before);
+    assert.equal(stickyReactionCompensationConsistent(f.db), true);
+    // The failed primitive never consumed the receipt or the original witness.
+    assert.equal(f.send(restore).duplicate, false);
+  });
 });

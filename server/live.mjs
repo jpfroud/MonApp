@@ -75,6 +75,10 @@ function rejectUpgrade(socket, status, reason) {
 }
 
 export function publicOperation(operation) {
+  if (operation.stickyClearReactionBatchHash !== undefined || operation.stickyClearReactionContentHash !== undefined) {
+    const { stickyClearReactionBatchHash, stickyClearReactionContentHash, ...applied } = operation;
+    operation = applied;
+  }
   if (operation.stickyStyleBatchHash !== undefined || operation.expectedStickyStyle !== undefined) {
     const { stickyStyleBatchHash, expectedStickyStyle, ...applied } = operation;
     return applied;

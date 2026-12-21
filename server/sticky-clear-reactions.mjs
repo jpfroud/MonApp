@@ -74,8 +74,11 @@ export function createStickyReactionCompensation(db, { now, eligibleReactor }) {
   const putReceipt = db.prepare(`INSERT INTO ${receipts} VALUES (?, ?, ?, ?, ?, 'cleared', ?, ?, ?, ?)`);
   const putNote = db.prepare(`INSERT INTO ${notes} VALUES (?, ?, ?, ?, ?, ?)`);
   const putEntry = db.prepare(`INSERT INTO ${entries} VALUES (?, ?, ?, ?, ?, ?)`);
-  const advanceNote = db.prepare(`UPDATE ${notes} SET expected_counter = ? WHERE board_id = ? AND actor_id = ? AND receipt_id = ? AND object_id = ?`);
-  const advanceReceipt = db.prepare(`UPDATE ${receipts} SET state = ?, head_operation_id = ? WHERE board_id = ? AND actor_id = ? AND receipt_id = ?`);
+  const advanceNote = db.prepare(`UPDATE ${notes} SET expected_counter = ? WHERE board_id = ? AND actor_id = ? AND receipt_id = ?
+    AND object_id = ? AND created_revision = ? AND expected_counter = ?`);
+  const advanceReceipt = db.prepare(`UPDATE ${receipts} SET state = ?, head_operation_id = ? WHERE board_id = ? AND actor_id = ? AND receipt_id = ?
+    AND head_operation_id = ? AND state = ?`);
+  const entryCount = db.prepare(`SELECT count(*) AS count FROM ${entries} WHERE board_id = ? AND actor_id = ? AND receipt_id = ?`);
   const originHash = db.prepare(`SELECT revision, json_extract(payload, '$.stickyClearReactionContentHash') AS hash FROM board_operations
     WHERE board_id = ? AND user_id = ? AND operation_id = ?`);
   const scopeExists = db.prepare('SELECT 1 FROM board_draft_scopes WHERE board_id = ? AND user_id = ? AND draft_scope = ?');
@@ -99,9 +102,14 @@ export function createStickyReactionCompensation(db, { now, eligibleReactor }) {
     requireTransaction();
     const receipt = receiptByHead.get(boardId, actorId, headOperationId);
     if (!receipt || receipt.draft_scope !== scope || receipt.expires_at <= now()) return null;
+    const key = [boardId, actorId, receipt.receipt_id];
+    const head = originHash.get(boardId, actorId, headOperationId), root = originHash.get(...key);
+    const witnesses = cohort.all(...key);
+    if (!scopeExists.get(boardId, actorId, scope) || !head?.hash || head.hash !== root?.hash
+      || witnesses.length !== receipt.note_count || entryCount.get(...key).count !== receipt.reaction_count) return null;
     return { rootOperationId: receipt.receipt_id, headOperationId,
-      observedRevision: originHash.get(boardId, actorId, headOperationId).revision + receipt.note_count - 1,
-      witnesses: cohort.all(boardId, actorId, receipt.receipt_id).map(row => ({ objectId: row.object_id,
+      observedRevision: head.revision + receipt.note_count - 1,
+      witnesses: witnesses.map(row => ({ objectId: row.object_id,
         createdRevision: row.created_revision, counter: row.expected_counter })) };
   }
 
@@ -166,7 +174,7 @@ export function createStickyReactionCompensation(db, { now, eligibleReactor }) {
       }
       const amount = reactionRows.get(objectId).length;
       if (!Number.isSafeInteger(counter + amount)) throw stickyReactionCompensationFull();
-      return { objectId, createdRevision, afterCounter: counter + amount, captured: reactionRows.get(objectId) };
+      return { objectId, createdRevision, beforeCounter: counter, afterCounter: counter + amount, captured: reactionRows.get(objectId) };
     });
     if (first) {
       if (!captured.length && !batch.items.some(item => item.text || item.tags.length || item.linkUrl || item.textFormat)) {
@@ -180,19 +188,41 @@ export function createStickyReactionCompensation(db, { now, eligibleReactor }) {
     }
     return function commit(headOperationId) {
       requireTransaction();
-      if (first) putReceipt.run(...key, headOperationId, scope, plans.length, captured.length, time, time + deletedObjectRecoveryWindowMs);
-      for (const { objectId, createdRevision, afterCounter, captured: rows } of plans) {
-        if (restoring) {
-          for (const row of rows) restore.run(boardId, objectId, createdRevision, row.reactor_id, row.kind);
-        } else if (remove.run(boardId, objectId, createdRevision).changes !== rows.length) throw stickyReactionCompensationChanged();
-        if (currentWitness.get(boardId, objectId)?.counter !== afterCounter) throw stickyReactionCompensationChanged();
-        if (first) putNote.run(...key, objectId, createdRevision, afterCounter);
-        else advanceNote.run(afterCounter, ...key, objectId);
+      if (first && putReceipt.run(...key, headOperationId, scope, plans.length, captured.length, time, time + deletedObjectRecoveryWindowMs).changes !== 1) {
+        throw stickyReactionCompensationUnavailable();
       }
+      for (const { objectId, createdRevision, beforeCounter, afterCounter, captured: rows } of plans) {
+        if (restoring) {
+          for (const row of rows) {
+            if (restore.run(boardId, objectId, createdRevision, row.reactor_id, row.kind).changes !== 1) throw stickyReactionCompensationChanged();
+          }
+        } else if (remove.run(boardId, objectId, createdRevision).changes !== rows.length) throw stickyReactionCompensationChanged();
+        const current = currentWitness.get(boardId, objectId);
+        if (!current || current.created_revision !== createdRevision || current.counter !== afterCounter) throw stickyReactionCompensationChanged();
+        const written = first ? putNote.run(...key, objectId, createdRevision, afterCounter)
+          : advanceNote.run(afterCounter, ...key, objectId, createdRevision, beforeCounter);
+        if (written.changes !== 1) throw stickyReactionCompensationUnavailable();
+      }
+      const state = restoring ? 'restored' : 'cleared';
       if (first) {
-        for (const row of captured) putEntry.run(...key, row.object_id, row.reactor_id, row.kind);
-      } else advanceReceipt.run(restoring ? 'restored' : 'cleared', headOperationId, ...key);
-      return confirmed(boardId, actorId, scope, headOperationId);
+        for (const row of captured) {
+          if (putEntry.run(...key, row.object_id, row.reactor_id, row.kind).changes !== 1) throw stickyReactionCompensationUnavailable();
+        }
+      } else if (advanceReceipt.run(state, headOperationId, ...key, previousOperationId, restoring ? 'cleared' : 'restored').changes !== 1) {
+        throw stickyReactionCompensationUnavailable();
+      }
+      const result = confirmed(boardId, actorId, scope, headOperationId);
+      const receipt = receiptById.get(...key);
+      const actualEntries = storedEntries.all(...key);
+      const expectedEntries = new Set(captured.map(signature));
+      if (!result || receipt?.state !== state || result.rootOperationId !== key[2] || result.witnesses.length !== plans.length
+        || actualEntries.length !== captured.length || actualEntries.some(row => !expectedEntries.has(signature(row)))) throw stickyReactionCompensationUnavailable();
+      const actualWitnesses = new Map(result.witnesses.map(witness => [witness.objectId, witness]));
+      if (plans.some(({ objectId, createdRevision, afterCounter }) => {
+        const actual = actualWitnesses.get(objectId);
+        return !actual || actual.createdRevision !== createdRevision || actual.counter !== afterCounter;
+      })) throw stickyReactionCompensationUnavailable();
+      return result;
     };
   }
   return { prepare, confirmed, prune };
