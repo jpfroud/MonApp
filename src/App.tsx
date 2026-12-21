@@ -82,7 +82,7 @@ import { boardMindmapSelectionMermaid } from './board-mindmap-mermaid-export';
 import { forgetParticipationIntent, participationBoard, participationLink, rememberParticipationIntent, takeParticipationIntent } from './activity-participation';
 import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, takeReplayIntent } from './version-replay-link';
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
-import { matchesObjectText, objectSearchFill, replaceObjectText, searchableObjectTypes, supportsFillSearch, textSearchPattern, type TextSearchType } from './board-find';
+import { matchesObjectText, objectSearchColor, replaceObjectText, searchableObjectTypes, searchColorModes, textSearchPattern, type SearchColorMode, type TextSearchType } from './board-find';
 import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
 import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste } from './external-board-paste';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
@@ -3933,6 +3933,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (outlineTagManual) outlineTagManualInput.current?.focus();
   }, [outlineTagManual]);
   const [outlineColor, setOutlineColor] = useState('');
+  const [outlineColorMode, setOutlineColorMode] = useState<SearchColorMode>('fill');
   const [outlineEditor, setOutlineEditor] = useState('');
   const [noteEditorBadges, setNoteEditorBadges] = useState<boolean>();
   const [stickyInformationSupported, setStickyInformationSupported] = useState(false);
@@ -12139,8 +12140,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     [exactSearch, outlineSearch, activeOutlineCase, activeOutlineWholeWord]);
   const activeOutlineType = panel === 'outline' ? outlineType : 'all';
   const activeOutlineTag = panel === 'outline' ? stickyTagKey(outlineTag.trim()) : '';
-  const canFilterOutlineFill = supportsFillSearch(activeOutlineType);
-  const activeOutlineColor = panel === 'outline' && canFilterOutlineFill ? outlineColor : '';
+  const outlineColorModes = searchColorModes(activeOutlineType);
+  const canFilterOutlineColor = outlineColorModes.includes(outlineColorMode);
+  const activeOutlineColor = panel === 'outline' && canFilterOutlineColor ? outlineColor : '';
   const activeOutlineEditor = noteEditorScope && noteEditorFiltersActive ? outlineEditor : '';
   const hasActiveOutlineFilters = activeOutlineType !== 'all' || activeOutlineTag || activeOutlineColor || activeOutlineEditor
     || activeOutlineCase || activeOutlineWholeWord;
@@ -12149,6 +12151,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setOutlineTag('');
     setOutlineTagManual(false);
     setOutlineColor('');
+    setOutlineColorMode('fill');
     setOutlineEditor('');
     setOutlineCase(false);
     setOutlineWholeWord(false);
@@ -12178,21 +12181,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return mindMapView.objects.map(object => {
       const source = syncedCopies.get(object.id);
       if (!source) return object;
-      const { type, text, shape, fill, color } = source;
-      return { ...object, type, text, shape, fill, color };
+      const { type, text, shape, fill, color, stroke, strokeWidth, opacity } = source;
+      return { ...object, type, text, shape, fill, color, stroke, strokeWidth, opacity };
     });
   }, [mindMapView.objects, panel, syncedCopies]);
   const outlineColors = useMemo(() => {
     const counts = new Map<string, number>();
-    if (panel !== 'outline' || !outlineFilters || !canFilterOutlineFill) return counts;
+    if (panel !== 'outline' || !outlineFilters || !canFilterOutlineColor) return counts;
     if (outlineColor) counts.set(outlineColor, 0);
     for (const object of outlineVisibleObjects) {
       if (activeOutlineType !== 'all' && object.type !== activeOutlineType || linkedCopyIds.has(object.id) && !syncedCopies.has(object.id)) continue;
-      const color = objectSearchFill(object);
+      const color = objectSearchColor(object, outlineColorMode);
       if (color) counts.set(color, (counts.get(color) ?? 0) + 1);
     }
     return counts;
-  }, [activeOutlineType, canFilterOutlineFill, linkedCopyIds, syncedCopies, outlineVisibleObjects, outlineColor, outlineFilters, panel]);
+  }, [activeOutlineType, canFilterOutlineColor, linkedCopyIds, syncedCopies, outlineVisibleObjects, outlineColor, outlineColorMode, outlineFilters, panel]);
   const { outlineTypeCounts, outlineTags, outlineUnavailableCopies } = useMemo(() => {
     const outlineTypeCounts = new Map<BoardObject['type'], number>();
     const outlineTags = new Map<string, { label: string; count: number }>();
@@ -12239,7 +12242,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const unavailableCopy = linkedCopyIds.has(object.id) && !syncedCopies.has(object.id);
       if (activeOutlineType !== 'all' && (object.type !== activeOutlineType || unavailableCopy)) return false;
       if (activeOutlineTag && (unavailableCopy || !object.tags?.some(tag => stickyTagKey(tag) === activeOutlineTag))) return false;
-      if (activeOutlineColor && (unavailableCopy || objectSearchFill(object) !== activeOutlineColor)) return false;
+      if (activeOutlineColor && (unavailableCopy || objectSearchColor(object, outlineColorMode) !== activeOutlineColor)) return false;
       if (activeOutlineEditor && noteEditorIds.get(object.id) !== activeOutlineEditor) return false;
       if (searchPattern) return matchesObjectText(object, searchPattern, activeOutlineType);
       const text = object.type === 'document' ? boardDocumentPreview(object).text
@@ -12247,10 +12250,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const type = unavailableCopy ? '' : objectLabel(object);
       return !outlineQuery || foldSearch(`${text} ${object.imageAlt ?? ''} ${object.cardDescription ?? ''} ${type} ${object.tags?.join(' ') ?? ''}`).includes(outlineQuery);
     });
-  }, [outlineVisibleObjects, searchPattern, activeOutlineType, activeOutlineTag, activeOutlineColor, activeOutlineEditor,
+  }, [outlineVisibleObjects, searchPattern, activeOutlineType, activeOutlineTag, activeOutlineColor, outlineColorMode, activeOutlineEditor,
     linkedCopyIds, syncedCopies, noteEditorIds, outlineQuery]);
   const replaceable = useMemo(() => replacing && searchPattern
-    ? outlineObjects.filter(object => !linkedCopyIds.has(object.id) && !object.locked && object.type !== 'document' && object.type !== 'chart') : [],
+    ? outlineObjects.filter(object => !linkedCopyIds.has(object.id) && !object.locked && !['document', 'chart', 'image', 'pen', 'table'].includes(object.type)) : [],
     [replacing, searchPattern, outlineObjects, linkedCopyIds]);
   const outlinePageCount = Math.max(1, Math.ceil(outlineObjects.length / outlinePageSize));
   const currentOutlinePage = Math.min(outlinePage, outlinePageCount);
@@ -15262,7 +15265,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             <ul aria-label="Filtres actifs" role="list">
               {activeOutlineType !== 'all' && <li>{objectLabels[activeOutlineType]}</li>}
               {activeOutlineTag && <li>Étiquette «{outlineTag.trim()}»</li>}
-              {activeOutlineColor && <li>Couleur {outlineColorName(activeOutlineColor)}</li>}
+              {activeOutlineColor && <li>{outlineColorMode === 'stroke' ? 'Trait' : 'Couleur'} {outlineColorName(activeOutlineColor)}</li>}
               {activeOutlineEditor && <li>Dernier éditeur · {outlineEditors.get(activeOutlineEditor)?.name ?? noteEditorName(undefined)}</li>}
               {activeOutlineCase && <li>Respecter la casse</li>}
               {activeOutlineWholeWord && <li>Mot entier</li>}
@@ -15294,7 +15297,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             <label>Type d’objet<select value={outlineType} onChange={event => {
               const next = event.currentTarget.value as TextSearchType;
               setOutlineType(next);
-              if (!supportsFillSearch(next)) setOutlineColor('');
+              const modes = searchColorModes(next);
+              if (!modes.includes(outlineColorMode)) {
+                setOutlineColor('');
+                setOutlineColorMode(modes[0] ?? 'fill');
+              }
               if (next !== 'sticky' && next !== 'all') setOutlineEditor('');
               setOutlinePage(1);
             }}>
@@ -15316,7 +15323,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               <option value="manual">{outlineTags.size > outlineTagOptionLimit ? 'Chercher parmi toutes les étiquettes…' : 'Saisir une étiquette…'}</option>
             </select></label>
             {outlineTagManual && <label className="outline-tag-filter">Étiquette exacte<input ref={outlineTagManualInput} value={outlineTag} maxLength={stickyTagLength} onChange={event => { setOutlineTag(event.currentTarget.value); setOutlinePage(1); }}/></label>}
-            {canFilterOutlineFill && <label className="outline-color-filter">{activeOutlineType === 'sticky' ? 'Couleur du post-it' : 'Couleur de remplissage'}<select value={outlineColor}
+            {outlineColorModes.length > 1 && <label className="outline-color-filter">Partie colorée<select value={outlineColorMode} onChange={event => {
+              setOutlineColorMode(event.currentTarget.value as SearchColorMode); setOutlineColor(''); setOutlinePage(1);
+            }}>
+              <option value="fill">Fond</option><option value="stroke">Trait et bordure</option>
+            </select></label>}
+            {canFilterOutlineColor && <label className="outline-color-filter">{outlineColorMode === 'stroke' ? 'Couleur du trait' : activeOutlineType === 'sticky' ? 'Couleur du post-it' : 'Couleur de remplissage'}<select value={outlineColor}
               onChange={event => { setOutlineColor(event.currentTarget.value); setOutlinePage(1); }}>
               <option value="">Toutes les couleurs</option>
               {[...outlineColors].sort(([first], [second]) => first.localeCompare(second)).map(([value, count]) =>

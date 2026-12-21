@@ -242,7 +242,7 @@ test('type counts follow linked content access and never expose unavailable sour
     const [, email] = await Promise.all([registerByApi(page, 'Propriétaire source'), registerByApi(reader, 'Lecteur des copies')]);
     const object = (text, x, tags) => ({ id: randomUUID(), type: 'sticky', text, x, y: 0, w: 150, h: 150, tags });
     const native = object('Note locale', 0, ['Local']);
-    const original = object('Note de la source', 220, ['Source privée']);
+    const original = { ...object('Note de la source', 220, ['Source privée']), stroke: '#cba987', strokeWidth: 3 };
     const boards = await Promise.all([[native], [original]].map((objects, index) => page.request.post('/api/boards/import', {
       data: { name: `Recherche liée ${index}`, objects },
     })));
@@ -271,8 +271,12 @@ test('type counts follow linked content access and never expose unavailable sour
     await expect(tags.locator('option[value="tag:source privée"]')).toHaveCount(0);
     await type.selectOption('sticky');
     await expect(outline.locator('.outline-list li')).toHaveCount(2);
+    await outline.getByRole('combobox', { name: 'Partie colorée', exact: true }).selectOption('stroke');
+    const stroke = outline.getByRole('combobox', { name: 'Couleur du trait', exact: true });
+    await expect(stroke.locator('option[value="#cba987"]')).toHaveText('#cba987 · 1');
     expect((await page.request.delete(`/api/boards/${source.id}/share?email=${encodeURIComponent(email)}`)).ok()).toBe(true);
     await expect(notes).toHaveText('Note · 1', { timeout: 20_000 });
+    await expect(stroke.locator('option[value="#cba987"]')).toHaveCount(0);
     await expect(type.locator('option[value="all"]')).toHaveText('Tous les objets · 2 (1 indisponible)');
     await expect(outline.locator('.outline-list li')).toHaveCount(1);
     await expect(tags.locator('option[value="tag:source privée"]')).toHaveCount(0);
