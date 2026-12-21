@@ -61,7 +61,7 @@ En mode classique, le démarrage de la version qui contient le service installe 
 
 ### Paquet de transition du verrou d’animation V3
 
-Le paquet de transition `816c342` reconnaît les empreintes exactes du schéma historique, de la palette activée et de la palette avec le déclencheur du verrou d’animation V3. Il continue à servir les verrous V2 et permet au propriétaire de retirer les protections de rectangle déjà présentes dans une base V3. Les commandes de pose de protections V3 et la migration du volume restent réservées à un paquet ultérieur. Une mise à jour roulante vers ce paquet de transition conserve le schéma physique installé.
+Le candidat de transition `2c14539` reconnaît les empreintes exactes du schéma historique, de la palette activée et de la palette avec le déclencheur du verrou d’animation V3. Il continue à servir les verrous V2 et permet au propriétaire de retirer les protections de rectangle déjà présentes dans une base V3. Les commandes de pose de protections V3 et la migration du volume restent réservées à la version d’activation ultérieure. Une mise à jour roulante vers le paquet de transition conserve le schéma physique installé.
 
 La qualification et le déploiement complet de ce paquet sont les prérequis du futur changement de déclencheur. Après cette activation future, ce paquet constituera le repli roulant qui respecte les protections V3 et permet leur retrait autorisé. Le retour vers un lecteur antérieur au paquet de transition ne sera plus compatible avec la base V3. Voir le [contrat des verrous V3](../../specs/001-tableau-collaboratif/facilitator-lock-v3-transition.md).
 
