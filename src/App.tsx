@@ -99,8 +99,8 @@ import { isConversionShapeType, isConvertibleBoardObject, isShapeConversionSourc
   type ConversionObject } from '../server/board-object-conversion.mjs';
 import { isDragCopySource, noteDragBatchType } from '../server/note-drag.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
-import type { BoardRichTextStyleSample } from './board-rich-text-selection';
-import { BoardRichTextToolbar } from './BoardRichTextToolbar';
+import { applyBoardRichTextSelectionStyle, type BoardRichTextStyleSample } from './board-rich-text-selection';
+import { BoardRichTextToolbar, selectedLabelMark } from './BoardRichTextToolbar';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
 import { toggleBoardRichTextList } from './board-rich-text-list-edit';
 import { chartSearchText, readBoardChart } from './board-chart-view';
@@ -2355,6 +2355,7 @@ type SelectionTextFormat = {
   lists: boolean;
   links: boolean;
   busy: boolean;
+  report: (message: string) => void;
   apply: (format: BoardLabelTextFormat | null) => boolean | Promise<boolean>;
 };
 
@@ -2386,8 +2387,28 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
   const paragraph = object?.type === 'text';
   const activeColor = canonicalFillColor(object && (object.type === 'sticky' || fillShape) ? objectBodyFill(object)
     : paragraph ? paragraphInk ?? textStyle(object).textColor : object?.fill ?? object?.color ?? color);
-  const bold = typography?.bold ?? (object?.fontWeight === 'bold');
-  const italic = typography?.italic ?? (object?.fontStyle === 'italic');
+  const baseMarks = { bold: object?.fontWeight === 'bold', italic: object?.fontStyle === 'italic' };
+  const labelSelection = labelFormat ? { start: 0, end: labelFormat.text.length } : undefined;
+  const bold = typography?.bold ?? (labelFormat && labelSelection
+    ? selectedLabelMark(labelFormat.format, baseMarks, labelSelection, 'bold') : baseMarks.bold);
+  const italic = typography?.italic ?? (labelFormat && labelSelection
+    ? selectedLabelMark(labelFormat.format, baseMarks, labelSelection, 'italic') : baseMarks.italic);
+  function hasLabelMark(mark: 'bold' | 'italic') {
+    return !!labelFormat?.format?.label.runs?.some(run => run[mark] !== undefined);
+  }
+  function toggleLabelMark(mark: 'bold' | 'italic', state: boolean | 'mixed') {
+    if (typography) {
+      if (mark === 'bold') typography.apply('fontWeight', state === true ? 'normal' : 'bold');
+      else typography.apply('fontStyle', state === true ? 'normal' : 'italic');
+    } else if (labelFormat && labelSelection && hasLabelMark(mark)) {
+      if (labelFormat.busy) return;
+      const result = applyBoardRichTextSelectionStyle(labelFormat.text, labelFormat.format, labelSelection, { [mark]: state !== true });
+      if (result.ok) labelFormat.apply(result.format);
+      else labelFormat.report('Ce changement ne peut pas conserver la mise en forme du texte.');
+    } else {
+      update(mark === 'bold' ? { fontWeight: state === true ? 'normal' : 'bold' } : { fontStyle: state === true ? 'normal' : 'italic' });
+    }
+  }
   const focusedControl = useRef<HTMLElement | null>(null);
   const controls = useRef<HTMLDivElement>(null);
   const formatId = useId();
@@ -2517,12 +2538,10 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
         onClick={labelFormat ? () => formatOpen ? closeFormat() : showDetails('format', true) : () => { setDetails(undefined); formatText(); }}>
         <Icon name="text" size={16}/>
       </button>}
-      <StyleToggle kind="bold" pressed={bold} disabled={typography?.pending}
-        change={() => typography ? typography.apply('fontWeight', bold === true ? 'normal' : 'bold')
-          : update({ fontWeight: bold ? 'normal' : 'bold' })}/>
-      <StyleToggle kind="italic" pressed={italic} disabled={typography?.pending}
-        change={() => typography ? typography.apply('fontStyle', italic === true ? 'normal' : 'italic')
-          : update({ fontStyle: italic ? 'normal' : 'italic' })}/>
+      <StyleToggle kind="bold" pressed={bold} disabled={typography?.pending || (hasLabelMark('bold') && labelFormat?.busy)}
+        change={() => toggleLabelMark('bold', bold)}/>
+      <StyleToggle kind="italic" pressed={italic} disabled={typography?.pending || (hasLabelMark('italic') && labelFormat?.busy)}
+        change={() => toggleLabelMark('italic', italic)}/>
       {textAlignment}
     </div>}
     {labelFormat && formatOpen && formatText && <div ref={formatPanel} id={formatId} className="selection-text-format" onKeyDown={formatKeys}>
@@ -14153,6 +14172,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     lists: sync.richTextLists && Boolean(formattingTarget.text),
     links: sync.richTextLinks,
     busy: !labelEditingAvailable || richTextWriting || richCellWriting || sync.pendingByObject.has(formattingTarget.id),
+    report: setNotice,
     apply: (format: BoardLabelTextFormat | null) => {
       const source = formattingTarget;
       if (selectionContext.current.selectedIds.length !== 1 || selectionContext.current.selectedIds[0] !== source.id

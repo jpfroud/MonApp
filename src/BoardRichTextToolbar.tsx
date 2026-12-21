@@ -97,6 +97,11 @@ function selectedValue(format: BoardLabelTextFormat | null, base: BaseMarks, sel
   return end < selection.end && value !== undefined && value !== normal ? 'mixed' : value ?? normal;
 }
 
+export function selectedLabelMark(format: BoardLabelTextFormat | null, base: BaseMarks, selection: TextSelection, mark: 'bold' | 'italic') {
+  const state = selectedValue(format, base, selection, mark);
+  return state === 'mixed' ? state : state === true;
+}
+
 function keepTextFocus(event: PointerEvent<HTMLButtonElement>) {
   if (event.button === 0 && event.pointerType === 'mouse') event.preventDefault();
 }
