@@ -45,7 +45,7 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   onChoose: (color: string) => void;
   disabled?: boolean;
   multiple?: boolean;
-  target?: 'shape' | 'text';
+  target?: 'shape' | 'text' | 'stroke';
   open: boolean;
   setOpen: (open: boolean) => void;
   propertyValue?: string;
@@ -54,7 +54,8 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
 }) {
   const inProperties = propertyValue !== undefined;
   const preventScroll = !inProperties && !externalTrigger;
-  const title = target === 'text' ? 'Couleur du texte' : inProperties ? 'Couleur' : target === 'shape' ? 'Couleur de remplissage' : multiple ? 'Couleur des post-it' : 'Couleur du post-it';
+  const title = target === 'text' ? 'Couleur du texte' : target === 'stroke' ? 'Couleur du contour'
+    : inProperties ? 'Couleur' : target === 'shape' ? 'Couleur de remplissage' : multiple ? 'Couleur des post-it' : 'Couleur du post-it';
   const generatedId = useId();
   const id = panelId ?? generatedId;
   const customId = useId();
@@ -78,7 +79,7 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   const active = activeColor !== null ? boardColorName(activeColor) : undefined;
   const description = inProperties ? `Couleur actuelle ${propertyValue.toLowerCase()}.`
     : active ? `Couleur actuelle ${active.toLowerCase()}.`
-    : target === 'text' && activeColor ? `Couleur actuelle ${activeColor}.`
+    : (target === 'text' || target === 'stroke') && activeColor ? `Couleur actuelle ${activeColor}.`
     : activeColor === null ? 'Plusieurs couleurs sont sélectionnées.' : 'Couleur personnalisée.';
   useLayoutEffect(() => {
     if (!open || disabled) {
@@ -189,7 +190,8 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
         if (open) close();
         else setOpen(true);
       }} onKeyDown={handleKeys}>
-      {activeColor ? <span className="sticky-color-chip" style={{ backgroundColor: activeColor }} aria-hidden="true"/>
+      {activeColor ? <span className={`sticky-color-chip${target === 'stroke' ? ' sticky-color-chip--stroke' : ''}`}
+        style={target === 'stroke' ? { borderColor: activeColor } : { backgroundColor: activeColor }} aria-hidden="true"/>
         : <Palette size={16} aria-hidden="true"/>}
       {inProperties && <><span>{title}</span><span className="property-color-value">{propertyValue}</span></>}
       {(!inProperties || !disabled) && <ChevronDown size={12} aria-hidden="true"/>}

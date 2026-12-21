@@ -2235,10 +2235,6 @@ function shapeOf(object: BoardObject): ShapeKind {
   return object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
 }
 
-function isFillShape(object: BoardObject) {
-  return isShape(object) && !isMindMapNode(object);
-}
-
 function objectLabel(object: BoardObject) {
   if (isMindMapNode(object)) return 'Nœud de carte mentale';
   if (isCardDependency(object)) return 'Dépendance de carte';
@@ -2312,12 +2308,12 @@ function isCanvasFocusShortcut(event: KeyboardEvent) {
     && !event.getModifierState('AltGraph') && (event.key === '=' || event.code === 'Equal');
 }
 
-function StickyTextSizeInput({ value, fittedSize, commit, selection = false, mixed = false, busy = false }: {
-  value?: number; fittedSize?: number; commit: (size: number) => void; selection?: boolean; mixed?: boolean; busy?: boolean;
+function StickyTextSizeInput({ value, fittedSize, commit, selection = false, mixed = false, busy = false, label }: {
+  value?: number; fittedSize?: number; commit: (size: number) => void; selection?: boolean; mixed?: boolean; busy?: boolean; label?: string;
 }) {
   const [draft, setDraft] = useState<string>();
   return <input type="number" className="selection-formatting__font-size" min={8} max={128} step={1} inputMode="numeric"
-    aria-label={selection ? 'Taille du texte des post-it sélectionnés' : 'Taille du texte de la note'}
+    aria-label={label ?? (selection ? 'Taille du texte des post-it sélectionnés' : 'Taille du texte de la note')}
     title="Saisir une taille de 8 à 128, puis appuyer sur Entrée"
     readOnly={busy} aria-disabled={busy || undefined}
     value={draft ?? value ?? ''} placeholder={mixed ? 'Mixte' : fittedSize === undefined ? 'Auto' : String(fittedSize)}
@@ -2382,7 +2378,8 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
     apply: <K extends StickyTypographyField>(field: K, value: NonNullable<BoardObject[K]>) => void };
   noteFills?: { activeColor: string | null; disabled: boolean; change: (value: string) => void };
 }) {
-  const fillShape = Boolean(object && isFillShape(object));
+  const fillShape = Boolean(object && isShape(object));
+  const mindMapNode = isMindMapNode(object);
   const paragraph = object?.type === 'text';
   const activeColor = canonicalFillColor(object && (object.type === 'sticky' || fillShape) ? objectBodyFill(object)
     : paragraph ? paragraphInk ?? textStyle(object).textColor : object?.fill ?? object?.color ?? color);
@@ -2393,7 +2390,7 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
   const formatId = useId();
   const formatTrigger = useRef<HTMLButtonElement>(null);
   const formatPanel = useRef<HTMLDivElement>(null);
-  type Details = 'color' | 'appearance' | 'shape-style' | 'format';
+  type Details = 'color' | 'stroke' | 'appearance' | 'shape-style' | 'format';
   const detailsOwner = JSON.stringify([selectionKey, Boolean(noteFills || object && !object.locked && (object.type === 'sticky' || fillShape || paragraph)),
     Boolean(noteAppearance), labelFormat?.key]);
   const [details, setDetails] = useState<{ owner: string; kind: Details }>();
@@ -2484,7 +2481,13 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
       : <SelectionColorSwatches activeColor={activeColor} onChoose={value => {
         if (update(swatchPatch(object.type, value))) rememberColor(value);
       }}/>)}
-    {fillShape && object && !object.locked && <ShapeAppearance key={detailsOwner} shape={object} change={update}
+    {mindMapNode && object && !object.locked && <StickyColorControl key={`stroke:${object.id}`} target="stroke"
+      activeColor={canonicalFillColor(object.stroke ?? object.color ?? '#8065e9')}
+      open={openDetails === 'stroke'} setOpen={open => showDetails('stroke', open)}
+      onChoose={stroke => {
+        if (canonicalFillColor(object.stroke ?? object.color ?? '#8065e9') !== stroke) update({ stroke });
+      }}/>}
+    {fillShape && object && !object.locked && <ShapeAppearance key={detailsOwner} shape={object} change={update} showColor={!mindMapNode}
       open={openDetails === 'shape-style'} setOpen={open => showDetails('shape-style', open)}/>}
     {noteAppearance && <StickyAppearance {...noteAppearance} key={detailsOwner}
       open={openDetails === 'appearance'} setOpen={open => showDetails('appearance', open)}/>}
@@ -13983,22 +13986,28 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     ? toolbarNote ? () => void toggleObjectLock(toolbarNote)
       : singleShapeLock ? () => void toggleObjectLock(singleShapeLock) : selectionLockAction(lockSelection, !lockSelection.some(note => note.locked))?.run
     : undefined;
-  const toolbarNoteTextSize = toolbarNote && toolbarNoteSize !== undefined && <>
+  const toolbarSizeTarget = toolbarNote && toolbarNoteSize !== undefined ? toolbarNote
+    : isMindMapNode(formattingTarget) ? formattingTarget : undefined;
+  const toolbarFontSize = toolbarSizeTarget?.type === 'sticky' ? toolbarNoteSize
+    : toolbarSizeTarget ? textStyle(toolbarSizeTarget).fontSize : undefined;
+  const toolbarTextSize = toolbarSizeTarget && toolbarFontSize !== undefined && <>
     {([-2, 2] as const).map(step => {
       const label = step > 0 ? 'Augmenter la taille du texte' : 'Réduire la taille du texte';
-      const original = toolbarNoteSize;
+      const original = toolbarFontSize;
       const next = Math.max(8, Math.min(128, original + step));
       return <Fragment key={step}>
         <button type="button" aria-label={label} title={label} disabled={step < 0 ? next >= original : next <= original}
           onClick={() => updateObject({ fontSize: next })}>A{step > 0 ? '+' : '−'}</button>
-        {step < 0 && <StickyTextSizeInput key={toolbarNote.id} value={toolbarNote.fontSize} fittedSize={original}
+        {step < 0 && <StickyTextSizeInput key={toolbarSizeTarget.id}
+          label={toolbarSizeTarget.type === 'sticky' ? undefined : 'Taille du texte du nœud'}
+          value={toolbarSizeTarget.type === 'sticky' ? toolbarSizeTarget.fontSize : original} fittedSize={original}
           commit={fontSize => updateObject({ fontSize })}/>}
       </Fragment>;
     })}
-    <button type="button" className="selection-formatting__auto-size" aria-label="Ajuster automatiquement la taille du texte" title="Ajuster automatiquement la taille du texte"
-      aria-pressed={toolbarNote.fontSize === undefined} onClick={() => {
-        if (toolbarNote.fontSize !== undefined) updateObject({ fontSize: null });
-      }}>Auto</button>
+    {toolbarSizeTarget.type === 'sticky' && <button type="button" className="selection-formatting__auto-size" aria-label="Ajuster automatiquement la taille du texte" title="Ajuster automatiquement la taille du texte"
+      aria-pressed={toolbarSizeTarget.fontSize === undefined} onClick={() => {
+        if (toolbarSizeTarget.fontSize !== undefined) updateObject({ fontSize: null });
+      }}>Auto</button>}
   </>;
   const toolbarNoteActions = selectionLock
     ? <Fragment key={JSON.stringify(selectedIds)}>
@@ -14067,7 +14076,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} paragraphInk={selectedParagraphInk} update={updateObject}
       rememberColor={setColor} focusCanvas={focusBoardSurface}
-      selectionKey={JSON.stringify([board.id, sync.draftScope, selectedIds])} noteActions={toolbarNoteActions} noteSizeControls={sizeSelectionActions ?? toolbarNoteTextSize}
+      selectionKey={JSON.stringify([board.id, sync.draftScope, selectedIds])} noteActions={toolbarNoteActions} noteSizeControls={sizeSelectionActions ?? toolbarTextSize}
       formatText={canFormatObjectText(formattingTarget) ? () => setRichTextEditRequest({ id: formattingTarget.id }) : undefined}
       labelFormat={labelFormat}
       textAlignment={(canFormatObjectText(formattingTarget) || canStyleNotes) && <SelectionMenuButton disabled={selectionFormatPending} label="Alignement du texte" icon="alignText" large={canvasTouchInput}
@@ -15970,7 +15979,7 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
 function ObjectProperties({ object, paragraphInk, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; paragraphInk?: string; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const isSticky = object?.type === 'sticky';
   const paragraph = object?.type === 'text' && !syncedCopy && selectionCount === 1;
-  const fillObject = object && selectionCount === 1 && (isSticky || isFillShape(object)) ? object : undefined;
+  const fillObject = object && selectionCount === 1 && (isSticky || isShape(object)) ? object : undefined;
   const compactShape = Boolean(fillObject && !isSticky && !syncedCopy);
   const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;

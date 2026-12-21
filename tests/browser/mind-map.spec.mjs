@@ -111,6 +111,152 @@ function boardToScreen(axis, dimension, screenStart, screenLength, objects, targ
   return screenStart + screenLength / 2 + target[axis] + target[dimension] / 2 - (start + end) / 2;
 }
 
+test('mind-map nodes expose independent fill, contour and text sizes without altering their branches', async ({ page, browser, baseURL }) => {
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Membre carte stylée');
+  const root = { id: randomUUID(), type: 'rect', mindMapParentId: null, shape: 'rounded-rectangle', text: 'Projet central',
+    x: -180, y: -70, w: 176, h: 56, fill: '#dff8f5', stroke: '#438b87', strokeWidth: 1.5 };
+  const child = { ...root, id: randomUUID(), mindMapParentId: root.id, text: 'Piste enfant', x: 70, fill: '#ffffff', fontSize: 22 };
+  const locked = { ...child, id: randomUUID(), text: 'Piste verrouillée', y: 80, locked: true };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Carte mentale personnalisée', objects: [root, child, locked] } });
+  expect(imported.status()).toBe(201);
+  const { board: { id } } = await imported.json();
+  const boardPath = `/api/boards/${id}`;
+  const read = async () => (await (await page.request.get(boardPath)).json()).objects;
+  const button = (where, name) => where.getByRole('button', { name, exact: true });
+  const toolbar = view => view.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
+  async function select(view, object) {
+    await view.getByTestId('board-canvas').press('Control+f');
+    await view.getByRole('searchbox', { name: 'Rechercher un objet', exact: true }).fill(object.text);
+    await view.getByRole('complementary', { name: 'Plan du tableau', exact: true }).getByRole('button', { name: new RegExp(`^${object.text}`) }).click();
+    await expect(properties(view).getByRole('textbox', { name: 'Texte' })).toHaveValue(object.text);
+  }
+  async function change(patch, before) {
+    const expected = before.map(object => object.id === root.id ? { ...object, ...patch } : object);
+    await expect.poll(read).toEqual(expected);
+    return expected;
+  }
+  const readerContext = await browser.newContext({ baseURL, viewport: { width: 1280, height: 760 }, reducedMotion: 'reduce' });
+  try {
+    const reader = await readerContext.newPage();
+    const email = await registerByApi(reader, 'Lectrice carte stylée');
+    await grantByApi(page, id, email, 'viewer');
+    await Promise.all([page, reader].map(view => view.goto(`/?board=${id}`)));
+    await Promise.all([page, reader].map(view => expect(view.locator('#connection-status')).toContainText('En direct')));
+    await select(page, root);
+    const rootBefore = await read();
+    let expected = rootBefore;
+    const fill = button(toolbar(page), 'Couleur de remplissage');
+    const contour = button(toolbar(page), 'Couleur du contour');
+    await fill.press('Enter');
+    const fillPanel = toolbar(page).getByRole('group', { name: 'Couleur de remplissage', exact: true });
+    await button(fillPanel, 'Plus de couleurs').click();
+    await button(fillPanel, 'Appliquer la couleur Glacier').click();
+    await expect(fill).toBeFocused();
+    expected = await change({ fill: '#b7e5f4' }, expected);
+    await contour.press('Enter');
+    const outlinePanel = toolbar(page).getByRole('group', { name: 'Couleur du contour', exact: true });
+    await button(outlinePanel, 'Couleur personnalisée').click();
+    const hex = outlinePanel.getByRole('textbox', { name: 'Hexadécimal' });
+    await expect(hex).toBeFocused();
+    await hex.fill('#234567');
+    await hex.press('Enter');
+    await expect(contour).toBeFocused();
+    expected = await change({ stroke: '#234567' }, expected);
+    const size = toolbar(page).getByRole('spinbutton', { name: 'Taille du texte du nœud' });
+    await expect(size).toHaveValue('17');
+    await button(toolbar(page), 'Augmenter la taille du texte').click();
+    expected = await change({ fontSize: 19 }, expected);
+    await button(toolbar(page), 'Réduire la taille du texte').click();
+    expected = await change({ fontSize: 17 }, expected);
+    await size.fill('31');
+    await size.press('Enter');
+    expected = await change({ fontSize: 31 }, expected);
+    await button(toolbar(page), 'Mettre la sélection en gras').click();
+    expected = await change({ fontWeight: 'bold' }, expected);
+    await expect(button(toolbar(page), 'Format du texte')).toBeVisible();
+    await expect(button(toolbar(page), 'Épaisseur du contour et opacité')).toBeVisible();
+
+    // Undo and redo each edit, including the original implicit font size as its effective 17 units.
+    const original = rootBefore.map(object => object.id === root.id ? { ...object, fontSize: 17, fontWeight: 'normal' } : object);
+    for (const patch of [{ fontWeight: 'normal' }, { fontSize: 17 }, { fontSize: 19 }, { fontSize: 17 }, { stroke: root.stroke }, { fill: root.fill }]) {
+      await button(page, 'Annuler (Ctrl+Z)').click();
+      expected = await change(patch, expected);
+    }
+    expect(expected).toEqual(original);
+    for (const patch of [{ fill: '#b7e5f4' }, { stroke: '#234567' }, { fontSize: 19 }, { fontSize: 17 }, { fontSize: 31 }, { fontWeight: 'bold' }]) {
+      await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+      expected = await change(patch, expected);
+    }
+    await select(reader, root);
+    await expect(properties(reader).getByRole('button', { name: 'Couleur', exact: true })).toBeDisabled();
+    await expect(button(toolbar(reader), 'Couleur du contour')).toHaveCount(0);
+    await expect(toolbar(reader).getByRole('spinbutton', { name: 'Taille du texte du nœud' })).toHaveCount(0);
+    await expect(button(reader, 'Replier la branche')).toBeVisible();
+    await grantByApi(page, id, email, 'editor');
+    await reader.reload();
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await select(reader, root);
+    await button(toolbar(reader), 'Couleur du contour').press('Enter');
+    const sharedPanel = toolbar(reader).getByRole('group', { name: 'Couleur du contour', exact: true });
+    await button(sharedPanel, 'Couleur personnalisée').click();
+    await sharedPanel.getByRole('textbox', { name: 'Hexadécimal' }).fill('#341122');
+    await grantByApi(page, id, email, 'viewer');
+    await expect(sharedPanel).toHaveCount(0);
+    await expect(button(toolbar(reader), 'Couleur du contour')).toHaveCount(0);
+    expect(await read()).toEqual(expected);
+    await select(page, locked);
+    await expect(fill).toHaveCount(0);
+    await expect(contour).toHaveCount(0);
+    await expect(size).toHaveCount(0);
+    await select(page, child);
+    await expect(size).toHaveValue('22');
+    await page.reload();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await select(page, root);
+    await expect(size).toHaveValue('31');
+    expect(await read()).toEqual(expected);
+  } finally { await readerContext.close(); }
+});
+
+test.describe('mind-map node formatting on a phone', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('the complete palette and direct font size remain reachable by touch', async ({ page }) => {
+    await registerByApi(page, 'Carte mentale tactile');
+    const node = { id: randomUUID(), type: 'rect', mindMapParentId: null, shape: 'rounded-rectangle', text: 'Idée principale',
+      x: -88, y: -28, w: 176, h: 56, fill: '#dff8f5', stroke: '#438b87', strokeWidth: 1.5 };
+    const response = await page.request.post('/api/boards/import', { data: { name: 'Carte tactile', objects: [node] } });
+    expect(response.status()).toBe(201);
+    const { board: { id } } = await response.json();
+    expect((await page.request.put(`/api/boards/${id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBe(true);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`/?board=${id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    const closePanel = page.getByRole('button', { name: 'Fermer le volet', exact: true });
+    if (await closePanel.isVisible()) await closePanel.click();
+    const canvas = page.getByTestId('board-canvas');
+    const box = await canvas.boundingBox();
+    await canvas.tap({ position: { x: box.width / 2, y: box.height / 2 } });
+    const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    const button = (where, name) => where.getByRole('button', { name, exact: true });
+    const contour = button(toolbar, 'Couleur du contour');
+    await contour.tap();
+    const palette = toolbar.getByRole('group', { name: 'Couleur du contour', exact: true });
+    await button(palette, 'Plus de couleurs').tap();
+    await button(palette, 'Appliquer la couleur Iris').tap();
+    const getNode = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects[0];
+    await expect.poll(getNode).toEqual({ ...node, stroke: '#b7c2ef' });
+    await button(toolbar, 'Réduire la taille du texte').tap();
+    await expect.poll(getNode).toEqual({ ...node, stroke: '#b7c2ef', fontSize: 15 });
+    const bounds = await toolbar.boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(-1);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(391);
+  });
+});
+
 test('readers fold branches locally and reveal the updated descendant through its comment', async ({ page, browser, baseURL }, testInfo) => {
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1280, height: 760 }, reducedMotion: 'reduce' });
   try {

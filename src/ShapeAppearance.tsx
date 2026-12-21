@@ -6,23 +6,24 @@ import type { BoardObject } from './model';
 type ShapeAppearancePatch = Partial<Pick<BoardObject, 'stroke' | 'strokeWidth' | 'opacity'>>;
 const title = 'Contour et opacité de la forme';
 
-export function ShapeAppearance({ shape, change, open, setOpen }: {
+export function ShapeAppearance({ shape, change, open, setOpen, showColor = true }: {
   shape: BoardObject;
   change: (patch: ShapeAppearancePatch) => boolean;
   open: boolean;
   setOpen: (open: boolean) => void;
+  showColor?: boolean;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const color = useRef<HTMLInputElement>(null);
   const cancelDraft = useRef(false);
   const stroke = colorInput(canonicalFillColor(shape.stroke ?? shape.color ?? '#8065e9'), '#8065e9');
+  const label = showColor ? title : 'Épaisseur du contour et opacité';
 
   useLayoutEffect(() => {
     if (!open) return;
     cancelDraft.current = false;
-    color.current?.focus({ preventScroll: true });
+    panel.current?.querySelector('input')?.focus({ preventScroll: true });
   }, [open]);
 
   function close() {
@@ -48,14 +49,14 @@ export function ShapeAppearance({ shape, change, open, setOpen }: {
   }
 
   return <>
-    <button ref={trigger} type="button" className="shape-style-trigger" aria-label={title} title={title}
+    <button ref={trigger} type="button" className="shape-style-trigger" aria-label={label} title={label}
       aria-expanded={open} aria-controls={open ? id : undefined} onKeyDown={handleKeys}
       onClick={() => open ? close() : setOpen(true)}><SlidersHorizontal size={16} aria-hidden="true"/></button>
-    {open && <div ref={panel} id={id} role="group" aria-label={title} className="shape-style-panel" onKeyDown={handleKeys}>
-      <label>Couleur du contour<input ref={color} type="color" value={stroke} onChange={event => {
+    {open && <div ref={panel} id={id} role="group" aria-label={label} className="shape-style-panel" onKeyDown={handleKeys}>
+      {showColor && <label>Couleur du contour<input type="color" value={stroke} onChange={event => {
         const input = event.currentTarget;
         if (input.isConnected && !cancelDraft.current && input.value !== stroke) change({ stroke: input.value });
-      }}/></label>
+      }}/></label>}
       <ShapeStyleNumber label="Épaisseur du contour" value={shape.strokeWidth ?? 1.8} max={32} step={0.1}
         cancelled={cancelDraft} change={strokeWidth => change({ strokeWidth })}/>
       <ShapeStyleNumber label="Opacité (%)" value={Math.round((shape.opacity ?? 1) * 100)} max={100} step={1}
