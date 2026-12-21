@@ -95,6 +95,11 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 350, height: 640 
     await expect(button(views, 'Commentaires')).toBeVisible();
     const closeToEdge = await views.boundingBox();
     expect(closeToEdge.x + closeToEdge.width).toBeLessThanOrEqual(viewport.width);
+    const tabs = [button(views, 'Rechercher'), button(views, 'Commentaires'), button(views, 'Propriétés'), presentation, overflow];
+    const rectangles = await Promise.all(tabs.map(tab => tab.boundingBox()));
+    expect(new Set(rectangles.map(box => Math.round(box.y))).size).toBe(1);
+    expect(rectangles.every(box => box.x >= closeToEdge.x && box.x + box.width <= viewport.width)).toBe(true);
+    if (viewport.width < 760) expect(rectangles.every(box => box.height >= 40)).toBe(true);
 
     await overflow.press('Enter');
     const menu = page.getByRole('menu', { name: 'Autres vues', exact: true });

@@ -1721,22 +1721,22 @@ function BoardPanelNavigation({ panel, select, openPresentationOutline, compact,
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   return <div className="panel-navigation" role="group" aria-label="Vues du tableau">
-    <div className="panel-navigation-main">
-      <button type="button" aria-pressed={panel === 'outline'} onClick={() => select('outline')}>
-        <Icon name="search" size={15}/> Rechercher
+    <div className="panel-navigation-tabs">
+      <button type="button" aria-label="Rechercher" title="Rechercher" aria-pressed={panel === 'outline'} onClick={() => select('outline')}>
+        <Icon name="search" size={18}/>
       </button>
-      <button type="button" aria-pressed={panel === 'comments'} onClick={() => select('comments')}>
-        <Icon name="comment" size={15}/> Commentaires
+      <button type="button" aria-label="Commentaires" title="Commentaires" aria-pressed={panel === 'comments'} onClick={() => select('comments')}>
+        <Icon name="comment" size={18}/>
       </button>
-    </div>
-    <div className="panel-navigation-links">
-      <button type="button" aria-pressed={panel === 'properties'} onClick={() => select('properties')}>Propriétés</button>
-      {openPresentationOutline && <button ref={outlineTrigger} type="button" aria-label="Ouvrir le plan de présentation" aria-haspopup={compact ? 'dialog' : undefined}
+      <button type="button" aria-label="Propriétés" title="Propriétés" aria-pressed={panel === 'properties'} onClick={() => select('properties')}>
+        <Icon name="settings" size={18}/>
+      </button>
+      {openPresentationOutline && <button ref={outlineTrigger} type="button" aria-label="Ouvrir le plan de présentation" title="Plan de présentation" aria-haspopup={compact ? 'dialog' : undefined}
         aria-pressed={compact ? undefined : panel === 'presentation-outline'}
-        onClick={event => openPresentationOutline(event.currentTarget)}>Plan de présentation</button>}
+        onClick={event => openPresentationOutline(event.currentTarget)}><Icon name="layers" size={18}/></button>}
       <button type="button" className="panel-navigation-more" aria-haspopup="menu" aria-expanded={Boolean(anchor)}
         aria-label="Autres vues" title="Autres vues" onClick={event => setAnchor(anchor ? null : event.currentTarget)}>
-        <Icon name="more" size={17}/>
+        <Icon name="more" size={18}/>
       </button>
       {anchor && <BoardContextMenu anchor={anchor} label="Autres vues" close={restore => {
         setAnchor(null);
