@@ -5668,7 +5668,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             });
           }
         }
+        const previousTextBackgrounds = state.textBackgrounds;
         commitOperation(state, operation, revision, textBackground);
+        // A confirmed background must be published before its control becomes
+        // writable again, including in a tab whose paint frame is delayed.
+        if (state.textBackgrounds !== previousTextBackgrounds) immediatePublicationPending.current = true;
         gridStickyCommit.current?.();
       }
 
@@ -14874,11 +14878,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         onActivate={anchor => openSelectionMenu(anchor, 'text-alignment')}/>}
       textBackgroundControl={textBackgroundTarget && <select className="selection-formatting__text-background"
         aria-label="Arrière-plan du texte" title="Arrière-plan du texte" value={selectedTextBackground}
-        disabled={sync.pendingByObject.has(textBackgroundTarget.id)}
+        disabled={sync.pendingByObject.has(textBackgroundTarget.id) || (sync.textBackgrounds.get(textBackgroundTarget.id) ?? '') !== selectedTextBackground}
         onChange={event => {
           const value = event.currentTarget.value;
           if (value === selectedTextBackground || value !== '' && !isTextBackgroundColor(value)
             || sync.objects.get(textBackgroundTarget.id) !== textBackgroundTarget) return;
+          if ((sync.textBackgrounds.get(textBackgroundTarget.id) ?? '') !== selectedTextBackground) {
+            publishScene();
+            setNotice('L’arrière-plan du texte a changé. Vérifiez la couleur actuelle.');
+            return;
+          }
           enqueue(newOperation({ kind: 'update', objectId: textBackgroundTarget.id, patch: {}, expectedTextBackground: {
             observedRevision: scene.observedRevision ?? sync.revision, expectedColor: selectedTextBackground || null, color: value || null,
           } }));

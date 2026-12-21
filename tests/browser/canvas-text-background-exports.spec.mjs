@@ -69,6 +69,7 @@ test('member board, frame and selection exports include only the confirmed text 
   const database = await temporaryDatabase();
   const app = await startServer(database.path);
   const context = await browser.newContext({ baseURL: app.url, acceptDownloads: true });
+  let editor;
   try {
     const page = await context.newPage();
     await registerByApi(page, 'Anne Exports');
@@ -133,12 +134,33 @@ test('member board, frame and selection exports include only the confirmed text 
     expect(await paintedColors(page, await download(page, formats.getByRole('menuitem', { name: 'Télécharger en PNG', exact: true })), 'png'))
       .toEqual([true, false, false]);
 
-    const editor = await context.newPage();
+    editor = await context.newPage();
+    await editor.addInitScript(() => {
+      const native = window.requestAnimationFrame;
+      let holding = false;
+      const held = [];
+      window.requestAnimationFrame = callback => native.call(window, time => {
+        if (holding) held.push(() => callback(time));
+        else callback(time);
+      });
+      window.holdExportEditorFrames = () => { holding = true; };
+      window.releaseExportEditorFrames = () => {
+        holding = false;
+        window.requestAnimationFrame = native;
+        held.splice(0).forEach(callback => callback());
+      };
+    });
     await editor.goto(`/?board=${board.id}#object=${free.id}`);
     const palette = editor.getByRole('combobox', { name: 'Arrière-plan du texte', exact: true });
+    await expect(palette).toHaveValue(outside);
+    // WebKit can delay repaint callbacks on the editor while another tab
+    // exports. A confirmed background must reach its select before another write.
+    await editor.evaluate(() => window.holdExportEditorFrames());
     const changeOutside = async value => {
       await palette.selectOption(value);
       await expect.poll(() => page.evaluate(() => window.observedExportBackground)).toBe(value);
+      await expect(palette).toHaveValue(value);
+      await expect(palette).toBeEnabled();
     };
     const pendingPdf = await holdRaster(page, 'image/jpeg');
     const [downloadedPdf] = await Promise.all([
@@ -166,6 +188,7 @@ test('member board, frame and selection exports include only the confirmed text 
     await expect(page.getByText('Le tableau ou ses fonds de texte ont changé pendant cet export.', { exact: false })).toBeVisible();
     expect(unwanted).toEqual([]);
   } finally {
+    await editor?.evaluate(() => window.releaseExportEditorFrames?.()).catch(() => undefined);
     try { await context.close(); }
     finally { try { await app.close(); } finally { await database.close(); } }
   }
