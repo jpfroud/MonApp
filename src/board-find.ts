@@ -43,6 +43,13 @@ export function searchColorModes(type: BoardObject['type'] | 'all'): SearchColor
   return modes;
 }
 
+function transparentInk(color: string) {
+  if (color === 'transparent' || /^#[0-9a-f]{6}00$/u.test(color)) return true;
+  // CSS accepts both comma-separated legacy alpha and the slash form of modern colors.
+  const alpha = /(?:\/|^(?:rgba?|hsla?)\([^,]+,[^,]+,[^,]+,)\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?)\s*\)$/iu.exec(color);
+  return alpha !== null && Number.parseFloat(alpha[1]) <= 0;
+}
+
 export function objectSearchColor(object: BoardObject, mode: 'fill' | 'stroke') {
   if (mode === 'fill') return objectSearchFill(object);
   if (!supportsStrokeSearch(object.type) || object.opacity === 0 || object.strokeWidth === 0) return;
@@ -50,7 +57,7 @@ export function objectSearchColor(object: BoardObject, mode: 'fill' | 'stroke') 
   if (object.type === 'pen' && !object.points?.length) return;
   const color = canonicalFillColor(object.type === 'frame' ? frameAppearance(object).stroke
     : object.type === 'sticky' ? stickyBorderInk(object) : object.stroke ?? object.color ?? '#8065e9');
-  if (color === 'transparent' || /^#[0-9a-f]{6}00$/u.test(color)) return;
+  if (transparentInk(color)) return;
   return color;
 }
 
@@ -64,7 +71,7 @@ export function objectSearchInk(object: BoardObject, background: BoardBackground
   const colors = new Set<string>();
   function include(value: string) {
     const color = canonicalFillColor(value);
-    if (color !== 'transparent' && !/^#[0-9a-f]{6}00$/u.test(color)) colors.add(color);
+    if (!transparentInk(color)) colors.add(color);
   }
   let end = 0;
   for (const run of label?.runs ?? []) {

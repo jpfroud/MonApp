@@ -21,9 +21,11 @@ test('stroke filters distinguish visible borders and native object types and upd
     const line = object('line', 'Ligne trait', 40, { stroke: '#ff0000' });
     const pen = object('pen', '', 270, { points: [{ x: 0, y: 0 }, { x: 25, y: 27 }], color: '#f00' });
     const zone = object('frame', 'Zone fond', 500, { fill: '#abcdef' });
+    const transparentStroke = object('rect', 'Bordure transparente', 1500, { stroke: 'rgba(255,0,0,0)', strokeWidth: 3 });
+    const transparentHsl = object('line', 'Trait transparent', 1750, { stroke: 'hsla(20,50%,50%,0%)' });
     const image = object('image', 'Légende', 730, { url: png, imageAlt: 'Image unique' });
     const table = object('table', serializeTableText([['Titre', 'Valeur'], ['Cellule unique', 'Autre']]), 950);
-    const imported = await page.request.post('/api/boards/import', { data: { name: 'Recherche des traits', objects: [note, hidden, shape, line, pen, zone, image, table] } });
+    const imported = await page.request.post('/api/boards/import', { data: { name: 'Recherche des traits', objects: [note, hidden, shape, line, pen, zone, image, table, transparentStroke, transparentHsl] } });
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();
     await grantByApi(page, board.id, email, 'viewer');
@@ -46,6 +48,8 @@ test('stroke filters distinguish visible borders and native object types and upd
     await expect(rows.first()).toContainText(zone.text);
     await part.selectOption('stroke');
     await expect(stroke.locator('option[value="#ff0000"]')).toHaveText('#ff0000 · 4');
+    await expect(stroke.locator('option[value="rgba(255,0,0,0)"]')).toHaveCount(0);
+    await expect(stroke.locator('option[value="hsla(20,50%,50%,0%)"]')).toHaveCount(0);
     await stroke.selectOption('#ff0000');
     await expect(rows).toHaveCount(4);
     await expect(rows.filter({ hasText: hidden.text })).toHaveCount(0);
