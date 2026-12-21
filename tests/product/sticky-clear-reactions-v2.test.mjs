@@ -218,3 +218,20 @@ test('schema and board retention limits refuse new compensation atomically while
   f.send(f.command('clear', null, f.owner, [f.note]));
   assert.equal(f.db.prepare(`SELECT count(*) AS count FROM ${receipts}`).get().count, 1);
 });
+
+test('V2 undo message budget reserves exact long durable receipt IDs and full signed counter witnesses', () => {
+  const items = Array.from({ length: 5 }, (_, i) => ({ objectId: 'n' + i, text: i === 4 ? '' : 'é'.repeat(7900), tags: [], linkUrl: null,
+    textFormat: null, createdRevision: -Number.MAX_SAFE_INTEGER, counter: Number.MAX_SAFE_INTEGER }));
+  const wire = { type: stickyClearReactionBatchType, id: randomUUID(), draftScope: randomUUID(), stickyClear: {
+    direction: 'restore', observedRevision: Number.MAX_SAFE_INTEGER, rootOperationId: 'r'.repeat(128), previousOperationId: 'h'.repeat(128), items,
+  }, operations: items.map(({ objectId, text, tags, linkUrl }) => ({ id: randomUUID(), kind: 'update', objectId, patch: { text, tags, linkUrl } })) };
+  const bytes = () => Buffer.byteLength(JSON.stringify(wire));
+  const limit = 128 * 1024;
+  const last = items.at(-1), patch = wire.operations.at(-1).patch;
+  last.text = patch.text = 'z'.repeat(Math.floor((limit - bytes()) / 2));
+  assert.ok(bytes() <= limit && bytes() >= limit - 1);
+  assert.doesNotThrow(() => stickyClearReactionBatchInput(wire));
+  last.text = patch.text += 'z';
+  assert.ok(bytes() > limit && bytes() <= limit + 2);
+  assert.throws(() => stickyClearReactionBatchInput(wire), { code: 'invalid_request' });
+});
