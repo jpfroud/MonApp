@@ -49,7 +49,7 @@ import InboxAssignmentPreferences from './InboxAssignmentPreferences';
 import Kanban, { CardAssigneePicker, CardFieldsEditor, type CardUpdate } from './Kanban';
 import LibrarySearch, { type SearchResult } from './LibrarySearch';
 import LinkedCopyNavigation from './LinkedCopyNavigation';
-import type { NoteClusterInput, NoteClusterPreview, NoteColorClusterInput, NoteColorClusterPreview, NoteTagClusterInput,
+import type { ClusterMode, NoteClusterInput, NoteClusterPreview, NoteColorClusterInput, NoteColorClusterPreview, NoteTagClusterInput,
   NoteTagClusterPreview, NoteAuthorClusterInput, NoteAuthorClusterPreview, NoteKeywordClusterInput, NoteKeywordClusterPreview } from './NoteClusterDialog';
 import ObjectDestination, { ObjectDestinationLink } from './ObjectDestination';
 import { normalizeObjectLink } from '../server/object-link.mjs';
@@ -3756,6 +3756,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [noteClusterModule, noteClusterLoadError] = useBoardModule(dialog === 'note-cluster', loadNoteCluster);
   const NoteClusterDialog = noteClusterModule?.default;
   const [noteClusterIds, setNoteClusterIds] = useState<string[]>([]);
+  const [noteClusterMode, setNoteClusterMode] = useState<ClusterMode>('manual');
   const [parentArea, setParentArea] = useState<{
     roots: BoardObject[]; members: BoardObject[]; scope: string; outline?: string;
   }>();
@@ -9630,7 +9631,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && !local && !shared && !offerId && !logoutPending.current && checkOrganizationProof.current();
   }
 
-  function openNoteCluster(origin?: HTMLButtonElement, roots?: BoardObject[], outline?: string) {
+  function openNoteCluster(origin?: HTMLElement, roots?: BoardObject[], outline?: string, mode: ClusterMode = 'manual') {
     const scope = sync.draftScope;
     if (outline && (!roots || !outlineAreaCurrent(outline))) {
       setNotice('Le plan de présentation a changé. Rouvrez la sélection.');
@@ -9646,6 +9647,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     noteClusterPreviewBinding.current = undefined;
     setParentArea(roots && scope ? { roots, members: areaMembers, scope, outline } : undefined);
     setNoteClusterIds(roots ? roots.map(root => root.id) : [...selectedIds]);
+    setNoteClusterMode(mode);
     setDialog('note-cluster');
   }
 
@@ -13183,6 +13185,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && arrangementSelection.every(object => object.type !== 'frame' && object.frameParentId == null && !isConnectionLine(object));
   const canPackSelected = packingAvailable && !arrangementPending;
   const canAlignSelected = alignmentAvailable && !arrangementPending;
+  const directClusterAvailable = canPackSelected && canClusterNotes && sync.ready && sync.writeAllowed && !!sync.draftScope
+    && !sync.terminal && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer
+    && arrangementSelection.every(object => sync.objects.get(object.id) === object);
+  function openDirectNoteCluster(context: BoardContext, mode: ClusterMode) {
+    const sources = context.textSources;
+    if (!directClusterAvailable || !sources || sources.length !== selectedIds.length
+      || selectionContext.current.selectedIds !== selectedIds || selectedIds.some((id, index) =>
+        sources[index]?.id !== id || sync.objects.get(id) !== sources[index] || sync.pendingByObject.has(id))) {
+      setNotice('La sélection a changé. Rouvrez le menu pour réessayer.');
+      return;
+    }
+    openNoteCluster(canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]') ?? undefined,
+      undefined, undefined, mode);
+  }
   const sizeableImages = canAlignSelected && sync.imageSizeBatches && arrangementSelection.length <= 32
     && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer
     && arrangementSelection.every(image => isImageSizeTarget(image) && sync.objects.get(image.id) === image
@@ -14290,9 +14306,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           },
         }));
       }
-      if (context.arrangement === 'packing') return canPackSelected ? packingCommands.map(([command, label]) => ({
-        label, icon: <Icon name="boards" size={16}/>, run: () => executeArrangement(command),
-      })) : [];
+      if (context.arrangement === 'packing') {
+        if (!canPackSelected) return [];
+        const actions: BoardContextAction[] = packingCommands.map(([command, label]) => ({
+          label, group: 'Disposition', icon: <Icon name="boards" size={16}/>, run: () => executeArrangement(command),
+        }));
+        if (directClusterAvailable) {
+          const modes: [ClusterMode, string][] = [['color', 'Regrouper par couleur'], ['tag', 'Regrouper par étiquette'],
+            ['author', 'Regrouper par auteur'], ['keyword', 'Regrouper par mots-clés']];
+          actions.push(...modes.map(([mode, label]) => ({ label, group: 'Regrouper en cadres',
+            icon: <Icon name="frame" size={16}/>, run: () => openDirectNoteCluster(context, mode) })));
+        }
+        return actions;
+      }
       if (context.arrangement === 'align') return canAlignSelected ? selectionAlignmentCommands
         .filter(([command]) => arrangementUnits > 2 || (command !== 'spread-x' && command !== 'spread-y'))
         .map(([command, label, group]) => ({ label, group, icon: <Icon name="move" size={16}/>, run: () => executeArrangement(command) })) : [];
@@ -16145,7 +16171,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {dialog === 'note-cluster' && editorRole && !accessLost && !loggingOut && !presenting &&
       <Dialog title={parentArea?.outline ? 'Ajouter au plan de présentation' : parentArea ? 'Créer une zone autour de la sélection' : 'Regrouper des notes'}
         icon={parentArea?.outline ? 'layers' : 'frame'} restoreFocus={noteClusterOrigin.current} dismissible={!noteClusterBusy} onClose={() => setDialog(null)}>
-        {NoteClusterDialog ? <NoteClusterDialog noteCount={noteClusterIds.length}
+        {NoteClusterDialog ? <NoteClusterDialog noteCount={noteClusterIds.length} initialMode={noteClusterMode}
           parentArea={!!parentArea} addToOutline={!!parentArea?.outline} includesFrames={parentArea?.roots.some(root => root.type === 'frame')}
           canEdit={canEdit && status === 'live' && !navigationFrame && (!parentArea || (sync.parentAreas && sync.draftScope === parentArea.scope
             && (!parentArea.outline || outlineAreaAvailable === parentArea.outline)

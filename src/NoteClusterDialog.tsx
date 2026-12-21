@@ -28,6 +28,7 @@ export type NoteKeywordClusterPreview = PartitionPreview<PartitionGroup & { keyw
 type ApplyInput<T> = T & { previewToken: string };
 type Props = {
   noteCount: number;
+  initialMode?: ClusterMode;
   parentArea?: boolean;
   addToOutline?: boolean;
   includesFrames?: boolean;
@@ -49,7 +50,7 @@ type Prepared = { mode: 'manual'; input: ApplyInput<NoteClusterInput>; preview: 
   | { mode: 'tag'; input: ApplyInput<NoteTagClusterInput>; preview: NoteTagClusterPreview }
   | { mode: 'author'; input: ApplyInput<NoteAuthorClusterInput>; preview: NoteAuthorClusterPreview }
   | { mode: 'keyword'; input: ApplyInput<NoteKeywordClusterInput>; preview: NoteKeywordClusterPreview };
-type ClusterMode = Prepared['mode'];
+export type ClusterMode = Prepared['mode'];
 type Activity = { kind: 'preview'; controller: AbortController } | { kind: 'apply' };
 
 const titleLimit = 120;
@@ -226,9 +227,9 @@ function explainFailure(error: unknown, kind: Activity['kind'], mode: ClusterMod
   return kind === 'preview' ? 'L’aperçu du cadre n’a pas pu être chargé. Réessayez.' : 'La création du cadre a été refusée. Prévisualisez de nouveau le regroupement.';
 }
 
-export default function NoteClusterDialog({ noteCount, parentArea, addToOutline, includesFrames, canEdit, onPreview, onApply, onColorPreview, onColorApply,
+export default function NoteClusterDialog({ noteCount, initialMode = 'manual', parentArea, addToOutline, includesFrames, canEdit, onPreview, onApply, onColorPreview, onColorApply,
   onTagPreview, onTagApply, onAuthorPreview, onAuthorApply, onKeywordPreview, onKeywordApply, onClose }: Props) {
-  const [mode, setMode] = useState<ClusterMode>('manual');
+  const [mode, setMode] = useState<ClusterMode>(parentArea ? 'manual' : initialMode);
   const [title, setTitle] = useState(parentArea ? 'Nouvelle zone' : 'Notes regroupées');
   const [colorTitles, setColorTitles] = useState<ColorTitle[] | null>(null);
   const [colorGroups, setColorGroups] = useState<ColorClusterGroup[]>([]);
@@ -260,6 +261,14 @@ export default function NoteClusterDialog({ noteCount, parentArea, addToOutline,
     active.current = null;
   }, []);
 
+  useLayoutEffect(() => {
+    if (initialMode === 'manual') return;
+    const field = modeInput.current;
+    // The parent dialog can showModal after this child mounts. Focus once both layout effects finish.
+    queueMicrotask(() => {
+      if (field?.isConnected && field.closest('dialog')?.open) field.focus({ preventScroll: true });
+    });
+  }, [initialMode]);
   useLayoutEffect(() => { if (review) previewHeading.current?.focus({ preventScroll: true }); }, [review]);
   useLayoutEffect(() => {
     if (pending || !issue) return;

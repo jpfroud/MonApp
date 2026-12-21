@@ -44,11 +44,13 @@ test('all four packing commands produce the expected layout and are undone as on
     ['Ranger en grille', [[10, 0], [10, 74], [134, 0], [134, 74]]],
     ['Ranger par type', byType],
   ]) {
+    await expect(button(actions, label)).toBeEnabled();
     await button(actions, label).press('Enter');
     await expect.poll(currentPositions).toEqual(expected);
     await expect(page.getByRole('status').filter({ hasText: 'Sélection rangée.' })).toBeVisible();
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(currentPositions).toEqual(initial);
+    await expect(button(page, 'Rétablir (Ctrl+Maj+Z)')).toBeEnabled();
   }
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
   await expect.poll(currentPositions).toEqual(byType);
@@ -72,7 +74,8 @@ test('packing is available from the selection toolbar and context menu without o
   await trigger.press('Enter', { timeout: 5000 });
   const menu = page.getByRole('menu', { name: 'Ranger la sélection', exact: true });
   const choices = menu.getByRole('menuitem');
-  await expect(choices).toHaveText(['Ranger en rangée', 'Ranger en colonne', 'Ranger en grille', 'Ranger par type']);
+  await expect(choices).toHaveText(['Ranger en rangée', 'Ranger en colonne', 'Ranger en grille', 'Ranger par type',
+    'Regrouper par couleur', 'Regrouper par étiquette', 'Regrouper par auteur', 'Regrouper par mots-clés']);
   await expect(choices.first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
@@ -80,6 +83,7 @@ test('packing is available from the selection toolbar and context menu without o
   await canvas.press('Shift+F10');
   const context = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
   await context.getByRole('menuitem', { name: 'Ranger la sélection', exact: true }).press('Enter');
+  await expect(choices.first()).toHaveText('Ranger en rangée');
   await expect(choices.first()).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(menu).toHaveCount(0);
