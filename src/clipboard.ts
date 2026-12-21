@@ -77,13 +77,13 @@ function withinObjectLimit(count: number) {
 }
 
 export function canCopyPlainText(objects: readonly BoardObject[]) {
-  return objects.every(object => (object.type === 'sticky' || object.type === 'text') && object.opacity !== 0)
+  return objects.every(object => ['sticky', 'text', 'rect', 'ellipse'].includes(object.type) && object.opacity !== 0)
     && objects.some(object => object.text?.trim());
 }
 
 export function selectionPlainText(objects: readonly BoardObject[]): string {
   withinObjectLimit(objects.length);
-  if (!canCopyPlainText(objects)) throw new Error('Sélectionnez des post-it, paragraphes ou titres avec du texte.');
+  if (!canCopyPlainText(objects)) throw new Error('Sélectionnez des post-it, textes ou formes avec un libellé.');
   const rows = [...objects].sort((a, b) => a.y - b.y || a.x - b.x).map(object => {
     // Keep a single spreadsheet cell per label, including when a quote would start a multiline field.
     const line = (object.text ?? '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ');

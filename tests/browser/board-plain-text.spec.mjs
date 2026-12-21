@@ -231,3 +231,34 @@ test('a live classification change removes plain text and object copy together f
     expect(await writes(page)).toEqual(['Décision']);
   } finally { await context.close(); }
 });
+
+
+test('a reader copies native shape labels together with notes and texts from the context menu', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Formes'), registerByApi(reader, 'Lou Lecture formes')]);
+    const rectangle = { ...note('Décision\nà prendre', -200, -120), type: 'rect', shape: 'diamond', linkUrl: 'https://example.test/secret' };
+    const ellipse = { ...note('=1+2', 40, -120), type: 'ellipse' };
+    const text = { ...note('Résumé', -200, 40), type: 'text' };
+    const sticky = note('À retenir', 40, 40);
+    const path = await importBoard(page, [sticky, text, ellipse, rectangle]);
+    await grantByApi(page, path.split('/').at(-1), email, 'viewer');
+    const before = await json(await page.request.get(path));
+    const canvas = await open(reader, path);
+    await canvas.press('ControlOrMeta+a');
+    await rightClick(canvas, rectangle);
+    await item(reader).click();
+    await expect(reader.getByText('Texte copié.', { exact: true })).toBeVisible();
+    await expect(canvas).toBeFocused();
+    expect(await writes(reader)).toEqual(["Décision à prendre\n'=1+2\nRésumé\nÀ retenir"]);
+    await canvas.press('Shift+F10');
+    await item(reader, 'Copier').click();
+    const [, native] = await writes(reader);
+    expect(native).toContain(rectangle.id);
+    expect(native).toContain('https://example.test/secret');
+    const after = await json(await page.request.get(path));
+    expect(after.revision).toBe(before.revision);
+    expect(after.objects).toEqual(before.objects);
+  } finally { await context.close(); }
+});

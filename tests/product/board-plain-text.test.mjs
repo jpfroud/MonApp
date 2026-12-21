@@ -35,10 +35,21 @@ test('clipboard lines cannot introduce new cells, join later rows with quotes, o
 
 test('ineligible selections fail as a whole, empty rows and the normal clipboard bounds are respected', () => {
   for (const selection of [[], [note('\t ')], [note('oui'), { ...note('confidentiel'), opacity: 0 }],
-    [note('oui'), { ...note('non'), type: 'rect' }]]) {
+    [note('oui'), { ...note('non'), type: 'table' }]]) {
     assert.equal(canCopyPlainText(selection), false);
     assert.throws(() => selectionPlainText(selection));
   }
   assert.equal(selectionPlainText([note('A'), note('')]), 'A\n');
   assert.throws(() => selectionPlainText(Array.from({ length: 201 }, () => note('A'))), /200 objets/);
+});
+
+
+test('native shape labels share the same ordered and spreadsheet-safe text copy', () => {
+  const rect = { ...note('Décision\n=2', -100, -90), type: 'rect', shape: 'diamond', linkUrl: 'https://example.test/secret' };
+  const ellipse = { ...note('=RISK', 100, -90), type: 'ellipse', rotation: 20, rotationActive: true };
+  const empty = { ...note('', 65, 20), type: 'rect' };
+  const text = { ...note('Résumé', -80, 20), type: 'text' };
+  assert.equal(canCopyPlainText([empty, ellipse, text, rect]), true);
+  assert.equal(selectionPlainText([empty, ellipse, text, rect]), "Décision =2\n'=RISK\nRésumé\n");
+  assert.equal(canCopyPlainText([{ ...rect, opacity: 0 }, ellipse]), false);
 });
