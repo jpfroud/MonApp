@@ -256,6 +256,8 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
     }
   }
   const action = present ? 'Présenter' : 'Cadrer';
+  const canPresentFrameVeiled = (note: BoardObject) => note.type === 'frame' && !note.frameParentId && !note.gridArea
+    && presentVeiled?.frameIds.includes(note.id);
   return <div className="presentation-sequence">
     {busy && <p className="field-hint" role="status">Mise à jour du plan…</p>}
     {orderStatus && <p className="field-hint" role="status">{orderStatus}</p>}
@@ -278,6 +280,9 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
       id={instructionNote.id} generation={instructionNote.generation} label={instructionNote.title ?? outlineLabel(instructionNote.note)}
       access={instructionAccess} onClose={closeInstruction}/>}
     {rows.length ? <>
+      {presentVeiled && rows.some(({ note }) => canPresentFrameVeiled(note)) && <p className="field-hint">
+        Le voile concerne uniquement les personnes qui suivent la présentation commune.
+      </p>}
       <div className="presentation-outline-view" role="group" aria-label="Affichage du plan de présentation">
         {onMove && rows.length > 1 && <span className="presentation-outline-position" role="status">{order.message}</span>}
         <button ref={listButton} type="button" className="button button-secondary" aria-pressed={!tiles} onClick={() => setTiles(false)}>Liste</button>
@@ -290,7 +295,7 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
           const label = title ?? sourceLabel;
           const instructionAction = instructionAccess?.save ? instructionPreview ? 'Modifier' : 'Ajouter' : 'Lire';
           const canOpenInstruction = instructionAccess && (instructionAccess.save || instructionPreview);
-          const canPresentVeiled = note.type === 'frame' && !note.frameParentId && !note.gridArea && presentVeiled?.frameIds.includes(id);
+          const canPresentVeiled = canPresentFrameVeiled(note);
           const hasMenu = Boolean(titleAccess || canOpenInstruction || stepAddress || canEdit || canPresentVeiled);
           const activeMenu = hasMenu && menu?.key === key ? menu : undefined;
           const actions: BoardContextAction[] = [];
@@ -361,6 +366,11 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
               </button>}
             {(tiles && grip || hasMenu) && <div className="presentation-sequence-controls">
               {tiles && grip}
+              {!tiles && canPresentVeiled && <button type="button" className="button button-secondary"
+                aria-label={`Présenter ${label} sous voile`} title="Présenter sous voile dans la projection commune"
+                aria-disabled={busy} onClick={() => { if (!busy) presentVeiled?.open(id, generation); }}>
+                <EyeOff size={17} aria-hidden="true"/>
+              </button>}
               {hasMenu && <button type="button" className="button button-secondary" aria-label={`Actions pour ${label}`}
                 title="Actions du repère" aria-haspopup="menu" aria-expanded={!!activeMenu} aria-disabled={busy}
                 onBlur={event => {

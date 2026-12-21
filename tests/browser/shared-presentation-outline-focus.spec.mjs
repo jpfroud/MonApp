@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { grantByApi, outlineActionsTrigger, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const previousAssets = process.env.MONAPP_PARAGRAPH_FOCUS_PREVIOUS_DIST;
@@ -194,9 +194,11 @@ test('the live canvas interlude frames a paragraph for capable viewers and stays
 test('le cadrage de zone montre toute la zone et laisse la caméra des clients précédents intacte', joinedInterlude('frame', false));
 test('un lecteur qui rejoint la présentation en cours retrouve la zone entière', joinedInterlude('frame', true));
 
-for (const supported of [true, false]) {
-  const title = supported ? 'un cadre du Plan est couvert dès son affichage en présentation'
-    : 'le Plan conserve ses commandes quand la capacité voilée est absente';
+for (const variant of ['eye', 'tiles', 'unsupported']) {
+  const supported = variant !== 'unsupported';
+  const title = variant === 'eye' ? "L’œil du Plan couvre le cadre dès son affichage en présentation"
+    : variant === 'tiles' ? 'les tuiles conservent la commande de projection sous voile dans leur menu'
+      : 'le Plan conserve ses commandes quand la capacité voilée est absente';
   test(title, async ({ browser, baseURL, page: owner }, testInfo) => {
     const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
     try {
@@ -247,6 +249,15 @@ for (const supported of [true, false]) {
         expectedVersion: outline.version, draftScope: hosting.snapshot.draftScope,
       } });
       expect(pinned.ok()).toBe(true);
+      if (variant === 'eye') {
+        await button(owner, 'Options du tableau').click();
+        const views = await showBoardOptionsGroup(owner, 'Vues et présentation');
+        await button(views, 'Plan de présentation').click();
+        const ordinaryPlan = presentationOutlinePanel(owner);
+        await expect(button(ordinaryPlan, `Cadrer ${target.text}`)).toBeVisible();
+        await expect(button(ordinaryPlan, `Présenter ${target.text} sous voile`)).toHaveCount(0);
+        await button(ordinaryPlan, 'Fermer le volet').click();
+      }
 
       await button(owner, 'Options du tableau').click();
       await showBoardOptionsGroup(owner, 'Vues et présentation');
@@ -257,19 +268,34 @@ for (const supported of [true, false]) {
       const plan = owner.getByRole('dialog', { name: 'Plan de présentation', exact: true });
       await expect(button(plan, `Présenter ${target.text}`)).toBeVisible();
       const actions = outlineActionsTrigger(plan, target.text);
+      const eye = button(plan, `Présenter ${target.text} sous voile`);
+      const scope = plan.getByText('Le voile concerne uniquement les personnes qui suivent la présentation commune.', { exact: true });
       if (!supported) {
         await expect(actions).toHaveCount(0);
+        await expect(eye).toHaveCount(0);
+        await expect(scope).toHaveCount(0);
         await expect.poll(() => reading.presentation?.canvas).toBe(true);
         return;
       }
 
       const step = hosting.presentation.step;
       const last = reading.states.length;
-      await actions.press('Enter');
-      const menu = owner.getByRole('menu', { name: `Actions pour ${target.text}`, exact: true });
-      const cover = menu.getByRole('menuitem', { name: 'Présenter sous voile', exact: true });
-      await expect(cover).toBeFocused();
-      await cover.press('Enter');
+      await expect(scope).toBeVisible();
+      if (variant === 'eye') {
+        await expect(eye).toBeVisible();
+        await expect(eye).toHaveAttribute('title', 'Présenter sous voile dans la projection commune');
+        await eye.focus();
+        await expect(eye).toBeFocused();
+        await eye.press('Enter');
+      } else {
+        await button(plan, 'Tuiles').click();
+        await expect(eye).toHaveCount(0);
+        await actions.press('Enter');
+        const menu = owner.getByRole('menu', { name: `Actions pour ${target.text}`, exact: true });
+        const cover = menu.getByRole('menuitem', { name: 'Présenter sous voile', exact: true });
+        await expect(cover).toBeFocused();
+        await cover.press('Enter');
+      }
 
       const readerCanvas = reader.locator('.canvas-area');
       await expect(readerCanvas).toHaveAttribute('data-projection-veiled', 'true');
