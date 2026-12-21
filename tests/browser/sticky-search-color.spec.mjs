@@ -194,6 +194,7 @@ test('tag choices count visible objects case insensitively and retain a selected
     await expect(rows).toHaveCount(2);
     await tags.selectOption('manual');
     const exact = outline.getByRole('textbox', { name: 'Étiquette exacte', exact: true });
+    await expect(exact).toBeFocused();
     await exact.fill('INCONNUE');
     await expect(rows).toHaveCount(0);
     await exact.fill('bUDGET');
@@ -272,6 +273,7 @@ test('type counts follow linked content access and never expose unavailable sour
     await expect(outline.locator('.outline-list li')).toHaveCount(2);
     expect((await page.request.delete(`/api/boards/${source.id}/share?email=${encodeURIComponent(email)}`)).ok()).toBe(true);
     await expect(notes).toHaveText('Note · 1', { timeout: 20_000 });
+    await expect(type.locator('option[value="all"]')).toHaveText('Tous les objets · 2 (1 indisponible)');
     await expect(outline.locator('.outline-list li')).toHaveCount(1);
     await expect(tags.locator('option[value="tag:source privée"]')).toHaveCount(0);
     await expect(type.locator('option[value="rect"]')).toHaveText('Rectangle · 0');
