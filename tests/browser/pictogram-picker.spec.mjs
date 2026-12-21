@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const palette = page => page.getByRole('group', { name: 'Pictogrammes', exact: true });
@@ -270,8 +270,9 @@ test('confirmer une couleur personnalisée écrit une seule fois et remplacer l�
   await expect.poll(async () => (await scene()).objects[0].url).not.toBe(before.objects[0].url);
   await expect(picker).toHaveValue('#219512');
   expect((await scene()).revision).toBe(before.revision + 1);
+  const properties = await showObjectProperties(page);
   const chooser = page.waitForEvent('filechooser');
-  await button(page, 'Remplacer l’image').click();
+  await button(properties, 'Remplacer l’image').click();
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQWlb/HwAEnAJP5k9yaQAAAABJRU5ErkJggg==';
   await (await chooser).setFiles({ name: 'image.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await expect.poll(async () => (await scene()).revision).toBe(before.revision + 2);
@@ -289,7 +290,8 @@ test('un seul cadre parent reste proposé après recoloration du pictogramme', a
   await join(page, id);
   await show(page);
   await button(palette(page), 'Ampoule').click();
-  const parent = button(page, 'Modifier le cadre parent');
+  const properties = await showObjectProperties(page);
+  const parent = button(properties, 'Modifier le cadre parent');
   for (const name of ['Violet', 'Sarcelle']) {
     await color(colors(page), name).click();
     await expect(color(colors(page), name)).toHaveAttribute('aria-pressed', 'true');
