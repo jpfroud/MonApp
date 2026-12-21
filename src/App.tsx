@@ -5537,7 +5537,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (revision > state.revision) {
           observePictogramCommit(state, operation, revision, authorId === user.id);
           const objectId = operationObjectId(operation);
-          if (operation.kind === 'update' && operation.patch.locked !== undefined) immediatePublicationPending.current = true;
+          // Confirmed branch style, like a lock, must reach its controls before another write.
+          if (operation.kind === 'update' && (operation.patch.locked !== undefined
+            || Object.hasOwn(operation.patch, 'mindMapBranchStyle'))) immediatePublicationPending.current = true;
           const leavesSticky = operation.kind === 'update' && operation.patch.type !== undefined && operation.patch.type !== 'sticky';
           if (operation.kind !== 'update' || leavesSticky) {
             stickyReactionViewer.current?.retire(objectId, revision);

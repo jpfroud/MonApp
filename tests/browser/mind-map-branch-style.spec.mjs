@@ -20,6 +20,21 @@ test('a mind-map branch can be selected and styled without changing its nodes', 
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();
     await grantByApi(owner, board.id, email, 'viewer');
+    await owner.addInitScript(() => {
+      const native = window.requestAnimationFrame;
+      let holding = false;
+      const held = [];
+      window.requestAnimationFrame = callback => native.call(window, time => {
+        if (holding) held.push(() => callback(time));
+        else callback(time);
+      });
+      window.holdBranchFrames = () => { holding = true; };
+      window.releaseBranchFrames = () => {
+        holding = false;
+        window.requestAnimationFrame = native;
+        held.splice(0).forEach(callback => callback());
+      };
+    });
     await Promise.all([owner, reader].map(page => page.goto(`/?board=${board.id}`)));
     await Promise.all([owner, reader].map(page => expect(page.locator('#connection-status')).toContainText('En direct')));
     await owner.bringToFront();
@@ -37,10 +52,20 @@ test('a mind-map branch can be selected and styled without changing its nodes', 
     const readStyle = async () => (await read()).find(object => object.id === child.id).mindMapBranchStyle;
     await canvas.press('Delete');
     expect(await read()).toEqual([root, child]);
-    await panel.getByRole('combobox', { name: 'Trait' }).selectOption('dashed');
-    await expect.poll(readStyle).toMatchObject({ linePattern: 'dashed' });
-    await panel.getByRole('combobox', { name: 'Flèche à l’arrivée' }).selectOption('arrow');
-    await expect.poll(readStyle).toMatchObject({ lineEndArrow: 'arrow' });
+    const pattern = panel.getByRole('combobox', { name: 'Trait' });
+    const arrow = panel.getByRole('combobox', { name: 'Flèche à l’arrivée' });
+    await owner.evaluate(() => window.holdBranchFrames());
+    try {
+      await pattern.selectOption('dashed');
+      await expect.poll(readStyle).toMatchObject({ linePattern: 'dashed' });
+      // A confirmed branch style must reach the controls before the next change,
+      // even when a pending canvas paint is delayed.
+      await expect(pattern).toHaveValue('dashed');
+      await expect(arrow).toBeEnabled();
+      await arrow.selectOption('arrow');
+      await expect.poll(readStyle).toMatchObject({ linePattern: 'dashed', lineEndArrow: 'arrow' });
+      await expect(arrow).toHaveValue('arrow');
+    } finally { await owner.evaluate(() => window.releaseBranchFrames()); }
     await panel.getByRole('spinbutton', { name: 'Épaisseur du trait' }).fill('4');
     await panel.getByRole('spinbutton', { name: 'Épaisseur du trait' }).press('Enter');
     await expect.poll(readStyle).toMatchObject({ strokeWidth: 4 });
