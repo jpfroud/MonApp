@@ -12091,7 +12091,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [closeQuickLock, dialog, quickLock, quickLockCurrent]);
   const editorLockObject = board.role === 'editor' && isLockReadTarget(selected, sync) && selected.locked ? selected : undefined;
   const confirmedEditorLock = editorLockObject && (panel === 'properties' || editorLockObject.type === 'sticky'
-    || (editorLockObject.type === 'ellipse' || isV3ReleaseTarget(editorLockObject, sync.facilitatorLockV3Release)) && isSelectionLockTarget(editorLockObject, canvasBounds?.bounds)) && canEdit && status === 'live'
+    || (editorLockObject.type === 'ellipse' || editorLockObject.type === 'text' || isV3ReleaseTarget(editorLockObject, sync.facilitatorLockV3Release)) && isSelectionLockTarget(editorLockObject, canvasBounds?.bounds)) && canEdit && status === 'live'
     && !presenting && !privateRoundActive && !navigationFrame ? sync.objects.get(editorLockObject.id) : undefined;
   const activeEditorUnlockTransport = useRef<EditorUnlockTransport | undefined>(undefined);
   const editorUnlockTransport = useMemo<EditorUnlockTransport | undefined>(() => {
@@ -12993,11 +12993,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (stickyReactionTarget && !activeStickyReactions) setStickyReactionTarget(undefined);
   }, [activeStickyReactions, stickyReactionTarget]);
   const canPlaceNote = contextMenuEnabled && canEdit && sync.ready && sync.writeAllowed && !privateRoundActive && !navigationFrame;
-  const singleShapeLock = selected && (selected.type === 'rect' || selected.type === 'ellipse') && canPlaceNote
+  const singleObjectLock = selected && (selected.type === 'rect' || selected.type === 'ellipse' || selected.type === 'text') && canPlaceNote
     && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer && !selectedSyncedCopy
     && isSelectionLockTarget(selected, canvasBounds?.bounds) ? selected : undefined;
-  const shapeLockNeedsVerification = board.role === 'editor' && singleShapeLock?.locked && isV3ReleaseTarget(singleShapeLock, sync.facilitatorLockV3Release);
-  const shapeLockLabel = shapeLockNeedsVerification ? 'Vérifier le verrou de la forme' : singleShapeLock?.locked ? 'Déverrouiller la forme' : 'Verrouiller la forme';
+  const objectLockNeedsVerification = board.role === 'editor' && singleObjectLock?.locked && isV3ReleaseTarget(singleObjectLock, sync.facilitatorLockV3Release);
+  const objectLockLabel = objectLockNeedsVerification ? 'Vérifier le verrou de la forme'
+    : singleObjectLock?.type === 'text' ? singleObjectLock.locked ? 'Déverrouiller le texte' : 'Verrouiller le texte'
+      : singleObjectLock?.locked ? 'Déverrouiller la forme' : 'Verrouiller la forme';
   const closeStickySketch = useCallback(() => {
     restoreStickySketchFocus.current = true;
     setStickySketchTarget(undefined);
@@ -13909,7 +13911,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     if (noteLockRequest.current) return;
     const transport = board.role === 'owner' ? facilitatorTransport : editorUnlockTransport;
-    if (!transport) { setNotice(`Reconnectez-vous pour vérifier le verrou de la ${target.type === 'sticky' ? 'note' : 'forme'}.`); return; }
+    if (!transport) { setNotice(`Reconnectez-vous pour vérifier le verrou ${target.type === 'sticky' ? 'de la note' : target.type === 'text' ? 'du texte' : 'de la forme'}.`); return; }
     const controller = new AbortController();
     noteLockRequest.current = controller;
     const isCurrent = () => !controller.signal.aborted && currentSelection() && sync.objects.get(target.id) === target
@@ -14410,9 +14412,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Actions courantes', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
         add('Actions courantes', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleObjectLock(sticky));
       }
-      if (singleShapeLock && single === singleShapeLock && !sync.pendingByObject.has(single.id)) {
-        actions.push({ group: 'Objet', label: shapeLockLabel,
-          icon: <Icon name={single.locked && !shapeLockNeedsVerification ? 'unlock' : 'lock'} size={16}/>, captureOnPress: true, run: () => void toggleObjectLock(single) });
+      if (singleObjectLock && single === singleObjectLock && !sync.pendingByObject.has(single.id)) {
+        actions.push({ group: 'Objet', label: objectLockLabel,
+          icon: <Icon name={single.locked && !objectLockNeedsVerification ? 'unlock' : 'lock'} size={16}/>, captureOnPress: true, run: () => void toggleObjectLock(single) });
       }
       if (single && openFacilitatorLock && (!sticky || !sticky.locked)) {
         add('Objet', single.locked ? 'Verrou d’animation' : 'Verrouiller pour l’animation', 'lock', openFacilitatorLock);
@@ -14662,7 +14664,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const selectionLock = selectionLockAction(lockSelection);
   const toggleStickyLock = canPlaceNote && !boardContext && !breakoutSession
     ? toolbarNote ? () => void toggleObjectLock(toolbarNote)
-      : singleShapeLock ? () => void toggleObjectLock(singleShapeLock) : selectionLockAction(lockSelection, !lockSelection.some(note => note.locked))?.run
+      : singleObjectLock ? () => void toggleObjectLock(singleObjectLock) : selectionLockAction(lockSelection, !lockSelection.some(note => note.locked))?.run
     : undefined;
   const toolbarSizeTarget = toolbarNote && toolbarNoteSize !== undefined ? toolbarNote
     : formattingTarget && (formattingTarget.type === 'text' || isShape(formattingTarget)) ? formattingTarget : undefined;
@@ -14752,7 +14754,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return submitRichText(source.id, source.text, expectedLabelFormat, source.text, format).then(result => result === true);
     },
   } satisfies SelectionTextFormat : undefined;
-  const selectionToolbar = selectionToolbarEnabled && (focusToolbarNote || formattingTarget || toolbarConnection || toolbarFrame || selectionLock || singleShapeLock || cropToolbarImage || attachmentToolbar
+  const selectionToolbar = selectionToolbarEnabled && (focusToolbarNote || formattingTarget || toolbarConnection || toolbarFrame || selectionLock || singleObjectLock || cropToolbarImage || attachmentToolbar
     || canFormatStickySelection || canFormatMindMapSelection || selectedTagNotes || packingAvailable || alignmentAvailable || imageSizeAvailable || canvasTouchInput)
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} paragraphInk={selectedParagraphInk} update={updateObject}
@@ -14807,9 +14809,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {selectedTagNotes && <button type="button" className="icon-button" ref={quickTagsButton}
           aria-label="Étiquettes de la sélection" title="Étiquettes de la sélection" aria-haspopup="dialog"
           aria-disabled={selectionTagsPending || undefined} onClick={openSelectionTags}><Icon name="tag" size={16}/></button>}
-        {singleShapeLock && <SelectionActionButton className="icon-button" label={shapeLockLabel}
-          disabled={sync.pendingByObject.has(singleShapeLock.id)} change={() => void toggleObjectLock(singleShapeLock)}>
-          <Icon name={singleShapeLock.locked && !shapeLockNeedsVerification ? 'unlock' : 'lock'}/>
+        {singleObjectLock && <SelectionActionButton className="icon-button" label={objectLockLabel}
+          disabled={sync.pendingByObject.has(singleObjectLock.id)} change={() => void toggleObjectLock(singleObjectLock)}>
+          <Icon name={singleObjectLock.locked && !objectLockNeedsVerification ? 'unlock' : 'lock'}/>
         </SelectionActionButton>}
         {placementV3Target && openFacilitatorLock && <SelectionActionButton className="icon-button"
           label="Verrouiller pour l’animation" change={openFacilitatorLock}><Icon name="shield"/></SelectionActionButton>}

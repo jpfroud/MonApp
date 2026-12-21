@@ -742,3 +742,61 @@ test('ordinary single shape locks are available in the toolbar, context menu and
     await Promise.all([editorContext.close(), readerContext.close()]);
   }
 });
+
+test('ordinary text lock is accessible directly and keeps facilitator protection intact', async ({ page, browser, baseURL }) => {
+  const editorContext = await browser.newContext({ baseURL });
+  const readerContext = await browser.newContext({ baseURL });
+  try {
+    const editor = await editorContext.newPage();
+    const reader = await readerContext.newPage();
+    const [, editorEmail, readerEmail] = await Promise.all([
+      registerByApi(page, 'Texte et animation'), registerByApi(editor, 'Texte et édition'), registerByApi(reader, 'Texte et lecture'),
+    ]);
+    const paragraph = { id: randomUUID(), x: -220, y: -70, w: 165, h: 110, type: 'text', text: 'Départ' };
+    const id = await install(page, [paragraph]);
+    await grantByApi(page, id, editorEmail, 'editor');
+    await grantByApi(page, id, readerEmail, 'viewer');
+    const [canvas, editorCanvas, readerCanvas] = await Promise.all([open(page, id), open(editor, id), open(reader, id)]);
+    const lock = 'Verrouiller le texte', unlock = 'Déverrouiller le texte';
+    const expectLocked = locked => expect.poll(async () => Boolean((await placed(page, id, paragraph)).locked)).toBe(locked);
+
+    await at(readerCanvas, center(paragraph), 'right');
+    await expect(item(reader, lock)).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+    await readerCanvas.press('Control+Shift+l');
+    await expectLocked(false);
+
+    await at(editorCanvas, center(paragraph));
+    await expect(button(toolbar(editor), lock)).toBeVisible();
+    await button(toolbar(editor), lock).click();
+    await expectLocked(true);
+    await at(editorCanvas, center(paragraph), 'right');
+    await item(editor, unlock).click();
+    await expectLocked(false);
+
+    await at(canvas, center(paragraph));
+    await canvas.press('Control+Shift+l');
+    await expectLocked(true);
+    await expect(button(page.getByRole('group', { name: 'Commandes de la sélection', exact: true }), unlock)).toBeVisible();
+    await canvas.press('Meta+Shift+l');
+    await expectLocked(false);
+
+    await at(canvas, center(paragraph), 'right');
+    await item(page, 'Verrouiller pour l’animation').click();
+    const dialog = page.getByRole('dialog', { name: 'Verrou d’animation', exact: true });
+    await button(dialog, 'Confirmer le verrouillage').click();
+    await expectLocked(true);
+    await at(editorCanvas, center(paragraph), 'right');
+    await item(editor, unlock).click();
+    await expect(editor.getByText('Le verrou d’animation se gère dans les propriétés.', { exact: true })).toBeVisible();
+    await expectLocked(true);
+    await expect(editor.getByRole('dialog', { name: 'Verrou d’animation' })).toHaveCount(0);
+
+    await button(page.getByRole('group', { name: 'Commandes de la sélection', exact: true }), unlock).click();
+    await expect(button(dialog, 'Confirmer le déverrouillage')).toBeEnabled();
+    await button(dialog, 'Confirmer le déverrouillage').click();
+    await expectLocked(false);
+  } finally {
+    await Promise.all([editorContext.close(), readerContext.close()]);
+  }
+});

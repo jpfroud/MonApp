@@ -32,7 +32,7 @@ test('select all separates editable objects from explicitly included locks', asy
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const canvas = page.getByTestId('board-canvas');
-  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const properties = await showObjectProperties(page);
   await canvas.press('Control+a');
   await expect(properties.getByText('2 objets', { exact: true })).toBeVisible();
   await canvas.press('Control+Shift+a');

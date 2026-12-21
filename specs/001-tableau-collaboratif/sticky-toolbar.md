@@ -43,3 +43,7 @@ La recette couvrira deux sessions du même compte, un autre compte sur le même 
 ## Vérification du verrou du post-it
 
 TypeScript et Vite réussissent avec Node.js 24. Les 12 passages ciblés réussissent sur Chromium, Firefox et WebKit. Ils couvrent les trois rôles, le cadenas tactile, Échap à 390 pixels, la confirmation du verrou d’animation et les inspections retardées lors d’une écriture concurrente ou de l’ouverture d’un autre dialogue. [Recette](../../tests/browser/sticky-quick-actions.spec.mjs)
+
+## Verrou direct du texte autonome
+
+Le cadenas du texte autonome, le clic droit et **Ctrl/⌘ + Maj + L** donnent accès au verrou ordinaire. Le lecteur ne voit pas ces commandes. Si un verrou d’animation existe, le serveur confirme son état avant toute demande de levée. L’éditeur ne peut pas retirer une protection d’animation et le propriétaire doit confirmer sa levée dans le dialogue prévu. Écarter les textes liés et les textes dans un groupe, une zone ou un prototype de cette commande individuelle. La recette vérifie les trois rôles et les deux types de verrous. [Recette](../../tests/browser/sticky-quick-actions.spec.mjs)
