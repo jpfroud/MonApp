@@ -2868,8 +2868,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { width, height } = dimensions.current;
     const size = selectionToolbarSize.current;
     const focusRequest = current.current.selectionToolbarFocus;
+    function focusStillExpected(request: NonNullable<typeof focusRequest>['current'], toolbarElement: HTMLElement) {
+      if (!request) return false;
+      const active = request.target.ownerDocument.activeElement;
+      return active === request.target.ownerDocument.body || active === surface.current || active === request.target
+        || active === request.source && toolbarElement.contains(active);
+    }
     if (focusRequest?.current) {
-      if (!toolbar.contains(focusRequest.current)) focusRequest.current = null;
+      if (!toolbar.contains(focusRequest.current.target) || !focusStillExpected(focusRequest.current, toolbar)) focusRequest.current = null;
       // The panel may have closed before ResizeObserver has measured the shorter toolbar.
       else if (toolbar.offsetWidth !== size.width || toolbar.offsetHeight !== size.height) {
         requestDraw();
@@ -2922,11 +2928,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (toolbar.style.transform !== transform) toolbar.style.transform = transform;
     if (!toolbar.hasAttribute('data-positioned')) toolbar.setAttribute('data-positioned', '');
     if (focusRequest?.current) {
-      const target = focusRequest.current;
+      const request = focusRequest.current;
       focusRequest.current = null;
-      const active = document.activeElement;
-      if (active === document.body || active === surface.current || toolbar.contains(active)) {
-        (target.disabled ? surface.current : target)?.focus({ preventScroll: true });
+      if (focusStillExpected(request, toolbar)) {
+        (request.target.disabled ? surface.current : request.target)?.focus({ preventScroll: true });
       }
     }
   }

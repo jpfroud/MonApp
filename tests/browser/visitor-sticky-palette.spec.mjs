@@ -239,6 +239,37 @@ test('a guest palette draft stays open when a locally created note receives its 
   });
 });
 
+test('a guest palette respects keyboard focus advanced before the toolbar is measured', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ guest, canvas, scene, field, writes }) => {
+    await canvas.dblclick();
+    await expect(field).toBeFocused();
+    await field.press('Escape');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    const trigger = button(guest, 'Couleur du post-it');
+    const picker = guest.getByRole('group', { name: 'Couleur du post-it', exact: true });
+    const active = await trigger.evaluate(async element => {
+      element.focus();
+      element.click();
+      await Promise.resolve();
+      const custom = [...element.closest('.visitor-note-actions').querySelectorAll('button')]
+        .find(button => button.textContent.trim() === 'Couleur personnalisée');
+      custom.focus();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return document.activeElement?.textContent.trim();
+    });
+    expect(active).toBe('Couleur personnalisée');
+    await guest.keyboard.press('Enter');
+    const hex = picker.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+    await expect(hex).toBeFocused();
+    const count = writes.length;
+    await hex.fill('#234567');
+    await hex.press('Enter');
+    await expect.poll(async () => (await scene()).objects[0].color).toBe('#234567');
+    expect(writes.slice(count)).toEqual([expect.objectContaining({ patch: { color: '#234567' } })]);
+    await expect(trigger).toBeFocused();
+  });
+});
+
 test('a guest chooses additional colors and a custom swatch with touch', async ({ browser }) => {
   await visit(browser, 'contribute', true, async ({ guest, scene, palette, paletteRequests, field }) => {
     await button(guest, 'Post-it').tap();

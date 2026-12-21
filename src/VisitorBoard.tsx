@@ -6,7 +6,7 @@ import BoardContextMenu from './BoardContextMenu';
 import CodeBlockEditor from './CodeBlockEditor';
 import { defaultBrushPresets } from './brush-settings';
 import { canonicalFillColor, objectBodyFill } from './canvas-object-style';
-import type { BoardObject, CameraCommand, CanvasContextRequest } from './model';
+import type { BoardObject, CameraCommand, CanvasContextRequest, CanvasSelectionFocusRequest } from './model';
 import { boardColorName, VisitorColorPalette } from './SelectionColorSwatches';
 import VisitorConnectorPicker from './VisitorConnectorPicker';
 import VisitorConnectorStyleActions from './VisitorConnectorStyleActions';
@@ -242,7 +242,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const selectionActionsGroup = useRef<HTMLDivElement>(null);
   const openNoteSize = useRef<() => void>(null);
   const openNoteText = useRef<() => void>(null);
-  const selectionActionsFocus = useRef<HTMLButtonElement | null>(null);
+  const selectionActionsFocus = useRef<CanvasSelectionFocusRequest | null>(null);
   const setSelectionActionsGroup = useCallback((element: HTMLDivElement | null) => {
     const previous = selectionActionsGroup.current;
     if (!element) selectionActionsFocus.current = null;
@@ -251,7 +251,9 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     }
     selectionActionsGroup.current = element;
   }, []);
-  const requestSelectionFocus = useCallback((button: HTMLButtonElement) => { selectionActionsFocus.current = button; }, []);
+  const requestSelectionFocus = useCallback((button: HTMLButtonElement) => {
+    selectionActionsFocus.current = { target: button, source: button.ownerDocument.activeElement };
+  }, []);
   const version = useRef<string | null>(null);
   const sessionEpoch = useRef(0);
   const savedLink = window.history.state?.canevifVisitorLink;

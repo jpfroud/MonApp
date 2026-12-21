@@ -29,6 +29,8 @@ La cellule de couleur du post-it conserve la paire attendue `{color, fill}` et l
 
 Le brouillon de couleur d'un post-it créé dans cette session reste ouvert pendant l'arrivée de sa projection confirmée, quand le reçu identifie la même génération. L'apparition du réglage de taille ne recrée pas la barre de sélection. Une nouvelle incarnation du post-it ou le retrait de l'autorisation ferme les commandes périmées. La recette retarde volontairement la projection après le reçu de création pour contrôler la continuité du formulaire et la confirmation de son unique écriture.
 
+Le déplacement du focus demandé lors du repositionnement de la barre conserve le contrôle d'origine. Si la personne avance déjà vers une autre commande avant la mesure de la barre, son choix de focus est respecté. Entrée active ainsi la commande actuellement ciblée, y compris le sélecteur personnalisé.
+
 Le client de recette a également été servi avec le serveur historique exact `55ff74e38cbf8bc1440d2744be41af5ed9e7fffe`. Les douze parcours ciblés ont réussi sur Chromium, Firefox et WebKit au fil des passes et du rejeu ciblé après adaptation du témoin de retrait du panneau. Ils couvrent le glisser, le toucher, la modification des deux champs du fond, la réouverture après un changement concurrent, le contour de forme et le retour à l'absence de remplissage. Le mode de recette `MONAPP_VISITOR_COLOR_PREVIOUS_SERVER` désigne le fichier `server/index.mjs` du checkout historique, tandis que le rendu utilise le `dist` candidat.
 
 [Recette HTTPS de création et de note](../../tests/browser/visitor-sticky-palette.spec.mjs) · [Recette HTTPS de formes](../../tests/browser/visitor-contribution.spec.mjs) · [Contrat de contribution](contracts/contribution.md)

@@ -153,7 +153,7 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../serv
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyTypographyField, Tool, User, ZonePlacementKind } from './model';
 import { applyBoardObjectPatch } from './model';
-import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCommentPin, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasTextLinkRange, FrameDropGuard,
+import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCommentPin, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasSelectionFocusRequest, CanvasTextLinkRange, FrameDropGuard,
   TableIndependentCopyCommand, TableIndependentCopyReceipt } from './model';
 import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
@@ -3453,10 +3453,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const shapeRotationInput = useRef<HTMLInputElement>(null);
   const [stickySketchSaving, setStickySketchSaving] = useState(false);
   const restoreStickySketchFocus = useRef(false);
-  const selectionToolbarFocusRequest = useRef<HTMLButtonElement | null>(null);
+  const selectionToolbarFocusRequest = useRef<CanvasSelectionFocusRequest | null>(null);
   const stickySketchTrigger = useCallback((button: HTMLButtonElement | null) => {
     if (button && restoreStickySketchFocus.current) {
-      selectionToolbarFocusRequest.current = button;
+      selectionToolbarFocusRequest.current = { target: button, source: button.ownerDocument.activeElement };
       restoreStickySketchFocus.current = false;
     }
   }, []);
@@ -3720,7 +3720,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const restoreQuickTagsFocus = useRef(false);
   const quickTagsButton = useCallback((button: HTMLButtonElement | null) => {
     if (button && restoreQuickTagsFocus.current) {
-      selectionToolbarFocusRequest.current = button;
+      selectionToolbarFocusRequest.current = { target: button, source: button.ownerDocument.activeElement };
       restoreQuickTagsFocus.current = false;
     }
   }, []);

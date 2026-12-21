@@ -529,6 +529,7 @@ export type CanvasContextRequest = {
 };
 export type CanvasRichTextResult = boolean | 'conflict';
 export type CanvasNoteGeneration = number | { readonly operationId: string };
+export type CanvasSelectionFocusRequest = { target: HTMLButtonElement; source: Element | null };
 export type StickyContinuationSource = { generation: CanvasNoteGeneration; epoch: symbol };
 export type CanvasTextLinkRange = { start: number; end: number; href: string };
 export type BoardRichTextLabelType = 'sticky' | 'text' | 'rect' | 'ellipse';
@@ -588,7 +589,7 @@ export interface CanvasProps {
   onExitCanvasOnly?: () => void;
   selectionToolbar?: ReactNode;
   stickyToolbarMove?: { object: BoardObject; place: () => void };
-  selectionToolbarFocus?: RefObject<HTMLButtonElement | null>;
+  selectionToolbarFocus?: RefObject<CanvasSelectionFocusRequest | null>;
   selectionToolbarTopBoundary?: RefObject<HTMLDivElement | null>;
   selectionToolbarSearchBoundary?: RefObject<HTMLDivElement | null>;
   selectionToolbarBottomBoundary?: RefObject<HTMLDivElement | null>;
