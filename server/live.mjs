@@ -1899,7 +1899,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const { op } = commit;
       const room = rooms.get(boardId);
       if (!room) return;
-      if (stickyAppearanceField === 'tags' && op.kind === 'update' && op.patch.tags === null) {
+      if (stickyAppearanceField && op.kind === 'update' && op.patch[stickyAppearanceField] === null) {
         return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
       }
       if (textFormat !== undefined) {

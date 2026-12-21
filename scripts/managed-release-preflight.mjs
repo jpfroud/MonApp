@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { inspectFacilitatorLocks } from '../server/facilitator-locks.mjs';
 import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3 } from '../server/facilitator-lock-contract.mjs';
 import { openOrganizationSsoPolicyRegistry } from '../server/organization-sso-policy.mjs';
-import { inspectVisitorHistoryV13Objects, visitorTagsHistoryContract } from '../server/visitor-note-history.mjs';
+import { inspectVisitorHistoryV13Objects, visitorTagsHistoryContract, visitorStrokeHistoryContract } from '../server/visitor-note-history.mjs';
 import { inspectStickyReactionCounterObjects, stickyReactionCounterContract, stickyReactionIncarnationsCurrent } from '../server/sticky-reaction-counter-schema.mjs';
 import { accountColorPaletteSchema } from '../server/account-color-palette-schema.mjs';
 
@@ -17,6 +17,7 @@ const legacyContract = 'pre-sso';
 const ssoRegistryV1 = 'organization-sso-registry-v1';
 const supportedContracts = new Set([legacyContract, ssoRegistryV1]);
 const facilitatorLockContracts = new Set([facilitatorLockV1, facilitatorLockV2, facilitatorLockV3]);
+const visitorHistoryContracts = new Set([visitorTagsHistoryContract, visitorStrokeHistoryContract]);
 const shaPattern = /^[a-f0-9]{64}$/iu;
 const maximumEntries = 10_000;
 const requiredFiles = [
@@ -55,7 +56,7 @@ function releaseProfile(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)
       || !supportedContracts.has(value.sso) || !facilitatorLockContracts.has(value.facilitatorLock)
       || Object.keys(value).some(key => !['sso', 'facilitatorLock', 'visitorHistory', 'stickyReactionCounters'].includes(key))
-      || (Object.hasOwn(value, 'visitorHistory') && value.visitorHistory !== visitorTagsHistoryContract)
+      || (Object.hasOwn(value, 'visitorHistory') && !visitorHistoryContracts.has(value.visitorHistory))
       || (Object.hasOwn(value, 'stickyReactionCounters') && (value.stickyReactionCounters !== stickyReactionCounterContract
         || ![facilitatorLockV2, facilitatorLockV3].includes(value.facilitatorLock)))) deny('invalid_registry');
   return { ...value, visitorHistory: value.visitorHistory ?? null };
@@ -246,6 +247,7 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
     if (profile.visitorHistory) {
       const files = ['server/visitor-note-history.mjs', 'server/visitor-note-operations.mjs', 'server/visitor-links.mjs',
         'scripts/migrate-visitor-history-v13.mjs', 'scripts/managed-release-preflight.mjs'];
+      if (profile.visitorHistory === visitorStrokeHistoryContract) files.push('server/store.mjs', 'server/live.mjs', 'server/visitor-live.mjs');
       if (files.some(file => !expected.has(file))) deny('visitor_history_contract_mismatch');
       report.visitorHistoryContract = profile.visitorHistory;
     }
@@ -266,16 +268,17 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
       if (db.prepare('PRAGMA quick_check(1)').get()?.quick_check !== 'ok') deny(stage);
       const visitorHistory = inspectVisitorHistoryV13Objects(db);
       if (visitorHistory !== 'absent') {
-        if (profile.visitorHistory !== visitorTagsHistoryContract) deny('visitor_history_v13_unsupported');
+        if (!visitorHistoryContracts.has(profile.visitorHistory)) deny('visitor_history_v13_unsupported');
         if (visitorHistory !== 'v13') deny('visitor_history_v13_invalid');
         if (!offline) deny('visitor_history_v13_offline_attestation_required');
         // A later V13 appearance field must be attested by its own compatible bridge.
         const unsupported = db.prepare(`SELECT 1 FROM board_visitor_operations
           WHERE json_type(payload, '$.visitorStickyAppearanceField') IS NOT NULL
-          AND (json_extract(payload, '$.visitorStickyAppearanceField') IS NOT 'tags'
-            OR json_extract(payload, '$.visitorHistoryVersion') IS NOT 13) LIMIT 1`).get();
+          AND ((json_extract(payload, '$.visitorStickyAppearanceField') IS NOT 'tags'
+              AND (json_extract(payload, '$.visitorStickyAppearanceField') IS NOT 'stroke' OR :stroke = 0))
+            OR json_extract(payload, '$.visitorHistoryVersion') IS NOT 13) LIMIT 1`).get({ stroke: profile.visitorHistory === visitorStrokeHistoryContract ? 1 : 0 });
         if (unsupported) deny('visitor_history_v13_unsupported');
-        report.visitorHistorySchema = visitorTagsHistoryContract;
+        report.visitorHistorySchema = profile.visitorHistory;
       }
       const reactionCounters = inspectStickyReactionCounterObjects(db);
       if (reactionCounters !== 'absent') {

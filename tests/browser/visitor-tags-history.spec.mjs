@@ -15,7 +15,7 @@ const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 test.use({ trace: 'off', screenshot: 'off' });
 
-function seedTagHistory(path, boardId, note, tags) {
+function seedAppearanceHistory(path, boardId, note, value, field = 'tags') {
   using db = new DatabaseSync(path);
   db.exec('PRAGMA busy_timeout = 2500; PRAGMA foreign_keys = ON; BEGIN IMMEDIATE');
   try {
@@ -26,13 +26,13 @@ function seedTagHistory(path, boardId, note, tags) {
     const time = new Date().toISOString();
     // Synthetic operation emitted by the future writer, so the exact bridge is exercised without enabling pose.
     db.prepare(`INSERT INTO ${visitorHistoryV13Table} SELECT * FROM board_visitor_note_history_v5 WHERE author_id = ?`).run(author);
-    db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?').run(JSON.stringify({ ...note, tags }), boardId, note.id);
+    db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?').run(JSON.stringify({ ...note, [field]: value }), boardId, note.id);
     db.prepare('UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?').run(revision, time, boardId);
-    const payload = { id, kind: 'update', objectId: note.id, patch: { tags }, visitorHistoryVersion: 13, visitorStickyAppearanceField: 'tags' };
+    const payload = { id, kind: 'update', objectId: note.id, patch: { [field]: value }, visitorHistoryVersion: 13, visitorStickyAppearanceField: field };
     db.prepare(`INSERT INTO board_visitor_operations (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(boardId, revision, author, id, 'fixture', note.id, generation, JSON.stringify(payload), time);
     db.prepare(`INSERT INTO ${visitorHistoryV13Table} (board_id, author_id, original_revision, object_id, generation, before)
-      VALUES (?, ?, ?, ?, ?, ?)`).run(boardId, author, revision, note.id, generation, JSON.stringify({ tags: null }));
+      VALUES (?, ?, ?, ?, ?, ?)`).run(boardId, author, revision, note.id, generation, JSON.stringify({ [field]: null }));
     db.exec('COMMIT');
     return id;
   } catch (error) {
@@ -107,7 +107,7 @@ async function visitTags(browser, run, touch = false, intercept) {
 
 test('visitor tags history negotiates restoration and keeps the connected member and old client coherent', async ({ browser }) => {
   await visitTags(browser, async ({ database, boardId, note, owner, guest, scene, writes, path, headers, grant }) => {
-    const targetOperationId = seedTagHistory(database.path, boardId, note, ['À valider']);
+    const targetOperationId = seedAppearanceHistory(database.path, boardId, note, ['À valider']);
 
     const oldCapabilities = async route => {
       const headers = { ...route.request().headers() };
@@ -284,7 +284,7 @@ test('the exact tags bridge still restores history but never offers initial tag 
   test.skip(!process.env.MONAPP_VISITOR_COLOR_PREVIOUS_SERVER, 'Run against the exact V13 tags bridge server.');
   await visitTags(browser, async ({ database, boardId, note, guest, scene, writes }) => {
     await expect(button(guest, 'Étiquettes du post-it')).toHaveCount(0);
-    const action = seedTagHistory(database.path, boardId, note, ['Passerelle']);
+    const action = seedAppearanceHistory(database.path, boardId, note, ['Passerelle']);
     // Reload proves the UI negotiates the history capability on the historical server anew.
     await guest.reload();
     await expect(button(guest, 'Post-it')).toBeEnabled();
@@ -296,5 +296,35 @@ test('the exact tags bridge still restores history but never offers initial tag 
     await expect(button(guest, 'Rétablir')).toBeEnabled();
     await button(guest, 'Rétablir').click();
     await expect.poll(async () => (await scene())[0].tags).toEqual(['Passerelle']);
+  });
+});
+
+test('the contour bridge restores a previous absent stroke and hides the head from older clients', async ({ browser }) => {
+  await visitTags(browser, async ({ database, boardId, note, owner, guest, scene, writes }) => {
+    const action = seedAppearanceHistory(database.path, boardId, note, '#123456', 'stroke');
+    const oldCapabilities = async route => {
+      const headers = { ...route.request().headers() };
+      delete headers['x-monapp-visitor-sticky-stroke-history'];
+      await route.continue({ headers });
+    };
+    await guest.route('**/api/visitors/board*', oldCapabilities);
+    await guest.reload();
+    await expect(button(guest, 'Post-it')).toBeEnabled();
+    await expect(button(guest, 'Annuler')).toBeDisabled();
+    await guest.unroute('**/api/visitors/board*', oldCapabilities);
+    await guest.reload();
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await owner.goto('/?board=' + boardId + '#object=' + note.id);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    await guest.bringToFront();
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => Object.hasOwn((await scene())[0], 'stroke')).toBe(false);
+    await expect(button(guest, 'Rétablir')).toBeEnabled();
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene())[0].stroke).toBe('#123456');
+    expect(writes.slice(-2)).toEqual([
+      expect.objectContaining({ kind: 'undo', targetOperationId: action, stickyAppearanceField: 'stroke' }),
+      expect.objectContaining({ kind: 'redo', targetOperationId: action, stickyAppearanceField: 'stroke' }),
+    ]);
   });
 });

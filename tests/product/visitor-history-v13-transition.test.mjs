@@ -210,24 +210,24 @@ test('exact previous rolling reader is refused and previous classic writer canno
   assert.equal(state(second).revision, after.revision);
 });
 
-function seedTagAction(f, before, after) {
+function seedAppearanceAction(f, before, after, field = 'tags') {
   const { db, note, author, board, first } = f;
   const current = f.state(first);
   const revision = current.revision + 1;
   const id = randomUUID();
   const time = new Date().toISOString();
   const source = current.objects.find(object => object.id === note.id);
-  const next = { ...source, tags: after };
-  if (after === null) delete next.tags;
+  const next = { ...source, [field]: after };
+  if (after === null) delete next[field];
   db.exec('BEGIN IMMEDIATE');
   try {
     db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?').run(JSON.stringify(next), board.id, note.id);
     db.prepare('UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?').run(revision, time, board.id);
-    const payload = { id, kind: 'update', objectId: note.id, patch: { tags: after }, visitorHistoryVersion: 13, visitorStickyAppearanceField: 'tags' };
+    const payload = { id, kind: 'update', objectId: note.id, patch: { [field]: after }, visitorHistoryVersion: 13, visitorStickyAppearanceField: field };
     db.prepare(`INSERT INTO board_visitor_operations (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(board.id, revision, author, id, 'fixture', note.id, f.created.createdRevision, JSON.stringify(payload), time);
     db.prepare(`INSERT INTO ${visitorHistoryV13Table} (board_id, author_id, original_revision, object_id, generation, before)
-      VALUES (?, ?, ?, ?, ?, ?)`).run(board.id, author, revision, note.id, f.created.createdRevision, JSON.stringify({ tags: before }));
+      VALUES (?, ?, ?, ?, ?, ?)`).run(board.id, author, revision, note.id, f.created.createdRevision, JSON.stringify({ [field]: before }));
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -252,7 +252,7 @@ test('a tags-history bridge restores exact absence, exposes only negotiated head
   installVisitorHistoryV13Migration(f.db);
   f.seedV13();
   const tags = ['Priorité', 'Budget'];
-  const action = seedTagAction(f, null, tags);
+  const action = seedAppearanceAction(f, null, tags);
   const { first, second, note, owner, board } = f;
   const initial = tagSnapshot(f, first);
   assert.deepEqual(initial.snapshot.objects[0].tags, tags);
@@ -301,7 +301,7 @@ test('a tags-history bridge replays a confirmed placement without enabling any n
   const f = await fixture(t);
   installVisitorHistoryV13Migration(f.db);
   f.seedV13();
-  const action = seedTagAction(f, null, ['Priorité']);
+  const action = seedAppearanceAction(f, null, ['Priorité']);
   const input = { id: action.id, kind: 'update', objectId: f.note.id, expectedCreatedRevision: f.created.createdRevision,
     stickyAppearanceField: 'tags', expected: { tags: null }, patch: { tags: ['Priorité'] } };
   const request = visitorNoteOperation(input, ...Array(9).fill(false), true, true);
@@ -330,8 +330,8 @@ test('a tags-history bridge preserves empty arrays, refuses protected targets an
   installVisitorHistoryV13Migration(f.db);
   f.seedV13();
   const { first, second, note, owner, board } = f;
-  const emptying = seedTagAction(f, null, []);
-  const added = seedTagAction(f, [], ['Décisions']);
+  const emptying = seedAppearanceAction(f, null, []);
+  const added = seedAppearanceAction(f, [], ['Décisions']);
   const scope = f.state(first).draftScope;
   const guard = patch => first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch }, scope);
   guard({ locked: true });
@@ -361,7 +361,7 @@ test('tags history keeps exact values when removal and recovery rebind the note 
   const f = await fixture(t);
   installVisitorHistoryV13Migration(f.db);
   f.seedV13();
-  const action = seedTagAction(f, null, ['Décisions']);
+  const action = seedAppearanceAction(f, null, ['Décisions']);
   const writeRemoval = input => {
     const request = visitorNoteOperation(input, false, false, false, false, false, true);
     const [state] = f.first.visitorLinks.liveStates([f.actor]);
@@ -471,4 +471,68 @@ test('initial visitor tag writes compare the exact list, enforce limits and refu
   first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: false } }, scope);
   write(second, parse(['Priorité'], []));
   assert.deepEqual(f.state(first).objects[0].tags, []);
+});
+
+test('the stroke bridge compensates only the negotiated contour field and recovers a confirmed placement', async t => {
+  const f = await fixture(t);
+  const { first, second, owner, board, note, db } = f;
+  installVisitorHistoryV13Migration(db);
+  f.seedV13();
+  const action = seedAppearanceAction(f, null, '#123456', 'stroke');
+  const input = { id: action.id, kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
+    stickyAppearanceField: 'stroke', expected: { stroke: null }, patch: { stroke: '#123456' } };
+  const decode = value => visitorNoteOperation(value, ...Array(11).fill(false), true, true);
+  assert.throws(() => visitorNoteOperation(input, ...Array(9).fill(false), true, true));
+  const command = decode(input);
+  const digest = createHash('sha256').update('monapp:visitor:note-operation:').update(JSON.stringify(command)).digest('hex');
+  db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  const both = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true };
+  const view = (store, caps = both) => tagSnapshot(f, store, caps);
+  assert.equal(view(first).snapshot.contribution.stickyStroke, undefined);
+  assert.equal(view(first).snapshot.contribution.stickyStrokeHistory.history.undo, true);
+  assert.equal(view(first, {}).snapshot.contribution.history.undo, null);
+  const before = f.state(first);
+  assert.equal(write(second, command).duplicate, true);
+  assert.throws(() => write(second, { ...command, id: randomUUID() }), { code: 'visitor_note_stroke_unavailable' });
+  assert.throws(() => write(second, { ...command, patch: { stroke: '#ffffff' } }), { code: 'visitor_operation_conflict' });
+  assert.equal(f.state(first).revision, before.revision);
+  const scope = before.draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { x: 41 } }, scope);
+  const history = (kind, target = action.id) => decode({ id: randomUUID(), kind, targetOperationId: target, stickyAppearanceField: 'stroke' });
+  write(second, history('undo'));
+  assert.equal(Object.hasOwn(f.state(first).objects[0], 'stroke'), false);
+  assert.equal(f.state(first).objects[0].x, 41);
+  assert.equal(view(first).snapshot.contribution.stickyStrokeHistory.history.redo, true);
+  write(first, history('redo'));
+  assert.equal(f.state(second).objects[0].stroke, '#123456');
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { stroke: '#ffffff' } }, scope);
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { stroke: '#123456' } }, scope);
+  assert.throws(() => write(second, history('undo')), { code: 'visitor_history_conflict' });
+  assert.equal(f.state(first).objects[0].stroke, '#123456');
+});
+
+const previousStrokeStore = process.env.MONAPP_VISITOR_STROKE_PREVIOUS_STORE;
+test('the previous exact tags binary masks the stroke head and keeps its compatible actions above V13', { skip: !previousStrokeStore }, async t => {
+  const { createStore: previous } = await import(pathToFileURL(previousStrokeStore).href);
+  const f = await fixture(t);
+  installVisitorHistoryV13Migration(f.db);
+  f.seedV13();
+  const action = seedAppearanceAction(f, null, '#123456', 'stroke');
+  const old = f.openStore(previous);
+  assert.equal(old.isDatabaseReady(), true);
+  assert.equal(tagSnapshot(f, old, { stickyTagsHistory: true, stickyStrokeHistory: true }).snapshot.contribution.history.undo, null);
+  assert.throws(() => f.write(old, { id: randomUUID(), kind: 'undo', targetOperationId: action.id }), { code: 'visitor_history_unavailable' });
+  const moved = f.write(old, { id: randomUUID(), kind: 'update', objectId: f.note.id,
+    expectedCreatedRevision: f.created.createdRevision, expected: { x: 0, y: 0 }, patch: { x: 7, y: 0 } });
+  assert.equal(f.snapshot(old).contribution.history.undo, moved.operationId);
+  f.write(old, { id: randomUUID(), kind: 'undo', targetOperationId: moved.operationId });
+  const current = tagSnapshot(f, f.first, { stickyStrokeHistory: true });
+  assert.equal(current.snapshot.contribution.history.undo, action.id);
+  assert.equal(current.snapshot.contribution.stickyStrokeHistory.history.undo, true);
+  assert.equal(f.state(old).objects[0].stroke, '#123456');
+  assert.equal(f.state(old).objects[0].x, 0);
 });

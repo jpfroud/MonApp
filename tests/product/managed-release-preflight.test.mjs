@@ -189,7 +189,7 @@ test('the attested tags V13 bridge can read exact schemas while an older or inco
   finally { db.close(); }
   const manifestFiles = ['server/facilitator-locks.mjs', 'server/facilitator-lock-contract.mjs', 'scripts/prepare-facilitator-lock-return.mjs',
     'scripts/managed-release-preflight.mjs', 'server/visitor-note-history.mjs', 'server/visitor-note-operations.mjs',
-    'server/visitor-links.mjs', 'scripts/migrate-visitor-history-v13.mjs'];
+    'server/visitor-links.mjs', 'scripts/migrate-visitor-history-v13.mjs', 'server/store.mjs', 'server/live.mjs', 'server/visitor-live.mjs'];
   for (const file of manifestFiles) f.write(file, file);
   const extra = manifestFiles.map(file => digest(file) + '  ' + file).join('\n') + '\n';
   const manifest = f.manifest(extra);
@@ -215,6 +215,18 @@ test('the attested tags V13 bridge can read exact schemas while an older or inco
     database.prepare(`INSERT INTO board_visitor_operations (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
       VALUES (?, 1, 'author', 'operation', 'fixture', 'note', 0, ?, 'synthetic')`).run(board.id,
       JSON.stringify({ visitorHistoryVersion: 13, visitorStickyAppearanceField: 'stroke' }));
+  }
+  stopDatabase();
+  assert.equal(f.inspect({ stoppedDatabaseSha256: digest(readFileSync(f.databasePath)) }).reason, 'visitor_history_v13_unsupported');
+  const strokeProfile = { ...profile, visitorHistory: 'sqlite-visitor-tags-stroke-v13' };
+  f.approve(manifest, strokeProfile);
+  const strokeReport = f.inspect({ stoppedDatabaseSha256: digest(readFileSync(f.databasePath)) });
+  assert.equal(strokeReport.safe, true, JSON.stringify(strokeReport));
+  assert.equal(strokeReport.visitorHistorySchema, 'sqlite-visitor-tags-stroke-v13');
+  {
+    using database = new DatabaseSync(f.databasePath);
+    database.prepare('UPDATE board_visitor_operations SET payload = ? WHERE board_id = ?').run(
+      JSON.stringify({ visitorHistoryVersion: 13, visitorStickyAppearanceField: 'shape' }), board.id);
   }
   stopDatabase();
   assert.equal(f.inspect({ stoppedDatabaseSha256: digest(readFileSync(f.databasePath)) }).reason, 'visitor_history_v13_unsupported');
