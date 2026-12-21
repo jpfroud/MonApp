@@ -150,6 +150,7 @@ import { createWorkshop, workshopSchema } from './workshop.mjs';
 
 export const canEdit = (role) => role === 'owner' || role === 'editor';
 export const canComment = (role) => canEdit(role) || role === 'commenter';
+export const maximumTableCopies = 16;
 const classificationIdentity = level => level && { id: level.id, name: level.name };
 
 const forbidden = () => new RequestError(403, 'forbidden', 'Cette action requiert une autorisation supplémentaire.');
@@ -4149,12 +4150,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const tableCopyDigest = value => createHash('sha256').update(signature(value)).digest('hex');
 
-  function tableCopyReceipt(board, userId, id) {
+  const tableCopyGroupMemberId = (id, index) => tableCopyDigest(['table-independent-copy-group', id, index]);
+  const tableCopyScopeDigest = (scope, groupId) => tableCopyDigest(groupId ? [scope, groupId] : scope);
+
+  function tableCopyReceipt(board, userId, id, groupId) {
     const row = statement.operationById.get(board.id, userId, id, board.draft_scope, id);
     if (!row) return null;
     const op = row.payload && JSON.parse(row.payload);
     const proof = op?.tableIndependentCopy;
-    if (proof?.scopeDigest !== tableCopyDigest(board.draft_scope)) throw tableCopyConflict();
+    if (proof?.scopeDigest !== tableCopyScopeDigest(board.draft_scope, groupId) || proof.groupId !== groupId) throw tableCopyConflict();
     return { op, proof, receipt: { id, action: proof.action, objectId: op.object?.id ?? op.objectId,
       generation: proof.generation, revision: row.revision } };
   }
@@ -4195,87 +4199,169 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireReversibleRemoval(board.id, [object], [{ objectId: object.id, generation }], ids, tableCopyConflict);
   }
 
-  function changeIndependentTableCopy(boardId, userId, value, principal) {
-    const command = tableCopyInput(value);
-    const { id, action, draftScope, previousId } = command;
-    const commandDigest = tableCopyDigest(command);
+  function requireTableCopyPrincipal(userId, principal) {
     if (principal?.kind !== 'member' || principal.accountId !== userId || principal.accountPins?.length !== 1
       || principal.accountPins[0] !== userId) throw new RequestError(403, 'table_copy_account_changed', 'Rouvrez le tableau avec le compte actif.');
-    return transaction(() => {
-      requireCurrentSession(userId, principal.sessionHash, Date.now());
-      const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
-      requireReplication(board);
-      if (privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
-      const replay = tableCopyReceipt(board, userId, id);
-      if (replay) {
-        if (replay.proof.commandDigest !== commandDigest) throw tableCopyConflict();
-        return { receipt: replay.receipt };
-      }
+  }
 
-      const revision = board.revision + 1;
-      const previous = previousId && tableCopyReceipt(board, userId, previousId);
-      const origin = action === 'redo' && previous?.proof.action === 'undo'
-        ? tableCopyReceipt(board, userId, previous.proof.creationId) : previous;
-      if (action !== 'copy' && (!origin?.op.object || origin.op.kind !== 'create')) throw tableCopyConflict();
+  function tableCopyBoard(boardId, userId, draftScope, principal) {
+    requireCurrentSession(userId, principal.sessionHash, Date.now());
+    const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
+    requireReplication(board);
+    if (privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
+    return board;
+  }
 
-      let object, state, generation, retiredGeneration;
-      if (action === 'copy') {
-        const { sourceId, sourceGeneration, observedRevision, objectId } = command;
-        if (board.revision - observedRevision > 2048 || statement.objectById.get(boardId, objectId)) throw tableCopyConflict();
-        const source = activeTableCopyTarget(board, sourceId, sourceGeneration, observedRevision);
-        requireTableCopyBounds(boardId, source);
-        object = boardObjectInput({ ...source, id: objectId, x: source.x + 28, y: source.y + 28, locked: false });
-        state = tableCopyState(boardId, source, sourceGeneration);
-        generation = revision;
+  function applyIndependentTableCopy(board, userId, command, group) {
+    const boardId = board.id;
+    const { id, action, draftScope, previousId } = command;
+    const commandDigest = group?.digest ?? tableCopyDigest(command);
+    const replay = tableCopyReceipt(board, userId, id, group?.id);
+    if (replay) {
+      if (replay.proof.commandDigest !== commandDigest) throw tableCopyConflict();
+      return { receipt: replay.receipt };
+    }
+
+    const revision = board.revision + 1;
+    const previous = previousId && tableCopyReceipt(board, userId, previousId, group?.previousId);
+    const origin = action === 'redo' && previous?.proof.action === 'undo'
+      ? tableCopyReceipt(board, userId, previous.proof.creationId, previous.proof.creationGroupId) : previous;
+    if (action !== 'copy' && (!origin?.op.object || origin.op.kind !== 'create')) throw tableCopyConflict();
+
+    let object, state, generation, retiredGeneration;
+    if (action === 'copy') {
+      const { sourceId, sourceGeneration, observedRevision, objectId } = command;
+      if (board.revision - observedRevision > 2048 || statement.objectById.get(boardId, objectId)) throw tableCopyConflict();
+      const source = activeTableCopyTarget(board, sourceId, sourceGeneration, observedRevision);
+      requireTableCopyBounds(boardId, source);
+      object = boardObjectInput({ ...source, id: objectId, x: source.x + 28, y: source.y + 28, locked: false });
+      state = tableCopyState(boardId, source, sourceGeneration);
+      generation = revision;
+    } else {
+      object = origin.op.object;
+      const oldGeneration = origin.receipt.generation;
+      if (action === 'undo') {
+        object = activeTableCopyTarget(board, object.id, oldGeneration, origin.receipt.revision);
+        generation = oldGeneration;
       } else {
-        object = origin.op.object;
-        const oldGeneration = origin.receipt.generation;
-        if (action === 'undo') {
-          object = activeTableCopyTarget(board, object.id, oldGeneration, origin.receipt.revision);
-          generation = oldGeneration;
-        } else {
-          const row = statement.objectById.get(boardId, object.id);
-          if (previous.proof.action !== 'undo' || previous.receipt.objectId !== object.id || previous.receipt.generation !== oldGeneration
-            || !row?.deleted || row.created_revision !== oldGeneration) throw tableCopyConflict();
-          if (!tableCopyRecovery.has(boardId, object.id, oldGeneration, previous.receipt.revision)) {
-            throw new RequestError(409, 'table_copy_expired', 'Le délai de rétablissement de cette grille est écoulé.');
-          }
-          retiredGeneration = oldGeneration;
-          generation = revision;
+        const row = statement.objectById.get(boardId, object.id);
+        if (previous.proof.action !== 'undo' || previous.receipt.objectId !== object.id || previous.receipt.generation !== oldGeneration
+          || !row?.deleted || row.created_revision !== oldGeneration) throw tableCopyConflict();
+        if (!tableCopyRecovery.has(boardId, object.id, oldGeneration, previous.receipt.revision)) {
+          throw new RequestError(409, 'table_copy_expired', 'Le délai de rétablissement de cette grille est écoulé.');
         }
-        state = tableCopyState(boardId, object, oldGeneration);
-        if (state.digest !== origin.proof.snapshotDigest) throw tableCopyConflict();
+        retiredGeneration = oldGeneration;
+        generation = revision;
       }
+      state = tableCopyState(boardId, object, oldGeneration);
+      if (state.digest !== origin.proof.snapshotDigest) throw tableCopyConflict();
+    }
 
-      if (action === 'undo') requireTableCopyRemovable(board, object, generation, state.layout?.fields);
-      else requireTableCopyBounds(boardId, object);
-      const op = action === 'undo' ? { id, kind: 'delete', objectId: object.id, expectedCreatedRevision: generation }
-        : { id, kind: 'create', object };
-      const snapshotDigest = tableCopyDigest([object, state.layout?.fields ?? null, state.layout?.rowLayout ?? null, state.format]);
-      const proof = { action, scopeDigest: tableCopyDigest(draftScope), commandDigest, snapshotDigest, generation,
-        ...(action === 'undo' && { creationId: previousId }) };
-      const payload = JSON.stringify({ ...op, tableIndependentCopy: proof });
-      const time = revisionTime();
-      let fields;
-      const write = () => {
-        writeOperation(boardId, userId, op, payload, revision, time,
-          { requireUnlocked: true, captureForRecovery: false, verifiedTableCopyRemoval: action === 'undo' });
-        if (action !== 'undo') {
-          fields = writeTableCellSidecars(boardId, object, generation, state.layout, state.format);
-          if (retiredGeneration !== undefined && state.format) boardRichCells.write(boardId, object.id, retiredGeneration, null);
-        }
-      };
-      if (state.format && action !== 'copy') boardRichText.withPermit(boardId, object.id, write);
-      else write();
-      if (action === 'undo') tableCopyRecovery.hold(boardId, object.id, generation, revision);
-      if (action === 'redo') tableCopyRecovery.restored(boardId, object.id);
-      const commit = { op, revision, userId, ...(fields && { tableFields: fields }) };
-      const tableTextFormat = action === 'undo' ? undefined : state.format ?? undefined;
-      if (Buffer.byteLength(JSON.stringify({ type: 'op', ...commit, tableTextFormat })) > atomicLifecycleMessageLimit) {
-        throw invalid('La grille dépasse la taille disponible pour cette copie.');
+    if (action === 'undo') requireTableCopyRemovable(board, object, generation, state.layout?.fields);
+    else requireTableCopyBounds(boardId, object);
+    const op = action === 'undo' ? { id, kind: 'delete', objectId: object.id, expectedCreatedRevision: generation }
+      : { id, kind: 'create', object };
+    const snapshotDigest = tableCopyDigest([object, state.layout?.fields ?? null, state.layout?.rowLayout ?? null, state.format]);
+    const proof = { action, scopeDigest: tableCopyScopeDigest(draftScope, group?.id), commandDigest, snapshotDigest, generation,
+      ...(group && { groupId: group.id, groupSize: group.size, groupIndex: group.index }),
+      ...(action === 'undo' && { creationId: previousId, ...(group && { creationGroupId: group.previousId }) }) };
+    const payload = JSON.stringify({ ...op, tableIndependentCopy: proof });
+    const time = revisionTime();
+    let fields;
+    const write = () => {
+      writeOperation(boardId, userId, op, payload, revision, time,
+        { requireUnlocked: true, captureForRecovery: false, verifiedTableCopyRemoval: action === 'undo' });
+      if (action !== 'undo') {
+        fields = writeTableCellSidecars(boardId, object, generation, state.layout, state.format);
+        if (retiredGeneration !== undefined && state.format) boardRichCells.write(boardId, object.id, retiredGeneration, null);
       }
-      statement.updateRevision.run(revision, time, boardId);
-      return { receipt: { id, action, objectId: object.id, generation, revision }, commit, tableTextFormat };
+    };
+    if (state.format && action !== 'copy') boardRichText.withPermit(boardId, object.id, write);
+    else write();
+    if (action === 'undo') tableCopyRecovery.hold(boardId, object.id, generation, revision);
+    if (action === 'redo') tableCopyRecovery.restored(boardId, object.id);
+    const commit = { op, revision, userId, ...(fields && { tableFields: fields }) };
+    const tableTextFormat = action === 'undo' ? undefined : state.format ?? undefined;
+    if (Buffer.byteLength(JSON.stringify({ type: 'op', ...commit, tableTextFormat })) > atomicLifecycleMessageLimit) {
+      throw invalid('La grille dépasse la taille disponible pour cette copie.');
+    }
+    statement.updateRevision.run(revision, time, boardId);
+    return { receipt: { id, action, objectId: object.id, generation, revision }, commit, tableTextFormat };
+  }
+
+  function changeIndependentTableCopy(boardId, userId, value, principal) {
+    const command = tableCopyInput(value);
+    requireTableCopyPrincipal(userId, principal);
+    return transaction(() => applyIndependentTableCopy(tableCopyBoard(boardId, userId, command.draftScope, principal), userId, command));
+  }
+
+  function tableCopyGroupInput(value) {
+    const raw = requireRecord(value);
+    const { id, draftScope, action, previousId, observedRevision, items } = raw;
+    const base = { id: identifier(id), draftScope: identifier(draftScope), action };
+    if (action === 'copy' && Object.keys(raw).length === 5 && Number.isSafeInteger(observedRevision) && observedRevision >= 0
+      && Array.isArray(items) && items.length >= 2 && items.length <= maximumTableCopies) {
+      const normalized = items.map(value => {
+        const item = requireRecord(value);
+        if (Object.keys(item).length !== 3 || !Number.isSafeInteger(item.sourceGeneration)) throw invalid('Grille de copie invalide.');
+        return { sourceId: identifier(item.sourceId), sourceGeneration: item.sourceGeneration, objectId: identifier(item.objectId) };
+      });
+      if (new Set(normalized.map(item => item.sourceId)).size !== normalized.length
+        || new Set(normalized.map(item => item.objectId)).size !== normalized.length) throw invalid('La sélection de grilles contient un doublon.');
+      return { ...base, observedRevision, items: normalized };
+    }
+    if ((action === 'undo' || action === 'redo') && Object.keys(raw).length === 4) return { ...base, previousId: identifier(previousId) };
+    throw invalid('Commande groupée de copie de grilles invalide.');
+  }
+
+  function tableCopyGroupReceipts(board, userId, id) {
+    const first = tableCopyReceipt(board, userId, tableCopyGroupMemberId(id, 0), id);
+    if (!first) return null;
+    const { groupSize, action, commandDigest } = first.proof;
+    if (!Number.isInteger(groupSize) || groupSize < 2 || groupSize > maximumTableCopies) throw tableCopyConflict();
+    return Array.from({ length: groupSize }, (_, index) => {
+      const receipt = index === 0 ? first : tableCopyReceipt(board, userId, tableCopyGroupMemberId(id, index), id);
+      if (!receipt || receipt.proof.groupSize !== groupSize || receipt.proof.groupIndex !== index
+        || receipt.proof.action !== action || receipt.proof.commandDigest !== commandDigest
+        || receipt.receipt.revision !== first.receipt.revision + index) throw tableCopyConflict();
+      return receipt;
+    });
+  }
+
+  function changeIndependentTableCopyGroup(boardId, userId, value, principal) {
+    const command = tableCopyGroupInput(value);
+    const { id, draftScope, action, previousId } = command;
+    const digest = tableCopyDigest(command);
+    requireTableCopyPrincipal(userId, principal);
+    return transaction(() => {
+      let board = tableCopyBoard(boardId, userId, draftScope, principal);
+      const groupReceipt = receipts => ({ id, action, objects: receipts.map(({ objectId, generation, revision }) => ({ objectId, generation, revision })),
+        revision: receipts.at(-1).revision });
+      const replay = tableCopyGroupReceipts(board, userId, id);
+      if (replay) {
+        if (replay[0].proof.commandDigest !== digest) throw tableCopyConflict();
+        return { receipt: groupReceipt(replay.map(item => item.receipt)), commits: [] };
+      }
+      const previous = previousId ? tableCopyGroupReceipts(board, userId, previousId) : undefined;
+      const size = command.items?.length ?? previous?.length;
+      if (!size || action === 'undo' && previous?.[0].proof.action === 'undo'
+        || action === 'redo' && previous?.[0].proof.action !== 'undo') throw tableCopyConflict();
+      const commits = [], receipts = [];
+      let bytes = 0;
+      for (let index = 0; index < size; index++) {
+        const itemId = tableCopyGroupMemberId(id, index);
+        // A partial receipt can never be resumed as a new group.
+        if (tableCopyReceipt(board, userId, itemId, id)) throw tableCopyConflict();
+        const item = { id: itemId, action, draftScope, ...(action === 'copy' ? { ...command.items[index], observedRevision: command.observedRevision }
+          : { previousId: tableCopyGroupMemberId(previousId, index) }) };
+        const result = applyIndependentTableCopy(board, userId, item, { id, previousId, index, size, digest });
+        receipts.push(result.receipt);
+        commits.push({ commit: result.commit, tableTextFormat: result.tableTextFormat });
+        bytes += Buffer.byteLength(JSON.stringify({ type: 'op', ...result.commit, tableTextFormat: result.tableTextFormat }));
+        if (bytes > atomicLifecycleMessageLimit) throw invalid('La copie des grilles dépasse la taille disponible pour cette action.');
+        board = { ...board, revision: result.receipt.revision };
+      }
+      return { receipt: groupReceipt(receipts), commits };
     });
   }
 
@@ -5304,6 +5390,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     prepareWorkshopShapePaste,
     duplicateWorkshopShapeBatch,
     changeIndependentTableCopy,
+    changeIndependentTableCopyGroup,
     readImageCropSource,
     savePreparedImageCrop,
     getImageCropAction,

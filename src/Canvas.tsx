@@ -3355,7 +3355,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       const previous = dimensions.current;
       if (previous.width === width && previous.height === height && previous.ratio === ratio) return;
-      const keepHorizontalOrigin = width > previous.width && height === previous.height && current.current.preserveHorizontalOriginOnResize?.();
+      // Selecting an object can open its properties while the pointer is still
+      // down. Keep the world under that pointer stable so the panel resize
+      // cannot be interpreted as a drag on the eventual pointer-up.
+      const activeMove = activePointer.current !== null && interaction.current?.kind === 'move';
+      const keepHorizontalOrigin = height === previous.height
+        && (width > previous.width && current.current.preserveHorizontalOriginOnResize?.() || activeMove);
       if (pendingSuggestion.current) closeSuggestion();
       cancelZoneDrag.current?.();
       dimensions.current = { width, height, ratio };

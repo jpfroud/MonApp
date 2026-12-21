@@ -8,6 +8,7 @@ import { deletedObjectRecoveryWindowMs } from '../../server/deleted-objects.mjs'
 import { createStore } from '../../server/store.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { operationInput } from '../../server/validation.mjs';
+import { organizationSsoPolicySchema, organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from '../../server/organization-sso-policy.mjs';
 import { temporaryDatabase } from './support.mjs';
 
 const text = serializeTableText([['Projet', 'Coût', 'Total'], ['Alpha', '2', '4'], ['Beta', '3', '6']]);
@@ -57,10 +58,23 @@ async function fixture(t, now = Date.now) {
     sourceGeneration: generation, observedRevision: snapshot().revision, objectId: randomUUID() });
   const history = (action, previousId) => ({ id: randomUUID(), action, draftScope: scope, previousId });
   const change = (input, actor = owner) => store.changeIndependentTableCopy(board.id, actor.user.id, input, actor.principal);
+  const changeGroup = (input, actor = owner) => store.changeIndependentTableCopyGroup(board.id, actor.user.id, input, actor.principal);
+  function groupCommand(sources) {
+    return { id: randomUUID(), draftScope: scope, action: 'copy', observedRevision: snapshot().revision,
+      items: sources.map(source => ({ sourceId: source.id, sourceGeneration: readFields(source.id).generation, objectId: randomUUID() })) };
+  }
+  function addTable({ typed = true, ...changes } = {}) {
+    const table = { ...source, id: randomUUID(), x: 450, y: 120, ...changes };
+    apply({ kind: 'create', object: table });
+    if (typed) apply({ kind: 'update', objectId: table.id, expectedText: table.text, expectedTableFields: readFields(table.id),
+      patch: { text: table.text, tableFields: fields, tableRowLayout: rowLayout } });
+    return table;
+  }
   const comment = objectId => store.createComment(board.id, editor.user.id,
     { objectId, parentId: null, text: 'Commentaire concurrent' }, editor.principal);
   const setBounds = bounds => store.boardCanvasBounds.update(board.id, owner.user.id, { bounds, expectedVersion: 0, draftScope: scope }, owner.principal);
-  return { database, owner, viewer, source, formatted, apply, edit, comment, command, history, change, snapshot, readFields, archive, archiveWithoutCellFormats, setBounds,
+  return { database, owner, viewer, source, formatted, apply, edit, comment, command, history, change, changeGroup, groupCommand, addTable,
+    snapshot, readFields, archive, archiveWithoutCellFormats, setBounds,
     prune() { store.pruneDeletedObjects(); },
     restart(factory = createStore) { store.close(); store = factory(database.path, {}, {}, { now }); } };
 }
@@ -181,4 +195,212 @@ test('an expired undo releases the copied sidecars and retains the replay receip
   } finally { sql.close(); }
   assert.equal(f.snapshot().revision, revision);
   assert.deepEqual(f.change(undo), { receipt });
+});
+
+test('a group copies two autonomous grids and their independently typed and rich cell states as one reversible receipt', async t => {
+  const f = await fixture(t);
+  const other = f.addTable();
+  const before = f.archive();
+  const command = f.groupCommand([f.source, other]);
+  const copied = f.changeGroup(command);
+  const objects = command.items.map((item, index) => ({ objectId: item.objectId, generation: before.revision + index + 1, revision: before.revision + index + 1 }));
+  assert.deepEqual(copied.receipt, { id: command.id, action: 'copy', objects, revision: before.revision + 2 });
+  assert.equal(copied.commits.length, 2);
+  for (const [index, item] of copied.commits.entries()) {
+    const source = [f.source, other][index], objectId = objects[index].objectId;
+    assert.deepEqual(item.commit.op.object, { ...source, id: objectId, x: source.x + 28, y: source.y + 28, locked: false });
+    assert.deepEqual(f.readFields(objectId), { generation: objects[index].generation, fields, rowLayout });
+  }
+  assert.deepEqual(copied.commits[0].tableTextFormat, f.formatted.tableTextFormat);
+  assert.equal(copied.commits[1].tableTextFormat, undefined);
+  const staged = f.archive();
+  assert.equal(staged.revision, before.revision + 2);
+  assert.deepEqual(f.changeGroup(command), { receipt: copied.receipt, commits: [] });
+  assert.throws(() => f.changeGroup({ ...command, items: command.items.toReversed() }), { code: 'table_copy_changed' });
+  assert.deepEqual(f.archive(), staged);
+  const undo = f.history('undo', command.id);
+  const removed = f.changeGroup(undo);
+  assert.deepEqual(removed.receipt.objects, objects.map((item, index) => ({ ...item, revision: staged.revision + index + 1 })));
+  assert.deepEqual(f.snapshot().objects, before.objects);
+  assert.deepEqual(f.changeGroup(undo), { receipt: removed.receipt, commits: [] });
+  assert.throws(() => f.changeGroup(f.history('undo', command.id)), { code: 'table_copy_changed' });
+  const redo = f.history('redo', undo.id);
+  const restored = f.changeGroup(redo);
+  assert.deepEqual(restored.receipt.objects, objects.map((item, index) => ({
+    objectId: item.objectId, generation: staged.revision + 3 + index, revision: staged.revision + 3 + index,
+  })));
+  assert.deepEqual(f.snapshot().objects, staged.objects);
+  assert.deepEqual(f.archive().tableTextFormats, staged.tableTextFormats);
+  assert.deepEqual(f.changeGroup(redo), { receipt: restored.receipt, commits: [] });
+  assert.throws(() => f.changeGroup(f.history('redo', undo.id)), { code: 'table_copy_changed' });
+  // Neither a single receipt nor a group member identifier can be repackaged.
+  const single = f.command();
+  f.change(single);
+  assert.throws(() => f.changeGroup(f.history('undo', single.id)), { code: 'table_copy_changed' });
+  assert.throws(() => f.change(f.history('undo', restored.commits[0].commit.op.id)), { code: 'table_copy_changed' });
+});
+
+test('an invalid source, a sidecar failure or a concurrent change on one clone rolls back the complete group', async t => {
+  const f = await fixture(t);
+  const second = f.addTable({ locked: true, typed: false });
+  const locked = f.archive();
+  const command = f.groupCommand([f.source, second]);
+  assert.throws(() => f.changeGroup(command), { code: 'table_copy_changed' });
+  assert.deepEqual(f.archive(), locked);
+  assert.throws(() => f.changeGroup(command, f.viewer), { code: 'forbidden' });
+  assert.throws(() => f.changeGroup(command, { ...f.owner, principal: { ...f.owner.principal, accountPins: [] } }), { code: 'table_copy_account_changed' });
+  assert.throws(() => f.changeGroup({ ...command, draftScope: randomUUID() }), { code: 'write_scope_changed' });
+  assert.throws(() => f.changeGroup({ ...command, items: [command.items[0], command.items[0]] }), { code: 'invalid_request' });
+  assert.throws(() => f.changeGroup({ ...command, items: [command.items[0]] }), { code: 'invalid_request' });
+  assert.throws(() => f.changeGroup({ ...command, items: Array.from({ length: 17 }, () => command.items[0]) }), { code: 'invalid_request' });
+  assert.throws(() => f.changeGroup({ ...command, items: [{ ...command.items[0], unsolicited: true }, command.items[1]] }), { code: 'invalid_request' });
+  f.apply({ kind: 'update', objectId: second.id, patch: { locked: false } });
+  const eligible = f.archive();
+  const valid = f.groupCommand([second, f.source]);
+  const db = new DatabaseSync(f.database.path);
+  try {
+    db.exec(`CREATE TRIGGER fail_group_cell BEFORE INSERT ON board_rich_table_cells
+      BEGIN SELECT RAISE(ABORT, 'echec_synthetique_lot'); END`);
+    assert.throws(() => f.changeGroup(valid), { message: 'echec_synthetique_lot' });
+    assert.deepEqual(f.archive(), eligible);
+    for (const { objectId } of valid.items) assert.throws(() => f.readFields(objectId), { code: 'table_not_found' });
+    db.exec('DROP TRIGGER fail_group_cell');
+  } finally { db.close(); }
+  const result = f.changeGroup(valid);
+  assert.equal(result.receipt.revision, eligible.revision + 2);
+  f.apply({ kind: 'update', objectId: valid.items[1].objectId, patch: { x: 99 } });
+  const changed = f.archive();
+  assert.throws(() => f.changeGroup(f.history('undo', valid.id)), { code: 'table_copy_changed' });
+  assert.deepEqual(f.archive(), changed);
+  assert.deepEqual(f.changeGroup(valid), { receipt: result.receipt, commits: [] });
+});
+
+test('group receipts prevent older single-copy history from removing or restoring any member', { skip: !predecessor }, async t => {
+  const f = await fixture(t);
+  const { createStore: previous } = await import(pathToFileURL(resolve(predecessor)).href);
+  const second = f.addTable({ typed: false });
+  const command = f.groupCommand([f.source, second]);
+  const copied = f.changeGroup(command);
+  const staged = f.archive();
+  f.restart(previous);
+  assert.deepEqual(f.archive(), staged);
+  for (const { commit } of copied.commits) {
+    assert.throws(() => f.change(f.history('undo', commit.op.id)), { code: 'table_copy_changed' });
+  }
+  // Historical single-copy commands are still recognized and reversible.
+  const ordinary = f.command();
+  const single = f.change(ordinary);
+  assert.equal(single.receipt.objectId, ordinary.objectId);
+  f.change(f.history('undo', ordinary.id));
+  f.restart();
+  assert.deepEqual(f.changeGroup(command), { receipt: copied.receipt, commits: [] });
+  const undo = f.history('undo', command.id), removed = f.changeGroup(undo);
+  f.restart(previous);
+  for (const { commit } of removed.commits) {
+    assert.throws(() => f.change(f.history('redo', commit.op.id)), { code: 'table_copy_changed' });
+  }
+  assert.equal(f.snapshot().objects.length, 2);
+  f.restart();
+  const redo = f.history('redo', undo.id), restored = f.changeGroup(redo);
+  assert.deepEqual(restored.receipt.objects.map(object => object.objectId), copied.receipt.objects.map(object => object.objectId));
+  const result = f.archive();
+  f.restart(previous);
+  assert.deepEqual(f.archive(), result);
+  assert.deepEqual(result.tableTextFormats, staged.tableTextFormats);
+});
+
+test('one missing recovery or receipt never permits a partial group restore or replay', async t => {
+  const f = await fixture(t);
+  const second = f.addTable();
+  const copy = f.groupCommand([f.source, second]);
+  const created = f.changeGroup(copy);
+  const undo = f.history('undo', copy.id);
+  const removed = f.changeGroup(undo);
+  const before = f.archive();
+  const db = new DatabaseSync(f.database.path);
+  try {
+    // A previous retention pass may leave only some members' recoveries.
+    db.prepare('DELETE FROM board_table_copy_recovery WHERE object_id = ?').run(copy.items[1].objectId);
+    assert.throws(() => f.changeGroup(f.history('redo', undo.id)), { code: 'table_copy_expired' });
+    assert.deepEqual(f.archive(), before);
+    for (const { objectId } of copy.items) assert.throws(() => f.readFields(objectId), { code: 'table_not_found' });
+    assert.deepEqual(f.changeGroup(undo), { receipt: removed.receipt, commits: [] });
+    // A broken group journal is never interpreted as an incomplete upload.
+    db.prepare('DELETE FROM board_operations WHERE operation_id = ?').run(created.commits[1].commit.op.id);
+    assert.throws(() => f.changeGroup(copy), { code: 'table_copy_changed' });
+    assert.deepEqual(f.archive(), before);
+  } finally { db.close(); }
+});
+
+test('the 16-grid cohort preserves every member through one confirmed undo and redo', async t => {
+  const f = await fixture(t);
+  const sources = [f.source, ...Array.from({ length: 15 }, (_, index) => f.addTable({ typed: false, x: 450 + index * 30 }))];
+  const command = f.groupCommand(sources);
+  const before = f.snapshot(), created = f.changeGroup(command);
+  assert.equal(created.receipt.objects.length, 16);
+  assert.equal(created.receipt.revision, before.revision + 16);
+  const undo = f.history('undo', command.id);
+  const removed = f.changeGroup(undo);
+  assert.equal(removed.receipt.revision, before.revision + 32);
+  assert.deepEqual(f.snapshot().objects, before.objects);
+  const redo = f.history('redo', undo.id);
+  const restored = f.changeGroup(redo);
+  assert.equal(restored.receipt.revision, before.revision + 48);
+  assert.deepEqual(restored.receipt.objects.map(object => object.objectId), created.receipt.objects.map(object => object.objectId));
+  assert.deepEqual(f.changeGroup(redo), { receipt: restored.receipt, commits: [] });
+  assert.equal(f.snapshot().objects.length, 32);
+});
+
+test('a grouped grid receipt rechecks the verified SSO principal even on an exact replay', async t => {
+  const database = await temporaryDatabase();
+  t.after(database.close);
+  const created = Math.floor(Date.now() / 1000) * 1000, expires = created + 600_000;
+  const originalHash = '1'.repeat(64), sessionHash = '2'.repeat(64);
+  const issuer = 'https://identity.example.test/oidc', subject = 'fixture-owner';
+  const profile = { issuer, fingerprint: organizationSsoProfileFingerprint({ issuer, publicOrigin: 'https://boards.example.test', clientId: 'fixture-board' }) };
+  let owner, board, organization, now = created;
+  const grids = [0, 420].map(x => ({ id: randomUUID(), type: 'table', x, y: 0, w: 360, h: 220, text }));
+  const bootstrap = createStore(database.path);
+  try {
+    owner = bootstrap.createUser('Propriétaire de recette', 'gestionnaire-grille@example.test', 'fixture-unused');
+    organization = bootstrap.organizations.create(owner.id, 'Organisation de recette');
+    const space = bootstrap.organizations.createSpace(organization.id, owner.id, 'Espace de recette');
+    board = bootstrap.importBoard(owner.id, 'Grilles protégées', grids, {
+      placement: { organizationId: organization.id, spaceId: space.id }, auditType: 'board.created',
+    });
+    bootstrap.replaceSession(null, originalHash, owner.id, created, expires, 'password');
+  } finally { bootstrap.close(); }
+  const sql = new DatabaseSync(database.path);
+  try {
+    sql.exec(organizationSsoPolicySchema);
+    sql.prepare(`INSERT INTO organization_sso_policies
+      (organization_id,enforced,issuer,profile_fingerprint,minimum_auth_time,max_auth_age_seconds) VALUES (?,1,?,?,?,120)`)
+      .run(organization.id, issuer, profile.fingerprint, created / 1000);
+    sql.prepare('INSERT INTO oidc_identities (issuer, subject, user_id, linked_at) VALUES (?, ?, ?, ?)')
+      .run(issuer, subject, owner.id, new Date(created).toISOString());
+  } finally { sql.close(); }
+  const store = createStore(database.path, undefined, undefined, undefined, {
+    organizationSsoProfile: profile, organizationSsoRuntime: true, organizationSsoNow: () => now,
+  });
+  try {
+    assert.ok(store.replaceVerifiedOidcSession(originalHash, sessionHash, owner.id, created, expires, {
+      issuer, authTime: created / 1000, verifiedAt: created, profileFingerprint: profile.fingerprint,
+      subjectFingerprint: organizationSsoSubjectFingerprint(issuer, subject),
+    }));
+    const principal = { kind: 'member', accountId: owner.id, sessionHash, accountPins: [owner.id] };
+    const snapshot = store.liveAdmission(board.id, principal).snapshot;
+    const command = { id: randomUUID(), action: 'copy', draftScope: snapshot.draftScope, observedRevision: snapshot.revision,
+      items: grids.map(grid => ({ sourceId: grid.id, objectId: randomUUID(), sourceGeneration: store.readTableFields(board.id, owner.id, grid.id, principal).generation })) };
+    assert.ok(command.items.every(item => item.sourceGeneration < 0), 'Imported grids retain their earlier negative creation generations');
+    const change = (input, actor = principal) => store.changeIndependentTableCopyGroup(board.id, owner.id, input, actor);
+    assert.throws(() => change(command, { ...principal, sessionHash: originalHash }), { code: 'unauthorized' });
+    const result = change(command);
+    assert.equal(result.receipt.revision, snapshot.revision + 2);
+    assert.deepEqual(change(command), { receipt: result.receipt, commits: [] });
+    now += 121_000;
+    assert.throws(() => change(command), { code: 'organization_sso_required' });
+    assert.throws(() => change({ id: randomUUID(), draftScope: snapshot.draftScope, action: 'undo', previousId: command.id }), { code: 'organization_sso_required' });
+    now = created;
+    assert.equal(store.liveAdmission(board.id, principal).snapshot.revision, result.receipt.revision);
+  } finally { store.close(); }
 });

@@ -18,7 +18,7 @@ import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
 import { stickyReactionCountsInput, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
-import { canComment, canEdit } from './store.mjs';
+import { canComment, canEdit, maximumTableCopies } from './store.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
   coordinate, diagramMoveOperationInput, documentMergeOperationInput, frameDropBatchInput, frameDropBatchType,
   identifier, imageSizeBatchInput, invalid, operationInput, pictogramColorOperationInput, RequestError, requireRecord, requiredText,
@@ -200,6 +200,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.connectionStyleBatches && { connectionStyleBatches: true }),
       ...(client.layerStepBatches && { layerStepBatches: true }),
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
+      ...(client.tableIndependentCopyPrincipal && client.tableIndependentCopyBatches && { tableIndependentCopyBatches: true }),
       prototypeBranchAnd: true,
       objectTypeConversions: true, shapeRotation: true, labelRotation: true,
       ...(client.presentationOutline && { presentationOutline: true }),
@@ -1220,21 +1221,33 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   function receiveIndependentTableCopy(client, input, byteLength) {
     const principal = client.tableIndependentCopyPrincipal;
-    if (!principal || byteLength > 2048 || Object.keys(input).length !== 2) throw invalid('Copie de grille incompatible avec cette connexion.');
+    const group = input.type === 'table-independent-copy-group';
+    if (!principal || group && !client.tableIndependentCopyBatches || byteLength > (group ? 64 * 1024 : 2048)
+      || Object.keys(input).length !== 2) throw invalid('Copie de grille incompatible avec cette connexion.');
     if (client.room.privateRoundActive || client.room.breakoutSession || client.room.sharedPresentation) {
       throw new RequestError(409, 'table_copy_workshop_unavailable', 'Quittez l’atelier ou la présentation avant de dupliquer cette grille.');
     }
     requireEditor(client);
     const command = requireRecord(input.command);
+    if (group) {
+      // The exact history cohort is only known from its durable receipts. Charge
+      // the maximum group size against the existing atomic-write budget.
+      if (client.atomicOperations + maximumTableCopies > atomicOperationLimit) {
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+      }
+      client.atomicOperations += maximumTableCopies;
+    }
     writeScope(client, identifier(command.draftScope));
     flushCanvasWrites();
-    const { commit, receipt, tableTextFormat } = store.changeIndependentTableCopy(client.boardId, client.session.user.id, command, principal);
-    if (commit) {
+    const result = group ? store.changeIndependentTableCopyGroup(client.boardId, client.session.user.id, command, principal)
+      : store.changeIndependentTableCopy(client.boardId, client.session.user.id, command, principal);
+    const commits = group ? result.commits : result.commit ? [{ commit: result.commit, tableTextFormat: result.tableTextFormat }] : [];
+    for (const { commit, tableTextFormat } of commits) {
       const richCell = tableTextFormat && { format: tableTextFormat };
       commitOperation(client.room, commit, undefined, false, richCell);
     }
     flushOperations(client.room);
-    send(client, JSON.stringify({ type: 'table-independent-copy-ack', receipt }));
+    send(client, JSON.stringify({ type: group ? 'table-independent-copy-group-ack' : 'table-independent-copy-ack', receipt: result.receipt }));
   }
 
   function sendOperationError(client, error, opId, batchId) {
@@ -1415,7 +1428,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (raw.length > laserMessageLimit) throw invalid('Message du pointeur invalide.');
         return clearLaser(client, time);
       }
-      if (input.type === 'table-independent-copy') {
+      if (input.type === 'table-independent-copy' || input.type === 'table-independent-copy-group') {
         opId = identifier(input.command?.id);
         return receiveIndependentTableCopy(client, input, raw.length);
       }
@@ -1589,6 +1602,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const stickyStyleBatches = url.searchParams.getAll('stickyStyleBatches');
       const layerStepBatches = url.searchParams.getAll('layerStepBatches');
       const tableIndependentCopies = url.searchParams.getAll('tableIndependentCopies');
+      const tableIndependentCopyBatches = url.searchParams.getAll('tableIndependentCopyBatches');
       const canUseWorkshopTools = accounts.length === 1 && workshopTools.length === 1 && workshopTools[0] === '1';
       const presentationVeil = url.searchParams.getAll('presentationVeil');
       const presentationComments = url.searchParams.getAll('presentationComments');
@@ -1679,6 +1693,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         stickyClearBatches: lists && links && stickyClearBatches.length === 1 && stickyClearBatches[0] === '1',
         stickyStyleBatches: accounts.length === 1 && stickyStyleBatches.length === 1 && stickyStyleBatches[0] === '1',
         layerStepBatches: accounts.length === 1 && layerStepBatches.length === 1 && layerStepBatches[0] === '1',
+        tableIndependentCopyBatches: accounts.length === 1 && tableIndependentCopyBatches.length === 1 && tableIndependentCopyBatches[0] === '1',
         tableIndependentCopyPrincipal: cellLists && cellLinks && tableIndependentCopies.length === 1 && tableIndependentCopies[0] === '1'
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         visitorCommentPrincipal: visitorComments && accounts.length === 1

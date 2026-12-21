@@ -454,6 +454,18 @@ export type TableIndependentCopyCommand = { id: string; draftScope: string } & (
   | { action: 'undo' | 'redo'; previousId: string }
 );
 
+export type TableIndependentCopyGroupCommand = { id: string; draftScope: string } & (
+  | { action: 'copy'; observedRevision: number; items: { sourceId: string; sourceGeneration: number; objectId: string }[] }
+  | { action: 'undo' | 'redo'; previousId: string }
+);
+
+export interface TableIndependentCopyGroupReceipt {
+  id: string;
+  action: TableIndependentCopyCommand['action'];
+  objects: { objectId: string; generation: number; revision: number }[];
+  revision: number;
+}
+
 export interface TableIndependentCopyReceipt {
   id: string;
   action: TableIndependentCopyCommand['action'];
@@ -477,7 +489,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     stickyClearBatches?: true;
     stickyTagBatches?: true;
     stickyAppearanceBatches?: true;
-    tableIndependentCopies?: true;
+    tableIndependentCopies?: true; tableIndependentCopyBatches?: true;
     objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
@@ -495,6 +507,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'ops'; operations: CommittedOperation[] }
   | { type: 'ack'; opId: string; revision: number; richTextTargetCurrent?: boolean; richCellTargetCurrent?: boolean; richCellPreviousRevision?: number; textBackgroundTargetCurrent?: boolean }
   | { type: 'table-independent-copy-ack'; receipt: TableIndependentCopyReceipt }
+  | { type: 'table-independent-copy-group-ack'; receipt: TableIndependentCopyGroupReceipt }
   | { type: 'presence'; peers: Presence[] }
   | { type: 'cursor-chat-policy'; epoch: string | null }
   | { type: 'cursor-chat'; updates: CursorChatUpdate[]; removed: string[] }

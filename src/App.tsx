@@ -157,7 +157,7 @@ import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyTypographyField, Tool, User, ZonePlacementKind } from './model';
 import { applyBoardObjectPatch, connectionStyleFields, stickyStyleFields, type ConnectionStyleWitness, type StickyStyleWitness } from './model';
 import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCommentPin, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasSelectionFocusRequest, CanvasTextLinkRange, FrameDropGuard,
-  TableIndependentCopyCommand, TableIndependentCopyReceipt } from './model';
+  TableIndependentCopyCommand, TableIndependentCopyReceipt, TableIndependentCopyGroupCommand, TableIndependentCopyGroupReceipt } from './model';
 import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat, type BoardRichTextFamily } from '../server/board-rich-text.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
@@ -1811,7 +1811,7 @@ interface HistoryEntry {
   connectorAttachment?: { requestId: string; draftScope: string; connectorId: string };
   stickyLockBatch?: Omit<StickyLockBatchInput, 'requestId' | 'observedRevision'>;
   stickyUnlockAll?: { draftScope: string; requestId: string };
-  tableIndependentCopy?: { draftScope: string; requestId: string; objectId: string };
+  tableIndependentCopy?: { draftScope: string; requestId: string; objectIds: string[] };
   pictogramSeries?: PictogramSeries;
   imageCrop?: { draftScope: string; requestId: string; objectId: string };
   workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number; mixed?: true; paste?: true };
@@ -1827,8 +1827,8 @@ type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; 
 type SelectionLockAttempt = { input: StickyLockBatchInput; order: number; history?: HistoryEntry; direction?: 'undo' | 'redo' };
 type ConversionAttempt = { input: BoardObjectConversionInput; order: number; options: ConversionOptions };
 type TableIndependentCopyAttempt = {
-  command: TableIndependentCopyCommand;
-  objectId: string;
+  command: TableIndependentCopyCommand | TableIndependentCopyGroupCommand;
+  objectIds: string[];
   order: number;
   history?: HistoryEntry;
   selection: object;
@@ -2053,6 +2053,7 @@ interface SyncState {
   stickyClearBatches: boolean;
   stickyStyleBatches: boolean;
   tableIndependentCopies: boolean;
+  tableIndependentCopyBatches: boolean;
   objectTypeConversions: boolean;
   objectShapeConversions: boolean;
   objectShapeConversionTargets: boolean;
@@ -3623,7 +3624,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const tableCopyAttempt = useRef<TableIndependentCopyAttempt | undefined>(undefined);
   const tableCopyLookup = useRef<AbortController | undefined>(undefined);
   const [tableCopyBusy, setTableCopyBusy] = useState(false);
-  const tableCopyReply = useRef<(result: TableIndependentCopyReceipt | { code: string; message: string }) => void>(() => {});
+  const tableCopyReply = useRef<(result: TableIndependentCopyReceipt | TableIndependentCopyGroupReceipt | { code: string; message: string }) => void>(() => {});
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
   const [dialog, setDialog] = useState<DialogMode | 'sticky-unlock-all' | 'facilitator-lock' | 'facilitator-batch' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
@@ -4149,7 +4150,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false, selectionLockBatches: false, facilitatorLockBatches: false, parentAreas: false, parentAreaOutline: false,
     pictogramColors: false, pictogramSeries: new Map(),
-    stickyUnlockAll: false, imageSizeBatches: false, layerStepBatches: false, stickyClearBatches: false, stickyStyleBatches: false, tableIndependentCopies: false,
+    stickyUnlockAll: false, imageSizeBatches: false, layerStepBatches: false, stickyClearBatches: false, stickyStyleBatches: false, tableIndependentCopies: false, tableIndependentCopyBatches: false,
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
@@ -5053,6 +5054,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       state.stickyStyleBatches = false;
       state.mindMapRichFontBatches = false;
       state.tableIndependentCopies = false;
+      state.tableIndependentCopyBatches = false;
       state.objectTypeConversions = false;
       state.objectShapeConversions = false;
       state.objectShapeConversionTargets = false;
@@ -5144,7 +5146,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         canvasBounds: '1',
         workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
         stickyLockBatches: '1', selectionLockBatches: '1', facilitatorLockBatches: '1', facilitatorLockV3Release: '1', facilitatorLockV3Placement: '1', stickyClearBatches: '1', stickyStyleBatches: '1', parentAreas: '1', parentAreaOutline: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
-        tableIndependentCopies: '1',
+        tableIndependentCopies: '1', tableIndependentCopyBatches: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
         textBackgrounds: '1', textResize: '1',
@@ -5418,6 +5420,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.stickyStyleBatches = false;
         state.mindMapRichFontBatches = false;
         state.tableIndependentCopies = false;
+        state.tableIndependentCopyBatches = false;
         state.objectTypeConversions = false;
         state.objectShapeConversions = false;
         state.objectShapeConversionTargets = false;
@@ -5740,9 +5743,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             state.layerStepBatches = data.layerStepBatches === true;
             state.tableIndependentCopies = data.tableIndependentCopies === true;
-            if (!state.tableIndependentCopies) {
-              setUndoHistory(entries => entries.filter(entry => !entry.tableIndependentCopy));
-              setRedoHistory(entries => entries.filter(entry => !entry.tableIndependentCopy));
+            state.tableIndependentCopyBatches = state.tableIndependentCopies && data.tableIndependentCopyBatches === true;
+            if (!state.tableIndependentCopyBatches) {
+              const supported = (entry: HistoryEntry) => !entry.tableIndependentCopy
+                || state.tableIndependentCopies && entry.tableIndependentCopy.objectIds.length === 1;
+              setUndoHistory(entries => entries.filter(supported));
+              setRedoHistory(entries => entries.filter(supported));
             }
             state.objectTypeConversions = data.objectTypeConversions === true;
             state.objectShapeConversions = data.objectShapeConversions === true;
@@ -6274,6 +6280,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             break;
           }
           case 'table-independent-copy-ack':
+          case 'table-independent-copy-group-ack':
             if (data.receipt?.id === tableCopyAttempt.current?.command.id) tableCopyReply.current(data.receipt);
             break;
           case 'error':
@@ -8393,18 +8400,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const sendTableCopy = useCallback((attempt: TableIndependentCopyAttempt) => {
     const connection = socket.current;
-    if (!connection || tableCopyScope() !== attempt.command.draftScope) return;
+    const group = attempt.objectIds.length > 1;
+    if (!connection || tableCopyScope() !== attempt.command.draftScope || group && !sync.tableIndependentCopyBatches) return;
     attempt.connection = connection;
     window.clearTimeout(attempt.timer);
     setTableCopyBusy(true);
-    connection.send(JSON.stringify({ type: 'table-independent-copy', command: attempt.command }));
+    connection.send(JSON.stringify({ type: group ? 'table-independent-copy-group' : 'table-independent-copy', command: attempt.command }));
     attempt.timer = window.setTimeout(() => {
       if (tableCopyAttempt.current !== attempt) return;
       attempt.timer = undefined;
       setTableCopyBusy(false);
       setNotice('La copie attend une confirmation. Réessayez la même commande.');
     }, 6500);
-  }, [tableCopyScope]);
+  }, [sync, tableCopyScope]);
 
   useLayoutEffect(() => {
     tableCopyReply.current = result => {
@@ -8420,13 +8428,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setNotice(result.message);
         return;
       }
-      if (result.action !== action || result.objectId !== attempt.objectId || !Number.isSafeInteger(result.generation)
+      const objects = 'objects' in result ? result.objects : [result];
+      if (result.action !== action || ('objects' in result) !== (attempt.objectIds.length > 1)
+        || !Array.isArray(objects) || objects.length !== attempt.objectIds.length
+        || objects.some((object, index) => !object || object.objectId !== attempt.objectIds[index] || !Number.isSafeInteger(object.generation)
+          || !Number.isSafeInteger(object.revision) || object.revision !== result.revision - objects.length + index + 1)
         || !Number.isSafeInteger(result.revision) || result.revision > sync.revision) {
         setNotice('La copie n’a pas pu être confirmée.');
         return;
       }
       const entry: HistoryEntry = { order: attempt.order, undo: [], redo: [], atomic: false, afterRevision: result.revision,
-        tableIndependentCopy: { draftScope, requestId: result.id, objectId: result.objectId } };
+        tableIndependentCopy: { draftScope, requestId: result.id, objectIds: attempt.objectIds } };
       if (action === 'undo') {
         setUndoHistory(entries => entries.filter(item => item !== attempt.history));
         if (sync.historyOrder === attempt.order) setRedoHistory(entries => [...entries, entry]);
@@ -8434,8 +8446,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
         if (action === 'redo') setRedoHistory(entries => entries.filter(item => item !== attempt.history));
         else if (sync.historyOrder === attempt.order) setRedoHistory([]);
-        if (selectionContext.current === attempt.selection && sync.objects.has(result.objectId)) {
-          onSelection([result.objectId]);
+        if (selectionContext.current === attempt.selection && attempt.objectIds.every(id => sync.objects.has(id))) {
+          onSelection(attempt.objectIds);
           setTool('select');
         }
       }
@@ -8445,7 +8457,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => {
     const attempt = tableCopyAttempt.current;
     if (!attempt || status !== 'live') return;
-    if (!sync.tableIndependentCopies || sync.draftScope !== attempt.command.draftScope || sync.terminal) clearTableCopyAttempt();
+    if (!sync.tableIndependentCopies || attempt.objectIds.length > 1 && !sync.tableIndependentCopyBatches
+      || sync.draftScope !== attempt.command.draftScope || sync.terminal) clearTableCopyAttempt();
     else if (attempt.connection !== socket.current) sendTableCopy(attempt);
   }, [clearTableCopyAttempt, sendTableCopy, status, sync]);
   useEffect(() => () => {
@@ -8453,9 +8466,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     window.clearTimeout(tableCopyAttempt.current?.timer);
   }, []);
 
-  const changeTableIndependentCopy = useCallback(async (action: TableIndependentCopyCommand['action'], objectId: string, history?: HistoryEntry) => {
+  const changeTableIndependentCopy = useCallback(async (action: TableIndependentCopyCommand['action'], objectIds: string[], history?: HistoryEntry) => {
     const scope = tableCopyScope();
-    if (!scope || (history && history.tableIndependentCopy?.draftScope !== scope)) {
+    const group = objectIds.length > 1;
+    if (!scope || group && !sync.tableIndependentCopyBatches || (history && history.tableIndependentCopy?.draftScope !== scope)) {
       setNotice('La copie indépendante est disponible sur un tableau en édition avec un serveur compatible.');
       return;
     }
@@ -8467,22 +8481,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     const base = { id: crypto.randomUUID(), draftScope: scope };
     const selection = selectionContext.current;
-    const begin = (command: TableIndependentCopyCommand, target: string) => {
+    const begin = (command: TableIndependentCopyCommand | TableIndependentCopyGroupCommand, targets: string[]) => {
       const order = action === 'undo' ? sync.historyOrder : ++sync.historyOrder;
-      const attempt = { command, objectId: target, selection, order, history };
+      const attempt = { command, objectIds: targets, selection, order, history };
       tableCopyAttempt.current = attempt;
       sendTableCopy(attempt);
     };
     if (action !== 'copy') {
-      if (history?.tableIndependentCopy && !sync.pendingByObject.has(objectId)) {
-        begin({ ...base, action, previousId: history.tableIndependentCopy.requestId }, objectId);
+      if (history?.tableIndependentCopy && !objectIds.some(id => sync.pendingByObject.has(id))) {
+        begin({ ...base, action, previousId: history.tableIndependentCopy.requestId }, objectIds);
       }
       return;
     }
-    const source = sync.objects.get(objectId);
-    if (source?.type !== 'table' || source.locked || source.frameParentId != null || source.groupId != null
-      || linkedCopyIds.has(objectId) || sync.pendingByObject.has(objectId)) {
-      setNotice('Sélectionnez une grille autonome et déverrouillée.');
+    const sources = objectIds.map(id => sync.objects.get(id));
+    if (!sources.length || sources.length > 16 || sources.some((source, index) => source?.type !== 'table' || source.locked
+      || source.frameParentId != null || source.groupId != null || linkedCopyIds.has(objectIds[index]) || sync.pendingByObject.has(objectIds[index]))) {
+      setNotice('Sélectionnez jusqu’à 16 grilles autonomes et déverrouillées.');
       return;
     }
     const observedRevision = sync.revision;
@@ -8493,17 +8507,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     tableCopyLookup.current = controller;
     setTableCopyBusy(true);
     try {
-      const value = await request<unknown>(`/boards/${encodeURIComponent(initialBoard.id)}/table-fields/${encodeURIComponent(objectId)}`,
-        'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(6500)]), { 'X-MonApp-Account': user.id });
-      const fields = normalizeTableFieldState(value);
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(6500)]);
+      const fields = await Promise.all(objectIds.map(async id => normalizeTableFieldState(await request<unknown>(
+        `/boards/${encodeURIComponent(initialBoard.id)}/table-fields/${encodeURIComponent(id)}`,
+        'GET', undefined, signal, { 'X-MonApp-Account': user.id }))));
       if (controller.signal.aborted || tableCopyScope() !== scope || socket.current !== connection
         || privateRoundEpoch.current !== roundEpoch || replication.current.epoch !== replicationEpoch) return;
-      if (!fields || sync.objects.get(objectId) !== source || sync.pendingByObject.has(objectId)) {
-        setNotice('La grille a changé. Sélectionnez de nouveau la grille.');
+      if (selectionContext.current !== selection || fields.some((field, index) => !field || sync.objects.get(objectIds[index]) !== sources[index]
+        || sync.pendingByObject.has(objectIds[index]))) {
+        setNotice('La sélection a changé. Sélectionnez de nouveau les grilles.');
         return;
       }
-      const target = crypto.randomUUID();
-      begin({ ...base, action, sourceId: objectId, sourceGeneration: fields.generation, observedRevision, objectId: target }, target);
+      const items = objectIds.map((sourceId, index) => ({ sourceId, sourceGeneration: fields[index]!.generation, objectId: crypto.randomUUID() }));
+      const targets = items.map(item => item.objectId);
+      if (group) begin({ ...base, action, observedRevision, items }, targets);
+      else begin({ ...base, action, observedRevision, ...items[0] }, targets);
     } catch (error) {
       if (!controller.signal.aborted) setNotice(errorText(error));
     } finally {
@@ -9280,7 +9298,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
     if (entry.stickyLockBatch) { changeStickyLockHistory(entry, 'undo'); return; }
     if (entry.stickyUnlockAll) { void changeStickyUnlockAll('undo', entry); return; }
-    if (entry.tableIndependentCopy) { void changeTableIndependentCopy('undo', entry.tableIndependentCopy.objectId, entry); return; }
+    if (entry.tableIndependentCopy) { void changeTableIndependentCopy('undo', entry.tableIndependentCopy.objectIds, entry); return; }
     if (entry.imageCrop) { void changeImageCropHistory(entry, 'undo'); return; }
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
@@ -9365,7 +9383,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if ((entry.afterRevision ?? 0) <= sync.revision) void changeStickyUnlockAll('redo', entry);
       return;
     }
-    if (entry.tableIndependentCopy) { void changeTableIndependentCopy('redo', entry.tableIndependentCopy.objectId, entry); return; }
+    if (entry.tableIndependentCopy) { void changeTableIndependentCopy('redo', entry.tableIndependentCopy.objectIds, entry); return; }
     if (entry.imageCrop) { void changeImageCropHistory(entry, 'redo'); return; }
     if (entry.gridArea) {
       if ((entry.afterRevision ?? 0) <= sync.revision) void changeGridAreaHistory(entry, 'redo');
@@ -10243,8 +10261,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const content = selection.some(object => object.type === 'frame')
       ? frameContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection;
     if (content.some(object => object.type === 'table')) {
-      if (selection.length === 1 && selection[0].type === 'table') void changeTableIndependentCopy('copy', selection[0].id);
-      else setNotice('Pour dupliquer une grille, sélectionnez-la seule.');
+      if (content.length === selection.length && selection.every(object => object.type === 'table')) {
+        void changeTableIndependentCopy('copy', selection.map(object => object.id));
+      } else setNotice('Sélectionnez uniquement les grilles autonomes pour les dupliquer ensemble.');
       return;
     }
     const sourceIds = selection.map(({ id }) => id);
