@@ -40,7 +40,7 @@ function focusColorControl(control: HTMLElement | null | undefined, preventScrol
   }
 }
 
-export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, target, propertyValue, externalTrigger, panelId, label, unavailable }: {
+export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, target, propertyValue, externalTrigger, panelId, label, unavailable, allowTransparent = false, keepTriggerFocusable = false }: {
   activeColor: string | null;
   onChoose: (color: string) => void;
   disabled?: boolean;
@@ -53,6 +53,8 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   externalTrigger?: RefObject<HTMLElement | null>;
   panelId?: string;
   unavailable?: string;
+  allowTransparent?: boolean;
+  keepTriggerFocusable?: boolean;
 }) {
   const inProperties = propertyValue !== undefined;
   const preventScroll = !inProperties && !externalTrigger;
@@ -80,8 +82,9 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
   const managed = managedColor && colors.includes(managedColor) ? managedColor : colors[0];
   const active = activeColor !== null ? boardColorName(activeColor) : undefined;
   const description = inProperties ? `Couleur actuelle ${propertyValue.toLowerCase()}.`
+    : allowTransparent && activeColor === '#00000000' ? 'Couleur transparente.'
     : active ? `Couleur actuelle ${active.toLowerCase()}.`
-    : (target === 'text' || target === 'stroke') && activeColor ? `Couleur actuelle ${activeColor}.`
+    : (target === 'text' || target === 'stroke' || allowTransparent) && activeColor ? `Couleur actuelle ${activeColor}.`
     : activeColor === null ? 'Plusieurs couleurs sont sélectionnées.' : 'Couleur personnalisée.';
   useLayoutEffect(() => {
     if (!open || disabled) {
@@ -186,13 +189,13 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
     {!externalTrigger && <button ref={button} type="button" className={inProperties ? 'sticky-color-trigger button button-secondary' : 'sticky-color-trigger'}
       aria-label={title} aria-description={unavailable ?? description}
       title={unavailable ? `${title} — ${unavailable}` : title} aria-expanded={open} aria-controls={open ? id : undefined}
-      disabled={!multiple && disabled} aria-disabled={multiple && disabled || undefined}
+      disabled={!multiple && !keepTriggerFocusable && disabled} aria-disabled={(multiple || keepTriggerFocusable) && disabled || undefined}
       onClick={() => {
         if (disabled) return;
         if (open) close();
         else setOpen(true);
       }} onKeyDown={handleKeys}>
-      {activeColor ? <span className={`sticky-color-chip${target === 'stroke' ? ' sticky-color-chip--stroke' : ''}`}
+      {activeColor ? <span className={`sticky-color-chip${target === 'stroke' ? ' sticky-color-chip--stroke' : ''}${allowTransparent && activeColor === '#00000000' ? ' sticky-color-chip--transparent' : ''}`}
         style={target === 'stroke' ? { borderColor: activeColor } : { backgroundColor: activeColor }} aria-hidden="true"/>
         : <Palette size={16} aria-hidden="true"/>}
       {inProperties && <><span>{title}</span><span className="property-color-value">{propertyValue}</span></>}
@@ -202,6 +205,8 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
       <div className="sticky-color-options">
         {!custom && <>
           <SelectionColorSwatches activeColor={activeColor} disabled={disabled} onChoose={choose}/>
+          {allowTransparent && <button type="button" className="button button-secondary sticky-color-custom-action" disabled={disabled}
+            aria-pressed={activeColor === '#00000000'} onClick={() => choose('#00000000')}>Transparent</button>}
           <button ref={moreButton} type="button" className="button button-secondary sticky-color-custom-action sticky-color-more" disabled={disabled}
             aria-expanded={more} aria-controls={more ? moreId : undefined} onClick={() => {
               if (more) closeMore();

@@ -295,6 +295,10 @@
   outline: 1px solid #53677b80;
 }
 
+.sticky-color-chip--transparent {
+  background-image: linear-gradient(135deg, transparent 44%, #bd5260 46%, #bd5260 54%, transparent 56%);
+}
+
 /* Expanded controls wrap at the width of the commands above them. */
 .selection-formatting--note :is(.sticky-colors-panel, .sticky-appearance, .selection-text-format) {
   contain: inline-size;
@@ -516,6 +520,8 @@
 
 @media (pointer: coarse) {
   .selection-formatting .frame-appearance-trigger,
+  .selection-formatting .frame-appearance__title button,
+  .selection-formatting .frame-title-visibility,
   .selection-formatting .frame-appearance button,
   .frame-appearance input[type='color'],
   .frame-appearance select {

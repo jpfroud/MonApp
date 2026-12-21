@@ -1,7 +1,9 @@
-import { useId, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { frameAppearance, type FrameAppearance as FrameStyle } from '../server/frame-appearance.mjs';
 import { useAppearanceButton } from './appearance-button';
-import { colorInput } from './canvas-object-style';
+import { canonicalFillColor, colorInput } from './canvas-object-style';
+import { StickyColorControl } from './SelectionColorSwatches';
 import type { BoardObject } from './model';
 
 const transparent = '#00000000';
@@ -17,9 +19,23 @@ export function FrameAppearance({ frame, icon, change, busy }: {
   const trigger = useRef<HTMLButtonElement>(null);
   const { bind, reset } = useAppearanceButton();
   const nativeChanges = useRef(new WeakMap<HTMLElement, typeof change>());
-  const [open, setOpen] = useState(false);
+  const [details, setDetails] = useState<'fill' | 'stroke' | 'style'>();
+  const colorChange = useRef(change);
+  const open = details === 'style';
   const style = frameAppearance(frame);
   const widths = borderWidths.includes(style.strokeWidth) ? borderWidths : [...borderWidths, style.strokeWidth].sort((a, b) => a - b);
+  function showColor(kind: 'fill' | 'stroke', next: boolean) {
+    if (next) colorChange.current = change;
+    setDetails(current => next ? kind : current === kind ? undefined : current);
+  }
+  useEffect(() => {
+    if (!details) return;
+    function closeOutside(event: MouseEvent) {
+      if (event.target instanceof Node && !trigger.current?.closest('.selection-formatting')?.contains(event.target)) setDetails(undefined);
+    }
+    document.addEventListener('click', closeOutside, true);
+    return () => document.removeEventListener('click', closeOutside, true);
+  }, [details]);
   function bindValue(patch: (value: string) => Partial<FrameStyle>) {
     function observe(event: SyntheticEvent<HTMLInputElement | HTMLSelectElement>) {
       nativeChanges.current.set(event.currentTarget, change);
@@ -36,14 +52,33 @@ export function FrameAppearance({ frame, icon, change, busy }: {
     };
   }
   return <>
+    <StickyColorControl target="shape" label="Couleur du fond de la zone" activeColor={canonicalFillColor(style.fill)} disabled={busy} allowTransparent keepTriggerFocusable
+      open={details === 'fill'} setOpen={next => showColor('fill', next)} onChoose={fill => {
+        if (canonicalFillColor(fill) !== canonicalFillColor(style.fill)) colorChange.current({ fill });
+      }}/>
+    <StickyColorControl target="stroke" label="Couleur du contour de la zone" activeColor={canonicalFillColor(style.stroke)} disabled={busy} allowTransparent keepTriggerFocusable
+      open={details === 'stroke'} setOpen={next => showColor('stroke', next)} onChoose={stroke => {
+        if (canonicalFillColor(stroke) !== canonicalFillColor(style.stroke)) colorChange.current({ stroke });
+      }}/>
+    <div className="frame-appearance__title" role="group" aria-label="Taille du titre">
+      <button type="button" aria-disabled={busy || style.fontSize <= 8} aria-label="Réduire la taille du titre" title="Réduire la taille du titre"
+        {...bind(() => { if (!busy && style.fontSize > 8) { setDetails(undefined); change({ fontSize: Math.max(8, style.fontSize - 2) }); } })}>A−</button>
+      <button type="button" aria-disabled={busy || style.fontSize >= 96} aria-label="Augmenter la taille du titre" title="Augmenter la taille du titre"
+        {...bind(() => { if (!busy && style.fontSize < 96) { setDetails(undefined); change({ fontSize: Math.min(96, style.fontSize + 2) }); } })}>A+</button>
+    </div>
+    <button className="frame-title-visibility" type="button" aria-label="Afficher le titre" title="Afficher ou masquer le titre"
+      aria-pressed={!style.frameTitleHidden} aria-disabled={busy}
+      {...bind(() => { if (!busy) { setDetails(undefined); change({ frameTitleHidden: !style.frameTitleHidden }); } })}>
+      {style.frameTitleHidden ? <EyeOff size={17} aria-hidden="true"/> : <Eye size={17} aria-hidden="true"/>}
+    </button>
     <button ref={trigger} type="button" className="frame-appearance-trigger" aria-label="Apparence de la zone"
-      title="Apparence de la zone" aria-expanded={open} aria-controls={open ? controls : undefined} onClick={() => setOpen(current => !current)}>{icon}</button>
+      title="Apparence de la zone" aria-expanded={open} aria-controls={open ? controls : undefined} onClick={() => setDetails(current => current === 'style' ? undefined : 'style')}>{icon}</button>
     {open && <div id={controls} className="frame-appearance" role="group" aria-label="Apparence de la zone" onKeyDown={event => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
       reset();
-      setOpen(false);
+      setDetails(undefined);
       trigger.current?.focus({ preventScroll: true });
     }}>
       <div className="frame-appearance__row">
@@ -71,16 +106,6 @@ export function FrameAppearance({ frame, icon, change, busy }: {
           {...bindValue(value => ({ strokeWidth: Number(value) }))}>
           {widths.map(width => <option key={width} value={width}>{width ? `${width} px` : 'Aucune'}</option>)}
         </select></label>
-      </div>
-      <div className="frame-appearance__row">
-        <button type="button" aria-pressed={!style.frameTitleHidden} disabled={busy}
-          {...bind(() => change({ frameTitleHidden: !style.frameTitleHidden }))}>Afficher le titre</button>
-        <div className="frame-appearance__title" role="group" aria-label="Taille du titre">
-          <button type="button" disabled={busy || style.fontSize <= 8} aria-label="Réduire la taille du titre"
-            {...bind(() => change({ fontSize: Math.max(8, style.fontSize - 2) }))}>A−</button>
-          <button type="button" disabled={busy || style.fontSize >= 96} aria-label="Augmenter la taille du titre"
-            {...bind(() => change({ fontSize: Math.min(96, style.fontSize + 2) }))}>A+</button>
-        </div>
       </div>
     </div>}
   </>;

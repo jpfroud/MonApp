@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { connectBoard } from '../product/support.mjs';
+import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
@@ -46,6 +47,7 @@ test('a zone keeps its content while members see the border, background and titl
     await Promise.all([observePainting(page), observePainting(reader)]);
     await Promise.all([page.goto(url), reader.goto(url)]);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await page.bringToFront();
     const readBoard = async () => (await (await reader.request.get(`/api/boards/${board.id}`)).json()).objects;
     const readFrame = async () => (await readBoard()).find(object => object.id === frame.id);
     const paint = tab => tab.evaluate(() => window.__frameAppearancePaint);
@@ -62,6 +64,24 @@ test('a zone keeps its content while members see the border, background and titl
     await expect.poll(readFrame).toMatchObject({ text: 'Suivi' });
     await expect.poll(async () => (await paint(reader)).labels.Suivi).toBeDefined();
 
+    const toolbar = page.getByRole('group', { name: 'Commandes de la sélection', exact: true });
+    const fill = button(toolbar, 'Couleur du fond de la zone');
+    const contour = button(toolbar, 'Couleur du contour de la zone');
+    await fill.press('Enter');
+    const fillPalette = toolbar.getByRole('group', { name: 'Couleur du fond de la zone', exact: true });
+    await button(fillPalette, 'Plus de couleurs').press('Enter');
+    await button(fillPalette, 'Appliquer la couleur Glacier').press('Enter');
+    await expect.poll(readFrame).toMatchObject({ fill: '#b7e5f4' });
+    await expect(fill).toBeFocused();
+    await contour.press('Enter');
+    const contourPalette = toolbar.getByRole('group', { name: 'Couleur du contour de la zone', exact: true });
+    await button(contourPalette, 'Couleur personnalisée').press('Enter');
+    const hex = contourPalette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+    await hex.fill('#345');
+    await hex.press('Enter');
+    await expect.poll(readFrame).toMatchObject({ stroke: '#334455' });
+    await expect(contour).toBeFocused();
+
     await appearance.press('Enter');
     const settings = page.getByRole('group', { name: 'Apparence de la zone', exact: true });
     await settings.getByRole('combobox', { name: 'Trait du contour', exact: true }).selectOption('dashed');
@@ -70,25 +90,107 @@ test('a zone keeps its content while members see the border, background and titl
     await expect.poll(async () => (await paint(reader)).strokes.some(stroke => stroke.width === 4 && stroke.dash.join(',') === '12,8')).toBe(true);
     await button(settings, 'Fond transparent').click();
     await expect.poll(readFrame).toMatchObject({ fill: '#00000000' });
-    await button(settings, 'Augmenter la taille du titre').click();
+    await button(settings, 'Fond transparent').press('Escape');
+    await expect(appearance).toBeFocused();
+    await button(toolbar, 'Augmenter la taille du titre').click();
     await expect.poll(async () => (await paint(reader)).labels.Suivi?.font).toContain('16px');
-    await button(settings, 'Afficher le titre').click();
+    await button(toolbar, 'Afficher le titre').click();
     await expect.poll(async () => ({ present: Boolean((await paint(reader)).labels.Suivi), hidden: (await readFrame()).frameTitleHidden }))
       .toEqual({ present: false, hidden: true });
     await expect(button(reader, 'Apparence de la zone')).toHaveCount(0);
-    await button(settings, 'Afficher le titre').press('Escape');
-    await expect(appearance).toBeFocused();
+    await expect(button(reader, 'Couleur du fond de la zone')).toHaveCount(0);
+    await expect(button(reader, 'Augmenter la taille du titre')).toHaveCount(0);
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(async () => (await paint(reader)).labels.Suivi).toBeDefined();
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(readFrame).toMatchObject({ frameTitleHidden: true, text: 'Suivi' });
     await page.reload();
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    expect(await readFrame()).toMatchObject({ ...frame, text: 'Suivi', fill: '#00000000', linePattern: 'dashed', strokeWidth: 4, fontSize: 16,
+    expect(await readFrame()).toMatchObject({ ...frame, text: 'Suivi', fill: '#00000000', stroke: '#334455', linePattern: 'dashed', strokeWidth: 4, fontSize: 16,
       frameTitleHidden: true });
     expect((await readBoard()).find(object => object.id === note.id)).toEqual(note);
+    await page.getByTestId('board-canvas').press('Escape');
+    await expect(button(page, 'Apparence de la zone')).toHaveCount(0);
     await page.getByTestId('board-canvas').dblclick({ position: { x: title.x + 270, y: title.y + 7 }, timeout: 5000 });
     await expect(editor).toHaveValue('');
     await editor.press('Escape');
   } finally { await context.close(); }
+});
+
+test('a zone palette keeps the observed field when another member changes the zone', async ({ page, baseURL }) => {
+  await registerByApi(page, 'Zone collaborative');
+  const frame = { id: randomUUID(), type: 'frame', text: 'Cadre partagé', x: -180, y: -100, w: 360, h: 220, fill: '#ffffff' };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Apparence concurrente', objects: [frame] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  await page.goto(`/?board=${board.id}#object=${frame.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const toolbar = page.getByRole('group', { name: 'Commandes de la sélection', exact: true });
+  const fill = button(toolbar, 'Couleur du fond de la zone');
+  const palette = toolbar.getByRole('group', { name: 'Couleur du fond de la zone', exact: true });
+  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const live = connectBoard(baseURL, board.id, `${session.name}=${session.value}`, [['account', user.id]]);
+  try {
+    await live.open;
+    const { draftScope, revision } = await live.next(frame => frame.type === 'snapshot');
+    await fill.press('Enter');
+    await button(palette, 'Couleur personnalisée').press('Enter');
+    const hex = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+    await hex.fill('#345');
+    const op = { id: randomUUID(), kind: 'update', objectId: frame.id, patch: { fill: '#123456' }, expectedFrameLayout: {
+      x: frame.x, y: frame.y, parentId: null, frameAppearance: { observedRevision: revision, style: { fill: '#ffffff' } },
+    } };
+    live.send({ type: 'op', draftScope, op });
+    expect((await live.next(frame => frame.op?.id === op.id || frame.opId === op.id)).revision).toBe(revision + 1);
+    await expect(fill.locator('.sticky-color-chip')).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+    await hex.fill('#345');
+    await hex.press('Enter');
+    const read = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json());
+    await expect(page.getByText('L’apparence de la zone a changé. Vérifiez le réglage avant de réessayer.', { exact: true })).toBeVisible();
+    expect((await read()).revision).toBe(revision + 1);
+    expect((await read()).objects.find(object => object.id === frame.id).fill).toBe('#123456');
+    await fill.press('Enter');
+    await button(palette, 'Appliquer la couleur Menthe').press('Enter');
+    await expect.poll(async () => (await read()).objects.find(object => object.id === frame.id).fill).toBe('#bde9e1');
+  } finally { await live.close(); }
+});
+
+test.describe('tactile', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test('the quick zone color and title commands fit a narrow canvas', async ({ page }) => {
+    await registerByApi(page, 'Zone tactile');
+    const boardId = await createBoardByApi(page, 'Zone compacte');
+    await page.goto(`/?board=${boardId}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await button(page, 'Zones').tap();
+    await button(page.getByRole('group', { name: 'Ajouter une zone', exact: true }), 'Zone en grille').tap();
+    const readBoard = async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects;
+    await expect.poll(readBoard).toMatchObject([{ type: 'frame', gridArea: { noteIds: [] } }]);
+    const [frame] = await readBoard();
+    const close = button(page, 'Fermer le volet');
+    await expect(page.getByRole('complementary', { name: 'Propriétés' })).toBeVisible();
+    await close.tap();
+    await expect(page.getByRole('complementary', { name: 'Propriétés' })).toHaveCount(0);
+    const toolbar = page.getByRole('group', { name: 'Commandes de la sélection', exact: true });
+    const fill = button(toolbar, 'Couleur du fond de la zone');
+    const title = button(toolbar, 'Augmenter la taille du titre');
+    for (const control of [fill, title, button(toolbar, 'Afficher le titre')]) {
+      await expect(control).toBeVisible();
+      const bounds = await control.boundingBox();
+      expect(bounds.height).toBeGreaterThanOrEqual(40);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+    }
+    await fill.tap();
+    const read = async () => (await readBoard()).find(object => object.id === frame.id);
+    const palette = toolbar.getByRole('group', { name: 'Couleur du fond de la zone', exact: true });
+    await button(palette, 'Transparent').tap();
+    await expect.poll(read).toMatchObject({ fill: '#00000000' });
+    await expect(fill).toHaveAttribute('aria-description', 'Couleur transparente.');
+    await fill.tap();
+    await button(palette, 'Appliquer la couleur Sable').tap();
+    await expect.poll(read).toMatchObject({ fill: '#f9e1a9' });
+    await title.tap();
+    await expect.poll(read).toMatchObject({ fontSize: 16 });
+  });
 });

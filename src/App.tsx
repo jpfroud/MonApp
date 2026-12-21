@@ -6209,6 +6209,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               if (!activeDiagram.current) setNotice(message);
               break;
             }
+            if (data.opId && isFrameAppearance(state.pending.get(data.opId))) {
+              const message = data.code === 'frame_layout_changed' || data.code === 'object_replaced'
+                ? 'L’apparence de la zone a changé. Vérifiez le réglage avant de réessayer.' : data.message;
+              finishPending(state, data.opId, undefined, message, data.code);
+              setNotice(message);
+              break;
+            }
             if (data.opId) finishPending(state, data.opId, undefined, data.message, data.code);
             setNotice(data.opId && !data.code.startsWith('card_dependency_') && !data.code.startsWith('frame_stage_') && !data.code.startsWith('synced_copy_') && !data.code.startsWith('prototype_branch_')
               && !['card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies'].includes(data.code) ? 'Une modification n’a pas pu être enregistrée.' : data.message);
@@ -12885,7 +12892,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || liveFrame?.type !== 'frame' || liveFrame.locked || linkedCopyIds.has(frame.id)
       || sync.pendingByObject.has(frame.id)) return;
     const style = frameAppearance(frame);
-    const observed = Object.fromEntries(frameAppearanceProperties.filter(key => Object.hasOwn(patch, key)).map(key => [key, style[key]]));
+    const fields = frameAppearanceProperties.filter(key => Object.hasOwn(patch, key));
+    const currentStyle = frameAppearance(liveFrame);
+    if (fields.some(key => currentStyle[key] !== style[key])) {
+      setNotice('L’apparence de la zone a changé. Vérifiez le réglage avant de réessayer.'); return;
+    }
+    const observed = Object.fromEntries(fields.map(key => [key, style[key]]));
     enqueueOperations([newOperation({ kind: 'update', objectId: frame.id, patch, expectedFrameLayout: {
       ...frameLayoutGuard(frame), frameAppearance: { observedRevision, style: observed },
     } })]);
