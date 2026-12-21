@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument } from '../../server/board-document.mjs';
-import { expectedDownloadFilename, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { expectedDownloadFilename, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -80,7 +80,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     const pasted = await clipboard(canvas, 'paste', [['text/plain', marker]]);
     expect(pasted.handled).toBe(true);
     await expect.poll(async () => (await snapshot()).objects).toMatchObject([{ type: 'text', text: marker }]);
-    const pastedProperties = editor.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const pastedProperties = await showObjectProperties(editor);
     await expect(pastedProperties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(marker);
     const before = await snapshot();
     await canvas.press('ControlOrMeta+a');

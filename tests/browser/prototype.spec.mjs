@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 import { connectBoard } from '../product/support.mjs';
 
 const dialogName = 'Prototype du tableau';
@@ -604,7 +604,8 @@ test('dragging a prototype link on the canvas saves only its destination and sup
   }
   const source = await point(control);
   await page.mouse.click(source.x, source.y);
-  const properties = page.getByRole('group', { name: 'Interaction du prototype', exact: true });
+  const panel = await showObjectProperties(page);
+  const properties = panel.getByRole('group', { name: 'Interaction du prototype', exact: true });
   const choose = properties.getByRole('combobox', { name: 'Écran cible du prototype', exact: true });
   const arm = button(properties, 'Relier sur le canevas');
   const cancel = button(properties, 'Annuler la liaison');

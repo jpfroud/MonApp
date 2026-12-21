@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const note = (text, geometry) => ({ id: randomUUID(), type: 'sticky', text, w: 100, h: 50, ...geometry });
@@ -36,7 +36,8 @@ test('all four packing commands produce the expected layout and are undone as on
   };
   const initial = objects.map(({ x, y }) => [x, y]);
   const byType = [[10, 0], [10, 98], [134, 0], [74, 98]];
-  const actions = page.getByRole('group', { name: 'Ranger la sélection', exact: true });
+  const properties = await showObjectProperties(page);
+  const actions = properties.getByRole('group', { name: 'Ranger la sélection', exact: true });
   for (const [label, expected] of [
     ['Ranger en rangée', [[158, 0], [10, 0], [74, 0], [282, 0]]],
     ['Ranger en colonne', [[10, 0], [10, 138], [10, 74], [10, 232]]],
@@ -65,7 +66,7 @@ test('packing is available from the selection toolbar and context menu without o
   const before = await snapshot(page, board);
   const canvas = page.getByTestId('board-canvas');
   const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-  await button(properties, 'Fermer le volet').click();
+  if (await properties.isVisible()) await button(properties, 'Fermer le volet').click();
   await expect(properties).toHaveCount(0);
   const trigger = button(page, 'Ranger la sélection');
   await trigger.press('Enter', { timeout: 5000 });
@@ -100,7 +101,7 @@ test('alignment and spacing are accessible on the canvas and undo as a single ac
   const before = await snapshot(page, board);
   const canvas = page.getByTestId('board-canvas');
   const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-  await button(properties, 'Fermer le volet').click();
+  if (await properties.isVisible()) await button(properties, 'Fermer le volet').click();
   await expect(properties).toHaveCount(0);
   const trigger = button(page, 'Aligner la sélection');
   await trigger.press('Enter', { timeout: 5000 });
@@ -133,7 +134,8 @@ test('packing moves a populated frame without detaching its contents or rewritin
   const link = note('Trajet', { type: 'connector', x: 45, y: 25, fromId: outside.id, toId: child.id });
   const board = await openBoard(page, [outside, frame, child, link]);
   const before = await snapshot(page, board);
-  await button(page, 'Ranger en rangée').click();
+  const properties = await showObjectProperties(page);
+  await button(properties, 'Ranger en rangée').click();
   const arranged = before.objects.map(object => [frame.id, child.id].includes(object.id)
     ? { ...object, x: object.x - 176, y: object.y - 80 } : object);
   await expect.poll(() => snapshot(page, board)).toMatchObject({ revision: before.revision + 2, objects: arranged });
@@ -142,7 +144,9 @@ test('packing moves a populated frame without detaching its contents or rewritin
 
   const lockedBoard = await openBoard(page, [outside, frame, { ...child, locked: true }]);
   const lockedBefore = await snapshot(page, lockedBoard);
-  const controls = page.getByRole('group', { name: 'Ranger la sélection', exact: true });
+  await showObjectProperties(page);
+  const controls = properties.getByRole('group', { name: 'Ranger la sélection', exact: true });
+  await expect(controls.getByRole('button')).toHaveCount(4);
   for (const control of await controls.getByRole('button').all()) await expect(control).toBeDisabled();
   expect(await snapshot(page, lockedBoard)).toEqual(lockedBefore);
 });

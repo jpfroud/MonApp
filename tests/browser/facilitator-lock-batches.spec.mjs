@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApi as registerApiOnly, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -238,7 +238,7 @@ test('la sélection de 33 objets reste entière et le filtre permet de protéger
 });
 
 async function prepareEditor(page, request, board) {
-  await grantByApi(page, board.id, await registerByApi({ request }, 'Édition simultanée'), 'editor');
+  await grantByApi(page, board.id, await registerApiOnly({ request }, 'Édition simultanée'), 'editor');
   const { user } = await (await request.get('/api/auth/me')).json();
   const { draftScope } = await (await request.get(board.path)).json();
   return async locked => {

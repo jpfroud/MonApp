@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const copiedStyle = { textColor: '#492177', fontSize: 29, fontWeight: 'bold', fontStyle: 'italic', textAlign: 'right', opacity: 0.46,
   fill: '#b565ce', stroke: '#613883', strokeWidth: 4 };

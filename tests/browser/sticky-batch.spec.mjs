@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi as registerApiOnly, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const batchLabel = 'Ajouter des notes en série';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -73,7 +73,7 @@ test('an editor previews notes before creating one atomic batch and a reader rec
     const reader = await readerContext.newPage();
     const owner = { request };
     const [, editorEmail, readerEmail] = await Promise.all([
-      registerByApi(owner, 'Noa Responsable'), registerByApi(editor, 'Léa Édition'), registerByApi(reader, 'Mina Lecture'),
+      registerApiOnly(owner, 'Noa Responsable'), registerByApi(editor, 'Léa Édition'), registerByApi(reader, 'Mina Lecture'),
     ]);
     const existing = { id: randomUUID(), type: 'sticky', text: 'Note déjà présente', x: -450, y: -250, w: 185, h: 110 };
     const seeded = await owner.request.post('/api/boards/import', { data: { name: 'Idées en série', objects: [existing] } });

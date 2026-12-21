@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, registerByApi as registerApiOnly, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const actionLabel = 'Regrouper dans un cadre';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -112,7 +112,7 @@ test('an editor groups notes in one native frame, undoes and redoes it, and drag
     const owner = { request };
     const reader = await readerContext.newPage();
     const [, editorEmail, readerEmail] = await Promise.all([
-      registerByApi(owner, 'Noa Responsable'), registerByApi(editor, 'Léa Édition'), registerByApi(reader, 'Mina Lecture'),
+      registerApiOnly(owner, 'Noa Responsable'), registerByApi(editor, 'Léa Édition'), registerByApi(reader, 'Mina Lecture'),
     ]);
     const board = await seedBoard(owner, [[editorEmail, 'editor'], [readerEmail, 'viewer']]);
     const { user } = await (await editor.request.get('/api/auth/me')).json();

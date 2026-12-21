@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, registerByApi as registerApiOnly, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const outline = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true }).locator('.outline-list');
@@ -33,7 +33,7 @@ test('groups selected notes by fill, broadcasts one batch and restores them thro
     const owner = { request };
     const viewer = await viewerContext.newPage();
     const [, editorEmail, viewerEmail] = await Promise.all([
-      registerByApi(owner, 'Lou Responsable'), registerByApi(editor, 'Alix Édition'), registerByApi(viewer, 'Sam Lecture'),
+      registerApiOnly(owner, 'Lou Responsable'), registerByApi(editor, 'Alix Édition'), registerByApi(viewer, 'Sam Lecture'),
     ]);
     const notes = [
       { id: randomUUID(), type: 'sticky', x: -250, y: -130, w: 146, h: 90, color: yellow, fill: turquoise, text: 'Préparer la séance', tags: ['Atelier'] },
