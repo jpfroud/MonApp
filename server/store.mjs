@@ -108,7 +108,7 @@ import { colorClusterGroups, planNoteColorClusters } from './note-color-cluster-
 import { createNotePartitionClusterCommands, tagClusterSource } from './note-partition-clusters.mjs';
 import { planNoteTagClusters } from './note-tag-cluster-layout.mjs';
 import { createNoteAuthorAttribution, initializeNoteAuthorAttribution, noteAuthorAttributionSchema } from './note-author-attribution.mjs';
-import { createNoteLastEditor, isNoteEditorPatch, noteEditorChanged, noteLastEditorSchema } from './note-last-editor.mjs';
+import { createNoteLastEditor, isNativeEditorPatch, isNoteEditorPatch, nativeEditorChanged, noteEditorChanged, noteLastEditorSchema } from './note-last-editor.mjs';
 import { planNoteAuthorClusters } from './note-author-cluster-layout.mjs';
 import { planNoteKeywordClusters } from './note-keyword-cluster-layout.mjs';
 import { cardAssignmentNotificationSchema, createNotifications, migrateNotificationKinds, notificationSchema } from './notifications.mjs';
@@ -1773,6 +1773,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           statement.updateObject.run(JSON.stringify(next), boardId, operation.objectId);
           if (objectTypeConversion || (object.type === 'sticky' && (noteFormatChanged !== undefined || isNoteEditorPatch(storedPatch)))) {
             noteLastEditor.remember(boardId, object.id, current.created_revision, revision, noteEditorChanged(object, next, noteFormatChanged));
+          } else if (['text', 'rect', 'ellipse'].includes(object.type) && (noteFormatChanged !== undefined || isNativeEditorPatch(storedPatch))) {
+            noteLastEditor.rememberNative(boardId, object.id, current.created_revision, revision, nativeEditorChanged(object, next, noteFormatChanged));
           }
           if (object.type !== next.type || object.text !== next.text || object.tags !== next.tags || (object.cardDescription ?? null) !== (next.cardDescription ?? null)
             || (object.imageAlt ?? null) !== (next.imageAlt ?? null)) {
@@ -7085,11 +7087,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return result;
     },
     hasNoteLastEditorBadges: noteLastEditor.hasBadges,
-    readNoteLastEditors(boardId, userId, principal, badgesOnly) {
+    readNoteLastEditors(boardId, userId, principal, badgesOnly, native = false, contextBlocked = false) {
       return transaction(() => {
         requireCurrentSession(userId, principal.sessionHash, Date.now());
         const board = requireBoardWithSso(boardId, userId, undefined, principal);
-        return { revision: board.revision, editors: noteLastEditor.read(boardId, board.revision, badgesOnly) };
+        if (native && (contextBlocked || privateWorkshop.isActive(boardId))) {
+          throw new RequestError(409, 'object_editor_unavailable', 'Le dernier éditeur est indisponible pendant l’atelier.');
+        }
+        const editors = noteLastEditor.read(boardId, board.revision, badgesOnly, undefined, native);
+        if (!native) return { revision: board.revision, editors };
+        const { bounds } = boardCanvasBounds.read(boardId);
+        return { revision: board.revision, nativeObjects: true, editors: editors.filter(({ objectId }) => {
+          const row = statement.objectById.get(boardId, objectId);
+          const object = row && JSON.parse(row.payload);
+          return object && (object.type === 'sticky' || (object.opacity !== 0 && !boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
+            && (!bounds || (Math.abs(object.x + object.w / 2) <= bounds.width / 2 && Math.abs(object.y + object.h / 2) <= bounds.height / 2))));
+        }) };
       }, 'DEFERRED');
     },
     readStickyInformation(boardId, userId, principal, id, observedRevision, breakoutActive) {

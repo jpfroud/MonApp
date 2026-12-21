@@ -355,6 +355,7 @@ export interface Snapshot {
   visitorContribution?: true;
   visitorNoteComments?: true;
   noteEditorBadges?: boolean;
+  nativeObjectEditors?: true;
   stickyInformation?: true;
   objectActivity?: true;
   imageCropActions?: true;

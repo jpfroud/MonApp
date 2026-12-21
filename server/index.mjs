@@ -1922,8 +1922,9 @@ export function createMonAppServer({
               identifier(segment(itemId)), observedRevision, live.hasActiveBreakout(boardId)));
           }
           const badgesOnly = url.search === '?badges=1';
-          if (url.search && !badgesOnly) break;
-          return json(response, 200, store.readNoteLastEditors(boardId, user.id, principal, badgesOnly));
+          const native = url.search === '?objects=1';
+          if (url.search && !badgesOnly && !native) break;
+          return json(response, 200, store.readNoteLastEditors(boardId, user.id, principal, badgesOnly, native, native && live.nativeObjectEditContextBlocked(boardId)));
         }
         if (url.search) break;
         const input = requireRecord(await readJson(request, false, 32 * 1024));

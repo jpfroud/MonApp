@@ -74,6 +74,26 @@ export function noteEditorChanged(before, after, formatChanged = false) {
     && (formatChanged || signature(noteAppearance(before)) !== signature(noteAppearance(after)));
 }
 
+const nativeEditorTypes = ['text', 'rect', 'ellipse'];
+
+export function isNativeEditorPatch(patch) {
+  return contentFields.some(field => field !== 'tags' && Object.hasOwn(patch, field));
+}
+
+function nativeAppearance(object) {
+  const text = object.type === 'text';
+  return [object.text ?? '', canonicalColor(object.textColor ?? (text ? object.color ?? '#29263d' : '#29263d')),
+    object.fontSize ?? (text ? 23 : 17), object.fontWeight ?? 'normal', object.fontStyle ?? 'normal',
+    object.textAlign ?? (object.shape?.startsWith('bpmn-') ? 'center' : 'left'), object.opacity ?? 1,
+    ...(text ? [] : [canonicalColor(object.fill ?? object.color ?? '#e3e8f0'), canonicalColor(object.stroke ?? object.color ?? '#8065e9'),
+      object.strokeWidth ?? 1.8])];
+}
+
+export function nativeEditorChanged(before, after, formatChanged = false) {
+  return before.type === after.type && nativeEditorTypes.includes(before.type)
+    && (formatChanged || signature(nativeAppearance(before)) !== signature(nativeAppearance(after)));
+}
+
 export function createNoteLastEditor(db, activeName) {
   const keySalt = randomBytes(32);
   const key = (boardId, kind, id) => createHmac('sha256', keySalt).update(signature([boardId, kind, id])).digest('base64url');
@@ -83,6 +103,7 @@ export function createNoteLastEditor(db, activeName) {
       WHEN generation = excluded.generation THEN editor_revision ELSE NULL END,
     generation = excluded.generation, through_revision = excluded.through_revision
     WHERE through_revision < excluded.through_revision`);
+  const proofGeneration = db.prepare('SELECT generation FROM board_note_last_editor_proofs WHERE board_id = ? AND object_id = ?');
   const badgeRows = `FROM board_note_last_editor_badges AS badge JOIN board_objects AS current ON current.board_id = badge.board_id
     AND current.id = badge.object_id AND current.created_revision = badge.generation AND current.deleted = 0`;
   const hasBadge = db.prepare(`SELECT 1 ${badgeRows} WHERE badge.board_id = ? LIMIT 1`);
@@ -90,22 +111,27 @@ export function createNoteLastEditor(db, activeName) {
   const setBadge = db.prepare(`INSERT INTO board_note_last_editor_badges (board_id, object_id, generation) VALUES (?, ?, ?)
     ON CONFLICT(board_id, object_id) DO UPDATE SET generation = excluded.generation WHERE generation <> excluded.generation`);
   const clearBadge = db.prepare('DELETE FROM board_note_last_editor_badges WHERE board_id = ? AND object_id = ? AND generation = ?');
-  const noteEvidence = `SELECT n.id, a.object_id IS NOT NULL AS anonymous,
+  const noteEvidence = (native = false) => `SELECT n.id,
+          (a.object_id IS NOT NULL ${native ? "OR workshop.revision IS NOT NULL" : ""}) AS anonymous,
           member.user_id AS memberId, visitor.author_id AS visitorId,
           'Visiteur ' || upper(substr(visitor.author_id, 1, 8)) AS visitorName, badge.generation IS NOT NULL AS shown
     FROM board_objects n LEFT JOIN board_anonymous_note_attributions a ON a.board_id = n.board_id AND a.object_id = n.id
     LEFT JOIN board_note_last_editor_proofs proof ON proof.board_id = n.board_id AND proof.object_id = n.id
-      AND proof.generation = n.created_revision AND proof.through_revision <= ?
+      AND proof.generation = ${native ? "CASE WHEN json_extract(n.payload, '$.type') = 'sticky' THEN n.created_revision ELSE -n.created_revision - 1 END" : 'n.created_revision'}
+      AND proof.through_revision <= ?
+    ${native ? `LEFT JOIN private_workshop_anonymous_operations workshop ON workshop.board_id = proof.board_id
+      AND workshop.revision = proof.editor_revision` : ''}
     LEFT JOIN board_operations member ON member.board_id = proof.board_id AND member.revision = proof.editor_revision
       AND a.object_id IS NULL
     LEFT JOIN board_visitor_operations visitor ON visitor.board_id = proof.board_id AND visitor.revision = proof.editor_revision
       AND a.object_id IS NULL
     LEFT JOIN board_note_last_editor_badges badge ON badge.board_id = n.board_id AND badge.object_id = n.id
       AND badge.generation = n.created_revision
-    WHERE n.board_id = ? AND n.deleted = 0 AND json_extract(n.payload, '$.type') = 'sticky'
+    WHERE n.board_id = ? AND n.deleted = 0 AND json_extract(n.payload, '$.type') IN (${native ? "'sticky', 'text', 'rect', 'ellipse'" : "'sticky'"})
       AND (badge.generation IS NOT NULL OR (? = 0 AND (a.object_id IS NOT NULL OR proof.editor_revision IS NOT NULL)))`;
-  const notesWithEvidence = db.prepare(noteEvidence);
-  const noteWithEvidence = db.prepare(noteEvidence + ' AND n.id = ?');
+  const notesWithEvidence = db.prepare(noteEvidence());
+  const noteWithEvidence = db.prepare(noteEvidence() + ' AND n.id = ?');
+  let objectsWithEvidence;
 
   return {
     remember(boardId, id, generation, revision, changed) {
@@ -113,16 +139,27 @@ export function createNoteLastEditor(db, activeName) {
       // The scene writer records the observation before inserting the corresponding journal entry.
       save.run(boardId, id, generation, revision, changed ? revision : null);
     },
+    rememberNative(boardId, id, generation, revision, changed) {
+      if (!db.isTransaction) throw new Error('Une preuve d’édition exige une transaction SQLite.');
+      // The involution -generation-1 tags native evidence without changing the historical schema.
+      // It always differs from the original generation, even for imported objects with negative generations.
+      // Old readers join the original generation; old conversions reset tagged evidence.
+      // A no-op on a converted note may keep its original note evidence for a later conversion undo.
+      const previous = proofGeneration.get(boardId, id);
+      const scopedGeneration = !changed && previous?.generation === generation ? generation : -generation - 1;
+      save.run(boardId, id, scopedGeneration, revision, changed ? revision : null);
+    },
     hasBadges: boardId => Boolean(hasBadge.get(boardId)),
     hasObjectBadge: (boardId, objectId, generation) => Boolean(hasObjectBadge.get(boardId, objectId, generation)),
     setBadge(boardId, id, generation, show) {
       if (!db.isTransaction) throw new Error('Un réglage de post-it exige une transaction SQLite.');
       return (show ? setBadge : clearBadge).run(boardId, id, generation).changes > 0;
     },
-    read(boardId, revision, badgesOnly = false, objectId) {
+    read(boardId, revision, badgesOnly = false, objectId, native = false) {
       const names = new Map();
       const result = [];
-      const rows = objectId === undefined ? notesWithEvidence.iterate(revision, boardId, Number(badgesOnly))
+      const rows = native ? (objectsWithEvidence ??= db.prepare(noteEvidence(true))).iterate(revision, boardId, 0)
+        : objectId === undefined ? notesWithEvidence.iterate(revision, boardId, Number(badgesOnly))
         : noteWithEvidence.iterate(revision, boardId, Number(badgesOnly), objectId);
       for (const { id, anonymous, memberId, visitorId, visitorName, shown } of rows) {
         const badge = shown ? { badge: true } : {};
