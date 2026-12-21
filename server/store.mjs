@@ -561,8 +561,10 @@ function requireMigrationIntegrity(db) {
 export function installFacilitatorV3Migration(db) {
   return runTransaction(db, () => {
     const { hasV3, facilitatorV3Schema } = inspectFacilitatorV3Migration(db);
-    requireMigrationIntegrity(db);
-    if (hasV3) return false;
+    if (hasV3) {
+      requireMigrationIntegrity(db);
+      return false;
+    }
     const generation = db.prepare('PRAGMA schema_version').get().schema_version;
     db.exec(`DROP TRIGGER facilitator_lock_claim_checked;\n${facilitatorLockClaimSchema(facilitatorLockV3)}`);
     if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + 2
@@ -897,6 +899,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function requireFacilitatorV3Release() {
     if (!facilitatorV3ReleaseAvailable()) throw new RequestError(404, 'facilitator_lock_v3_unavailable', 'Le retrait de ces protections n’est pas disponible sur ce service.');
+  }
+
+  function requireFacilitatorV3Placement() {
+    if (!facilitatorV3ReleaseAvailable()) throw new RequestError(404, 'facilitator_lock_v3_placement_unavailable', 'La protection des rectangles n’est pas disponible sur ce service.');
   }
 
   let writingActivityBatch = false;
@@ -2282,11 +2288,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     canvasBounds: boardCanvasBounds.read,
     changedSince: (boardId, revision, ids) => statement.objectsChangedSince.get({ boardId, revision, ids: JSON.stringify(ids) }),
     previousOperation: (boardId, userId, id, scope) => statement.operationById.get(boardId, userId, id, scope, id),
-    readTarget(boardId, objectId, bounds) {
+    readTarget(boardId, objectId, bounds, v3) {
       const row = statement.objectById.get(boardId, objectId);
       if (!row || row.deleted || !isSelectionLockTarget(JSON.parse(row.payload), bounds)
         || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) return null;
-      return facilitatorLocks.state(boardId, objectId, row);
+      return facilitatorLocks.state(boardId, objectId, row, v3 ? facilitatorLockV3 : undefined, false);
     },
   });
 
@@ -5675,12 +5681,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (result.rejection) throw result.rejection;
       return result;
     },
-    facilitatorLockBatch(boardId, userId, input, principal, contextBlocked) {
+    facilitatorLockBatch(boardId, userId, input, principal, contextBlocked, v3 = false) {
       return transaction(() => {
+        if (v3) requireFacilitatorV3Placement();
         const { requestId, draftScope, mode } = input;
         const board = requireStickyLockBoard(boardId, userId, draftScope, principal, contextBlocked);
         if (board.role !== 'owner' || board.owner_id !== userId) throw forbidden();
-        const { preview, receipt, changes, proof } = prepareFacilitatorLockBatch(board, userId, input);
+        const { preview, receipt, changes, proof } = prepareFacilitatorLockBatch(board, userId, input, v3);
         if (preview) return { preview };
         if (!changes) return { receipt };
         const time = revisionTime();
@@ -5706,6 +5713,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     facilitatorLockV3ReleaseSupported() {
       return transaction(facilitatorV3ReleaseAvailable, 'DEFERRED');
     },
+    facilitatorLockV3PlacementSupported() {
+      return transaction(facilitatorV3ReleaseAvailable, 'DEFERRED');
+    },
     facilitatorV3ReleaseList(boardId, userId, principal, draftScope, after, contextBlocked) {
       return transaction(() => {
         requireFacilitatorV3Release();
@@ -5714,26 +5724,28 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { version: 1, ...facilitatorLocks.listV3(boardId, after, boardCanvasBounds.read(boardId).bounds) };
       }, 'DEFERRED');
     },
-    facilitatorLock(boardId, userId, objectId, principal, change, editorDraftScopes, { releaseOnlyV3 = false, contextBlocked = false } = {}) {
+    facilitatorLock(boardId, userId, objectId, principal, change, editorDraftScopes, { releaseOnlyV3 = false, placementV3 = false, contextBlocked = false } = {}) {
       return transaction(() => {
         if (releaseOnlyV3) requireFacilitatorV3Release();
+        if (placementV3) requireFacilitatorV3Placement();
+        const v3 = releaseOnlyV3 || placementV3;
         requireFacilitatorLockPrincipal(userId, principal);
         requireCurrentSession(userId, principal.sessionHash, Date.now());
         const board = requireBoardWithSso(boardId, userId, change ? role => role === 'owner' : canEdit, principal);
         const owner = board.role === 'owner';
         if (owner && board.owner_id !== userId) throw forbidden();
-        if ((!owner || releaseOnlyV3 && !change) && (!board.draft_scope || !Array.isArray(editorDraftScopes)
+        if ((!owner || v3 && !change) && (!board.draft_scope || !Array.isArray(editorDraftScopes)
             || editorDraftScopes.length !== 1 || editorDraftScopes[0] !== board.draft_scope)) {
           throw new RequestError(403, 'write_scope_changed', 'Les droits d’édition ont changé. Rouvrez le tableau.');
         }
         if (privateWorkshop.isActive(boardId)) {
           throw new RequestError(409, 'facilitator_lock_private_workshop', 'Terminez l’atelier privé avant de gérer ce verrou.');
         }
-        if (releaseOnlyV3 && contextBlocked) throw new RequestError(409, 'facilitator_lock_workshop', 'Terminez la présentation ou les sous-groupes avant de gérer ce verrou.');
+        if (v3 && contextBlocked) throw new RequestError(409, 'facilitator_lock_workshop', 'Terminez la présentation ou les sous-groupes avant de gérer ce verrou.');
         const read = () => {
           const row = statement.objectById.get(boardId, objectId);
-          if (releaseOnlyV3 && row && boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw syncedCopyReadOnly();
-          return facilitatorLocks.state(boardId, objectId, row, releaseOnlyV3 ? facilitatorLockV3 : undefined);
+          if (v3 && row && boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw syncedCopyReadOnly();
+          return facilitatorLocks.state(boardId, objectId, row, v3 ? facilitatorLockV3 : undefined);
         };
         if (!change) {
           const state = read();
@@ -5745,7 +5757,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw new RequestError(403, 'write_scope_changed', 'Les droits d’édition ont changé. Rouvrez le tableau.');
         }
         const requestHash = createHash('sha256').update(JSON.stringify([objectId, draftScope, expectedGeneration, expectedToken, mode,
-          ...(releaseOnlyV3 ? ['v3-release'] : [])])).digest('hex');
+          ...(releaseOnlyV3 ? ['v3-release'] : placementV3 ? ['v3-placement'] : [])])).digest('hex');
         const previous = statement.operationById.get(boardId, userId, operationId, draftScope, operationId);
         if (previous) {
           if (previous.code || JSON.parse(previous.payload).facilitatorLockRequestHash !== requestHash) {
@@ -5756,6 +5768,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const state = read();
         facilitatorLocks.requireTransition(state, change);
         const locked = mode === 'facilitator';
+        if (placementV3 && locked && !isSelectionLockTarget(JSON.parse(statement.objectById.get(boardId, objectId).payload), boardCanvasBounds.read(boardId).bounds)) {
+          throw new RequestError(409, 'facilitator_lock_v3_target_unavailable', 'Choisissez une forme autonome visible dans les limites du canevas.');
+        }
         if (!locked) facilitatorLocks.release(boardId, objectId, state);
         const op = operationInput({ id: operationId, kind: 'update', objectId, patch: { locked } });
         const revision = board.revision + 1;

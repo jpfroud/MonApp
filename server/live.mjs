@@ -178,6 +178,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.selectionLockBatches && { selectionLockBatches: true }),
       ...(client.facilitatorLockBatches && { facilitatorLockBatches: true }),
       ...(client.facilitatorLockV3Release && store.facilitatorLockV3ReleaseSupported() && { facilitatorLockV3Release: true }),
+      ...(client.facilitatorLockV3Placement && store.facilitatorLockV3PlacementSupported() && { facilitatorLockV3Placement: true }),
       ...(client.parentAreas && { parentAreas: true }),
       ...(client.parentAreaOutline && { parentAreaOutline: true }),
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
@@ -1516,6 +1517,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const selectionLockBatches = url.searchParams.getAll('selectionLockBatches');
       const facilitatorLockBatches = url.searchParams.getAll('facilitatorLockBatches');
       const facilitatorLockV3Release = url.searchParams.getAll('facilitatorLockV3Release');
+      const facilitatorLockV3Placement = url.searchParams.getAll('facilitatorLockV3Placement');
       const parentAreas = url.searchParams.getAll('parentAreas');
       const parentAreaOutline = url.searchParams.getAll('parentAreaOutline');
       const stickyUnlockAll = url.searchParams.getAll('stickyUnlockAll');
@@ -1600,6 +1602,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         selectionLockBatches: accounts.length === 1 && selectionLockBatches.length === 1 && selectionLockBatches[0] === '1',
         facilitatorLockBatches: accounts.length === 1 && facilitatorLockBatches.length === 1 && facilitatorLockBatches[0] === '1',
         facilitatorLockV3Release: accounts.length === 1 && facilitatorLockV3Release.length === 1 && facilitatorLockV3Release[0] === '1',
+        facilitatorLockV3Placement: accounts.length === 1 && facilitatorLockV3Placement.length === 1 && facilitatorLockV3Placement[0] === '1',
         parentAreas: canCreateParentAreas,
         parentAreaOutline: canCreateParentAreas && outlineFrames && parentAreaOutline.length === 1 && parentAreaOutline[0] === '1',
         stickyUnlockAll: accounts.length === 1 && stickyUnlockAll.length === 1 && stickyUnlockAll[0] === '1',

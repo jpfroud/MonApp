@@ -197,9 +197,9 @@ export function createFacilitatorLocks(db) {
       });
       return { items, nextAfter: rows.length > 50 ? items.at(-1).id : null };
     },
-    state(boardId, objectId, row, contract = facilitatorLockV2) {
+    state(boardId, objectId, row, contract = facilitatorLockV2, rectangleOnly = contract === facilitatorLockV3) {
       const object = row && !row.deleted ? JSON.parse(row.payload) : null;
-      if (!isFacilitatorLockTarget(object, contract) || contract === facilitatorLockV3 && object.type !== 'rect') {
+      if (!isFacilitatorLockTarget(object, contract) || rectangleOnly && object.type !== 'rect') {
         if (contract === facilitatorLockV3) throw new RequestError(404, 'facilitator_lock_v3_target_unavailable', 'Cette forme autonome n’est plus disponible.');
         throw unavailableTarget();
       }

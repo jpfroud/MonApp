@@ -5,13 +5,14 @@ import './facilitator-selection.css';
 type Preview = { open: number; ordinary: number; facilitator: number; version: string };
 type Change = { mode: 'open' | 'facilitator'; version: string; requestId: string };
 export type PendingProtection = {
-  boardId: string; userId: string;
+  boardId: string; userId: string; v3: boolean;
   input: { draftScope: string; observedRevision: number; objectIds: string[] };
   preview: Preview;
   change: Change;
 };
 export type ProtectionIntent = {
   size: number;
+  v3: boolean;
   observedRevision: number;
   resume?: PendingProtection;
   current: () => boolean;

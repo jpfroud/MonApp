@@ -1464,10 +1464,11 @@ export function createMonAppServer({
         return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels, cellFormats }));
       }
       case 'object-lock': {
-        if (url.searchParams.get('v3-release') === '1') {
+        const placementV3 = itemId && url.search === '?v3=1';
+        if (url.searchParams.get('v3-release') === '1' || placementV3) {
           const after = url.searchParams.get('after');
           const expected = after === null ? 1 : 2;
-          if (url.searchParams.size !== expected || url.searchParams.getAll('v3-release').length !== 1
+          if (url.searchParams.size !== expected || url.searchParams.getAll(placementV3 ? 'v3' : 'v3-release').length !== 1
             || (after !== null && url.searchParams.getAll('after').length !== 1) || (itemId && after !== null)) break;
           if ((!itemId && method !== 'GET') || (itemId && method !== 'GET' && method !== 'PUT')) break;
           const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
@@ -1483,17 +1484,17 @@ export function createMonAppServer({
           const change = method === 'PUT' ? facilitatorLockChange(await readJson(request, false, 2048)) : undefined;
           requirePrincipalSession(request, principal);
           const { commit, ...receipt } = store.facilitatorLock(boardId, user.id, identifier(segment(itemId)), principal, change,
-            method === 'GET' ? scopes : undefined, { releaseOnlyV3: true, contextBlocked: contextBlocked || live.nativeObjectEditContextBlocked(boardId) });
+            method === 'GET' ? scopes : undefined, { releaseOnlyV3: !placementV3, placementV3: Boolean(placementV3), contextBlocked: contextBlocked || live.nativeObjectEditContextBlocked(boardId) });
           if (commit) live.publishOperation(boardId, commit);
           return json(response, 200, receipt);
         }
-        if (!itemId && url.search === '?facilitator=1' && (method === 'POST' || method === 'PUT')) {
+        if (!itemId && ['?facilitator=1', '?facilitator=3'].includes(url.search) && (method === 'POST' || method === 'PUT')) {
           const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
           requireFacilitatorLockPrincipal(user.id, principal);
           const input = facilitatorLockBatchInput(await readJson(request, false, 8192), method === 'PUT');
           requirePrincipalSession(request, principal);
           const blocked = live.nativeObjectEditContextBlocked(boardId);
-          const { preview, receipt, commits } = store.facilitatorLockBatch(boardId, user.id, input, principal, blocked);
+          const { preview, receipt, commits } = store.facilitatorLockBatch(boardId, user.id, input, principal, blocked, url.search === '?facilitator=3');
           if (preview) return json(response, 200, { preview });
           if (commits) live.publishOperations(boardId, commits);
           return json(response, commits ? 201 : 200, { receipt });

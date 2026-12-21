@@ -25,10 +25,10 @@ function receipt(requestId, changed, firstRevision) {
 }
 
 export function createFacilitatorLockBatches({ canvasBounds, changedSince, readTarget, previousOperation }) {
-  return function prepare(board, userId, input) {
+  return function prepare(board, userId, input, v3 = false) {
     const boardId = board.id;
     const { requestId, draftScope, observedRevision, objectIds, mode } = input;
-    const requestDigest = requestId && digest([boardId, userId, input]);
+    const requestDigest = requestId && digest([boardId, userId, input, ...(v3 ? ['facilitator-v3'] : [])]);
     // A confirmed request must survive later changes to the selection, including its inverse.
     if (requestId) {
       const previous = previousOperation(boardId, userId, requestId, draftScope);
@@ -45,12 +45,12 @@ export function createFacilitatorLockBatches({ canvasBounds, changedSince, readT
     const { bounds, version: boundsVersion } = canvasBounds(boardId);
     const counts = { open: 0, ordinary: 0, facilitator: 0 };
     const targets = objectIds.map(objectId => {
-      const state = readTarget(boardId, objectId, bounds);
+      const state = readTarget(boardId, objectId, bounds, v3);
       if (!state || state.generation > observedRevision) throw lockChanged();
       counts[state.mode]++;
       return { objectId, ...state };
     });
-    const version = digest([boardId, userId, draftScope, observedRevision, boundsVersion, targets]);
+    const version = digest([boardId, userId, draftScope, observedRevision, boundsVersion, targets, ...(v3 ? ['facilitator-v3'] : [])]);
     if (!requestId) return { preview: { ...counts, version } };
     const changes = targets.filter(target => target.mode === (mode === 'facilitator' ? 'open' : 'facilitator'));
     if (input.version !== version || !changes.length) throw lockChanged();

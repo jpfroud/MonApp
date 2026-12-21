@@ -33,6 +33,16 @@ test('V3 rollback UI releases an outside shape with the same receipt and protect
   try {
     const owner = await ownerContext.newPage();
     const editor = await editorContext.newPage();
+    // The bridge negotiates removal only. Replay that handshake with the current client;
+    // the product transition test separately runs the exact bridge executable.
+    for (const page of [owner, editor]) await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      const server = socket.connectToServer();
+      server.onMessage(raw => {
+        const message = JSON.parse(String(raw));
+        if (message.type === 'snapshot') delete message.facilitatorLockV3Placement;
+        socket.send(JSON.stringify(message));
+      });
+    });
     await registerByApi(owner, 'Nora Animation');
     const email = await registerByApi(editor, 'Sam Édition');
     const visible = { id: randomUUID(), type: 'rect', shape: 'diamond', text: 'Repère visible', x: -80, y: -70, w: 160, h: 140, locked: true };
