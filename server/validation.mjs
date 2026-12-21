@@ -70,6 +70,7 @@ export function operationInput(input, allowStickyBatch = false) {
     if (!allowStickyBatch) throw invalid('Utilisez la commande groupée de style de connexion.');
     return connectionStyleOperationInput(input);
   }
+  if (Object.hasOwn(requireRecord(input), 'expectedStickyStyle')) throw invalid('Utilisez la commande groupée de style de post-it.');
   const { id: operationId, kind, object, objectId, patch, expectedText, expectedImageAlt, expectedTags, expectedCardDates,
     expectedCardDetails, expectedCreatedRevision, expectedFrameLayout, expectedPrototypeTargetId, expectedPrototypeBranch, expectedPrototypeRevision,
     expectedTableFields, prototypeBranchVersion } = requireRecord(input);
@@ -714,6 +715,7 @@ const shapeFormattingFields = new Set(['fill', 'stroke', 'strokeWidth']);
 const formattingFields = new Set(['textColor', 'fontWeight', 'fontStyle', 'textAlign', 'fontSize', 'opacity', ...shapeFormattingFields]);
 const connectionStyleFields = new Set(['fontSize', 'fontWeight', 'fontStyle', 'textColor', 'opacity', 'stroke', 'strokeWidth',
   'lineRoute', 'linePattern', 'lineStartArrow', 'lineEndArrow']);
+const stickyStyleFields = new Set(['fill', 'stroke', 'strokeWidth', 'opacity', 'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'textColor']);
 export const atomicUpdateMessageLimit = 128 * 1024;
 export const atomicLifecycleMessageLimit = 512 * 1024;
 
@@ -753,6 +755,40 @@ export function connectionStyleBatch(operations) {
     throw invalid('Une mise en forme groupée exige des connexions distinctes et une révision observée commune.');
   }
   return { observedRevision: first.observedRevision };
+}
+
+export function stickyStyleBatch(operations) {
+  const first = operations.find(operation => operation.expectedStickyStyle)?.expectedStickyStyle;
+  if (!first) return false;
+  if (operations.length > 200 || new Set(operations.map(operation => operation.objectId)).size !== operations.length
+    || new Set(operations.map(operation => operation.id)).size !== operations.length
+    || operations.some(operation => operation.kind !== 'update' || operation.expectedStickyStyle?.observedRevision !== first.observedRevision)) {
+    throw invalid('Une mise en forme groupée exige des post-it distincts et une révision observée commune.');
+  }
+  return { observedRevision: first.observedRevision };
+}
+
+export function stickyStyleBatchInput(input) {
+  if (!Array.isArray(input) || !input.length || input.length > 200) throw invalid('Sélectionnez de 1 à 200 post-it.');
+  const operations = input.map(item => {
+    const { id, kind, objectId, patch: rawPatch, expectedStickyStyle: rawGuard } = requireRecord(item);
+    const patch = requireRecord(rawPatch), guard = requireRecord(rawGuard);
+    const { observedRevision, fields: rawFields, legacyColor } = guard;
+    const fields = requireRecord(rawFields);
+    const keys = Object.keys(patch);
+    const comparesFill = Object.hasOwn(patch, 'fill');
+    if (kind !== 'update' || Object.keys(item).length !== 5 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
+      || !keys.length || keys.some(key => !stickyStyleFields.has(key) || !Object.hasOwn(fields, key)) || Object.keys(fields).length !== keys.length
+      || Object.keys(guard).length !== (comparesFill ? 3 : 2) || Object.hasOwn(guard, 'legacyColor') !== comparesFill) {
+      throw invalid('Style observé du post-it invalide.');
+    }
+    const validate = values => Object.fromEntries(keys.map(key => [key, values[key] === null ? null : validateObjectFields({ [key]: values[key] })[key]]));
+    return { id: identifier(id), kind, objectId: identifier(objectId), patch: validate(patch), expectedStickyStyle: {
+      observedRevision, fields: validate(fields), ...(comparesFill && { legacyColor: legacyColor === null ? null : color(legacyColor) }),
+    } };
+  });
+  if (!stickyStyleBatch(operations)) throw invalid('Indiquez les témoins de style des post-it.');
+  return operations;
 }
 
 export function validateGroupedFormattingTarget(object, patch) {

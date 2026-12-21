@@ -43,11 +43,12 @@ test('only typographic and opacity fields cross between text and shapes', () => 
   assert.deepEqual(boardStylePatch(copyBoardObjectStyle(text), targetShape), {
     fontSize: 23, fontWeight: 'bold', textColor: '#141',
   });
-  for (const type of ['sticky', 'card', 'image', 'frame', 'document']) {
+  for (const type of ['card', 'image', 'frame', 'document']) {
     assert.equal(copyBoardObjectStyle(object(type)), null);
     assert.equal(boardStylePatch(sourceShape, object(type)), null);
   }
   assert.equal(boardStylePatch(sourceShape, object('connector')), null);
+  assert.equal(boardStylePatch(sourceShape, object('sticky')), null);
 });
 
 test('copies the effective native connection style and keeps labels, attachments and coordinates private to their target', () => {
@@ -67,6 +68,20 @@ test('copies the effective native connection style and keeps labels, attachments
   assert.deepEqual(copyBoardObjectStyle(object('line', { opacity: 0, strokeWidth: 0 })), { kind: 'connection', lineRoute: 'straight', linePattern: 'solid',
     lineStartArrow: 'none', lineEndArrow: 'none', stroke: '#8065e9', strokeWidth: 0, fontSize: 15, fontWeight: 'normal', fontStyle: 'normal',
     textColor: '#29263d', opacity: 0 });
+});
+
+test('sticky samples retain automatic text size and border mode without importing their shape or content', () => {
+  const source = object('sticky', { color: '#bde9e1', strokeWidth: 0, textAlign: 'left', textColor: '#123456',
+    text: 'Original', shape: 'ellipse', tags: ['Garder'], opacity: 0.4 });
+  const sample = copyBoardObjectStyle(source);
+  assert.deepEqual(sample, { kind: 'sticky', fill: '#bde9e1', stroke: null, strokeWidth: 0,
+    opacity: 0.4, fontSize: null, fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left', textColor: '#123456' });
+  const target = object('sticky', { text: 'Copie', shape: 'rectangle', fill: '#BDE9E1', stroke: '#456789',
+    strokeWidth: 2, fontSize: 24, fontWeight: 'bold', fontStyle: 'italic', tags: ['Conserver'] });
+  assert.deepEqual(boardStylePatch(sample, target), { stroke: null, strokeWidth: 0, fontSize: null,
+    fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left', textColor: '#123456', opacity: 0.4 });
+  assert.equal(boardStylePatch(sample, object('text')), null);
+  assert.equal(boardStylePatch(copyBoardObjectStyle(object('sticky')), object('sticky', { fill: '#fff1a5', strokeWidth: 1 })), null);
 });
 
 test('recognizes equivalent color encodings and preserves explicit zero opacity or stroke', () => {

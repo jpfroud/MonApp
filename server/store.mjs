@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { accountColorPaletteSchema, installAccountColorPaletteTable } from './account-color-palette-schema.mjs';
 import { createAccountColorPalette } from './account-color-palette.mjs';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
-import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
+import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyStyleBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { prepareCompetingWrites, visitorHistoryV13Table, visitorHistoryV13Trigger, visitorNoteHistoryV13Schema } from './visitor-note-history.mjs';
@@ -156,6 +156,7 @@ const terminalOperationErrors = new Set(['object_not_found', 'object_exists', 'o
 terminalOperationErrors.add('mind_map_style_changed');
 terminalOperationErrors.add('mind_map_rich_style');
 terminalOperationErrors.add('connection_style_changed');
+terminalOperationErrors.add('sticky_style_changed');
 
 const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.');
 const tableFieldsChanged = () => new RequestError(409, 'table_fields_changed', 'Les champs de la grille ont changé. Actualisez la grille avant de réessayer.');
@@ -192,6 +193,7 @@ const frameDropPrivateWorkshop = () => new RequestError(409, 'frame_drop_private
 const stickyAppearanceWorkshop = () => new RequestError(409, 'sticky_appearance_private_workshop', 'Quittez l’atelier privé pour modifier l’apparence de ce post-it.');
 const stickyFillChanged = () => new RequestError(409, 'sticky_fill_changed', 'Le fond d’un post-it a changé. Vérifiez la sélection avant de réessayer.');
 const stickyTypographyChanged = () => new RequestError(409, 'sticky_typography_changed', 'Le style de texte d’un post-it a changé. Vérifiez la sélection avant de réessayer.');
+const stickyStyleChanged = () => new RequestError(409, 'sticky_style_changed', 'Le style d’un post-it a changé. Vérifiez la sélection avant de réessayer.');
 const stickyTextSizeChanged = () => new RequestError(409, 'sticky_text_size_changed', 'La taille de texte d’un post-it a changé. Vérifiez la sélection avant de réessayer.');
 const stickySketchChanged = () => new RequestError(409, 'sticky_sketch_changed', 'Le croquis de ce post-it a changé. Rouvrez l’éditeur pour le modifier.');
 const stickySketchWorkshop = () => new RequestError(409, 'sticky_sketch_private_workshop', 'Quittez l’atelier privé pour modifier le croquis du post-it.');
@@ -1149,6 +1151,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'sticky_appearance_private_workshop') return stickyAppearanceWorkshop();
     if (code === 'sticky_fill_changed') return stickyFillChanged();
     if (code === 'sticky_typography_changed') return stickyTypographyChanged();
+    if (code === 'sticky_style_changed') return stickyStyleChanged();
     if (code === 'sticky_text_size_changed') return stickyTextSizeChanged();
     if (code === 'mind_map_style_changed') return mindMapStyleChanged();
     if (code === 'mind_map_rich_style') return mindMapRichStyle();
@@ -1322,6 +1325,23 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return true;
   }
 
+  function checkStickyStyleBatch(board, operations, { observedRevision }) {
+    if (observedRevision > board.revision) throw objectReplaced();
+    for (const operation of operations) {
+      const current = statement.objectById.get(board.id, operation.objectId);
+      if (!current || current.deleted || current.created_revision > observedRevision
+        || statement.objectTypeConvertedSince.get(board.id, operation.objectId, observedRevision)) throw objectReplaced();
+      const object = JSON.parse(current.payload);
+      const guard = operation.expectedStickyStyle;
+      if (boardSyncedCopies.isLinked(board.id, object.id, current.created_revision)) throw syncedCopyReadOnly();
+      if (object.type !== 'sticky') throw stickyStyleChanged();
+      if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+      if (Object.entries(guard.fields).some(([field, value]) => (object[field] ?? null) !== value)
+        || Object.hasOwn(guard, 'legacyColor') && (object.color ?? null) !== guard.legacyColor) throw stickyStyleChanged();
+    }
+    return true;
+  }
+
   function checkMindMapStyleBatch(board, operations, format) {
     if (format.observedRevision > board.revision) throw objectReplaced();
     const bounds = boardCanvasBounds.read(board.id).bounds;
@@ -1398,6 +1418,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function writeSceneOperation(boardId, userId, operation, revision, time, {
     requireUnlocked = false, validatedFrameBatch = false, validatedFrameDrop = false,
     validatedConnectionStyle = false,
+    validatedStickyStyle = false,
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
     verifiedTableCopyRemoval = false,
@@ -1483,6 +1504,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const stickyTags = operation.expectedFrameLayout?.stickyTags;
       const mindMapStyle = operation.expectedFrameLayout?.mindMapStyle;
       const connectionStyleGuard = operation.expectedConnectionStyle;
+      const stickyStyleGuard = operation.expectedStickyStyle;
+      if (stickyStyleGuard && !validatedStickyStyle) throw invalid('Appliquez le format par le lot de post-it.');
       if ((stickyFill || stickyTextSize || stickyTypography || stickyTags) && !validatedFrameBatch) throw invalid('Appliquez le format par le lot de post-it.');
       if (mindMapStyle && !validatedFrameBatch) throw invalid('Appliquez le format par le lot de nœuds.');
       if (connectionStyleGuard && !validatedConnectionStyle) throw invalid('Appliquez le format par le lot de connexions.');
@@ -1606,7 +1629,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const imageAltPatch = Object.hasOwn(operation.patch, 'imageAlt');
         if (imageAltPatch && object.type !== 'image') throw invalid('Le texte alternatif est réservé aux images.');
         const lineStylePatch = validateLineStyleTarget(object.type, operation.patch);
-        if (requireUnlocked && visitorStyleField === null && !stickyFill && !stickyTextSize && !stickyTypography && !appearance && !connectionStyleGuard) validateGroupedFormattingTarget(object, operation.patch);
+        if (requireUnlocked && visitorStyleField === null && !stickyFill && !stickyTextSize && !stickyTypography && !appearance && !connectionStyleGuard && !stickyStyleGuard) validateGroupedFormattingTarget(object, operation.patch);
         const comparesText = operation.expectedText !== undefined;
         const textPatch = Object.hasOwn(operation.patch, 'text');
         if (!richTextEdit && textPatch && operation.patch.text !== object.text
@@ -1706,6 +1729,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (sketch && storedPatch.stickySketch === null) delete next.stickySketch;
           if (stickyFill && storedPatch.fill === null) delete next.fill;
           if (stickyTypography && storedPatch[stickyTypography.field] === null) delete next[stickyTypography.field];
+          if (stickyStyleGuard) for (const [field, value] of Object.entries(storedPatch)) if (value === null) delete next[field];
           if (mindMapStyle && storedPatch[mindMapStyle.field] === null) delete next[mindMapStyle.field];
           if (connectionStyleGuard) for (const [field, value] of Object.entries(storedPatch)) if (value === null) delete next[field];
           if (visitorStyleField !== null && storedPatch[visitorStyleField] === null) delete next[visitorStyleField];
@@ -4857,6 +4881,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, mindMapRichFontBatch, liveWorkshop } = {}) {
     const boardId = board.id;
     const stickyFormat = stickyFormattingBatch(operations);
+    const stickyStyleFormat = stickyStyleBatch(operations);
     const mindMapFormat = mindMapStyleBatch(operations);
     const connectionFormat = connectionStyleBatch(operations);
     // A frame drop uses the first operation ID as its batch ID. Its per-operation receipts also hold terminal rejections.
@@ -4868,6 +4893,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const frameDropBatchHash = frameDropBatch && createHash('sha256').update(signature([id, operations])).digest('hex');
       const imageSizeBatchHash = imageSizeBatch && createHash('sha256').update(signature([id, scope, imageSizeBatch])).digest('hex');
       const stickyClearBatchHash = stickyClearBatch && createHash('sha256').update(signature([id, scope, stickyClearBatch])).digest('hex');
+      const stickyStyleBatchHash = stickyStyleFormat && createHash('sha256').update(signature([id, scope, operations])).digest('hex');
       const mindMapRichFontHash = mindMapRichFontBatch && createHash('sha256').update(signature([id, scope, mindMapRichFontBatch])).digest('hex');
       const layerStepBatchHash = layerStepBatch && createHash('sha256').update(signature([id, scope, layerStepBatch])).digest('hex');
       const stickyFormatHash = stickyFormat && {
@@ -4895,7 +4921,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           ...(richRemoval && { richRemoval }),
           ...(gridIds && operation.kind === 'delete' && { [gridAreaNoteUndoField]: true }),
         });
-        const payload = richCopy ? richPayload(gridProof && { ...gridProof, ...(cut ? { cut } : generation) })
+        const { expectedStickyStyle, ...withoutStickyStyle } = operation;
+        const payload = stickyStyleBatchHash ? operationSignature({ ...withoutStickyStyle, stickyStyleBatchHash })
+          : richCopy ? richPayload(gridProof && { ...gridProof, ...(cut ? { cut } : generation) })
           : frameDropBatchHash ? operationSignature({ ...operation, frameDropBatchHash })
             : imageSizeBatchHash ? operationSignature({ ...operation, imageSizeBatchHash })
             : stickyClearBatchHash ? operationSignature({ ...operation, stickyClearBatchHash })
@@ -4921,6 +4949,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (stickyClearBatch && (liveWorkshop || privateWorkshop.isActive(boardId))) throw stickyClearUnavailable();
       if (mindMapRichFontBatch && (liveWorkshop || privateWorkshop.isActive(boardId))) {
         throw new RequestError(409, 'mind_map_style_unavailable', 'Quittez l’atelier privé, la présentation ou les sous-groupes pour mettre en forme les nœuds.');
+      }
+      if (stickyStyleFormat && (liveWorkshop || privateWorkshop.isActive(boardId))) {
+        throw new RequestError(409, 'sticky_style_unavailable', 'Quittez l’atelier privé, la présentation ou les sous-groupes avant d’appliquer le style.');
       }
       if (richCopy?.gridCut && privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
       fresh = true;
@@ -4967,6 +4998,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const validatedFrameBatch = !frameDropBatch && (mindMapFormat
         ? checkMindMapStyleBatch(board, operations, mindMapFormat) : checkFrameBatch(board, operations, stickyFormat));
       const validatedConnectionStyle = connectionFormat && checkConnectionStyleBatch(board, operations, connectionFormat);
+      const validatedStickyStyle = stickyStyleFormat && checkStickyStyleBatch(board, operations, stickyStyleFormat);
       const time = revisionTime();
       let fieldChanges;
       let notificationRecipients;
@@ -4982,7 +5014,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const guarded = target ? { ...operation, ...target.guards } : operation;
         const write = () => writeOperation(boardId, userId, guarded, entries[index].payload, revision, time, {
           ...(target && { richTextEdit: true, noteFormatChanged: target.formatChanged }),
-          requireUnlocked: true, validatedFrameBatch, validatedConnectionStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
+          requireUnlocked: true, validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
           restoredFrameParents, captureForRecovery: !gridIds?.has(operation.objectId),
           verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions),
         });
@@ -6685,6 +6717,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     applyOperationBatch(boardId, userId, operations, id, scope, principal) {
       if (operations.some(operation => operation.expectedConnectionStyle !== undefined)) throw invalid('Utilisez la commande groupée de style de connexion.');
+      if (operations.some(operation => operation.expectedStickyStyle !== undefined)) throw invalid('Utilisez la commande groupée de style de post-it.');
       const result = transaction(() => {
         const board = requireWriteBoard(boardId, userId, scope);
         requireOrganizationSso(board.organization_id, userId, principal);
@@ -6700,6 +6733,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (privateWorkshop.isActive(boardId)) throw stickyAppearanceWorkshop();
         if (replicationRestricted(board)) throw formattingRestricted();
         return writeOperationBatch(board, userId, operations, id, scope);
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    applyStickyStyleBatch(boardId, userId, operations, id, scope, sessionHash, principal, liveWorkshop) {
+      if (!stickyStyleBatch(operations)) throw invalid('Indiquez les témoins de style des post-it.');
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+        return writeOperationBatch(board, userId, operations, id, scope, { liveWorkshop });
       });
       if (result.rejection) throw result.rejection;
       return result;

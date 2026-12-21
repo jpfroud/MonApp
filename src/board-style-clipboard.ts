@@ -2,7 +2,7 @@ import { boardBackgrounds, defaultBoardBackground, type BoardBackground } from '
 import { bpmnObjectGeometry } from './bpmn-shape.ts';
 import { objectBodyFill, renderedLabelColor, textStyle } from './canvas-object-style.ts';
 import { connectionLabelStyle, connectionStyle, isConnectionLine } from './connection-line.ts';
-import { connectionStyleFields, type BoardObject } from './model.ts';
+import { connectionStyleFields, stickyStyleFields, type BoardObject, type StickyStyleWitness } from './model.ts';
 
 const labelFields = ['fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'textColor', 'opacity'] as const;
 const shapeFields = ['fill', 'stroke', 'strokeWidth'] as const;
@@ -11,8 +11,9 @@ type ShapeStyle = Required<Pick<BoardObject, typeof shapeFields[number]>>;
 type LineStyle = Required<Pick<BoardObject, typeof connectionStyleFields[number]>>;
 type StyleValues = LabelStyle & ShapeStyle & LineStyle;
 
-export type BoardObjectStyle = Readonly<(LabelStyle & ({ kind: 'text' } | { kind: 'shape' } & ShapeStyle)) | (LineStyle & { kind: 'connection' })>;
-export type BoardStylePatch = Partial<StyleValues>;
+type StickyStyle = Required<StickyStyleWitness>;
+export type BoardObjectStyle = Readonly<(LabelStyle & ({ kind: 'text' } | { kind: 'shape' } & ShapeStyle)) | (LineStyle & { kind: 'connection' }) | (StickyStyle & { kind: 'sticky' })>;
+export type BoardStylePatch = Partial<StyleValues> | StickyStyleWitness;
 
 export function copyBoardObjectStyle(source: BoardObject, background: BoardBackground = defaultBoardBackground): BoardObjectStyle | null {
   if (isConnectionLine(source) && !source.cardDependency) {
@@ -20,6 +21,12 @@ export function copyBoardObjectStyle(source: BoardObject, background: BoardBackg
     return { kind: 'connection', ...connectionStyle(source), fontSize: label.size, fontWeight: label.weight === 700 ? 'bold' : 'normal',
       fontStyle: label.italic, textColor: label.color, opacity: source.opacity ?? 1,
       stroke: source.stroke ?? source.color ?? '#8065e9', strokeWidth: source.strokeWidth ?? 2.5 };
+  }
+  if (source.type === 'sticky') {
+    const text = textStyle(source);
+    return { kind: 'sticky', fill: objectBodyFill(source), stroke: source.stroke ?? null, strokeWidth: source.strokeWidth ?? 1,
+      opacity: source.opacity ?? 1, fontSize: source.fontSize ?? null, fontWeight: text.fontWeight === 700 ? 'bold' : 'normal',
+      fontStyle: text.fontStyle, textAlign: text.textAlign, textColor: text.textColor };
   }
   const shape = source.type === 'rect' || source.type === 'ellipse';
   if (!shape && source.type !== 'text') return null;
@@ -46,7 +53,7 @@ function colorKey(color: string): string {
   return expanded.length === 9 && expanded.endsWith('ff') ? expanded.slice(0, 7) : expanded;
 }
 
-function addStyleChanges<K extends keyof StyleValues>(patch: BoardStylePatch,
+function addStyleChanges<K extends keyof StyleValues>(patch: Partial<StyleValues>,
   sample: Pick<StyleValues, K>, current: Pick<StyleValues, K>, fields: readonly K[]) {
   for (const field of fields) {
     const before = current[field];
@@ -62,7 +69,16 @@ export function boardStylePatch(sample: BoardObjectStyle, target: BoardObject,
   background: BoardBackground = defaultBoardBackground): BoardStylePatch | null {
   const current = copyBoardObjectStyle(target, background);
   if (!current) return null;
-  const patch: BoardStylePatch = {};
+  if (sample.kind === 'sticky' || current.kind === 'sticky') {
+    if (sample.kind !== 'sticky' || current.kind !== 'sticky') return null;
+    const changed = stickyStyleFields.filter(field => {
+      const before = current[field], after = sample[field];
+      if (before === after) return false;
+      return !(['fill', 'stroke', 'textColor'].includes(field) && typeof before === 'string' && typeof after === 'string' && colorKey(before) === colorKey(after));
+    });
+    return changed.length ? Object.fromEntries(changed.map(field => [field, sample[field]])) as StickyStyleWitness : null;
+  }
+  const patch: Partial<StyleValues> = {};
   if (sample.kind === 'connection' || current.kind === 'connection') {
     if (sample.kind !== 'connection' || current.kind !== 'connection') return null;
     addStyleChanges(patch, sample, current, connectionStyleFields);

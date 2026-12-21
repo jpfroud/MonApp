@@ -248,6 +248,9 @@ export interface FrameDropGuard {
 
 export type BoardNoteTextStyle = Pick<BoardObject, 'fontSize' | 'textAlign' | 'fontWeight' | 'fontStyle' | 'textColor'>;
 export type StickyTypographyField = 'fontWeight' | 'fontStyle' | 'textAlign';
+export const stickyStyleFields = ['fill', 'stroke', 'strokeWidth', 'opacity', 'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'textColor'] as const;
+export type StickyStyleField = typeof stickyStyleFields[number];
+export type StickyStyleWitness = { [Field in StickyStyleField]?: NonNullable<BoardObject[Field]> | null };
 export type MindMapStyleField = StickyTypographyField | 'fontSize' | 'textColor' | 'fill' | 'stroke';
 export const connectionStyleFields = ['fontSize', 'fontWeight', 'fontStyle', 'textColor', 'opacity', 'stroke', 'strokeWidth',
   'lineRoute', 'linePattern', 'lineStartArrow', 'lineEndArrow'] as const;
@@ -277,6 +280,7 @@ export type BoardOperation =
       expectedTextBackground?: { observedRevision: number; expectedColor: string | null; color: string | null };
       expectedImageSizing?: ImageSizeGuard;
       expectedConnectionStyle?: { observedRevision: number; type: 'line' | 'arrow' | 'connector'; fields: ConnectionStyleWitness; legacyColor?: string | null };
+      expectedStickyStyle?: { observedRevision: number; fields: StickyStyleWitness; legacyColor?: string | null };
       expectedFrameLayout?: { x: number; y: number; parentId: string | null;
         textResize?: { observedRevision: number; w: number; h: number; fontSize: number | null; rotation: number; active: boolean };
         pictogramColor?: { observedRevision: number; w: number; h: number; url: string };
@@ -377,6 +381,7 @@ export interface Snapshot {
   stickyFillBatches?: boolean;
   stickyTextSizeBatches?: boolean;
   stickyTypographyBatches?: boolean;
+  stickyStyleBatches?: boolean;
   mindMapStyleBatches?: boolean;
   mindMapRichFontBatches?: boolean;
   connectionStyleBatches?: boolean;
@@ -742,6 +747,9 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     if (stickySketch === null) delete updated.stickySketch;
     if (tags === null) delete updated.tags;
     if (patch.type !== undefined && patch.type !== 'sticky' && patch.tags?.length === 0) delete updated.tags;
+  }
+  if (object.type === 'sticky') {
+    for (const field of stickyStyleFields) if (patch[field] === null) delete updated[field];
   }
   if (mindMapNode) {
     if (textAlign === null) delete updated.textAlign;
