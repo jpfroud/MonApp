@@ -16,7 +16,8 @@ import { temporaryDatabase } from './support.mjs';
 
 const attestation = { legacyDrained: true, rollbackReady: true };
 const incompatible = { code: 'rolling_schema_incompatible' };
-const options = { visitorLinksEnabled: true, visitorContributionEnabled: true };
+const options = { visitorLinksEnabled: true, visitorContributionEnabled: true, visitorHistoryV13StylesEnabled: true };
+const loadStore = async path => path ? (await import(pathToFileURL(path).href)).createStore : createStore;
 const schemaVersion = db => db.prepare('PRAGMA schema_version').get().schema_version;
 const schema = db => db.prepare(`SELECT type, name, tbl_name, sql FROM main.sqlite_schema WHERE sql IS NOT NULL ORDER BY type, name`).all();
 const historyRows = (db, author) => db.prepare(`SELECT * FROM ${visitorHistoryV13Table} WHERE author_id = ? ORDER BY original_revision`).all(author);
@@ -43,7 +44,8 @@ async function fixture(t, { ranking = false, sso = false } = {}) {
   initial.close();
   const db = open(path => new DatabaseSync(path));
   if (sso) db.exec(organizationSsoPolicySchema);
-  const openStore = (create = createStore, rolling = true) => open(path => create(path, {}, {}, undefined, { ...configured, rolling }));
+  const openStore = (create = createStore, rolling = true, styles = configured.visitorHistoryV13StylesEnabled) =>
+    open(path => create(path, {}, {}, undefined, { ...configured, rolling, visitorHistoryV13StylesEnabled: styles }));
   const first = openStore();
   const second = openStore();
   const snapshot = store => store.visitorLinks.snapshot(actor.sessionHash, null, actor.linkId);
@@ -180,7 +182,13 @@ test('exact previous rolling reader is refused and previous classic writer canno
   const { createStore: previous } = await import(pathToFileURL(previousStorePath).href);
   const f = await fixture(t);
   const { first, second, db, write, note, created, snapshot, author, state } = f;
+  const previousRolling = f.openStore(previous);
+  assert.equal(previousRolling.isDatabaseReady(), true);
+  assert.deepEqual(snapshot(previousRolling).objects, snapshot(first).objects);
+  assert.equal(snapshot(previousRolling).contribution.history.undo, f.edited.operationId);
   installVisitorHistoryV13Migration(db);
+  assert.equal(previousRolling.isDatabaseReady(), false);
+  assert.equal(first.isDatabaseReady(), true);
   f.seedV13();
   const move = { id: randomUUID(), kind: 'update', objectId: note.id,
     expectedCreatedRevision: created.createdRevision, expected: { x: 0, y: 0 }, patch: { x: 10, y: 20 } };
@@ -297,7 +305,7 @@ test('a tags-history bridge restores exact absence, exposes only negotiated head
   assert.equal(JSON.parse(receipt.payload).visitorHistoryVersion, 13);
 });
 
-test('a tags-history bridge replays a confirmed placement without enabling any new placement', { skip: !process.env.MONAPP_VISITOR_TAGS_BRIDGE_STORE }, async t => {
+test('a tags-history bridge replays a confirmed placement without enabling any new placement', async t => {
   const f = await fixture(t);
   installVisitorHistoryV13Migration(f.db);
   f.seedV13();
@@ -308,8 +316,8 @@ test('a tags-history bridge replays a confirmed placement without enabling any n
   // A synthetic receipt uses the same canonical command digest as the later placement binary.
   const digest = createHash('sha256').update('monapp:visitor:note-operation:').update(JSON.stringify(request)).digest('hex');
   f.db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
-  const { createStore: bridge } = await import(pathToFileURL(process.env.MONAPP_VISITOR_TAGS_BRIDGE_STORE).href);
-  const old = f.openStore(bridge);
+  const bridge = await loadStore(process.env.MONAPP_VISITOR_TAGS_BRIDGE_STORE);
+  const old = f.openStore(bridge, true, false);
   const scope = old.visitorLinks.liveStates([f.actor])[0].scope;
   const replay = command => old.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, command, scope);
   const before = f.state(f.first);
@@ -382,8 +390,8 @@ test('tags history keeps exact values when removal and recovery rebind the note 
 });
 
 const exactTagsBridgePath = process.env.MONAPP_VISITOR_TAGS_BRIDGE_STORE;
-test('new tags writes import the old stack and survive an exact tags bridge handover and backup', { skip: !exactTagsBridgePath }, async t => {
-  const { createStore: bridge } = await import(pathToFileURL(exactTagsBridgePath).href);
+test('new tags writes import the old stack and survive an exact tags bridge handover and backup', async t => {
+  const bridge = await loadStore(exactTagsBridgePath);
   const f = await fixture(t);
   const { first, second, note, author, created, db } = f;
   const capabilities = { stickyTagsHistory: true, stickyTags: true };
@@ -409,7 +417,7 @@ test('new tags writes import the old stack and survive an exact tags bridge hand
   const receipt = db.prepare('SELECT payload FROM board_visitor_operations WHERE operation_id = ?').get(request.id);
   assert.equal(JSON.parse(receipt.payload).visitorHistoryVersion, 13);
   assert.equal(JSON.parse(receipt.payload).visitorStickyAppearanceField, 'tags');
-  const old = f.openStore(bridge);
+  const old = f.openStore(bridge, true, false);
   assert.equal(old.isDatabaseReady(), true);
   assert.equal(observe(old).contribution.stickyTags, undefined);
   assert.equal(observe(old).contribution.notes[0].tagsWritable, undefined);
@@ -425,7 +433,7 @@ test('new tags writes import the old stack and survive an exact tags bridge hand
   const backupPath = f.archive('v13-active');
   const { backupMonApp } = await import('../../scripts/backup.mjs');
   await backupMonApp(f.path, backupPath);
-  const restored = bridge(backupPath, {}, {}, undefined, options);
+  const restored = bridge(backupPath, {}, {}, undefined, { ...options, visitorHistoryV13StylesEnabled: false });
   try {
     assert.deepEqual(f.state(restored).objects[0].tags, ['À discuter']);
     writeTagHistory(f, restored, 'undo', tagged.operationId);
@@ -493,13 +501,13 @@ test('the stroke bridge compensates only the negotiated contour field and recove
   const both = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true };
   const view = (store, caps = both) => tagSnapshot(f, store, caps);
   const bridgePath = process.env.MONAPP_VISITOR_STROKE_BRIDGE_STORE;
-  const bridge = bridgePath && f.openStore((await import(pathToFileURL(bridgePath).href)).createStore);
+  const bridge = f.openStore(await loadStore(bridgePath), true, false);
   assert.equal(view(first).snapshot.contribution.stickyStroke, undefined);
   assert.equal(view(first).snapshot.contribution.stickyStrokeHistory.history.undo, true);
   assert.equal(view(first, {}).snapshot.contribution.history.undo, null);
   const before = f.state(first);
   assert.equal(write(second, command).duplicate, true);
-  if (bridge) assert.throws(() => write(bridge, { ...command, id: randomUUID() }), { code: 'visitor_note_stroke_unavailable' });
+  assert.throws(() => write(bridge, { ...command, id: randomUUID() }), { code: 'visitor_note_stroke_unavailable' });
   assert.throws(() => write(second, { ...command, patch: { stroke: '#ffffff' } }), { code: 'visitor_operation_conflict' });
   assert.equal(f.state(first).revision, before.revision);
   const scope = before.draftScope;
@@ -540,8 +548,8 @@ test('the previous exact tags binary masks the stroke head and keeps its compati
 });
 
 const exactStrokeBridge = process.env.MONAPP_VISITOR_STROKE_BRIDGE_STORE;
-test('visitor contour placement negotiates separately, checks CAS and survives the exact replay bridge and backup', { skip: !exactStrokeBridge }, async t => {
-  const { createStore: replayBridge } = await import(pathToFileURL(exactStrokeBridge).href);
+test('visitor contour placement negotiates separately, checks CAS and survives the exact replay bridge and backup', async t => {
+  const replayBridge = await loadStore(exactStrokeBridge);
   const f = await fixture(t);
   const { first, second, owner, board, note, created } = f;
   const caps = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true, stickyStroke: true };
@@ -565,7 +573,7 @@ test('visitor contour placement negotiates separately, checks CAS and survives t
   assert.equal(f.state(first).objects[0].stroke, '#123456');
   assert.equal(f.state(first).objects[0].color, undefined);
   assert.throws(() => write(second, newColor(null, '#ffffff')), { code: 'visitor_note_changed' });
-  const old = f.openStore(replayBridge);
+  const old = f.openStore(replayBridge, true, false);
   assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyStroke, undefined);
   assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyStrokeHistory.history.undo, true);
   assert.equal(write(old, initial).duplicate, true);
@@ -577,7 +585,7 @@ test('visitor contour placement negotiates separately, checks CAS and survives t
   const backupPath = f.archive('v13-stroke-active');
   const { backupMonApp } = await import('../../scripts/backup.mjs');
   await backupMonApp(f.path, backupPath);
-  const restored = replayBridge(backupPath, {}, {}, undefined, options);
+  const restored = replayBridge(backupPath, {}, {}, undefined, { ...options, visitorHistoryV13StylesEnabled: false });
   try {
     assert.equal(write(restored, initial).duplicate, true);
     const history = kind => decode({ id: randomUUID(), kind, targetOperationId: receipt.operationId, stickyAppearanceField: 'stroke' });
@@ -617,10 +625,8 @@ test('the border-width bridge restores implicit width, zero and a submitted rece
   const before = f.state(first);
   assert.equal(write(second, command).duplicate, true);
   const bridgePath = process.env.MONAPP_VISITOR_WIDTH_BRIDGE_STORE;
-  if (bridgePath) {
-    const old = f.openStore((await import(pathToFileURL(bridgePath).href)).createStore);
-    assert.throws(() => write(old, { ...command, id: randomUUID() }), { code: 'visitor_note_stroke_unavailable' });
-  }
+  const bridge = f.openStore(await loadStore(bridgePath), true, false);
+  assert.throws(() => write(bridge, { ...command, id: randomUUID() }), { code: 'visitor_note_stroke_unavailable' });
   assert.throws(() => write(second, { ...command, patch: { strokeWidth: 2 } }), { code: 'visitor_operation_conflict' });
   assert.equal(f.state(first).revision, before.revision);
   if (previousWidthStore) {
@@ -647,8 +653,8 @@ test('the border-width bridge restores implicit width, zero and a submitted rece
 });
 
 const exactWidthBridge = process.env.MONAPP_VISITOR_WIDTH_BRIDGE_STORE;
-test('visitor width placement compares raw prior width including zero and the exact bridge recovers and compensates', { skip: !exactWidthBridge }, async t => {
-  const { createStore: replayBridge } = await import(pathToFileURL(exactWidthBridge).href);
+test('visitor width placement compares raw prior width including zero and the exact bridge recovers and compensates', async t => {
+  const replayBridge = await loadStore(exactWidthBridge);
   const f = await fixture(t);
   const { first, second, owner, board, note, created } = f;
   const caps = { stickyStrokeHistory: true, stickyStroke: true, stickyStrokeWidthHistory: true, stickyStrokeWidth: true };
@@ -670,7 +676,7 @@ test('visitor width placement compares raw prior width including zero and the ex
   assert.equal(write(second, hide).duplicate, true);
   assert.throws(() => write(second, change(null, 2)), { code: 'visitor_note_changed' });
   assert.throws(() => write(second, { ...change(0, 2), expectedCreatedRevision: created.createdRevision + 1 }), { code: 'object_replaced' });
-  const old = f.openStore(replayBridge);
+  const old = f.openStore(replayBridge, true, false);
   assert.equal(old.isDatabaseReady(), true);
   assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyStrokeWidth, undefined);
   assert.equal(write(old, hide).duplicate, true);
@@ -750,10 +756,8 @@ test('the sticky silhouette bridge restores implicit shape and dimensions and fe
   assert.equal(duplicate.duplicate, true);
   assert.deepEqual(duplicate.stickyGeometry, round);
   const bridgePath = process.env.MONAPP_VISITOR_SHAPE_BRIDGE_STORE;
-  if (bridgePath) {
-    const old = f.openStore((await import(pathToFileURL(bridgePath).href)).createStore);
-    assert.throws(() => write(old, { ...command, id: randomUUID() }), { code: 'visitor_note_shape_unavailable' });
-  }
+  const bridge = f.openStore(await loadStore(bridgePath), true, false);
+  assert.throws(() => write(bridge, { ...command, id: randomUUID() }), { code: 'visitor_note_shape_unavailable' });
   assert.throws(() => write(second, { ...command, patch: { shape: 'rounded-rectangle', w: 160, h: 160 } }), { code: 'visitor_operation_conflict' });
   const scope = f.state(first).draftScope;
   first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { x: 30 } }, scope);
@@ -789,8 +793,8 @@ test('a later member silhouette conflicts with a previous visitor resize even if
 });
 
 const exactShapeBridge = process.env.MONAPP_VISITOR_SHAPE_BRIDGE_STORE;
-test('visitor silhouette placement is CAS checked, reports its geometry, and survives the exact replay bridge', { skip: !exactShapeBridge }, async t => {
-  const { createStore: replayBridge } = await import(pathToFileURL(exactShapeBridge).href);
+test('visitor silhouette placement is CAS checked, reports its geometry, and survives the exact replay bridge', async t => {
+  const replayBridge = await loadStore(exactShapeBridge);
   const f = await fixture(t);
   const { first, second, owner, board, note, created } = f;
   const caps = { stickyShapeHistory: true, stickyShape: true };
@@ -816,7 +820,7 @@ test('visitor silhouette placement is CAS checked, reports its geometry, and sur
   assert.deepEqual(write(second, change).stickyGeometry, round);
   assert.throws(() => write(second, format(rectangle, square)), { code: 'visitor_note_changed' });
   assert.throws(() => write(second, { ...format(round, square), expectedCreatedRevision: created.createdRevision + 1 }), { code: 'object_replaced' });
-  const old = f.openStore(replayBridge);
+  const old = f.openStore(replayBridge, true, false);
   assert.equal(old.isDatabaseReady(), true);
   assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyShape, undefined);
   const repeated = write(old, change);
@@ -836,4 +840,69 @@ test('visitor silhouette placement is CAS checked, reports its geometry, and sur
   const squared = write(first, format(round, square));
   assert.deepEqual(squared.stickyGeometry, square);
   assert.deepEqual(write(old, history('undo', squared.operationId)).stickyGeometry, round);
+});
+
+test('one V13 package switches all new appearance writes while two replicas share receipts, history and sessions', async t => {
+  const f = await fixture(t, { sso: true });
+  const on = f.first;
+  const off = f.openStore(createStore, true, false);
+  const defaultOff = f.openStore((path, versions, archive, deleted, config) => {
+    const { visitorHistoryV13StylesEnabled, ...settings } = config;
+    return createStore(path, versions, archive, deleted, settings);
+  });
+  const capabilities = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true, stickyStroke: true,
+    stickyStrokeWidthHistory: true, stickyStrokeWidth: true, stickyShapeHistory: true, stickyShape: true };
+  const decode = input => visitorNoteOperation(input, ...Array(9).fill(false), ...Array(8).fill(true));
+  const command = (field, expected, patch) => decode({ id: randomUUID(), kind: 'update', objectId: f.note.id,
+    expectedCreatedRevision: f.created.createdRevision, stickyAppearanceField: field, expected, patch });
+  const tags = command('tags', { tags: null }, { tags: ['Partage'] });
+  const stroke = command('stroke', { stroke: null }, { stroke: '#123456' });
+  const width = command('strokeWidth', { strokeWidth: null }, { strokeWidth: 0 });
+  const shape = command('shape', { shape: null, w: 188, h: 160 }, { shape: 'ellipse', w: 160, h: 160 });
+  const operations = [tags, stroke, width, shape];
+  const fields = ['stickyTags', 'stickyStroke', 'stickyStrokeWidth', 'stickyShape'];
+  const snapshot = store => tagSnapshot(f, store, capabilities).snapshot;
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  for (const field of fields) assert.equal(snapshot(on).contribution[field], undefined);
+  for (const operation of operations) assert.throws(() => write(on, operation), /indisponible/u);
+  installVisitorHistoryV13Migration(f.db);
+  const migratedSchema = schema(f.db);
+  const migratedVersion = schemaVersion(f.db);
+  assert.equal(on.isDatabaseReady(), true);
+  assert.equal(off.isDatabaseReady(), true);
+  assert.equal(defaultOff.isDatabaseReady(), true);
+  for (const field of fields) {
+    assert.equal(snapshot(on).contribution[field], true);
+    assert.equal(snapshot(off).contribution[field], undefined);
+    assert.equal(snapshot(defaultOff).contribution[field], undefined);
+    assert.ok(snapshot(off).contribution[field + 'History']);
+  }
+  const starting = f.state(on).revision;
+  for (const [index, operation] of operations.entries()) {
+    assert.throws(() => write(off, operation), /indisponible/u);
+    assert.throws(() => write(defaultOff, operation), /indisponible/u);
+    assert.equal(f.state(on).revision, starting + index);
+    const saved = write(on, operation);
+    // Model a lost receipt from the writer and retry it on another ready replica with the feature disabled.
+    assert.deepEqual(write(off, operation), { ...saved, duplicate: true });
+    assert.equal(f.state(off).revision, starting + index + 1);
+  }
+  const styled = f.state(off).objects[0];
+  assert.deepEqual({ tags: styled.tags, stroke: styled.stroke, width: styled.strokeWidth, shape: styled.shape, w: styled.w, h: styled.h },
+    { tags: ['Partage'], stroke: '#123456', width: 0, shape: 'ellipse', w: 160, h: 160 });
+  function history(kind, operation) {
+    return decode({ id: randomUUID(), kind, targetOperationId: operation.id, stickyAppearanceField: operation.stickyAppearanceField });
+  }
+  for (const operation of operations.slice().reverse()) write(off, history('undo', operation));
+  const restored = f.state(on).objects[0];
+  for (const field of ['tags', 'stroke', 'strokeWidth', 'shape']) assert.equal(Object.hasOwn(restored, field), false);
+  assert.deepEqual({ w: restored.w, h: restored.h }, { w: 188, h: 160 });
+  for (const operation of operations) write(defaultOff, history('redo', operation));
+  assert.deepEqual(f.state(off).objects, f.state(on).objects);
+  assert.deepEqual(f.state(off).objects[0], styled);
+  assert.equal(schemaVersion(f.db), migratedVersion);
+  assert.deepEqual(schema(f.db), migratedSchema);
 });

@@ -34,6 +34,11 @@
       "value": "0"
     },
     {
+      "name": "MONAPP_VISITOR_HISTORY_V13_STYLES",
+      "description": "Laisser 0 pendant la qualification et le retour V13. Mettre 1 après migration V13 et retrait des versions incompatibles pour autoriser les nouveaux réglages d’apparence visiteurs.",
+      "value": "0"
+    },
+    {
       "name": "STORAGE_CLASS",
       "description": "Classe de stockage bloc qui fournit un système de fichiers POSIX compatible avec SQLite WAL et le fsGroup du projet.",
       "required": true
@@ -176,6 +181,10 @@
                   {
                     "name": "MONAPP_VISITOR_CONTRIBUTION",
                     "value": "${MONAPP_VISITOR_CONTRIBUTION}"
+                  },
+                  {
+                    "name": "MONAPP_VISITOR_HISTORY_V13_STYLES",
+                    "value": "${MONAPP_VISITOR_HISTORY_V13_STYLES}"
                   },
                   {
                     "name": "MONAPP_TRUSTED_PROXY_IPS",

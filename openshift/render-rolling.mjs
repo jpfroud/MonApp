@@ -83,7 +83,8 @@ export function renderRolling(resources, { phase, node } = {}) {
   const env = new Map(app.env?.map(entry => [entry.name, entry.value]));
   requireShape(Array.isArray(app.env) && env.size === app.env.length && !env.has('MONAPP_ROLLING')
     && env.get('MONAPP_DB') === '/var/lib/monapp/monapp.sqlite' && env.get('MONAPP_PUBLIC_ORIGIN') === 'https://' + route.host
-    && env.get('MONAPP_SECURE_COOKIES') === '1' && env.get('PORT') === '4173' && env.get('HOST') === '0.0.0.0',
+    && env.get('MONAPP_SECURE_COOKIES') === '1' && env.get('PORT') === '4173' && env.get('HOST') === '0.0.0.0'
+    && (!env.has('MONAPP_VISITOR_HISTORY_V13_STYLES') || ['0', '1'].includes(env.get('MONAPP_VISITOR_HISTORY_V13_STYLES'))),
     'Configuration Canevif de base, éventuellement rendue avec OIDC, requise.');
 
   const readiness = app.readinessProbe;

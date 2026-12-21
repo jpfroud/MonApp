@@ -346,6 +346,7 @@ export function createMonAppServer({
   const scimConfig = scimOptions(env, secureCookies, oidcConfig);
   const visitorOrigin = visitorLinkOrigin(env, secureCookies);
   const visitorContributionEnabled = visitorOrigin !== null && env.MONAPP_VISITOR_CONTRIBUTION === '1';
+  const visitorHistoryV13StylesEnabled = visitorContributionEnabled && env.MONAPP_VISITOR_HISTORY_V13_STYLES === '1';
   const versionEmbedsOrigin = versionEmbedOrigin(env, secureCookies);
   const liveBoardEmbedsOrigin = liveBoardEmbedOrigin(env, secureCookies);
   const audienceEnabled = env.MONAPP_ACTIVITY_AUDIENCE === '1';
@@ -362,7 +363,7 @@ export function createMonAppServer({
   const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
     rolling: Boolean(rollingAsset),
     mindMapBranchStyles,
-    visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
+    visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, visitorHistoryV13StylesEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
     visitorBreakoutActive: boardId => live.hasActiveBreakout(boardId),
     directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
     discoveryScheduleNow: discoveryScheduleOptions?.now, discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
@@ -2860,6 +2861,7 @@ export function createMonAppServer({
       handoverProfile: createHash('sha256').update(JSON.stringify([
         secureCookies, hasPublicOrigin ? new URL(env.MONAPP_PUBLIC_ORIGIN).origin : null,
         env.MONAPP_TRUSTED_PROXY_IPS ?? '', Boolean(allowsBoardNoteGrants),
+        // V13 placement can change during handover. Both settings support the same persisted history and replay.
         visitorOrigin, visitorContributionEnabled, audienceOrigin, audienceQuizRankingEnabled,
         versionEmbedsOrigin, liveBoardEmbedsOrigin, organizationSsoRuntime, directoryScope,
         callsEnabled, Boolean(allowsRecording), Boolean(allowsTranscription),

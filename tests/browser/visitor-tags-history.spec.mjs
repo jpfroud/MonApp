@@ -43,7 +43,7 @@ function seedAppearanceHistory(path, boardId, note, value, field = 'tags') {
   }
 }
 
-async function visitTags(browser, run, touch = false, intercept) {
+async function visitTags(browser, run, touch = false, intercept, styles = true) {
   test.skip(!certificates, 'Requires short-lived HTTPS certificates for the loopback fixture.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
@@ -53,6 +53,7 @@ async function visitTags(browser, run, touch = false, intercept) {
     installVisitorHistoryV13Migration(db);
   }
   let app;
+  const retiring = [];
   const tls = createServer({ key, cert }, (request, response) => {
     intercept?.(request, response);
     app.server.emit('request', request, response);
@@ -62,7 +63,14 @@ async function visitTags(browser, run, touch = false, intercept) {
     tls.listen(0, '127.0.0.1');
     await once(tls, 'listening');
     const baseURL = 'https://127.0.0.1:' + tls.address().port;
-    app = makeVisitorApp(baseURL, database.path);
+    app = makeVisitorApp(baseURL, database.path, { v13Styles: styles });
+    function switchStyles(enabled) {
+      const previous = app;
+      app = makeVisitorApp(baseURL, database.path, { v13Styles: enabled });
+      const retired = previous.close();
+      retiring.push(retired);
+      return retired;
+    }
     tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
     async function open(mobile = false) {
       const context = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, serviceWorkers: 'block', reducedMotion: 'reduce',
@@ -98,11 +106,11 @@ async function visitTags(browser, run, touch = false, intercept) {
     await expect(button(guest, 'Annuler')).toBeEnabled();
     await expect.poll(async () => (await scene())[0]?.text).toBe('Post-it visiteur');
     const note = (await scene())[0];
-    await run({ database, boardId, note, owner, guest, canvas, scene, writes, path, headers, grant });
+    await run({ database, boardId, note, owner, guest, canvas, scene, writes, path, headers, grant, switchStyles });
   } finally {
     await Promise.all(contexts.map(context => context.close()));
     tls.closeAllConnections();
-    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close(), ...retiring]);
     await database.close();
   }
 }
@@ -283,7 +291,6 @@ test('visitor tag editing stays compact on a phone', async ({ browser }) => {
 });
 
 test('the exact tags bridge still restores history but never offers initial tag editing', async ({ browser }) => {
-  test.skip(!process.env.MONAPP_VISITOR_COLOR_PREVIOUS_SERVER, 'Run against the exact V13 tags bridge server.');
   await visitTags(browser, async ({ database, boardId, note, guest, scene, writes }) => {
     await expect(button(guest, 'Étiquettes du post-it')).toHaveCount(0);
     const action = seedAppearanceHistory(database.path, boardId, note, ['Passerelle']);
@@ -298,7 +305,7 @@ test('the exact tags bridge still restores history but never offers initial tag 
     await expect(button(guest, 'Rétablir')).toBeEnabled();
     await button(guest, 'Rétablir').click();
     await expect.poll(async () => (await scene())[0].tags).toEqual(['Passerelle']);
-  });
+  }, false, undefined, false);
 });
 
 test('the contour bridge restores a previous absent stroke and hides the head from older clients', async ({ browser }) => {
@@ -413,7 +420,6 @@ test('contour controls fit a guest phone toolbar and palette', async ({ browser 
 });
 
 test('the exact contour bridge offers compensation but does not advertise placement', async ({ browser }) => {
-  test.skip(!process.env.MONAPP_VISITOR_COLOR_PREVIOUS_SERVER, 'Run against the exact V13 contour bridge server.');
   await visitTags(browser, async ({ database, boardId, note, guest, scene }) => {
     await expect(button(guest, 'Couleur du contour')).toHaveCount(0);
     seedAppearanceHistory(database.path, boardId, note, '#234567', 'stroke');
@@ -425,7 +431,7 @@ test('the exact contour bridge offers compensation but does not advertise placem
     await expect(button(guest, 'Rétablir')).toBeEnabled();
     await button(guest, 'Rétablir').click();
     await expect.poll(async () => (await scene())[0].stroke).toBe('#234567');
-  });
+  }, false, undefined, false);
 });
 
 test('the border-width bridge preserves zero and restores the implicit width', async ({ browser }) => {
@@ -488,11 +494,13 @@ for (const touch of [false, true]) test(`visitor sets border width with ${touch 
 });
 
 test('the exact border-width bridge restores history and leaves width editing unavailable', async ({ browser }) => {
-  test.skip(!process.env.MONAPP_VISITOR_COLOR_PREVIOUS_SERVER, 'Run against the exact V13 width bridge.');
   await visitTags(browser, async ({ database, boardId, note, guest, scene }) => {
-    await button(guest, 'Couleur du contour').press('Enter');
-    await expect(guest.getByRole('group', { name: 'Épaisseur du contour', exact: true })).toHaveCount(0);
-    await guest.keyboard.press('Escape');
+    const contour = button(guest, 'Couleur du contour');
+    if (await contour.count()) {
+      await contour.press('Enter');
+      await expect(guest.getByRole('group', { name: 'Épaisseur du contour', exact: true })).toHaveCount(0);
+      await guest.keyboard.press('Escape');
+    } else await expect(contour).toHaveCount(0);
     seedAppearanceHistory(database.path, boardId, note, 0, 'strokeWidth');
     await guest.reload();
     await expect(button(guest, 'Annuler')).toBeEnabled();
@@ -501,7 +509,7 @@ test('the exact border-width bridge restores history and leaves width editing un
     await expect(button(guest, 'Rétablir')).toBeEnabled();
     await button(guest, 'Rétablir').click();
     await expect.poll(async () => (await scene())[0].strokeWidth).toBe(0);
-  });
+  }, false, undefined, false);
 });
 
 test('the silhouette bridge restores dimensions and the confirmed round creation model', async ({ browser }) => {
@@ -632,7 +640,6 @@ test('round silhouette and the subsequent creation model work on a guest phone',
 });
 
 test('the exact silhouette bridge keeps its history but hides the new format choices', async ({ browser }) => {
-  test.skip(!process.env.MONAPP_VISITOR_COLOR_PREVIOUS_SERVER, 'Run against the exact V13 silhouette bridge.');
   await visitTags(browser, async ({ database, boardId, note, guest, scene }) => {
     await button(guest, 'Taille du post-it').press('Enter');
     await expect(guest.getByRole('group', { name: 'Forme du post-it', exact: true })).toHaveCount(0);
@@ -645,5 +652,76 @@ test('the exact silhouette bridge keeps its history but hides the new format cho
     await expect(button(guest, 'Rétablir')).toBeEnabled();
     await button(guest, 'Rétablir').click();
     await expect.poll(async () => (await scene())[0].shape).toBe('ellipse');
-  });
+  }, false, undefined, false);
+});
+
+test('one running package exposes V13 controls after activation and replays a lost receipt after disabling them', async ({ browser }) => {
+  let armed = false;
+  let committed;
+  let duplicate;
+  function intercept(request, response) {
+    const path = new URL(request.url, 'https://localhost').pathname;
+    if (path !== '/api/visitors/notes' || request.method !== 'POST' || !armed) return;
+    const { writeHead, end } = response;
+    const loseReceipt = !committed;
+    response.writeHead = function (status, ...args) {
+      return writeHead.call(this, loseReceipt && status === 200 ? 503 : status, ...args);
+    };
+    response.end = function (body, ...args) {
+      const receipt = JSON.parse(String(body));
+      if (loseReceipt && receipt.operationId) {
+        committed = receipt;
+        return end.call(this, '{"code":"fixture_unconfirmed"}', ...args);
+      }
+      if (receipt.duplicate) duplicate = receipt;
+      return end.call(this, body, ...args);
+    };
+  }
+  await visitTags(browser, async ({ note, guest, canvas, scene, switchStyles }) => {
+    const tags = button(guest, 'Étiquettes du post-it');
+    const contour = button(guest, 'Couleur du contour');
+    const size = button(guest, 'Taille du post-it');
+    const shapes = guest.getByRole('group', { name: 'Forme du post-it', exact: true });
+    const side = Math.min(note.w, note.h);
+    await expect(tags).toHaveCount(0);
+    await expect(contour).toHaveCount(0);
+    await size.press('Enter');
+    await expect(shapes).toHaveCount(0);
+    await guest.keyboard.press('Escape');
+    await switchStyles(true);
+    await expect(tags).toBeEnabled();
+    await expect(contour).toBeEnabled();
+    await contour.press('Enter');
+    await expect(guest.getByRole('group', { name: 'Épaisseur du contour', exact: true })).toBeVisible();
+    await guest.keyboard.press('Escape');
+    await size.press('Enter');
+    await expect(shapes).toBeVisible();
+    armed = true;
+    await button(shapes, 'Rond').press('Enter');
+    await expect.poll(async () => (await scene())[0].shape).toBe('ellipse');
+    const retry = button(guest, 'Réessayer l’enregistrement');
+    await expect(retry).toBeVisible();
+    await switchStyles(false);
+    await expect(tags).toHaveCount(0);
+    await expect(contour).toHaveCount(0);
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    expect(duplicate).toMatchObject({ operationId: committed.operationId, revision: committed.revision, duplicate: true,
+      stickyGeometry: { shape: 'ellipse', w: side, h: side } });
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => (await scene())[0].shape ?? null).toBe(note.shape ?? null);
+    await expect(button(guest, 'Rétablir')).toBeEnabled();
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene())[0].shape).toBe('ellipse');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    const box = await canvas.boundingBox();
+    await canvas.dblclick({ position: { x: box.width - 180, y: 120 } });
+    await guest.getByTestId('canvas-text-editor').press('Escape');
+    await expect.poll(async () => {
+      const created = (await scene())[1];
+      return created && { shape: created.shape, w: created.w, h: created.h };
+    }).toEqual({ shape: 'ellipse', w: side, h: side });
+  }, false, intercept, false);
 });

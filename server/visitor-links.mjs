@@ -337,7 +337,7 @@ function readStickyGeometryReceipt(patch) {
 
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView,
   iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, requireReceiptTarget, organizationPolicy, requireCurrentSession,
-  visitorComments, requireCommentTarget, allowPen = () => false, contributionEnabled = false, historyV13Available = () => false, now = Date.now }) {
+  visitorComments, requireCommentTarget, allowPen = () => false, contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
@@ -471,10 +471,10 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         supportsStickyStrokeWidthHistory && !breakoutActive(id) && historyV13Available(),
         supportsStickyShapeHistory && !breakoutActive(id) && historyV13Available()) : null;
     const writable = history ? !privateRound(id) : false;
-    const stickyTags = Boolean(history?.stickyTags && supportsStickyTagsWrite);
-    const stickyStroke = Boolean(history?.stickyStroke && supportsStickyStrokeWrite);
-    const stickyStrokeWidth = Boolean(history?.stickyStrokeWidth && supportsStickyStrokeWidthWrite);
-    const stickyShape = Boolean(history?.stickyShape && supportsStickyShapeWrite);
+    const stickyTags = Boolean(historyV13StylesEnabled && history?.stickyTags && supportsStickyTagsWrite);
+    const stickyStroke = Boolean(historyV13StylesEnabled && history?.stickyStroke && supportsStickyStrokeWrite);
+    const stickyStrokeWidth = Boolean(historyV13StylesEnabled && history?.stickyStrokeWidth && supportsStickyStrokeWidthWrite);
+    const stickyShape = Boolean(historyV13StylesEnabled && history?.stickyShape && supportsStickyShapeWrite);
     const contribution = history ? { writable, noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
       ...(stickyTags && { stickyTags: true }), ...(stickyStroke && { stickyStroke: true }), ...(stickyStrokeWidth && { stickyStrokeWidth: true }), ...(stickyShape && { stickyShape: true }),
       ...(supportsRoundNotes && { roundNotes: true }),
@@ -849,6 +849,11 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           requireReceiptTarget(session.id, previous.object_id, previous.created_revision, previous.kind, objectType, anchors, connectorField, stickyAppearanceField);
           return { receipt: { operationId: request.id, objectId: previous.object_id, createdRevision: previous.created_revision,
             revision: previous.revision, duplicate: true, ...(stickyAppearanceField === 'shape' && { stickyGeometry: readStickyGeometryReceipt(JSON.parse(previous.patch)) }) } };
+        }
+        if (stickyAppearanceField !== null && request.kind === 'update' && !historyV13StylesEnabled) {
+          const code = stickyAppearanceField === 'shape' ? 'visitor_note_shape_unavailable'
+            : stickyAppearanceField === 'tags' ? 'visitor_note_tags_unavailable' : 'visitor_note_stroke_unavailable';
+          throw new RequestError(409, code, 'La modification de l’apparence de ce post-it est indisponible.');
         }
         if (request.kind === 'rich-text') {
           requireReceiptTarget(session.id, request.objectId, request.expectedCreatedRevision, 'update', objectType);

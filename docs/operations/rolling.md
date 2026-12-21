@@ -84,11 +84,7 @@ Le service roulant compatible observe la transition exacte et continue d’écri
 
 La première bascule vers la suite conserve le schéma SQLite déjà installé. Elle rend utilisables les changements de canevas, recherche et propriétés indépendants des migrations. Les réplicas doivent partager le même fichier SQLite en WAL, les mêmes secrets de session/SSO et la même origine publique. Vérifier la Route et la disponibilité de tous les nouveaux réplicas avant de retirer les anciens.
 
-La migration de l’historique visiteur V13 est explicite et distincte de celle du verrou V3. Le paquet de transition doit déjà reconnaître le schéma souhaité et être déployé avant toute migration. Exécuter les transitions une par une, contrôler `/api/ready` sur chaque processus et conserver chaque sauvegarde distincte. Un retour à `2c14539` est possible tant que la base conserve un schéma qu'il reconnaît (y compris les verrous V3 qu'il sait retirer). Après V13, le repli roulant doit provenir d'un paquet attesté pour V13; `2c14539` refuse ce nouveau schéma. La procédure de sauvegarde et le précontrôle géré identifient le registre de compatibilité approprié au contenu du volume.
-
-```sh
-node scripts/migrate-visitor-history-v13.mjs --db "$MONAPP_DB" --backup /var/lib/monapp/monapp-avant-historique-visiteur-v13.sqlite --legacy-drained --rollback-ready
-```
+Exécuter les transitions SQLite explicites une par une, contrôler `/api/ready` sur chaque processus et conserver chaque sauvegarde distincte.
 
 ### Style des liaisons de carte mentale
 
@@ -101,3 +97,24 @@ Le bridge reconnaît le schéma historique et les quatre variantes avec palette,
 Le précontrôle du retour géré sur un volume comportant les compteurs exige un manifeste attesté avec la propriété `stickyReactionCounters: "sqlite-sticky-reaction-counters-v1"` dans le profil enregistré. Il exige l'attestation d'une base arrêtée et une définition exacte du sous-schéma des compteurs, de la palette et des générations des notes. Le retour roulant utilise un paquet compatible avec cette définition. Une divergence entraîne l'indisponibilité et le refus des écritures.
 
 La commande d'activation opérateur sera livrée et qualifiée avec la transition de compensation réversible. Avant toute future migration, il faudra retirer les processus incompatibles, qualifier le paquet de retour et vérifier la restauration monofichier. Voir [le contrat et son découpage](../../specs/001-tableau-collaboratif/sticky-clear.md#premier-bridge-physique--compteur-privé).
+
+### Transition V13 consolidée de l’apparence des post-it visiteurs
+
+Le paquet consolidé reconnaît les schémas historiques et V13 exacts et sait compenser, rétablir et restituer les reçus des quatre réglages visiteurs (étiquettes, couleur et épaisseur du contour, silhouette). Le réglage `MONAPP_VISITOR_HISTORY_V13_STYLES=1` ouvre leurs nouvelles poses. En son absence ou avec `0`, les quatre commandes de pose sont indisponibles, y compris via API, tandis que les historiques et reçus confirmés restent utilisables. Il n'y a pas de changement de table lors du passage de 0 à 1 ou du retour à 0.
+
+Depuis `2c14539` ou un paquet de transition physique V13, utiliser le même paquet immuable consolidé pour les deux phases.
+
+1. Déployer l’image consolidée avec `MONAPP_VISITOR_HISTORY_V13_STYLES=0`, en conservant la configuration visiteur, les sessions, l’origine HTTPS, le mode roulant et la politique SSO existants. Employer la recette d’amorçage ou de mise à jour décrite plus haut selon le mode actuel. Vérifier les sondes et la reprise de session. Attendre la fin du déploiement et le retrait des processus incompatibles avec les quatre champs. Le passage par les versions intermédiaires de pose n’est pas requis.
+2. Sur une copie synthétique ou une sauvegarde de recette, vérifier le schéma effectivement présent. La palette doit être activée avant V13. Si le verrou d’animation V3 est déjà activé, il reste actif. V13 ne demande pas son activation. Qualifier la sauvegarde, la reprise des quatre champs et le retour sur l’image consolidée configurée à 0. Enregistrer l’empreinte approuvée de l’artefact avec `visitorHistory: sqlite-visitor-tags-border-shape-v13` dans le registre opérateur, avec les contrats SSO et verrou correspondant au site. Le précontrôle géré doit accepter la copie arrêtée et son empreinte avant de considérer le paquet de retour comme qualifié.
+3. Quand le responsable a confirmé le retrait des anciens processus et la qualification de l’image de retour, exécuter la migration explicite avec le montage de base et le compte de service habituels. Le chemin de sauvegarde désigne un nouveau fichier. Si V13 est déjà actif, la commande vérifie l’état et ne répète pas la migration.
+
+```sh
+node scripts/migrate-visitor-history-v13.mjs --db "$MONAPP_DB" --backup /var/lib/monapp/monapp-avant-visiteur-v13.sqlite --legacy-drained --rollback-ready
+```
+
+L’instance roulante consolidée reconnaît exactement la transition V13. En mode classique, arrêter l’instance pendant cette migration physique et la redémarrer à 0. Vérifier que les sondes restent disponibles ou retrouvent leur état normal, et que les invités peuvent toujours utiliser les fonctions de contribution déjà en service. Les quatre nouveaux réglages restent cachés tant que l’option est à 0.
+
+4. Une fois la qualification acceptée, activer les nouvelles poses en régénérant le manifeste OpenShift de cette même image avec `-p MONAPP_VISITOR_HISTORY_V13_STYLES=1`. Dans le mode roulant déjà établi, une modification de cette variable utilise le même protocole de bascule et la même base. Avec Docker, fournir cette variable au conteneur de l’image consolidée (ou dans la configuration Compose du site). La contribution visiteurs doit déjà être activée. Une instance configurée à 1 sur un schéma antérieur continue de servir les fonctions historiques, les nouvelles poses restant indisponibles.
+5. Pour suspendre les nouveaux réglages, appliquer le même manifeste avec `MONAPP_VISITOR_HISTORY_V13_STYLES=0`, en conservant les liens visiteurs et la contribution. Les tentatives de nouvelles poses envoyées à une instance à 0 sont refusées avant la mutation; les requêtes déjà confirmées obtiennent leur reçu et peuvent être annulées et rétablies pendant la bascule. Aucun retrait de la table V13 n’est nécessaire. Ce retour est possible sans modification de schéma. Les images antérieures qui ne connaissent pas l’historique complet ne constituent plus des versions de repli après V13.
+
+La migration de recette et la qualification OpenShift du site restent des contrôles opérateur. Les attestations ne doivent être émises qu’après ces vérifications. Voir le [contrat consolidé](../../specs/015-contribution-visiteur/history-v13-transition.md#paquet-consolidé-et-commutateur-de-pose).

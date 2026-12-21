@@ -44,11 +44,13 @@ function validateResources(resources, secretName) {
     STORAGE_CLASS: claim.storageClassName, DATA_SIZE: claim.resources.requests.storage,
     TRUSTED_PROXY_IPS: env('MONAPP_TRUSTED_PROXY_IPS'),
     MONAPP_VISITOR_LINKS: env('MONAPP_VISITOR_LINKS'), MONAPP_VISITOR_CONTRIBUTION: env('MONAPP_VISITOR_CONTRIBUTION'),
+    MONAPP_VISITOR_HISTORY_V13_STYLES: env('MONAPP_VISITOR_HISTORY_V13_STYLES'),
   };
   requireShape(Object.values(params).every(value => typeof value === 'string') && dnsName.test(host)
     && dnsName.test(params.STORAGE_CLASS) && params.DATA_SIZE.trim() && !params.DATA_SIZE.includes('$')
     && (!params.TRUSTED_PROXY_IPS || params.TRUSTED_PROXY_IPS.split(',').every(ip => !ip.includes('%') && isIP(ip.trim())))
     && ['0', '1'].includes(params.MONAPP_VISITOR_LINKS) && ['0', '1'].includes(params.MONAPP_VISITOR_CONTRIBUTION)
+    && ['0', '1'].includes(params.MONAPP_VISITOR_HISTORY_V13_STYLES)
     && (params.MONAPP_VISITOR_CONTRIBUTION !== '1' || params.MONAPP_VISITOR_LINKS === '1'),
     'Paramètres du modèle OpenShift invalides.');
   const objects = JSON.parse(JSON.stringify(template.objects), (_, value) => typeof value === 'string'

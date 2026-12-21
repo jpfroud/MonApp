@@ -6,6 +6,14 @@ Le futur réglage individuel de l’apparence d’un post-it par un invité couv
 
 Le premier jalon prépare le schéma physique et la conservation de la pile d’actions existantes. Le second fournit un paquet de retour capable de rétablir les actions d’étiquette V13, depuis l’historique, sans proposer la pose initiale. Le troisième jalon ajoute la pose initiale des étiquettes, dans un paquet distinct qui reste inactif sur les schémas antérieurs. La qualification du bridge exact puis sa publication seront nécessaires avant toute activation sur une installation réelle. Les champs bordure et silhouette demanderont leur propre extension du contrat de retour et leurs contrôles de compatibilité.
 
+## Paquet consolidé et commutateur de pose
+
+Le paquet consolidé réunit les quatre contrats V13 qualifiés dans un seul artefact. `MONAPP_VISITOR_HISTORY_V13_STYLES=1` active la pose initiale des champs `tags`, `stroke`, `strokeWidth` et `shape` lorsqu’un schéma V13 exact est reconnu. Le défaut 0 suspend leurs nouvelles commandes de pose après la recherche d’un éventuel reçu. Le même binaire avec 0 continue à reconnaître les formes de commandes négociées, restituer un reçu confirmé, annuler, rétablir et maintenir les autres contributions. Une compensation confirmée crée encore son reçu d’historique. Aucun champ de données, schéma SQL ni protocole de bascule ne dépend de la valeur du commutateur. Le registre complet demeure `sqlite-visitor-tags-border-shape-v13`.
+
+Qualification synthétique consolidée : 52 tests produit passés, dont le paquet exact antérieur `2c14539` (protection des écritures après V13 et disponibilité avant la transition), les quatre générations de contrat, les rendus OpenShift, SSO et l’égalité du profil de bascule entre les deux réglages. Deux scénarios de transfert réel Linux sont ignorés sur cet hôte Windows. Les 27 tests HTTPS ciblés passent sur Chromium, Firefox et WebKit, y compris les quatre capacités en mode 1, leur absence en mode 0, l’annulation/rétablissement et le remplacement réel des instances sur une même base avec perte de reçu. Les schémas SQLite sont inchangés durant ces bascules.
+
+Les descriptions de jalons et d’anciens bridges ci-dessous conservent leurs preuves de compatibilité. Pour une installation, la [procédure consolidée](../../docs/operations/rolling.md#transition-v13-consolidée-de-lapparence-des-post-it-visiteurs) remplace la succession des paquets intermédiaires. Le même artefact, configuré à 0, est le retour après activation physique. Le déploiement des images intermédiaires n’est plus nécessaire.
+
 ## Schémas compatibles
 
 | Schéma | Palette | Verrou d’animation | Historique V13 |

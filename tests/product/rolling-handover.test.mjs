@@ -134,3 +134,38 @@ test('Linux rejects a failed transfer, resumes admission and fences incomplete h
   assert.equal(current.ready(), true);
   assert.equal(old.ready(), false);
 });
+
+test('the V13 appearance switch does not invalidate the rolling handover profile', async t => {
+  const db = await temporaryDatabase();
+  createStore(db.path).close();
+  const running = [];
+  t.after(async () => {
+    try { await Promise.all(running.map(app => app.close())); }
+    finally { await db.close(); }
+  });
+  const base = { MONAPP_PUBLIC_ORIGIN: 'https://canevif.example.test', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
+    MONAPP_OIDC_ISSUER: 'https://id.example.test', MONAPP_OIDC_CLIENT_ID: 'fixture', MONAPP_OIDC_CLIENT_SECRET: 'synthetic-fixture' };
+  const make = settings => {
+    const env = { ...settings, MONAPP_OIDC_AUTO_LOGIN: '0', MONAPP_OIDC_CLIENT_SECRET_FILE: undefined,
+      MONAPP_VISITOR_HISTORY_V13_STYLES: settings.MONAPP_VISITOR_HISTORY_V13_STYLES };
+    const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+    const apply = values => {
+      for (const [key, value] of Object.entries(values)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    };
+    try {
+      apply(env);
+      const app = createMonAppServer({ dbPath: db.path, secureCookies: true, rollingAsset: async () => null });
+      running.push(app);
+      return app;
+    } finally { apply(previous); }
+  };
+  const implicit = make(base);
+  const off = make({ ...base, MONAPP_VISITOR_HISTORY_V13_STYLES: '0' });
+  const on = make({ ...base, MONAPP_VISITOR_HISTORY_V13_STYLES: '1' });
+  assert.equal(implicit.handoverProfile, off.handoverProfile);
+  assert.equal(off.handoverProfile, on.handoverProfile);
+  assert.notEqual(on.handoverProfile, make({ ...base, MONAPP_VISITOR_CONTRIBUTION: '0' }).handoverProfile);
+});

@@ -70,6 +70,8 @@ Pour qualifier l’apparence, sélectionner un connecteur autorisé en tant que 
 
 Le visiteur contributeur peut retirer un post-it autonome. La récupération native garde la note et son format jusqu’à 30 minutes selon les budgets applicables. Un membre éditeur peut retrouver la suppression dans le journal après avoir fermé le lien. Vérifier la révision, le contenu et la génération restaurée sur la sauvegarde, puis le refus d’une récupération expirée. [Parcours de vérification](../../specs/015-contribution-visiteur/quickstart.md#t008c3h--supprimer-un-post-it-pendant-une-visite)
 
+Les quatre réglages d’apparence V13 disposent de leur propre commutateur `MONAPP_VISITOR_HISTORY_V13_STYLES`, à 0 par défaut pendant la transition. Une suspension de ce commutateur préserve la contribution visiteur, la consultation des styles confirmés, les reçus, l’annulation et le rétablissement. Seule la pose initiale des quatre champs est suspendue. La [procédure V13 consolidée](rolling.md#transition-v13-consolidée-de-lapparence-des-post-it-visiteurs) décrit la qualification et le retour vers le même paquet.
+
 Avant un retour d’image, sauvegarder la base et retirer les liens contributeurs à fermer durablement depuis le candidat qui les gère. Vérifier qu’une session visiteur ouverte perd son accès et que les post-it confirmés sont toujours présents. Régénérer le modèle avec `MONAPP_VISITOR_CONTRIBUTION=0` pour suspendre cette fonction. Une suspension conserve les liens contributeurs encore valides. Une réactivation peut rouvrir leur accès, d’où le retrait préalable des liens concernés. [Contrat de contribution](../../specs/015-contribution-visiteur/contracts/contribution.md)
 
 ## Sauvegarde et restauration
