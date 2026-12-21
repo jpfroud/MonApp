@@ -45,11 +45,16 @@ export default function BoardContextMenu({ x, y, anchor, sideBoundary, label, pr
   const bindPress = usePressAction();
   const previewId = useId();
   const actionLabels = actions.map(action => `${action.group ?? ''}|${action.label}`).join('\n');
-  const groups: { label?: string; actions: BoardContextAction[] }[] = [];
+  const groups: { label?: string; occurrence: number; actions: BoardContextAction[] }[] = [];
+  const occurrences = new Map<string | undefined, number>();
   for (const action of actions) {
     const previous = groups.at(-1);
     if (previous && previous.label === action.group) previous.actions.push(action);
-    else groups.push({ label: action.group, actions: [action] });
+    else {
+      const occurrence = occurrences.get(action.group) ?? 0;
+      occurrences.set(action.group, occurrence + 1);
+      groups.push({ label: action.group, occurrence, actions: [action] });
+    }
   }
 
   useLayoutEffect(() => {
@@ -146,7 +151,7 @@ export default function BoardContextMenu({ x, y, anchor, sideBoundary, label, pr
         && !anchor?.contains(event.relatedTarget)) close(false);
     }} onContextMenu={event => event.preventDefault()}>
     {preview && <div id={previewId} className="board-context-menu__preview">{preview}</div>}
-    {groups.map(({ label: group, actions: items }, index) => {
+    {groups.map(({ label: group, occurrence, actions: items }) => {
       const buttons = items.map(action => {
         const run = () => { close(true); action.run(); };
         return <button key={action.label} type="button"
@@ -159,8 +164,10 @@ export default function BoardContextMenu({ x, y, anchor, sideBoundary, label, pr
           {action.icon}<span>{action.label}</span>
         </button>;
       });
-      return group ? <div key={`${group}:${index}`} className="board-context-menu__group" role="group" aria-label={group}>{buttons}</div>
-        : <Fragment key={index}>{buttons}</Fragment>;
+      // An unrelated section may disappear while an action is capturing the pointer. Keep its DOM identity.
+      const sectionKey = JSON.stringify([group ?? null, occurrence]);
+      return group ? <div key={sectionKey} className="board-context-menu__group" role="group" aria-label={group}>{buttons}</div>
+        : <Fragment key={sectionKey}>{buttons}</Fragment>;
     })}
   </div>, container);
 }
