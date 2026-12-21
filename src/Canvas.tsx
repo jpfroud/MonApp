@@ -6961,7 +6961,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (isGridArea(selected) && !selected.locked && gridAreaControls && !gridAreaControls.busy) {
         gridAreaControls.edit({ kind: 'geometry', source: selected, geometry: { x: selected.x + direction.x * increment,
           y: selected.y + direction.y * increment, w: selected.w }, observedRevision: gridAreaControls.observedRevision });
-      } else moveSelection(selectedIds, direction.x * increment, direction.y * increment);
+      } else {
+        moveSelection(selectedIds, direction.x * increment, direction.y * increment);
+        current.current.onMoveFinished?.();
+      }
     }
   }
 

@@ -307,3 +307,39 @@ test('keyboard group movement preserves a partial selection and moves the folded
   await canvas.press('Control+z');
   await expect.poll(positions).toEqual(partialMove);
 });
+
+test('successive keyboard movements calculate from the immediately preceding local position', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await registerByApi(page, 'Clavier rapide');
+  const object = { id: randomUUID(), type: 'rect', text: 'Étape à déplacer', x: -80, y: -40, w: 160, h: 80 };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Déplacements successifs', objects: [object] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = `/api/boards/${board.id}`;
+  const read = async () => (await (await page.request.get(path)).json()).objects.find(item => item.id === object.id);
+  const moves = [];
+  await page.routeWebSocket(url => url.pathname === `${path}/live`, route => {
+    const peer = route.connectToServer();
+    route.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.type === 'op' && message.op?.objectId === object.id && Object.hasOwn(message.op.patch ?? {}, 'x')) moves.push(message.op.patch);
+      peer.send(raw);
+    });
+  });
+  await page.goto(`/?board=${board.id}#object=${object.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(object.text);
+  const canvas = page.getByTestId('board-canvas');
+  const handled = await canvas.evaluate(surface => {
+    surface.focus();
+    return ['ArrowRight', 'ArrowRight', 'ArrowDown'].map(key => !surface.dispatchEvent(new KeyboardEvent('keydown', {
+      key, shiftKey: true, bubbles: true, cancelable: true,
+    })));
+  });
+  expect(handled).toEqual([true, true, true]);
+  await expect.poll(async () => { const { x, y } = await read(); return { x, y }; }).toEqual({ x: object.x + 20, y: object.y + 10 });
+  expect(moves).toEqual([{ x: object.x + 10, y: object.y }, { x: object.x + 20, y: object.y }, { x: object.x + 20, y: object.y + 10 }]);
+  await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
+  await canvas.press('Control+z');
+  await expect.poll(async () => { const { x, y } = await read(); return { x, y }; }).toEqual({ x: object.x + 20, y: object.y });
+});
