@@ -88,12 +88,14 @@ export function publicOperation(operation) {
   }
   if (operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedTags !== undefined || operation.expectedCardDates !== undefined
     || operation.expectedCardDetails !== undefined || operation.expectedFrameLayout !== undefined || operation.expectedPrototypeTargetId !== undefined
+    || operation.expectedConnectionStyle !== undefined || operation.expectedConnectionStyleHash !== undefined || operation.connectionStyleBatchHash !== undefined
     || operation.expectedPrototypeBranch !== undefined || operation.expectedPrototypeRevision !== undefined || operation.prototypeBranchVersion !== undefined
     || operation.expectedDocumentRevision !== undefined || operation.stickyFillBatchHash !== undefined || operation.stickyClearBatchHash !== undefined
     || operation.stickyTextSizeBatchHash !== undefined || operation.stickyTypographyBatchHash !== undefined
     || operation.stickyTagsBatchHash !== undefined || operation.stickyAppearanceBatchHash !== undefined || operation.mindMapStyleBatchHash !== undefined) {
     const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedPrototypeTargetId,
-      expectedPrototypeBranch, expectedPrototypeRevision, prototypeBranchVersion, expectedDocumentRevision,
+      expectedPrototypeBranch, expectedPrototypeRevision, prototypeBranchVersion, expectedDocumentRevision, expectedConnectionStyle, expectedConnectionStyleHash,
+      connectionStyleBatchHash,
       stickyFillBatchHash, stickyTextSizeBatchHash, stickyTypographyBatchHash, stickyTagsBatchHash, stickyAppearanceBatchHash, stickyClearBatchHash, mindMapStyleBatchHash, ...applied } = operation;
     return applied;
   }
@@ -188,6 +190,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.stickyClearBatches && { stickyClearBatches: true }),
       ...(client.mindMapStyleBatches && { mindMapStyleBatches: true }),
       ...(client.mindMapRichFontBatches && { mindMapRichFontBatches: true }),
+      ...(client.connectionStyleBatches && { connectionStyleBatches: true }),
       ...(client.layerStepBatches && { layerStepBatches: true }),
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
       prototypeBranchAnd: true,
@@ -1011,14 +1014,16 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const layerStep = input.type === layerStepBatchType;
     const stickyClear = input.type === stickyClearBatchType;
     const mindMapRichFont = input.type === mindMapRichFontBatchType;
-    const explicitScope = lifecycleKind || frameDrop || imageSize || layerStep || stickyClear || mindMapRichFont;
+    const connectionStyleCommand = input.type === 'op-batch-connection-style';
+    const explicitScope = lifecycleKind || frameDrop || imageSize || layerStep || stickyClear || mindMapRichFont || connectionStyleCommand;
     const scope = writeScope(client, explicitScope ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
     const largeTagBatch = input.type === 'op-batch' && Array.isArray(input.operations)
       && input.operations[0]?.expectedFrameLayout?.stickyTags !== undefined;
     const largeMindMapStyle = client.mindMapStyleBatches && input.type === 'op-batch' && Array.isArray(input.operations)
       && input.operations[0]?.expectedFrameLayout?.mindMapStyle !== undefined;
-    const byteLimit = lifecycleKind || frameDrop || largeTagBatch || largeMindMapStyle || mindMapRichFont && client.mindMapRichFontBatches
+    const largeConnectionStyle = client.connectionStyleBatches && connectionStyleCommand;
+    const byteLimit = lifecycleKind || frameDrop || largeTagBatch || largeMindMapStyle || largeConnectionStyle || mindMapRichFont && client.mindMapRichFontBatches
       ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
     if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
     if (stickyClear !== Object.hasOwn(input, 'stickyClear') || (stickyClear && !client.stickyClearBatches)) {
@@ -1064,6 +1069,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const stickyTagBatch = operations[0].expectedFrameLayout?.stickyTags !== undefined;
     const stickyAppearanceBatch = operations[0].expectedFrameLayout?.stickyAppearance !== undefined;
     const mindMapStyle = operations[0].expectedFrameLayout?.mindMapStyle;
+    const connectionStyle = operations[0].expectedConnectionStyle !== undefined;
+    if (connectionStyle !== connectionStyleCommand) throw invalid('Utilisez la commande groupée de style de connexion.');
     const stickyFormatting = stickyFillBatch || stickyTextSizeBatch || stickyTypographyBatch || stickyTagBatch || stickyAppearanceBatch;
     if (stickyFormatting) {
       if (input.draftScope === undefined || Object.keys(input).length !== 4) {
@@ -1087,6 +1094,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
       if (client.room.breakoutSession || client.room.sharedPresentation) throw new RequestError(409, 'mind_map_style_unavailable',
         'Quittez l’atelier en sous-groupes ou la présentation avant de mettre en forme les nœuds.');
+    }
+    if (connectionStyle) {
+      if (!client.connectionStyleBatches || !connectionStyleCommand || input.draftScope === undefined || Object.keys(input).length !== 4) {
+        throw invalid('Cette connexion ne prend pas en charge le style groupé des connexions.');
+      }
+      if (client.room.breakoutSession || client.room.sharedPresentation) throw new RequestError(409, 'connection_style_unavailable',
+        'Quittez l’atelier en sous-groupes ou la présentation avant d’appliquer le style des connexions.');
     }
     if (client.atomicOperations + operations.length > atomicOperationLimit) {
       throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
@@ -1113,6 +1127,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       result = store.applyStickyFormattingBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (mindMapStyle) {
       result = store.applyMindMapStyleBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
+    } else if (connectionStyle) {
+      result = store.applyConnectionStyleBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (input.type === connectedShapeBatchType) {
       result = store.applyConnectedShapeBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal, connectedShapeGuardInput(input.connectedShape));
     } else {
@@ -1135,6 +1151,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         broadcastRichBatch(client.room, commits, mindMapRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format })), true);
       } else if (mindMapStyle && operations.some(operation => operation.patch[mindMapStyle.field] === null)) {
         broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'mindMapStyleBatches'));
+      } else if (connectionStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
+        broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'connectionStyleBatches'));
       } else broadcastOperationBatch(client.room, commits);
       publishNotifications(notificationRecipients, client.boardId);
     }
@@ -1378,7 +1396,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
       if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType
-        || input.type === imageSizeBatchType || input.type === layerStepBatchType || input.type === stickyClearBatchType || input.type === mindMapRichFontBatchType) {
+        || input.type === imageSizeBatchType || input.type === layerStepBatchType || input.type === stickyClearBatchType || input.type === mindMapRichFontBatchType || input.type === 'op-batch-connection-style') {
         batchId = identifier(input.id);
         if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
         if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
@@ -1561,6 +1579,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const noteTextStyleResets = url.searchParams.getAll('noteTextStyleResets');
       const mindMapStyleBatches = url.searchParams.getAll('mindMapStyleBatches');
       const mindMapRichFontBatches = url.searchParams.getAll('mindMapRichFontBatches');
+      const connectionStyleBatches = url.searchParams.getAll('connectionStyleBatches');
       const objectConversionTagReset = url.searchParams.getAll('objectConversionTagReset');
       const objectShapeConversions = url.searchParams.getAll('objectShapeConversions');
       const objectShapeConversionTargets = url.searchParams.getAll('objectShapeConversionTargets');
@@ -1645,6 +1664,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         mindMapStyleBatches: accounts.length === 1 && mindMapStyleBatches.length === 1 && mindMapStyleBatches[0] === '1',
         mindMapRichFontBatches: accounts.length === 1 && shapeLabels && lists && links && mindMapRichFontBatches.length === 1 && mindMapRichFontBatches[0] === '1',
+        connectionStyleBatches: accounts.length === 1 && connectionStyleBatches.length === 1 && connectionStyleBatches[0] === '1',
         objectConversionTagReset: objectConversionTagReset.length === 1 && objectConversionTagReset[0] === '1',
         objectShapeConversions: canConvertShapes,
         objectShapeConversionTargets: canConvertToShapes,

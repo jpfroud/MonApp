@@ -155,7 +155,7 @@ import type { StickyUnlockAllInput, StickyUnlockAllPreview, StickyUnlockAllRecei
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyTypographyField, Tool, User, ZonePlacementKind } from './model';
-import { applyBoardObjectPatch } from './model';
+import { applyBoardObjectPatch, connectionStyleFields, type ConnectionStyleWitness } from './model';
 import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCommentPin, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasSelectionFocusRequest, CanvasTextLinkRange, FrameDropGuard,
   TableIndependentCopyCommand, TableIndependentCopyReceipt } from './model';
 import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat, type BoardRichTextFamily } from '../server/board-rich-text.mjs';
@@ -1961,6 +1961,7 @@ function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope
   richSelection?: RichSelectionBatch, layerStep?: LayerStepCommand, stickyClear?: StickyClear, mindMapRichFont?: MindMapRichFont) {
   if (stickyClear) return stickyClearMessage(id, operations, stickyClear);
   if (mindMapRichFont) return mindMapRichFontMessage(id, operations, mindMapRichFont);
+  if (operations.some(isConnectionStyle)) return JSON.stringify({ type: 'op-batch-connection-style', id, draftScope, operations });
   if (layerStep) return JSON.stringify({ type: 'op-batch-layer-step', id, draftScope, operations, layerStep: layerStep.guard });
   const gridAreas = richSelection?.scene.gridAreas;
   if (richSelection?.kind === 'create') return JSON.stringify({
@@ -2018,6 +2019,7 @@ interface SyncState {
   stickyAppearanceBatches: boolean;
   mindMapStyleBatches: boolean;
   mindMapRichFontBatches: boolean;
+  connectionStyleBatches: boolean;
   stickyAppearance: boolean;
   shapeRotation: boolean;
   labelRotation: boolean;
@@ -2832,6 +2834,10 @@ function isMindMapStyle(operation: BoardOperation) {
   return operation.kind === 'update' && operation.expectedFrameLayout?.mindMapStyle !== undefined;
 }
 
+function isConnectionStyle(operation: BoardOperation | OperationBody) {
+  return operation.kind === 'update' && operation.expectedConnectionStyle !== undefined;
+}
+
 function isShapeRotation(operation: BoardOperation | OperationBody | undefined) {
   return operation?.kind === 'update' && operation.expectedFrameLayout?.shapeRotation !== undefined;
 }
@@ -2886,9 +2892,10 @@ function isFrameDrop(operation: BoardOperation | undefined): operation is FrameD
   return operation?.kind === 'update' && operation.expectedFrameLayout?.drop !== undefined;
 }
 
-const staleLayoutHistoryCodes = new Set(['frame_layout_changed', 'sticky_fill_changed', 'sticky_text_size_changed', 'sticky_typography_changed', 'tags_changed', 'object_replaced', 'object_not_found', 'synced_copy_read_only']);
+const staleLayoutHistoryCodes = new Set(['frame_layout_changed', 'sticky_fill_changed', 'sticky_text_size_changed', 'sticky_typography_changed', 'tags_changed', 'object_replaced', 'object_not_found', 'synced_copy_read_only', 'connection_style_changed']);
 staleLayoutHistoryCodes.add('mind_map_style_changed');
 const mindMapStyleUnavailable = 'Reconnectez le tableau à un serveur compatible avec le formatage de plusieurs nœuds.';
+const connectionStyleUnavailable = 'Reconnectez le tableau à un serveur compatible avec le transfert groupé du style des connexions.';
 const stickyFillUnavailable = 'Reconnectez le tableau à un serveur compatible avec la couleur groupée des post-it.';
 const stickyTypographyUnavailable = 'Reconnectez le tableau à un serveur compatible avec le formatage de plusieurs post-it.';
 const stickyTagBatchUnavailable = 'Reconnectez le tableau à un serveur compatible avec les étiquettes de plusieurs post-it.';
@@ -3164,6 +3171,7 @@ function bodyOf(operation: BoardOperation): OperationBody {
       ...(operation.expectedTags !== undefined ? { expectedTags: operation.expectedTags } : {}),
       ...(operation.expectedCardDates !== undefined ? { expectedCardDates: operation.expectedCardDates } : {}),
       ...(operation.expectedCardDetails !== undefined ? { expectedCardDetails: operation.expectedCardDetails } : {}),
+      ...(operation.expectedConnectionStyle !== undefined ? { expectedConnectionStyle: operation.expectedConnectionStyle } : {}),
       ...(operation.expectedFrameLayout !== undefined ? { expectedFrameLayout: operation.expectedFrameLayout } : {}),
       ...(operation.expectedDiagramMove !== undefined ? { expectedDiagramMove: operation.expectedDiagramMove } : {}),
       ...(operation.expectedPrototypeTargetId !== undefined ? { expectedPrototypeTargetId: operation.expectedPrototypeTargetId } : {}),
@@ -3236,6 +3244,13 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     const { field, value } = mindMapStyle;
     return { kind: 'update', objectId: operation.objectId, patch: { [field]: value },
       expectedFrameLayout: { ...geometry, mindMapStyle: { ...mindMapStyle, value: operation.patch[field] ?? null } } };
+  }
+  if (operation.expectedConnectionStyle) {
+    const guard = operation.expectedConnectionStyle;
+    const applied = Object.fromEntries(connectionStyleFields.filter(field => Object.hasOwn(operation.patch, field))
+      .map(field => [field, operation.patch[field] ?? null])) as ConnectionStyleWitness;
+    return { kind: 'update', objectId: operation.objectId, patch: guard.fields,
+      expectedConnectionStyle: { ...guard, fields: applied } };
   }
   if (isPrototypeBranchOperation(operation) && previous.prototypeTargetId != null && previous.prototypeBranch != null) return null;
   if (operation.expectedDocumentRevision !== undefined) {
@@ -3382,6 +3397,12 @@ function replayOperation(body: OperationBody, members: Member[]): BoardOperation
     return newOperation({ ...body, patch: { ...body.patch, cardAssigneeId: null } });
   }
   return newOperation(body);
+}
+
+function connectionStyleHistory(entry: HistoryEntry, revision: number): HistoryEntry {
+  const confirmed = (body: OperationBody): OperationBody => body.kind === 'update' && body.expectedConnectionStyle
+    ? { ...body, expectedConnectionStyle: { ...body.expectedConnectionStyle, observedRevision: revision } } : body;
+  return { ...entry, afterRevision: revision, undo: entry.undo.map(confirmed), redo: entry.redo.map(confirmed) };
 }
 
 function demoObjects(): BoardObject[] {
@@ -4060,7 +4081,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, facilitatorLockV3Release: false, facilitatorLockV3Placement: false, connectedShapeActions: false, connectorDropActions: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
     stickyFillBatches: false, stickyTextSizeBatches: false, stickyTypographyBatches: false, stickyTagBatches: false,
-    stickyAppearanceBatches: false, mindMapStyleBatches: false, mindMapRichFontBatches: false, stickyAppearance: false,
+    stickyAppearanceBatches: false, mindMapStyleBatches: false, mindMapRichFontBatches: false, connectionStyleBatches: false, stickyAppearance: false,
     shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
     presentationOutlineParagraphs: false, presentationOutlineFrames: false, presentationOutlineFocus: false,
     presentationOutlineParagraphFocus: false, presentationOutlineFrameFocus: false, presentationOutlineFrameVeil: false,
@@ -4664,6 +4685,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         refresh();
         continue;
       }
+      if (batchId && atomic && !state.connectionStyleBatches && atomic.operations.some(isConnectionStyle)) {
+        rejectBatch(state, batchId, connectionStyleUnavailable, 'connection_style_unavailable');
+        setNotice(connectionStyleUnavailable);
+        refresh();
+        continue;
+      }
       if (batchId && atomic && !state.stickyTextSizeBatches && atomic.operations.some(isStickyTextSize)) {
         rejectBatch(state, batchId, stickyTextSizeUnavailable, 'sticky_text_size_unavailable');
         setNotice(stickyTextSizeUnavailable);
@@ -5042,7 +5069,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         textBackgrounds: '1', textResize: '1',
         richTextCellLinks: '1',
         richCopy: '1', objectDragCopies: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
-        noteStyleResets: '1', noteTextStyleResets: '1', mindMapStyleBatches: '1', mindMapRichFontBatches: '1', objectConversionTagReset: '1', objectShapeConversions: '1',
+        noteStyleResets: '1', noteTextStyleResets: '1', mindMapStyleBatches: '1', mindMapRichFontBatches: '1', connectionStyleBatches: '1', objectConversionTagReset: '1', objectShapeConversions: '1',
         objectShapeConversionTargets: '1', objectShapeParagraphs: '1',
         presentationOutline: '1',
         presentationOutlineOrder: '1',
@@ -5274,6 +5301,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.stickyTagBatches = false;
         state.stickyAppearanceBatches = false;
         state.mindMapStyleBatches = false;
+        state.connectionStyleBatches = false;
         state.stickyAppearance = false;
         state.shapeRotation = false;
         state.textBackgroundEdits = false;
@@ -5653,6 +5681,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.stickyTagBatches = data.stickyTagBatches === true;
             state.stickyAppearanceBatches = data.stickyAppearanceBatches === true;
             state.mindMapStyleBatches = data.mindMapStyleBatches === true;
+            state.connectionStyleBatches = data.connectionStyleBatches === true;
+            if (!state.connectionStyleBatches) {
+              setUndoHistory(entries => entries.filter(entry => !entry.undo.some(isConnectionStyle)));
+              setRedoHistory(entries => entries.filter(entry => !entry.redo.some(isConnectionStyle)));
+            }
             state.stickyAppearance = data.stickyAppearance === true;
             state.shapeRotation = data.shapeRotation === true;
             state.textBackgroundEdits = data.textBackgroundEdits === true && Array.isArray(data.textBackgrounds);
@@ -6381,6 +6414,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const stickyAppearanceBatch = Boolean(atomic && stickyAppearance);
     const stickySelectionFormat = stickyAppearanceBatch || stickyTagBatch || stickyTypography || stickyTextSize || operations.some(isStickyFill);
     const mindMapSelectionFormat = operations.some(isMindMapStyle);
+    const connectionSelectionFormat = operations.some(isConnectionStyle);
     const supportsFormat = stickyAppearanceBatch ? sync.stickyAppearanceBatches : stickyTagBatch ? sync.stickyTagBatches
       : stickyTypography ? sync.stickyTypographyBatches : stickyTextSize ? sync.stickyTextSizeBatches : sync.stickyFillBatches;
     if (stickySelectionFormat && (!atomic || !supportsFormat
@@ -6393,7 +6427,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice(mindMapStyleUnavailable);
       return false;
     }
-    if ((stickySelectionFormat || mindMapSelectionFormat) && (!replication.current.allowed || cursorChatPrivate.current || liveBreakoutSession.current
+    if (connectionSelectionFormat && (!atomic || !sync.connectionStyleBatches || !sync.ready || !sync.draftScope || socket.current?.readyState !== WebSocket.OPEN)) {
+      setNotice(connectionStyleUnavailable);
+      return false;
+    }
+    if ((stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat) && (!replication.current.allowed || cursorChatPrivate.current || liveBreakoutSession.current
       || presentationOpen || sharedPresentation || presentationOffer)) {
       setNotice('Revenez au tableau en édition pour mettre en forme la sélection.');
       return false;
@@ -6531,7 +6569,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setNotice('Une action groupée accepte jusqu’à 200 opérations compatibles.');
         return false;
       }
-      const limit = kind === 'update' && !frameDrop && !stickyTagBatch && !mindMapSelectionFormat && !mindMapRichFont ? atomicUpdateMessageLimit : atomicLifecycleMessageLimit;
+      const limit = kind === 'update' && !frameDrop && !stickyTagBatch && !mindMapSelectionFormat && !mindMapRichFont && !connectionSelectionFormat ? atomicUpdateMessageLimit : atomicLifecycleMessageLimit;
       if (stickyClear ? !stickyClearFits(batchId, stickyClear, limit)
         : mindMapRichFont ? !mindMapRichFontFits(batchId, operations, mindMapRichFont, limit)
         : new TextEncoder().encode(atomicBatchMessage(batchId, operations, sync.draftScope, connectedShape, richSelection, layerStep)).byteLength > limit) {
@@ -6551,7 +6589,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const redo: OperationBody[] = [];
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
     const outbox = stickyClear || mindMapRichFont || layerStep || connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
-      || stickyAppearance || stickySketch || stickySelectionFormat || mindMapSelectionFormat || zoneAppearance || richSelection || frameDrop || shapeRotation || textResize || textBackgroundEdit || imageSizing || pictogram
+      || stickyAppearance || stickySketch || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || zoneAppearance || richSelection || frameDrop || shapeRotation || textResize || textBackgroundEdit || imageSizing || pictogram
       ? null : sync.outbox;
     let confirmed = Boolean(single);
     for (const operation of operations) {
@@ -6575,7 +6613,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
       }
       addPending(sync, operation, previous, Boolean(stickyClear || mindMapRichFont || layerStep || diagramOperation || connectedShape || guardedDocument || compoundPrototype
-        || richSelection || stickySelectionFormat || mindMapSelectionFormat || textBackgroundEdit || textResize && !track || imageSizing || pictogram || atomic?.waitForCommit || single?.waitForCommit));
+        || richSelection || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || textBackgroundEdit || textResize && !track || imageSizing || pictogram || atomic?.waitForCommit || single?.waitForCommit));
       if (outbox) sync.draftStatus.set(operation.id, 'writing');
     }
     const entry: HistoryEntry | null = undo.length ? { undo: undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder,
@@ -6588,6 +6626,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const record = (revision?: number) => {
       if (!entry) return;
       const accepted = atomic && kind === 'create' && revision !== undefined ? historyForCreationBatch(entry, operations, revision)
+        : connectionSelectionFormat && revision !== undefined ? connectionStyleHistory(entry, revision)
         : (richSelection || stickySelectionFormat || mindMapSelectionFormat) && revision !== undefined ? { ...entry, afterRevision: revision } : entry;
       setUndoHistory(history => [...history, accepted].sort((a, b) => a.order - b.order).slice(-50));
       setRedoHistory([]);
@@ -9138,16 +9177,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (entry.richCell) { void changeRichCellHistory(entry, 'undo'); return; }
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'undo'); return; }
     const order = sync.historyOrder;
-    const accept = () => {
+    const accept = (revision?: number) => {
       setUndoHistory(history => history.filter(candidate => candidate !== entry));
-      if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
+      const restored = revision !== undefined && entry.undo.some(isConnectionStyle) ? connectionStyleHistory(entry, revision) : entry;
+      if (sync.historyOrder === order) setRedoHistory(history => [...history, restored]);
     };
     const operations = entry.undo.map(body => replayOperation(body, members));
     const guarded = operations.length === 1 && (entry.afterRevision !== undefined
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
     const stickyResize = operations.some(isStickyResize);
     const guardedLayout = stickyResize || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
-      || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize);
+      || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isConnectionStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize);
     const retireOnConflict = guarded || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = retireOnConflict || entry.connectedShape ? (_message?: string, code?: string) => {
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable'
@@ -9278,13 +9318,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       } else if (entry.afterRevision !== undefined && revision !== undefined) {
         redone.afterRevision = revision;
         redone.undo = redone.undo.map(body => body.kind === 'delete' ? { ...body, expectedCreatedRevision: revision } : body);
+        if (entry.redo.some(isConnectionStyle)) redone = connectionStyleHistory(redone, revision);
       }
       setRedoHistory(history => remainingRedoAfterCreation(history, entry, operations, revision));
       setUndoHistory(history => [...history, redone].sort((a, b) => a.order - b.order).slice(-50));
     };
     const stickyResize = operations.some(isStickyResize);
     const guardedLayout = stickyResize || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
-      || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize);
+      || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isConnectionStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize);
     const retireOnConflict = guarded || Boolean(connectedShape) || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = retireOnConflict ? (_message?: string, code?: string) => {
       if (connectedShape?.drop && code === 'connector_drop_out_of_bounds') return;
@@ -9342,7 +9383,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useLayoutEffect(() => { diagramExportAvailable.current = canExportDiagramSelection; }, [canExportDiagramSelection]);
   const canReplicateSelection = canEdit && canReplicateContent && status === 'live' && !presenting && !navigationFrame;
   const styleObject = useCallback((object: BoardObject | undefined): object is BoardObject =>
-    !!object && (object.type === 'text' || isShape(object)) && !linkedCopyIds.has(object.id), [linkedCopyIds]);
+    !!object && (object.type === 'text' || isShape(object) || sync.connectionStyleBatches && isConnectionLine(object) && !object.cardDependency)
+    && !linkedCopyIds.has(object.id), [linkedCopyIds, sync]);
 
   const selectionReplicationAccess = useCallback(() => {
     const { draftScope: scope, ready, writeAllowed, terminal } = sync;
@@ -9375,7 +9417,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const patch = boardStylePatch(styleClipboard.style, target, background);
       if (!patch) continue;
       if (operations.length === 200) { setNotice('Appliquez le style à 200 objets au maximum à la fois.'); return; }
-      operations.push(newOperation({ kind: 'update', objectId: target.id, patch }));
+      if (target.type === 'line' || target.type === 'arrow' || target.type === 'connector') {
+        const fields = Object.fromEntries(connectionStyleFields.filter(field => Object.hasOwn(patch, field))
+          .map(field => [field, target[field] ?? null])) as ConnectionStyleWitness;
+        operations.push(newOperation({ kind: 'update', objectId: target.id, patch, expectedConnectionStyle: {
+          observedRevision: sync.revision, type: target.type, fields, ...(Object.hasOwn(patch, 'stroke') && { legacyColor: target.color ?? null }),
+        } }));
+      } else operations.push(newOperation({ kind: 'update', objectId: target.id, patch }));
     }
     if (!operations.length) return;
     enqueueOperations(operations, true, { styleBackground: background, accept: () => setNotice('Style appliqué.') });
@@ -12036,7 +12084,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canApplySelectionStyle = showStyleActions && !!styleClipboard && styleClipboard.scope === currentEditScope
     && styleClipboard.epoch === replication.current.epoch && selectedIds.some(id => {
       const target = getProjectedObject(sync, id);
-      return styleObject(target) && !target.locked;
+      return styleObject(target) && !target.locked && (styleClipboard.style.kind === 'connection') === isConnectionLine(target);
     });
   const selectedSource = isCardMirror(selected) ? cardMirrorSource(selected, cardLookup) : undefined;
   const canListSyncedCopies = Boolean(selected && supportsSyncedCopy(selected.type) && sync.objects.has(selected.id))
@@ -14094,6 +14142,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (canEdit) {
         add('Actions courantes', 'Coller ici', 'copy', () => void pasteBoardContext(context));
         add('Actions courantes', 'Dupliquer', 'layers', duplicateSelection);
+      }
+      if (canReplicateSelection && selectedIds.length === 1 && styleObject(single) && isConnectionLine(single)) {
+        add('Actions courantes', 'Copier le style', 'copy', copySelectionStyle);
+      }
+      if (canReplicateSelection && styleClipboard?.style.kind === 'connection' && styleClipboard.scope === currentEditScope
+        && styleClipboard.epoch === replication.current.epoch && selection.some(object => styleObject(object) && isConnectionLine(object) && !object.locked)) {
+        add('Actions courantes', 'Appliquer le style', 'edit', applySelectionStyle);
       }
       if (single && canComment) {
         add('Actions courantes', sticky ? 'Commenter la note' : 'Commenter l’objet', 'comment', () => openObjectComments(single));

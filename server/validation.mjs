@@ -66,6 +66,10 @@ export function coordinate(value, limit = 1e8) {
 }
 
 export function operationInput(input, allowStickyBatch = false) {
+  if (Object.hasOwn(requireRecord(input), 'expectedConnectionStyle')) {
+    if (!allowStickyBatch) throw invalid('Utilisez la commande groupée de style de connexion.');
+    return connectionStyleOperationInput(input);
+  }
   const { id: operationId, kind, object, objectId, patch, expectedText, expectedImageAlt, expectedTags, expectedCardDates,
     expectedCardDetails, expectedCreatedRevision, expectedFrameLayout, expectedPrototypeTargetId, expectedPrototypeBranch, expectedPrototypeRevision,
     expectedTableFields, prototypeBranchVersion } = requireRecord(input);
@@ -708,6 +712,8 @@ const stickyAppearanceFields = new Set(['w', 'h', 'shape', 'strokeWidth']);
 const arrangementFields = new Set([...geometryFields, 'layer', 'groupId']);
 const shapeFormattingFields = new Set(['fill', 'stroke', 'strokeWidth']);
 const formattingFields = new Set(['textColor', 'fontWeight', 'fontStyle', 'textAlign', 'fontSize', 'opacity', ...shapeFormattingFields]);
+const connectionStyleFields = new Set(['fontSize', 'fontWeight', 'fontStyle', 'textColor', 'opacity', 'stroke', 'strokeWidth',
+  'lineRoute', 'linePattern', 'lineStartArrow', 'lineEndArrow']);
 export const atomicUpdateMessageLimit = 128 * 1024;
 export const atomicLifecycleMessageLimit = 512 * 1024;
 
@@ -717,7 +723,36 @@ function isFormattingPatch(patch) {
 }
 
 export function isFormattingUpdate(operation) {
-  return operation.kind === 'update' && isFormattingPatch(operation.patch);
+  return operation.kind === 'update' && (operation.expectedConnectionStyle !== undefined || isFormattingPatch(operation.patch));
+}
+
+function connectionStyleOperationInput(input) {
+  const { id, kind, objectId, patch: rawPatch, expectedConnectionStyle: rawGuard } = requireRecord(input);
+  if (kind !== 'update' || Object.keys(input).length !== 5) throw invalid('Action groupée de style de connexion invalide.');
+  const patch = requireRecord(rawPatch);
+  const guard = requireRecord(rawGuard);
+  const { observedRevision, type, fields: rawFields, legacyColor } = guard;
+  const fields = requireRecord(rawFields);
+  const keys = Object.keys(patch);
+  const comparesStroke = Object.hasOwn(patch, 'stroke');
+  if (!Number.isSafeInteger(observedRevision) || observedRevision < 0 || !lineTypes.has(type)
+    || !keys.length || keys.some(key => !connectionStyleFields.has(key) || !Object.hasOwn(fields, key))
+    || Object.keys(fields).length !== keys.length || Object.keys(guard).length !== (comparesStroke ? 4 : 3)
+    || Object.hasOwn(guard, 'legacyColor') !== comparesStroke) throw invalid('Style observé de la connexion invalide.');
+  const validate = values => Object.fromEntries(keys.map(key => [key, values[key] === null ? null : validateObjectFields({ [key]: values[key] })[key]]));
+  return { id: identifier(id), kind, objectId: identifier(objectId), patch: validate(patch),
+    expectedConnectionStyle: { observedRevision, type, fields: validate(fields), ...(comparesStroke && { legacyColor: legacyColor === null ? null : color(legacyColor) }) } };
+}
+
+export function connectionStyleBatch(operations) {
+  const first = operations.find(operation => operation.expectedConnectionStyle)?.expectedConnectionStyle;
+  if (!first) return false;
+  if (!operations.length || operations.length > 200 || new Set(operations.map(operation => operation.objectId)).size !== operations.length
+    || new Set(operations.map(operation => operation.id)).size !== operations.length
+    || operations.some(operation => operation.kind !== 'update' || operation.expectedConnectionStyle?.observedRevision !== first.observedRevision)) {
+    throw invalid('Une mise en forme groupée exige des connexions distinctes et une révision observée commune.');
+  }
+  return { observedRevision: first.observedRevision };
 }
 
 export function validateGroupedFormattingTarget(object, patch) {
@@ -819,6 +854,7 @@ export function atomicUpdateOperations(input) {
     if (operation.expectedCardDetails !== undefined) throw invalid('Une modification de description ou d’estimation porte sur une seule carte à la fois.');
     return operation;
   });
+  if (connectionStyleBatch(operations)) return operations;
   if (mindMapStyleBatch(operations)) {
     if (input.some(item => Object.keys(item).length !== 5)) throw invalid('Action groupée de carte mentale invalide.');
     return operations;

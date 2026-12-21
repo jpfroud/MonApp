@@ -1,18 +1,26 @@
 import { boardBackgrounds, defaultBoardBackground, type BoardBackground } from './board-background.ts';
 import { bpmnObjectGeometry } from './bpmn-shape.ts';
 import { objectBodyFill, renderedLabelColor, textStyle } from './canvas-object-style.ts';
-import type { BoardObject } from './model';
+import { connectionLabelStyle, connectionStyle, isConnectionLine } from './connection-line.ts';
+import { connectionStyleFields, type BoardObject } from './model.ts';
 
 const labelFields = ['fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'textColor', 'opacity'] as const;
 const shapeFields = ['fill', 'stroke', 'strokeWidth'] as const;
 type LabelStyle = Required<Pick<BoardObject, typeof labelFields[number]>>;
 type ShapeStyle = Required<Pick<BoardObject, typeof shapeFields[number]>>;
-type StyleValues = LabelStyle & ShapeStyle;
+type LineStyle = Required<Pick<BoardObject, typeof connectionStyleFields[number]>>;
+type StyleValues = LabelStyle & ShapeStyle & LineStyle;
 
-export type BoardObjectStyle = Readonly<LabelStyle & ({ kind: 'text' } | { kind: 'shape' } & ShapeStyle)>;
+export type BoardObjectStyle = Readonly<(LabelStyle & ({ kind: 'text' } | { kind: 'shape' } & ShapeStyle)) | (LineStyle & { kind: 'connection' })>;
 export type BoardStylePatch = Partial<StyleValues>;
 
 export function copyBoardObjectStyle(source: BoardObject, background: BoardBackground = defaultBoardBackground): BoardObjectStyle | null {
+  if (isConnectionLine(source) && !source.cardDependency) {
+    const label = connectionLabelStyle(source);
+    return { kind: 'connection', ...connectionStyle(source), fontSize: label.size, fontWeight: label.weight === 700 ? 'bold' : 'normal',
+      fontStyle: label.italic, textColor: label.color, opacity: source.opacity ?? 1,
+      stroke: source.stroke ?? source.color ?? '#8065e9', strokeWidth: source.strokeWidth ?? 2.5 };
+  }
   const shape = source.type === 'rect' || source.type === 'ellipse';
   if (!shape && source.type !== 'text') return null;
   const bpmn = shape ? bpmnObjectGeometry(source) : undefined;
@@ -55,6 +63,11 @@ export function boardStylePatch(sample: BoardObjectStyle, target: BoardObject,
   const current = copyBoardObjectStyle(target, background);
   if (!current) return null;
   const patch: BoardStylePatch = {};
+  if (sample.kind === 'connection' || current.kind === 'connection') {
+    if (sample.kind !== 'connection' || current.kind !== 'connection') return null;
+    addStyleChanges(patch, sample, current, connectionStyleFields);
+    return Object.keys(patch).length ? patch : null;
+  }
   addStyleChanges(patch, sample, current, labelFields);
   if (sample.kind === 'shape' && current.kind === 'shape') addStyleChanges(patch, sample, current, shapeFields);
   return Object.keys(patch).length ? patch : null;

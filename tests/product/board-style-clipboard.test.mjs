@@ -43,10 +43,30 @@ test('only typographic and opacity fields cross between text and shapes', () => 
   assert.deepEqual(boardStylePatch(copyBoardObjectStyle(text), targetShape), {
     fontSize: 23, fontWeight: 'bold', textColor: '#141',
   });
-  for (const type of ['sticky', 'card', 'image', 'frame', 'connector', 'document']) {
+  for (const type of ['sticky', 'card', 'image', 'frame', 'document']) {
     assert.equal(copyBoardObjectStyle(object(type)), null);
     assert.equal(boardStylePatch(sourceShape, object(type)), null);
   }
+  assert.equal(boardStylePatch(sourceShape, object('connector')), null);
+});
+
+test('copies the effective native connection style and keeps labels, attachments and coordinates private to their target', () => {
+  const source = object('arrow', { id: 'sample', text: 'Source', fromId: 'one', toId: 'two', lineRoute: 'curve', linePattern: 'dashed',
+    lineStartArrow: 'arrow', lineEndArrow: 'none', color: '#123', strokeWidth: 4, fontSize: 24, fontWeight: 'bold', fontStyle: 'italic',
+    textColor: '#456', opacity: 0.6 });
+  const sample = copyBoardObjectStyle(source);
+  assert.deepEqual(sample, { kind: 'connection', lineRoute: 'curve', linePattern: 'dashed', lineStartArrow: 'arrow', lineEndArrow: 'none',
+    stroke: '#123', strokeWidth: 4, textColor: '#456', fontSize: 24, fontWeight: 'bold', fontStyle: 'italic', opacity: 0.6 });
+  const target = object('connector', { id: 'target', text: 'Cible', fromId: 'three', toId: 'four', lineAnchors: 'outline', color: '#abc' });
+  const patch = boardStylePatch(sample, target);
+  assert.deepEqual(patch, { lineRoute: 'curve', linePattern: 'dashed', lineStartArrow: 'arrow', lineEndArrow: 'none',
+    stroke: '#123', strokeWidth: 4, textColor: '#456', fontSize: 24, fontWeight: 'bold', fontStyle: 'italic', opacity: 0.6 });
+  assert.equal(boardStylePatch(sample, { ...target, ...patch }), null);
+  assert.equal(boardStylePatch(sample, object('text')), null);
+  assert.equal(copyBoardObjectStyle({ ...target, cardDependency: {} }), null);
+  assert.deepEqual(copyBoardObjectStyle(object('line', { opacity: 0, strokeWidth: 0 })), { kind: 'connection', lineRoute: 'straight', linePattern: 'solid',
+    lineStartArrow: 'none', lineEndArrow: 'none', stroke: '#8065e9', strokeWidth: 0, fontSize: 15, fontWeight: 'normal', fontStyle: 'normal',
+    textColor: '#29263d', opacity: 0 });
 });
 
 test('recognizes equivalent color encodings and preserves explicit zero opacity or stroke', () => {
