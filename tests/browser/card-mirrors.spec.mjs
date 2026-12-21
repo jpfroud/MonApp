@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const properties = page => page.getByRole('complementary', { name: 'Propriétés', exact: true });
@@ -85,6 +85,8 @@ test('editing a synchronized card writes to its source while its position and th
     expect(edited.objects.find(object => object.id === source.id)).toEqual({ ...source, text: updatedText });
     expect(edited.objects.find(object => object.id === mirror.id)).toEqual(mirror);
 
+    await showObjectProperties(page, 'Disposition et position');
+    await showObjectProperties(reader, 'Disposition et position');
     const newX = mirror.x + 140;
     await horizontal(authorProps).fill(String(newX));
     await horizontal(authorProps).blur();
@@ -96,6 +98,8 @@ test('editing a synchronized card writes to its source while its position and th
     expect(moved.objects.find(object => object.id === source.id)).toEqual({ ...source, text: updatedText });
 
     await goToSource(readerProps).click();
+    await expect(label(readerProps)).toHaveValue(updatedText);
+    await showObjectProperties(reader, 'Disposition et position');
     await expect(horizontal(readerProps)).toHaveValue(String(source.x));
     await expect(label(readerProps)).toHaveValue(updatedText);
     await expect(goToSource(readerProps)).toHaveCount(0);

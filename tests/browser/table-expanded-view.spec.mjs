@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText, tableRowLimit } from '../../server/table-text.mjs';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showObjectProperties } from './support.mjs';
 
 const initial = [
   ['Projet', 'État', 'Décision'],
@@ -135,6 +135,7 @@ test('expanded table shares the local draft, returns focus, and closes after liv
     const otherTab = await page.context().newPage();
     try {
       await openBoard(otherTab, board.id, object.id);
+      await showObjectProperties(otherTab, 'Liens et actions');
       await button(otherTab, 'Supprimer').click();
       await expectScene(2, null);
       await expect(editorDialog).toHaveCount(0);
