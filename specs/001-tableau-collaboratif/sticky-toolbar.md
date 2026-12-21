@@ -47,3 +47,7 @@ TypeScript et Vite réussissent avec Node.js 24. Les 12 passages ciblés réussi
 ## Verrou direct du texte autonome
 
 Le cadenas du texte autonome, le clic droit et **Ctrl/⌘ + Maj + L** donnent accès au verrou ordinaire. Le lecteur ne voit pas ces commandes. Si un verrou d’animation existe, le serveur confirme son état avant toute demande de levée. L’éditeur ne peut pas retirer une protection d’animation et le propriétaire doit confirmer sa levée dans le dialogue prévu. Écarter les textes liés et les textes dans un groupe, une zone ou un prototype de cette commande individuelle. La recette vérifie les trois rôles et les deux types de verrous. [Recette](../../tests/browser/sticky-quick-actions.spec.mjs)
+
+## Lien associé aux textes et aux formes
+
+La barre de sélection du texte ou d’une forme native modifiable expose **Ajouter un lien associé**, puis **Modifier le lien associé**. Cette commande ouvre la même saisie d’adresse HTTP(S) que le post-it. Elle reste distincte du lien appliqué à une plage de texte. Le lecteur ne voit pas la commande d’écriture. Le gestionnaire de lien signale un changement confirmé de l’adresse pendant la saisie; l’objet renouvelé ou supprimé ferme sa fiche. L’édition et l’annulation suivent le contrat historique de lien. [Recette](../../tests/browser/object-destination.spec.mjs)

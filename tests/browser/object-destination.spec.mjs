@@ -139,3 +139,79 @@ test('a focused modifiable object opens its link editor by Control or Command pl
     await expect(reader.getByRole('dialog', { name: 'Palette de commandes', exact: true })).toHaveCount(0);
   } finally { await context.close(); }
 });
+
+
+test('native text and shape offer their associated link directly with concurrent draft protection', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const editorContext = await browser.newContext({ baseURL });
+  const readerContext = await browser.newContext({ baseURL });
+  try {
+    const editor = await editorContext.newPage();
+    const reader = await readerContext.newPage();
+    const [, editorEmail, readerEmail] = await Promise.all([
+      registerByApi(page, 'Références natives'), registerByApi(editor, 'Éditeur des références'), registerByApi(reader, 'Lecteur des références'),
+    ]);
+    const text = { id: randomUUID(), type: 'text', x: -180, y: -70, w: 165, h: 110, text: 'Référence' };
+    const shape = { id: randomUUID(), type: 'ellipse', x: 65, y: -70, w: 165, h: 110, text: 'Autre référence' };
+    const imported = await page.request.post('/api/boards/import', { data: { name: 'Liens natifs', objects: [text, shape] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    await grantByApi(page, board.id, editorEmail, 'editor');
+    await grantByApi(page, board.id, readerEmail, 'viewer');
+    const base = `/?board=${board.id}#object=`;
+    const path = `/api/boards/${board.id}`;
+    const view = async (actor, object) => {
+      await actor.goto(base + object.id);
+      await expect(actor.locator('#connection-status')).toContainText('En direct');
+    };
+    await Promise.all([view(page, text), view(editor, text), view(reader, text)]);
+    const add = 'Ajouter un lien associé', modify = 'Modifier le lien associé';
+    const control = (actor, label) => actor.getByRole('group', { name: 'Mise en forme de la sélection', exact: true }).getByRole('button', { name: label, exact: true });
+    const dialog = actor => actor.getByRole('dialog', { name: 'Lien associé à l’objet', exact: true });
+    const input = actor => dialog(actor).getByRole('textbox', { name: 'Lien associé', exact: true });
+    const save = actor => dialog(actor).getByRole('button', { name: 'Enregistrer le lien', exact: true });
+    const persisted = async object => (await (await page.request.get(path)).json()).objects.find(item => item.id === object.id)?.linkUrl;
+    await expect(control(reader, add)).toHaveCount(0);
+    await control(page, add).click();
+    await expect(input(page)).toBeFocused();
+    await input(page).fill('javascript:alert(1)');
+    await save(page).click();
+    await expect(dialog(page).getByRole('alert')).toContainText('HTTP ou HTTPS');
+    const first = 'https://links.example.test/premier';
+    await input(page).fill(first);
+    await save(page).click();
+    await expect.poll(() => persisted(text)).toBe(first);
+    await expect(control(page, modify)).toBeVisible();
+    await expect(control(editor, modify)).toBeVisible();
+    await control(page, modify).click();
+    await input(page).fill('https://links.example.test/brouillon');
+    await control(editor, modify).click();
+    const remote = 'https://links.example.test/concurrent';
+    await input(editor).fill(remote);
+    await save(editor).click();
+    await expect.poll(() => persisted(text)).toBe(remote);
+    await expect(dialog(page).getByRole('status')).toContainText('Le lien a changé.');
+    await expect(save(page)).toBeDisabled();
+    await dialog(page).getByRole('button', { name: 'Relire le lien' }).click();
+    await expect(input(page)).toHaveValue(remote);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('board-canvas')).toBeFocused();
+
+    await Promise.all([view(page, shape), view(editor, shape), view(reader, shape)]);
+    await expect(control(reader, add)).toHaveCount(0);
+    await control(page, add).click();
+    await input(page).fill(first);
+    await save(page).click();
+    await expect.poll(() => persisted(shape)).toBe(first);
+    await page.getByTestId('board-canvas').press('Control+z');
+    await expect.poll(() => persisted(shape)).toBeNull();
+    await expect(control(page, add)).toBeVisible();
+    await control(page, add).click();
+    await input(page).fill(first);
+    await editor.getByTestId('board-canvas').press('Delete');
+    await expect(dialog(page)).toBeHidden();
+    await editor.getByTestId('board-canvas').press('Control+z');
+    await expect.poll(() => persisted(shape)).toBeNull();
+    await expect(dialog(page)).toHaveCount(0);
+  } finally { await Promise.all([editorContext.close(), readerContext.close()]); }
+});

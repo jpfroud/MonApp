@@ -3928,7 +3928,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [canvasTouchInput, setCanvasTouchInput] = useState(false);
   const [zonePalette, setZonePalette] = useState<{ anchor: HTMLButtonElement; scope: string }>();
   const [placingNote, setPlacingNote] = useState<{ painted: BoardObject; confirmed: BoardObject; scope: string | undefined } | null>(null);
-  const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string } | null>(null);
+  const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string; invalidated?: true } | null>(null);
   const quickDestinationInput = useRef<HTMLInputElement>(null);
   const [quickNoteTags, setQuickNoteTags] = useState<NoteTagsDialog>();
   const quickTagsInput = useRef<HTMLInputElement>(null);
@@ -5561,6 +5561,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             if (stickyReactionPanelId.current === objectId) setStickyReactionTarget(undefined);
           }
           if (operation.kind !== 'update' || operation.patch.type !== undefined) {
+            setQuickDestination(current => current?.id === objectId ? { ...current, invalidated: true } : current);
             setStickyInformation(current => current?.id === objectId && (operation.kind !== 'update' || operation.patch.type !== current.type) ? undefined : current);
           }
           if (objectActivityCurrent.current?.id === objectId && (operation.kind !== 'update' || operation.patch.type !== undefined)) {
@@ -12851,7 +12852,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     else focusBoardSurface();
   }, [accessLost, closeDiagram, diagramProjection, diagramSession, dialog, focusBoardSurface]);
 
-  const destinationObject = dialog === 'quick-destination' && quickDestination && quickDestination.scope === quickDestinationScope
+  const destinationObject = dialog === 'quick-destination' && quickDestination && !quickDestination.invalidated && quickDestination.scope === quickDestinationScope
     && quickDestinationTarget?.id === quickDestination.id ? quickDestinationTarget : undefined;
   const canEditQuickNoteTags = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
     && !presenting && !sharedCanvas && !privateRoundActive && !navigationFrame && !coverPicking && !prototypeLink;
@@ -14932,6 +14933,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {selectedTagNotes && <button type="button" className="icon-button" ref={quickTagsButton}
           aria-label="Étiquettes de la sélection" title="Étiquettes de la sélection" aria-haspopup="dialog"
           aria-disabled={selectionTagsPending || undefined} onClick={openSelectionTags}><Icon name="tag" size={16}/></button>}
+        {formattingTarget && (formattingTarget.type === 'text' || isShape(formattingTarget)) && canPlaceNote
+          && quickDestinationTarget?.id === formattingTarget.id && <SelectionActionButton className="icon-button"
+            label={formattingTarget.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'}
+            disabled={sync.pendingByObject.has(formattingTarget.id)} change={() => {
+              const source = confirmedProjectedObject(sync, formattingTarget);
+              if (source && selectionContext.current.selectedIds.length === 1 && selectionContext.current.selectedIds[0] === source.id
+                && !sync.pendingByObject.has(source.id) && sync.writeAllowed && !sync.terminal && checkOrganizationProof.current()) openQuickDestination(formattingTarget);
+            }}><Icon name="link"/>
+          </SelectionActionButton>}
         {singleObjectLock && <SelectionActionButton className="icon-button" label={objectLockLabel}
           disabled={sync.pendingByObject.has(singleObjectLock.id)} change={() => void toggleObjectLock(singleObjectLock)}>
           <Icon name={singleObjectLock.locked && !objectLockNeedsVerification ? 'unlock' : 'lock'}/>
