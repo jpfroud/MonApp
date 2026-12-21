@@ -1,6 +1,6 @@
 import { RequestError } from './validation.mjs';
 import { isVisitorBasicShapeType, isVisitorConnectorStyleField, isVisitorNoteTextStyleField, isVisitorShapeColorField,
-  visitorNoteBounds, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
+  visitorFreeTextStyleHistoryType, visitorNoteBounds, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 
 const historyLimit = 100;
 const historyTables = ['board_visitor_note_history_v12', 'board_visitor_note_history_v11', 'board_visitor_note_history_v10', 'board_visitor_note_history_v9', 'board_visitor_note_history_v8', 'board_visitor_note_history_v7', 'board_visitor_note_history_v6', 'board_visitor_note_history_v5', 'board_visitor_note_history_v4', 'board_visitor_note_history_v3',
@@ -235,7 +235,8 @@ export function createVisitorNoteHistory(db) {
     // Import forward only. A compatible stack stays on the earliest version that supports it.
     const writtenHistory = objectType === 'pen' ? penHistory : removeNote ? noteRemovalHistory : connectorField ? connectorStylesHistory
       : objectType === 'connector' ? connectorHistory : shapeColor ? colorHistory
-      : isVisitorBasicShapeType(objectType) ? shapeHistory : objectType === 'text' ? textHistory : stickyHistory;
+      : isVisitorBasicShapeType(objectType) ? shapeHistory
+        : objectType === 'text' || objectType === visitorFreeTextStyleHistoryType ? textHistory : stickyHistory;
     const target = histories.find(history => history === source || history === writtenHistory);
     if (source !== target) {
       target.reset(boardId, authorId);
@@ -252,9 +253,10 @@ export function createVisitorNoteHistory(db) {
       return Boolean(competingWrites({ boardId, objectId, revision, field: 'all' }, null));
     },
     state(boardId, authorId, supportsFreeText, supportsBasicShapes, supportsShapeColors, supportsConnectors, supportsConnectorStyles,
-      supportsNoteRemoval = false, supportsPen = false) {
+      supportsNoteRemoval = false, supportsPen = false, supportsFreeTextStyle = false) {
       const { undo, redo } = (authorId && activeHistory(boardId, authorId)?.state(boardId, authorId)) || {};
       const text = head => head?.type === 'text';
+      const textStyle = head => head?.type === visitorFreeTextStyleHistoryType;
       const colorHeadVisible = supportsBasicShapes && supportsShapeColors;
       const shape = head => isVisitorBasicShapeType(head?.type)
         && (head.color === null || (colorHeadVisible && isVisitorShapeColorField(head.color))) ? head.type : null;
@@ -264,10 +266,12 @@ export function createVisitorNoteHistory(db) {
       const removal = head => head?.removeNote === true;
       const pen = head => head?.type === 'pen';
       const visible = head => (!removal(head) || supportsNoteRemoval) && (head?.type === 'sticky'
-        || (supportsFreeText && text(head)) || (supportsBasicShapes && shape(head)) || (supportsConnectors && connector(head)) || (supportsPen && pen(head)))
+        || (supportsFreeText && text(head)) || (supportsFreeText && supportsFreeTextStyle && textStyle(head))
+        || (supportsBasicShapes && shape(head)) || (supportsConnectors && connector(head)) || (supportsPen && pen(head)))
         ? head.id : null;
       return { heads: { undo: visible(undo), redo: visible(redo) },
         ...(supportsFreeText && { text: { undo: text(undo), redo: text(redo) } }),
+        ...(supportsFreeText && supportsFreeTextStyle && { textStyle: { undo: textStyle(undo), redo: textStyle(redo) } }),
         ...(supportsBasicShapes && { shapes: { undo: shape(undo), redo: shape(redo) } }),
         ...(colorHeadVisible && { colors: { undo: color(undo), redo: color(redo) } }),
         ...(supportsConnectors && { connectors: { undo: connector(undo), redo: connector(redo) } }),

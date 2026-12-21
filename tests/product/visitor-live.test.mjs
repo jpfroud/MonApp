@@ -4,6 +4,7 @@ import { EventEmitter, once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
 import { connectBoard, startServer, temporaryDatabase } from './support.mjs';
 
@@ -14,7 +15,7 @@ const snapshots = '/api/visitors/board';
 const headers = { Host: host, Origin: origin };
 const destination = 'https://private.example.test/target';
 
-async function fixture(t) {
+async function fixture(t, initialFactory) {
   const database = await temporaryDatabase();
   const sockets = new Set();
   let app;
@@ -24,14 +25,20 @@ async function fixture(t) {
   });
   const env = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
     MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined };
-  function start() {
+  function start(factory, rolling = false) {
     const previous = new Map(Object.keys(env).map(key => [key, process.env[key]]));
     try {
       for (const [key, value] of Object.entries(env)) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
       }
-      return startServer(database.path, { staticDir: null, secureCookies: true });
+      const options = { staticDir: null, secureCookies: true, ...(rolling && { rollingAsset: async () => undefined }) };
+      if (!factory) return startServer(database.path, options);
+      const instance = factory({ dbPath: database.path, authRateLimit: false, ...options });
+      instance.server.listen(0, '127.0.0.1');
+      return once(instance.server, 'listening').then(() => ({
+        url: `http://127.0.0.1:${instance.server.address().port}`, close: instance.close,
+      }));
     } finally {
       for (const [key, value] of previous) {
         if (value === undefined) delete process.env[key];
@@ -39,13 +46,13 @@ async function fixture(t) {
       }
     }
   }
-  app = await start();
-  async function restart() {
+  app = await start(initialFactory);
+  async function restart(factory, rolling = false) {
     for (const socket of sockets) socket.terminate();
     sockets.clear();
     await app.close();
     app = undefined;
-    app = await start();
+    app = await start(factory, rolling);
   }
   function call(path, { method = 'GET', body, cookie, extraHeaders } = {}) {
     const data = body === undefined ? undefined : JSON.stringify(body);
@@ -123,6 +130,189 @@ async function fixture(t) {
 
 const pin = (linkId, scope) => ({ 'X-MonApp-Visit': linkId, ...(scope && { 'X-MonApp-Visit-Scope': scope }) });
 const note = (id, fields = {}) => ({ id, type: 'sticky', text: 'Note', x: 0, y: 0, w: 188, h: 160, ...fields });
+
+const freeTextHeader = { 'X-MonApp-Visitor-Free-Text': '1' };
+const freeTextStyleHeader = { 'X-MonApp-Visitor-Free-Text-Style': '1' };
+
+async function freeTextStyleFixture(t, previous) {
+  const f = await fixture(t, previous);
+  const owner = await f.account('Membre atelier style texte');
+  const account = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const text = note('paragraph-style', { type: 'text', text: 'Texte enrichi' });
+  const locked = note('paragraph-locked', { type: 'text', locked: true });
+  const grouped = note('paragraph-grouped', { type: 'text', groupId: 'mixed' });
+  const other = note('sticky-style-control');
+  const rooms = [note('breakout-style-a', { type: 'frame', text: 'Salle A', x: 500, w: 300, h: 250 }),
+    note('breakout-style-b', { type: 'frame', text: 'Salle B', x: 900, w: 300, h: 250 })];
+  const format = { version: 1, label: { basis: text.text, runs: [{ start: 0, end: 5, bold: true, link: destination }] } };
+  const imported = await f.call('/api/boards/import', { ...account, method: 'POST', body: {
+    format: 'canevif-board', version: 2, name: 'Style de texte visiteur', scene: {
+      objects: [text, locked, grouped, other, ...rooms], textFormats: [{ objectId: text.id, format }],
+    },
+  } });
+  assert.equal(imported.status, 201);
+  const path = `/api/boards/${imported.data.board.id}`;
+  const issued = await f.call(`${path}/visitor-link`, { ...account, method: 'POST', body: { role: 'contribute', durationHours: 1 } });
+  assert.equal(issued.status, 201);
+  const { link, token } = issued.data;
+  async function guest() {
+    const admitted = await f.call('/api/visitors/redeem', { method: 'POST', body: { token } });
+    assert.equal(admitted.status, 200);
+    const live = f.visitor(admitted.cookie);
+    await live.opened;
+    live.socket.send(JSON.stringify({ type: 'join', linkId: link.id }));
+    const ready = await live.next(notice('ready'));
+    return { cookie: admitted.cookie, extraHeaders: pin(link.id, ready.scope), live, ready };
+  }
+  const a = await guest();
+  const b = await guest();
+  const read = async (session = a, caps = { ...freeTextHeader, ...freeTextStyleHeader }, version) => {
+    const response = await f.call(snapshots + (version ? `?version=${version}` : ''), {
+      cookie: session.cookie, extraHeaders: { ...session.extraHeaders, ...caps },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(JSON.stringify(response.data).includes(destination), false);
+    return response.data;
+  };
+  const submit = (body, session = a, caps = { ...freeTextHeader, ...freeTextStyleHeader }) => f.call('/api/visitors/notes', {
+    method: 'POST', cookie: session.cookie, extraHeaders: { ...session.extraHeaders, ...caps }, body,
+  });
+  const initial = await read();
+  const generation = initial.contribution.freeText.objects.find(object => object.id === text.id).createdRevision;
+  const change = (field, before, after, id = text.id, incarnation = generation) => ({ id: randomUUID(), kind: 'update', objectType: 'text',
+    freeTextStyle: true, objectId: id, expectedCreatedRevision: incarnation, expected: { [field]: before }, patch: { [field]: after } });
+  const history = (original, kind = 'undo') => ({ id: randomUUID(), kind, objectType: 'text', freeTextStyle: true, targetOperationId: original.id });
+  const confirm = async (body, session, caps) => {
+    const result = await submit(body, session, caps);
+    assert.equal(result.status, 200, result.data.code);
+    return result.data;
+  };
+  return { f, owner, account, path, text, locked, grouped, other, rooms, format, link, generation, a, b, read, submit, confirm, change, history, initial };
+}
+
+test('guest free-text style capability fences individual edits, history, links and old clients', { timeout: 20_000 }, async t => {
+  const { f, owner, account, path, text, locked, grouped, other, rooms, format, link, a, b, generation, read, submit, confirm, change, history, initial } = await freeTextStyleFixture(t);
+  assert.deepEqual(initial.contribution.freeTextStyle.history, { undo: false, redo: false });
+  assert.deepEqual(initial.contribution.freeText.objects.map(object => object.id), [text.id]);
+  const legacy = await read(a, freeTextHeader, initial.version);
+  assert.notEqual(legacy.version, initial.version);
+  assert.equal(legacy.contribution.freeTextStyle, undefined);
+  assert.equal((await read(a, freeTextStyleHeader)).contribution.freeTextStyle, undefined);
+  assert.equal((await read(a, { ...freeTextHeader, 'X-MonApp-Visitor-Free-Text-Style': ['1', '1'] })).contribution.freeTextStyle, undefined);
+  assert.equal((await read(a, undefined, initial.version)).unchanged, true);
+
+  const color = change('textColor', null, '#345678');
+  assert.equal((await submit(color, a, freeTextHeader)).status, 400);
+  const { freeTextStyle, ...unmarked } = color;
+  assert.equal((await submit(unmarked)).status, 400);
+  assert.equal((await submit({ ...color, freeTextStyle: false })).status, 400);
+  assert.equal((await submit({ ...color, expected: { x: 0, y: 0 }, patch: { x: 20, y: 20 } })).status, 400);
+  assert.equal((await submit({ ...color, expectedCreatedRevision: generation + 1 })).data.code, 'object_replaced');
+  assert.equal((await submit(change('textColor', null, '#abc'))).status, 400);
+  assert.equal((await submit(change('fontSize', null, 2))).status, 400);
+  assert.equal((await submit(change('fontWeight', null, 'heavy'))).status, 400);
+  assert.equal((await submit(change('fontStyle', null, 'italic', other.id))).status, 404);
+  const database = new DatabaseSync(f.dbPath, { readOnly: true });
+  const generations = new Map(database.prepare('SELECT id, created_revision FROM board_objects WHERE board_id = ?').all(path.split('/').at(-1))
+    .map(row => [row.id, row.created_revision]));
+  database.close();
+  assert.equal((await submit(change('fontStyle', null, 'italic', locked.id, generations.get(locked.id)))).data.code, 'object_locked');
+  assert.equal((await submit(change('fontStyle', null, 'italic', grouped.id, generations.get(grouped.id)))).data.code, 'visitor_note_grouped');
+  assert.equal((await read()).revision, initial.revision);
+
+  const projection = await read(a, { ...freeTextHeader, ...freeTextStyleHeader,
+    'X-MonApp-Visit-Projection-Channel': a.ready.projectionChannel });
+  assert.match(projection.projectionBasis, /^[a-f0-9]{64}$/u);
+  a.live.socket.send(JSON.stringify({ type: 'projection-base', basis: projection.projectionBasis }));
+  const ordinaryMove = await confirm({ id: randomUUID(), kind: 'update', objectId: other.id, expectedCreatedRevision: generations.get(other.id),
+    expected: { x: 0, y: 0 }, patch: { x: 20, y: 15 } }, b);
+  const delta = await a.live.next(message => message.type === 'projection-delta' && message.revision === ordinaryMove.revision);
+  assert.deepEqual(delta.freeTextStyleHistory, { undo: false, redo: false });
+  a.live.socket.send(JSON.stringify({ type: 'projection-applied', ack: delta.ack }));
+
+  const member = connectBoard(f.app.url, path.split('/').at(-1), owner.cookie, [['account', owner.id], ['noteTextStyleResets', '1']], headers);
+  f.sockets.add(member.socket);
+  await member.open;
+  const memberInitial = await member.next(notice('snapshot'));
+  const first = await confirm(color);
+  await a.live.next(notice('projection-refresh'));
+  assert.deepEqual((await confirm(color)), { ...first, duplicate: true });
+  assert.equal((await read()).contribution.history.undo, color.id);
+  assert.deepEqual((await read()).contribution.freeTextStyle.history, { undo: true, redo: false });
+  assert.equal((await read(a, freeTextHeader)).contribution.history.undo, null);
+  assert.equal((await submit(history(color), a, freeTextHeader)).status, 400);
+  const { freeTextStyle: marker, ...oldUndo } = history(color);
+  assert.equal((await submit(oldUndo, a, freeTextHeader)).data.code, 'visitor_history_unavailable');
+  const move = { id: randomUUID(), kind: 'update', objectType: 'text', objectId: text.id, expectedCreatedRevision: generation,
+    expected: { x: 0, y: 0 }, patch: { x: 31, y: -12 } };
+  await confirm(move, b, freeTextHeader);
+  await confirm(change('fontStyle', null, 'italic'), b);
+  const undone = await confirm(history(color));
+  const oldMemberSnapshot = await member.next(message => message.type === 'snapshot' && message.revision === undone.revision);
+  assert.deepEqual(oldMemberSnapshot.objects.find(object => object.id === text.id), { ...text, ...move.patch, fontStyle: 'italic' });
+  await confirm(history(color, 'redo'));
+  for (const [field, before, after] of [['fontSize', null, 32], ['fontSize', 32, null], ['fontWeight', null, 'bold'], ['textAlign', null, 'right']]) {
+    await confirm(change(field, before, after));
+  }
+  const changed = change('textColor', '#345678', '#456789');
+  await confirm(changed);
+  await confirm(change('textColor', '#456789', '#abcdef'), b);
+  await confirm(change('textColor', '#abcdef', '#456789'), b);
+  assert.equal((await submit(history(changed))).data.code, 'visitor_history_conflict');
+  const scene = await f.call(path, account);
+  assert.deepEqual(scene.data.objects.find(object => object.id === text.id), { ...text, ...move.patch,
+    fontStyle: 'italic', fontWeight: 'bold', textAlign: 'right', textColor: '#456789' });
+  const archive = await f.call(`${path}/native-archive`, { ...account, extraHeaders: { ...account.extraHeaders,
+    'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' } });
+  assert.deepEqual(archive.data.textFormats, [{ objectId: text.id, format }]);
+  member.send({ type: 'breakout-start', draftScope: memberInitial.draftScope,
+    rooms: rooms.map(room => ({ frameId: room.id, name: room.text })), assignments: [], lockNavigation: true });
+  const breakout = await member.next(message => message.type === 'breakout-state' && message.session);
+  const boxed = await read();
+  assert.equal(boxed.contribution.freeTextStyle, undefined);
+  assert.equal(boxed.contribution.freeText.objects.find(object => object.id === text.id).createdRevision, generation);
+  assert.equal((await submit(change('textColor', '#456789', '#654321'))).data.code, 'visitor_free_text_style_unavailable');
+  member.send({ type: 'breakout-stop', draftScope: memberInitial.draftScope, id: breakout.session.id });
+  await member.next(message => message.type === 'breakout-state' && !message.session);
+  assert.ok((await read()).contribution.freeTextStyle);
+  const workshop = await f.call(`${path}/private-workshop`, { ...account, method: 'POST', body: { action: 'start', anonymous: true, allowOthersToClose: false } });
+  assert.equal(workshop.status, 200);
+  assert.equal((await read()).contribution.writable, false);
+  assert.equal((await submit(change('textColor', '#456789', '#654321'))).data.code, 'visitor_private_workshop');
+  assert.equal((await f.call(`${path}/private-workshop`, { ...account, method: 'POST', body: { action: 'close', roundId: workshop.data.round.id } })).status, 200);
+  assert.equal((await f.call(`${path}/visitor-link/${link.id}`, { ...account, method: 'DELETE' })).status, 200);
+  assert.equal((await submit(color)).status, 401);
+});
+
+for (const variable of ['MONAPP_FREE_TEXT_STYLE_PREVIOUS_55', 'MONAPP_FREE_TEXT_STYLE_PREVIOUS_B101']) {
+  test(`guest free-text style survives rolling downgrade with ${variable}`, {
+    timeout: 30_000, skip: process.env[variable] ? false : `Set ${variable} to the exact historical server/index.mjs`,
+  }, async t => {
+    const { createMonAppServer: previous } = await import(pathToFileURL(process.env[variable]).href);
+    const { f, account, path, text, a, read, submit, confirm, change, history, initial } = await freeTextStyleFixture(t, previous);
+    assert.equal(initial.contribution.freeTextStyle, undefined);
+    await f.restart(undefined, true);
+    const now = await read();
+    assert.deepEqual(now.contribution.freeTextStyle.history, { undo: false, redo: false });
+    const color = change('textColor', null, '#345678');
+    const receipt = await confirm(color);
+    await f.restart(previous, true);
+    const old = await read();
+    assert.equal(old.contribution.freeTextStyle, undefined);
+    assert.equal(old.contribution.history.undo, null);
+    assert.equal(old.objects.find(object => object.id === text.id).textColor, '#345678');
+    assert.equal((await submit(history(color))).status, 400);
+    const { freeTextStyle: marker, ...oldCommand } = history(color);
+    assert.equal((await submit(oldCommand, a, freeTextHeader)).data.code, 'visitor_history_unavailable');
+    assert.equal((await f.call(path, account)).data.revision, receipt.revision);
+    await f.restart(undefined, true);
+    assert.equal((await read()).contribution.history.undo, color.id);
+    await confirm(history(color));
+    assert.equal(Object.hasOwn((await read()).objects.find(object => object.id === text.id), 'textColor'), false);
+    await confirm(history(color, 'redo'));
+    assert.equal((await read()).objects.find(object => object.id === text.id).textColor, '#345678');
+  });
+}
 const notice = type => message => message.type === type;
 
 const connectorCapability = { 'X-MonApp-Visitor-Connectors': '1' };

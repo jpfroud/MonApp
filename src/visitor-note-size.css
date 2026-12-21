@@ -37,6 +37,13 @@
   grid-row: 1;
 }
 
+.selection-formatting.visitor-note-actions--text {
+  grid-template-columns: minmax(0, 1fr);
+}
+.selection-formatting.visitor-note-actions--text .visitor-note-text-style__toggle { grid-column: 1; }
+.selection-formatting.visitor-note-actions--text .visitor-note-text-style__panel { min-width: min(230px, calc(100vw - 24px)); }
+.selection-formatting.visitor-note-actions--text .visitor-note-text-style__manual button[type='button'] { grid-column: 1 / -1; }
+
 .visitor-note-size__form,
 .visitor-note-text-style__panel {
   grid-column: 1 / -1;
@@ -127,6 +134,8 @@
 .visitor-note-text-style__panel > .visitor-color-palette { overflow: visible; }
 @media (pointer: coarse) {
   .selection-formatting .visitor-note-text-style__color { min-height: 44px; }
+  .selection-formatting.visitor-note-actions--text .visitor-note-text-style__toggle { min-width: 44px; min-height: 44px; }
+  .visitor-note-actions--text .visitor-note-text-style__panel :is(button, input, select) { min-height: 40px; }
 }
 
 /* The canvas reveals the toolbar just before focus moves to a control. */

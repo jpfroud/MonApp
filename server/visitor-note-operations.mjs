@@ -18,6 +18,9 @@ const visitorPenPointLimit = 1_800;
 const updateFields = ['id', 'kind', 'objectId', 'expectedCreatedRevision', 'expected', 'patch'];
 const richFields = ['id', 'kind', 'objectId', 'expectedCreatedRevision', 'observedRevision', 'expectedText', 'text', 'textFormat'];
 
+// The private history family is distinct from the actual scene object type.
+export const visitorFreeTextStyleHistoryType = 'text-style';
+
 function exactFields(value, fields) {
   return Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field));
 }
@@ -54,6 +57,19 @@ export function isVisitorNoteTextStyleField(field) {
 export function visitorNoteTextStyleField(patch) {
   const keys = Object.keys(patch);
   return keys.length === 1 && isVisitorNoteTextStyleField(keys[0]) ? keys[0] : null;
+}
+
+function visitorTextStyleValues(id, objectId, expected, patch) {
+  const style = visitorNoteTextStyleField(patch);
+  if (!style || !exactFields(expected, [style])) throw invalid('Indiquez le style actuel et la nouvelle valeur du texte.');
+  const normalize = value => operationInput({ id, kind: 'update', objectId, patch: { [style]: value } }).patch[style];
+  const previous = expected[style] === null ? null : normalize(expected[style]);
+  const next = normalize(patch[style]);
+  if (style === 'fontSize' && next !== null && (next < 8 || next > 128)) {
+    throw invalid('La taille du texte doit être comprise entre 8 et 128 unités.');
+  }
+  if (style === 'textColor' && !noteColorHex.test(next)) throw invalid('Indiquez une couleur de texte hexadécimale.');
+  return { expected: { [style]: previous }, patch: { [style]: next } };
 }
 
 export function isVisitorShapeColorField(field) {
@@ -180,7 +196,8 @@ function visitorPen(object) {
 }
 
 export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,
-  supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false, supportsRoundNotes = false) {
+  supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false, supportsRoundNotes = false,
+  supportsFreeTextStyle = false) {
   const operation = requireRecord(input);
   if (operation.kind === 'delete' || Object.hasOwn(operation, 'removeNote')) return noteRemovalOperation(operation, supportsNoteRemoval);
   if (Object.hasOwn(operation, 'connectorField')) return connectorStyleOperation(operation, supportsConnectors && supportsConnectorStyles);
@@ -206,7 +223,11 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
   if (changesColor && !(isShape && supportsBasicShapes && supportsShapeColors && isVisitorShapeColorField(shapeColor))) {
     throw invalid('Propriété de couleur invalide.');
   }
-  const type = { ...(typed && { objectType }), ...(changesColor && { shapeColor }) };
+  const changesFreeTextStyle = Object.hasOwn(operation, 'freeTextStyle');
+  if (changesFreeTextStyle && !(isText && supportsFreeText && supportsFreeTextStyle && operation.freeTextStyle === true)) {
+    throw invalid('Le style de cette zone de texte n’est pas disponible.');
+  }
+  const type = { ...(typed && { objectType }), ...(changesColor && { shapeColor }), ...(changesFreeTextStyle && { freeTextStyle: true }) };
   const markers = Object.keys(type);
   const matches = fields => exactFields(operation, markers.length ? [...fields, ...markers] : fields);
   if ((operation.kind === 'undo' || operation.kind === 'redo') && matches(['id', 'kind', 'targetOperationId'])) {
@@ -214,7 +235,7 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
   }
   if (isConnector) throw invalid('Seules la création et les actions d’historique sont disponibles pour ce connecteur.');
   if (isPen) throw invalid('La visite permet de créer un trait ou de reprendre son historique.');
-  if (operation.kind === 'rich-text' && !isShape && matches(richFields)) {
+  if (operation.kind === 'rich-text' && !isShape && !changesFreeTextStyle && matches(richFields)) {
     const { expectedCreatedRevision, observedRevision } = operation;
     if (!Number.isSafeInteger(expectedCreatedRevision) || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
       throw invalid('La révision observée de la note est invalide.');
@@ -254,6 +275,9 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
   const objectId = identifier(operation.objectId);
   const expected = requireRecord(operation.expected);
   const patch = requireRecord(operation.patch);
+  if (changesFreeTextStyle) {
+    return { id, kind: 'update', objectId, expectedCreatedRevision, ...visitorTextStyleValues(id, objectId, expected, patch), ...type };
+  }
   if (changesColor) {
     const next = patch[shapeColor];
     if (!exactFields(expected, [shapeColor]) || !exactFields(patch, [shapeColor]) || typeof next !== 'string' || !noteColorHex.test(next)) {
@@ -294,14 +318,7 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
   }
   const style = visitorNoteTextStyleField(patch);
   if (style && exactFields(expected, [style])) {
-    const normalize = value => operationInput({ id, kind: 'update', objectId, patch: { [style]: value } }).patch[style];
-    const previous = expected[style] === null ? null : normalize(expected[style]);
-    const next = normalize(patch[style]);
-    if (style === 'fontSize' && next !== null && (next < 8 || next > 128)) {
-      throw invalid('La taille du texte doit être comprise entre 8 et 128 unités.');
-    }
-    if (style === 'textColor' && !noteColorHex.test(next)) throw invalid('Indiquez une couleur de texte hexadécimale.');
-    return { id, kind: 'update', objectId, expectedCreatedRevision, expected: { [style]: previous }, patch: { [style]: next } };
+    return { id, kind: 'update', objectId, expectedCreatedRevision, ...visitorTextStyleValues(id, objectId, expected, patch) };
   }
   throw invalid('Indiquez les valeurs actuelles et les nouvelles valeurs du post-it.');
 }

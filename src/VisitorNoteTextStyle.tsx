@@ -10,7 +10,7 @@ import type { VisitorNoteTextStyleChange } from './visitor-board-api';
 const alignmentOptions = [['left', 'À gauche'], ['center', 'Centré'], ['right', 'À droite']] as const;
 type TextAlign = typeof alignmentOptions[number][0];
 
-export default function VisitorNoteTextStyle({ note, format, disabled, open, onOpen, openFromMenu, epoch, update, restoreFocus }: {
+export default function VisitorNoteTextStyle({ note, format, disabled, open, onOpen, openFromMenu, epoch, update, restoreFocus, effectiveInk }: {
   note: BoardObject;
   format?: BoardLabelTextFormat;
   disabled: boolean;
@@ -18,6 +18,7 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
   onOpen: (open: boolean) => void;
   openFromMenu: Ref<() => void>;
   epoch: symbol;
+  effectiveInk?: string;
   update: (change: VisitorNoteTextStyleChange) => boolean;
   restoreFocus: (button: HTMLButtonElement) => void;
 }) {
@@ -26,12 +27,14 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
   const trigger = useRef<HTMLButtonElement>(null);
   const colorTrigger = useRef<HTMLButtonElement>(null);
   const mode = useRef<HTMLSelectElement>(null);
-  const [sizeDraft, setSizeDraft] = useState<{ value: string; before: number }>();
+  const [sizeDraft, setSizeDraft] = useState<{ value: string; before: number | null }>();
   const [message, setMessage] = useState('');
   const [colorSource, setColorSource] = useState<{ value: string; epoch: symbol; before: string | null;
     update: (change: VisitorNoteTextStyleChange) => boolean }>();
   const [colorFeedback, setColorFeedback] = useState('');
-  const activeColor = canonicalFillColor(textStyle(note).textColor);
+  const sticky = note.type === 'sticky';
+  const title = sticky ? 'Format du texte du post-it' : 'Format du texte autonome';
+  const activeColor = canonicalFillColor(effectiveInk ?? textStyle(note).textColor);
   const paletteOpen = open && !disabled && colorSource?.epoch === epoch;
 
   useLayoutEffect(() => {
@@ -91,7 +94,7 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
       return;
     }
     if (apply({ field: 'fontSize', before: sizeDraft.before, after: value })) setSizeDraft(undefined);
-    else setSizeDraft({ ...sizeDraft, before: note.fontSize ?? sizeDraft.before });
+    else setSizeDraft({ ...sizeDraft, before: note.fontSize ?? null });
   }
 
   const bold = note.fontWeight === 'bold';
@@ -103,8 +106,8 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
     event.stopPropagation();
     close();
   }}>
-    <button ref={trigger} type="button" className="visitor-note-text-style__toggle" title="Format du texte du post-it"
-      aria-label="Format du texte du post-it" aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled}
+    <button ref={trigger} type="button" className="visitor-note-text-style__toggle" title={title}
+      aria-label={title} aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled}
       onClick={open ? close : show}><Type size={16} aria-hidden="true"/></button>
     {open && <div id={id} className="visitor-note-text-style__panel" role="group" aria-label="Format du texte"
       onFocusCapture={event => {
@@ -115,19 +118,22 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
         if (target.top < top) panel.scrollTop += target.top - top;
         else if (target.bottom > top + panel.clientHeight) panel.scrollTop += target.bottom - top - panel.clientHeight;
       }}>
-      <label>Mode de taille du texte<select ref={mode} value={fontSize == null ? 'auto' : 'manual'}
+      {sticky && <label>Mode de taille du texte<select ref={mode} value={fontSize == null ? 'auto' : 'manual'}
         disabled={disabled} onChange={event => setMode(event.currentTarget.value)}>
         <option value="auto">Automatique</option><option value="manual">Manuelle</option>
-      </select></label>
-      <label>Alignement<select value={note.textAlign ?? 'center'} disabled={disabled} onChange={event =>
+      </select></label>}
+      <label>Alignement<select ref={sticky ? undefined : mode} value={note.textAlign ?? (sticky ? 'center' : 'left')} disabled={disabled} onChange={event =>
         apply({ field: 'textAlign', before: note.textAlign ?? null, after: event.currentTarget.value as TextAlign })}>
         {alignmentOptions.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
       </select></label>
-      {fontSize != null && <form className="visitor-note-text-style__manual" onSubmit={submitSize} noValidate>
+      {(!sticky || fontSize != null) && <form className="visitor-note-text-style__manual" onSubmit={submitSize} noValidate>
         <label>Taille du texte<input type="number" min="8" max="128" step="any" inputMode="decimal" disabled={disabled}
-          value={sizeDraft?.value ?? fontSize} onChange={event =>
-            setSizeDraft({ value: event.currentTarget.value, before: sizeDraft?.before ?? fontSize })}/></label>
+          value={sizeDraft?.value ?? fontSize ?? textStyle(note).fontSize} onChange={event =>
+            setSizeDraft({ value: event.currentTarget.value, before: sizeDraft ? sizeDraft.before : fontSize ?? null })}/></label>
         <button type="submit" disabled={disabled || !sizeDraft}>Appliquer</button>
+        {!sticky && fontSize != null && <button type="button" disabled={disabled} onClick={() => {
+          if (apply({ field: 'fontSize', before: fontSize, after: null })) setSizeDraft(undefined);
+        }}>Taille par défaut</button>}
       </form>}
       <div className="visitor-note-text-style__decorations">
         <button type="button" className="selection-formatting__bold" title="Gras" aria-label="Gras" aria-pressed={bold} disabled={disabled}

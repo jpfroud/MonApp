@@ -66,6 +66,7 @@
   max-block-size: var(--selection-toolbar-room, 320px);
 }
 .selection-formatting.visitor-note-actions:has(.visitor-color-palette) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.selection-formatting.visitor-note-actions--text:has(.visitor-color-palette) { grid-template-columns: minmax(0, 1fr); }
 .selection-formatting.visitor-shape-actions:has(.visitor-color-palette) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .visitor-color-palette {
   grid-column: 1 / -1;

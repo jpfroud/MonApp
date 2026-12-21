@@ -3,9 +3,10 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
   type ComponentProps, type KeyboardEvent, type Ref } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import BoardContextMenu from './BoardContextMenu';
+import { boardBackgrounds, defaultBoardBackground } from './board-background';
 import CodeBlockEditor from './CodeBlockEditor';
 import { defaultBrushPresets } from './brush-settings';
-import { canonicalFillColor, objectBodyFill } from './canvas-object-style';
+import { canonicalFillColor, objectBodyFill, renderedLabelColor, textStyle } from './canvas-object-style';
 import type { BoardObject, CameraCommand, CanvasContextRequest, CanvasSelectionFocusRequest } from './model';
 import { boardColorName, VisitorColorPalette } from './SelectionColorSwatches';
 import VisitorConnectorPicker from './VisitorConnectorPicker';
@@ -115,10 +116,11 @@ function VisitorReadingDialog({ object, trigger, close }: { object: VisitorTextO
   </dialog>;
 }
 
-function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor, colorEpoch, resize, textEpoch, changeTextStyle, remove, restoreFocus,
+function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor, colorEpoch, resize, textEpoch, changeTextStyle, remove, restoreFocus, effectiveInk,
   openSize, openText }: {
   note: BoardObject;
   format?: BoardLabelTextFormat;
+  effectiveInk?: string;
   disabled: boolean;
   group: (element: HTMLDivElement | null) => void;
   epoch?: symbol;
@@ -162,7 +164,9 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
       }
     }
   }, [panel, disabled, epoch, chooseColor, colorSource?.epoch, colorEpoch, closeColor, resize, changeTextStyle]);
-  return <div ref={attachGroup} className="selection-formatting visitor-note-actions" role="group" aria-label="Actions du post-it"
+  const sticky = note.type === 'sticky';
+  return <div ref={attachGroup} className={`selection-formatting visitor-note-actions${sticky ? '' : ' visitor-note-actions--text'}`}
+    role="group" aria-label={sticky ? 'Actions du post-it' : 'Actions du texte autonome'}
     onKeyDown={event => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -191,7 +195,7 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
       }}/>}
     {resize && <VisitorNoteSize geometry={{ x: note.x, y: note.y, w: note.w, h: note.h }} disabled={disabled} open={panel === 'size'}
       openFromMenu={openSize} onOpen={open => setPanel(open ? 'size' : undefined)} resize={resize}/>}
-    {changeTextStyle && textEpoch && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'} epoch={textEpoch}
+    {changeTextStyle && textEpoch && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'} epoch={textEpoch} effectiveInk={effectiveInk}
       openFromMenu={openText} onOpen={open => setPanel(open ? 'text' : undefined)} update={changeTextStyle} restoreFocus={restoreFocus}/>}
     {remove && <button type="button" aria-label="Supprimer le post-it" title="Supprimer le post-it" disabled={disabled}
       onPointerDown={event => {
@@ -348,12 +352,13 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const commentEpoch = commentTarget && activeComment && sameCommentTarget(commentTarget, activeComment) ? connectionEpoch : undefined;
   function noteTargets(id?: string) {
     const selectedNote = id && snapshot?.contribution
-      ? notes.objects.find(object => object.id === id && object.type === 'sticky' && !object.locked && !object.groupId)
+      ? notes.objects.find(object => object.id === id && (object.type === 'sticky' || object.type === 'text') && !object.locked && !object.groupId)
       : undefined;
-    const colorTarget = selectedNote && notes.noteColorTarget(selectedNote.id);
-    const resizeTarget = selectedNote && notes.resizeTarget(selectedNote.id);
-    const textTarget = selectedNote && notes.noteStyleTarget(selectedNote.id, 'noteTextStyle');
-    const removalTarget = selectedNote && notes.noteRemovalTarget(selectedNote.id);
+    const sticky = selectedNote?.type === 'sticky';
+    const colorTarget = sticky && selectedNote ? notes.noteColorTarget(selectedNote.id) : undefined;
+    const resizeTarget = sticky && selectedNote ? notes.resizeTarget(selectedNote.id) : undefined;
+    const textTarget = selectedNote && notes.noteStyleTarget(selectedNote.id, sticky ? 'noteTextStyle' : 'freeTextStyle');
+    const removalTarget = sticky && selectedNote ? notes.noteRemovalTarget(selectedNote.id) : undefined;
     return { selectedNote, colorTarget, resizeTarget, textTarget, removalTarget,
       formattingTarget: resizeTarget ?? colorTarget ?? textTarget };
   }
@@ -371,7 +376,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const canOpenComments = Boolean(noteCommentsAvailable && connection?.writable && snapshot?.contribution?.writable && noteReadCurrent);
 
   const canFormatNote = notes.writable && noteReadCurrent && (snapshot?.contribution?.noteColor
-    || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle);
+    || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle || notes.freeTextStyleWritable);
   const menuFormatting = noteMenu?.formatting;
   const formattingAction = canFormatNote && menuFormatting && formattingTarget && formattingTarget.id === menuFormatting.id
     && formattingTarget.scope === menuFormatting.scope && connectionEpoch === menuFormatting.epoch
@@ -484,6 +489,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     let retryTimer: number | undefined;
     let contributing = false;
     let advertisedFreeText = false;
+    let advertisedFreeTextStyle = false;
     let advertisedBasicShapes = false;
     let advertisedShapeColors = false;
     let advertisedConnectors = false;
@@ -524,6 +530,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           const shapeColors = Boolean(data.contribution?.shapeColors && data.contribution.basicShapes);
           const connectorStyles = Boolean(data.contribution?.connectorStyles && data.contribution.connectors);
           const removesNegotiatedCapability = advertisedFreeText && !data.contribution?.freeText
+            || advertisedFreeTextStyle && !data.contribution?.freeTextStyle
             || advertisedBasicShapes && !data.contribution?.basicShapes
             || advertisedShapeColors && !shapeColors
             || advertisedConnectors && !data.contribution?.connectors
@@ -539,6 +546,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           }
           contributing = Boolean(data.contribution);
           advertisedFreeText = Boolean(data.contribution?.freeText);
+          advertisedFreeTextStyle = Boolean(data.contribution?.freeText && data.contribution.freeTextStyle);
           advertisedBasicShapes = Boolean(data.contribution?.basicShapes);
           advertisedShapeColors = shapeColors;
           advertisedConnectors = Boolean(data.contribution?.connectors);
@@ -765,6 +773,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     const selectedObject = selectedIds.length === 1 ? findReadable(snapshot.objects, selectedIds[0]) : undefined;
     const geometryTarget = resizeTarget || (selectedIds.length === 1 && notes.shapeResizeTarget(selectedIds[0]));
     const noteTarget = formattingTarget ?? removalTarget;
+    const visitorBackground = boardBackgrounds[snapshot.board.background ?? defaultBoardBackground];
+    const surfaceInk = 'ink' in visitorBackground ? visitorBackground.ink : undefined;
     const shapePermission = tool === 'select' && selectedIds.length === 1 && notes.shapeColorsAvailable
       ? snapshot.contribution?.basicShapes?.objects.find(shape => shape.id === selectedIds[0]) : undefined;
     const selectedShape = shapePermission && notes.objects.find(object => object.id === shapePermission.id && object.type === shapePermission.type);
@@ -786,6 +796,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       key={JSON.stringify([noteTarget.id, noteTarget.scope, notes.toolbarGeneration(noteTarget.id, noteTarget.generation), notes.writable])}
       openSize={openNoteSize} openText={openNoteText}
       format={richTextFormats?.get(selectedNote.id)}
+      effectiveInk={selectedNote.type === 'text' ? renderedLabelColor(selectedNote, textStyle(selectedNote).textColor, surfaceInk) : undefined}
       restoreFocus={requestSelectionFocus}
       colorEpoch={colorTarget?.connectionEpoch} chooseColor={colorTarget ? color => notes.chooseColor(colorTarget, color) : undefined}
       resize={resizeTarget ? (before, after) => notes.resize({ ...resizeTarget, geometry: before }, after) : undefined}
@@ -919,7 +930,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
             closeConnectorPicker();
             return true;
           }}/>}
-        {noteMenu && (commentAction || removalAction || formattingAction) && <BoardContextMenu x={noteMenu.clientX} y={noteMenu.clientY} label="Actions de la note"
+        {noteMenu && (commentAction || removalAction || formattingAction) && <BoardContextMenu x={noteMenu.clientX} y={noteMenu.clientY}
+          label={selectedNote?.type === 'text' ? 'Actions du texte autonome' : 'Actions de la note'}
           actions={[
             ...(commentAction ? [{ label: 'Commenter la note', icon: <MessageSquare aria-hidden="true" size={16}/>,
               run: () => openComments(commentAction) }] : []),

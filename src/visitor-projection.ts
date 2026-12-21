@@ -11,6 +11,7 @@ export interface VisitorProjectionDelta {
   objects: BoardObject[];
   history: History<string | null>;
   freeTextHistory?: History<boolean>;
+  freeTextStyleHistory?: History<boolean>;
   basicShapesHistory?: History<VisitorBasicShapeType | null>;
   shapeColorsHistory?: History<VisitorShapeColor | null>;
   connectorsHistory?: History<boolean>;
@@ -38,7 +39,7 @@ function pair(value: unknown, valid: (entry: unknown) => boolean) {
 
 export function visitorProjectionDelta(input: unknown): input is VisitorProjectionDelta {
   if (!record(input)) return false;
-  const { fromRevision, revision: to, version, objects, history, freeTextHistory, basicShapesHistory, shapeColorsHistory,
+  const { fromRevision, revision: to, version, objects, history, freeTextHistory, freeTextStyleHistory, basicShapesHistory, shapeColorsHistory,
     connectorsHistory, connectorStylesHistory, noteRemovalHistory, penHistory, ack } = input;
   return revision(fromRevision) && revision(to) && to > fromRevision && to - fromRevision <= 128
     && projectionToken(version) && projectionToken(ack) && Array.isArray(objects) && objects.length > 0 && objects.length <= 128
@@ -46,6 +47,7 @@ export function visitorProjectionDelta(input: unknown): input is VisitorProjecti
       && [object.x, object.y, object.w, object.h].every(value => typeof value === 'number' && Number.isFinite(value)))
     && pair(history, value => value === null || typeof value === 'string' && value.length > 0)
     && (freeTextHistory === undefined || pair(freeTextHistory, value => typeof value === 'boolean'))
+    && (freeTextStyleHistory === undefined || pair(freeTextStyleHistory, value => typeof value === 'boolean'))
     && (basicShapesHistory === undefined || pair(basicShapesHistory, value => value === null || value === 'rect' || value === 'ellipse'))
     && (shapeColorsHistory === undefined || pair(shapeColorsHistory, value => value === null || value === 'fill' || value === 'stroke'))
     && (connectorsHistory === undefined || pair(connectorsHistory, value => typeof value === 'boolean'))
@@ -59,6 +61,7 @@ export function applyVisitorProjection(snapshot: VisitorSnapshot, delta: Visitor
   const { contribution } = snapshot;
   if (snapshot.revision !== delta.fromRevision || !contribution
     || Boolean(contribution.freeText) !== Boolean(delta.freeTextHistory)
+    || Boolean(contribution.freeTextStyle) !== Boolean(delta.freeTextStyleHistory)
     || Boolean(contribution.basicShapes) !== Boolean(delta.basicShapesHistory)
     || Boolean(contribution.shapeColors) !== Boolean(delta.shapeColorsHistory)
     || Boolean(contribution.connectors) !== Boolean(delta.connectorsHistory)
@@ -76,10 +79,11 @@ export function applyVisitorProjection(snapshot: VisitorSnapshot, delta: Visitor
     return replacement;
   });
   if (!valid || replacements.size) return;
-  const { freeText, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen } = contribution;
+  const { freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen } = contribution;
   return { ...snapshot, version: delta.version, revision: delta.revision, objects,
     contribution: { ...contribution, history: delta.history,
       ...(freeText && delta.freeTextHistory && { freeText: { ...freeText, history: delta.freeTextHistory } }),
+      ...(freeTextStyle && delta.freeTextStyleHistory && { freeTextStyle: { history: delta.freeTextStyleHistory } }),
       ...(basicShapes && delta.basicShapesHistory && { basicShapes: { ...basicShapes, history: delta.basicShapesHistory } }),
       ...(shapeColors && delta.shapeColorsHistory && { shapeColors: { history: delta.shapeColorsHistory } }),
       ...(connectors && delta.connectorsHistory && { connectors: { history: delta.connectorsHistory } }),

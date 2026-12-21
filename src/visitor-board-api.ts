@@ -75,6 +75,7 @@ export interface VisitorSnapshot {
       objects: VisitorNotePermission[];
       history: Record<VisitorNoteHistoryAction, boolean>;
     };
+    freeTextStyle?: { history: Record<VisitorNoteHistoryAction, boolean> };
     basicShapes?: {
       objects: { id: string; type: VisitorBasicShapeType; createdRevision: number; connectorAnchor?: true }[];
       history: Record<VisitorNoteHistoryAction, VisitorBasicShapeType | null>;
@@ -116,6 +117,7 @@ export async function visitorRequest<T>(path: string, method = 'GET', body?: obj
         'X-MonApp-Visitor-Free-Text': '1', 'X-MonApp-Visitor-Basic-Shapes': '1', 'X-MonApp-Visitor-Shape-Colors': '1',
         'X-MonApp-Visitor-Connectors': '1', 'X-MonApp-Visitor-Connector-Styles': '1', 'X-MonApp-Visitor-Note-Removal': '1',
         'X-MonApp-Visitor-Pen': '1', 'X-MonApp-Visitor-Round-Notes': '1',
+        'X-MonApp-Visitor-Free-Text-Style': '1',
       }),
     },
     ...(body && { body: JSON.stringify(body) }),

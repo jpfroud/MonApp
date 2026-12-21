@@ -440,6 +440,127 @@ test('a guest confirms a visual text color with touch without storing a palette'
   });
 });
 
+async function createFreeText(guest, canvas, scene, field, touch = false) {
+  const tool = button(guest, 'Texte');
+  if (touch) await tool.tap();
+  else await tool.click();
+  const { width, height } = await canvas.boundingBox();
+  const position = { x: width / 2 - 100, y: height / 2 - 35 };
+  if (touch) await canvas.tap({ position });
+  else await canvas.click({ position });
+  await expect(field).toBeFocused();
+  await field.fill('Texte autonome en visite');
+  await field.press('Control+Enter');
+  await expect(field).toHaveCount(0);
+  await expect.poll(async () => (await scene()).objects[0]?.text).toBe('Texte autonome en visite');
+  await expect(button(guest, 'Annuler')).toBeEnabled();
+  return (await scene()).objects[0];
+}
+
+test('a guest sets the complete autonomous text style from the context menu and keeps independent history', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ guest, canvas, scene, field, writes, paletteRequests, revoke }) => {
+    const text = await createFreeText(guest, canvas, scene, field);
+    expect(text.type).toBe('text');
+    const { width, height } = await canvas.boundingBox();
+    await canvas.click({ button: 'right', position: { x: width / 2 + text.x + 35, y: height / 2 + text.y + 20 } });
+    const menu = guest.getByRole('menu', { name: 'Actions du texte autonome', exact: true });
+    await expect(menu.getByRole('menuitem')).toHaveText(['Format du texte']);
+    await menu.getByRole('menuitem', { name: 'Format du texte', exact: true }).press('Enter');
+    const format = button(guest, 'Format du texte autonome');
+    const panel = guest.getByRole('group', { name: 'Format du texte', exact: true });
+    const size = panel.getByRole('spinbutton', { name: 'Taille du texte' });
+    const alignment = panel.getByRole('combobox', { name: 'Alignement' });
+    await expect(alignment).toBeFocused();
+    await expect(alignment).toHaveValue('left');
+    await expect(size).toHaveValue('23');
+    await expect(panel.getByRole('combobox', { name: 'Mode de taille du texte' })).toHaveCount(0);
+    async function apply(field, before, after, action) {
+      const count = writes.length;
+      await action();
+      await expect.poll(async () => (await scene()).objects[0][field] ?? null).toBe(after);
+      await expect(button(guest, 'Annuler')).toBeEnabled();
+      expect(writes.slice(count)).toEqual([expect.objectContaining({ objectId: text.id, objectType: 'text', freeTextStyle: true,
+        expected: { [field]: before }, patch: { [field]: after } })]);
+    }
+    await size.fill('36');
+    await apply('fontSize', null, 36, () => button(panel, 'Appliquer').press('Enter'));
+    await apply('fontSize', 36, null, () => button(panel, 'Taille par défaut').press('Enter'));
+    await expect(size).toHaveValue('23');
+    await apply('textAlign', null, 'right', () => alignment.selectOption('right'));
+    await apply('fontWeight', null, 'bold', () => button(panel, 'Gras').press('Enter'));
+    await apply('fontStyle', null, 'italic', () => button(panel, 'Italique').press('Enter'));
+    const trigger = button(panel, 'Couleur du texte');
+    await trigger.press('Enter');
+    const palette = panel.getByRole('group', { name: 'Palette de couleur du texte', exact: true });
+    await button(palette, 'Plus de couleurs').press('Enter');
+    await expect(button(palette, 'Appliquer la couleur Iris')).toBeVisible();
+    await apply('textColor', null, '#b7c2ef', () => button(palette, 'Appliquer la couleur Iris').press('Enter'));
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAccessibleDescription('Couleur actuelle iris.');
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => (await scene()).objects[0].textColor ?? null).toBeNull();
+    const undo = writes.findLast(command => command.kind === 'undo');
+    expect(undo).toMatchObject({ objectType: 'text', freeTextStyle: true });
+    await expect(button(guest, 'Rétablir')).toBeEnabled();
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene()).objects[0].textColor).toBe('#b7c2ef');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    if (!await panel.isVisible()) await format.press('Enter');
+    await trigger.press('Enter');
+    await button(palette, 'Couleur personnalisée').press('Enter');
+    const hex = palette.getByRole('textbox', { name: 'Hexadécimal' });
+    await hex.fill('#abc');
+    await apply('textColor', '#b7c2ef', '#aabbcc', () => hex.press('Enter'));
+    const confirmed = (await scene()).objects[0];
+    expect(confirmed).toMatchObject({ text: text.text, x: text.x, y: text.y, textAlign: 'right', fontWeight: 'bold', fontStyle: 'italic', textColor: '#aabbcc' });
+    if (!await panel.isVisible()) await format.press('Enter');
+    await trigger.press('Enter');
+    await button(palette, 'Couleur personnalisée').press('Enter');
+    await hex.fill('#123456');
+    const count = writes.length;
+    expect((await revoke()).ok()).toBe(true);
+    await expect(hex).toHaveCount(0);
+    expect(writes).toHaveLength(count);
+    expect(paletteRequests).toEqual([]);
+  });
+});
+
+test('a guest chooses a visual autonomous text color on a phone', async ({ browser }) => {
+  await visit(browser, 'contribute', true, async ({ guest, canvas, scene, field, writes, paletteRequests }) => {
+    await createFreeText(guest, canvas, scene, field, true);
+    const format = button(guest, 'Format du texte autonome');
+    await expect(format).toBeVisible();
+    expect((await format.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await format.tap();
+    const trigger = button(guest, 'Couleur du texte');
+    await trigger.tap();
+    const palette = guest.getByRole('group', { name: 'Palette de couleur du texte' });
+    await button(palette, 'Couleur personnalisée').tap();
+    const count = writes.length;
+    await palette.getByLabel('Sélecteur de couleur', { exact: true }).fill('#18375a');
+    expect(writes).toHaveLength(count);
+    await button(palette, 'Appliquer').tap();
+    await expect.poll(async () => (await scene()).objects[0].textColor).toBe('#18375a');
+    expect(writes.slice(count)).toEqual([expect.objectContaining({ objectType: 'text', freeTextStyle: true, expected: { textColor: null }, patch: { textColor: '#18375a' } })]);
+    await expect(trigger).toBeFocused();
+    expect(paletteRequests).toEqual([]);
+  });
+});
+
+test('a legacy server keeps autonomous text contribution with no new style controls', async ({ browser }) => {
+  test.skip(!process.env.MONAPP_VISITOR_COLOR_PREVIOUS_SERVER, 'Set the exact historical server path to exercise the old protocol.');
+  await visit(browser, 'contribute', false, async ({ guest, canvas, scene, field, writes, paletteRequests }) => {
+    await createFreeText(guest, canvas, scene, field);
+    await expect(button(guest, 'Format du texte autonome')).toHaveCount(0);
+    const text = (await scene()).objects[0];
+    const { width, height } = await canvas.boundingBox();
+    await canvas.click({ button: 'right', position: { x: width / 2 + text.x + 35, y: height / 2 + text.y + 20 } });
+    await expect(guest.getByRole('menu', { name: 'Actions du texte autonome' })).toHaveCount(0);
+    expect(writes.some(command => command.freeTextStyle)).toBe(false);
+    expect(paletteRequests).toEqual([]);
+  });
+});
+
 test('a guest changes an additional shape fill and custom contour by touch', async ({ browser }) => {
   await visit(browser, 'contribute', true, async ({ guest, canvas, scene, paletteRequests }) => {
     const tools = guest.getByRole('toolbar', { name: 'Outils de contribution' });

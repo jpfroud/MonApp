@@ -545,6 +545,7 @@ export function installAccountColorPaletteMigration(db) {
 
 export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Date.now } = {}, deletedObjectOptions, {
   visitorLinksEnabled = false, visitorContributionEnabled = false, activityAudienceEnabled = false,
+  visitorBreakoutActive = () => false,
   audienceQuizRankingEnabled = false, directoryScope = null,
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
@@ -1360,16 +1361,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (visitorStyleField !== null) {
           const noteStyle = object.type === 'sticky' && (visitorStyleField === 'color' || visitorStyleField === 'fill'
             || isVisitorNoteTextStyleField(visitorStyleField));
+          const freeTextStyle = object.type === 'text' && isVisitorNoteTextStyleField(visitorStyleField);
           const shapeStyle = isVisitorShapeColorField(visitorStyleField) && isVisitorBasicShape(object);
           const connectorStyle = isVisitorConnectorStyleField(visitorStyleField) && isVisitorStyledConnector(object);
-          if ((!noteStyle && !shapeStyle && !connectorStyle) || Object.keys(operation.patch).length !== 1
+          if ((!noteStyle && !freeTextStyle && !shapeStyle && !connectorStyle) || Object.keys(operation.patch).length !== 1
             || !Object.hasOwn(operation.patch, visitorStyleField)) {
             throw new TypeError('Invalid internal visitor style edit');
           }
         }
         const resetsFontSize = operation.patch.fontSize === null;
         const restoresShapeSize = objectTypeConversion && object.type === 'text' && isConversionShapeType(operation.patch.type);
-        if (resetsFontSize && object.type !== 'sticky' && !restoresShapeSize && !textResize) throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
+        const restoresVisitorTextSize = object.type === 'text' && visitorStyleField === 'fontSize';
+        if (resetsFontSize && object.type !== 'sticky' && !restoresShapeSize && !textResize && !restoresVisitorTextSize) throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
         const changesNoteFontSize = object.type === 'sticky' && operation.patch.fontSize !== undefined;
         const updatesTableFields = Object.hasOwn(operation.patch, 'tableFields');
         if (updatesTableFields && (object.type !== 'table' || operation.expectedText === undefined || !operation.expectedTableFields ||
@@ -4057,6 +4060,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
     organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
     accountActive, privateRound: privateWorkshop.isActive,
+    breakoutActive: visitorBreakoutActive,
     allowPen: boardId => {
       const tools = workshopTools.read(boardId);
       return !tools.active || tools.drawing;

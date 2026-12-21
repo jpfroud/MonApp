@@ -1775,7 +1775,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishContributionOperations(boardId, operations) {
       broadcastOperationBatch(rooms.get(boardId), operations, broadcastContribution);
     },
-    publishVisitorNoteOperation(boardId, commit, textFormat, shapeColor, connectorField) {
+    publishVisitorNoteOperation(boardId, commit, textFormat, shapeColor, connectorField, freeTextStyle) {
       const { op } = commit;
       const room = rooms.get(boardId);
       if (!room) return;
@@ -1792,6 +1792,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
       }
       const style = op.kind === 'update' ? visitorNoteTextStyleField(op.patch) : null;
+      // Older member clients only understand a style reset on a sticky. Refresh their canonical view.
+      if (freeTextStyle && style && op.patch[style] === null) {
+        return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
+      }
       if (style && style !== 'fontSize' && op.patch[style] === null) {
         return broadcastOperationBatch(room, [commit],
           (room, message) => broadcastNoteStyleReset(room, message, 'noteTextStyleResets'));
