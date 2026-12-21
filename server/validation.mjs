@@ -362,7 +362,7 @@ function frameLayoutComparison(input, allowStickyBatch) {
   const modeCount = Number(resizing) + Number(dropping) + Number(styling) + Number(drawing)
     + Number(filling) + Number(sizingText) + Number(stylingText) + Number(tagging) + Number(stylingFrame) + Number(rotating) + Number(resizingText);
   if (((resizing || filling || sizingText || stylingText || tagging) && !allowStickyBatch) || modeCount > 1
-    || (allowStickyBatch && (dropping || styling || drawing || stylingFrame || rotating || resizingText))
+    || (allowStickyBatch && (dropping || drawing || stylingFrame || rotating || resizingText))
     || Object.keys(guard).length !== 3 + modeCount
     || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
     throw invalid('Position de cadre attendue invalide.');
@@ -725,7 +725,26 @@ export function stickyResizeBatchRevision(operations) {
 
 const stickyTypographyFields = new Set(['fontWeight', 'fontStyle', 'textAlign']);
 
+function stickyAppearanceAction(patch) {
+  const keys = Object.keys(patch);
+  if (keys.length === 1 && Object.hasOwn(patch, 'strokeWidth')) return 'border';
+  if (Object.hasOwn(patch, 'shape') && (keys.length === 1 || keys.length === 3 && 'w' in patch && 'h' in patch)) return 'shape';
+  if (keys.length === 2 && 'w' in patch && 'h' in patch) return 'size';
+}
+
 export function stickyFormattingBatch(operations) {
+  const appearance = operations.find(({ expectedFrameLayout: expected }) => expected?.stickyAppearance)?.expectedFrameLayout.stickyAppearance;
+  if (appearance) {
+    const { observedRevision } = appearance;
+    const action = stickyAppearanceAction(operations[0].patch);
+    if (!action || operations.length < 2 || operations.length > 200
+      || new Set(operations.map(operation => operation.objectId)).size !== operations.length
+      || operations.some(operation => operation.kind !== 'update' || operation.expectedFrameLayout?.stickyAppearance?.observedRevision !== observedRevision
+        || Object.keys(operation).length !== 5 || stickyAppearanceAction(operation.patch) !== action)) {
+      throw invalid('Modifiez la même famille de réglages sur des post-it distincts depuis la même révision.');
+    }
+    return { guard: 'stickyAppearance', observedRevision };
+  }
   const layout = operations.find(({ expectedFrameLayout: expected }) =>
     expected?.stickyFill || expected?.stickyTextSize || expected?.stickyTypography || expected?.stickyTags)?.expectedFrameLayout;
   if (!layout) return undefined;
@@ -769,7 +788,7 @@ export function atomicUpdateOperations(input) {
   for (const operation of operations) {
     const keys = Object.keys(operation.patch);
     if (guardedFrameMove && objects.has(operation.objectId)) throw invalid('Un déplacement de cadre exige des objets distincts.');
-    if (stickyFormat?.guard === 'stickyTags') {
+    if (stickyFormat?.guard === 'stickyTags' || stickyFormat?.guard === 'stickyAppearance') {
       objects.add(operation.objectId);
     } else if (comparesText) {
       const textOnly = keys.length === 1 && keys[0] === 'text';

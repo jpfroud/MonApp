@@ -123,6 +123,48 @@ test('a post-it in a grid can change its outline without mutating the layout', a
   assert.deepEqual(find(archived.data, note.id), { ...placed, ...patch });
 });
 
+test('a sticky selection can change the silhouette and border of grid notes without resizing them', async t => {
+  const inside = sticky('note-en-grille', 30, 50, 90, 90);
+  const outside = sticky('note-libre', 450, 160, 138, 90);
+  const f = await fixture(t, [inside, outside]);
+  const id = 'grille-apparence-collective';
+  const initial = await f.snapshot(f.owner);
+  assert.equal((await f.apply(f.owner, { id: randomUUID(), draftScope: initial.draftScope, observedRevision: initial.revision,
+    areas: [changeArea(initial, id, { x: 120, y: 140, w: 240, text: 'Grille', noteIds: [inside.id] })],
+    notes: [observeNote(initial, inside.id)],
+  })).status, 200);
+  const owner = await f.open(f.owner);
+  const live = owner.initial;
+  function command(scene, patches) {
+    return { type: 'op-batch', id: randomUUID(), draftScope: live.draftScope, operations: [inside.id, outside.id].map((objectId, index) => {
+      const object = find(scene, objectId);
+      return { id: randomUUID(), kind: 'update', objectId, patch: patches[index], expectedFrameLayout: {
+        x: object.x, y: object.y, parentId: object.frameParentId ?? null,
+        stickyAppearance: { observedRevision: scene.revision, w: object.w, h: object.h,
+          shape: object.shape ?? 'rounded-rectangle', strokeWidth: object.strokeWidth ?? 1 },
+      } };
+    }) };
+  }
+  const round = command(live, [{ shape: 'ellipse' }, { shape: 'ellipse', w: 90, h: 90 }]);
+  owner.send(round);
+  await owner.next(message => message.type === 'op' && message.op.id === round.operations[1].id);
+  const rounded = await f.snapshot();
+  assert.deepEqual(find(rounded, id), find(live, id));
+  assert.deepEqual(find(rounded, inside.id), { ...find(live, inside.id), shape: 'ellipse' });
+  assert.deepEqual(find(rounded, outside.id), { ...find(live, outside.id), shape: 'ellipse', w: 90, h: 90 });
+  const border = command(rounded, [{ strokeWidth: 2 }, { strokeWidth: 2 }]);
+  owner.send(border);
+  await owner.next(message => message.type === 'op' && message.op.id === border.operations[1].id);
+  const bordered = await f.snapshot();
+  assert.deepEqual(find(bordered, id), find(live, id));
+  assert.deepEqual(find(bordered, inside.id), { ...find(rounded, inside.id), strokeWidth: 2 });
+  const forbidden = command(bordered, [{ w: 112, h: 112 }, { w: 112, h: 112 }]);
+  forbidden.operations.reverse(); // The free note is written first, then the grid guard must roll back both.
+  owner.send(forbidden);
+  assert.equal((await owner.next(message => message.type === 'batch-error' && message.id === forbidden.id)).code, 'grid_area_managed');
+  assert.deepEqual(await f.snapshot(), bordered);
+});
+
 test('live grid areas grow, wrap, reorder, release notes and replay their committed receipt after restart', { timeout: 16_000 }, async t => {
   const a = sticky('a', 30, 50, 90, 65);
   const b = sticky('b', 170, 55, 100, 82);

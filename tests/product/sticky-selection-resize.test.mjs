@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { atomicUpdateOperations, operationInput } from '../../server/validation.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
@@ -22,6 +24,12 @@ const resize = (object, patch, observedRevision) => ({ ...update(object.id, patc
     stickyResize: { w: object.w, h: object.h, observedRevision } } });
 const batch = operations => ({ type: 'op-batch', id: randomUUID(), operations });
 const byId = (snapshot, id) => snapshot.objects.find(object => object.id === id);
+const appearanceBatch = (scene, changes) => batch(changes.map(([objectId, patch]) => {
+  const object = byId(scene, objectId);
+  return { ...update(objectId, patch), expectedFrameLayout: { x: object.x, y: object.y, parentId: object.frameParentId ?? null,
+    stickyAppearance: { w: object.w, h: object.h, shape: object.shape ?? 'rounded-rectangle', strokeWidth: object.strokeWidth ?? 1,
+      observedRevision: scene.revision } } };
+}));
 
 test('sticky resize accepts only a distinct homogeneous batch with one observed revision', () => {
   const firstOp = resize(first, { x: 20, w: 160 }, 0);
@@ -83,9 +91,9 @@ async function fixture(t) {
     assert.equal(response.data.archiveVersion, 2);
     return response.data;
   }
-  async function restart() {
+  async function restart(factory = startServer) {
     await app.close();
-    app = await startServer(database.path);
+    app = await factory(database.path);
   }
   return { owner, editor, viewer, open, snapshot, archive, restart, database, call, path };
 }
@@ -104,6 +112,123 @@ async function memberOperation(client, op) {
   await client.socket.next(message => (message.type === 'op' || message.type === 'ops') && (message.op?.id === op.id
     || message.operations?.some(({ op: operation }) => operation.id === op.id)));
 }
+
+test('a sticky appearance batch changes one family, preserves formats and replays its complete receipt', async t => {
+  const f = await fixture(t);
+  const member = await f.open(f.editor);
+  const reader = await f.open(f.viewer);
+  assert.equal(member.initial.stickyAppearanceBatches, true);
+  const before = await f.snapshot();
+  const forward = appearanceBatch(before, [[first.id, { strokeWidth: 2 }], [second.id, { strokeWidth: 2 }]]);
+  assert.deepEqual(atomicUpdateOperations(forward.operations), forward.operations);
+  assert.throws(() => atomicUpdateOperations([forward.operations[0]]), invalid);
+  const wrongFamily = appearanceBatch(before, [[first.id, { strokeWidth: 2 }], [second.id, { shape: 'ellipse' }]]);
+  assert.throws(() => atomicUpdateOperations(wrongFamily.operations), invalid);
+  assert.throws(() => atomicUpdateOperations(appearanceBatch(before, [[first.id, { strokeWidth: 2, shape: 'ellipse' }], [second.id, { strokeWidth: 2, shape: 'ellipse' }]]).operations), invalid);
+  assert.throws(() => atomicUpdateOperations([forward.operations[0], { ...forward.operations[1], id: forward.operations[0].id }]), invalid);
+  const readerAttempt = batch(forward.operations.map(op => ({ ...op, id: randomUUID() })));
+  sendBatch(reader, readerAttempt);
+  assert.equal((await batchError(reader, readerAttempt)).code, 'forbidden');
+  assert.deepEqual(await f.snapshot(), before);
+  sendBatch(member, forward);
+  await delivered(member, forward);
+  await delivered(reader, forward);
+  const bordered = await f.snapshot();
+  assert.equal(bordered.revision, before.revision + 2);
+  assert.deepEqual(bordered.objects, before.objects.map(object => [first.id, second.id].includes(object.id) ? { ...object, strokeWidth: 2 } : object));
+  assert.deepEqual((await f.archive()).textFormats, textFormats);
+
+  await f.restart();
+  const reopened = await f.open(f.editor);
+  sendBatch(reopened, forward);
+  const revisions = await Promise.all(forward.operations.map(op => reopened.socket.next(message => message.type === 'ack' && message.opId === op.id)));
+  assert.deepEqual(revisions.map(message => message.revision), [before.revision + 1, before.revision + 2]);
+  assert.deepEqual(await f.snapshot(), bordered);
+  const circles = appearanceBatch(bordered, [[first.id, { shape: 'ellipse', w: 90, h: 90 }], [second.id, { shape: 'ellipse', w: 60, h: 60 }]]);
+  sendBatch(reopened, circles);
+  await delivered(reopened, circles);
+  const rounded = await f.snapshot();
+  assert.deepEqual(byId(rounded, first.id), { ...byId(bordered, first.id), ...circles.operations[0].patch });
+  assert.deepEqual(byId(rounded, second.id), { ...byId(bordered, second.id), ...circles.operations[1].patch });
+  const restore = appearanceBatch(rounded, [[first.id, { shape: 'rounded-rectangle', w: first.w, h: first.h }],
+    [second.id, { shape: 'rounded-rectangle', w: second.w, h: second.h }]]);
+  sendBatch(reopened, restore);
+  await delivered(reopened, restore);
+  const restored = await f.snapshot();
+  for (const id of [first.id, second.id]) assert.deepEqual(byId(restored, id), { ...byId(bordered, id), shape: 'rounded-rectangle' });
+  assert.deepEqual((await f.archive()).textFormats, textFormats);
+  const db = new DatabaseSync(f.database.path, { readOnly: true });
+  try {
+    const stored = JSON.parse(db.prepare('SELECT payload FROM board_operations WHERE operation_id = ?').get(circles.operations[0].id).payload);
+    assert.match(stored.stickyAppearanceBatchHash, /^[a-f0-9]{64}$/u);
+    assert.match(stored.expectedFrameLayoutHash, /^[a-f0-9]{64}$/u);
+    assert.equal(stored.expectedFrameLayout, undefined);
+  } finally { db.close(); }
+});
+
+test('sticky appearance conflicts, replaced targets and locks leave the complete selection intact', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner);
+  const member = await f.open(f.editor);
+  const initial = await f.snapshot();
+  const stale = appearanceBatch(initial, [[first.id, { strokeWidth: 2 }], [second.id, { strokeWidth: 2 }]]);
+  await memberOperation(owner, appearanceBatch(initial, [[second.id, { strokeWidth: 3 }]]).operations[0]);
+  const concurrent = await f.snapshot();
+  sendBatch(member, stale);
+  assert.equal((await batchError(member, stale)).code, 'frame_layout_changed');
+  assert.deepEqual(await f.snapshot(), concurrent);
+  const staleIncarnation = appearanceBatch(concurrent, [[first.id, { strokeWidth: 0 }], [second.id, { strokeWidth: 0 }]]);
+  await memberOperation(owner, { id: randomUUID(), kind: 'delete', objectId: second.id });
+  await memberOperation(owner, { id: randomUUID(), kind: 'create', object: byId(concurrent, second.id) });
+  const replaced = await f.snapshot();
+  sendBatch(member, staleIncarnation);
+  assert.equal((await batchError(member, staleIncarnation)).code, 'object_replaced');
+  assert.deepEqual(await f.snapshot(), replaced);
+  await memberOperation(owner, update(second.id, { locked: true }));
+  const locked = await f.snapshot();
+  const lockedBatch = appearanceBatch(locked, [[first.id, { strokeWidth: 0 }], [second.id, { strokeWidth: 0 }]]);
+  sendBatch(member, lockedBatch);
+  assert.equal((await batchError(member, lockedBatch)).code, 'object_locked');
+  assert.deepEqual(await f.snapshot(), locked);
+  const mixed = appearanceBatch(locked, [[first.id, { strokeWidth: 0 }], [shape.id, { strokeWidth: 0 }]]);
+  sendBatch(member, mixed);
+  assert.equal((await batchError(member, mixed)).code, 'frame_layout_changed');
+  assert.deepEqual(await f.snapshot(), locked);
+});
+
+const previousAppearance = process.env.MONAPP_STICKY_APPEARANCE_PREVIOUS_SERVER;
+test('an exact historical server reads the batch results and keeps the individual appearance command', {
+  skip: previousAppearance ? false : 'Set MONAPP_STICKY_APPEARANCE_PREVIOUS_SERVER to the historical server/index.mjs',
+}, async t => {
+  const f = await fixture(t);
+  const member = await f.open(f.editor);
+  const before = await f.snapshot();
+  const initial = appearanceBatch(before, [[first.id, { strokeWidth: 2 }], [second.id, { strokeWidth: 2 }]]);
+  sendBatch(member, initial);
+  await delivered(member, initial);
+  const confirmed = await f.snapshot();
+  const { createMonAppServer } = await import(pathToFileURL(previousAppearance).href);
+  await f.restart(async dbPath => {
+    const app = createMonAppServer({ dbPath, staticDir: null, secureCookies: false, authRateLimit: false });
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };
+  });
+  const old = await f.open(f.editor);
+  assert.equal(old.initial.stickyAppearanceBatches, undefined);
+  assert.deepEqual(await f.snapshot(), confirmed);
+  const refused = appearanceBatch(confirmed, [[first.id, { strokeWidth: 0 }], [second.id, { strokeWidth: 0 }]]);
+  sendBatch(old, refused);
+  assert.equal((await batchError(old, refused)).code, 'invalid_request');
+  await memberOperation(old, appearanceBatch(confirmed, [[second.id, { strokeWidth: 3 }]]).operations[0]);
+  const edited = await f.snapshot();
+  assert.equal(byId(edited, second.id).strokeWidth, 3);
+  await f.restart();
+  const current = await f.open(f.editor);
+  sendBatch(current, initial);
+  await Promise.all(initial.operations.map(op => current.socket.next(message => message.type === 'ack' && message.opId === op.id)));
+  assert.deepEqual(await f.snapshot(), edited);
+});
 
 test('sticky appearance guards the observed note and preserves the exact receipt and rich text', { timeout: 16_000 }, async t => {
   const f = await fixture(t);

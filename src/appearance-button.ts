@@ -18,8 +18,12 @@ export function useAppearanceButton() {
       onClick(event) {
         const pressed = press.current;
         reset();
-        if (event.detail === 0) run();
-        else if (pressed?.button === event.currentTarget) pressed.run();
+        const action = event.detail === 0 ? run : pressed?.button === event.currentTarget ? pressed.run : undefined;
+        if (action) {
+          // WebKit can leave the document focused after a pointer click on a button.
+          event.currentTarget.focus({ preventScroll: true });
+          action();
+        }
       },
     };
   }

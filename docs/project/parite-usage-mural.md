@@ -10,6 +10,8 @@ Le canevas s’ouvre avec les outils de création à gauche et le volet droit fe
 
 La barre et le menu du clic droit d’une sélection de post-it ouvrent **Étiquettes de la sélection**. Chaque étiquette indique le nombre de notes qui la portent. Ajouter, réutiliser ou retirer une étiquette s’applique à l’ensemble de la sélection, avec une seule annulation. Une note pleine ou une modification concurrente empêche toute écriture partielle. [Étiquettes dans Miro](https://help.miro.com/hc/en-us/articles/360017572054-Sticky-notes) · [Critères](../../specs/001-tableau-collaboratif/sticky-tags-selection.md) · [Recette](../../tests/browser/sticky-tags-selection.spec.mjs)
 
+La barre d’une sélection de post-it permet de régler leur bordure, leur silhouette et leur taille en une action réversible. L’état mixte des contrôles indique les différences entre les notes. Une note en grille garde ses dimensions gérées par la zone. La taille de création personnelle reste celle du dernier réglage individuel. [Formats dans Mural](https://support.mural.co/s/article/convert-google-forms-responses-to-mural-sticky-notes) · [Critères](../../specs/001-tableau-collaboratif/sticky-appearance-selection.md) · [Recette](../../tests/browser/canvas-sticky-appearance-selection.spec.mjs)
+
 ## Parcours prioritaire · Post-it et objets du canevas
 
 | Parcours | Comportement à prouver dans Canevif |
