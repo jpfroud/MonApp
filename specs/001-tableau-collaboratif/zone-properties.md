@@ -4,7 +4,7 @@ La barre de sélection fournit les réglages usuels des zones. Le volet facultat
 
 - [x] ZP1 · Pour un cadre libre ou une zone en grille unique et natifs, montrer le titre, le type et le verrou pertinent. Les sections repliables Apparence et format du texte, Disposition et position, Animation et présentation, Exporter la zone et Liens et actions donnent accès aux contrôles existants. La couleur et les options de style restent disponibles dans leur groupe. L'ouverture du diagramme conserve son point d'entrée direct et son retour du focus.
 - [x] ZP2 · Les sections de présentation et d'export n'existent que lorsque leurs actions sont accessibles. Les lecteurs conservent les exports autorisés et les informations du cadre. Les commandes d'écriture ou de divulgation restent soumises aux contrôles existants. La sélection multiple de cadres conserve le chemin d'export collectif. Les tableaux liés, les permissions et la géométrie ne changent pas.
-- [ ] ZP3 · Les titres des sections sont accessibles au clavier, et les ouvertures de dialogue rendent le focus à la commande qui les a lancées. Sur un écran étroit, le volet laisse l'espace utile au titre puis aux groupes. Les parcours existants d'export, de notes d'orateur, de préparation de révélation et de diagramme doivent passer après ouverture explicite de la section adaptée.
+- [x] ZP3 · Les titres des sections sont accessibles au clavier, et les ouvertures de dialogue rendent le focus à la commande qui les a lancées. Sur un écran étroit, le volet laisse l'espace utile au titre puis aux groupes. Les parcours existants d'export, de notes d'orateur, de préparation de révélation et de diagramme doivent passer après ouverture explicite de la section adaptée.
 
 ## Mise en œuvre
 
@@ -12,4 +12,4 @@ Réutiliser les groupes et actions de `ObjectProperties`, en déplaçant les blo
 
 ## Vérifications
 
-TypeScript, compilation Vite et 72 parcours navigateur Chromium, Firefox et WebKit réussis (propriétés, export, notes, révélation, diagramme, hiérarchie, réplication). La vérification spécifique à une largeur réduite reste à compléter.
+TypeScript, compilation Vite et 72 parcours navigateur Chromium, Firefox et WebKit réussis (propriétés, export, notes, révélation, diagramme, hiérarchie, réplication). Le scénario media-properties vérifie également la zone à 390 pixels, sur trois moteurs.

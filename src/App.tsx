@@ -16463,8 +16463,11 @@ function ObjectProperties({ object, paragraphInk, connectionColorAction, gridMan
   const lineStyle = object && isConnectionLine(object) ? connectionStyle(object) : null;
   const compactConnection = Boolean(lineStyle && !syncedCopy && selectionCount === 1);
   const compactFrame = object?.type === 'frame' && !syncedCopy && selectionCount === 1;
-  const compactObject = compactShape || paragraph || compactConnection || compactFrame;
-  const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
+  const compactMedia = Boolean(object && !syncedCopy && selectionCount === 1
+    && ['image', 'video', 'pen', 'code', 'document', 'chart'].includes(object.type));
+  const compactObject = compactShape || paragraph || compactConnection || compactFrame || compactMedia;
+  const activeColor = object?.type === 'frame' ? frameAppearance(object).fill
+    : (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;
   const canChangeContent = canChange && cardActions?.canEditContent !== false;
   const format = object?.type === 'code' || object?.type === 'document' || object?.type === 'chart' ? object.type : null;
@@ -16505,6 +16508,10 @@ function ObjectProperties({ object, paragraphInk, connectionColorAction, gridMan
       <button type="button" className={`swatch ${activeColor.toLowerCase() === swatch.value ? 'is-active' : ''}`} key={swatch.value}
         title={swatch.label} aria-label={swatch.label} aria-pressed={activeColor.toLowerCase() === swatch.value}
         style={{ '--swatch': swatch.value } as CSSProperties} onClick={() => setSwatch(swatch.value)}/>)}</div></fieldset>);
+  const imageActions = object?.type === 'image' && <>
+    {canChange && onReplaceImage && <button className="button button-secondary replace-image-button" type="button" onClick={() => onReplaceImage(object)}><Icon name="upload" size={15}/> Remplacer l’image</button>}
+    {imageAlternative}
+  </>;
   const framePresentationActions = object?.type === 'frame' && <>
     <button type="button" className="button button-secondary" onClick={event => onPresenterNote(object, event.currentTarget)}><Icon name="note" size={15}/> Notes du présentateur</button>
     {onStageFrame && <button type="button" className="button button-secondary" onClick={event => onStageFrame(object, event.currentTarget)}><Icon name="frame" size={15}/> Préparer une révélation</button>}
@@ -16513,7 +16520,7 @@ function ObjectProperties({ object, paragraphInk, connectionColorAction, gridMan
     <div className="property-object"><span className="outline-icon"><Icon name={icon} size={17}/></span>
       <div><strong>{title}</strong>{detail && <span>{detail}</span>}</div>
     </div>
-    {compactObject && (!compactFrame || objectLockControl) && <div className="property-primary-controls">{quickFill}{quickTextColor}{quickConnectionColor}{objectLockControl}</div>}
+    {compactObject && (!(compactFrame || compactMedia) || objectLockControl) && <div className="property-primary-controls">{quickFill}{quickTextColor}{quickConnectionColor}{objectLockControl}</div>}
     {syncedCopy && (openSyncedSource ? <button type="button" className="button button-secondary" onClick={openSyncedSource}><Icon name="arrow" size={15}/> Ouvrir l’original</button>
       : <p className="field-hint">Original indisponible.</p>)}
     {syncedTableView}
@@ -16542,6 +16549,7 @@ function ObjectProperties({ object, paragraphInk, connectionColorAction, gridMan
     {object?.type === 'video' && (object.attachmentId
       ? <button type="button" className="button button-secondary" onClick={event => onOpenVideo(object, event.currentTarget)}><Icon name="play" size={15}/> Lire la vidéo</button>
       : <p className="panel-empty">Cette tuile ne contient plus de fichier vidéo.</p>)}
+    {compactMedia && imageActions}
     {isCard(object) && <>
       <CardFieldsEditor object={object} disabled={!canChangeContent} update={update}/>
       <CardAssigneePicker object={object} members={members} disabled={!canChangeContent} update={update}/>
@@ -16562,7 +16570,7 @@ function ObjectProperties({ object, paragraphInk, connectionColorAction, gridMan
       </>}
       <PropertyDisclosure enabled={isSticky || compactObject} title="Apparence et format du texte">
       {(isSticky || compactObject) && styleActions}
-      {compactFrame && standardSwatches}
+      {(compactFrame || compactMedia) && standardSwatches}
       {!syncedCopy && <fieldset disabled={!canChange}><legend>Apparence</legend><div className="style-fields">
         {lineStyle && <>
           <label>Trajet<select value={lineStyle.lineRoute} onChange={event => update({ lineRoute: event.currentTarget.value as LineRoute })}>
@@ -16602,8 +16610,8 @@ function ObjectProperties({ object, paragraphInk, connectionColorAction, gridMan
         <div className="text-style-buttons"><button type="button" className="button button-secondary" aria-pressed={object.fontWeight === 'bold'} onClick={() => update({ fontWeight: object.fontWeight === 'bold' ? 'normal' : 'bold' })}>Gras</button><button type="button" className="button button-secondary" aria-pressed={object.fontStyle === 'italic'} onClick={() => update({ fontStyle: object.fontStyle === 'italic' ? 'normal' : 'italic' })}>Italique</button></div>
       </div></fieldset>}
       </PropertyDisclosure>
-      <PropertyDisclosure enabled={isSticky || paragraph || compactConnection || compactFrame} title="Disposition et position">
-        {(isSticky || paragraph || compactConnection || compactFrame) && arrangement}
+      <PropertyDisclosure enabled={isSticky || paragraph || compactConnection || compactFrame || compactMedia} title="Disposition et position">
+        {(isSticky || paragraph || compactConnection || compactFrame || compactMedia) && arrangement}
         <fieldset disabled={!canChange || gridManagedNote}><legend>Position et taille</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]}><span>{['X', 'Y', 'L', 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" readOnly={field === 'h' && isGridArea(object)} onBlur={event => { const value = event.target.valueAsNumber; if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update({ [field]: value }); }}/></label>)}</div></fieldset>
         {compactFrame && frameParent}
       </PropertyDisclosure>
@@ -16615,8 +16623,7 @@ function ObjectProperties({ object, paragraphInk, connectionColorAction, gridMan
     {compactFrame && frameExportActions && <PropertyDisclosure key={`export:${object.id}`} enabled title="Exporter la zone">{frameExportActions}</PropertyDisclosure>}
     {!compactFrame && frameParent}
     {!compactFrame && prototypeTarget}
-    {object?.type === 'image' && canChange && onReplaceImage && <button className="button button-secondary replace-image-button" type="button" onClick={() => onReplaceImage(object)}><Icon name="upload" size={15}/> Remplacer l’image</button>}
-    {object?.type === 'image' && imageAlternative}
+    {!compactMedia && imageActions}
     {!isSticky && !compactObject && object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
     {!compactObject && standardSwatches}
     {object && <PropertyDisclosure key={`actions:${object.id}`} enabled={isSticky || compactObject} title={compactObject ? 'Liens et actions' : 'Étiquettes, liens et actions'}>
