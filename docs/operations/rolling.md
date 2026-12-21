@@ -80,6 +80,20 @@ Les deux confirmations attestent ces contrôles opérateur. La commande vérifie
 
 Le service roulant compatible observe la transition exacte et continue d’écrire. Une instance classique doit être arrêtée pour la commande explicite puis redémarrée afin de reconnaître V3. Le retour applicatif utilise l'image de transition V3, qui conserve les protections et permet au propriétaire de les lever. Un retour à V2 nécessite une opération hors ligne dédiée. Voir [le contrat de transition](../../specs/001-tableau-collaboratif/facilitator-lock-v3-transition.md).
 
+### Déploiement roulant de la suite de `2c14539`
+
+La première bascule vers la suite conserve le schéma SQLite déjà installé. Elle rend utilisables les changements de canevas, recherche et propriétés indépendants des migrations. Les réplicas doivent partager le même fichier SQLite en WAL, les mêmes secrets de session/SSO et la même origine publique. Vérifier la Route et la disponibilité de tous les nouveaux réplicas avant de retirer les anciens.
+
+La migration de l’historique visiteur V13 est explicite et distincte de celle du verrou V3. Le paquet de transition doit déjà reconnaître le schéma souhaité et être déployé avant toute migration. Exécuter les transitions une par une, contrôler `/api/ready` sur chaque processus et conserver chaque sauvegarde distincte. Un retour à `2c14539` est possible tant que la base conserve un schéma qu'il reconnaît (y compris les verrous V3 qu'il sait retirer). Après V13, le repli roulant doit provenir d'un paquet attesté pour V13; `2c14539` refuse ce nouveau schéma. La procédure de sauvegarde et le précontrôle géré identifient le registre de compatibilité approprié au contenu du volume.
+
+```sh
+node scripts/migrate-visitor-history-v13.mjs --db "$MONAPP_DB" --backup /var/lib/monapp/monapp-avant-historique-visiteur-v13.sqlite --legacy-drained --rollback-ready
+```
+
+### Style des liaisons de carte mentale
+
+Le style optionnel des liaisons est stocké dans le JSON du nœud enfant, sans DDL. Les nouveaux binaires savent lire et préserver ce champ. Laisser `MONAPP_MIND_MAP_BRANCH_STYLES` désactivé pendant la bascule depuis une version qui ne reconnaît pas le champ. Après disponibilité de tous les nouveaux réplicas et retrait des anciens, déployer la même image avec `MONAPP_MIND_MAP_BRANCH_STYLES=1` pour proposer l’édition. Un ancien navigateur reçoit la projection compatible et peut continuer les opérations historiques du nœud. Après activation, conserver une image de repli qui reconnaît ce champ et la même configuration d’écriture. La procédure de retour vers une version antérieure à ce bridge est distincte et ne doit pas servir sur un volume comportant les nouveaux styles.
+
 ### Bridge des compteurs de réactions (sans activation)
 
 Le bridge reconnaît le schéma historique et les quatre variantes avec palette, avec ou sans verrous V3 et historique visiteur V13. Pour chacune de ces quatre variantes il accepte aussi l'ajout exact de la table privée de compteurs et de ses quatre déclencheurs. Chaque migration doit avoir été observée et reconnue séparément. Le démarrage n'installe pas ce contrat. Les commandes personnelles de réaction et le vidage de contenu v1 continuent de fonctionner.
