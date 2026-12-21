@@ -1,5 +1,19 @@
 # Plan actif et passage de relais
 
+## 21 décembre 2026 · Intégration de la prochaine préversion
+
+La préversion privée publiée reste [recette-canevif-2c14539](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-2c14539). La branche locale `codex/canevif-suite-v3`, dans `D:/dev/Canevif-Suite-V3`, rassemble les lots fonctionnels suivants en vue de la prochaine recette. Le dernier relevé du quota est de 59 % restants. La consigne est de poursuivre jusqu’à 50 % et de s’arrêter à un jalon stable.
+
+- `e603740` dernier éditeur du texte et des formes (18 contrôles produit, 51 parcours navigateur isolés); 33/33 parcours intégrés avec recherche.
+- `1608faf` style de liaison de carte mentale (activation `MONAPP_MIND_MAP_BRANCH_STYLES=1` désactivée par défaut); intégration de 53 contrôles produit et de 138 parcours navigateur sur les trois moteurs, tous réussis.
+- `9e2daa7`, `ba536cb` bridge SQLite des compteurs de réactions, compatibilité des ordres V3/V13 et reprise des générations signées; 70/70 tests produit intégrés. Le vidage V2 demeure à développer. Aucune migration réelle.
+- `c9f4ec7` accès direct aux commandes usuelles de contexte; 162 parcours distincts réussis après reprise des trois assertions historiques de liste.
+- `b1eaa7a` duplication atomique de 2 à 16 grilles autonomes, protection des reçus et stabilisation du glissement si le volet s’ouvre pendant le geste; 10/10 produit avec l’ancien serveur exact `2c14539` et 9/9 navigateurs intégrés.
+- `0111b4c` verrouillage direct des textes autonomes. Le témoin initial reproduit le manque de commande; six reprises passent après correction des sélecteurs correspondant aux commandes verrouillées et ouverture explicite du volet. Le premier lot intégré grilles/verrous passe 55 cas, deux tactiles conditionnels, six reprises sur les trois moteurs, tous réussis. Preuves `.local/recette-verrous-copie-grilles.log`, `.local/recette-verrous-copie-grilles-reprise.log`, `.local/recette-produit-grilles-groupe.log`.
+- `8630f8b` regroupement des notes depuis Ranger la sélection, avec choix par couleur, étiquette, auteur ou mot-clé; neuf parcours isolés vérifiés, recette intégrée en cours. Les clés des sections répétées de menu étaient déjà corrigées dans `c9f4ec7`.
+
+Consolidation en cours de l’édition des styles visiteur V13 (étiquettes, couleur et largeur du contour, silhouette), avec une activation unique éteinte par défaut. La recette isolée confirme 52/54 produits (deux conditionnels Linux sous Windows), le démarrage de l’ancien binaire exact 2c14539 avant migration, le refus après et 27/27 passages navigateurs. La recette finale du paquet reste à effectuer sur l’image Linux exacte. La police collective des post-it est en cours de développement isolé. La CI hébergée reste bloquée par la facturation. L’application n’a fait l’objet d’aucune migration ni d’aucun déploiement sur les données du client.
+
 ## 21 décembre 2026 · Lots UX et fonctionnels après la préversion 2c14539
 
 La préversion privée [recette-canevif-2c14539](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-2c14539) reste le dernier paquet publié et disponible pour la recette humaine. Les quatre fichiers sont vérifiés après téléchargement et le tag est exact. La CI GitHub reste empêchée par la facturation. La poursuite est dans `D:/dev/Canevif-Suite-V3`, branche `codex/canevif-suite-v3`, sommet intégré `84b39e2` pour la recette courante, sans déploiement réel. La consigne est de poursuivre jusqu'à 50 % de quota. Dernière mesure : 62 %.
