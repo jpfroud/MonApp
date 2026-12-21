@@ -2,11 +2,10 @@ import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } fr
 import { Square } from 'lucide-react';
 import { useAppearanceButton } from './appearance-button';
 import type { BoardObject } from './model';
-import { stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize,
-  type StickyAppearancePatch, type StickyFormat, type StickySize } from './sticky-appearance';
+import { stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions,
+  type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 
 const formats: [StickyFormat, string][] = [['rectangle', 'Rectangle'], ['square', 'Carré'], ['round', 'Rond']];
-const sizes: [StickySize, string][] = [['small', 'Petit'], ['medium', 'Moyen'], ['large', 'Grand'], ['original', 'Taille par défaut']];
 
 export function StickyAppearance({ targets, pending = false, icon, change, open, setOpen }: {
   targets: readonly { note: BoardObject; gridManaged: boolean }[];
@@ -74,7 +73,7 @@ export function StickyAppearance({ targets, pending = false, icon, change, open,
           {...activate(() => { if (pressed !== true && !blocked && !pending) change(patches); })}>{label}</button>;
       })}
       {hasGridNote && <span className="sticky-appearance__hint">La zone en grille gère les dimensions.</span>}
-      {!hasGridNote && sizes.map(([size, label]) => {
+      {!hasGridNote && stickySizeOptions.map(([size, label]) => {
         const geometry = targets.map(({ note }) => stickySize(stickyFormat(note), size));
         const matching = targets.map(({ note }, index) => note.w === geometry[index].w && note.h === geometry[index].h);
         const pressed = matching.every(Boolean) ? true : matching.some(Boolean) ? 'mixed' : false;

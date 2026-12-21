@@ -100,6 +100,7 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
   const bold = note.fontWeight === 'bold';
   const italic = note.fontStyle === 'italic';
   const fontSize = note.fontSize;
+  const effectiveSize = fontSize ?? (open && sticky ? Math.round(stickyLabelFontSize(note, format)) : textStyle(note).fontSize);
   return <div className="visitor-note-text-style" onKeyDown={event => {
     if (event.key !== 'Escape' || !open) return;
     event.preventDefault();
@@ -122,6 +123,21 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
         disabled={disabled} onChange={event => setMode(event.currentTarget.value)}>
         <option value="auto">Automatique</option><option value="manual">Manuelle</option>
       </select></label>}
+      {sticky && <div className="visitor-note-text-style__quick-size" role="group" aria-label="Taille rapide du texte">
+        {([-2, 2] as const).map(step => {
+          const label = step > 0 ? 'Augmenter la taille du texte' : 'Réduire la taille du texte';
+          const next = Math.max(8, Math.min(128, effectiveSize + step));
+          return <button key={step} type="button" aria-label={label} title={label}
+            disabled={disabled || (step < 0 ? next >= effectiveSize : next <= effectiveSize)}
+            onClick={() => {
+              if (apply({ field: 'fontSize', before: fontSize ?? null, after: next })) setSizeDraft(undefined);
+            }}>A{step > 0 ? '+' : '−'}</button>;
+        })}
+        <button type="button" aria-label="Ajuster automatiquement la taille du texte" title="Ajuster automatiquement la taille du texte"
+          aria-pressed={fontSize === undefined} disabled={disabled} onClick={() => {
+            if (fontSize !== undefined && apply({ field: 'fontSize', before: fontSize, after: null })) setSizeDraft(undefined);
+          }}>Auto</button>
+      </div>}
       <label>Alignement<select ref={sticky ? undefined : mode} value={note.textAlign ?? (sticky ? 'center' : 'left')} disabled={disabled} onChange={event =>
         apply({ field: 'textAlign', before: note.textAlign ?? null, after: event.currentTarget.value as TextAlign })}>
         {alignmentOptions.map(([value, name]) => <option key={value} value={value}>{name}</option>)}

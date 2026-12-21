@@ -4,6 +4,8 @@ export type StickyFormat = 'rectangle' | 'square' | 'round';
 export type StickySize = 'small' | 'medium' | 'large' | 'original';
 export type StickyAppearancePatch = Partial<Pick<BoardObject, 'w' | 'h' | 'shape' | 'strokeWidth'>>;
 
+export const stickySizeOptions = [['small', 'Petit'], ['medium', 'Moyen'], ['large', 'Grand'], ['original', 'Taille par défaut']] satisfies [StickySize, string][];
+
 export const defaultStickyDimensions = { w: 188, h: 160 };
 
 export function nextStickyX(source: BoardObject, objects: readonly BoardObject[]) {

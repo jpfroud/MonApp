@@ -962,3 +962,154 @@ for (const format of ['Carré', 'Rond']) test('losing round notes preserves keyb
     expect(writes).toHaveLength(0);
   });
 });
+
+
+test('guest note size presets preserve outline, coordinates, history and confirmed creation size', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ guest, canvas, scene, palette, writes, field }) => {
+    await canvas.press('n');
+    await button(palette, 'Rond').click();
+    await button(palette, 'Post-it Lilas').press('Enter');
+    await field.fill('Réserver un créneau');
+    await field.press('Control+Enter');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    const note = (await scene()).objects[0];
+    expect(note).toMatchObject({ shape: 'ellipse', w: 160, h: 160 });
+    const size = button(guest, 'Taille du post-it');
+    const form = guest.getByRole('form', { name: 'Dimensions du post-it', exact: true });
+    const presets = form.getByRole('group', { name: 'Tailles prédéfinies du post-it' });
+    await size.press('Enter');
+    await expect(form.getByRole('spinbutton', { name: 'Largeur', exact: true })).toBeFocused();
+    const count = writes.length;
+    await button(presets, 'Grand').press('Enter');
+    await expect(form).toHaveCount(0);
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ ...note, w: 240, h: 240 });
+    expect(writes.slice(count)).toEqual([expect.objectContaining({ objectId: note.id,
+      expected: { x: note.x, y: note.y, w: 160, h: 160 }, patch: { x: note.x, y: note.y, w: 240, h: 240 } })]);
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject(note);
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ ...note, w: 240, h: 240 });
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await size.press('Enter');
+    await expect(button(presets, 'Grand')).toHaveAttribute('aria-pressed', 'true');
+    const before = writes.length;
+    await button(presets, 'Grand').press('Escape');
+    await expect(size).toBeFocused();
+    expect(writes).toHaveLength(before);
+    await size.press('Enter');
+    await button(presets, 'Taille par défaut').press('Enter');
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject(note);
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await canvas.press('n');
+    await expect(button(palette, 'Rond')).toHaveAttribute('aria-pressed', 'true');
+    await button(palette, 'Post-it Sable').press('Enter');
+    await field.press('Escape');
+    await expect.poll(async () => (await scene()).objects.at(1)).toMatchObject({ shape: 'ellipse', w: 160, h: 160 });
+  });
+});
+
+test('guest note size presets and text resizing are available with touch and preserve automatic font sizing', async ({ browser }) => {
+  await visit(browser, 'contribute', true, async ({ guest, scene, palette, writes, field }) => {
+    const tools = guest.getByRole('toolbar', { name: 'Outils de contribution' });
+    await button(tools, 'Post-it').tap();
+    await button(palette, 'Post-it Menthe').tap();
+    await field.fill('Texte à dimensionner');
+    await field.press('Control+Enter');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    const note = (await scene()).objects[0];
+    const size = button(guest, 'Taille du post-it');
+    const form = guest.getByRole('form', { name: 'Dimensions du post-it', exact: true });
+    await size.tap();
+    await button(form, 'Petit').tap();
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ w: 141, h: 120 });
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    const format = button(guest, 'Format du texte du post-it');
+    const panel = guest.getByRole('group', { name: 'Format du texte', exact: true });
+    const quickSize = panel.getByRole('group', { name: 'Taille rapide du texte' });
+    const enlarge = button(quickSize, 'Augmenter la taille du texte');
+    const reduce = button(quickSize, 'Réduire la taille du texte');
+    const auto = button(quickSize, 'Ajuster automatiquement la taille du texte');
+    await format.tap();
+    await expect(auto).toHaveAttribute('aria-pressed', 'true');
+    await enlarge.tap();
+    await expect.poll(async () => (await scene()).objects[0].fontSize).toBeGreaterThan(8);
+    const increased = (await scene()).objects[0].fontSize;
+    const manual = panel.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
+    await expect(manual).toHaveValue(String(increased));
+    await reduce.tap();
+    await expect.poll(async () => (await scene()).objects[0].fontSize).toBe(increased - 2);
+    await expect(manual).toHaveValue(String(increased - 2));
+    await auto.tap();
+    await expect.poll(async () => (await scene()).objects[0].fontSize).toBeUndefined();
+    await expect(auto).toHaveAttribute('aria-pressed', 'true');
+    expect(writes.filter(command => command.patch && 'fontSize' in command.patch)).toEqual([
+      expect.objectContaining({ objectId: note.id, expected: { fontSize: null }, patch: { fontSize: increased } }),
+      expect.objectContaining({ expected: { fontSize: increased }, patch: { fontSize: increased - 2 } }),
+      expect.objectContaining({ expected: { fontSize: increased - 2 }, patch: { fontSize: null } }),
+    ]);
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await auto.press('Escape');
+    await expect(format).toBeFocused();
+    await button(guest, 'Annuler').tap();
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ w: 141, h: 120, fontSize: increased - 2, color: note.color, text: note.text });
+  });
+});
+
+test('guest note size presets reject stale geometry from a concurrent member and vanish on older capabilities', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ owner, path, guest, canvas, scene, writes, field }) => {
+    await canvas.dblclick();
+    await field.fill('Atelier');
+    await field.press('Control+Enter');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    const note = (await scene()).objects[0];
+    const size = button(guest, 'Taille du post-it');
+    const form = guest.getByRole('form', { name: 'Dimensions du post-it', exact: true });
+    await size.press('Enter');
+    await owner.goto('/?board=' + path.split('/').at(-1));
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    await owner.evaluate(({ path, account, id }) => new Promise(resolve => {
+      const url = new URL(`${path}/live`, location.href);
+      url.protocol = 'wss:';
+      url.searchParams.set('account', account);
+      const socket = new WebSocket(url);
+      socket.addEventListener('message', ({ data }) => {
+        const message = JSON.parse(data);
+        if (message.type !== 'snapshot') return;
+        socket.send(JSON.stringify({ type: 'op', draftScope: message.draftScope,
+          op: { id: crypto.randomUUID(), kind: 'update', objectId: id, patch: { w: 282, h: 240 } } }));
+        resolve();
+      }, { once: false });
+      window.canevifPresetMember = socket;
+    }), { path, account: user.id, id: note.id });
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ w: 282, h: 240 });
+    await guest.bringToFront();
+    await expect(button(form, 'Grand')).toHaveAttribute('aria-pressed', 'true');
+    const count = writes.length;
+    await button(form, 'Petit').press('Enter');
+    await expect(form.getByRole('alert')).toContainText('actualiser la note');
+    expect(writes).toHaveLength(count);
+    await button(form, 'Petit').press('Escape');
+    await size.press('Enter');
+    await expect(form.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('282');
+    // Older servers omit these independent contribution capabilities. No fallback write is allowed.
+    const oldCapabilities = async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (body.contribution) {
+        delete body.contribution.noteResize;
+        delete body.contribution.noteTextStyle;
+      }
+      await route.fulfill({ response, json: body });
+    };
+    await guest.route('**/api/visitors/board*', oldCapabilities);
+    await guest.reload();
+    await expect(canvas).toBeVisible();
+    await canvas.click();
+    await expect(size).toHaveCount(0);
+    await expect(button(guest, 'Format du texte du post-it')).toHaveCount(0);
+    await expect(button(guest, 'Couleur du post-it')).toBeVisible();
+    expect(writes).toHaveLength(count);
+  });
+});

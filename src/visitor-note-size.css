@@ -99,6 +99,7 @@
   gap: 8px;
 }
 
+.visitor-note-size__form,
 .visitor-note-text-style__panel {
   align-content: start;
   max-block-size: max(0px, calc(var(--selection-toolbar-room, 320px) - 48px));
@@ -109,6 +110,22 @@
 .selection-formatting .visitor-note-text-style__manual button {
   grid-column: auto;
 }
+
+.visitor-note-size__presets,
+.visitor-note-text-style__quick-size {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.selection-formatting :is(.visitor-note-size__presets, .visitor-note-text-style__quick-size) button {
+  width: 100%;
+  padding-inline: 5px;
+  font-size: .75rem;
+}
+
+.visitor-note-size__presets button:last-child { grid-column: 1 / -1; }
 
 .visitor-note-text-style__decorations {
   align-self: end;
@@ -136,6 +153,7 @@
   .selection-formatting .visitor-note-text-style__color { min-height: 44px; }
   .selection-formatting.visitor-note-actions--text .visitor-note-text-style__toggle { min-width: 44px; min-height: 44px; }
   .visitor-note-actions--text .visitor-note-text-style__panel :is(button, input, select) { min-height: 40px; }
+  .selection-formatting :is(.visitor-note-size__presets, .visitor-note-text-style__quick-size) button { min-height: 44px; }
 }
 
 /* The canvas reveals the toolbar just before focus moves to a control. */

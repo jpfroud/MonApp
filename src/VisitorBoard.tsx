@@ -12,6 +12,7 @@ import { boardColorName, VisitorColorPalette } from './SelectionColorSwatches';
 import VisitorConnectorPicker from './VisitorConnectorPicker';
 import VisitorConnectorStyleActions from './VisitorConnectorStyleActions';
 import VisitorNoteSize from './VisitorNoteSize';
+import { stickyFormat } from './sticky-appearance';
 import VisitorNoteTextStyle from './VisitorNoteTextStyle';
 import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from './VisitorNoteComments';
 import VisitorShapeActions from './VisitorShapeActions';
@@ -193,7 +194,7 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
         if (colorSource.choose(color)) closeColor();
         else setColorFeedback('La couleur a changé. Fermez puis rouvrez la palette.');
       }}/>}
-    {resize && <VisitorNoteSize geometry={{ x: note.x, y: note.y, w: note.w, h: note.h }} disabled={disabled} open={panel === 'size'}
+    {resize && <VisitorNoteSize geometry={{ x: note.x, y: note.y, w: note.w, h: note.h }} format={stickyFormat(note)} disabled={disabled} open={panel === 'size'}
       openFromMenu={openSize} onOpen={open => setPanel(open ? 'size' : undefined)} resize={resize}/>}
     {changeTextStyle && textEpoch && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'} epoch={textEpoch} effectiveInk={effectiveInk}
       openFromMenu={openText} onOpen={open => setPanel(open ? 'text' : undefined)} update={changeTextStyle} restoreFocus={restoreFocus}/>}
