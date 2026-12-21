@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { encodeBoardChart } from '../../server/board-chart.mjs';
+import { encodeBoardDocument } from '../../server/board-document.mjs';
+import { serializeTableText } from '../../server/table-text.mjs';
 import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const toolbar = (page, locked = false) => page.getByRole('group', {
@@ -799,4 +802,164 @@ test('ordinary text lock is accessible directly and keeps facilitator protection
   } finally {
     await Promise.all([editorContext.close(), readerContext.close()]);
   }
+});
+
+
+test('standalone native object locks work from the toolbar, context menu and keyboard', async ({ page, browser, baseURL }) => {
+  const editorContext = await browser.newContext({ baseURL });
+  const readerContext = await browser.newContext({ baseURL });
+  try {
+    const editor = await editorContext.newPage();
+    const reader = await readerContext.newPage();
+    const [, editorEmail, readerEmail] = await Promise.all([
+      registerByApi(page, 'Objets autonomes'), registerByApi(editor, 'Édition des objets'), registerByApi(reader, 'Lecture des objets'),
+    ]);
+    const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5R2LQAAAAASUVORK5CYII=';
+    const fields = [
+      { type: 'image', url: image, imageAlt: 'Image de recette' }, { type: 'video', text: 'Vidéo de recette' },
+      { type: 'document', text: encodeBoardDocument({ title: 'Document', blocks: [{ id: 'texte', kind: 'paragraph', text: 'Note' }] }) },
+      { type: 'code', text: 'const x = 1;' },
+      { type: 'chart', text: encodeBoardChart({ kind: 'bar', title: 'Mesure', series: 'Série', unit: '', rows: [{ label: 'A', value: 1 }] }) },
+      { type: 'card', text: 'Carte autonome' }, { type: 'table', text: serializeTableText([['Colonne'], ['Ligne']]) },
+      ...['line', 'arrow', 'connector', 'pen'].map(type => ({ type, h: 0, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] })),
+    ];
+    const objects = fields.map((item, index) => ({ id: randomUUID(), x: -330 + 175 * (index % 4), y: -235 + 155 * Math.floor(index / 4), w: 128, h: 90, ...item }));
+    const id = await install(page, objects);
+    await grantByApi(page, id, editorEmail, 'editor');
+    await grantByApi(page, id, readerEmail, 'viewer');
+    const [canvas, editorCanvas, readerCanvas] = await Promise.all([open(page, id), open(editor, id), open(reader, id)]);
+    const lock = 'Verrouiller l’objet', unlock = 'Déverrouiller l’objet';
+    const expectLocked = (object, locked) => expect.poll(async () => Boolean((await placed(page, id, object)).locked)).toBe(locked);
+    const point = object => object.points ? { x: object.x + 50, y: object.y } : center(object);
+    for (const object of objects) {
+      await at(readerCanvas, point(object), 'right');
+      await expect(item(reader, lock)).toHaveCount(0);
+      await reader.keyboard.press('Escape');
+      await readerCanvas.press('Control+Shift+l');
+      await expectLocked(object, false);
+    }
+    for (const [index, object] of objects.entries()) {
+      await test.step(`Verrou ordinaire ${object.type}`, async () => {
+        await at(editorCanvas, point(object));
+        const trigger = button(editor, lock);
+        await expect(trigger).toBeVisible();
+        if (index % 2) await editorCanvas.press('Control+Shift+l');
+        else await trigger.click();
+        await expectLocked(object, true);
+        await expect(button(editor, unlock)).toBeVisible();
+        await at(editorCanvas, point(object), 'right');
+        await item(editor, unlock).click();
+        await expectLocked(object, false);
+      });
+    }
+    const code = objects.find(object => object.type === 'code');
+    await at(canvas, center(code));
+    await canvas.press('Meta+Shift+l');
+    await expectLocked(code, true);
+    await canvas.press('Control+z');
+    await expectLocked(code, false);
+    await canvas.press('Control+Shift+z');
+    await expectLocked(code, true);
+    await canvas.press('Meta+Shift+l');
+    await expectLocked(code, false);
+    // A held click captures the original confirmed target. The peer locks that same object
+    // before release; the old press must not unlock it by running the replacement action.
+    await at(editorCanvas, center(code));
+    await page.bringToFront();
+    await button(page, lock).hover();
+    await page.mouse.down();
+    try {
+      await button(editor, lock).evaluate(element => element.click());
+      await expectLocked(code, true);
+      await expect(button(page, unlock)).toBeVisible();
+    } finally { await page.mouse.up(); }
+    await expectLocked(code, true);
+    await button(page, unlock).click();
+    await expectLocked(code, false);
+    for (const object of objects) {
+      const final = await placed(page, id, object);
+      expect(final).toMatchObject({ x: object.x, y: object.y, w: object.w, h: object.h, type: object.type, locked: false });
+    }
+  } finally { await Promise.all([editorContext.close(), readerContext.close()]); }
+});
+
+
+test('direct ordinary locking excludes grouped, contained, mirrored and connected native objects', async ({ page }) => {
+  await registerByApi(page, 'Cibles exclues du cadenas');
+  const native = (type, x, y, extra = {}) => ({ id: randomUUID(), type, x, y, w: 118, h: 84, ...extra });
+  const frame = native('frame', -400, -160, { w: 180, h: 170, text: 'Cadre' });
+  const contained = native('code', -380, -110, { frameParentId: frame.id, text: 'code' });
+  const group = randomUUID();
+  const grouped = [native('code', -130, -110, { groupId: group, text: 'Groupe A' }), native('code', 20, -110, { groupId: group, text: 'Groupe B' })];
+  const source = native('card', 190, -110, { text: 'Source' });
+  const mirror = native('card', 190, 70, { cardMirrorOf: source.id });
+  const from = native('card', -320, 100, { text: 'Départ' });
+  const to = native('card', -130, 100, { text: 'Arrivée' });
+  const dependency = native('connector', -261, 142, { cardDependency: true, fromId: from.id, toId: to.id, w: 190, h: 0,
+    points: [{ x: 0, y: 0 }, { x: 190, y: 0 }] });
+  const independent = native('code', 60, 110, { text: 'Autonome' });
+  const id = await install(page, [frame, contained, ...grouped, source, mirror, from, to, dependency, independent]);
+  const before = await scene(page, id);
+  const canvas = page.getByTestId('board-canvas');
+  for (const object of [frame, contained, ...grouped, source, mirror, from, to, dependency]) {
+    await page.goto(`/?board=${id}#object=${object.id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await canvas.press('Shift+F10');
+    await expect(selectionMenu(page)).toBeVisible();
+    await expect(item(page, 'Verrouiller l’objet')).toHaveCount(0);
+    await expect(item(page, 'Verrouiller pour l’animation')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(button(page, 'Verrouiller l’objet')).toHaveCount(0);
+    await canvas.press('Control+Shift+l');
+  }
+  expect(await scene(page, id)).toMatchObject({ revision: before.revision, objects: before.objects });
+  await page.goto(`/?board=${id}#object=${independent.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(button(page, 'Verrouiller l’objet')).toBeVisible();
+});
+
+test('a private workshop suspends the direct ordinary lock and restores it afterwards', async ({ page }) => {
+  await registerByApi(page, 'Cadenas pendant l’atelier');
+  const code = { id: randomUUID(), type: 'code', x: -110, y: -70, w: 220, h: 140, text: 'const x = 1;' };
+  const id = await install(page, [code]);
+  const canvas = await open(page, id);
+  await at(canvas, center(code));
+  const lock = button(page, 'Verrouiller l’objet');
+  await expect(lock).toBeVisible();
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const path = `/api/boards/${id}/private-workshop`;
+  const command = data => page.request.post(path, { headers: { 'X-MonApp-Account': user.id }, data });
+  const started = await command({ action: 'start', anonymous: true, allowOthersToClose: false });
+  expect(started.status()).toBe(200);
+  const { round } = await started.json();
+  try {
+    await expect(lock).toHaveCount(0);
+    await page.keyboard.press('Control+Shift+l');
+    expect((await placed(page, id, code)).locked).not.toBe(true);
+  } finally {
+    expect((await command({ action: 'close', roundId: round.id })).status()).toBe(200);
+  }
+  await at(canvas, center(code));
+  await expect(lock).toBeVisible();
+  await lock.click();
+  await expect.poll(async () => (await placed(page, id, code)).locked).toBe(true);
+});
+
+test.describe('direct ordinary object lock on touch', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test('a narrow touch toolbar locks and unlocks a native code block', async ({ page }) => {
+    await registerByApi(page, 'Verrou tactile');
+    const code = { id: randomUUID(), type: 'code', x: -110, y: -70, w: 220, h: 140, text: 'const x = 1;' };
+    const id = await install(page, [code]);
+    const canvas = await open(page, id);
+    await canvas.tap();
+    const lock = button(page, 'Verrouiller l’objet');
+    const unlock = button(page, 'Déverrouiller l’objet');
+    await expect(lock).toBeVisible();
+    await lock.tap();
+    await expect.poll(async () => (await placed(page, id, code)).locked).toBe(true);
+    await expect(unlock).toBeVisible();
+    await unlock.tap();
+    await expect.poll(async () => (await placed(page, id, code)).locked).toBe(false);
+  });
 });

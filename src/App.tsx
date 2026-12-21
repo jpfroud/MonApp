@@ -2758,6 +2758,19 @@ function waitsForEditorUnlock(state: SyncState, operation: BoardOperation) {
     && Object.keys(operation.patch).length === 1 && isLockReadTarget(state.objects.get(operation.objectId), state);
 }
 
+function isDirectObjectLockTarget(object: BoardObject, bounds: BoardCanvasBounds | null | undefined, scene: readonly BoardObject[]) {
+  if (object.type === 'text' || object.type === 'rect' || object.type === 'ellipse') return isSelectionLockTarget(object, bounds);
+  const stroke = object.type === 'pen' || isConnectionLine(object);
+  if (!stroke && !['image', 'video', 'document', 'code', 'chart', 'card', 'table'].includes(object.type)) return false;
+  if (object.groupId != null || object.frameParentId != null || Object.hasOwn(object, 'mindMapParentId')
+    || object.prototypeTargetId != null || object.prototypeBranch != null || object.prototypeControl != null
+    || object.cardMirrorOf || object.cardDependency || object.fromId || object.toId || object.opacity === 0
+    || (stroke ? object.w <= 0 && object.h <= 0 : object.w <= 0 || object.h <= 0)
+    || bounds && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2)) return false;
+  return object.type !== 'card' || !scene.some(item => item.cardMirrorOf === object.id
+    || item.cardDependency && (item.fromId === object.id || item.toId === object.id));
+}
+
 function getProjectedObject(state: SyncState, id: string) {
   let object = state.objects.get(id);
   const pending = state.pendingByObject.get(id);
@@ -13035,13 +13048,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (stickyReactionTarget && !activeStickyReactions) setStickyReactionTarget(undefined);
   }, [activeStickyReactions, stickyReactionTarget]);
   const canPlaceNote = contextMenuEnabled && canEdit && sync.ready && sync.writeAllowed && !privateRoundActive && !navigationFrame;
-  const singleObjectLock = selected && (selected.type === 'rect' || selected.type === 'ellipse' || selected.type === 'text') && canPlaceNote
+  const singleObjectLock = selected && canPlaceNote
     && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer && !selectedSyncedCopy
-    && isSelectionLockTarget(selected, canvasBounds?.bounds) ? selected : undefined;
+    && isDirectObjectLockTarget(selected, canvasBounds?.bounds, objects) ? selected : undefined;
+  const currentSingleObjectLock = useRef(singleObjectLock);
+  useLayoutEffect(() => { currentSingleObjectLock.current = singleObjectLock; }, [singleObjectLock]);
   const objectLockNeedsVerification = board.role === 'editor' && singleObjectLock?.locked && isV3ReleaseTarget(singleObjectLock, sync.facilitatorLockV3Release);
+  const objectLockDescription = singleObjectLock?.type === 'text' ? 'le texte'
+    : singleObjectLock?.type === 'rect' || singleObjectLock?.type === 'ellipse' ? 'la forme' : 'l’objet';
   const objectLockLabel = objectLockNeedsVerification ? 'Vérifier le verrou de la forme'
-    : singleObjectLock?.type === 'text' ? singleObjectLock.locked ? 'Déverrouiller le texte' : 'Verrouiller le texte'
-      : singleObjectLock?.locked ? 'Déverrouiller la forme' : 'Verrouiller la forme';
+    : `${singleObjectLock?.locked ? 'Déverrouiller' : 'Verrouiller'} ${objectLockDescription}`;
   const closeStickySketch = useCallback(() => {
     restoreStickySketchFocus.current = true;
     setStickySketchTarget(undefined);
@@ -13998,6 +14014,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const target = confirmedProjectedObject(sync, shown);
     const currentSelection = () => selectionContext.current.selectedIds.length === 1 && selectionContext.current.selectedIds[0] === shown.id;
     if (!canEdit || !sync.ready || !sync.writeAllowed || !target || !currentSelection() || sync.pendingByObject.has(target.id)) return;
+    if (target.type !== 'sticky' && (currentSingleObjectLock.current !== shown || richTextLinkedCopies.current.has(target.id)
+      || !isDirectObjectLockTarget(target, canvasBounds?.bounds, target.type === 'card' ? projectObjects(sync) : objects))) return;
     if (!target.locked || !isLockReadTarget(target, sync)) {
       updateObject({ locked: !target.locked });
       return;
