@@ -21,7 +21,15 @@ async function observePainting(page) {
         const transform = this.getTransform();
         const point = transform.transformPoint({ x, y });
         const bounds = this.canvas.getBoundingClientRect();
-        paint.labels[text] = { x: point.x * bounds.width / this.canvas.width, y: point.y * bounds.height / this.canvas.height, font: this.font };
+        const scaleX = bounds.width / this.canvas.width;
+        const scaleY = bounds.height / this.canvas.height;
+        const zoomX = transform.a * scaleX;
+        const zoomY = transform.d * scaleY;
+        const fontSize = Number(/([\d.]+)px/u.exec(this.font)?.[1]);
+        paint.labels[text] = { x: point.x * scaleX, y: point.y * scaleY, font: this.font,
+          textWidth: this.measureText(text).width * zoomX, textHeight: fontSize * zoomY,
+          canvasWidth: bounds.width, canvasHeight: bounds.height, pixelWidth: this.canvas.width, pixelHeight: this.canvas.height,
+          originX: transform.e * scaleX, originY: transform.f * scaleY, zoomX, zoomY };
       }
       return fillText.call(this, text, x, y, ...rest);
     };
@@ -48,15 +56,35 @@ test('a zone keeps its content while members see the border, background and titl
     await Promise.all([page.goto(url), reader.goto(url)]);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await page.bringToFront();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
     const readBoard = async () => (await (await reader.request.get(`/api/boards/${board.id}`)).json()).objects;
     const readFrame = async () => (await readBoard()).find(object => object.id === frame.id);
     const paint = tab => tab.evaluate(() => window.__frameAppearancePaint);
 
     const appearance = button(page, 'Apparence de la zone');
     await expect(appearance).toBeVisible();
-    await expect.poll(async () => (await paint(page)).labels.Atelier).toBeDefined();
-    const title = (await paint(page)).labels.Atelier;
-    await page.getByTestId('board-canvas').dblclick({ position: { x: title.x + 7, y: title.y + 7 } });
+    const canvas = page.getByTestId('board-canvas');
+    let title;
+    await expect.poll(async () => {
+      const candidate = (await paint(page)).labels.Atelier;
+      const bounds = await canvas.evaluate(surface => {
+        const box = surface.getBoundingClientRect();
+        return { width: box.width, height: box.height, pixelWidth: surface.width, pixelHeight: surface.height };
+      });
+      if (!candidate || Math.abs(candidate.canvasWidth - bounds.width) > 0.5
+        || Math.abs(candidate.canvasHeight - bounds.height) > 0.5
+        || candidate.pixelWidth !== bounds.pixelWidth || candidate.pixelHeight !== bounds.pixelHeight
+        || Math.abs(candidate.zoomX - candidate.zoomY) > 0.002 * Math.max(candidate.zoomX, candidate.zoomY)) return false;
+      // The deep link centers the zone. Do not click coordinates from any
+      // intermediate camera frame or from before the properties panel resized it.
+      const centerX = candidate.originX + (frame.x + frame.w / 2) * candidate.zoomX;
+      const centerY = candidate.originY + (frame.y + frame.h / 2) * candidate.zoomY;
+      if (Math.abs(centerX - bounds.width / 2) > 0.5 || Math.abs(centerY - bounds.height / 2) > 0.5
+        || !(candidate.textWidth > 0) || !(candidate.textHeight > 0)) return false;
+      title = candidate;
+      return true;
+    }).toBe(true);
+    await canvas.dblclick({ position: { x: title.x + title.textWidth / 2, y: title.y + title.textHeight / 2 } });
     const editor = page.getByTestId('canvas-text-editor');
     await expect(editor).toHaveValue('Atelier');
     await editor.fill('Suivi');
