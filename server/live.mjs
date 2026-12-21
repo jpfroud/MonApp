@@ -7,7 +7,7 @@ import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
 import { stickyClearBatchInput, stickyClearBatchType } from './sticky-clear.mjs';
-import { mindMapRichFontInput, mindMapRichFontBatchType } from './mind-map-rich-font.mjs';
+import { mindMapRichFontInput, mindMapRichFontBatchType, stickyRichFontInput, stickyRichFontBatchType } from './mind-map-rich-font.mjs';
 import { legacyMindMapBranchProjection } from './mind-map-branch-style.mjs';
 import { layerStepBatchInput, layerStepBatchType } from './layer-step.mjs';
 import { editableRichTextLabelTypes, projectEditableLabelFormat, richTextShapeLabelTypes } from './board-rich-text.mjs';
@@ -197,6 +197,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.mindMapStyleBatches && { mindMapStyleBatches: true }),
       ...(client.mindMapBranchStyles && { mindMapBranchStyles: true }),
       ...(client.mindMapRichFontBatches && { mindMapRichFontBatches: true }),
+      ...(client.stickyRichFontBatches && { stickyRichFontBatches: true }),
       ...(client.connectionStyleBatches && { connectionStyleBatches: true }),
       ...(client.layerStepBatches && { layerStepBatches: true }),
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
@@ -910,7 +911,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (room.breakoutSession && operations.some(({ op }) => breakouts.affects(room, op))) refreshBreakouts(room, operations);
   }
 
-  function broadcastRichBatch(room, operations, formats, shapeUpdates = false) {
+  function broadcastRichBatch(room, operations, formats, shapeUpdates = false, stickyFontUpdates = false) {
     const byId = new Map(formats.map(({ objectId, format }) => [objectId, format]));
     broadcastOperationBatch(room, operations, (currentRoom, frame) => {
       const byCapability = new Map();
@@ -922,7 +923,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           continue;
         }
         const features = client.richTextFeatures;
-        const grouped = client.richCopy || (client.stickyClearBatches && operations[0].op.kind === 'update') || shapeUpdates && client.mindMapRichFontBatches;
+        const grouped = client.richCopy || (client.stickyClearBatches && operations[0].op.kind === 'update')
+          || shapeUpdates && client.mindMapRichFontBatches || stickyFontUpdates && client.stickyRichFontBatches;
         const key = Number(features.lists) + 2 * Number(features.links)
           + 4 * Number(grouped) + 8 * Number(features.shapeLabels);
         let payloads = byCapability.get(key);
@@ -1031,9 +1033,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const layerStep = input.type === layerStepBatchType;
     const stickyClear = input.type === stickyClearBatchType;
     const mindMapRichFont = input.type === mindMapRichFontBatchType;
+    const stickyRichFont = input.type === stickyRichFontBatchType;
     const stickyStyle = input.type === 'op-batch-sticky-style';
     const connectionStyleCommand = input.type === 'op-batch-connection-style';
-    const explicitScope = lifecycleKind || frameDrop || imageSize || layerStep || stickyClear || mindMapRichFont || connectionStyleCommand || stickyStyle;
+    const explicitScope = lifecycleKind || frameDrop || imageSize || layerStep || stickyClear || mindMapRichFont || stickyRichFont || connectionStyleCommand || stickyStyle;
     const scope = writeScope(client, explicitScope ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
     const largeTagBatch = input.type === 'op-batch' && Array.isArray(input.operations)
@@ -1042,6 +1045,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       && input.operations[0]?.expectedFrameLayout?.mindMapStyle !== undefined;
     const largeConnectionStyle = client.connectionStyleBatches && connectionStyleCommand;
     const byteLimit = lifecycleKind || frameDrop || largeTagBatch || largeMindMapStyle || largeConnectionStyle || mindMapRichFont && client.mindMapRichFontBatches
+      || stickyRichFont && client.stickyRichFontBatches
       || stickyStyle && client.stickyStyleBatches
       ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
     if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
@@ -1050,6 +1054,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
     if (mindMapRichFont !== Object.hasOwn(input, 'mindMapRichFont') || mindMapRichFont && !client.mindMapRichFontBatches) {
       throw invalid('Cette connexion ne prend pas en charge la police groupée des nœuds.');
+    }
+    if (stickyRichFont !== Object.hasOwn(input, 'stickyRichFont') || stickyRichFont && !client.stickyRichFontBatches) {
+      throw invalid('Cette connexion ne prend pas en charge la police groupée des post-it.');
     }
     if (stickyStyle && (!client.stickyStyleBatches || Object.keys(input).length !== 4)) {
       throw invalid('Cette connexion ne prend pas en charge la copie du style des post-it.');
@@ -1081,9 +1088,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const imageSizeBatch = imageSize ? imageSizeBatchInput(input.operations) : undefined;
     const stickyClearBatch = stickyClear ? stickyClearBatchInput(input) : undefined;
     const mindMapRichFontBatch = mindMapRichFont ? mindMapRichFontInput(input) : undefined;
+    const stickyRichFontBatch = stickyRichFont ? stickyRichFontInput(input) : undefined;
     const layerStepBatch = layerStep ? layerStepBatchInput(input) : undefined;
     const operations = richCopy?.operations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
-      ?? stickyClearBatch?.operations ?? mindMapRichFontBatch?.operations
+      ?? stickyClearBatch?.operations ?? mindMapRichFontBatch?.operations ?? stickyRichFontBatch?.operations
       ?? (stickyStyle ? stickyStyleBatchInput(input.operations) : undefined)
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations));
     const stickyFillBatch = operations[0].expectedFrameLayout?.stickyFill !== undefined;
@@ -1142,6 +1150,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     } else if (mindMapRichFontBatch) {
       const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
       result = store.applyMindMapRichFontBatch(client.boardId, userId, mindMapRichFontBatch, id, scope, client.session.hash, client.ssoPrincipal, liveWorkshop);
+    } else if (stickyRichFontBatch) {
+      const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
+      result = store.applyStickyRichFontBatch(client.boardId, userId, stickyRichFontBatch, id, scope, client.session.hash, client.ssoPrincipal, liveWorkshop);
     } else if (stickyStyle) {
       const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
       result = store.applyStickyStyleBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal, liveWorkshop);
@@ -1175,6 +1186,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           ({ objectId, format: stickyClearBatch.direction === 'clear' ? null : textFormat })));
       } else if (mindMapRichFontBatch) {
         broadcastRichBatch(client.room, commits, mindMapRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format })), true);
+      } else if (stickyRichFontBatch) {
+        broadcastRichBatch(client.room, commits, stickyRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format })), false, true);
       } else if (stickyStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
         broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'stickyStyleBatches'));
       } else if (mindMapStyle && operations.some(operation => operation.patch[mindMapStyle.field] === null)) {
@@ -1436,7 +1449,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
       if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType
-        || input.type === imageSizeBatchType || input.type === layerStepBatchType || input.type === stickyClearBatchType || input.type === mindMapRichFontBatchType || input.type === 'op-batch-connection-style' || input.type === 'op-batch-sticky-style') {
+        || input.type === imageSizeBatchType || input.type === layerStepBatchType || input.type === stickyClearBatchType || input.type === mindMapRichFontBatchType
+        || input.type === stickyRichFontBatchType || input.type === 'op-batch-connection-style' || input.type === 'op-batch-sticky-style') {
         batchId = identifier(input.id);
         if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
         if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
@@ -1625,6 +1639,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const mindMapStyleBatches = url.searchParams.getAll('mindMapStyleBatches');
       const mindMapBranchStyles = url.searchParams.getAll('mindMapBranchStyles');
       const mindMapRichFontBatches = url.searchParams.getAll('mindMapRichFontBatches');
+      const stickyRichFontBatches = url.searchParams.getAll('stickyRichFontBatches');
       const connectionStyleBatches = url.searchParams.getAll('connectionStyleBatches');
       const objectConversionTagReset = url.searchParams.getAll('objectConversionTagReset');
       const objectShapeConversions = url.searchParams.getAll('objectShapeConversions');
@@ -1714,6 +1729,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         mindMapStyleBatches: accounts.length === 1 && mindMapStyleBatches.length === 1 && mindMapStyleBatches[0] === '1',
         mindMapBranchStyles: store.mindMapBranchStyles && accounts.length === 1 && mindMapBranchStyles.length === 1 && mindMapBranchStyles[0] === '1',
         mindMapRichFontBatches: accounts.length === 1 && shapeLabels && lists && links && mindMapRichFontBatches.length === 1 && mindMapRichFontBatches[0] === '1',
+        stickyRichFontBatches: accounts.length === 1 && lists && links && stickyRichFontBatches.length === 1 && stickyRichFontBatches[0] === '1',
         connectionStyleBatches: accounts.length === 1 && connectionStyleBatches.length === 1 && connectionStyleBatches[0] === '1',
         objectConversionTagReset: objectConversionTagReset.length === 1 && objectConversionTagReset[0] === '1',
         objectShapeConversions: canConvertShapes,

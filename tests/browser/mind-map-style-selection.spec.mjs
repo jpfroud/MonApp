@@ -38,6 +38,32 @@ async function seed(page, { rich = false, fullRich = false, firstText = 'Carte d
   return { id, path, headers, first, second, textFormats, read, startView };
 }
 
+async function seedSticky(page) {
+  await page.setViewportSize({ width: 1300, height: 840 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Anne Police de post-it');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' };
+  const first = { id: randomUUID(), type: 'sticky', text: '', x: -250, y: -70, w: 132, h: 110, fill: '#bde9e1' };
+  const second = { ...first, id: randomUUID(), x: 25, text: 'Piste\nSuite', fontSize: 24, fill: '#fff1a5', tags: ['Garder'] };
+  const textFormats = [{ objectId: second.id, format: { version: 1, label: { basis: second.text,
+    defaults: { underline: true }, runs: [{ start: 0, end: 5, family: 'serif', bold: true, link: 'https://example.test/guide' },
+      { start: 6, end: 11, italic: true, color: '#123456' }],
+    list: [{ start: 0, kind: 'bullet', depth: 1 }, { start: 6, kind: 'ordered', depth: 1 }] } } }];
+  const imported = await page.request.post('/api/boards/import', { headers, data: { name: 'Police collective post-it', format: 'canevif-board', version: 2,
+    scene: { objects: [first, second], textFormats } } });
+  expect(imported.status()).toBe(201);
+  const { board: { id } } = await imported.json(), path = `/api/boards/${id}`, startView = { x: 0, y: 0, zoom: 1 };
+  expect((await page.request.put(path + '/start-view', { headers, data: startView })).status()).toBe(200);
+  const read = async () => {
+    const response = await page.request.get(path, { headers });
+    expect(response.status()).toBe(200);
+    const { revision, objects } = await response.json();
+    return { revision, objects };
+  };
+  return { id, path, headers, first, second, textFormats, read, startView };
+}
+
 async function open(page, board) {
   let view;
   const writes = [];
@@ -225,6 +251,82 @@ test('a Shift-selected pair receives one family, undo restores exact rich runs, 
     await readerView.pick(board.second, true);
     await expect(button(toolbar(reader), 'Format du texte')).toHaveCount(0);
   } finally { await context.close(); }
+});
+
+test('a Shift-selected pair of sticky notes receives one family while preserving marks and the empty note default', async ({ page, browser, baseURL }) => {
+  const board = await seedSticky(page);
+  const context = await browser.newContext({ baseURL, viewport: { width: 1300, height: 840 }, reducedMotion: 'reduce' });
+  try {
+    const reader = await context.newPage();
+    const email = await registerByApi(reader, 'Lectrice des polices de post-it');
+    await grantByApi(page, board.id, email, 'viewer');
+    const view = await open(page, board), original = await board.read();
+    await view.pick(board.first);
+    await view.pick(board.second, true);
+    const format = button(toolbar(page), 'Format du texte');
+    await format.press('Enter');
+    const family = toolbar(page).getByRole('combobox', { name: 'Police', exact: true });
+    await expect(family).toBeFocused();
+    await expect(family).toHaveValue('');
+    const readFormats = async () => {
+      const archive = await page.request.get(board.path + '/native-archive', { headers: board.headers });
+      expect(archive.status()).toBe(200);
+      return (await archive.json()).textFormats.sort((a, b) => a.objectId.localeCompare(b.objectId));
+    };
+    const before = await readFormats();
+    const label = before[0].format.label;
+    const expected = [
+      { objectId: board.first.id, format: { version: 1, label: { basis: '', defaults: { family: 'mono' } } } },
+      { objectId: board.second.id, format: { version: 1, label: { ...label, defaults: { ...label.defaults, family: 'mono' },
+        runs: label.runs.map(({ family, ...mark }) => mark) } } },
+    ].sort((a, b) => a.objectId.localeCompare(b.objectId));
+    await family.selectOption('mono');
+    await expect.poll(readFormats).toEqual(expected);
+    await expect.poll(board.read).toEqual({ revision: original.revision + 2, objects: original.objects });
+    await expect(family).toHaveValue('mono');
+    await family.press('Escape');
+    await expect(format).toBeFocused();
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(readFormats).toEqual(before);
+    await expect.poll(board.read).toEqual({ revision: original.revision + 4, objects: original.objects });
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(readFormats).toEqual(expected);
+    await expect.poll(board.read).toEqual({ revision: original.revision + 6, objects: original.objects });
+    expect(view.writes.map(packet => packet.type)).toEqual(Array(3).fill('op-batch-sticky-rich-font'));
+    await view.canvas.press('Escape');
+    await view.edit(board.first);
+    const editor = page.getByTestId('canvas-text-editor');
+    await expect(editor).toBeVisible();
+    await editor.fill('Nouveau titre');
+    await editor.press('Control+Enter');
+    await expect.poll(async () => (await readFormats()).find(entry => entry.objectId === board.first.id)?.format.label).toEqual({
+      basis: 'Nouveau titre', defaults: { family: 'mono' },
+    });
+    await reader.bringToFront();
+    const readerView = await open(reader, board);
+    await readerView.pick(board.first);
+    await readerView.pick(board.second, true);
+    await expect(button(toolbar(reader), 'Format du texte')).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test('a prior server retains individual sticky formatting and scalar selection controls without the collective family capability', async ({ page }) => {
+  const board = await seedSticky(page);
+  await page.routeWebSocket('**/api/boards/*/live?*', route => {
+    const server = route.connectToServer();
+    server.onMessage(raw => {
+      const frame = JSON.parse(raw.toString());
+      if (frame.type === 'snapshot') delete frame.stickyRichFontBatches;
+      route.send(JSON.stringify(frame));
+    });
+  });
+  const { pick, writes } = await open(page, board);
+  await pick(board.second);
+  await expect(button(toolbar(page), 'Format du texte')).toBeVisible();
+  await pick(board.first, true);
+  await expect(button(toolbar(page), 'Mettre la sélection en gras')).toBeVisible();
+  await expect(button(toolbar(page), 'Format du texte')).toHaveCount(0);
+  expect(writes).toEqual([]);
 });
 
 test('the collective controls disappear against a snapshot without their negotiated capability', async ({ page }) => {

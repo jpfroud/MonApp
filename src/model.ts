@@ -389,6 +389,7 @@ export interface Snapshot {
   stickyStyleBatches?: boolean;
   mindMapStyleBatches?: boolean;
   mindMapRichFontBatches?: boolean;
+  stickyRichFontBatches?: boolean;
   connectionStyleBatches?: boolean;
   shapeRotation?: boolean;
   labelRotation?: boolean;
