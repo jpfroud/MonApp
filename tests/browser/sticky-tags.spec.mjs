@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { register, share, showBoardOptionsGroup } from './support.mjs';
+import { registerWithLegacyCanvasLayout as register, share, showBoardOptionsGroup } from './support.mjs';
 
 test('sticky tags are searchable, reusable and protected from stale concurrent edits', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });

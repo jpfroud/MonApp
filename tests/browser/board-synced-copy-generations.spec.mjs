@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const originalLabel = 'Quartz';
 const delayedLabel = 'Ambre';

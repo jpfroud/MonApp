@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openBoardHistory, register, share, showObjectProperties } from './support.mjs';
+import { openBoardHistory, registerWithLegacyCanvasLayout as register, share, showObjectProperties } from './support.mjs';
 
 // The page route delays an actual recovery request before forwarding it.
 test.use({ serviceWorkers: 'block' });

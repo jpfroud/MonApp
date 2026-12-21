@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const viewport = { width: 390, height: 844 };
 test.use({ viewport, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });

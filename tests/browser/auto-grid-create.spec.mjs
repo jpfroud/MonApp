@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const viewport = { width: 1440, height: 900 };
 const startView = { x: 360, y: 240, zoom: 1 };

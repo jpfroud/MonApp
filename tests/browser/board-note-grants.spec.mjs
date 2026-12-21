@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const title = 'Jetons de création de notes';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });

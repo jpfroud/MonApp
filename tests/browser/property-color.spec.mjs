@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const properties = page => page.getByRole('complementary', { name: 'Propriétés', exact: true });

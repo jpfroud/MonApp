@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const diagram = 'mindmap\n  root((Atelier))\n    Hypothèses & besoins\n      Risques\n    décision[Décision]';

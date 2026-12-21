@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { parseMermaidFlowchart } from '../../src/mermaid-flowchart.ts';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const exportLabel = 'Exporter la sélection en Mermaid';

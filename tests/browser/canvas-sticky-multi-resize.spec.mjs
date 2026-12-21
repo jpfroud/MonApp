@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ viewport: { width: 1360, height: 860 } });
 

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi, setCanvasWheelMode } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, setCanvasWheelMode } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const outline = view => view.getByRole('region', { name: 'Plan du diagramme', exact: true });

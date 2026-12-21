@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const compareLabel = 'Comparer au tableau actuel';

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { devices, expect, test } from '@playwright/test';
-import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const select = 'Sélection (V)';

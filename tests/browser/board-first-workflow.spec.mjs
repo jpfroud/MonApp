@@ -12,6 +12,11 @@ for (const width of [390, 1280]) {
       await expect(page).toHaveTitle(/Canevif/);
       const boardId = await makeBoard(page, 'Préparer notre atelier');
       const canvas = page.getByTestId('board-canvas');
+      const dock = page.getByRole('toolbar', { name: 'Outils de tableau', exact: true });
+      await expect(dock).toHaveAttribute('aria-orientation', width === 390 ? 'horizontal' : 'vertical');
+      await expect(page.locator('#board-app > main > .side-panel')).toHaveCount(0);
+      const freshPreferences = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('monapp.canvas-dock-placement.') || key.startsWith('monapp.canvas-startup-panel.')));
+      expect(freshPreferences).toEqual([]);
 
       const canvasPoint = async (x, y) => {
         const bounds = await canvas.boundingBox();
@@ -37,12 +42,23 @@ for (const width of [390, 1280]) {
         const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
         await toolbar.getByRole('button', { name: 'Couleur du post-it', exact: true }).click();
         await toolbar.getByRole('button', { name: 'Appliquer la couleur Lilas', exact: true }).click();
+      } else {
+        await canvas.press('Control+f');
+        const search = page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+        await expect(search).toBeFocused();
+        await search.fill('Décider ensemble');
+        const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+        await expect(plan.locator('.outline-list')).toContainText('Décider ensemble');
+        await plan.getByRole('button', { name: 'Fermer le volet', exact: true }).press('Enter');
+        await expect(canvas).toBeFocused();
       }
       await share(page, readerEmail, 'viewer');
 
       await reader.goto(`/?board=${boardId}`);
       await expect(reader.locator('#connection-status')).toContainText('En direct');
       await expect(reader.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeVisible();
+      await expect(reader.getByRole('toolbar', { name: 'Outils de tableau', exact: true })).toHaveAttribute('aria-orientation', width === 390 ? 'horizontal' : 'vertical');
+      await expect(reader.locator('#board-app > main > .side-panel')).toHaveCount(0);
       const readerHeader = await reader.getByRole('banner').boundingBox();
       const readerShare = await reader.locator('#share-board').boundingBox();
       expect(readerHeader && readerShare).toBeTruthy();

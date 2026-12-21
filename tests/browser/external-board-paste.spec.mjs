@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const sample = 'Sujet\tOrdre\nNouvelle idée\t=1+2';
 const menuOf = page => page.getByRole('menu', { name: 'Collage externe', exact: true });

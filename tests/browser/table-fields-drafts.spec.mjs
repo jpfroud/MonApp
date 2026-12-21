@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const tablePanel = page => page.getByRole('region', { name: 'Données du tableau', exact: true });

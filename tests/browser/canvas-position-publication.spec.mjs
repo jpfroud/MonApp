@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const view = { x: 17.5, y: -11.25, zoom: 0.23 };
 const tileSide = 1024;

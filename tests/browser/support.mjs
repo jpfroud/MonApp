@@ -25,6 +25,39 @@ export async function registerByApi(page, name) {
   return email;
 }
 
+// Some established scenarios exercise the initial Plan, or use coordinates measured
+// with the horizontal dock. Give those accounts the real, explicit local preferences.
+export async function useLegacyCanvasLayout(page) {
+  const response = await page.request.get('/api/auth/me');
+  expect(response.ok()).toBe(true);
+  const { user } = await response.json();
+  expect(user?.id).toBeTruthy();
+  const preferences = { origin: new URL(response.url()).origin, userId: user.id };
+  const seed = ({ origin, userId }) => {
+    if (location.origin !== origin) return;
+    for (const [key, value] of [
+      [`monapp.canvas-dock-placement.v1:${userId}`, 'bottom'],
+      [`monapp.canvas-startup-panel.v1:${userId}`, 'outline'],
+    ]) {
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+    }
+  };
+  await page.addInitScript(seed, preferences);
+  if (new URL(page.url()).origin === preferences.origin) await page.evaluate(seed, preferences);
+}
+
+export async function registerByApiWithLegacyCanvasLayout(page, name) {
+  const email = await registerByApi(page, name);
+  await useLegacyCanvasLayout(page);
+  return email;
+}
+
+export async function registerWithLegacyCanvasLayout(page, name, entry = '/', landing = '#create-board') {
+  const email = await register(page, name, entry, landing);
+  await useLegacyCanvasLayout(page);
+  return email;
+}
+
 export async function grantByApi(page, boardId, email, role) {
   const response = await page.request.post(`/api/boards/${boardId}/share`, { data: { email, role } });
   expect(response.ok()).toBe(true);

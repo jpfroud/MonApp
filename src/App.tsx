@@ -14684,7 +14684,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
                   setBoardContext(null);
                   setAddMenuAnchor(current => current ? null : anchor);
                 }}><Icon name="plus"/><span>Ajouter</span></button>
-              {addMenuAnchor && addMenuEnabled && <BoardContextMenu label="Ajouter" anchor={addMenuAnchor}
+              {addMenuAnchor && addMenuEnabled && <BoardContextMenu label="Ajouter" anchor={addMenuAnchor} sideBoundary={sideDock ? canvasToolDock.current ?? undefined : undefined}
                 close={closeAddMenu} actions={[
                   ...dockAddTools.map(item => ({ label: item.label, icon: <Icon name={item.icon} size={16}/>, run: () => {
                     setTool(item.id);

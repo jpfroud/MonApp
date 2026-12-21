@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { register, share, showBoardOptionsGroup } from './support.mjs';
+import { registerWithLegacyCanvasLayout as register, share, showBoardOptionsGroup } from './support.mjs';
 
 async function exportedLabel(view, label) {
   await view.getByRole('button', { name: 'Options du tableau', exact: true }).click();

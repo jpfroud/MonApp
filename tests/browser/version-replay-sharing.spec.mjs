@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const button = (container, name) => container.getByRole('button', { name, exact: true });
 const unavailable = 'Cette relecture partagée n’est plus accessible.';

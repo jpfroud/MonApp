@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, presentationOutlinePanel, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, presentationOutlinePanel, registerByApi, registerByApiWithLegacyCanvasLayout } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const plan = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
@@ -70,7 +70,7 @@ for (const viewport of [{ width: 350, height: 640 }, { width: 390, height: 844 }
 test('opening the Plan on desktop focuses its title and leaves the board controls available', async ({ page }) => {
   await page.setViewportSize({ width: 840, height: 800 });
   await openBoard(page);
-  await button(plan(page), 'Fermer le volet').press('Enter');
+  await expect(plan(page)).toHaveCount(0);
   await button(page, 'Rechercher').press('Enter');
   await expect(title(page)).toBeFocused();
   await expect(actions(page)).toBeVisible();
@@ -123,7 +123,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 350, height: 640 
 
 test('selecting a sticky hides the initial plan and keeps an explicitly opened search', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await registerByApi(page, 'Camille Sélection');
+  await registerByApiWithLegacyCanvasLayout(page, 'Camille Sélection');
   const first = { id: randomUUID(), type: 'sticky', text: 'Idée principale', x: -90, y: -80, w: 180, h: 160 };
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Une note dans le canevas', objects: [first] } });
   expect(imported.status()).toBe(201);

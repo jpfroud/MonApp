@@ -24,7 +24,8 @@ export function blocksCanvasShortcuts(target: EventTarget | null) {
   return target instanceof Element && Boolean(target.closest('[data-block-canvas-shortcuts]'));
 }
 
-export default function BoardContextMenu({ x, y, anchor, label, preview, actions, focusChecked, close }: BoardContextMenuPosition & {
+export default function BoardContextMenu({ x, y, anchor, sideBoundary, label, preview, actions, focusChecked, close }: BoardContextMenuPosition & {
+  sideBoundary?: HTMLElement;
   label: string;
   preview?: string;
   actions: BoardContextAction[];
@@ -48,6 +49,7 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
     const margin = 8;
     const bounds = element.getBoundingClientRect();
     const trigger = anchor?.getBoundingClientRect();
+    const side = sideBoundary?.getBoundingClientRect();
     let left = x ?? margin;
     let top = y ?? margin;
     if (trigger) {
@@ -56,7 +58,10 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
       const before = trigger.left - bounds.width - margin;
       const after = trigger.right + margin;
       left = trigger.left + (trigger.width - bounds.width) / 2;
-      if (above >= margin) top = above;
+      if (side && side.right + margin + bounds.width <= window.innerWidth - margin) {
+        left = side.right + margin;
+        top = trigger.top + (trigger.height - bounds.height) / 2;
+      } else if (above >= margin) top = above;
       else if (below + bounds.height <= window.innerHeight - margin) top = below;
       else if (after + bounds.width <= window.innerWidth - margin || before >= margin) {
         left = after + bounds.width <= window.innerWidth - margin ? after : before;
@@ -69,7 +74,7 @@ export default function BoardContextMenu({ x, y, anchor, label, preview, actions
       const checkedItem = focusChecked ? element.querySelector<HTMLButtonElement>('button[role=menuitemradio][aria-checked=true]:enabled') : null;
       (checkedItem ?? element.querySelector<HTMLButtonElement>('button:enabled'))?.focus({ preventScroll: true });
     }
-  }, [x, y, anchor, label, preview, actionLabels, focusChecked]);
+  }, [x, y, anchor, sideBoundary, label, preview, actionLabels, focusChecked]);
 
   useEffect(() => {
     const dismissOutside = (event: PointerEvent) => {

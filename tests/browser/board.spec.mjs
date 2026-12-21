@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { makeBoard, register, registerByApi, share, grantByApi, showBoardOptionsGroup, chooseLibraryImport, showObjectProperties } from './support.mjs';
+import { makeBoard, registerWithLegacyCanvasLayout as register, registerByApiWithLegacyCanvasLayout as registerByApi, share, grantByApi, showBoardOptionsGroup, chooseLibraryImport, showObjectProperties } from './support.mjs';
 
 async function boardObjects(page, id) {
   const response = await page.request.get(`/api/boards/${id}`);

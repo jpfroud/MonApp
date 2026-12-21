@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showObjectProperties } from './support.mjs';
 
 const startView = { x: 360, y: 240, zoom: 1 };
 const horizontal = page => page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });

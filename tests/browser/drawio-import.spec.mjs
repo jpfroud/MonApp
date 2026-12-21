@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { drawioPage as xmlPage, drawioDocumentationUrl, linkedGroupedDrawioFixture, cyclicDrawioFixture } from './fixtures/drawio.mjs';
-import { registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const fixture = '<mxfile host="preuve-drawio-original">'

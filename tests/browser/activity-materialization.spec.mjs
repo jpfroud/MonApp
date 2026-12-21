@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
-import { createBoardByApi, grantByApi, registerByApi, setCanvasWheelMode } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, setCanvasWheelMode } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const results = panel => panel.getByRole('region', { name: 'Résultats de l’activité', exact: true });

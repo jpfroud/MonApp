@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, expectedDownloadFilename, showObjectProperties } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, expectedDownloadFilename, showObjectProperties } from './support.mjs';
 
 const boardActions = page => page.getByRole('menu', { name: 'Actions du tableau', exact: true });
 const objectActions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });

@@ -28,8 +28,15 @@ test('a member can dock the creation toolbar on the left, use it and keep the pr
     await grantByApi(page, board.id, email, 'viewer');
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
+    await expect(dock(page)).toHaveAttribute('aria-orientation', 'vertical');
+    await expect(button(page, 'Fermer le volet')).toHaveCount(0);
     const navigation = await openNavigation(page);
     const placement = navigation.getByRole('combobox', { name: 'Barre d’outils sur ordinateur', exact: true });
+    await expect(placement).toHaveValue('left');
+    await placement.selectOption('bottom');
+    await button(navigation, 'Terminé').click();
+    await expect(dock(page)).toHaveAttribute('aria-orientation', 'horizontal');
+    await openNavigation(page);
     await expect(placement).toHaveValue('bottom');
     await placement.selectOption('left');
     await button(navigation, 'Terminé').click();
@@ -104,9 +111,17 @@ test('a member can dock the creation toolbar on the left, use it and keep the pr
 
     await reader.goto(`/?board=${board.id}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await expect(dock(reader)).toHaveAttribute('aria-orientation', 'horizontal');
+    await expect(dock(reader)).toHaveAttribute('aria-orientation', 'vertical');
     const readerNavigation = await openNavigation(reader);
-    await expect(readerNavigation.getByRole('combobox', { name: 'Barre d’outils sur ordinateur', exact: true })).toHaveValue('bottom');
+    const readerPlacement = readerNavigation.getByRole('combobox', { name: 'Barre d’outils sur ordinateur', exact: true });
+    await expect(readerPlacement).toHaveValue('left');
+    await readerPlacement.selectOption('bottom');
+    await button(readerNavigation, 'Terminé').click();
+    await expect(dock(reader)).toHaveAttribute('aria-orientation', 'horizontal');
+    await reader.reload();
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await expect(dock(reader)).toHaveAttribute('aria-orientation', 'horizontal');
+    await expect(dock(page)).toHaveAttribute('aria-orientation', 'vertical');
   } finally { await readerContext.close(); }
 });
 

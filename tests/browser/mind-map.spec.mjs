@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, makeBoard, register, registerByApi, share, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, makeBoard, registerWithLegacyCanvasLayout as register, registerByApiWithLegacyCanvasLayout as registerByApi, share, showBoardOptionsGroup } from './support.mjs';
 
 test('keyboard-built mind-map branches stay attached when a node moves and through export', async ({ page, browser, baseURL }, testInfo) => {
   const readerContext = await browser.newContext({ baseURL });

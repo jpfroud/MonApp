@@ -28,9 +28,9 @@ function dockPlacementKey(userId: string) {
 
 export function readCanvasDockPlacement(userId: string): CanvasDockPlacement {
   try {
-    return window.localStorage.getItem(dockPlacementKey(userId)) === 'left' ? 'left' : 'bottom';
+    return window.localStorage.getItem(dockPlacementKey(userId)) === 'bottom' ? 'bottom' : 'left';
   } catch {
-    return 'bottom';
+    return 'left';
   }
 }
 
@@ -48,9 +48,9 @@ function startupPanelKey(userId: string) {
 
 export function readCanvasStartupPanel(userId: string): CanvasStartupPanel {
   try {
-    return window.localStorage.getItem(startupPanelKey(userId)) === 'closed' ? 'closed' : 'outline';
+    return window.localStorage.getItem(startupPanelKey(userId)) === 'outline' ? 'outline' : 'closed';
   } catch {
-    return 'outline';
+    return 'closed';
   }
 }
 

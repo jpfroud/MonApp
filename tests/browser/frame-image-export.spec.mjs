@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, expectedDownloadFilename } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, expectedDownloadFilename } from './support.mjs';
 
 test.use({ acceptDownloads: true });
 

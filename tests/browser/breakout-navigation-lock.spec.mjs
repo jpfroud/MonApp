@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, setCanvasWheelMode } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, setCanvasWheelMode } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const lockStatus = page => page.getByText('Navigation limitée au cadre du groupe.', { exact: true });

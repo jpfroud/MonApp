@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 for (const clock of ['monotonic', 'wall', 'clipboard', null]) {
   const name = clock === 'clipboard' ? 'copy refuses an expired organization proof before the timer runs'

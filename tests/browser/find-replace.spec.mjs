@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register, share } from './support.mjs';
+import { registerWithLegacyCanvasLayout as register, share } from './support.mjs';
 
 test('word and type filters support atomic text replacement and keep a concurrent edit', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });

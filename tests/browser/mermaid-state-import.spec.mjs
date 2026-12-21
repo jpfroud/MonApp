@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 import { connectionGeometry, connectionLineBounds, isConnectionLine } from '../../src/connection-line.ts';
 import { connectBoard } from '../product/support.mjs';
 

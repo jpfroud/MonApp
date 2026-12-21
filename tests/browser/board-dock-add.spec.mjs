@@ -31,7 +31,7 @@ async function open(page, boardId) {
   return { view: () => received.at(-1), writes };
 }
 
-test('Add exposes native object tools above the dock and stays unavailable to a reader', async ({ page, browser, baseURL }) => {
+test('Add exposes native object tools alongside the vertical dock, above the compact dock and stays unavailable to a reader', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
   try {
     const reader = await context.newPage();
@@ -48,8 +48,12 @@ test('Add exposes native object tools above the dock and stays unavailable to a 
     const trigger = await add(page).boundingBox();
     const popup = await menu(page).boundingBox();
     expect(trigger && popup).toBeTruthy();
-    expect(trigger.y - popup.y - popup.height).toBeCloseTo(8, 0);
-    expect(popup.x + popup.width / 2).toBeCloseTo(trigger.x + trigger.width / 2, 0);
+    const tools = page.getByRole('toolbar', { name: 'Outils de tableau', exact: true });
+    await expect(tools).toHaveAttribute('aria-orientation', 'vertical');
+    const dock = await tools.boundingBox();
+    expect(popup.x - dock.x - dock.width).toBeCloseTo(8, 0);
+    expect(popup.y).toBeGreaterThanOrEqual(8);
+    expect(popup.y + popup.height).toBeLessThanOrEqual(page.viewportSize().height - 8);
     await page.keyboard.press('ArrowDown');
     await expect(item(page, 'Grille')).toBeFocused();
     await page.keyboard.press('Escape');

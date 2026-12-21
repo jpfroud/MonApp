@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { shapeVertices } from '../../src/shape-geometry.ts';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 test('diagram shapes are drawn and retargeted on the canvas, then exported as the same polygon', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });

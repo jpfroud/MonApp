@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register } from './support.mjs';
+import { registerWithLegacyCanvasLayout as register } from './support.mjs';
 
 async function createBoard(page, name, objects) {
   const created = await page.request.post(objects ? '/api/boards/import' : '/api/boards', { data: { name, ...(objects && { objects }) } });

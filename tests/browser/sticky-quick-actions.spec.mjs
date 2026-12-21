@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const toolbar = (page, locked = false) => page.getByRole('group', {
   name: locked ? 'Actions de la note verrouillée' : 'Mise en forme de la sélection', exact: true,

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register } from './support.mjs';
+import { registerWithLegacyCanvasLayout as register } from './support.mjs';
 
 function stroke(y, options = {}) {
   return {

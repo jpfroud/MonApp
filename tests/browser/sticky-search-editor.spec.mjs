@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 test('a reader combines the latest confirmed editor and color filters without an author for imported notes', async ({ browser, page, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL });
