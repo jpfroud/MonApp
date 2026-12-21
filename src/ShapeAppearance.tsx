@@ -57,17 +57,18 @@ export function ShapeAppearance({ shape, change, open, setOpen, showColor = true
         const input = event.currentTarget;
         if (input.isConnected && !cancelDraft.current && input.value !== stroke) change({ stroke: input.value });
       }}/></label>}
-      <ShapeStyleNumber label="Épaisseur du contour" value={shape.strokeWidth ?? 1.8} max={32} step={0.1}
+      <AppearanceNumber label="Épaisseur du contour" value={shape.strokeWidth ?? 1.8} max={32} step={0.1}
         cancelled={cancelDraft} change={strokeWidth => change({ strokeWidth })}/>
-      <ShapeStyleNumber label="Opacité (%)" value={Math.round((shape.opacity ?? 1) * 100)} max={100} step={1}
+      <AppearanceNumber label="Opacité (%)" value={Math.round((shape.opacity ?? 1) * 100)} max={100} step={1}
         cancelled={cancelDraft} change={opacity => change({ opacity: opacity / 100 })}/>
     </div>}
   </>;
 }
 
-function ShapeStyleNumber({ label, value, max, step, cancelled, change }: {
+export function AppearanceNumber({ label, value, min = 0, max, step, cancelled, change }: {
   label: string;
   value: number;
+  min?: number;
   max: number;
   step: number;
   cancelled: { current: boolean };
@@ -93,7 +94,7 @@ function ShapeStyleNumber({ label, value, max, step, cancelled, change }: {
     field.value = String(value);
   }
 
-  return <label>{label}<input ref={input} type="number" min={0} max={max} step={step} defaultValue={value}
+  return <label>{label}<input ref={input} type="number" min={min} max={max} step={step} defaultValue={value}
     onBlur={event => commit(event.currentTarget)} onKeyDown={event => {
       if (event.key !== 'Enter') return;
       event.preventDefault();

@@ -583,6 +583,7 @@ export interface CanvasProps {
   onRichTextDraftChange?: (dirty: boolean) => void;
   richTextScope?: string;
   richTextEditRequest?: { id: string };
+  connectionLabelEditRequest?: { object: BoardObject };
   layoutObjects?: readonly BoardObject[];
   positionChanges?: ScenePositionChanges;
   syncedCopies?: ReadonlyMap<string, SyncedCopyContent>;

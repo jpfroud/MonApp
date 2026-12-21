@@ -330,7 +330,7 @@
   line-height: 1.25;
 }
 
-.shape-style-panel input {
+.shape-style-panel :is(input, select) {
   width: 100%;
   min-width: 0;
   height: 32px;
@@ -344,9 +344,19 @@
 }
 
 @media (max-width: 760px), (pointer: coarse) {
-  .selection-formatting .shape-style-trigger, .shape-style-panel input { min-height: 40px; }
+  .selection-formatting .shape-style-trigger, .shape-style-panel :is(input, select), .selection-formatting .connection-style-panel button { min-height: 40px; }
   .selection-formatting .shape-style-trigger { min-width: 40px; }
 }
+
+.selection-formatting .connection-style-panel button {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #d5e0e8;
+  padding-inline: 5px;
+  font-size: 13px;
+}
+
+.connection-style-panel .connection-edit-label { align-self: end; white-space: normal; }
 
 .selection-formatting--compact-color .selection-formatting__colors {
   flex-wrap: wrap;

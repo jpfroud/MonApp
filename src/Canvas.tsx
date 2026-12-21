@@ -2008,6 +2008,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const richComposition = useRef<RichComposition | null>(null);
   const notifiedRichDraftDirty = useRef(false);
   const richEditRequest = useRef<CanvasProps['richTextEditRequest']>(undefined);
+  const memberConnectionLabelRequest = useRef<CanvasProps['connectionLabelEditRequest']>(undefined);
   const shapeDimensionsLabel = useRef<HTMLSpanElement>(null);
   const hoverResize = useRef<{ screen: Vector; shift: boolean } | null>(null);
   const current = useRef(props);
@@ -3819,6 +3820,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const object = objectsById.current.get(request.id);
     if (object && isEditableRichTextLabelType(object.type, props.richTextShapeLabels)) beginEditing(object);
   }, [props.richTextEditRequest, props.richTextScope, props.richTextShapeLabels, props.beginRichText, props.submitRichText, props.canEdit]);
+
+  useEffect(() => {
+    const request = props.connectionLabelEditRequest;
+    if (!request || request === memberConnectionLabelRequest.current) return;
+    memberConnectionLabelRequest.current = request;
+    const object = objectsById.current.get(request.object.id);
+    if (props.canEdit && props.selectedIds.length === 1 && props.selectedIds[0] === request.object.id
+      && object?.type === request.object.type && object.text === request.object.text && lineObject(object)) beginEditing(object);
+  }, [props.connectionLabelEditRequest, props.selectedIds, props.canEdit]);
 
   useEffect(() => {
     const request = connectorLabel?.request;

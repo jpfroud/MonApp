@@ -40,12 +40,13 @@ function focusColorControl(control: HTMLElement | null | undefined, preventScrol
   }
 }
 
-export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, target, propertyValue, externalTrigger, panelId }: {
+export function StickyColorControl({ activeColor, onChoose, disabled, open, setOpen, multiple = false, target, propertyValue, externalTrigger, panelId, label }: {
   activeColor: string | null;
   onChoose: (color: string) => void;
   disabled?: boolean;
   multiple?: boolean;
   target?: 'shape' | 'text' | 'stroke';
+  label?: string;
   open: boolean;
   setOpen: (open: boolean) => void;
   propertyValue?: string;
@@ -54,8 +55,8 @@ export function StickyColorControl({ activeColor, onChoose, disabled, open, setO
 }) {
   const inProperties = propertyValue !== undefined;
   const preventScroll = !inProperties && !externalTrigger;
-  const title = target === 'text' ? 'Couleur du texte' : target === 'stroke' ? 'Couleur du contour'
-    : inProperties ? 'Couleur' : target === 'shape' ? 'Couleur de remplissage' : multiple ? 'Couleur des post-it' : 'Couleur du post-it';
+  const title = label ?? (target === 'text' ? 'Couleur du texte' : target === 'stroke' ? 'Couleur du contour'
+    : inProperties ? 'Couleur' : target === 'shape' ? 'Couleur de remplissage' : multiple ? 'Couleur des post-it' : 'Couleur du post-it');
   const generatedId = useId();
   const id = panelId ?? generatedId;
   const customId = useId();

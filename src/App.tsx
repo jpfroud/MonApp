@@ -122,7 +122,7 @@ import { stickyClearFits, stickyClearIntent, stickyClearMessage, stickyClearOper
 import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
 import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, copyObjects, detachExternalLinks, matchesClipboardScene,
   readClipboardScene, selectionPlainText, writeClipboardScene, type ClipboardScene } from './clipboard';
-import { connectionLabelFontSize, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
+import { connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { readCanvasDockPlacement, readCanvasStartupPanel, readCanvasWheelMode, saveCanvasDockPlacement, saveCanvasStartupPanel, saveCanvasWheelMode } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
@@ -161,6 +161,7 @@ import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
 import { StickyAppearance } from './StickyAppearance';
 import { ShapeAppearance } from './ShapeAppearance';
+import { ConnectionAppearance, type ConnectionAppearancePatch } from './ConnectionAppearance';
 import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
 import { nextStickyX, type StickyAppearancePatch } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
@@ -2357,7 +2358,7 @@ type SelectionTextFormat = {
   apply: (format: BoardLabelTextFormat | null) => boolean | Promise<boolean>;
 };
 
-function SelectionFormatting({ object, color, paragraphInk, update, rememberColor, focusCanvas, formatText, labelFormat, textAlignment, textBackgroundControl, noteActions, noteSizeControls, noteAppearance, sketchAction, frameControls, menuAction, noteFills, typography, selectionKey }: {
+function SelectionFormatting({ object, color, paragraphInk, update, rememberColor, focusCanvas, formatText, labelFormat, textAlignment, textBackgroundControl, noteActions, noteSizeControls, noteAppearance, sketchAction, frameControls, menuAction, noteFills, typography, selectionKey, connection }: {
   object?: BoardObject;
   color: string;
   paragraphInk?: string;
@@ -2371,6 +2372,7 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
   noteActions?: ReactNode;
   noteSizeControls?: ReactNode;
   selectionKey: string;
+  connection?: { line: BoardObject; key: string; change: (patch: ConnectionAppearancePatch) => boolean; editLabel: () => void };
   noteAppearance?: Omit<ComponentProps<typeof StickyAppearance>, 'open' | 'setOpen'>;
   sketchAction?: ReactNode;
   frameControls?: ReactNode;
@@ -2391,9 +2393,9 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
   const formatId = useId();
   const formatTrigger = useRef<HTMLButtonElement>(null);
   const formatPanel = useRef<HTMLDivElement>(null);
-  type Details = 'color' | 'stroke' | 'appearance' | 'shape-style' | 'format';
+  type Details = 'color' | 'stroke' | 'appearance' | 'shape-style' | 'format' | 'line-style' | 'line-label' | 'line-ink';
   const detailsOwner = JSON.stringify([selectionKey, Boolean(noteFills || object && !object.locked && (object.type === 'sticky' || fillShape || paragraph)),
-    Boolean(noteAppearance), labelFormat?.key]);
+    Boolean(noteAppearance), labelFormat?.key, connection?.key]);
   const [details, setDetails] = useState<{ owner: string; kind: Details }>();
   const openDetails = details?.owner === detailsOwner ? details.kind : undefined;
   const formatOpen = openDetails === 'format';
@@ -2457,8 +2459,8 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
       if (!control.isConnected && document.activeElement === document.body) focusCanvas();
     });
   }, [focusCanvas]);
-  return <div ref={controls} className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${fillShape || paragraph ? ' selection-formatting--compact-color' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
-    aria-label={noteFills || typography || object && !object.locked ? 'Mise en forme de la sélection' : object ? 'Actions de la note verrouillée' : 'Commandes de la sélection'}
+  return <div ref={controls} className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${fillShape || paragraph || connection ? ' selection-formatting--compact-color' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
+    aria-label={noteFills || typography || connection || object && !object.locked ? 'Mise en forme de la sélection' : object ? 'Actions de la note verrouillée' : 'Commandes de la sélection'}
     aria-description={noteFills?.activeColor === null ? 'Les post-it sélectionnés ont des couleurs de fond différentes.' : undefined}
     onFocus={event => { focusedControl.current = event.target; }}
     onBlur={event => {
@@ -2490,6 +2492,22 @@ function SelectionFormatting({ object, color, paragraphInk, update, rememberColo
       }}/>}
     {fillShape && object && !object.locked && <ShapeAppearance key={detailsOwner} shape={object} change={update} showColor={!mindMapNode}
       open={openDetails === 'shape-style'} setOpen={open => showDetails('shape-style', open)}/>}
+    {connection && <Fragment key={connection.key}>
+      <StickyColorControl target="stroke" label="Couleur du trait" activeColor={canonicalFillColor(connection.line.stroke ?? connection.line.color ?? '#8065e9')}
+        open={openDetails === 'color'} setOpen={open => showDetails('color', open)}
+        onChoose={stroke => {
+          if (canonicalFillColor(connection.line.stroke ?? connection.line.color ?? '#8065e9') !== stroke) connection.change({ stroke });
+        }}/>
+      <ConnectionAppearance line={connection.line} mode="line" change={connection.change} editLabel={connection.editLabel}
+        open={openDetails === 'line-style'} setOpen={open => showDetails('line-style', open)}/>
+      <ConnectionAppearance line={connection.line} mode="label" change={connection.change} editLabel={connection.editLabel}
+        open={openDetails === 'line-label'} setOpen={open => showDetails('line-label', open)}/>
+      <StickyColorControl target="text" activeColor={canonicalFillColor(connectionLabelStyle(connection.line).color)}
+        open={openDetails === 'line-ink'} setOpen={open => showDetails('line-ink', open)}
+        onChoose={textColor => {
+          if (canonicalFillColor(connectionLabelStyle(connection.line).color) !== textColor) connection.change({ textColor });
+        }}/>
+    </Fragment>}
     {noteAppearance && <StickyAppearance {...noteAppearance} key={detailsOwner}
       open={openDetails === 'appearance'} setOpen={open => showDetails('appearance', open)}/>}
     {(typography || object && !object.locked) && <div className="selection-formatting__text">
@@ -3364,6 +3382,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const [scene, setScene] = useState<BoardScene>(() => ({ objects: initialSnapshot.objects }));
   const [richTextEditRequest, setRichTextEditRequest] = useState<{ id: string }>();
+  const [connectionLabelEditRequest, setConnectionLabelEditRequest] = useState<{ object: BoardObject; epoch: number }>();
   const [richTextWriting, setRichTextWriting] = useState(false);
   const [richCellWriting, setRichCellWriting] = useState(false);
   const richTextDraftDirty = useRef(false);
@@ -3459,6 +3478,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canvasOnlyTrigger = useRef<HTMLButtonElement>(null);
   const restoreCanvasControlsFocus = useRef(false);
   const selectionContext = useRef({ selectedIds, tool, panel });
+  const connectionSelectionEpoch = useRef(0);
   const contextWriteSession = useRef<symbol | undefined>(undefined);
   const tableCopyAttempt = useRef<TableIndependentCopyAttempt | undefined>(undefined);
   const tableCopyLookup = useRef<AbortController | undefined>(undefined);
@@ -5313,6 +5333,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               setStickyInformation(current => current?.id === objectId ? { ...current } : current);
             }
           }
+          if ((operation.kind !== 'update' || 'type' in operation.patch) && selectionContext.current.selectedIds.includes(objectId)) {
+            connectionSelectionEpoch.current++;
+          }
           if (operation.kind !== 'update') {
             for (const [sourceId, follower] of pendingGridStickyFollowers.current) {
               if (objectId === sourceId || objectId === follower.areaId || (objectId === follower.noteId && operation.kind === 'delete')) {
@@ -5663,6 +5686,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               invalidateProjection(state);
               state.revision = data.revision;
               state.lockHistory.reset(data.revision);
+              connectionSelectionEpoch.current++;
               for (const frameId of presenterDrafts.current.keys()) if (!state.objects.has(frameId)) presenterDrafts.current.delete(frameId);
             } else {
               const assignments = new Map<string, string>();
@@ -13962,6 +13986,42 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
   const formattingTarget = selected && canEdit && !selectedSyncedCopy && (selected.type === 'sticky'
     || !selected.locked && (selected.type === 'text' || isShape(selected))) ? selected : undefined;
+  const toolbarConnection = selected && isConnectionLine(selected) && !selected.cardDependency && !selected.locked && !selectedSyncedCopy
+    && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer
+    ? selected : undefined;
+  const connectionScope = sync.draftScope;
+  const connectionEpoch = connectionSelectionEpoch.current;
+  function currentToolbarConnection(source: BoardObject) {
+    const current = getProjectedObject(sync, source.id);
+    const pending = sync.pendingByObject.get(source.id);
+    if (selectionContext.current.selectedIds.length === 1 && selectionContext.current.selectedIds[0] === source.id
+      && selectionContext.current.tool === 'select' && connectionSelectionEpoch.current === connectionEpoch
+      && toolbarConnection === source && sync.ready && sync.writeAllowed && !sync.terminal && sync.draftScope === connectionScope
+      && socket.current?.readyState === WebSocket.OPEN
+      && !replication.current.revoked && !replication.current.renewingSession && checkOrganizationProof.current()
+      && !cursorChatPrivate.current && !liveBreakoutSession.current
+      && current?.type === source.type && !current.locked && !current.cardDependency && sync.objects.has(source.id)
+      && !linkedCopyIds.has(source.id) && !Array.from(pending?.values() ?? []).some(operation =>
+        operation.kind !== 'update' || 'type' in operation.patch || 'locked' in operation.patch)) return current;
+  }
+  const connectionFormatting = toolbarConnection && {
+    line: toolbarConnection,
+    key: JSON.stringify([board.id, connectionScope, toolbarConnection.id, connectionEpoch]),
+    change: (patch: ConnectionAppearancePatch) => {
+      const current = currentToolbarConnection(toolbarConnection);
+      // Another style field may have been confirmed before the new scene is painted.
+      // Compare only the field this command observed, preserving every independent edit.
+      if (!current || (Object.keys(patch) as Array<keyof ConnectionAppearancePatch>).some(field => current[field] !== toolbarConnection[field])) {
+        setNotice('Le réglage du connecteur a changé. Vérifiez sa valeur actuelle.'); return false;
+      }
+      return enqueue(newOperation({ kind: 'update', objectId: current.id, patch }));
+    },
+    editLabel: () => {
+      const current = currentToolbarConnection(toolbarConnection);
+      if (current && current.text === toolbarConnection.text) setConnectionLabelEditRequest({ object: toolbarConnection, epoch: connectionEpoch });
+      else setNotice('Attendez la confirmation du connecteur avant de modifier son libellé.');
+    },
+  };
   const textBackgroundTarget = selectedIds.length === 1 && isTextBackgroundTarget(formattingTarget) && sync.textBackgroundEdits
     && sync.ready && status === 'live' && !privateRoundActive && !breakoutSession && !navigationFrame
     && !presenting && !sharedPresentation && !presentationOffer ? formattingTarget : undefined;
@@ -14101,11 +14161,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return submitRichText(source.id, source.text, expectedLabelFormat, source.text, format).then(result => result === true);
     },
   } satisfies SelectionTextFormat : undefined;
-  const selectionToolbar = selectionToolbarEnabled && (focusToolbarNote || formattingTarget || toolbarFrame || selectionLock || singleShapeLock || cropToolbarImage || attachmentToolbar
+  const selectionToolbar = selectionToolbarEnabled && (focusToolbarNote || formattingTarget || toolbarConnection || toolbarFrame || selectionLock || singleShapeLock || cropToolbarImage || attachmentToolbar
     || canFormatStickySelection || selectedTagNotes || packingAvailable || alignmentAvailable || imageSizeAvailable || canvasTouchInput)
     && (!boardContext || boardContext.anchor)
     && <SelectionFormatting object={formattingTarget} color={color} paragraphInk={selectedParagraphInk} update={updateObject}
-      rememberColor={setColor} focusCanvas={focusBoardSurface}
+      rememberColor={setColor} focusCanvas={focusBoardSurface} connection={connectionFormatting}
       selectionKey={JSON.stringify([board.id, sync.draftScope, selectedIds])} noteActions={toolbarNoteActions} noteSizeControls={sizeSelectionActions ?? toolbarTextSize}
       formatText={canFormatObjectText(formattingTarget) ? () => setRichTextEditRequest({ id: formattingTarget.id }) : undefined}
       labelFormat={labelFormat}
@@ -14480,6 +14540,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           prepareGridStickyFollower={prepareGridStickyFollower}
           workshopCreation={{ drawing: workshopDrawingAllowed, shapes: workshopShapesAllowed, allows: workshopCreationAllowed }}
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
+          connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} color={color} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={workshopShapesAllowed ? addMindMapBranch : undefined} onSelection={onSelection} onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={removeSelected} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined}
           stickyResizeRevision={sync.stickyResizeBatches ? scene.observedRevision : undefined}
