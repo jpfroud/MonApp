@@ -8,8 +8,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkManagedRelease } from '../../scripts/managed-release-preflight.mjs';
-import { createStore, installVisitorHistoryV13Migration } from '../../server/store.mjs';
+import { createStore, installStickyReactionCounterMigration, installVisitorHistoryV13Migration } from '../../server/store.mjs';
 import { restoreFacilitatorLocksV1 } from '../../server/facilitator-locks.mjs';
+import { stickyReactionCounterContract, stickyReactionCounterObjects } from '../../server/sticky-reaction-counter-schema.mjs';
 import { organizationSsoPolicySchema, organizationSsoProfileFingerprint } from '../../server/organization-sso-policy.mjs';
 
 const manifestName = '.local/build-record/sha256.txt';
@@ -140,6 +141,44 @@ test('a V13 history database cannot pass a rollback profile that predates its co
   db.exec('CREATE TABLE board_visitor_note_history_v13 (id INTEGER)');
   assert.equal(f.inspect().safe, false);
   assert.equal(f.inspect().reason, 'visitor_history_v13_unsupported');
+});
+
+test('a volume with reaction counters requires an exact attested counter bridge for managed rollback', t => {
+  const f = fixture(t);
+  createStore(f.databasePath).close();
+  {
+    using db = new DatabaseSync(f.databasePath);
+    installStickyReactionCounterMigration(db);
+  }
+  const baseFiles = ['server/facilitator-locks.mjs', 'server/facilitator-lock-contract.mjs', 'scripts/prepare-facilitator-lock-return.mjs',
+    'scripts/managed-release-preflight.mjs'];
+  for (const file of baseFiles) f.write(file, file);
+  const manifestWith = files => f.manifest(files.map(file => digest(file) + '  ' + file).join('\n') + '\n');
+  const baseProfile = { sso: ssoRegistryV1, facilitatorLock: 'sqlite-v2' };
+  const profile = { ...baseProfile, stickyReactionCounters: stickyReactionCounterContract };
+  f.approve(manifestWith(baseFiles), { ...profile, facilitatorLock: 'sqlite-v1' });
+  assert.equal(f.inspect().reason, 'invalid_registry');
+  f.approve(manifestWith(baseFiles), baseProfile);
+  assert.equal(f.inspect().reason, 'sticky_reaction_counter_unsupported');
+  f.approve(manifestWith(baseFiles), profile);
+  assert.equal(f.inspect().reason, 'sticky_reaction_counter_contract_mismatch');
+  const files = [...baseFiles, 'server/sticky-reaction-counter-schema.mjs', 'server/store.mjs'];
+  for (const file of files.slice(baseFiles.length)) f.write(file, file);
+  f.approve(manifestWith(files), profile);
+  assert.equal(f.inspect().reason, 'sticky_reaction_counter_offline_attestation_required');
+  {
+    using db = new DatabaseSync(f.databasePath);
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE');
+  }
+  const inspectStopped = () => f.inspect({ stoppedDatabaseSha256: digest(readFileSync(f.databasePath)) });
+  const report = inspectStopped();
+  assert.equal(report.safe, true, JSON.stringify(report));
+  assert.equal(report.stickyReactionCounterSchema, stickyReactionCounterContract);
+  {
+    using db = new DatabaseSync(f.databasePath);
+    db.exec(`DROP TRIGGER ${stickyReactionCounterObjects[1]}`);
+  }
+  assert.equal(inspectStopped().reason, 'sticky_reaction_counter_invalid');
 });
 
 test('the attested tags V13 bridge can read exact schemas while an older or incomplete profile is refused', t => {

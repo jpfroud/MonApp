@@ -8,6 +8,8 @@ import { inspectFacilitatorLocks } from '../server/facilitator-locks.mjs';
 import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3 } from '../server/facilitator-lock-contract.mjs';
 import { openOrganizationSsoPolicyRegistry } from '../server/organization-sso-policy.mjs';
 import { inspectVisitorHistoryV13Objects, visitorTagsHistoryContract } from '../server/visitor-note-history.mjs';
+import { inspectStickyReactionCounterObjects, stickyReactionCounterContract, stickyReactionIncarnationsCurrent } from '../server/sticky-reaction-counter-schema.mjs';
+import { accountColorPaletteSchema } from '../server/account-color-palette-schema.mjs';
 
 const scope = 'managed-release-preflight';
 const manifestPath = '.local/build-record/sha256.txt';
@@ -52,8 +54,10 @@ function releaseProfile(value) {
   if (supportedContracts.has(value)) return { sso: value, facilitatorLock: null, visitorHistory: null };
   if (!value || typeof value !== 'object' || Array.isArray(value)
       || !supportedContracts.has(value.sso) || !facilitatorLockContracts.has(value.facilitatorLock)
-      || Object.keys(value).some(key => !['sso', 'facilitatorLock', 'visitorHistory'].includes(key))
-      || (Object.hasOwn(value, 'visitorHistory') && value.visitorHistory !== visitorTagsHistoryContract)) deny('invalid_registry');
+      || Object.keys(value).some(key => !['sso', 'facilitatorLock', 'visitorHistory', 'stickyReactionCounters'].includes(key))
+      || (Object.hasOwn(value, 'visitorHistory') && value.visitorHistory !== visitorTagsHistoryContract)
+      || (Object.hasOwn(value, 'stickyReactionCounters') && (value.stickyReactionCounters !== stickyReactionCounterContract
+        || ![facilitatorLockV2, facilitatorLockV3].includes(value.facilitatorLock)))) deny('invalid_registry');
   return { ...value, visitorHistory: value.visitorHistory ?? null };
 }
 
@@ -245,6 +249,11 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
       if (files.some(file => !expected.has(file))) deny('visitor_history_contract_mismatch');
       report.visitorHistoryContract = profile.visitorHistory;
     }
+    if (profile.stickyReactionCounters) {
+      const files = ['server/sticky-reaction-counter-schema.mjs', 'server/store.mjs', 'scripts/managed-release-preflight.mjs'];
+      if (files.some(file => !expected.has(file))) deny('sticky_reaction_counter_contract_mismatch');
+      report.stickyReactionCounterContract = profile.stickyReactionCounters;
+    }
 
     stage = 'invalid_database';
     if (!lstatSync(databasePath).isFile()) deny(stage);
@@ -268,12 +277,23 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
         if (unsupported) deny('visitor_history_v13_unsupported');
         report.visitorHistorySchema = visitorTagsHistoryContract;
       }
+      const reactionCounters = inspectStickyReactionCounterObjects(db);
+      if (reactionCounters !== 'absent') {
+        if (profile.stickyReactionCounters !== stickyReactionCounterContract) deny('sticky_reaction_counter_unsupported');
+        const palette = db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'account_color_palettes' AND type = 'table'").get();
+        const expectedPalette = accountColorPaletteSchema.trim().replace(/^CREATE TABLE IF NOT EXISTS /u, 'CREATE TABLE ').replace(/;$/u, '');
+        if (reactionCounters !== stickyReactionCounterContract || palette?.sql !== expectedPalette
+          || db.prepare('PRAGMA user_version').get().user_version !== 0 || !stickyReactionIncarnationsCurrent(db, true)) deny('sticky_reaction_counter_invalid');
+        if (!offline) deny('sticky_reaction_counter_offline_attestation_required');
+        report.stickyReactionCounterSchema = reactionCounters;
+      }
       report.policyState = databasePolicy(db, profile.sso);
       try { locks = inspectFacilitatorLocks(db); }
       catch (error) {
         if (error.code === 'unknown_facilitator_lock_state') deny(error.code);
         throw error;
       }
+      if (report.stickyReactionCounterSchema && ![facilitatorLockV2, facilitatorLockV3].includes(locks.contract)) deny('sticky_reaction_counter_invalid');
     } finally { db.close(); }
     if (offline) {
       offline.verify();

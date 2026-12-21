@@ -9,6 +9,8 @@ import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, co
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { prepareCompetingWrites, visitorHistoryV13Table, visitorHistoryV13Trigger, visitorNoteHistoryV13Schema } from './visitor-note-history.mjs';
+import { stickyReactionCounterObjects, stickyReactionCounterSchema, stickyReactionCounterSchemaIncrement,
+  stickyReactionIncarnationsCurrent } from './sticky-reaction-counter-schema.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
 import { createWorkshopTools, hasWorkshopMixedTypes, initializeWorkshopTools, isWorkshopCopySource,
   isWorkshopMixedCopySource, workshopToolRestriction } from './workshop-tools.mjs';
@@ -449,6 +451,11 @@ function schemaDefinition(db) {
     WHERE sql IS NOT NULL AND name NOT IN ('sqlite_stat1', 'sqlite_stat4') ORDER BY type, name`).all());
 }
 
+function hasReactionCounterObjects(db) {
+  const placeholders = stickyReactionCounterObjects.map(() => '?').join(', ');
+  return Boolean(db.prepare(`SELECT 1 FROM sqlite_schema WHERE lower(name) IN (${placeholders}) LIMIT 1`).get(...stickyReactionCounterObjects));
+}
+
 function runTransaction(db, work, mode = 'IMMEDIATE') {
   db.exec(`BEGIN ${mode}`);
   try {
@@ -517,22 +524,50 @@ function installSchema(db, transaction, audienceQuizRankingEnabled) {
   db.exec(boardInviteSchema);
 }
 
+const rollingSchemaIncrements = { hasPalette: 1, hasV3: 2, hasV13: 2, hasReactionCounters: stickyReactionCounterSchemaIncrement };
+const rollingSchemaFeatures = Object.keys(rollingSchemaIncrements);
+
 function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
   const reference = new DatabaseSync(':memory:');
   try {
     installSchema(reference, work => runTransaction(reference, work), audienceQuizRankingEnabled);
     if (includeOrganizationSso) reference.exec(organizationSsoPolicySchema);
-    const legacySchema = schemaDefinition(reference);
+    const variants = [];
+    function capture(hasPalette, hasV3 = false, hasV13 = false) {
+      const features = { hasPalette, hasV3, hasV13, hasReactionCounters: false };
+      variants.push({ ...features, definition: schemaDefinition(reference) });
+      if (!hasPalette) return;
+      reference.exec('SAVEPOINT reaction_counter_reference');
+      try {
+        reference.exec(stickyReactionCounterSchema);
+        variants.push({ ...features, hasReactionCounters: true, definition: schemaDefinition(reference) });
+      } finally {
+        reference.exec('ROLLBACK TO reaction_counter_reference; RELEASE reaction_counter_reference');
+      }
+    }
+    capture(false);
     reference.exec(accountColorPaletteSchema);
-    const paletteSchema = schemaDefinition(reference);
+    capture(true);
     // Build exact references in memory; neither optional contract is installed by service startup.
     reference.exec(visitorNoteHistoryV13Schema);
-    const visitorV13Schema = schemaDefinition(reference);
+    capture(true, false, true);
     reference.exec(`DROP TRIGGER facilitator_lock_claim_checked;\n${facilitatorLockClaimSchema(facilitatorLockV3)}`);
-    const combinedSchema = schemaDefinition(reference);
+    capture(true, true, true);
     reference.exec(`DROP TRIGGER ${visitorHistoryV13Trigger}; DROP TABLE ${visitorHistoryV13Table};`);
-    return { legacySchema, paletteSchema, facilitatorV3Schema: schemaDefinition(reference), visitorV13Schema, combinedSchema };
+    capture(true, true);
+    return variants;
   } finally { reference.close(); }
+}
+
+function schemaWithFeature(variants, current, feature) {
+  const expected = variants.find(candidate => rollingSchemaFeatures.every(key => candidate[key] === (key === feature || current[key])));
+  if (!expected) throw rollingSchemaError();
+  return expected.definition;
+}
+
+function requireFacilitatorSchemaContract(db, variant) {
+  const { contract } = inspectFacilitatorLocks(db);
+  if (contract !== (variant.hasV3 ? facilitatorLockV3 : facilitatorLockV2)) throw rollingSchemaError();
 }
 
 // Only the explicit maintenance command calls this operation on the shared database.
@@ -540,36 +575,41 @@ function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationS
 function inspectExactMigrationSchema(db, requireWal) {
   const organizationSso = openOrganizationSsoPolicyRegistry(db, { allowEnforced: true, includeDisabled: true });
   const ranking = Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name = 'board_presentation_quiz_guest_run_uses'").get());
-  const schemas = expectedRollingSchemas(ranking, Boolean(organizationSso));
+  const variants = expectedRollingSchemas(ranking, Boolean(organizationSso));
   const installed = schemaDefinition(db);
+  const current = variants.find(variant => variant.definition === installed);
   if ((requireWal && db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal')
     || db.prepare('PRAGMA user_version').get().user_version !== 0
-    || !Object.values(schemas).includes(installed)) throw rollingSchemaError();
-  return { installed, ...schemas };
+    || !current) throw rollingSchemaError();
+  return { variants, current };
 }
 
 export function inspectAccountColorPaletteMigration(db, { requireWal = true } = {}) {
-  const { installed, legacySchema, paletteSchema } = inspectExactMigrationSchema(db, requireWal);
-  return { hasPalette: installed !== legacySchema, paletteSchema };
+  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
+  const legacy = variants.find(variant => !variant.hasPalette);
+  return { hasPalette: current.hasPalette, paletteSchema: schemaWithFeature(variants, legacy, 'hasPalette') };
 }
 
 export function inspectFacilitatorV3Migration(db, { requireWal = true } = {}) {
-  const { installed, legacySchema, facilitatorV3Schema, visitorV13Schema, combinedSchema } = inspectExactMigrationSchema(db, requireWal);
-  if (installed === legacySchema) throw rollingSchemaError();
-  const hasV3 = installed === facilitatorV3Schema || installed === combinedSchema;
-  const { contract } = inspectFacilitatorLocks(db);
-  if (contract !== (hasV3 ? facilitatorLockV3 : facilitatorLockV2)) throw rollingSchemaError();
-  return { hasV3, facilitatorV3Schema: installed === visitorV13Schema || installed === combinedSchema ? combinedSchema : facilitatorV3Schema };
+  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
+  if (!current.hasPalette) throw rollingSchemaError();
+  requireFacilitatorSchemaContract(db, current);
+  return { hasV3: current.hasV3, facilitatorV3Schema: schemaWithFeature(variants, current, 'hasV3') };
 }
 
 export function inspectVisitorHistoryV13Migration(db, { requireWal = true } = {}) {
-  const { installed, legacySchema, facilitatorV3Schema, visitorV13Schema, combinedSchema } = inspectExactMigrationSchema(db, requireWal);
-  if (installed === legacySchema) throw rollingSchemaError();
-  const hasV3 = installed === facilitatorV3Schema || installed === combinedSchema;
-  const hasV13 = installed === visitorV13Schema || installed === combinedSchema;
-  const { contract } = inspectFacilitatorLocks(db);
-  if (contract !== (hasV3 ? facilitatorLockV3 : facilitatorLockV2)) throw rollingSchemaError();
-  return { hasV13, visitorV13Schema: hasV3 ? combinedSchema : visitorV13Schema };
+  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
+  if (!current.hasPalette) throw rollingSchemaError();
+  requireFacilitatorSchemaContract(db, current);
+  return { hasV13: current.hasV13, visitorV13Schema: schemaWithFeature(variants, current, 'hasV13') };
+}
+
+export function inspectStickyReactionCounterMigration(db, { requireWal = true } = {}) {
+  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
+  if (!current.hasPalette) throw rollingSchemaError();
+  requireFacilitatorSchemaContract(db, current);
+  requireReactionIncarnations(db, current.hasReactionCounters);
+  return { hasReactionCounters: current.hasReactionCounters, reactionCounterSchema: schemaWithFeature(variants, current, 'hasReactionCounters') };
 }
 
 function requireMigrationIntegrity(db) {
@@ -577,6 +617,29 @@ function requireMigrationIntegrity(db) {
   if (integrity.length !== 1 || integrity[0].quick_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
     throw Object.assign(new Error('La base SQLite ne passe pas le contrôle d’intégrité.'), { code: 'sqlite_integrity_failed' });
   }
+}
+
+function requireReactionIncarnations(db, includeCounters) {
+  // Foreign keys establish the object identity; its active generation and type
+  // are separate invariants of reaction history.
+  if (!stickyReactionIncarnationsCurrent(db, includeCounters)) {
+    throw Object.assign(new Error('Une réaction appartient à une incarnation de note inactive.'), { code: 'sqlite_integrity_failed' });
+  }
+}
+
+// Future maintenance building block. The transition service never calls it.
+export function installStickyReactionCounterMigration(db) {
+  return runTransaction(db, () => {
+    const { hasReactionCounters, reactionCounterSchema } = inspectStickyReactionCounterMigration(db);
+    requireMigrationIntegrity(db);
+    if (hasReactionCounters) return false;
+    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
+    db.exec(stickyReactionCounterSchema);
+    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + stickyReactionCounterSchemaIncrement
+      || schemaDefinition(db) !== reactionCounterSchema) throw rollingSchemaError();
+    requireMigrationIntegrity(db);
+    return true;
+  });
 }
 
 export function installFacilitatorV3Migration(db) {
@@ -656,6 +719,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let checkRollingVersion;
   let facilitatorV3Generation;
   let visitorV13Generation;
+  let reactionCounterGeneration;
 
   try {
     if (rolling) db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}; PRAGMA foreign_keys = ON;
@@ -671,38 +735,37 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (readGrantSsoPolicies?.hasEnforcedPolicies) ssoRegistry = readGrantSsoPolicies;
     if (rolling) {
       // Only a private in-memory database may run migrations during a handover.
-      const schemas = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
-      const { legacySchema, paletteSchema, facilitatorV3Schema, visitorV13Schema, combinedSchema } = schemas;
+      const variants = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
       transaction(() => {
         const installedSchema = schemaDefinition(db);
-        if (db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal'
-          || !Object.values(schemas).includes(installedSchema)) throw rollingSchemaError();
+        let accepted = variants.find(variant => variant.definition === installedSchema);
+        if (db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal' || !accepted) throw rollingSchemaError();
         const schemaVersion = db.prepare('PRAGMA schema_version');
         const userVersion = db.prepare('PRAGMA user_version');
         let expected = schemaVersion.get().schema_version;
-        let accepted = installedSchema;
-        function recognize(schema, generation) {
-          const hasV3 = schema === facilitatorV3Schema || schema === combinedSchema;
-          const hasV13 = schema === visitorV13Schema || schema === combinedSchema;
-          if (hasV3 || hasV13) inspectFacilitatorLocks(db);
-          if (hasV3) facilitatorV3Generation = generation;
-          if (hasV13) visitorV13Generation = generation;
+        function recognize(variant, generation) {
+          if (variant.hasV3 || variant.hasV13 || variant.hasReactionCounters) requireFacilitatorSchemaContract(db, variant);
+          if (variant.hasV3) facilitatorV3Generation = generation;
+          if (variant.hasV13) visitorV13Generation = generation;
+          if (variant.hasReactionCounters) {
+            requireReactionIncarnations(db, true);
+            reactionCounterGeneration = generation;
+          }
         }
         recognize(accepted, expected);
-        const transitions = new Map([
-          [legacySchema, [[paletteSchema, 1]]],
-          [paletteSchema, [[facilitatorV3Schema, 2], [visitorV13Schema, 2]]],
-          [facilitatorV3Schema, [[combinedSchema, 2]]],
-          [visitorV13Schema, [[combinedSchema, 2]]],
-        ]);
         checkRollingVersion = () => {
           if (userVersion.get().user_version !== 0) throw rollingSchemaError();
           const current = schemaVersion.get().schema_version;
           if (current === expected) return;
-          // Each migration must be observed separately. Both contracts require the palette first.
-          const candidates = transitions.get(accepted)?.filter(([, increment]) => current === expected + increment);
-          const target = candidates?.length && schemaDefinition(db);
-          if (!target || !candidates.some(([schema]) => target === schema)) throw rollingSchemaError();
+          // Each migration must be observed separately. The optional contracts
+          // require the palette first and cannot be removed or combined in one generation jump.
+          const candidates = variants.filter(variant => {
+            const changed = rollingSchemaFeatures.filter(feature => accepted[feature] !== variant[feature]);
+            return changed.length === 1 && variant[changed[0]] && current === expected + rollingSchemaIncrements[changed[0]];
+          });
+          const definition = candidates.length && schemaDefinition(db);
+          const target = candidates.find(variant => variant.definition === definition);
+          if (!target) throw rollingSchemaError();
           recognize(target, current);
           expected = current;
           accepted = target;
@@ -712,17 +775,34 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     } else {
       const facilitatorV3 = inspectFacilitatorLocks(db).contract === facilitatorLockV3;
       const visitorV13 = Boolean(db.prepare('SELECT 1 FROM sqlite_schema WHERE lower(name) IN (?, ?) LIMIT 1').get(visitorHistoryV13Table, visitorHistoryV13Trigger));
-      if (facilitatorV3 || visitorV13) {
+      const reactionCounters = hasReactionCounterObjects(db);
+      if (facilitatorV3 || visitorV13 || reactionCounters) {
         // Do not repair a migrated database or silently replace its guards with older definitions.
-        const { facilitatorV3Schema, visitorV13Schema, combinedSchema } = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
-        const expected = facilitatorV3 && visitorV13 ? combinedSchema : facilitatorV3 ? facilitatorV3Schema : visitorV13Schema;
-        if (db.prepare('PRAGMA user_version').get().user_version !== 0 || schemaDefinition(db) !== expected) throw rollingSchemaError();
+        const variants = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
+        const installed = schemaDefinition(db);
+        const variant = variants.find(candidate => candidate.definition === installed);
+        if (db.prepare('PRAGMA user_version').get().user_version !== 0 || !variant
+          || variant.hasV3 !== facilitatorV3 || variant.hasV13 !== visitorV13 || variant.hasReactionCounters !== reactionCounters) throw rollingSchemaError();
         const generation = db.prepare('PRAGMA schema_version').get().schema_version;
         if (facilitatorV3) facilitatorV3Generation = generation;
         if (visitorV13) visitorV13Generation = generation;
+        if (reactionCounters) {
+          requireReactionIncarnations(db, true);
+          reactionCounterGeneration = generation;
+        }
       }
       installSchema(db, transaction, audienceQuizRankingEnabled);
       transaction(() => installAccountColorPaletteTable(db));
+      if (reactionCounterGeneration !== undefined) {
+        const schemaVersion = db.prepare('PRAGMA schema_version');
+        const userVersion = db.prepare('PRAGMA user_version');
+        // A classic process may serve the already migrated volume, but it must
+        // never keep writing after a subsequent physical change removes a counter trigger.
+        checkRollingVersion = () => {
+          if (userVersion.get().user_version !== 0 || schemaVersion.get().schema_version !== reactionCounterGeneration) throw rollingSchemaError();
+        };
+        checkRollingVersion();
+      }
     }
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
@@ -948,6 +1028,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (visitorV13Generation === undefined && !present) return false;
     if (!present || visitorV13Generation === undefined || db.prepare('PRAGMA user_version').get().user_version !== 0
       || db.prepare('PRAGMA schema_version').get().schema_version !== visitorV13Generation) throw rollingSchemaError();
+    return true;
+  }
+
+  function stickyReactionCountersAvailable() {
+    const present = hasReactionCounterObjects(db);
+    if (reactionCounterGeneration === undefined && !present) return false;
+    if (!present || reactionCounterGeneration === undefined || db.prepare('PRAGMA user_version').get().user_version !== 0
+      || db.prepare('PRAGMA schema_version').get().schema_version !== reactionCounterGeneration) throw rollingSchemaError();
     return true;
   }
 
@@ -5152,6 +5240,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return runTransaction(db, () => {
           checkRollingVersion?.();
           visitorHistoryV13Available();
+          stickyReactionCountersAvailable();
           db.prepare('SELECT id FROM boards LIMIT 1').get();
           return true;
         });
