@@ -4271,6 +4271,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [sync]);
   const { syncedCopies, linkedCopyIds, sources: syncedCopySources, projectionDeadline: linkedProjectionDeadline,
     projectionWallDeadline: linkedProjectionWallDeadline, textFormatsOmitted: linkedFormatsOmitted, getSource: getSyncedCopySource,
+    cellLinkWitness: linkedCellLinkWitness, cellLinkDestination: syncedCellLinkDestination,
     refresh: refreshSyncedCopies, clear: clearSyncedCopies, retire: retireSyncedCopy } = useSyncedBoardCopies(board.id, user.id, board.role,
     !!board.hasSyncedCopies && status === 'live' && !accessLost && !loggingOut, allowSyncedCopy);
   const retireSyncedObject = useCallback((id: string) => {
@@ -10556,6 +10557,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || (link.start === range.start && link.end === range.end && link.href === range.href));
   }, [accessLost, sync]);
 
+  const linkedCellLinkDestination = useCallback<NonNullable<CanvasProps['linkedCellLinkDestination']>>((id, content, link) => {
+    if (accessLost || logoutPending.current || replication.current.revoked || !sync.ready || sync.terminal
+      || cursorChatPrivate.current || breakoutNavigation.current) return;
+    return syncedCellLinkDestination(id, content, link);
+  }, [accessLost, sync, syncedCellLinkDestination]);
+
   function authorizeCellLink(objectId: string, cell: TableRichCellIdentity, range?: CanvasTextLinkRange) {
     if (accessLost || logoutPending.current || replication.current.revoked || !sync.ready || sync.terminal
       || cursorChatPrivate.current || breakoutNavigation.current || !sync.richTextCellLinks || !checkOrganizationProof.current()) return false;
@@ -14744,6 +14751,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           richTextLinks={sync.richTextLinks}
           richTextShapeLabels={supportsShapeLabels(sync)}
           authorizeTextLink={authorizeTextLink}
+          linkedCellLinkWitness={linkedCellLinkWitness}
+          linkedCellLinkDestination={linkedCellLinkDestination}
           authorizeTextClipboardCopy={authorizeTextClipboardCopy}
           textStyleClipboard={richTextScope && canReplicateSelection ? { hasStyle: Boolean(textStyleClipboard),
             copy: copySelectionTextStyle, read: readSelectionTextStyle } : undefined}

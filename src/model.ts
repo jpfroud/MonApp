@@ -541,6 +541,7 @@ export type CanvasNoteGeneration = number | { readonly operationId: string };
 export type CanvasSelectionFocusRequest = { target: HTMLButtonElement; source: Element | null };
 export type StickyContinuationSource = { generation: CanvasNoteGeneration; epoch: symbol };
 export type CanvasTextLinkRange = { start: number; end: number; href: string };
+export type LinkedCellLink = CanvasTextLinkRange & { row: number; column: number; frame?: number; label: string };
 export type BoardRichTextLabelType = 'sticky' | 'text' | 'rect' | 'ellipse';
 export type StickyGeometry = { w: number; h: number; shape?: 'ellipse' };
 
@@ -572,6 +573,8 @@ export interface CanvasProps {
   richTextLinks?: boolean;
   richTextShapeLabels?: boolean;
   authorizeTextLink?: (objectId: string, range?: CanvasTextLinkRange) => boolean;
+  linkedCellLinkWitness?: string;
+  linkedCellLinkDestination?: (objectId: string, content: SyncedCopyContent, link: LinkedCellLink) => string | undefined;
   authorizeTextClipboardCopy?: () => boolean;
   textStyleClipboard?: {
     hasStyle: boolean;

@@ -1,13 +1,14 @@
 import { isConnectionLine } from './connection-line.ts';
-import { boardRichTextLimits, normalizeEditableLabelFormat } from '../server/board-rich-text.mjs';
+import { boardRichTextLimits, normalizeEditableLabelFormat, readBoardRichTextLinks } from '../server/board-rich-text.mjs';
 import { normalizeStickySketch } from '../server/sticky-sketch.mjs';
 import { parseTableText } from '../server/table-text.mjs';
-import type { BoardObject, SyncedFrameCellTextFormat, SyncedFrameItem, SyncedFramePreview } from './model.ts';
+import type { BoardObject, LinkedCellLink, SyncedCopyContent, SyncedFrameCellTextFormat, SyncedFrameItem, SyncedFramePreview } from './model.ts';
 
-export type FrameProjectionVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export type FrameProjectionVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
 export function previousSyncedFrameProjection(status: number, version: FrameProjectionVersion): FrameProjectionVersion | undefined {
   if (status !== 400) return;
+  if (version === 9) return 8;
   if (version === 8) return 7;
   if (version === 7) return 6;
   if (version === 6) return 5;
@@ -44,7 +45,7 @@ export function readSyncedFrameSketches(input: unknown, items: readonly SyncedFr
 
 const invalidTableFormats = () => new Error('Formats de cellules de la copie liée invalides.');
 
-export function readSyncedTableCellFormats(input: readonly SyncedFrameCellTextFormat[] | undefined, tableText: string | undefined) {
+export function readSyncedTableCellFormats(input: readonly SyncedFrameCellTextFormat[] | undefined, tableText: string | undefined, links = false) {
   if (!Array.isArray(input) || !input.length || input.length > boardRichTextLimits.cells) throw invalidTableFormats();
   const rows = parseTableText(tableText);
   const addresses = new Set<string>();
@@ -57,7 +58,7 @@ export function readSyncedTableCellFormats(input: readonly SyncedFrameCellTextFo
     const address = `${cell.row}:${cell.column}`;
     if (text === undefined || addresses.has(address)) throw invalidTableFormats();
     addresses.add(address);
-    const format = normalizeEditableLabelFormat(cell.format, text, { lists: true });
+    const format = normalizeEditableLabelFormat(cell.format, text, { lists: true, links });
     if (!format) throw invalidTableFormats();
     return { row: cell.row, column: cell.column, format };
   });
@@ -67,14 +68,34 @@ export function syncedCellFormatMap(cells: readonly SyncedFrameCellTextFormat[])
   return new Map(cells.map(({ row, column, format }) => [`${row}:${column}`, format]));
 }
 
-export function readSyncedFrameTableFormats(input: SyncedFramePreview['tableTextFormats'], items: readonly SyncedFrameItem[]) {
+export function linkedCellLinks(content: SyncedCopyContent): LinkedCellLink[] {
+  if (content.opacity === 0) return [];
+  function links(text: string | undefined, formats: readonly SyncedFrameCellTextFormat[] | undefined, frame?: number) {
+    if (!formats?.length) return [];
+    const rows = parseTableText(text);
+    return formats.flatMap(({ row, column, format }) => {
+      const value = rows[row]?.[column];
+      return typeof value === 'string' ? readBoardRichTextLinks(value, format).map(link => ({ ...link, row, column,
+        ...(frame !== undefined && { frame }) })) : [];
+    });
+  }
+  if (content.type === 'table') return links(content.text, content.tableTextFormats);
+  if (content.type !== 'frame') return [];
+  const { framePreview } = content;
+  return framePreview.tableTextFormats?.flatMap(({ index, cells }) => {
+    const item = framePreview.objects?.[index];
+    return item?.type === 'table' && item.opacity !== 0 ? links(item.text, cells, index) : [];
+  }) ?? [];
+}
+
+export function readSyncedFrameTableFormats(input: SyncedFramePreview['tableTextFormats'], items: readonly SyncedFrameItem[], links = false) {
   if (!Array.isArray(input) || !input.length || input.length > items.length) throw invalidTableFormats();
   const tables = new Set<number>();
   return input.map(entry => {
     if (!entry || Object.keys(entry).length !== 2 || !Object.hasOwn(entry, 'index') || !Object.hasOwn(entry, 'cells')
       || !Number.isSafeInteger(entry.index) || items[entry.index]?.type !== 'table' || tables.has(entry.index)) throw invalidTableFormats();
     tables.add(entry.index);
-    return { index: entry.index, cells: readSyncedTableCellFormats(entry.cells, items[entry.index].text) };
+    return { index: entry.index, cells: readSyncedTableCellFormats(entry.cells, items[entry.index].text, links) };
   });
 }
 

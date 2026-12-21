@@ -164,6 +164,24 @@ export function hasRichTextLinks(format) {
   return Boolean(format?.label?.runs?.some(run => run.link !== undefined));
 }
 
+export function readBoardRichTextLinks(text, format) {
+  const basis = text.replace(/\r\n?/gu, '\n');
+  if (format?.label.basis !== basis) return [];
+  const links = [];
+  for (const { start, end, link } of format.label.runs ?? []) {
+    const href = normalizeObjectLink(link);
+    if (!href || start < 0 || end <= start || end > basis.length) continue;
+    const previous = links.at(-1);
+    if (previous?.href === href && previous.end === start) {
+      previous.end = end;
+      previous.label = basis.slice(previous.start, end);
+    } else {
+      links.push({ start, end, href, label: basis.slice(start, end) });
+    }
+  }
+  return links;
+}
+
 export function normalizeEditableLabelFormat(input, text, { lists = false, links = false } = {}) {
   if (text !== null && (typeof text !== 'string' || /\p{Cs}/u.test(text))) throw invalid('Texte invalide.');
   const format = normalizeBoardTextFormat(input, { kind: 'label', text: text ?? '' });

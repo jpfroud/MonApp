@@ -6031,7 +6031,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
               }
             }
           }
-          const includeScalarSketches = frameVersion === '8';
+          const includeCellLinks = frameVersion === '9' && includeTextFormats;
+          const includeScalarSketches = frameVersion === '8' || frameVersion === '9';
           const visible = rows.map(row => {
             const { id, sourceBoardId } = row;
             if (!row.sourceAvailable) return { id, origin: null };
@@ -6041,7 +6042,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             // Formats and direct sketches can change without altering the historical scalar projection.
             const version = includeTextFormats || includeScalarSketches || row.sourceVersion === null
               ? ['board', revision] : ['scalar', row.sourceVersion];
-            return { id, origin: accessScope, version, sourceBoardId, sourceObjectId: row.sourceObjectId, generation: row.sourceGeneration };
+            return { id, origin: accessScope, version, sourceBoardId, sourceObjectId: row.sourceObjectId, generation: row.sourceGeneration,
+              ...(includeCellLinks && { targetGeneration: row.targetGeneration }) };
           });
           const includeScalarTableFormats = (includeScalarSketches || frameVersion === '7') && includeTextFormats;
           const includeTableFormats = includeScalarTableFormats || frameVersion === '6' && includeTextFormats;
@@ -6049,7 +6051,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const framePatterns = includeSketches || frameVersion === '4';
           const rankIds = framePatterns || frameVersion === '3';
           const drawings = rankIds || frameVersion === '2';
-          const variant = includeScalarSketches ? 'linked-copy-projection/frames-v8'
+          const variant = frameVersion === '9' ? 'linked-copy-projection/frames-v9' : includeScalarSketches ? 'linked-copy-projection/frames-v8'
             : frameVersion === '7' ? 'linked-copy-projection/frames-v7'
             : frameVersion === '6' ? 'linked-copy-projection/frames-v6'
             : includeSketches ? 'linked-copy-projection/frames-v5'
@@ -6057,7 +6059,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             : frameVersion ? 'linked-copy-projection/frames' : compact ? 'linked-copy-projection/compact' : 'linked-copy-projection/v1';
           const basis = [includeTextFormats ? `${variant}/text-formats-v1` : variant,
             userId, boardId, board.role, board.draft_scope, board.organization_id, visible];
-          const digest = createHmac('sha256', syncedCopyValidatorKey).update(JSON.stringify(basis)).digest('hex');
+          // A v9 link opened as a navigation can reach a different server sharing the session database.
+          // Bind its witness to the current session on all replicas; historical cache validators stay unchanged.
+          const validatorKey = includeCellLinks && principal?.sessionHash || syncedCopyValidatorKey;
+          const digest = createHmac('sha256', validatorKey).update(JSON.stringify(basis)).digest('hex');
           const etag = `"linked-${digest}"`;
           if (validator === etag) return { etag, ...(ssoLease && { ssoLease }) };
           const originsWithContent = new Map();
@@ -6115,7 +6120,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const room = sketches?.length ? attachSyncedFrameSketches(sketches, availableForSketches, boardSyncedCopies.sourcePayload)
             : availableForSketches;
           const readTableCells = (id, objectId, generation, text) => {
-            const format = projectTableRichCellFormat(boardRichCells.read(id, objectId, generation), { cellLists: true });
+            const format = projectTableRichCellFormat(boardRichCells.read(id, objectId, generation), { cellLists: true, cellLinks: includeCellLinks });
             if (!format) return null;
             const { fields, rowLayout } = tableFields.read(id, objectId, generation, text);
             return format.cells.flatMap(({ rowId, columnId, format: label }) => {

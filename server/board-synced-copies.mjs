@@ -1,4 +1,5 @@
 import { normalizeTableFieldState } from './table-field-data.mjs';
+import { readBoardRichTextLinks } from './board-rich-text.mjs';
 import { normalizeStickySketch } from './sticky-sketch.mjs';
 import { isPortableTableText, parseTableText, serializeTableText, tableTextLimit } from './table-text.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, isRecord, RequestError, requireRecord } from './validation.mjs';
@@ -139,6 +140,43 @@ export function syncedCopyInput(raw) {
     x: coordinate(input.x),
     y: coordinate(input.y),
   };
+}
+
+export function syncedCellLinkInput(query) {
+  const required = ['view', 'account', 'witness', 'row', 'column', 'start', 'end'];
+  if (required.some(key => query.getAll(key).length !== 1) || query.getAll('frame').length > 1
+    || [...query.keys()].some(key => !required.includes(key) && key !== 'frame') || query.get('view') !== 'cell-link') {
+    throw invalid('Référence de lien de cellule invalide.');
+  }
+  const witness = query.get('witness');
+  if (!/^"linked-[a-f0-9]{64}"$/u.test(witness)) throw invalid('Référence de lien de cellule invalide.');
+  function index(key, minimum = 0) {
+    const raw = query.get(key);
+    if (!/^\d{1,7}$/u.test(raw ?? '')) throw invalid('Référence de lien de cellule invalide.');
+    const value = Number(raw);
+    if (value < minimum) throw invalid('Référence de lien de cellule invalide.');
+    return value;
+  }
+  const start = index('start'), end = index('end', 1);
+  if (end <= start) throw invalid('Référence de lien de cellule invalide.');
+  return { accountId: identifier(query.get('account')), witness, row: index('row', 1), column: index('column'), start, end,
+    ...(query.has('frame') && { frame: index('frame') }) };
+}
+
+export function resolveSyncedCellLink(projection, copyId, { witness, row, column, start, end, frame }) {
+  const changed = () => new RequestError(409, 'synced_cell_link_changed', 'Ce lien de cellule a changé ou n’est plus disponible. Rouvrez l’aperçu.');
+  if (projection.etag !== witness) throw changed();
+  const copy = projection.copies?.find(entry => entry.id === copyId);
+  const content = projection.materials?.[copy?.material]?.content;
+  const preview = content?.type === 'frame' && Number.isInteger(frame) ? content.framePreview : undefined;
+  const table = frame === undefined && content?.type === 'table' ? content : preview?.objects?.[frame];
+  const formats = frame === undefined && table?.type === 'table' ? content?.tableTextFormats
+    : preview?.tableTextFormats?.find(value => value.index === frame)?.cells;
+  const text = table?.type === 'table' ? parseTableText(table.text)[row]?.[column] : undefined;
+  const format = formats?.find(value => value.row === row && value.column === column)?.format;
+  const link = typeof text === 'string' && readBoardRichTextLinks(text, format).find(link => link.start === start && link.end === end);
+  if (!link) throw changed();
+  return link.href;
 }
 
 const tableEditFields = ['id', 'draftScope', 'expectedText', 'expectedTableFields', 'text'];
@@ -445,7 +483,7 @@ export function createBoardSyncedCopies(db) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const activeRows = db.prepare(`SELECT copy.id, copy.source_board_id AS sourceBoardId, copy.source_object_id AS sourceObjectId,
       copy.source_generation AS sourceGeneration, copy.organization_id AS organizationId, copy.personal_owner_id AS personalOwnerId,
-      original.id IS NOT NULL AS sourceAvailable, material.revision AS sourceVersion
+      original.id IS NOT NULL AS sourceAvailable, material.revision AS sourceVersion, copy.revision AS targetGeneration
     ${activeTargets}
     LEFT JOIN board_objects original ON original.board_id = copy.source_board_id AND original.id = copy.source_object_id
       AND original.created_revision = copy.source_generation AND original.deleted = 0

@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
 import { encodeBoardChart } from '../../server/board-chart.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties, expectedDownloadFilename } from './support.mjs';
 
 const neutral = 'Copie liée';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -86,6 +88,28 @@ function observeLinkedTextInk({ labels, neutralLabel }) {
       this.canvas.dataset.linkedTextPlaceholders = String(++frame.placeholders);
     }
     return result;
+  };
+}
+
+function observeLinkedCellPoints(labels) {
+  const context = CanvasRenderingContext2D.prototype;
+  const fill = context.fillText;
+  const clear = context.clearRect;
+  window.linkedCellPoints = {};
+  context.clearRect = function (...args) {
+    if (this.canvas.dataset.testid === 'board-canvas') window.linkedCellPoints = {};
+    return Reflect.apply(clear, this, args);
+  };
+  context.fillText = function (text, x, baseline, ...rest) {
+    if (this.canvas.dataset.testid === 'board-canvas' && labels.includes(text)) {
+      const metrics = this.measureText(text);
+      const point = this.getTransform().transformPoint(new DOMPoint(x + metrics.width / 2,
+        baseline + (metrics.actualBoundingBoxDescent - metrics.actualBoundingBoxAscent) / 2));
+      const box = this.canvas.getBoundingClientRect();
+      window.linkedCellPoints[text] = { x: box.left + point.x * box.width / this.canvas.width,
+        y: box.top + point.y * box.height / this.canvas.height };
+    }
+    return Reflect.apply(fill, this, [text, x, baseline, ...rest]);
   };
 }
 
@@ -175,6 +199,7 @@ test('rich linked copies render native previews and keep their persistent scene 
     expect(area).toBeTruthy();
     await canvas.click({ position: { x: Math.round(area.width / 2 + placements[0].x + 80),
       y: Math.round(area.height / 2 + placements[0].y + 70) } });
+    await showObjectProperties(reader);
     await expect(button(reader, 'Ouvrir l’original')).toBeVisible();
     await canvas.press('Enter');
     await expect(reader.getByRole('dialog', { name: 'Document', exact: true })).toHaveCount(0);
@@ -279,7 +304,7 @@ test('format-only changes paint linked labels, frame grid lists and direct grid 
     const plainInk = paint(labels, '#283057');
     await expect.poll(ink).toEqual(plainInk);
     expect(await initial.request().headerValue('x-monapp-synced-text-formats')).toBe('1');
-    expect(await initial.request().headerValue('x-monapp-frame-projection')).toBe('8');
+    expect(await initial.request().headerValue('x-monapp-frame-projection')).toBe('9');
     expect(initial.headers()['x-monapp-synced-text-formats']).toBe('1');
 
     const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
@@ -329,6 +354,7 @@ test('format-only changes paint linked labels, frame grid lists and direct grid 
     const area = await canvas.boundingBox();
     await canvas.click({ position: { x: Math.round(area.width / 2 + shape.x + shape.w / 2),
       y: Math.round(area.height / 2 + shape.y + shape.h / 2) } });
+    await showObjectProperties(reader);
     await expect(button(reader, 'Ouvrir l’original')).toBeVisible();
     await canvas.press('Enter');
     await expect(reader.getByTestId('canvas-text-editor')).toHaveCount(0);
@@ -356,5 +382,109 @@ test('format-only changes paint linked labels, frame grid lists and direct grid 
     expect(persisted.objects.every(object => object.text === neutral)).toBe(true);
   } finally {
     await Promise.all([writer?.close(), readerContext.close()]);
+  }
+});
+
+test('painted links in a linked grid and inside a linked frame revalidate their source before opening', async ({ page: owner, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1390, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  const externalRequests = [];
+  const destinationServer = createServer((request, response) => {
+    if (['/grille-liee', '/cadre-lie'].includes(request.url)) externalRequests.push({ path: request.url, referer: request.headers.referer });
+    response.writeHead(200, { 'Content-Type': 'text/html' });
+    response.end('<!doctype html><title>Destination de recette</title>');
+  });
+  let writer;
+  try {
+    destinationServer.listen(0, '127.0.0.1');
+    await once(destinationServer, 'listening');
+    const labels = ['GuideDirect', 'GuideCadre'];
+    const destinations = ['/grille-liee', '/cadre-lie'].map(path => `http://127.0.0.1:${destinationServer.address().port}${path}`);
+    await context.addInitScript(observeLinkedCellPoints, labels);
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(owner, 'Autrice des liens'), registerByApi(reader, 'Lectrice des liens')]);
+    const { user } = await json(await owner.request.get('/api/auth/me'));
+    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre source', x: 30, y: -160, w: 340, h: 320 };
+    const direct = { id: randomUUID(), type: 'table', text: serializeTableText([['Ressource'], [labels[0]]]), x: -380, y: -160, w: 280, h: 140, fontSize: 22 };
+    const nested = { ...direct, id: randomUUID(), text: serializeTableText([['Ressource'], [labels[1]]]), x: 60, y: -100, frameParentId: frame.id };
+    const { board: source } = await json(await owner.request.post('/api/boards/import', { data: { name: 'Source des liens', objects: [frame, direct, nested] } }), 201);
+    const target = await createBoardByApi(owner, 'Liens copiés');
+    const targetPath = `/api/boards/${target}`, copiesPath = targetPath + '/synced-copies';
+    await Promise.all([grantByApi(owner, source.id, email, 'viewer'), grantByApi(owner, target, email, 'viewer')]);
+    await json(await owner.request.put(targetPath + '/start-view', { data: { x: 0, y: 0, zoom: 1 } }));
+    const { draftScope } = await json(await owner.request.get(targetPath));
+    const copyIds = [];
+    for (const object of [direct, frame]) {
+      const { copyId } = await json(await owner.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id }, data: {
+        id: randomUUID(), draftScope, sourceBoardId: source.id, sourceObjectId: object.id, x: object.x, y: object.y,
+      } }), 201);
+      copyIds.push(copyId);
+    }
+    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    writer = connectBoard(baseURL, source.id, `${session.name}=${session.value}`, [['account', user.id], ['richText', '1'], ['richTextCells', '1'], ['richTextCellLinks', '1']]);
+    await writer.open;
+    const snapshot = await writer.next(message => message.type === 'snapshot');
+    for (const [index, table] of [direct, nested].entries()) {
+      const fields = [{ id: randomUUID(), kind: 'text' }];
+      const rowLayout = { ids: [randomUUID()], edges: [] };
+      const state = async () => json(await owner.request.get(`/api/boards/${source.id}/table-fields/${table.id}`, { headers: { 'X-MonApp-Table-Relations': '1' } }));
+      const initialize = { id: randomUUID(), kind: 'update', objectId: table.id, expectedText: table.text,
+        expectedTableFields: await state(), patch: { text: table.text, tableFields: fields, tableRowLayout: rowLayout } };
+      writer.send({ type: 'op', draftScope: snapshot.draftScope, op: initialize });
+      const initialized = await writer.next(message => message.op?.id === initialize.id || message.opId === initialize.id);
+      expect(initialized.type).toBe('op');
+      const basis = labels[index];
+      const edit = { id: randomUUID(), objectId: table.id, observedRevision: initialized.revision, rowId: rowLayout.ids[0], columnId: fields[0].id,
+        expectedTableFields: await state(), expectedText: basis, expectedTextFormat: null, text: basis,
+        textFormat: { version: 1, label: { basis, runs: [{ start: 0, end: basis.length, link: destinations[index] }] } } };
+      writer.send({ type: 'op-rich-cell', draftScope: snapshot.draftScope, op: edit });
+      expect((await writer.next(message => message.op?.id === edit.id || message.opId === edit.id)).type).toBe('op');
+    }
+    await reader.bringToFront();
+    const projection = waitForProjection(reader, copiesPath);
+    await reader.goto(`/?board=${target}`);
+    const delivered = await projection;
+    expect(await delivered.request().headerValue('x-monapp-frame-projection')).toBe('9');
+    const data = await delivered.json();
+    expect(JSON.stringify(data)).toContain(destinations[0]);
+    expect(JSON.stringify(data)).toContain(destinations[1]);
+    for (const [index, label] of labels.entries()) {
+      await expect.poll(() => reader.evaluate(label => window.linkedCellPoints?.[label], label)).toBeTruthy();
+      const point = await reader.evaluate(label => window.linkedCellPoints[label], label);
+      await reader.mouse.click(point.x, point.y);
+      const trigger = button(reader, 'Liens des cellules');
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      const link = reader.getByRole('link', { name: label, exact: true });
+      const href = await link.getAttribute('href');
+      expect(href).toContain(`${copiesPath}/${copyIds[index]}?view=cell-link`);
+      expect(href).not.toContain(destinations[index]);
+      if (index === 1) {
+        await trigger.press('Escape');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        await trigger.press('Enter');
+        await expect(link).toBeFocused();
+      }
+      const [opened] = await Promise.all([reader.waitForEvent('popup', { timeout: 10_000 }),
+        index === 0 ? link.click() : reader.keyboard.press('Enter')]);
+      await opened.waitForURL(destinations[index], { timeout: 10_000 });
+      expect(await opened.evaluate(() => window.opener === null)).toBe(true);
+      await opened.close();
+      expect(externalRequests.at(-1)).toEqual({ path: new URL(destinations[index]).pathname, referer: undefined });
+      await reader.bringToFront();
+      await expect.poll(async () => (await reader.request.get(targetPath)).status()).toBe(200);
+    }
+    expect(externalRequests).toHaveLength(2);
+    // Keep an old internal link as a witness while the source grant is revoked.
+    await expect.poll(() => reader.evaluate(label => window.linkedCellPoints?.[label], labels[0])).toBeTruthy();
+    const point = await reader.evaluate(label => window.linkedCellPoints[label], labels[0]);
+    await reader.mouse.click(point.x, point.y);
+    const stale = await reader.getByRole('link', { name: labels[0], exact: true }).getAttribute('href');
+    await json(await owner.request.delete(`/api/boards/${source.id}/share?email=${encodeURIComponent(email)}`));
+    const denied = await reader.request.get(stale, { maxRedirects: 0 });
+    expect(denied.status()).toBe(409);
+    expect(denied.headers().location).toBeUndefined();
+    await expect(button(reader, 'Liens des cellules')).toHaveCount(0, { timeout: 16_000 });
+    expect(externalRequests).toHaveLength(2);
+  } finally {
+    await Promise.all([writer?.close(), context.close(), new Promise(resolve => destinationServer.close(resolve))]);
   }
 });

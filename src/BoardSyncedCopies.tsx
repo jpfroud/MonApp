@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import type { Point, Role, SyncedCopyContent, SyncedCopySource, SyncedFrameItem, SyncedFramePreview } from './model';
+import type { LinkedCellLink, Point, Role, SyncedCopyContent, SyncedCopySource, SyncedFrameItem, SyncedFramePreview } from './model';
 import { isEditableRichTextLabelType, normalizeEditableLabelFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { normalizeStickySketch } from '../server/sticky-sketch.mjs';
 
@@ -36,12 +36,14 @@ type Projection = {
   sources: ReadonlyMap<string, SyncedCopySource>;
   etag?: string;
   richText: boolean;
+  cellLinks: boolean;
   textFormatsOmitted: boolean;
   deadline: number;
   wallDeadline: number;
 };
 type Display = { scope: string; ids: ReadonlySet<string>; projection?: Projection };
-type Poll = { read: () => void; clear: () => void; retire: (id: string) => void; source: (id: string) => SyncedCopySource | undefined };
+type Poll = { read: () => void; clear: () => void; retire: (id: string) => void; source: (id: string) => SyncedCopySource | undefined;
+  link: (id: string, content: SyncedCopyContent, link: LinkedCellLink) => string | undefined };
 
 function copyAppearance(value: SyncedCopyContent | SyncedFrameItem) {
   const { text, color, fill, stroke, textColor, shape, strokeWidth, opacity, fontWeight, fontStyle, textAlign, fontSize } = value;
@@ -143,7 +145,7 @@ function copyFramePreview(value: SyncedFramePreview, frameVersion: FrameProjecti
   if (!nodes.every(node => validTarget(node.fromIndex) && validTarget(node.toIndex))) return;
   const textFormats = hasTextFormats ? readFrameTextFormats(value.textFormats, nodes) : undefined;
   const stickySketches = hasSketches ? readSyncedFrameSketches(value.stickySketches, nodes) : undefined;
-  const tableTextFormats = hasTableFormats ? readSyncedFrameTableFormats(value.tableTextFormats, nodes) : undefined;
+  const tableTextFormats = hasTableFormats ? readSyncedFrameTableFormats(value.tableTextFormats, nodes, frameVersion >= 9) : undefined;
   return { width, height, objects: nodes, ...(idRanks && { idRanks }), ...(textFormats && { textFormats }),
     ...(stickySketches && { stickySketches }), ...(tableTextFormats && { tableTextFormats }) };
 }
@@ -157,7 +159,7 @@ function copyContent(value: SyncedCopyContent, frameVersion: FrameProjectionVers
   if (value.type !== 'frame') {
     const hasTableFormats = Object.hasOwn(value, 'tableTextFormats');
     if (hasTableFormats && (value.type !== 'table' || !richText || frameVersion < 7)) return;
-    const tableTextFormats = hasTableFormats ? readSyncedTableCellFormats(value.tableTextFormats, appearance.text) : undefined;
+    const tableTextFormats = hasTableFormats ? readSyncedTableCellFormats(value.tableTextFormats, appearance.text, frameVersion >= 9) : undefined;
     const stickySketch = hasSketch ? normalizeStickySketch(value.stickySketch) : undefined;
     return { ...appearance, type: value.type, ...(tableTextFormats && { tableTextFormats }), ...(stickySketch && { stickySketch }) };
   }
@@ -319,7 +321,7 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
   useLayoutEffect(() => {
     setDisplay(undefined);
     const previousNegotiation = negotiation.current;
-    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 8 as const };
+    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 9 as const };
     negotiation.current = selectedFormat;
     if (!enabled) return;
     let open = true;
@@ -430,7 +432,7 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
           const next = readCopies(payload, ids, projection, id => !retired.has(id) && allow(id), frameVersion, richText);
           ids = next.ids;
           publish({ contents: next.contents, sources: next.sources, etag: next.complete ? validatedTag : undefined,
-            richText, textFormatsOmitted: next.textFormatsOmitted, deadline, wallDeadline });
+            richText, cellLinks: richText && frameVersion === 9, textFormatsOmitted: next.textFormatsOmitted, deadline, wallDeadline });
         } catch {
           if (active() && request === controller) flush();
         } finally {
@@ -453,6 +455,12 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
       clear: () => suspend(true),
       retire,
       source: id => active() && fresh(projection) ? projection?.sources.get(id) : undefined,
+      link: (id, content, link) => {
+        if (!active() || !allow(id) || !fresh(projection) || !projection.cellLinks || !projection.etag || projection.contents.get(id) !== content) return;
+        const query = new URLSearchParams({ view: 'cell-link', account: accountId, witness: projection.etag, row: String(link.row),
+          column: String(link.column), start: String(link.start), end: String(link.end), ...(link.frame !== undefined && { frame: String(link.frame) }) });
+        return `/api/boards/${encodeURIComponent(boardId)}/synced-copies/${encodeURIComponent(id)}?${query}`;
+      },
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('offline', onOffline);
@@ -476,12 +484,14 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
   const clear = useCallback(() => lifecycle.current?.clear(), []);
   const retire = useCallback((id: string) => lifecycle.current?.retire(id), []);
   const getSource = useCallback((id: string) => lifecycle.current?.source(id), []);
+  const cellLinkDestination = useCallback((id: string, content: SyncedCopyContent, link: LinkedCellLink) => lifecycle.current?.link(id, content, link), []);
   const current = enabled && display?.scope === scope ? display : undefined;
   const projection = current?.projection;
   const live = projection && visible() && fresh(projection) ? projection : undefined;
   return { linkedCopyIds: current?.ids ?? emptyIds, syncedCopies: live?.contents ?? emptyContent,
     sources: live?.sources, projectionDeadline: live?.deadline, projectionWallDeadline: live?.wallDeadline,
-    textFormatsOmitted: live?.textFormatsOmitted ?? false, getSource, refresh, clear, retire };
+    textFormatsOmitted: live?.textFormatsOmitted ?? false, cellLinkWitness: live?.cellLinks ? live.etag : undefined,
+    cellLinkDestination, getSource, refresh, clear, retire };
 }
 
 export type SyncedCopyAttempt = Point & { id: string; sourceBoardId: string; sourceObjectId: string };

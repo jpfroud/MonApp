@@ -35,7 +35,7 @@ import { boardCoverBodyLimit, decodeBoardCoverBase64 } from './board-covers.mjs'
 import { boardSpaceMoveInput } from './board-space-move.mjs';
 import { sharedTableViewGeneration, sharedTableViewUpdate } from './board-table-shared-view.mjs';
 import { syncedTablePresentationInput } from './board-synced-table-presentations.mjs';
-import { syncedCopyInput, syncedCopyNavigationCursor, syncedTableEditBodyLimit, syncedTableEditInput } from './board-synced-copies.mjs';
+import { resolveSyncedCellLink, syncedCellLinkInput, syncedCopyInput, syncedCopyNavigationCursor, syncedTableEditBodyLimit, syncedTableEditInput } from './board-synced-copies.mjs';
 import { createBoardVersionCaptureExecutor } from './board-version-capture.mjs';
 import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { deletedObjectRestoreInput, historyFilter } from './deleted-objects.mjs';
@@ -1585,6 +1585,19 @@ export function createMonAppServer({
         if (itemId ? !writesPresentation && method !== 'GET' && (method !== 'PATCH' || !url.search)
           : url.search || (method !== 'GET' && method !== 'POST')) break;
         const pins = request.headersDistinct['x-monapp-account'];
+        if (itemId && method === 'GET' && url.searchParams.get('view') === 'cell-link') {
+          response.setHeader('Referrer-Policy', 'no-referrer');
+          const input = syncedCellLinkInput(url.searchParams);
+          if (input.accountId !== user.id || pins && (pins.length !== 1 || pins[0] !== user.id)) {
+            throw new RequestError(403, 'synced_copy_account_changed', 'Rouvrez le tableau avec le compte actif.');
+          }
+          const principal = { kind: 'member', accountId: user.id, sessionHash: hash, accountPins: [user.id] };
+          requirePrincipalSession(request, principal);
+          const projection = store.syncedCopies.read(boardId, user.id, undefined, true, '9', principal, true);
+          const href = resolveSyncedCellLink(projection, identifier(segment(itemId)), input);
+          response.writeHead(303, { Location: href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+          return response.end();
+        }
         if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'synced_copy_account_changed', 'Rouvrez le tableau avec le compte actif.');
         const principal = organizationMemberPrincipal(request, user, hash);
         if (writesPresentation) {
@@ -1629,7 +1642,7 @@ export function createMonAppServer({
           const frames = request.headersDistinct['x-monapp-frame-projection'];
           const richText = request.headersDistinct['x-monapp-synced-text-formats'];
           if (formats && (formats.length !== 1 || formats[0] !== 'compact')) throw invalid('Format de projection invalide.');
-          if (frames && (!formats || frames.length !== 1 || !['1', '2', '3', '4', '5', '6', '7', '8'].includes(frames[0]))) throw invalid('Format d’aperçu de cadre invalide.');
+          if (frames && (!formats || frames.length !== 1 || !['1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(frames[0]))) throw invalid('Format d’aperçu de cadre invalide.');
           if (richText && (!formats || richText.length !== 1 || richText[0] !== '1')) throw invalid('Format de texte de copie liée invalide.');
           const { etag, copies, materials, ssoLease, textFormatsOmitted } = store.syncedCopies.read(boardId, user.id,
             validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal, Boolean(richText));

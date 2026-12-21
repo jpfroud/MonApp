@@ -23,21 +23,25 @@ function shape(type, text, fields = {}) {
 async function fixture(t) {
   const database = await temporaryDatabase();
   const sockets = [];
-  let app;
+  let app, replica;
   t.after(async () => {
     try { await Promise.all(sockets.map(socket => socket.close())); }
     finally {
-      try { await app?.close(); }
+      try { await Promise.all([app?.close(), replica?.close()]); }
       finally { await database.close(); }
     }
   });
   app = await startServer(database.path, { staticDir: null, secureCookies: false });
+  async function openReplica() {
+    replica = await startServer(database.path, { staticDir: null, secureCookies: false, rollingAsset: async () => undefined });
+  }
 
-  async function call(actor, path, { method = 'GET', body, frames, rich, relations, tag, status = 200, code } = {}) {
-    const response = await fetch(app.url + path, {
-      method, signal: AbortSignal.timeout(5_000), headers: {
-        Cookie: actor.cookie, 'X-MonApp-Account': actor.id,
-        ...(method !== 'GET' && { Origin: app.url }), ...(body !== undefined && { 'Content-Type': 'application/json' }),
+  async function call(actor, path, { method = 'GET', body, frames, rich, relations, tag, status = 200, code, manual = false, pin = true, onReplica = false } = {}) {
+    const server = onReplica ? replica : app;
+    const response = await fetch(server.url + path, {
+      method, redirect: manual ? 'manual' : 'follow', signal: AbortSignal.timeout(5_000), headers: {
+        Cookie: actor.cookie, ...(pin && { 'X-MonApp-Account': actor.id }),
+        ...(method !== 'GET' && { Origin: server.url }), ...(body !== undefined && { 'Content-Type': 'application/json' }),
         ...(frames && { 'X-MonApp-Projection': 'compact', 'X-MonApp-Frame-Projection': frames }),
         ...(rich && { 'X-MonApp-Synced-Text-Formats': '1' }),
         ...(relations && { 'X-MonApp-Table-Relations': '1' }),
@@ -50,7 +54,8 @@ async function fixture(t) {
     assert.equal(response.status, status, `${method} ${path} ${data?.code ?? ''}`);
     assert.equal(response.headers.get('Cache-Control'), 'no-store');
     if (code) assert.equal(data.code, code);
-    return { data, bytes: Buffer.byteLength(raw), tag: response.headers.get('ETag'), vary: response.headers.get('Vary') };
+    return { data, bytes: Buffer.byteLength(raw), tag: response.headers.get('ETag'), vary: response.headers.get('Vary'),
+      location: response.headers.get('Location'), referrerPolicy: response.headers.get('Referrer-Policy') };
   }
 
   async function importBoard(owner, name, objects) {
@@ -68,7 +73,7 @@ async function fixture(t) {
 
   const share = (owner, reader, board) => call(owner, `${boardPath(board)}/share`, { method: 'POST', body: { email: reader.email, role: 'viewer' } });
   const revoke = (owner, reader, board) => call(owner, `${boardPath(board)}/share?email=${encodeURIComponent(reader.email)}`, { method: 'DELETE' });
-  return { call, importBoard, connect, share, revoke, databasePath: database.path, actor: name => account(app.url, name) };
+  return { call, importBoard, connect, share, revoke, openReplica, databasePath: database.path, actor: name => account(app.url, name) };
 }
 
 async function update({ live, snapshot }, object, patch) {
@@ -212,7 +217,7 @@ test('frame sketches use only bytes left after label styling and validate each p
   assert.equal(readSyncedFrameSketches([{ ...smallEntry, strokes: [[[1001, 0]]] }], objects), undefined);
 });
 
-test('frame projections V6 and V7 negotiate nested and direct cell formats with current grants', async t => {
+test('frame projections V6 through V9 negotiate cell formats and witness-only navigation with current grants', async t => {
   const f = await fixture(t);
   const [owner, reader, targetOnly] = await Promise.all(['Origine Grille', 'Lecture Grille', 'Destination Grille'].map(f.actor));
   const root = shape('frame', 'Cadre à cellules', { x: 100, y: 200, w: 360, h: 270 });
@@ -280,6 +285,38 @@ test('frame projections V6 and V7 negotiate nested and direct cell formats with 
   for (const payload of [frame(v7), direct(v7)]) {
     for (const hidden of [destination, rowId, columnId, table.id, outside.id]) assert.equal(JSON.stringify(payload).includes(hidden), false);
   }
+  const v8 = await read(reader, { frames: '8', tag: v7.tag });
+  assert.notEqual(v8.tag, v7.tag);
+  assert.deepEqual(v8.data, v7.data);
+  const v9 = await read(reader, { frames: '9', tag: v8.tag });
+  assert.notEqual(v9.tag, v8.tag);
+  assert.equal((await read(reader, { frames: '9', tag: v9.tag, status: 304 })).tag, v9.tag);
+  await f.openReplica();
+  assert.equal((await read(reader, { frames: '9', onReplica: true, tag: v9.tag, status: 304 })).tag, v9.tag);
+  assert.deepEqual(frame(v9).tableTextFormats, [{ index, cells: [{ row: 1, column: 0, format: withLink }] }]);
+  assert.deepEqual(direct(v9).tableTextFormats, [{ row: 1, column: 0, format: withLink }]);
+  assert.deepEqual(readSyncedFrameTableFormats(frame(v9).tableTextFormats, frame(v9).objects, true), frame(v9).tableTextFormats);
+  assert.deepEqual(readSyncedTableCellFormats(direct(v9).tableTextFormats, text, true), direct(v9).tableTextFormats);
+  for (const payload of [frame(v9), direct(v9)]) {
+    for (const hidden of [rowId, columnId, table.id, outside.id]) assert.equal(JSON.stringify(payload).includes(hidden), false);
+  }
+  const copyFor = (result, type) => result.data.copies.find(copy => result.data.materials[copy.material]?.content.type === type).id;
+  const redirect = (actor, result, type, extra = {}, status = 303, onReplica = false) => {
+    const path = `${copiesPath(target)}/${copyFor(result, type)}?` + new URLSearchParams({ view: 'cell-link', account: actor.id,
+      witness: result.tag, row: '1', column: '0', start: '0', end: '8', ...(type === 'frame' && { frame: String(index) }), ...extra });
+    return f.call(actor, path, { status, manual: true, pin: false, onReplica });
+  };
+  for (const type of ['frame', 'table']) {
+    const opened = await redirect(reader, v9, type);
+    assert.equal(opened.location, destination);
+    assert.equal(opened.referrerPolicy, 'no-referrer');
+    assert.equal((await redirect(reader, v9, type, {}, 303, true)).location, destination);
+    for (const extra of [{ row: '2' }, { column: '1' }, { end: '7' }, { witness: v7.tag }]) {
+      assert.equal((await redirect(reader, v9, type, extra, 409)).location, null);
+    }
+    assert.equal((await redirect(reader, v9, type, { account: owner.id }, 403)).location, null);
+    assert.equal((await redirect(targetOnly, v9, type, {}, 409)).location, null);
+  }
   const historical = await read(reader, { frames: '5', tag: current.tag });
   const withoutRich = await read(reader, { rich: false, tag: current.tag });
   for (const unsupported of [historical, withoutRich]) {
@@ -289,7 +326,7 @@ test('frame projections V6 and V7 negotiate nested and direct cell formats with 
   assert.deepEqual((await read(targetOnly)).data.materials, []);
   assert.deepEqual((await read(targetOnly, { frames: '7' })).data.materials, []);
   const recolored = { ...label, runs: [{ ...label.runs[0], color: '#7624bb' }] };
-  await send('op-rich-cell', { id: randomUUID(), objectId: table.id, observedRevision, expectedTableFields: await tableState(table),
+  const recoloredCommit = await send('op-rich-cell', { id: randomUUID(), objectId: table.id, observedRevision, expectedTableFields: await tableState(table),
     rowId, columnId, expectedText: basis, expectedTextFormat: withLink, text: basis, textFormat: { version: 1, label: recolored } });
   const updated = await read(reader, { tag: current.tag });
   assert.notEqual(updated.tag, current.tag);
@@ -299,7 +336,26 @@ test('frame projections V6 and V7 negotiate nested and direct cell formats with 
   assert.notEqual(directUpdate.tag, v7.tag);
   assert.equal(direct(directUpdate).text, direct(v7).text);
   assert.deepEqual(direct(directUpdate).tableTextFormats[0].format.label, recolored);
+  for (const type of ['frame', 'table']) assert.equal((await redirect(reader, v9, type, {}, 409)).location, null);
+  await send('op-rich-cell', { id: randomUUID(), objectId: table.id, observedRevision: recoloredCommit.revision, expectedTableFields: await tableState(table),
+    rowId, columnId, expectedText: basis, expectedTextFormat: { version: 1, label: recolored }, text: basis, textFormat: withLink });
+  const restored = await read(reader, { frames: '9' });
+  assert.equal((await redirect(reader, restored, 'table')).location, destination);
+  const writer = await f.connect(owner, target);
+  const remove = { id: randomUUID(), kind: 'delete', objectId: copyFor(restored, 'table') };
+  writer.live.send({ type: 'op', draftScope: writer.snapshot.draftScope, op: remove });
+  assert.equal((await writer.live.next(message => message.op?.id === remove.id)).type, 'op');
+  assert.equal((await redirect(reader, restored, 'table', {}, 409)).location, null);
+  const remaining = await read(reader, { frames: '9' });
+  assert.equal((await redirect(reader, remaining, 'frame')).location, destination);
+  await f.revoke(owner, reader, target);
+  assert.equal((await redirect(reader, remaining, 'frame', {}, 404)).location, null);
+  await f.share(owner, reader, target);
+  const admitted = await read(reader, { frames: '9' });
+  assert.equal((await redirect(reader, admitted, 'frame')).location, destination);
   await f.revoke(owner, reader, source);
+  assert.equal((await redirect(reader, admitted, 'frame', {}, 409)).location, null);
+  assert.equal((await redirect(reader, admitted, 'frame', {}, 409, true)).location, null);
   assert.deepEqual((await read(reader, { tag: updated.tag })).data.materials, []);
   assert.deepEqual((await read(reader, { frames: '7', tag: directUpdate.tag })).data.materials, []);
 });
@@ -536,6 +592,9 @@ test('frame rank validation and negotiation fail closed for malformed layouts an
   assert.equal(scene.objects[1].id, 'linked-frame-item-010');
   assert.equal(scene.objects[9].id, 'linked-frame-item-002');
   assert.ok(scene.objects[9].id < scene.objects[1].id);
+  assert.equal(previousSyncedFrameProjection(400, 9), 8);
+  assert.equal(previousSyncedFrameProjection(400, 8), 7);
+  assert.equal(previousSyncedFrameProjection(400, 7), 6);
   assert.equal(previousSyncedFrameProjection(400, 6), 5);
   assert.equal(previousSyncedFrameProjection(400, 5), 4);
   assert.equal(previousSyncedFrameProjection(400, 4), 3);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent } from 'react';
 import { MessageCircle } from 'lucide-react';
-import type { BoardObject, BoardOperation, CanvasCommentPin, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacementKind, CanvasProps, ObjectType, Point, Presence, ReactionKind, ShapeKind,
+import type { BoardObject, BoardOperation, CanvasCommentPin, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacementKind, CanvasProps, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
   ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview, ZonePlacementKind } from './model';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
@@ -23,7 +23,7 @@ import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type Alignme
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
   connectionLineBounds, connectionMidpoint, connectionStrokeHit, invalidateConnectionLanes, isConnectionLine as lineObject,
   layoutConnectionLabel, reuseConnectionLanes } from './connection-line';
-import { framePreviewDrawing, syncedCellFormatMap } from './synced-frame-preview';
+import { framePreviewDrawing, linkedCellLinks, syncedCellFormatMap } from './synced-frame-preview';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
 import { hiddenMembersOfSelectedGroups } from './arrange';
 import { frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, selectionFrameDropParents } from './frame-layout';
@@ -689,7 +689,7 @@ function syncedTableFormats(copy: SyncedCopyContent | undefined, scope: string):
   return { scope, formats };
 }
 
-function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, richCells?: TableCellTextFormats) {
+function tableCellLayout(object: BoardObject, box: Box) {
   let rows = tableLayouts.get(object);
   if (!rows) {
     rows = parseTableText(object.text);
@@ -698,6 +698,17 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
   const columns = rows[0].length;
   const cellWidth = box.width / columns;
   const cellHeight = box.height / rows.length;
+  const padding = Math.min(8, cellHeight * 0.17, cellWidth * 0.1);
+  const maxFont = Math.min(object.fontSize ?? 15, cellHeight - padding * 2);
+  function cellBox(row: number, column: number) {
+    return { x: box.x + cellWidth * column + padding, y: box.y + cellHeight * row + padding,
+      width: cellWidth - padding * 2, height: cellHeight - padding * 2 };
+  }
+  return { rows, columns, cellWidth, cellHeight, maxFont, cellBox };
+}
+
+function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, richCells?: TableCellTextFormats) {
+  const { rows, columns, cellWidth, cellHeight, maxFont, cellBox } = tableCellLayout(object, box);
   context.beginPath();
   for (let column = 1; column < columns; column += 1) {
     const x = box.x + cellWidth * column;
@@ -710,8 +721,6 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
     context.lineTo(box.x + box.width, y);
   }
   context.stroke();
-  const padding = Math.min(8, cellHeight * 0.17, cellWidth * 0.1);
-  const maxFont = Math.min(object.fontSize ?? 15, cellHeight - padding * 2);
   if (maxFont * zoom < 7) return;
   context.textBaseline = 'top';
   context.fillStyle = object.textColor ?? INK;
@@ -719,22 +728,35 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
     const weight = object.fontWeight === 'bold' ? 700 : rowIndex === 0 ? 675 : 500;
     context.font = `${object.fontStyle ?? 'normal'} ${weight} ${maxFont}px ${BOARD_FONT}`;
     row.forEach((text, column) => {
-      const cellBox = {
-        x: box.x + cellWidth * column + padding,
-        y: box.y + cellHeight * rowIndex + padding,
-        width: cellWidth - padding * 2,
-        height: cellHeight - padding * 2,
-      };
+      const labelBox = cellBox(rowIndex, column);
       if (richCells) {
         const address = `${rowIndex}:${column}`;
         const format = richCells.formats.get(address);
         if (format && drawRichCanvasText(context, {
           ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: maxFont,
-        }, text, format, cellBox, object.textColor ?? INK, zoom)) return;
+        }, text, format, labelBox, object.textColor ?? INK, zoom)) return;
       }
-      drawWrappedText(context, text, cellBox, maxFont * 1.26, object.textAlign);
+      drawWrappedText(context, text, labelBox, maxFont * 1.26, object.textAlign);
     });
   });
+}
+
+function linkedTableCellLinkAt(object: BoardObject, point: Vector, zoom: number, formats: TableCellTextFormats, frame?: number): LinkedCellLink | undefined {
+  if (object.opacity === 0 || object.w <= 0 || object.h <= 0) return;
+  const box = bounds(object);
+  const local = rotateShapePoint(object, point, true);
+  if (!contains(box, local)) return;
+  const { rows, cellWidth, cellHeight, maxFont, cellBox } = tableCellLayout(object, box);
+  if (maxFont * zoom < 7) return;
+  const row = Math.floor((local.y - box.y) / cellHeight), column = Math.floor((local.x - box.x) / cellWidth);
+  const text = rows[row]?.[column];
+  const address = `${row}:${column}`;
+  const format = formats.formats.get(address);
+  if (typeof text !== 'string' || !format) return;
+  const child = { ...object, id: `${formats.scope}:${object.id}:${address}`, type: 'text' as const, fontSize: maxFont };
+  const hit = readRichCanvasTextLinkRegions(child, text, format, cellBox(row, column), object.textColor ?? INK, zoom)
+    .find(link => contains(link.box, local));
+  if (hit) return { start: hit.start, end: hit.end, href: hit.href, label: hit.label, row, column, ...(frame !== undefined && { frame }) };
 }
 
 function drawCode(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number) {
@@ -1056,7 +1078,7 @@ function drawObject(
   context.restore();
 }
 
-function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: BoardObject, preview: SyncedFramePreview, zoom: number) {
+function linkedFrameLayout(placed: BoardObject, preview: SyncedFramePreview) {
   if (!preview.objects?.length) return;
   const scale = Math.min(placed.w / preview.width, placed.h / preview.height);
   if (!(scale > 0 && Number.isFinite(scale))) return;
@@ -1069,6 +1091,13 @@ function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: Board
     drawing = framePreviewDrawing(preview);
     framePreviewDrawings.set(preview, drawing);
   }
+  return { scale, width, height, x, y, drawing };
+}
+
+function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: BoardObject, preview: SyncedFramePreview, zoom: number) {
+  const layout = linkedFrameLayout(placed, preview);
+  if (!layout) return;
+  const { scale, width, height, x, y, drawing } = layout;
   context.save();
   context.beginPath();
   context.rect(x, y, width, height);
@@ -1081,6 +1110,25 @@ function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: Board
       undefined, formats && { scope: placed.id, formats });
   }
   context.restore();
+}
+
+function linkedCopyCellLinkAt(object: BoardObject, copy: SyncedCopyContent, point: Vector, zoom: number, context?: CanvasRenderingContext2D | null) {
+  if (object.opacity === 0) return;
+  if (copy.type === 'table') {
+    const formats = syncedTableFormats(copy, object.id);
+    return formats && linkedTableCellLinkAt(object, point, zoom, formats);
+  }
+  if (copy.type !== 'frame') return;
+  const layout = linkedFrameLayout(object, copy.framePreview);
+  if (!layout || !contains(layout, point)) return;
+  const local = { x: (point.x - layout.x) / layout.scale, y: (point.y - layout.y) / layout.scale };
+  const { drawing, scale } = layout;
+  for (let index = drawing.objects.length - 1; index >= 0; index--) {
+    const child = drawing.objects[index];
+    if (child.opacity === 0 || !hitObject(child, local, zoom * scale, drawing.byId, context)) continue;
+    const formats = drawing.tableFormats?.get(child.id);
+    return child.type === 'table' && formats ? linkedTableCellLinkAt(child, local, zoom * scale, { scope: object.id, formats }, index) : undefined;
+  }
 }
 
 function drawStickyReactionCounts(context: CanvasRenderingContext2D, note: BoardObject,
@@ -1435,7 +1483,10 @@ type TouchGesture = {
 };
 
 type TextSelection = { start: number; end: number };
-type CanvasTextLink = TextSelection & { objectId: string; href: string };
+type CanvasTextLink = TextSelection & { objectId: string; href: string; navigationHref?: string };
+type CanvasToolbarTextLink = ReturnType<typeof boardRichTextLinks>[number] & {
+  cell?: LinkedCellLink; key?: string; navigationHref?: string; context?: string;
+};
 const linkPressTravel = 3;
 const reactionPointerTravel = 5;
 
@@ -1966,19 +2017,30 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const reactionPress = useRef<{ target: PaintedReaction; observedRevision: number; screen: Vector; dragged: boolean } | null>(null);
   const reactionClick = useRef(false);
   const doubleClickStartedOnReaction = useRef(false);
-  const selectedTextLinks = useMemo(() => {
+  const selectedTextLinks = useMemo((): { id: string; object: BoardObject; links: CanvasToolbarTextLink[]; content?: SyncedCopyContent } | undefined => {
     if (!props.richTextLinks || props.selectedIds.length !== 1) return undefined;
     const [id] = props.selectedIds;
+    const object = props.objects.find(candidate => candidate.id === id);
+    if (!object) return undefined;
+    const content = props.syncedCopies?.get(id);
+    if (content && props.linkedCellLinkWitness && props.linkedCellLinkDestination) {
+      const links = linkedCellLinks(content).flatMap(cell => {
+        const navigationHref = props.linkedCellLinkDestination?.(id, content, cell);
+        return navigationHref ? [{ ...cell, cell, navigationHref, key: `${cell.frame ?? 'table'}:${cell.row}:${cell.column}:${cell.start}:${cell.end}`,
+          context: `${cell.frame === undefined ? '' : `Grille ${cell.frame + 1} · `}Ligne ${cell.row}, colonne ${cell.column + 1}` }] : [];
+      });
+      return links.length ? { id, object, links, content } : undefined;
+    }
     const format = props.richTextFormats?.get(id);
     if (!format || props.linkedCopyIds?.has(id)) return undefined;
-    const object = props.objects.find(candidate => candidate.id === id);
     if (!object || !isEditableRichTextLabelType(object.type, props.richTextShapeLabels)) return undefined;
     const links = boardRichTextLinks(object.text ?? '', format);
     return links.length ? { id, object, links } : undefined;
-  }, [props.richTextLinks, props.richTextShapeLabels, props.richTextFormats, props.selectedIds, props.linkedCopyIds, props.objects]);
+  }, [props.richTextLinks, props.richTextShapeLabels, props.richTextFormats, props.selectedIds, props.linkedCopyIds, props.objects,
+    props.syncedCopies, props.linkedCellLinkWitness, props.linkedCellLinkDestination]);
   const displayedTextLink = textLinkPreview && selectedTextLinks?.object === textLinkPreview.object
     ? selectedTextLinks.links.find(link => link.start === textLinkPreview.link.start && link.end === textLinkPreview.link.end
-      && link.href === textLinkPreview.link.href)
+      && link.href === textLinkPreview.link.href && link.navigationHref === textLinkPreview.link.navigationHref)
     : undefined;
   useLayoutEffect(() => {
     if (textLinkPreview && !displayedTextLink) setTextLinkPreview(null);
@@ -3940,9 +4002,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function textLinkAt(object: BoardObject, point: Vector): CanvasTextLink | undefined {
-    const { richTextLinks, richTextShapeLabels, richTextFormats, linkedCopyIds, background, tool, authorizeTextLink } = current.current;
-    if (!richTextLinks || tool !== 'select' || editing.current || linkedCopyIds?.has(object.id)
-      || !isEditableRichTextLabelType(object.type, richTextShapeLabels) || object.opacity === 0) return;
+    const { richTextLinks, richTextShapeLabels, richTextFormats, linkedCopyIds, syncedCopies, linkedCellLinkDestination, background, tool, authorizeTextLink } = current.current;
+    if (!richTextLinks || tool !== 'select' || editing.current || object.opacity === 0) return;
+    const copy = syncedCopies?.get(object.id);
+    if (copy && linkedCellLinkDestination) {
+      const hit = linkedCopyCellLinkAt(presentedObject(object, syncedCopies), copy, point, viewport.current.zoom, surface.current?.getContext('2d'));
+      const navigationHref = hit && linkedCellLinkDestination(object.id, copy, hit);
+      if (hit && navigationHref) return { objectId: object.id, start: hit.start, end: hit.end, href: hit.href, navigationHref };
+      return;
+    }
+    if (linkedCopyIds?.has(object.id) || !isEditableRichTextLabelType(object.type, richTextShapeLabels)) return;
     const format = richTextFormats?.get(object.id);
     const text = object.text;
     if (!format || !text) return;
@@ -3963,7 +4032,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function confirmTextLink(expected: CanvasTextLink, source: BoardObject, point: Vector) {
     const target = hitTest(point, false, false, true);
     const link = target === source ? textLinkAt(source, point) : undefined;
-    return link?.start === expected.start && link.end === expected.end && link.href === expected.href;
+    return link?.start === expected.start && link.end === expected.end && link.href === expected.href && link.navigationHref === expected.navigationHref;
   }
 
   function connectorGestureCurrent(gesture: { epoch: symbol; from: VisitorConnectorAnchor; to?: VisitorConnectorAnchor }) {
@@ -7206,7 +7275,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         onPointerDown={onToolbarPointerDown} onClickCapture={onToolbarClickCapture}>
         {props.selectionToolbar}
         {selectedTextLinks && <BoardRichTextLinks key={selectedTextLinks.id} links={selectedTextLinks.links}
-          authorize={range => props.authorizeTextLink?.(selectedTextLinks.id, range) !== false}
+          label={selectedTextLinks.content ? 'Liens des cellules' : undefined}
+          authorize={range => selectedTextLinks.content ? selectedTextLinks.links.some(link => link.cell &&
+            (!range || range.navigationHref === link.navigationHref)
+            && current.current.linkedCellLinkDestination?.(selectedTextLinks.id, selectedTextLinks.content!, link.cell) === link.navigationHref)
+            : props.authorizeTextLink?.(selectedTextLinks.id, range) !== false}
           preview={displayedTextLink}
           authorizePreview={textLinkPreview ? () => confirmTextLink(textLinkPreview.link, textLinkPreview.object, textLinkPreview.point) : undefined}
           onClosePreview={textLinkPreview ? () => setTextLinkPreview(null) : undefined}/>}

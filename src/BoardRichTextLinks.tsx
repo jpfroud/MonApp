@@ -1,17 +1,16 @@
 import { Link2 } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import type { boardRichTextLinks } from './board-rich-text-links';
-import type { CanvasTextLinkRange } from './model';
 
-type TextLinks = ReturnType<typeof boardRichTextLinks>;
+type TextLink = ReturnType<typeof boardRichTextLinks>[number] & { key?: string; navigationHref?: string; context?: string };
 
 export default function BoardRichTextLinks({ links, label = 'Liens du texte', preview, onClosePreview, authorize, authorizePreview,
   guardedActivation = false }: {
-  links: TextLinks;
+  links: TextLink[];
   label?: string;
-  preview?: TextLinks[number];
+  preview?: TextLink;
   onClosePreview?: () => void;
-  authorize?: (range?: CanvasTextLinkRange) => boolean;
+  authorize?: (range?: TextLink) => boolean;
   authorizePreview?: () => boolean;
   guardedActivation?: boolean;
 }) {
@@ -21,7 +20,7 @@ export default function BoardRichTextLinks({ links, label = 'Liens du texte', pr
   const keyboardOpening = useRef(false);
   const [open, setOpen] = useState(false);
   const expanded = open || Boolean(preview);
-  const previewKey = preview ? `${preview.start}:${preview.end}:${preview.href}` : null;
+  const previewKey = preview ? `${preview.key ?? ''}:${preview.start}:${preview.end}:${preview.navigationHref ?? preview.href}` : null;
 
   useLayoutEffect(() => {
     if (previewKey) trigger.current?.focus({ preventScroll: true });
@@ -34,7 +33,7 @@ export default function BoardRichTextLinks({ links, label = 'Liens du texte', pr
     onClosePreview?.();
   }
 
-  function canFollowLink(range: CanvasTextLinkRange) {
+  function canFollowLink(range: TextLink) {
     if (authorize?.(range) === false || (preview && authorizePreview?.() === false)) {
       close();
       return false;
@@ -42,7 +41,7 @@ export default function BoardRichTextLinks({ links, label = 'Liens du texte', pr
     return true;
   }
 
-  function followLink(event: MouseEvent<HTMLAnchorElement>, range: CanvasTextLinkRange) {
+  function followLink(event: MouseEvent<HTMLAnchorElement>, range: TextLink) {
     if (!canFollowLink(range)) event.preventDefault();
   }
 
@@ -73,15 +72,16 @@ export default function BoardRichTextLinks({ links, label = 'Liens du texte', pr
       event.stopPropagation();
       anchors[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
     }}>
-      {expanded && (preview ? [preview] : links).map(link => <li key={`${link.start}:${link.end}`}>
+      {expanded && (preview ? [preview] : links).map(link => <li key={link.key ?? `${link.start}:${link.end}`}>
         {guardedActivation ? <button className="monapp-text-links__open" type="button" role="link" onClick={() => {
-          if (canFollowLink(link)) window.open(link.href, '_blank', 'noopener,noreferrer');
+          if (canFollowLink(link)) window.open(link.navigationHref ?? link.href, '_blank', 'noopener,noreferrer');
         }}>{link.label.trim() || 'Passage lié'}</button> :
-          <a href={link.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={event => followLink(event, link)}
+          <a href={link.navigationHref ?? link.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={event => followLink(event, link)}
             onAuxClick={event => followLink(event, link)} onPointerDown={event => {
               if (event.button === 0) event.preventDefault();
             }}>{link.label.trim() || 'Passage lié'}</a>}
         <span className="monapp-text-links__destination">{link.href}</span>
+        {link.context && <span className="monapp-text-links__destination">{link.context}</span>}
       </li>)}
     </ul>
   </div>;
