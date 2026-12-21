@@ -72,6 +72,7 @@ test('sticky tags are searchable, reusable and protected from stale concurrent e
 
     await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
     await page.getByRole('button', { name: 'Filtres', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Étiquette', exact: true }).selectOption('manual');
     await page.getByRole('textbox', { name: 'Étiquette exacte' }).fill('données REQUISES');
     await expect(page.locator('.outline-list li')).toHaveCount(1);
     await expect(page.locator('.outline-list')).toContainText(first.text);

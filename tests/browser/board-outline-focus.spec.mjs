@@ -408,6 +408,7 @@ test.describe('touch', () => {
     const wholeWord = panel.getByRole('checkbox', { name: 'Mot entier' });
     const tagFilter = panel.getByRole('textbox', { name: 'Étiquette exacte' });
     await type.selectOption('sticky');
+    await panel.getByRole('combobox', { name: 'Étiquette', exact: true }).selectOption('manual');
     await tagFilter.fill(tag);
     await color.selectOption('#fff1a5');
     await editor.selectOption({ label: 'Attribution indisponible · 49' });
@@ -436,7 +437,8 @@ test.describe('touch', () => {
     await expect(panel.locator('.outline-list')).toContainText(shape.text);
     await filters.tap();
     await expect(type).toHaveValue('all');
-    await expect(tagFilter).toHaveValue('');
+    await expect(tagFilter).toHaveCount(0);
+    await expect(panel.getByRole('combobox', { name: 'Étiquette', exact: true })).toHaveValue('');
     await expect(panel.getByRole('combobox', { name: 'Couleur de remplissage', exact: true })).toHaveValue('');
     await expect(editor).toHaveValue('');
     await expect(wholeWord).not.toBeChecked();

@@ -3070,6 +3070,7 @@ function commitOperation(state: SyncState, operation: BoardOperation, revision: 
 }
 
 const outlinePageSize = 48;
+const outlineTagOptionLimit = 200;
 const outlineColorName = (value: string) => boardColorName(value) ?? value;
 const compactBoardMedia = '(max-width: 839px)';
 const isCompactBoard = () => window.matchMedia(compactBoardMedia).matches;
@@ -3886,6 +3887,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [outlineCase, setOutlineCase] = useState(false);
   const [outlineWholeWord, setOutlineWholeWord] = useState(false);
   const [outlineTag, setOutlineTag] = useState('');
+  const [outlineTagManual, setOutlineTagManual] = useState(false);
   const [outlineColor, setOutlineColor] = useState('');
   const [outlineEditor, setOutlineEditor] = useState('');
   const [noteEditorBadges, setNoteEditorBadges] = useState<boolean>();
@@ -11996,6 +11998,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function clearOutlineFilters() {
     setOutlineType('all');
     setOutlineTag('');
+    setOutlineTagManual(false);
     setOutlineColor('');
     setOutlineEditor('');
     setOutlineCase(false);
@@ -12041,12 +12044,44 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     return counts;
   }, [activeOutlineType, canFilterOutlineFill, linkedCopyIds, syncedCopies, outlineVisibleObjects, outlineColor, outlineFilters, panel]);
+  const { outlineTypeCounts, outlineTags } = useMemo(() => {
+    const outlineTypeCounts = new Map<BoardObject['type'], number>();
+    const outlineTags = new Map<string, { label: string; count: number }>();
+    if (panel === 'outline' && outlineFilters) {
+      for (const object of outlineVisibleObjects) {
+        if (linkedCopyIds.has(object.id) && !syncedCopies.has(object.id)) continue;
+        outlineTypeCounts.set(object.type, (outlineTypeCounts.get(object.type) ?? 0) + 1);
+        if (activeOutlineType !== 'all' && object.type !== activeOutlineType) continue;
+        const counted = new Set<string>();
+        for (const label of object.tags ?? []) {
+          const key = stickyTagKey(label);
+          if (!key || counted.has(key)) continue;
+          counted.add(key);
+          const choice = outlineTags.get(key);
+          if (choice) choice.count++;
+          else outlineTags.set(key, { label, count: 1 });
+        }
+      }
+    }
+    return { outlineTypeCounts, outlineTags };
+  }, [activeOutlineType, linkedCopyIds, syncedCopies, outlineVisibleObjects, outlineFilters, panel]);
+  const outlineTagChoices = useMemo(() => {
+    const matches = [...outlineTags].filter(([key]) => !outlineTagManual || !activeOutlineTag || key.includes(activeOutlineTag));
+    matches.sort(([, first], [, second]) => first.label.localeCompare(second.label, 'fr'));
+    const choices = matches.slice(0, outlineTagOptionLimit);
+    if (outlineFilters && activeOutlineTag && !choices.some(([key]) => key === activeOutlineTag)) {
+      const active = outlineTags.get(activeOutlineTag) ?? { label: outlineTag.trim(), count: 0 };
+      if (choices.length === outlineTagOptionLimit) choices.pop();
+      choices.push([activeOutlineTag, active]);
+    }
+    return choices;
+  }, [activeOutlineTag, outlineFilters, outlineTag, outlineTagManual, outlineTags]);
   const outlineObjects = useMemo(() => {
     if (!searchPattern && !outlineQuery && activeOutlineType === 'all' && !activeOutlineTag && !activeOutlineColor && !activeOutlineEditor) return outlineVisibleObjects;
     return outlineVisibleObjects.filter(object => {
       const unavailableCopy = linkedCopyIds.has(object.id) && !syncedCopies.has(object.id);
       if (activeOutlineType !== 'all' && (object.type !== activeOutlineType || unavailableCopy)) return false;
-      if (activeOutlineTag && !object.tags?.some(tag => stickyTagKey(tag) === activeOutlineTag)) return false;
+      if (activeOutlineTag && (unavailableCopy || !object.tags?.some(tag => stickyTagKey(tag) === activeOutlineTag))) return false;
       if (activeOutlineColor && (unavailableCopy || objectSearchFill(object) !== activeOutlineColor)) return false;
       if (activeOutlineEditor && noteEditorIds.get(object.id) !== activeOutlineEditor) return false;
       if (searchPattern) return matchesObjectText(object, searchPattern, activeOutlineType);
@@ -15057,12 +15092,23 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               if (next !== 'sticky' && next !== 'all') setOutlineEditor('');
               setOutlinePage(1);
             }}>
-              <option value="all">Tous les objets</option>
-              {searchableObjectTypes.map(type => <option key={type} value={type}>{objectLabels[type]}</option>)}
+              <option value="all">Tous les objets · {outlineVisibleObjects.length}</option>
+              {searchableObjectTypes.map(type => <option key={type} value={type}>{objectLabels[type]} · {outlineTypeCounts.get(type) ?? 0}</option>)}
             </select></label>
             <label className="checkbox-field"><input type="checkbox" checked={outlineCase} onChange={event => { setOutlineCase(event.currentTarget.checked); setOutlinePage(1); }}/>Respecter la casse</label>
             <label className="checkbox-field"><input type="checkbox" checked={outlineWholeWord} onChange={event => { setOutlineWholeWord(event.currentTarget.checked); setOutlinePage(1); }}/>Mot entier</label>
-            <label className="outline-tag-filter">Étiquette exacte<input value={outlineTag} maxLength={stickyTagLength} onChange={event => { setOutlineTag(event.currentTarget.value); setOutlinePage(1); }}/></label>
+            <label className="outline-tag-filter">Étiquette<select value={outlineTagManual ? 'manual' : activeOutlineTag ? `tag:${activeOutlineTag}` : ''} onChange={event => {
+              const value = event.currentTarget.value;
+              setOutlineTagManual(value === 'manual');
+              if (value !== 'manual') setOutlineTag(outlineTagChoices.find(([key]) => key === value.slice(4))?.[1].label ?? '');
+              setOutlinePage(1);
+            }}>
+              <option value="">Toutes les étiquettes</option>
+              {outlineTagChoices.map(([key, { label, count }]) =>
+                <option key={key} value={`tag:${key}`}>{label} · {count}</option>)}
+              <option value="manual">{outlineTags.size > outlineTagOptionLimit ? 'Chercher parmi toutes les étiquettes…' : 'Saisir une étiquette…'}</option>
+            </select></label>
+            {outlineTagManual && <label className="outline-tag-filter">Étiquette exacte<input value={outlineTag} maxLength={stickyTagLength} onChange={event => { setOutlineTag(event.currentTarget.value); setOutlinePage(1); }}/></label>}
             {canFilterOutlineFill && <label className="outline-color-filter">{activeOutlineType === 'sticky' ? 'Couleur du post-it' : 'Couleur de remplissage'}<select value={outlineColor}
               onChange={event => { setOutlineColor(event.currentTarget.value); setOutlinePage(1); }}>
               <option value="">Toutes les couleurs</option>

@@ -14,3 +14,14 @@ Le [parcours de Mural](https://support.mural.co/s/article/add-content-to-a-mural
 - [x] LP1 · Plan latéral et commandes compactes.
 - [x] LP2 et LP3 · Copie et ouverture d’un repère de la bonne génération.
 - [x] LP4 · Contrôles navigateur et revue.
+
+## Choisir les étiquettes et types pendant une recherche
+
+Le [panneau de recherche Mural](https://support.mural.co/s/article/find-content-in-a-mural) propose des filtres avec le nombre d’objets correspondants. Les filtres Canevif de type et d’étiquette doivent eux aussi permettre de choisir les valeurs présentes et d’en connaître le nombre avant de filtrer. Conserver la saisie exacte, notamment lorsqu’une étiquette ne figure plus dans le tableau.
+
+- [x] RF1 · Afficher les comptes par type sur la scène visible et les comptes par étiquette pour le type actif. Compter une note une fois par clé insensible à la casse. Ne pas compter les copies dont l’original est indisponible. Les compteurs décrivent les valeurs de filtrage disponibles dans la scène et restent indépendants de la recherche textuelle et des autres filtres, comme pour les couleurs.
+- [x] RF2 · Un membre, y compris lecteur, choisit une étiquette directement dans la liste. Une étiquette active reste accessible avec un compte nul si une modification distante ou un changement du type la retire des choix courants. Le changement de filtre reprend à la première page et ne modifie aucun objet. La remise à zéro efface également la saisie exacte.
+- [x] RF3 · Limiter à 200 les choix d’étiquette affichés simultanément pour un grand tableau. La saisie exacte permet aussi de rechercher des choix par fragment et de sélectionner une étiquette située au-delà des premiers choix. Maintenir le choix actif dans la liste et conserver les résultats exacts déjà pris en charge.
+- [x] RF4 · Vérifier les filtres combinés, la saisie libre, le lecteur, la confirmation d’une mutation depuis une seconde connexion et le retour à zéro sur les trois moteurs. Réutiliser la scène déjà projetée et les contrôles d’accès existants. Aucun changement de stockage, de droit ni de contrat réseau.
+
+Le 21 décembre 2026, 72 scénarios navigateur ont réussi sous Chromium, Firefox et WebKit (`sticky-search-color`, `sticky-search-editor`, `board-outline-focus`, `sticky-tags`, `sticky-tags-selection`). Ils comprennent un catalogue de 208 étiquettes, les comptes insensibles à la casse, la disparition distante d’un choix actif, les filtres combinés, la réinitialisation tactile et la révocation de lecture sur une copie liée, dont les données d’origine restent hors des compteurs. TypeScript et Vite ont réussi. La revue indépendante de l’incrément reste à effectuer.
