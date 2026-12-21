@@ -5,6 +5,7 @@ export const localImageFileLimit = 12 * 1024 * 1024;
 export const localImageDropBatchLimit = 6;
 const encodedImageLimit = 750_000;
 const encodedImageDimensionLimit = 1_400;
+const downloadUrlRetentionMs = 5 * 60_000;
 
 export function isLocalImageType(type: string): boolean {
   return supportedTypes.has(type);
@@ -15,8 +16,15 @@ export function downloadFile(blob: Blob, name: string) {
   const link = document.createElement('a');
   link.download = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-');
   link.href = url;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  try {
+    link.click();
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+  // The download manager may dereference a blob after click() returns. There is no
+  // portable completion event; keep each URL alive for a bounded grace period.
+  window.setTimeout(() => URL.revokeObjectURL(url), downloadUrlRetentionMs);
 }
 
 export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 }, encodedLimit = encodedImageLimit): Promise<BoardObject> {
