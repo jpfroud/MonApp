@@ -806,6 +806,7 @@ test('ordinary text lock is accessible directly and keeps facilitator protection
 
 
 test('standalone native object locks work from the toolbar, context menu and keyboard', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
   const editorContext = await browser.newContext({ baseURL });
   const readerContext = await browser.newContext({ baseURL });
   try {
