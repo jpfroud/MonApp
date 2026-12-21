@@ -186,7 +186,7 @@ test('un retrait reçu avant l’aperçu ne peut pas exclure en silence un enfan
       y: node.clientHeight / 2 + note.y + note.h / 2,
     }), note);
     await canvas(peer).click({ position: pos });
-    const properties = await showObjectProperties(peer);
+    const properties = await showObjectProperties(peer, 'Disposition et position');
     await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(note.text);
     await button(properties, 'Modifier le cadre parent').click();
     await peer.getByRole('combobox', { name: 'Cadre parent' }).selectOption('');

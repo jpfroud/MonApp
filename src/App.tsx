@@ -16673,13 +16673,15 @@ function ObjectProperties({ object, paragraphInk, connectionColorAction, gridMan
   const paragraph = object?.type === 'text' && !syncedCopy && selectionCount === 1;
   const fillObject = object && selectionCount === 1 && (isSticky || isShape(object)) ? object : undefined;
   const compactShape = Boolean(fillObject && !isSticky && !syncedCopy);
+  const compactSticky = Boolean(fillObject && isSticky && !syncedCopy);
   const lineStyle = object && isConnectionLine(object) ? connectionStyle(object) : null;
   const compactConnection = Boolean(lineStyle && !syncedCopy && selectionCount === 1);
   const compactFrame = object?.type === 'frame' && !syncedCopy && selectionCount === 1;
   const compactMedia = Boolean(object && !syncedCopy && selectionCount === 1
     && ['image', 'video', 'pen', 'code', 'document', 'chart'].includes(object.type));
   const compactPlanning = Boolean(object && !syncedCopy && selectionCount === 1 && (isCard(object) || object.type === 'table'));
-  const compactObject = compactShape || paragraph || compactConnection || compactFrame || compactMedia || compactPlanning;
+  const compactObject = compactShape || compactSticky || paragraph || compactConnection || compactFrame || compactMedia || compactPlanning;
+  const foldStickyParent = compactSticky && !gridManagedNote;
   const activeColor = object?.type === 'frame' ? frameAppearance(object).fill
     : (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;
@@ -16690,7 +16692,7 @@ function ObjectProperties({ object, paragraphInk, connectionColorAction, gridMan
   const title = syncedCopy === 'unavailable' ? 'Copie liée' : syncedCopy ? objectLabels[syncedCopy]
     : object ? isGridArea(object) ? 'Zone en grille' : objectLabel(object) : selectionCount ? `${selectionCount} objets` : 'Aucune sélection';
   const detail = object?.locked ? 'Objet verrouillé' : syncedCopy === 'unavailable' ? undefined : syncedCopy ? 'Copie liée'
-    : object ? 'Objet du tableau' : selectionCount ? 'Sélection du tableau' : 'Propriétés des nouveaux objets';
+    : object ? undefined : selectionCount ? undefined : 'Propriétés des nouveaux objets';
   const icon = syncedCopy === 'unavailable' ? 'link' : syncedCopy ? objectIcons[syncedCopy] : object ? objectIcons[object.type] : 'settings';
   function setSwatch(value: string) {
     setColor(value);
@@ -16829,7 +16831,7 @@ function ObjectProperties({ object, paragraphInk, connectionColorAction, gridMan
       <PropertyDisclosure enabled={isSticky || paragraph || compactConnection || compactFrame || compactMedia || compactPlanning} title="Disposition et position">
         {(isSticky || paragraph || compactConnection || compactFrame || compactMedia || compactPlanning) && arrangement}
         <fieldset disabled={!canChange || gridManagedNote}><legend>Position et taille</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]}><span>{['X', 'Y', 'L', 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" readOnly={field === 'h' && isGridArea(object)} onBlur={event => { const value = event.target.valueAsNumber; if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update({ [field]: value }); }}/></label>)}</div></fieldset>
-        {compactFrame && frameParent}
+        {(compactFrame || foldStickyParent) && frameParent}
       </PropertyDisclosure>
     </form>}
     {compactShape && arrangement && <PropertyDisclosure key={`arrangement:${object?.id}`} enabled title="Disposition">{arrangement}</PropertyDisclosure>}
@@ -16837,14 +16839,14 @@ function ObjectProperties({ object, paragraphInk, connectionColorAction, gridMan
     {compactFrame && frameDiagramAction}
     {compactFrame && framePresentationActions && <PropertyDisclosure key={`presentation:${object.id}`} enabled title="Animation et présentation">{framePresentationActions}</PropertyDisclosure>}
     {compactFrame && frameExportActions && <PropertyDisclosure key={`export:${object.id}`} enabled title="Exporter la zone">{frameExportActions}</PropertyDisclosure>}
-    {!compactFrame && frameParent}
-    {!compactFrame && prototypeTarget}
+    {!compactFrame && !foldStickyParent && frameParent}
+    {!compactFrame && !compactSticky && prototypeTarget}
     {!compactMedia && imageActions}
     {!isSticky && !compactObject && object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
     {!compactObject && standardSwatches}
-    {object && <PropertyDisclosure key={`actions:${object.id}`} enabled={isSticky || compactObject} title={compactObject ? 'Liens et actions' : 'Étiquettes, liens et actions'}>
+    {object && <PropertyDisclosure key={`actions:${object.id}`} enabled={isSticky || compactObject} title={isSticky || !compactObject ? 'Étiquettes, liens et actions' : 'Liens et actions'}>
     {isSticky && stickyTags}
-    {compactFrame && prototypeTarget}
+    {(compactFrame || compactSticky) && prototypeTarget}
     {(isSticky || compactObject) && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
     <div className="property-actions">
       <button type="button" className="button button-secondary" onClick={() => onLink(object)}><Icon name="link" size={15}/> Lien vers l’objet</button>

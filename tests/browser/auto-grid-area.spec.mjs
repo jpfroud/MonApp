@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const viewport = { width: 1440, height: 900 };
 const startView = { x: 360, y: 240, zoom: 1 };
@@ -107,6 +107,7 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
     expect(before.objects.has(grid.id)).toBe(false);
 
     await openBoard(reader, board.id, grid.id);
+    await showObjectProperties(reader, 'Disposition et position');
     await expect(width(reader)).toHaveValue('420');
     await expect(width(reader)).toBeDisabled();
     await expect(height(reader)).toHaveValue('80');
@@ -137,6 +138,7 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
     for (const item of [grid, ...notes]) expect(restored.objects.get(item.id)).toEqual(reordered.objects.get(item.id));
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(reader, 'Disposition et position');
     await expect(height(reader)).toHaveValue('184');
     await gridState(reader, board, grid, reorderedNotes, 420);
 
@@ -153,6 +155,7 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
     const header = { x: grid.x + 210, y: grid.y + 2 };
     const title = await canvasPoint(board.canvas, header);
     await page.mouse.click(title.x, title.y);
+    await showObjectProperties(page, 'Disposition et position');
     await expect(width(page)).toHaveValue('420');
     const east = { x: grid.x + 425, y: grid.y + 92 };
     const grip = await canvasPoint(board.canvas, east);
