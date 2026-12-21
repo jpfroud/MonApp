@@ -636,7 +636,7 @@ export interface CanvasProps {
   selectAllIncludesLocked?: boolean;
   onExitCanvasOnly?: () => void;
   selectionToolbar?: ReactNode;
-  stickyToolbarMove?: { object: BoardObject; place: () => void };
+  selectionToolbarMove?: { object: BoardObject; place: () => void };
   selectionToolbarFocus?: RefObject<CanvasSelectionFocusRequest | null>;
   selectionToolbarTopBoundary?: RefObject<HTMLDivElement | null>;
   selectionToolbarSearchBoundary?: RefObject<HTMLDivElement | null>;

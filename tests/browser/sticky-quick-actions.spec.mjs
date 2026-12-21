@@ -963,3 +963,174 @@ test.describe('direct ordinary object lock on touch', () => {
     await expect.poll(async () => (await placed(page, id, code)).locked).toBe(false);
   });
 });
+
+
+test('native text and shape move directly from the selection toolbar and menu', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const readerContext = await browser.newContext({ baseURL });
+  try {
+    const reader = await readerContext.newPage();
+    const [, readerEmail] = await Promise.all([registerByApi(page, 'Déplacement forme'), registerByApi(reader, 'Lecture déplacement')]);
+    const paragraph = { id: randomUUID(), x: -250, y: -110, w: 165, h: 110, type: 'text', text: 'Départ' };
+    const shape = { id: randomUUID(), x: 65, y: 70, w: 170, h: 110, type: 'ellipse', text: 'Arrivée' };
+    const id = await install(page, [paragraph, shape]);
+    await grantByApi(page, id, readerEmail, 'viewer');
+    const [canvas, readerCanvas] = await Promise.all([open(page, id), open(reader, id)]);
+    const move = 'Déplacer l’objet';
+    const before = await scene(page, id);
+    for (const target of [paragraph, shape]) {
+      await at(readerCanvas, center(target), 'right');
+      await expect(item(reader, move)).toHaveCount(0);
+      await reader.keyboard.press('Escape');
+      await at(canvas, center(target));
+      const handle = button(toolbar(page), move);
+      await expect(handle).toBeVisible();
+      const position = await placed(page, id, target);
+      try { await startHandleDrag(page, handle, 64, 32); } finally { await page.mouse.up(); }
+      await expect.poll(() => placed(page, id, target)).toMatchObject({ x: position.x + 64, y: position.y + 32, w: position.w, h: position.h });
+      await canvas.press('Control+z');
+      await expect.poll(() => placed(page, id, target)).toMatchObject({ x: position.x, y: position.y });
+      await expect(handle).toBeEnabled();
+      await at(canvas, center(target), 'right');
+      await expect(item(page, move)).toBeVisible();
+      await expect(item(page, target.type === 'text' ? 'Verrouiller le texte' : 'Verrouiller la forme')).toBeVisible();
+      await item(page, move).click();
+      await expect(button(page, 'Annuler le déplacement')).toBeVisible();
+      await canvas.press('Escape');
+      await expect(handle).toBeVisible();
+      await handle.focus();
+      await page.keyboard.press('Enter');
+      await expect(button(page, 'Annuler le déplacement')).toBeVisible();
+      const destination = { x: target.x + target.w / 2 + 20, y: target.y + target.h / 2 + 50 };
+      await at(canvas, destination);
+      await expect.poll(async () => {
+        const moved = await placed(page, id, target);
+        return Math.hypot(moved.x - target.x - 20, moved.y - target.y - 50);
+      }).toBeLessThan(1.5);
+      await canvas.press('Control+z');
+      await expect.poll(() => placed(page, id, target)).toMatchObject({ x: target.x, y: target.y });
+      await expect(handle).toBeEnabled();
+      await handle.focus();
+      await page.keyboard.press('Enter');
+      await expect(button(page, 'Annuler le déplacement')).toBeVisible();
+      await canvas.press('Shift+ArrowLeft');
+      await expect.poll(() => placed(page, id, target)).toMatchObject({ x: target.x - 10, y: target.y });
+      await canvas.press('Control+z');
+      await expect.poll(() => placed(page, id, target)).toMatchObject({ x: target.x, y: target.y });
+    }
+    const normalized = objects => objects.map(object => ({ ...object, frameParentId: object.frameParentId ?? null }));
+    expect(normalized((await scene(page, id)).objects)).toEqual(normalized(before.objects));
+  } finally { await readerContext.close(); }
+});
+
+
+test('a held native move menu cannot carry a newer object position', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const editor = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Placement observé'), registerByApi(editor, 'Déplacement distant')]);
+    const shape = { id: randomUUID(), x: -120, y: -70, w: 165, h: 110, type: 'rect', text: 'Départ' };
+    const id = await install(page, [shape]);
+    await grantByApi(page, id, email, 'editor');
+    let remoteObserved = false;
+    page.on('websocket', socket => {
+      socket.on('framereceived', ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        const operations = message.operations ?? (message.op ? [{ op: message.op }] : []);
+        if (operations.some(entry => entry.op?.objectId === shape.id && entry.op.patch?.x === shape.x + 10)) remoteObserved = true;
+      });
+    });
+    const [canvas, editorCanvas] = await Promise.all([open(page, id), open(editor, id)]);
+    await at(editorCanvas, center(shape));
+    await at(canvas, center(shape), 'right');
+    const move = item(page, 'Déplacer l’objet');
+    await expect(move).toBeVisible();
+    await page.bringToFront();
+    await move.hover();
+    await page.mouse.down();
+    try {
+      await editorCanvas.press('Shift+ArrowRight');
+      await expect.poll(() => placed(page, id, shape)).toMatchObject({ x: shape.x + 10, y: shape.y });
+      await expect.poll(() => remoteObserved).toBe(true);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    } finally { await page.mouse.up(); }
+    await expect(button(page, 'Annuler le déplacement')).toHaveCount(0);
+    await expect.poll(() => placed(page, id, shape)).toMatchObject({ x: shape.x + 10, y: shape.y });
+    const current = await placed(page, id, shape);
+    await page.keyboard.press('Escape');
+    await at(canvas, center(current));
+    await expect(button(toolbar(page), 'Déplacer l’objet')).toBeEnabled();
+  } finally { await context.close(); }
+});
+
+test.describe('native move on a compact touch screen', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test('the native move handle keeps a usable touch target and places the object', async ({ page }) => {
+    await registerByApi(page, 'Placement tactile de forme');
+    const shape = { id: randomUUID(), x: -70, y: -70, w: 140, h: 110, type: 'ellipse', text: 'Arrivée' };
+    const id = await install(page, [shape]);
+    const canvas = await open(page, id);
+    const surface = await canvas.boundingBox();
+    await page.touchscreen.tap(surface.x + surface.width / 2 + center(shape).x, surface.y + surface.height / 2 + center(shape).y);
+    const handle = button(toolbar(page), 'Déplacer l’objet');
+    await expect(handle).toBeEnabled();
+    expect((await handle.boundingBox()).height).toBeGreaterThanOrEqual(40);
+    await handle.tap();
+    await expect(button(page, 'Annuler le déplacement')).toBeVisible();
+    const box = await canvas.boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2 + 25, box.y + box.height / 2 + 125);
+    await expect.poll(async () => {
+      const moved = await placed(page, id, shape);
+      return Math.hypot(moved.x - (25 - shape.w / 2), moved.y - (125 - shape.h / 2));
+    }).toBeLessThan(1.5);
+    await expect(button(page, 'Annuler le déplacement')).toHaveCount(0);
+  });
+});
+
+
+test.describe('toolbar touch release during navigation', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test('the original toolbar touch can finish a two-contact gesture and immediately place the shape', async ({ page }) => {
+    await registerByApi(page, 'Navigation à deux doigts');
+    const shape = { id: randomUUID(), x: -70, y: -70, w: 140, h: 110, type: 'ellipse', text: 'Arrivée' };
+    const id = await install(page, [shape]);
+    const canvas = await open(page, id);
+    const surface = await canvas.boundingBox();
+    await page.touchscreen.tap(surface.x + surface.width / 2 + center(shape).x, surface.y + surface.height / 2 + center(shape).y);
+    const handle = button(toolbar(page), 'Déplacer l’objet');
+    await expect(handle).toBeEnabled();
+    const before = await scene(page, id);
+    // Reproduce the event targeting observed in WebKit: the initial contact stays on the toolbar
+    // button despite capture being requested on the canvas. Synthetic pointers cannot use native capture.
+    await page.evaluate(() => {
+      const surface = document.querySelector('canvas[data-testid="board-canvas"]');
+      const grip = document.querySelector('[data-selection-toolbar-move]');
+      const bounds = surface.getBoundingClientRect();
+      const buttonBounds = grip.getBoundingClientRect();
+      const first = { x: buttonBounds.x + buttonBounds.width / 2, y: buttonBounds.y + buttonBounds.height / 2 };
+      const second = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 + 150 };
+      Object.defineProperty(surface, 'setPointerCapture', { configurable: true, value: () => {} });
+      function send(target, name, id, point, isPrimary) {
+        target.dispatchEvent(new PointerEvent(name, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: id,
+          isPrimary, button: 0, buttons: name === 'pointerup' ? 0 : 1, clientX: point.x, clientY: point.y }));
+      }
+      try {
+        send(grip, 'pointerdown', 41, first, true);
+        send(surface, 'pointerdown', 42, second, false);
+        send(grip, 'pointermove', 41, first, true);
+        send(grip, 'pointerup', 41, first, true);
+        send(surface, 'pointerup', 42, second, false);
+      } finally { delete surface.setPointerCapture; }
+    });
+    expect(await scene(page, id)).toEqual(before);
+    await expect(handle).toBeEnabled();
+    await handle.tap();
+    await expect(button(page, 'Annuler le déplacement')).toBeVisible();
+    const box = await canvas.boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2 + 25, box.y + box.height / 2 + 125);
+    await expect.poll(async () => {
+      const moved = await placed(page, id, shape);
+      return Math.hypot(moved.x - (25 - shape.w / 2), moved.y - (125 - shape.h / 2));
+    }).toBeLessThan(1.5);
+  });
+});

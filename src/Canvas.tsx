@@ -3643,7 +3643,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     refreshResizeCursor(canvas);
   }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects, props.stickyResizeRevision, props.textResizeRevision, props.textResizeBusy, props.linkedCopyIds, props.shapeRotationDrag?.objectId,
-    props.stickyToolbarMove?.object,
+    props.selectionToolbarMove?.object,
     props.connectorAttachmentDrag?.objectId,
     noteResizeTarget?.id, noteResizeTarget?.scope, noteResizeTarget?.generation, noteResizeTarget?.objectType,
     noteResizeTarget?.connectionEpoch, stickyEpoch, roundNotes, basicShapesEpoch, penEpoch, connectorEpoch, props.notePermissions?.connector]);
@@ -5758,13 +5758,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (surface.current) refreshResizeCursor(surface.current);
   }
 
-  function updateTouchCamera(event: ReactPointerEvent<HTMLCanvasElement>, touch: TouchGesture) {
+  function updateTouchCamera(event: ReactPointerEvent<HTMLElement>, touch: TouchGesture, canvas: HTMLCanvasElement) {
     const anchor = touch.anchor;
     if (!anchor?.ids.includes(event.pointerId)) return;
     const first = touch.points.get(anchor.ids[0]);
     const second = touch.points.get(anchor.ids[1]);
     if (!first || !second) return;
-    const center = touchMidpoint(first, second, event.currentTarget);
+    const center = touchMidpoint(first, second, canvas);
     const separation = Math.max(1, distance(first, second));
     const zoom = clamp(anchor.zoom * separation / anchor.separation, navigationMinimumZoom(Math.min(anchor.zoom, MIN_ZOOM)), MAX_ZOOM);
     const next = limitNavigation({ x: center.x - anchor.world.x * zoom, y: center.y - anchor.world.y * zoom, zoom });
@@ -5800,21 +5800,21 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function toolbarMoveCurrent(source: BoardObject) {
-    const { stickyToolbarMove, selectedIds, canEdit, tool, prototypeLink, notePlacement, stickySketchMode } = current.current;
-    return stickyToolbarMove?.object === source && objectsById.current.get(source.id) === source
+    const { selectionToolbarMove, selectedIds, canEdit, tool, prototypeLink, notePlacement, stickySketchMode } = current.current;
+    return selectionToolbarMove?.object === source && objectsById.current.get(source.id) === source
       && selectedIds.length === 1 && selectedIds[0] === source.id && canEdit && tool === 'select'
       && !prototypeLink && !notePlacement && !stickySketchMode && !editing.current && canMove(source);
   }
 
   function onToolbarPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.isPrimary && activePointer.current === null) capturedToolbarControl.current = null;
-    const control = event.target instanceof Element && event.target.closest<HTMLButtonElement>('[data-sticky-toolbar-move]');
+    const control = event.target instanceof Element && event.target.closest<HTMLButtonElement>('[data-selection-toolbar-move]');
     const canvas = surface.current;
-    const { stickyToolbarMove, selectionToolbarFocus, snapToGrid, gridStyle } = current.current;
-    const source = stickyToolbarMove?.object;
+    const { selectionToolbarMove, selectionToolbarFocus, snapToGrid, gridStyle } = current.current;
+    const source = selectionToolbarMove?.object;
     const touch = touchGesture.current;
     if (!control || !source || !canvas || event.defaultPrevented || !event.isPrimary || event.button !== 0 || control.disabled
-      || control.dataset.stickyToolbarMove !== source.id || !toolbarMoveCurrent(source) || activePointer.current !== null || touch.points.size
+      || control.dataset.selectionToolbarMove !== source.id || !toolbarMoveCurrent(source) || activePointer.current !== null || touch.points.size
       || interaction.current || pendingSuggestion.current || connectorKey.current || laserKey.current) return;
     try { canvas.setPointerCapture(event.pointerId); }
     catch (error) {
@@ -5845,6 +5845,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     canvas.style.cursor = 'grabbing';
     canvas.focus({ preventScroll: true });
     requestDraw();
+  }
+
+  function toolbarPointerActive(event: ReactPointerEvent<HTMLDivElement>) {
+    const action = interaction.current;
+    const touch = touchGesture.current;
+    // WebKit can deliver the release to the originating toolbar element even after canvas capture.
+    return (activePointer.current === event.pointerId && action?.kind === 'move' && Boolean(action.toolbar))
+      || (touch.navigating && touch.points.has(event.pointerId));
   }
 
   function onToolbarClickCapture(event: ReactMouseEvent<HTMLDivElement>) {
@@ -6237,16 +6245,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     requestDraw();
   }
 
-  function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (stickySelectionPress.current && distance(stickySelectionPress.current, localPoint(event, event.currentTarget)) > 3) {
+  function onPointerMove(event: ReactPointerEvent<HTMLElement>) {
+    const canvas = surface.current;
+    if (!canvas) return;
+    if (stickySelectionPress.current && distance(stickySelectionPress.current, localPoint(event, canvas)) > 3) {
       stickySelectionPress.current = null;
     }
     const sketch = current.current.stickySketchMode;
     if (sketch) {
       const draft = stickySketchDraft.current;
       if (draft?.gesture?.pointerId === event.pointerId && sketch.isCurrent()) {
-        if (viewport.current === draft.gesture.camera) updateStickySketchGesture(draft, draft.gesture, localPoint(event, event.currentTarget));
-        else resetStickySketchGesture(event.currentTarget);
+        if (viewport.current === draft.gesture.camera) updateStickySketchGesture(draft, draft.gesture, localPoint(event, canvas));
+        else resetStickySketchGesture(canvas);
       }
       return;
     }
@@ -6254,16 +6264,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const trackedTouch = touch.points.has(event.pointerId);
     if (trackedTouch) touch.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (touch.navigating) {
-      if (trackedTouch) updateTouchCamera(event, touch);
+      if (trackedTouch) updateTouchCamera(event, touch, canvas);
       return;
     }
     if (event.pointerType === 'touch' && !trackedTouch && laserKey.current?.touchId !== event.pointerId) return;
     if (activePointer.current !== null && activePointer.current !== event.pointerId) return;
-    const screen = localPoint(event, event.currentTarget);
+    const screen = localPoint(event, canvas);
     if (laserKey.current && laserKey.current.timer === undefined) {
       if (laserKey.current.touchId !== undefined && laserKey.current.touchId !== event.pointerId) return;
       if (event.pointerType === 'mouse') hoverResize.current = { screen, shift: event.shiftKey };
-      activateLaserKey(event.currentTarget, screen);
+      activateLaserKey(canvas, screen);
       return;
     }
     const reaction = reactionPress.current;
@@ -6284,7 +6294,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       initialViewEstablished.current = true;
       action = { kind: 'pan', screen: action.screen, origin: viewport.current, secondary: true };
       interaction.current = action;
-      event.currentTarget.style.cursor = 'grabbing';
+      canvas.style.cursor = 'grabbing';
     }
     if (action?.kind === 'zoom-area') {
       if (event.pointerType === 'mouse') hoverResize.current = { screen, shift: event.shiftKey };
@@ -6300,7 +6310,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (event.pointerType === 'mouse') {
       hoverResize.current = { screen, shift: event.shiftKey };
       if (!action) {
-        refreshResizeCursor(event.currentTarget);
+        refreshResizeCursor(canvas);
         if (inspectKey.current !== null) requestObjectPreview();
       }
     }
@@ -6308,7 +6318,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (action?.kind === 'connector-attachment') {
       if (activePointer.current !== event.pointerId) return;
       if (!canStartConnectorAttachment(action.object.id) || !action.current()) {
-        cancelConnectorAttachment(event.currentTarget);
+        cancelConnectorAttachment(canvas);
         return;
       }
       const candidate = hitTest(point, true, false, true);
@@ -6319,7 +6329,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (action?.kind === 'rotate-shape') {
       if (!canStartShapeRotation(action.object.id) || !action.current()) {
-        cancelShapeRotation(event.currentTarget);
+        cancelShapeRotation(canvas);
         return;
       }
       const { zoom } = viewport.current;
@@ -6346,7 +6356,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!action || activePointer.current !== event.pointerId) return;
     if (action.kind === 'create' && action.connector) {
       if (!connectorGestureCurrent(action.connector)) {
-        resetCameraGesture(event.currentTarget);
+        resetCameraGesture(canvas);
         requestDraw();
         return;
       }
@@ -6388,8 +6398,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     requestDraw();
   }
 
-  function finishPointer(event: ReactPointerEvent<HTMLCanvasElement>, save: boolean) {
-    const canvas = event.currentTarget;
+  function finishPointer(event: ReactPointerEvent<HTMLElement>, save: boolean) {
+    const canvas = surface.current;
+    if (!canvas) return;
     const { pointerId } = event;
     const held = laserKey.current;
     if (held?.touchId === pointerId) {
@@ -6591,7 +6602,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const dx = action.end.x - action.start.x;
       const dy = action.end.y - action.start.y;
       if (Math.hypot(dx, dy) * viewport.current.zoom <= 3) {
-        if (action.toolbar && !action.toolbar.moved) current.current.stickyToolbarMove?.place();
+        if (action.toolbar && !action.toolbar.moved) current.current.selectionToolbarMove?.place();
         if (action.clickSelection && distance(action.start, action.pointer ?? action.start) * viewport.current.zoom <= 3) {
           onSelection(action.clickSelection);
         }
@@ -7075,7 +7086,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       event.preventDefault();
       const increment = event.shiftKey ? 10 : 1;
-      if (notePlacement) onNotePlacementDone?.(notePlacement);
+      if (notePlacement && !onNotePlacementDone?.(notePlacement)) return;
       const selected = selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined;
       const { gridAreaControls } = current.current;
       if (isGridArea(selected) && !selected.locked && gridAreaControls && !gridAreaControls.busy) {
@@ -7319,7 +7330,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           }}/>)}
       </div>}
       {hasSelectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={setSelectionToolbar}
-        onPointerDown={onToolbarPointerDown} onClickCapture={onToolbarClickCapture}>
+        onPointerDown={onToolbarPointerDown}
+        onPointerMove={event => { if (toolbarPointerActive(event)) onPointerMove(event); }}
+        onPointerUp={event => { if (toolbarPointerActive(event)) finishPointer(event, true); }}
+        onPointerCancel={event => { if (toolbarPointerActive(event)) finishPointer(event, false); }}
+        onClickCapture={onToolbarClickCapture}>
         {props.selectionToolbar}
         {selectedTextLinks && <BoardRichTextLinks key={selectedTextLinks.id} links={selectedTextLinks.links}
           label={selectedTextLinks.content ? 'Liens des cellules' : undefined}

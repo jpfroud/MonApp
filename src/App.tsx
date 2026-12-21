@@ -13055,6 +13055,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && isDirectObjectLockTarget(selected, canvasBounds?.bounds, objects) ? selected : undefined;
   const currentSingleObjectLock = useRef(singleObjectLock);
   useLayoutEffect(() => { currentSingleObjectLock.current = singleObjectLock; }, [singleObjectLock]);
+  const nativeMoveTarget = singleObjectLock && !singleObjectLock.locked
+    && ['text', 'rect', 'ellipse'].includes(singleObjectLock.type) ? singleObjectLock : undefined;
   const objectLockNeedsVerification = board.role === 'editor' && singleObjectLock?.locked && isV3ReleaseTarget(singleObjectLock, sync.facilitatorLockV3Release);
   const objectLockDescription = singleObjectLock?.type === 'text' ? 'le texte'
     : singleObjectLock?.type === 'rect' || singleObjectLock?.type === 'ellipse' ? 'la forme' : 'l’objet';
@@ -13202,7 +13204,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   // Le canevas suit l’objet peint. La réplique peut évoluer avant le prochain rendu.
   const liveNotePlacement = useCallback((source: BoardObject) => placingNote?.painted === source
     && canPlaceNote && sync.ready && sync.writeAllowed && !sync.terminal && sync.draftScope === placingNote.scope
-    && sync.objects.get(source.id) === placingNote.confirmed && !sync.pendingByObject.has(source.id), [placingNote, canPlaceNote, sync]);
+    && (source.type === 'sticky' || nativeMoveTarget === source) && !linkedCopyIds.has(source.id)
+    && sync.objects.get(source.id) === placingNote.confirmed && !sync.pendingByObject.has(source.id), [placingNote, canPlaceNote, nativeMoveTarget, linkedCopyIds, sync]);
   const notePlacement = placingNote && !boardContext && tool === 'select' && selected === placingNote.painted
     && liveNotePlacement(placingNote.painted) ? placingNote.painted : undefined;
   const selectionToolbarEnabled = contextMenuEnabled && tool === 'select' && selectedIds.length > 0
@@ -13901,8 +13904,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function startNotePlacement(shown: BoardObject) {
     const note = confirmedProjectedObject(sync, shown);
-    if (!canPlaceNote || !note || note.locked || note.groupId || sync.pendingByObject.has(note.id)
-      || !selected || confirmedProjectedObject(sync, selected) !== note) return;
+    const activeSelection = selectionContext.current.selectedIds;
+    if (!canPlaceNote || !note || note.locked || note.groupId || linkedCopyIds.has(note.id) || sync.pendingByObject.has(note.id)
+      || !sync.ready || !sync.writeAllowed || sync.terminal || socket.current?.readyState !== WebSocket.OPEN || logoutPending.current
+      || !checkOrganizationProof.current() || liveBreakoutSession.current || cursorChatPrivate.current
+      || activeSelection.length !== 1 || activeSelection[0] !== note.id
+      || (note.type !== 'sticky' && nativeMoveTarget !== shown) || !selected || confirmedProjectedObject(sync, selected) !== note) return;
     setTool('select');
     setPlacingNote({ painted: selected, confirmed: note, scope: sync.draftScope });
     focusBoardSurface();
@@ -14535,9 +14542,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Actions courantes', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
         add('Actions courantes', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleObjectLock(sticky));
       }
-      if (singleObjectLock && single === singleObjectLock && !sync.pendingByObject.has(single.id)) {
+      const confirmedSingle = confirmedProjectedObject(sync, single);
+      if (nativeMoveTarget && confirmedSingle && confirmedProjectedObject(sync, nativeMoveTarget) === confirmedSingle
+        && !sync.pendingByObject.has(confirmedSingle.id)) {
+        actions.push({ group: 'Actions courantes', label: 'Déplacer l’objet', icon: <Icon name="move" size={16}/>,
+          captureOnPress: true, run: () => startNotePlacement(nativeMoveTarget) });
+      }
+      if (singleObjectLock && confirmedSingle && confirmedProjectedObject(sync, singleObjectLock) === confirmedSingle
+        && !sync.pendingByObject.has(confirmedSingle.id)) {
         actions.push({ group: 'Objet', label: objectLockLabel,
-          icon: <Icon name={single.locked && !objectLockNeedsVerification ? 'unlock' : 'lock'} size={16}/>, captureOnPress: true, run: () => void toggleObjectLock(single) });
+          icon: <Icon name={singleObjectLock.locked && !objectLockNeedsVerification ? 'unlock' : 'lock'} size={16}/>, captureOnPress: true, run: () => void toggleObjectLock(singleObjectLock) });
       }
       if (single && openFacilitatorLock && (!sticky || !sticky.locked)) {
         add('Objet', single.locked ? 'Verrou d’animation' : 'Verrouiller pour l’animation', 'lock', openFacilitatorLock);
@@ -14814,6 +14828,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (toolbarSizeTarget.fontSize !== undefined) updateObject({ fontSize: null });
       }}>Auto</button>}
   </>;
+  const toolbarMoveTarget = toolbarNote && canPlaceNote && !toolbarNote.locked && !toolbarNote.groupId ? toolbarNote : nativeMoveTarget;
   const toolbarNoteActions = selectionLock
     ? <Fragment key={JSON.stringify(selectedIds)}>
       <SelectionActionButton className="icon-button" label={selectionLock.label} change={selectionLock.run}>
@@ -14825,8 +14840,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     </Fragment>
     : toolbarNote && <>
     {toolbarNoteSize !== undefined && <>
-      {canPlaceNote && !toolbarNote.groupId && <button type="button" className="icon-button sticky-toolbar-move"
-        data-sticky-toolbar-move={toolbarNote.id} aria-label="Déplacer la note" title="Déplacer la note (glisser ou cliquer)"
+      {canPlaceNote && !toolbarNote.groupId && <button type="button" className="icon-button selection-toolbar-move"
+        data-selection-toolbar-move={toolbarNote.id} aria-label="Déplacer la note" title="Déplacer la note (glisser ou cliquer)"
         disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => startNotePlacement(toolbarNote)}><Icon name="move"/></button>}
       {quickDestinationTarget?.id === toolbarNote.id && <IconButton icon="link"
         label={toolbarNote.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'} onClick={() => openQuickDestination(toolbarNote)}/>}
@@ -14934,6 +14949,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {selectedTagNotes && <button type="button" className="icon-button" ref={quickTagsButton}
           aria-label="Étiquettes de la sélection" title="Étiquettes de la sélection" aria-haspopup="dialog"
           aria-disabled={selectionTagsPending || undefined} onClick={openSelectionTags}><Icon name="tag" size={16}/></button>}
+        {nativeMoveTarget && <button type="button" className="icon-button selection-toolbar-move"
+          data-selection-toolbar-move={nativeMoveTarget.id} aria-label="Déplacer l’objet" title="Déplacer l’objet (glisser ou cliquer)"
+          disabled={sync.pendingByObject.has(nativeMoveTarget.id)} onClick={() => startNotePlacement(nativeMoveTarget)}><Icon name="move"/></button>}
         {formattingTarget && (formattingTarget.type === 'text' || isShape(formattingTarget)) && canPlaceNote
           && quickDestinationTarget?.id === formattingTarget.id && <SelectionActionButton className="icon-button"
             label={formattingTarget.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'}
@@ -15344,9 +15362,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           canvasBounds={presenting || sharedCanvas ? undefined : declaredCanvasBounds} showOutsideCanvas={showOutsideCanvas}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
           selectionToolbar={canvasSketchScope ? undefined : selectionToolbar}
-          stickyToolbarMove={toolbarNote && canPlaceNote && !toolbarNote.locked && !toolbarNote.groupId
-            && !sync.pendingByObject.has(toolbarNote.id) && !canvasSketchScope
-            ? { object: toolbarNote, place: () => startNotePlacement(toolbarNote) } : undefined}
+          selectionToolbarMove={toolbarMoveTarget && !sync.pendingByObject.has(toolbarMoveTarget.id) && !canvasSketchScope
+            ? { object: toolbarMoveTarget, place: () => startNotePlacement(toolbarMoveTarget) } : undefined}
           selectionToolbarFocus={selectionToolbarFocusRequest}
           selectionToolbarTopBoundary={canvasActions}
           selectionToolbarSearchBoundary={canvasSearch}
