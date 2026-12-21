@@ -1,7 +1,11 @@
 import type { BoardObject } from './model';
 import { chartSearchText } from './board-chart-view';
 import { boardDocumentPreview } from './board-document-preview';
-import { canonicalFillColor, objectBodyFill } from './canvas-object-style';
+import { canonicalFillColor, objectBodyFill, labelInkAppearance } from './canvas-object-style';
+import { boardBackgrounds, type BoardBackground } from './board-background';
+import { connectionLabelStyle, isConnectionLine } from './connection-line';
+import { normalizeBoardRichTextLines } from './board-rich-text-layout';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { stickyBorderEnabled, stickyBorderInk } from './sticky-appearance';
 import { frameAppearance } from '../server/frame-appearance.mjs';
 import { parseTableText } from './table';
@@ -19,21 +23,27 @@ export function objectSearchFill(object: BoardObject) {
   return canonicalFillColor(objectBodyFill(object));
 }
 
-export type SearchColorMode = 'fill' | 'stroke';
+export type SearchColorMode = 'fill' | 'stroke' | 'ink';
 
 function supportsStrokeSearch(type: BoardObject['type'] | 'all') {
   return type === 'all' || type === 'sticky' || type === 'rect' || type === 'ellipse' || type === 'frame'
     || type === 'pen' || type === 'line' || type === 'arrow' || type === 'connector';
 }
 
+function supportsInkSearch(type: BoardObject['type'] | 'all') {
+  return type === 'all' || type === 'sticky' || type === 'text' || type === 'rect' || type === 'ellipse'
+    || type === 'frame' || type === 'line' || type === 'arrow' || type === 'connector';
+}
+
 export function searchColorModes(type: BoardObject['type'] | 'all'): SearchColorMode[] {
   const modes: SearchColorMode[] = [];
   if (supportsFillSearch(type)) modes.push('fill');
   if (supportsStrokeSearch(type)) modes.push('stroke');
+  if (supportsInkSearch(type)) modes.push('ink');
   return modes;
 }
 
-export function objectSearchColor(object: BoardObject, mode: SearchColorMode) {
+export function objectSearchColor(object: BoardObject, mode: 'fill' | 'stroke') {
   if (mode === 'fill') return objectSearchFill(object);
   if (!supportsStrokeSearch(object.type) || object.opacity === 0 || object.strokeWidth === 0) return;
   if (object.type === 'sticky' && !stickyBorderEnabled(object)) return;
@@ -42,6 +52,28 @@ export function objectSearchColor(object: BoardObject, mode: SearchColorMode) {
     : object.type === 'sticky' ? stickyBorderInk(object) : object.stroke ?? object.color ?? '#8065e9');
   if (color === 'transparent' || /^#[0-9a-f]{6}00$/u.test(color)) return;
   return color;
+}
+
+export function objectSearchInk(object: BoardObject, background: BoardBackground,
+  format?: BoardLabelTextFormat, textBackground?: string): string[] {
+  if (!supportsInkSearch(object.type) || object.opacity === 0 || object.type === 'frame' && object.frameTitleHidden) return [];
+  const text = normalizeBoardRichTextLines(object.text ?? '');
+  const label = format?.label.basis === text ? format.label : undefined;
+  const base = isConnectionLine(object) ? connectionLabelStyle(object).color
+    : labelInkAppearance(object, boardBackgrounds[background], object.type === 'text' ? textBackground : undefined).foreground;
+  const colors = new Set<string>();
+  function include(value: string) {
+    const color = canonicalFillColor(value);
+    if (color !== 'transparent' && !/^#[0-9a-f]{6}00$/u.test(color)) colors.add(color);
+  }
+  let end = 0;
+  for (const run of label?.runs ?? []) {
+    if (text.slice(end, run.start).trim()) include(base);
+    if (text.slice(run.start, run.end).trim()) include(run.color ?? base);
+    end = run.end;
+  }
+  if (text.slice(end).trim() || label?.list?.some(line => !line.continuation)) include(base);
+  return [...colors];
 }
 
 export function textSearchPattern(query: string, matchCase: boolean, wholeWord: boolean) {

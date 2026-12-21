@@ -82,7 +82,7 @@ import { boardMindmapSelectionMermaid } from './board-mindmap-mermaid-export';
 import { forgetParticipationIntent, participationBoard, participationLink, rememberParticipationIntent, takeParticipationIntent } from './activity-participation';
 import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, takeReplayIntent } from './version-replay-link';
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
-import { matchesObjectText, objectSearchColor, replaceObjectText, searchableObjectTypes, searchColorModes, textSearchPattern, type SearchColorMode, type TextSearchType } from './board-find';
+import { matchesObjectText, objectSearchColor, objectSearchInk, replaceObjectText, searchableObjectTypes, searchColorModes, textSearchPattern, type SearchColorMode, type TextSearchType } from './board-find';
 import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
 import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste } from './external-board-paste';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
@@ -12181,21 +12181,38 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return mindMapView.objects.map(object => {
       const source = syncedCopies.get(object.id);
       if (!source) return object;
-      const { type, text, shape, fill, color, stroke, strokeWidth, opacity } = source;
-      return { ...object, type, text, shape, fill, color, stroke, strokeWidth, opacity };
+      const { type, text, shape, fill, color, stroke, strokeWidth, opacity, textColor } = source;
+      return { ...object, type, text, shape, fill, color, stroke, strokeWidth, opacity, textColor };
     });
   }, [mindMapView.objects, panel, syncedCopies]);
-  const outlineColors = useMemo(() => {
-    const counts = new Map<string, number>();
-    if (panel !== 'outline' || !outlineFilters || !canFilterOutlineColor) return counts;
-    if (outlineColor) counts.set(outlineColor, 0);
+  const readOutlineColors = outlineFilters || Boolean(outlineColor);
+  const outlineInkFormats = outlineColorMode === 'ink' ? scene.richTextFormats : undefined;
+  const outlineInkBackgrounds = outlineColorMode === 'ink' ? scene.textBackgrounds : undefined;
+  const outlineInkSurface = outlineColorMode === 'ink' ? background : defaultBoardBackground;
+  const outlineObjectColors = useMemo(() => {
+    const colors = new Map<string, string[]>();
+    if (panel !== 'outline' || !canFilterOutlineColor || !readOutlineColors) return colors;
     for (const object of outlineVisibleObjects) {
       if (activeOutlineType !== 'all' && object.type !== activeOutlineType || linkedCopyIds.has(object.id) && !syncedCopies.has(object.id)) continue;
-      const color = objectSearchColor(object, outlineColorMode);
-      if (color) counts.set(color, (counts.get(color) ?? 0) + 1);
+      if (outlineColorMode === 'ink') {
+        const source = syncedCopies.get(object.id);
+        const format = source ? source.type === 'frame' ? undefined : source.textFormat : outlineInkFormats?.get(object.id);
+        const ink = objectSearchInk(object, outlineInkSurface, format, source ? undefined : outlineInkBackgrounds?.get(object.id));
+        if (ink.length) colors.set(object.id, ink);
+      } else {
+        const color = objectSearchColor(object, outlineColorMode);
+        if (color) colors.set(object.id, [color]);
+      }
     }
+    return colors;
+  }, [activeOutlineType, canFilterOutlineColor, linkedCopyIds, syncedCopies, outlineVisibleObjects,
+    outlineColorMode, readOutlineColors, panel, outlineInkFormats, outlineInkBackgrounds, outlineInkSurface]);
+  const outlineColors = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (outlineColor) counts.set(outlineColor, 0);
+    for (const colors of outlineObjectColors.values()) for (const color of colors) counts.set(color, (counts.get(color) ?? 0) + 1);
     return counts;
-  }, [activeOutlineType, canFilterOutlineColor, linkedCopyIds, syncedCopies, outlineVisibleObjects, outlineColor, outlineColorMode, outlineFilters, panel]);
+  }, [outlineColor, outlineObjectColors]);
   const { outlineTypeCounts, outlineTags, outlineUnavailableCopies } = useMemo(() => {
     const outlineTypeCounts = new Map<BoardObject['type'], number>();
     const outlineTags = new Map<string, { label: string; count: number }>();
@@ -12242,7 +12259,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const unavailableCopy = linkedCopyIds.has(object.id) && !syncedCopies.has(object.id);
       if (activeOutlineType !== 'all' && (object.type !== activeOutlineType || unavailableCopy)) return false;
       if (activeOutlineTag && (unavailableCopy || !object.tags?.some(tag => stickyTagKey(tag) === activeOutlineTag))) return false;
-      if (activeOutlineColor && (unavailableCopy || objectSearchColor(object, outlineColorMode) !== activeOutlineColor)) return false;
+      if (activeOutlineColor && (unavailableCopy || !outlineObjectColors.get(object.id)?.includes(activeOutlineColor))) return false;
       if (activeOutlineEditor && noteEditorIds.get(object.id) !== activeOutlineEditor) return false;
       if (searchPattern) return matchesObjectText(object, searchPattern, activeOutlineType);
       const text = object.type === 'document' ? boardDocumentPreview(object).text
@@ -12250,7 +12267,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const type = unavailableCopy ? '' : objectLabel(object);
       return !outlineQuery || foldSearch(`${text} ${object.imageAlt ?? ''} ${object.cardDescription ?? ''} ${type} ${object.tags?.join(' ') ?? ''}`).includes(outlineQuery);
     });
-  }, [outlineVisibleObjects, searchPattern, activeOutlineType, activeOutlineTag, activeOutlineColor, outlineColorMode, activeOutlineEditor,
+  }, [outlineVisibleObjects, searchPattern, activeOutlineType, activeOutlineTag, activeOutlineColor, outlineObjectColors, activeOutlineEditor,
     linkedCopyIds, syncedCopies, noteEditorIds, outlineQuery]);
   const replaceable = useMemo(() => replacing && searchPattern
     ? outlineObjects.filter(object => !linkedCopyIds.has(object.id) && !object.locked && !['document', 'chart', 'image', 'pen', 'table'].includes(object.type)) : [],
@@ -15265,7 +15282,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             <ul aria-label="Filtres actifs" role="list">
               {activeOutlineType !== 'all' && <li>{objectLabels[activeOutlineType]}</li>}
               {activeOutlineTag && <li>Étiquette «{outlineTag.trim()}»</li>}
-              {activeOutlineColor && <li>{outlineColorMode === 'stroke' ? 'Trait' : 'Couleur'} {outlineColorName(activeOutlineColor)}</li>}
+              {activeOutlineColor && <li>{outlineColorMode === 'ink' ? 'Texte' : outlineColorMode === 'stroke' ? 'Trait' : 'Couleur'} {outlineColorName(activeOutlineColor)}</li>}
               {activeOutlineEditor && <li>Dernier éditeur · {outlineEditors.get(activeOutlineEditor)?.name ?? noteEditorName(undefined)}</li>}
               {activeOutlineCase && <li>Respecter la casse</li>}
               {activeOutlineWholeWord && <li>Mot entier</li>}
@@ -15301,7 +15318,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               if (!modes.includes(outlineColorMode)) {
                 setOutlineColor('');
                 setOutlineColorMode(modes[0] ?? 'fill');
-              }
+              } else if (next === 'all' && !outlineColor) setOutlineColorMode('fill');
               if (next !== 'sticky' && next !== 'all') setOutlineEditor('');
               setOutlinePage(1);
             }}>
@@ -15326,9 +15343,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             {outlineColorModes.length > 1 && <label className="outline-color-filter">Partie colorée<select value={outlineColorMode} onChange={event => {
               setOutlineColorMode(event.currentTarget.value as SearchColorMode); setOutlineColor(''); setOutlinePage(1);
             }}>
-              <option value="fill">Fond</option><option value="stroke">Trait et bordure</option>
+              {outlineColorModes.includes('fill') && <option value="fill">Fond</option>}
+              {outlineColorModes.includes('stroke') && <option value="stroke">Trait et bordure</option>}
+              {outlineColorModes.includes('ink') && <option value="ink">Texte</option>}
             </select></label>}
-            {canFilterOutlineColor && <label className="outline-color-filter">{outlineColorMode === 'stroke' ? 'Couleur du trait' : activeOutlineType === 'sticky' ? 'Couleur du post-it' : 'Couleur de remplissage'}<select value={outlineColor}
+            {canFilterOutlineColor && <label className="outline-color-filter">{outlineColorMode === 'ink' ? 'Couleur du texte' : outlineColorMode === 'stroke' ? 'Couleur du trait' : activeOutlineType === 'sticky' ? 'Couleur du post-it' : 'Couleur de remplissage'}<select value={outlineColor}
               onChange={event => { setOutlineColor(event.currentTarget.value); setOutlinePage(1); }}>
               <option value="">Toutes les couleurs</option>
               {[...outlineColors].sort(([first], [second]) => first.localeCompare(second)).map(([value, count]) =>
