@@ -358,6 +358,7 @@ export interface Snapshot {
   nativeTableFieldArchive?: boolean;
   nativeGridAreaArchive?: boolean;
   facilitatorLockShapes?: boolean;
+  facilitatorLockV3Release?: true;
   connectedShapeActions?: boolean;
   connectorDropActions?: boolean;
   connectorStepActions?: boolean;

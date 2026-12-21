@@ -1464,6 +1464,29 @@ export function createMonAppServer({
         return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels, cellFormats }));
       }
       case 'object-lock': {
+        if (url.searchParams.get('v3-release') === '1') {
+          const after = url.searchParams.get('after');
+          const expected = after === null ? 1 : 2;
+          if (url.searchParams.size !== expected || url.searchParams.getAll('v3-release').length !== 1
+            || (after !== null && url.searchParams.getAll('after').length !== 1) || (itemId && after !== null)) break;
+          if ((!itemId && method !== 'GET') || (itemId && method !== 'GET' && method !== 'PUT')) break;
+          const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+          requireFacilitatorLockPrincipal(user.id, principal);
+          const contextBlocked = live.nativeObjectEditContextBlocked(boardId);
+          const scopes = request.headersDistinct['x-monapp-draft-scope'];
+          if (!itemId) {
+            if (scopes?.length !== 1) throw new RequestError(403, 'write_scope_changed', 'Rouvrez le tableau en édition.');
+            requirePrincipalSession(request, principal);
+            return json(response, 200, store.facilitatorV3ReleaseList(boardId, user.id, principal, identifier(scopes[0]),
+              after === null ? undefined : identifier(after), contextBlocked));
+          }
+          const change = method === 'PUT' ? facilitatorLockChange(await readJson(request, false, 2048)) : undefined;
+          requirePrincipalSession(request, principal);
+          const { commit, ...receipt } = store.facilitatorLock(boardId, user.id, identifier(segment(itemId)), principal, change,
+            method === 'GET' ? scopes : undefined, { releaseOnlyV3: true, contextBlocked: contextBlocked || live.nativeObjectEditContextBlocked(boardId) });
+          if (commit) live.publishOperation(boardId, commit);
+          return json(response, 200, receipt);
+        }
         if (!itemId && url.search === '?facilitator=1' && (method === 'POST' || method === 'PUT')) {
           const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
           requireFacilitatorLockPrincipal(user.id, principal);

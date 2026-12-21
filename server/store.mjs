@@ -574,6 +574,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let readGrantSsoPolicies;
   let flushCanvasWritesBeforeTransaction;
   let checkRollingVersion;
+  let facilitatorV3Generation;
 
   try {
     if (rolling) db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}; PRAGMA foreign_keys = ON;
@@ -594,7 +595,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const installedSchema = schemaDefinition(db);
         if (db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal'
           || (installedSchema !== legacySchema && installedSchema !== paletteSchema && installedSchema !== facilitatorV3Schema)) throw rollingSchemaError();
-        if (installedSchema === facilitatorV3Schema) inspectFacilitatorLocks(db);
+        if (installedSchema === facilitatorV3Schema) {
+          inspectFacilitatorLocks(db);
+          facilitatorV3Generation = db.prepare('PRAGMA schema_version').get().schema_version;
+        }
         const schemaVersion = db.prepare('PRAGMA schema_version');
         const userVersion = db.prepare('PRAGMA user_version');
         let expected = schemaVersion.get().schema_version;
@@ -608,7 +612,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const target = accepted === legacySchema ? paletteSchema : accepted === paletteSchema ? facilitatorV3Schema : undefined;
           const increment = accepted === legacySchema ? 1 : 2;
           if (!target || current !== expected + increment || schemaDefinition(db) !== target) throw rollingSchemaError();
-          if (target === facilitatorV3Schema) inspectFacilitatorLocks(db);
+          if (target === facilitatorV3Schema) {
+            inspectFacilitatorLocks(db);
+            facilitatorV3Generation = current;
+          }
           expected = current;
           accepted = target;
         };
@@ -619,6 +626,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         // A V3 database is already migrated. Do not repair or silently replace its guard with an older one.
         const { facilitatorV3Schema } = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
         if (db.prepare('PRAGMA user_version').get().user_version !== 0 || schemaDefinition(db) !== facilitatorV3Schema) throw rollingSchemaError();
+        facilitatorV3Generation = db.prepare('PRAGMA schema_version').get().schema_version;
       }
       installSchema(db, transaction, audienceQuizRankingEnabled);
       transaction(() => installAccountColorPaletteTable(db));
@@ -839,6 +847,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       checkRollingVersion();
       return work();
     }, mode);
+  }
+
+  function facilitatorV3ReleaseAvailable() {
+    return facilitatorV3Generation !== undefined && db.prepare('PRAGMA user_version').get().user_version === 0
+      && db.prepare('PRAGMA schema_version').get().schema_version === facilitatorV3Generation;
+  }
+
+  function requireFacilitatorV3Release() {
+    if (!facilitatorV3ReleaseAvailable()) throw new RequestError(404, 'facilitator_lock_v3_unavailable', 'Le retrait de ces protections n’est pas disponible sur ce service.');
   }
 
   let writingActivityBatch = false;
@@ -5608,30 +5625,49 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { receipt, commits };
       }, input.requestId ? 'IMMEDIATE' : 'DEFERRED');
     },
-    facilitatorLock(boardId, userId, objectId, principal, change, editorDraftScopes) {
+    facilitatorLockV3ReleaseSupported() {
+      return transaction(facilitatorV3ReleaseAvailable, 'DEFERRED');
+    },
+    facilitatorV3ReleaseList(boardId, userId, principal, draftScope, after, contextBlocked) {
       return transaction(() => {
+        requireFacilitatorV3Release();
+        const board = requireStickyLockBoard(boardId, userId, draftScope, principal, contextBlocked);
+        if (board.role !== 'owner' || board.owner_id !== userId) throw forbidden();
+        return { version: 1, ...facilitatorLocks.listV3(boardId, after, boardCanvasBounds.read(boardId).bounds) };
+      }, 'DEFERRED');
+    },
+    facilitatorLock(boardId, userId, objectId, principal, change, editorDraftScopes, { releaseOnlyV3 = false, contextBlocked = false } = {}) {
+      return transaction(() => {
+        if (releaseOnlyV3) requireFacilitatorV3Release();
         requireFacilitatorLockPrincipal(userId, principal);
         requireCurrentSession(userId, principal.sessionHash, Date.now());
         const board = requireBoardWithSso(boardId, userId, change ? role => role === 'owner' : canEdit, principal);
         const owner = board.role === 'owner';
         if (owner && board.owner_id !== userId) throw forbidden();
-        if (!owner && (!board.draft_scope || !Array.isArray(editorDraftScopes)
+        if ((!owner || releaseOnlyV3 && !change) && (!board.draft_scope || !Array.isArray(editorDraftScopes)
             || editorDraftScopes.length !== 1 || editorDraftScopes[0] !== board.draft_scope)) {
           throw new RequestError(403, 'write_scope_changed', 'Les droits d’édition ont changé. Rouvrez le tableau.');
         }
         if (privateWorkshop.isActive(boardId)) {
           throw new RequestError(409, 'facilitator_lock_private_workshop', 'Terminez l’atelier privé avant de gérer ce verrou.');
         }
-        const read = () => facilitatorLocks.state(boardId, objectId, statement.objectById.get(boardId, objectId));
+        if (releaseOnlyV3 && contextBlocked) throw new RequestError(409, 'facilitator_lock_workshop', 'Terminez la présentation ou les sous-groupes avant de gérer ce verrou.');
+        const read = () => {
+          const row = statement.objectById.get(boardId, objectId);
+          if (releaseOnlyV3 && row && boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw syncedCopyReadOnly();
+          return facilitatorLocks.state(boardId, objectId, row, releaseOnlyV3 ? facilitatorLockV3 : undefined);
+        };
         if (!change) {
           const state = read();
           return owner ? state : { ordinaryUnlockAllowed: state.mode === 'ordinary' };
         }
         const { operationId, draftScope, expectedGeneration, expectedToken, mode } = change;
+        if (releaseOnlyV3 && mode !== 'open') throw forbidden();
         if (!board.draft_scope || draftScope !== board.draft_scope) {
           throw new RequestError(403, 'write_scope_changed', 'Les droits d’édition ont changé. Rouvrez le tableau.');
         }
-        const requestHash = createHash('sha256').update(JSON.stringify([objectId, draftScope, expectedGeneration, expectedToken, mode])).digest('hex');
+        const requestHash = createHash('sha256').update(JSON.stringify([objectId, draftScope, expectedGeneration, expectedToken, mode,
+          ...(releaseOnlyV3 ? ['v3-release'] : [])])).digest('hex');
         const previous = statement.operationById.get(boardId, userId, operationId, draftScope, operationId);
         if (previous) {
           if (previous.code || JSON.parse(previous.payload).facilitatorLockRequestHash !== requestHash) {

@@ -171,6 +171,10 @@ export function createFacilitatorLocks(db) {
 
   const newerBoardLocks = db.prepare(`SELECT 1 ${lockTargetRows}
     WHERE lock.board_id = ? AND NOT (${legacyTarget}) LIMIT 1`);
+  const v3Claims = db.prepare(`SELECT lock.object_id AS id, lock.created_revision AS generation, object.payload ${lockTargetRows}
+    WHERE lock.board_id = ? AND lock.object_id > ? AND object.deleted = 0
+      AND object.created_revision = lock.created_revision AND json_extract(object.payload, '$.type') = 'rect'
+    ORDER BY lock.object_id LIMIT 51`);
 
   return {
     requireArchiveAllowed(boardId) {
@@ -183,9 +187,22 @@ export function createFacilitatorLocks(db) {
         throw new RequestError(409, 'object_locked', 'Seul le propriétaire du tableau peut lever ce verrou.');
       }
     },
-    state(boardId, objectId, row) {
+    listV3(boardId, after, bounds) {
+      const rows = v3Claims.all(boardId, after ?? '');
+      const items = rows.slice(0, 50).map(({ id, generation, payload }) => {
+        const object = JSON.parse(payload);
+        return { id, generation, label: typeof object.text === 'string' ? object.text.trim().slice(0, 100) : '',
+          x: Math.round(object.x), y: Math.round(object.y), outside: Boolean(bounds
+            && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2)) };
+      });
+      return { items, nextAfter: rows.length > 50 ? items.at(-1).id : null };
+    },
+    state(boardId, objectId, row, contract = facilitatorLockV2) {
       const object = row && !row.deleted ? JSON.parse(row.payload) : null;
-      if (!isFacilitatorLockTarget(object)) throw unavailableTarget();
+      if (!isFacilitatorLockTarget(object, contract) || contract === facilitatorLockV3 && object.type !== 'rect') {
+        if (contract === facilitatorLockV3) throw new RequestError(404, 'facilitator_lock_v3_target_unavailable', 'Cette forme autonome n’est plus disponible.');
+        throw unavailableTarget();
+      }
       const generation = row.created_revision;
       const held = active.get(boardId, objectId);
       if (held && (held.created_revision !== generation || object.locked !== true)) throw lockChanged();

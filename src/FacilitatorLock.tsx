@@ -10,6 +10,7 @@ type Transition = {
 };
 
 export type FacilitatorLockTransport = {
+  releaseOnly?: boolean;
   read: (signal: AbortSignal) => Promise<unknown>;
   write: (transition: Transition, signal: AbortSignal) => Promise<void>;
 };
@@ -76,7 +77,7 @@ export default function FacilitatorLock({ locked, transport, onOrdinaryLock, qui
   const reading = observation?.transport === transport && observation.locked === locked ? observation.reading : null;
   const state = reading?.kind === 'verified' ? reading.state : null;
   const current = state && (state.mode !== 'open') === locked ? state : null;
-  const action = current?.mode === 'open' ? 'facilitator' : current?.mode === 'facilitator' ? 'open' : null;
+  const action = current?.mode === 'facilitator' ? 'open' : current?.mode === 'open' && !transport.releaseOnly ? 'facilitator' : null;
   const confirming = action !== null && (quick !== undefined || confirmation === current);
   const ordinaryAllowed = !writing && !confirming && (reading?.kind === 'legacy' || (current !== null && current.mode !== 'facilitator'));
 
