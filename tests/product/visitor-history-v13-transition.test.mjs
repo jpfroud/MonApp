@@ -689,3 +689,97 @@ test('visitor width placement compares raw prior width including zero and the ex
   write(old, history('undo', widened.operationId));
   assert.equal(f.state(first).objects[0].strokeWidth, 0);
 });
+
+function seedShapeAction(f, before, patch) {
+  const { db, note, author, board, first } = f;
+  const revision = f.state(first).revision + 1;
+  const source = f.state(first).objects.find(object => object.id === note.id);
+  const next = { ...source, ...patch };
+  const id = randomUUID();
+  const time = new Date().toISOString();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?').run(JSON.stringify(next), board.id, note.id);
+    db.prepare('UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?').run(revision, time, board.id);
+    const payload = { id, kind: 'update', objectId: note.id, patch, visitorHistoryVersion: 13, visitorStickyAppearanceField: 'shape' };
+    db.prepare(`INSERT INTO board_visitor_operations (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(board.id, revision, author, id, 'fixture', note.id, f.created.createdRevision, JSON.stringify(payload), time);
+    db.prepare(`INSERT INTO ${visitorHistoryV13Table} (board_id, author_id, original_revision, object_id, generation, before)
+      VALUES (?, ?, ?, ?, ?, ?)`).run(board.id, author, revision, note.id, f.created.createdRevision, JSON.stringify(before));
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return { id, revision };
+}
+
+const previousShapeStore = process.env.MONAPP_VISITOR_SHAPE_PREVIOUS_STORE;
+test('the sticky silhouette bridge restores implicit shape and dimensions and fences new placements', async t => {
+  const f = await fixture(t);
+  const { first, second, owner, board, note, db } = f;
+  installVisitorHistoryV13Migration(db);
+  f.seedV13();
+  const before = { shape: null, w: 188, h: 160 };
+  const round = { shape: 'ellipse', w: 160, h: 160 };
+  const action = seedShapeAction(f, before, round);
+  const input = { id: action.id, kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
+    stickyAppearanceField: 'shape', expected: before, patch: round };
+  const decode = value => visitorNoteOperation(value, ...Array(15).fill(false), true, true);
+  assert.throws(() => visitorNoteOperation(input, ...Array(13).fill(false), true, true));
+  assert.throws(() => decode({ ...input, patch: { shape: 'ellipse', w: 170, h: 160 } }));
+  assert.throws(() => decode({ ...input, patch: { shape: 'triangle', w: 160, h: 160 } }));
+  const command = decode(input);
+  const digest = createHash('sha256').update('monapp:visitor:note-operation:').update(JSON.stringify(command)).digest('hex');
+  db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  assert.equal(tagSnapshot(f, first, { stickyShapeHistory: true }).snapshot.contribution.stickyShapeHistory.history.undo, true);
+  assert.equal(tagSnapshot(f, first, {}).snapshot.contribution.history.undo, null);
+  const previous = previousShapeStore && f.openStore((await import(pathToFileURL(previousShapeStore).href)).createStore);
+  if (previous) {
+    assert.equal(tagSnapshot(f, previous, { stickyShapeHistory: true }).snapshot.contribution.history.undo, null);
+    const moved = f.write(previous, { id: randomUUID(), kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
+      expected: { x: 0, y: 0 }, patch: { x: 5, y: 0 } });
+    f.write(previous, { id: randomUUID(), kind: 'undo', targetOperationId: moved.operationId });
+    assert.equal(tagSnapshot(f, first, { stickyShapeHistory: true }).snapshot.contribution.history.undo, action.id);
+  }
+  const duplicate = write(second, command);
+  assert.equal(duplicate.duplicate, true);
+  assert.deepEqual(duplicate.stickyGeometry, round);
+  assert.throws(() => write(second, { ...command, id: randomUUID() }), { code: 'visitor_note_shape_unavailable' });
+  assert.throws(() => write(second, { ...command, patch: { shape: 'rounded-rectangle', w: 160, h: 160 } }), { code: 'visitor_operation_conflict' });
+  const scope = f.state(first).draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { x: 30 } }, scope);
+  const history = kind => decode({ id: randomUUID(), kind, targetOperationId: action.id, stickyAppearanceField: 'shape' });
+  const undone = write(second, history('undo'));
+  assert.deepEqual(undone.stickyGeometry, before);
+  const restored = f.state(first).objects[0];
+  assert.equal(Object.hasOwn(restored, 'shape'), false);
+  assert.deepEqual({ w: restored.w, h: restored.h, x: restored.x }, { w: 188, h: 160, x: 30 });
+  assert.deepEqual(write(first, history('redo')).stickyGeometry, round);
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedFrameLayout: { x: 30, y: 0, parentId: null, stickyAppearance: { w: 160, h: 160, shape: 'ellipse', strokeWidth: 1, observedRevision: f.state(first).revision } },
+    patch: { w: 180, h: 180 } }, scope);
+  assert.throws(() => write(second, history('undo')), { code: 'visitor_history_conflict' });
+  assert.equal(f.state(first).objects[0].w, 180);
+});
+
+test('a later member silhouette conflicts with a previous visitor resize even if values return', async t => {
+  const f = await fixture(t);
+  const { first, second, owner, board, note } = f;
+  installVisitorHistoryV13Migration(f.db);
+  const resize = f.write(first, { id: randomUUID(), kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
+    expected: { x: 0, y: 0, w: 188, h: 160 }, patch: { x: 0, y: 0, w: 180, h: 160 } });
+  const scope = f.state(first).draftScope;
+  const format = (shape, w, h, oldShape, oldW, oldH) => first.applyOperation(board.id, owner.id,
+    { id: randomUUID(), kind: 'update', objectId: note.id, expectedFrameLayout: { x: 0, y: 0, parentId: null,
+      stickyAppearance: { w: oldW, h: oldH, shape: oldShape, strokeWidth: 1, observedRevision: f.state(first).revision } },
+      patch: { shape, w, h } }, scope);
+  format('ellipse', 160, 160, 'rounded-rectangle', 180, 160);
+  format('rounded-rectangle', 180, 160, 'ellipse', 160, 160);
+  assert.throws(() => f.write(second, { id: randomUUID(), kind: 'undo', targetOperationId: resize.operationId }), { code: 'visitor_history_conflict' });
+  assert.equal(f.state(first).objects[0].w, 180);
+});

@@ -1,6 +1,6 @@
 import { RequestError } from './validation.mjs';
 import { isVisitorBasicShapeType, isVisitorConnectorStyleField, isVisitorNoteTextStyleField, isVisitorShapeColorField,
-  visitorFreeTextStyleHistoryType, visitorNoteBounds, visitorNoteTextStyleField, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStickyStrokeWidthValue } from './visitor-note-operations.mjs';
+  visitorFreeTextStyleHistoryType, visitorNoteBounds, visitorNoteTextStyleField, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStickyStrokeWidthValue, isVisitorStickyShapeValue } from './visitor-note-operations.mjs';
 
 const historyLimit = 100;
 export const visitorHistoryV13Table = 'board_visitor_note_history_v13';
@@ -8,6 +8,7 @@ export const visitorHistoryV13Trigger = 'board_visitor_history_v13_receipt_check
 export const visitorTagsHistoryContract = 'sqlite-visitor-tags-v13';
 export const visitorStrokeHistoryContract = 'sqlite-visitor-tags-stroke-v13';
 export const visitorBorderHistoryContract = 'sqlite-visitor-tags-border-v13';
+export const visitorStickyShapeHistoryContract = 'sqlite-visitor-tags-border-shape-v13';
 const historyTables = ['board_visitor_note_history_v12', 'board_visitor_note_history_v11', 'board_visitor_note_history_v10', 'board_visitor_note_history_v9', 'board_visitor_note_history_v8', 'board_visitor_note_history_v7', 'board_visitor_note_history_v6', 'board_visitor_note_history_v5', 'board_visitor_note_history_v4', 'board_visitor_note_history_v3',
   'board_visitor_note_history_v2', 'board_visitor_note_history'];
 const historyColumns = 'board_id, author_id, original_revision, object_id, generation, before, undo_revision, redo_revision, discarded';
@@ -65,6 +66,10 @@ export function inspectVisitorHistoryV13Objects(db) {
 }
 
 function affectedField(operation, shapeColor = null, connectorField = null, removeNote = false, stickyAppearanceField = null) {
+  if (stickyAppearanceField === 'shape') {
+    if (shapeColor !== null || connectorField !== null || removeNote || operation.kind !== 'update' || !isVisitorStickyShapeValue(operation.patch)) throw unavailable();
+    return 'stickyShape';
+  }
   if (stickyAppearanceField !== null) {
     if (!['tags', 'stroke', 'strokeWidth'].includes(stickyAppearanceField) || shapeColor !== null || connectorField !== null || removeNote
       || operation.kind !== 'update' || !operation.patch || Object.keys(operation.patch).length !== 1
@@ -117,6 +122,7 @@ function preimage(field, before, connectorField = null, removeNote = false) {
   if (field === 'stroke' && before && Object.hasOwn(before, 'stroke') && isVisitorStickyStrokeValue(before.stroke)) {
     return JSON.stringify({ stroke: before.stroke });
   }
+  if (field === 'stickyShape' && isVisitorStickyShapeValue(before)) return JSON.stringify(before);
   if (field === 'strokeWidth' && before && Object.hasOwn(before, 'strokeWidth') && isVisitorStickyStrokeWidthValue(before.strokeWidth)) {
     return JSON.stringify({ strokeWidth: before.strokeWidth });
   }
@@ -152,6 +158,7 @@ export function prepareCompetingWrites(db) {
       OR json_type(payload, '$.richTextHash') IS NOT NULL OR json_extract(payload, '$.visitorRichText') = 1))
     OR (:field IN ('position', 'bounds') AND (json_type(payload, '$.patch.x') IS NOT NULL OR json_type(payload, '$.patch.y') IS NOT NULL))
     OR (:field = 'bounds' AND (json_type(payload, '$.patch.w') IS NOT NULL OR json_type(payload, '$.patch.h') IS NOT NULL))
+    OR (:field = 'stickyShape' AND (json_type(payload, '$.patch.shape') IS NOT NULL OR json_type(payload, '$.patch.w') IS NOT NULL OR json_type(payload, '$.patch.h') IS NOT NULL))
     OR (:field = 'color' AND (json_type(payload, '$.patch.color') IS NOT NULL OR json_type(payload, '$.patch.fill') IS NOT NULL))
     OR (:field IN ('tags', 'fontSize', 'textAlign', 'fontWeight', 'fontStyle', 'textColor', 'fill', 'stroke',
       'strokeWidth', 'lineRoute', 'linePattern', 'lineStartArrow', 'lineEndArrow')
@@ -331,7 +338,7 @@ export function createVisitorNoteHistory(db, v13Available = () => false) {
       return Boolean(competingWrites({ boardId, objectId, revision, field: 'all' }, null));
     },
     state(boardId, authorId, supportsFreeText, supportsBasicShapes, supportsShapeColors, supportsConnectors, supportsConnectorStyles,
-      supportsNoteRemoval = false, supportsPen = false, supportsFreeTextStyle = false, supportsStickyTagsHistory = false, supportsStickyStrokeHistory = false, supportsStickyStrokeWidthHistory = false) {
+      supportsNoteRemoval = false, supportsPen = false, supportsFreeTextStyle = false, supportsStickyTagsHistory = false, supportsStickyStrokeHistory = false, supportsStickyStrokeWidthHistory = false, supportsStickyShapeHistory = false) {
       const { undo, redo } = (authorId && activeHistory(boardId, authorId)?.state(boardId, authorId)) || {};
       const text = head => head?.type === 'text';
       const textStyle = head => head?.type === visitorFreeTextStyleHistoryType;
@@ -346,8 +353,9 @@ export function createVisitorNoteHistory(db, v13Available = () => false) {
       const tags = head => head?.type === 'sticky' && head.stickyAppearanceField === 'tags';
       const stroke = head => head?.type === 'sticky' && head.stickyAppearanceField === 'stroke';
       const strokeWidth = head => head?.type === 'sticky' && head.stickyAppearanceField === 'strokeWidth';
+      const stickyShape = head => head?.type === 'sticky' && head.stickyAppearanceField === 'shape';
       const appearanceVisible = head => head?.stickyAppearanceField == null || (supportsStickyTagsHistory && tags(head))
-        || (supportsStickyStrokeHistory && stroke(head)) || (supportsStickyStrokeWidthHistory && strokeWidth(head));
+        || (supportsStickyStrokeHistory && stroke(head)) || (supportsStickyStrokeWidthHistory && strokeWidth(head)) || (supportsStickyShapeHistory && stickyShape(head));
       const visible = head => appearanceVisible(head) && (!removal(head) || supportsNoteRemoval) && (head?.type === 'sticky'
         || (supportsFreeText && text(head)) || (supportsFreeText && supportsFreeTextStyle && textStyle(head))
         || (supportsBasicShapes && shape(head)) || (supportsConnectors && connector(head)) || (supportsPen && pen(head)))
@@ -363,7 +371,8 @@ export function createVisitorNoteHistory(db, v13Available = () => false) {
         ...(supportsPen && { pen: { undo: pen(undo), redo: pen(redo) } }),
         ...(supportsStickyTagsHistory && { stickyTags: { undo: tags(undo), redo: tags(redo) } }),
         ...(supportsStickyStrokeHistory && { stickyStroke: { undo: stroke(undo), redo: stroke(redo) } }),
-        ...(supportsStickyStrokeWidthHistory && { stickyStrokeWidth: { undo: strokeWidth(undo), redo: strokeWidth(redo) } }) };
+        ...(supportsStickyStrokeWidthHistory && { stickyStrokeWidth: { undo: strokeWidth(undo), redo: strokeWidth(redo) } }),
+        ...(supportsStickyShapeHistory && { stickyShape: { undo: stickyShape(undo), redo: stickyShape(redo) } }) };
     },
     remember(boardId, authorId, request, result, objectType) {
       const history = prepareWrite(boardId, authorId, result.revision, objectType, request.shapeColor, request.connectorField, request.removeNote, request.stickyAppearanceField);

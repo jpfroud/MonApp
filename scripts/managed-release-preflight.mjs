@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { inspectFacilitatorLocks } from '../server/facilitator-locks.mjs';
 import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3 } from '../server/facilitator-lock-contract.mjs';
 import { openOrganizationSsoPolicyRegistry } from '../server/organization-sso-policy.mjs';
-import { inspectVisitorHistoryV13Objects, visitorTagsHistoryContract, visitorStrokeHistoryContract, visitorBorderHistoryContract } from '../server/visitor-note-history.mjs';
+import { inspectVisitorHistoryV13Objects, visitorTagsHistoryContract, visitorStrokeHistoryContract, visitorBorderHistoryContract, visitorStickyShapeHistoryContract } from '../server/visitor-note-history.mjs';
 import { inspectStickyReactionCounterObjects, stickyReactionCounterContract, stickyReactionIncarnationsCurrent } from '../server/sticky-reaction-counter-schema.mjs';
 import { accountColorPaletteSchema } from '../server/account-color-palette-schema.mjs';
 
@@ -17,7 +17,7 @@ const legacyContract = 'pre-sso';
 const ssoRegistryV1 = 'organization-sso-registry-v1';
 const supportedContracts = new Set([legacyContract, ssoRegistryV1]);
 const facilitatorLockContracts = new Set([facilitatorLockV1, facilitatorLockV2, facilitatorLockV3]);
-const visitorHistoryContracts = new Set([visitorTagsHistoryContract, visitorStrokeHistoryContract, visitorBorderHistoryContract]);
+const visitorHistoryContracts = new Set([visitorTagsHistoryContract, visitorStrokeHistoryContract, visitorBorderHistoryContract, visitorStickyShapeHistoryContract]);
 const shaPattern = /^[a-f0-9]{64}$/iu;
 const maximumEntries = 10_000;
 const requiredFiles = [
@@ -247,7 +247,7 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
     if (profile.visitorHistory) {
       const files = ['server/visitor-note-history.mjs', 'server/visitor-note-operations.mjs', 'server/visitor-links.mjs',
         'scripts/migrate-visitor-history-v13.mjs', 'scripts/managed-release-preflight.mjs'];
-      if ([visitorStrokeHistoryContract, visitorBorderHistoryContract].includes(profile.visitorHistory)) files.push('server/store.mjs', 'server/live.mjs', 'server/visitor-live.mjs');
+      if ([visitorStrokeHistoryContract, visitorBorderHistoryContract, visitorStickyShapeHistoryContract].includes(profile.visitorHistory)) files.push('server/store.mjs', 'server/live.mjs', 'server/visitor-live.mjs');
       if (files.some(file => !expected.has(file))) deny('visitor_history_contract_mismatch');
       report.visitorHistoryContract = profile.visitorHistory;
     }
@@ -276,10 +276,12 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
           WHERE json_type(payload, '$.visitorStickyAppearanceField') IS NOT NULL
           AND ((json_extract(payload, '$.visitorStickyAppearanceField') IS NOT 'tags'
               AND (json_extract(payload, '$.visitorStickyAppearanceField') IS NOT 'stroke' OR :stroke = 0)
-              AND (json_extract(payload, '$.visitorStickyAppearanceField') IS NOT 'strokeWidth' OR :strokeWidth = 0))
+              AND (json_extract(payload, '$.visitorStickyAppearanceField') IS NOT 'strokeWidth' OR :strokeWidth = 0)
+              AND (json_extract(payload, '$.visitorStickyAppearanceField') IS NOT 'shape' OR :shape = 0))
             OR json_extract(payload, '$.visitorHistoryVersion') IS NOT 13) LIMIT 1`).get({
-              stroke: [visitorStrokeHistoryContract, visitorBorderHistoryContract].includes(profile.visitorHistory) ? 1 : 0,
-              strokeWidth: profile.visitorHistory === visitorBorderHistoryContract ? 1 : 0 });
+              stroke: [visitorStrokeHistoryContract, visitorBorderHistoryContract, visitorStickyShapeHistoryContract].includes(profile.visitorHistory) ? 1 : 0,
+              strokeWidth: [visitorBorderHistoryContract, visitorStickyShapeHistoryContract].includes(profile.visitorHistory) ? 1 : 0,
+              shape: profile.visitorHistory === visitorStickyShapeHistoryContract ? 1 : 0 });
         if (unsupported) deny('visitor_history_v13_unsupported');
         report.visitorHistorySchema = profile.visitorHistory;
       }

@@ -153,6 +153,25 @@ export function visitorStickyStrokeWidthValues(expected, patch) {
   return { expected: { strokeWidth: expected.strokeWidth }, patch: { strokeWidth: patch.strokeWidth } };
 }
 
+export function isVisitorStickyShapeValue(value) {
+  return Boolean(value && exactFields(value, ['shape', 'w', 'h'])
+    && [null, 'rectangle', 'rounded-rectangle', 'ellipse'].includes(value.shape)
+    && [value.w, value.h].every(dimension => typeof dimension === 'number' && Number.isFinite(dimension) && dimension >= 0 && dimension <= 1e6));
+}
+
+export function visitorStickyShape(object) {
+  return { shape: object.shape ?? null, w: object.w, h: object.h };
+}
+
+export function visitorStickyShapeValues(expected, patch) {
+  if (!isVisitorStickyShapeValue(requireRecord(expected)) || !isVisitorStickyShapeValue(requireRecord(patch))
+    || !['rounded-rectangle', 'ellipse'].includes(patch.shape)) throw invalid('Indiquez le format et les dimensions actuelles et souhaitées du post-it.');
+  const side = Math.max(16, Math.min(expected.w, expected.h));
+  const width = patch.shape === 'ellipse' || patch.w === patch.h ? side : side * 188 / 160;
+  if (patch.w !== width || patch.h !== side) throw invalid('Les dimensions doivent correspondre au nouveau format du post-it.');
+  return { expected: visitorStickyShape(expected), patch: visitorStickyShape(patch) };
+}
+
 export function isVisitorStyledConnector(object) {
   return Boolean(object?.type === 'connector' && object.fromId && object.toId && object.fromId !== object.toId
     && !object.groupId && !object.frameParentId && !object.locked && !object.cardDependency
@@ -252,22 +271,23 @@ function visitorPen(object) {
 
 export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,
   supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false, supportsRoundNotes = false,
-  supportsFreeTextStyle = false, supportsStickyTagsHistory = false, supportsStickyTagsCommand = false, supportsStickyStrokeHistory = false, supportsStickyStrokeCommand = false, supportsStickyStrokeWidthHistory = false, supportsStickyStrokeWidthCommand = false) {
+  supportsFreeTextStyle = false, supportsStickyTagsHistory = false, supportsStickyTagsCommand = false, supportsStickyStrokeHistory = false, supportsStickyStrokeCommand = false, supportsStickyStrokeWidthHistory = false, supportsStickyStrokeWidthCommand = false, supportsStickyShapeHistory = false, supportsStickyShapeCommand = false) {
   const operation = requireRecord(input);
   if (Object.hasOwn(operation, 'stickyAppearanceField')) {
     const field = operation.stickyAppearanceField;
-    const historySupported = field === 'tags' ? supportsStickyTagsHistory : field === 'stroke' ? supportsStickyStrokeHistory : field === 'strokeWidth' && supportsStickyStrokeWidthHistory;
+    const historySupported = field === 'tags' ? supportsStickyTagsHistory : field === 'stroke' ? supportsStickyStrokeHistory : field === 'strokeWidth' ? supportsStickyStrokeWidthHistory : field === 'shape' && supportsStickyShapeHistory;
     if (!historySupported) throw invalid('Apparence du post-it indisponible.');
     if (['undo', 'redo'].includes(operation.kind) && exactFields(operation, ['id', 'kind', 'stickyAppearanceField', 'targetOperationId'])) {
       return { id: operationId(operation.id), kind: operation.kind, stickyAppearanceField: field, targetOperationId: operationId(operation.targetOperationId) };
     }
-    const commandSupported = field === 'tags' ? supportsStickyTagsCommand : field === 'stroke' ? supportsStickyStrokeCommand : supportsStickyStrokeWidthCommand;
+    const commandSupported = field === 'tags' ? supportsStickyTagsCommand : field === 'stroke' ? supportsStickyStrokeCommand : field === 'strokeWidth' ? supportsStickyStrokeWidthCommand : supportsStickyShapeCommand;
     if (commandSupported && operation.kind === 'update' && exactFields(operation, [...updateFields, 'stickyAppearanceField'])
       && Number.isSafeInteger(operation.expectedCreatedRevision)) {
       return { id: operationId(operation.id), kind: 'update', objectId: identifier(operation.objectId),
         expectedCreatedRevision: operation.expectedCreatedRevision, stickyAppearanceField: field,
         ...(field === 'tags' ? visitorStickyTagsValues(operation.expected, operation.patch)
-          : field === 'stroke' ? visitorStickyStrokeValues(operation.expected, operation.patch) : visitorStickyStrokeWidthValues(operation.expected, operation.patch)) };
+          : field === 'stroke' ? visitorStickyStrokeValues(operation.expected, operation.patch)
+          : field === 'strokeWidth' ? visitorStickyStrokeWidthValues(operation.expected, operation.patch) : visitorStickyShapeValues(operation.expected, operation.patch)) };
     }
     throw invalid('Modification des étiquettes du post-it indisponible.');
   }

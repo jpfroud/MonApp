@@ -21,6 +21,7 @@ export interface VisitorProjectionDelta {
   stickyTagsHistory?: History<boolean>;
   stickyStrokeHistory?: History<boolean>;
   stickyStrokeWidthHistory?: History<boolean>;
+  stickyShapeHistory?: History<boolean>;
   ack: string;
 }
 
@@ -43,7 +44,7 @@ function pair(value: unknown, valid: (entry: unknown) => boolean) {
 export function visitorProjectionDelta(input: unknown): input is VisitorProjectionDelta {
   if (!record(input)) return false;
   const { fromRevision, revision: to, version, objects, history, freeTextHistory, freeTextStyleHistory, basicShapesHistory, shapeColorsHistory,
-    connectorsHistory, connectorStylesHistory, noteRemovalHistory, penHistory, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory, ack } = input;
+    connectorsHistory, connectorStylesHistory, noteRemovalHistory, penHistory, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory, stickyShapeHistory, ack } = input;
   return revision(fromRevision) && revision(to) && to > fromRevision && to - fromRevision <= 128
     && projectionToken(version) && projectionToken(ack) && Array.isArray(objects) && objects.length > 0 && objects.length <= 128
     && objects.every(object => record(object) && typeof object.id === 'string' && ['sticky', 'text', 'rect', 'ellipse'].includes(String(object.type))
@@ -60,7 +61,8 @@ export function visitorProjectionDelta(input: unknown): input is VisitorProjecti
     && (penHistory === undefined || pair(penHistory, value => typeof value === 'boolean'))
     && (stickyTagsHistory === undefined || pair(stickyTagsHistory, value => typeof value === 'boolean'))
     && (stickyStrokeHistory === undefined || pair(stickyStrokeHistory, value => typeof value === 'boolean'))
-    && (stickyStrokeWidthHistory === undefined || pair(stickyStrokeWidthHistory, value => typeof value === 'boolean'));
+    && (stickyStrokeWidthHistory === undefined || pair(stickyStrokeWidthHistory, value => typeof value === 'boolean'))
+    && (stickyShapeHistory === undefined || pair(stickyShapeHistory, value => typeof value === 'boolean'));
 }
 
 export function applyVisitorProjection(snapshot: VisitorSnapshot, delta: VisitorProjectionDelta): VisitorSnapshot | undefined {
@@ -76,7 +78,8 @@ export function applyVisitorProjection(snapshot: VisitorSnapshot, delta: Visitor
     || Boolean(contribution.pen) !== Boolean(delta.penHistory)
     || Boolean(contribution.stickyTagsHistory) !== Boolean(delta.stickyTagsHistory)
     || Boolean(contribution.stickyStrokeHistory) !== Boolean(delta.stickyStrokeHistory)
-    || Boolean(contribution.stickyStrokeWidthHistory) !== Boolean(delta.stickyStrokeWidthHistory)) return;
+    || Boolean(contribution.stickyStrokeWidthHistory) !== Boolean(delta.stickyStrokeWidthHistory)
+    || Boolean(contribution.stickyShapeHistory) !== Boolean(delta.stickyShapeHistory)) return;
   const replacements = new Map(delta.objects.map(object => [object.id, object]));
   if (replacements.size !== delta.objects.length) return;
   let valid = true;
@@ -88,7 +91,7 @@ export function applyVisitorProjection(snapshot: VisitorSnapshot, delta: Visitor
     return replacement;
   });
   if (!valid || replacements.size) return;
-  const { freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory } = contribution;
+  const { freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory, stickyShapeHistory } = contribution;
   return { ...snapshot, version: delta.version, revision: delta.revision, objects,
     contribution: { ...contribution, history: delta.history,
       ...(freeText && delta.freeTextHistory && { freeText: { ...freeText, history: delta.freeTextHistory } }),
@@ -102,6 +105,7 @@ export function applyVisitorProjection(snapshot: VisitorSnapshot, delta: Visitor
       ...(stickyTagsHistory && delta.stickyTagsHistory && { stickyTagsHistory: { history: delta.stickyTagsHistory } }),
       ...(stickyStrokeHistory && delta.stickyStrokeHistory && { stickyStrokeHistory: { history: delta.stickyStrokeHistory } }),
       ...(stickyStrokeWidthHistory && delta.stickyStrokeWidthHistory && { stickyStrokeWidthHistory: { history: delta.stickyStrokeWidthHistory } }),
+      ...(stickyShapeHistory && delta.stickyShapeHistory && { stickyShapeHistory: { history: delta.stickyShapeHistory } }),
     },
   };
 }

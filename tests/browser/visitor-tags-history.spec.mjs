@@ -19,6 +19,8 @@ function seedAppearanceHistory(path, boardId, note, value, field = 'tags') {
   using db = new DatabaseSync(path);
   db.exec('PRAGMA busy_timeout = 2500; PRAGMA foreign_keys = ON; BEGIN IMMEDIATE');
   try {
+    const patch = field === 'shape' ? value : { [field]: value };
+    const before = field === 'shape' ? { shape: note.shape ?? null, w: note.w, h: note.h } : { [field]: null };
     const { author_id: author, created_revision: generation } = db.prepare(`SELECT author_id, created_revision FROM board_visitor_operations
       WHERE board_id = ? AND object_id = ? ORDER BY revision DESC LIMIT 1`).get(boardId, note.id);
     const { revision } = db.prepare('SELECT revision + 1 AS revision FROM boards WHERE id = ?').get(boardId);
@@ -26,13 +28,13 @@ function seedAppearanceHistory(path, boardId, note, value, field = 'tags') {
     const time = new Date().toISOString();
     // Synthetic operation emitted by the future writer, so the exact bridge is exercised without enabling pose.
     db.prepare(`INSERT INTO ${visitorHistoryV13Table} SELECT * FROM board_visitor_note_history_v5 WHERE author_id = ?`).run(author);
-    db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?').run(JSON.stringify({ ...note, [field]: value }), boardId, note.id);
+    db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?').run(JSON.stringify({ ...note, ...patch }), boardId, note.id);
     db.prepare('UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?').run(revision, time, boardId);
-    const payload = { id, kind: 'update', objectId: note.id, patch: { [field]: value }, visitorHistoryVersion: 13, visitorStickyAppearanceField: field };
+    const payload = { id, kind: 'update', objectId: note.id, patch, visitorHistoryVersion: 13, visitorStickyAppearanceField: field };
     db.prepare(`INSERT INTO board_visitor_operations (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(boardId, revision, author, id, 'fixture', note.id, generation, JSON.stringify(payload), time);
     db.prepare(`INSERT INTO ${visitorHistoryV13Table} (board_id, author_id, original_revision, object_id, generation, before)
-      VALUES (?, ?, ?, ?, ?, ?)`).run(boardId, author, revision, note.id, generation, JSON.stringify({ [field]: null }));
+      VALUES (?, ?, ?, ?, ?, ?)`).run(boardId, author, revision, note.id, generation, JSON.stringify(before));
     db.exec('COMMIT');
     return id;
   } catch (error) {
@@ -499,5 +501,39 @@ test('the exact border-width bridge restores history and leaves width editing un
     await expect(button(guest, 'Rétablir')).toBeEnabled();
     await button(guest, 'Rétablir').click();
     await expect.poll(async () => (await scene())[0].strokeWidth).toBe(0);
+  });
+});
+
+test('the silhouette bridge restores dimensions and the confirmed round creation model', async ({ browser }) => {
+  await visitTags(browser, async ({ database, boardId, note, guest, canvas, scene }) => {
+    const side = Math.min(note.w, note.h);
+    seedAppearanceHistory(database.path, boardId, note, { shape: 'ellipse', w: side, h: side }, 'shape');
+    const oldCapabilities = async route => {
+      const headers = { ...route.request().headers() };
+      delete headers['x-monapp-visitor-sticky-shape-history'];
+      await route.continue({ headers });
+    };
+    await guest.route('**/api/visitors/board*', oldCapabilities);
+    await guest.reload();
+    await expect(button(guest, 'Annuler')).toBeDisabled();
+    await guest.unroute('**/api/visitors/board*', oldCapabilities);
+    await guest.reload();
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => {
+      const item = (await scene())[0];
+      return { shape: item.shape ?? null, w: item.w, h: item.h };
+    }).toEqual({ shape: note.shape ?? null, w: note.w, h: note.h });
+    await expect(button(guest, 'Rétablir')).toBeEnabled();
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene())[0].shape).toBe('ellipse');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    const box = await canvas.boundingBox();
+    await canvas.dblclick({ position: { x: box.width - 180, y: 120 } });
+    await guest.getByTestId('canvas-text-editor').press('Escape');
+    await expect.poll(async () => {
+      const item = (await scene())[1];
+      return item && { shape: item.shape, w: item.w, h: item.h };
+    }).toEqual({ shape: 'ellipse', w: side, h: side });
   });
 });
