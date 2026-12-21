@@ -4,6 +4,7 @@ import { normalizeObjectLink } from './object-link.mjs';
 import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags.mjs';
 import { normalizeStickySketch } from './sticky-sketch.mjs';
 import { frameAppearanceProperties, omitDefaultFrameAppearance } from './frame-appearance.mjs';
+import { mindMapBranchStyleFields } from './mind-map-branch-style.mjs';
 import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-layout.mjs';
 import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
 import { tableCellLimit } from './table-text.mjs';
@@ -236,8 +237,12 @@ export function operationInput(input, allowStickyBatch = false) {
           throw invalid('Indiquez les valeurs actuelles des réglages de la zone à modifier.');
         }
       }
+      if (Boolean(frameLayout?.mindMapBranchStyle) !== Object.hasOwn(fields, 'mindMapBranchStyle')
+        || frameLayout?.mindMapBranchStyle && Object.keys(fields).length !== 1) {
+        throw invalid('Indiquez le style observé avant de modifier uniquement la liaison de carte mentale.');
+      }
       if (frameLayout && !frameLayout.stickyResize && !frameLayout.stickyAppearance && !frameLayout.stickySketch && !frameLayout.stickyFill && !frameLayout.stickyTextSize
-        && !frameLayout.stickyTypography && !frameLayout.stickyTags && !frameLayout.mindMapStyle && !frameLayout.frameAppearance && !frameLayout.shapeRotation && !frameLayout.textResize
+        && !frameLayout.stickyTypography && !frameLayout.stickyTags && !frameLayout.mindMapStyle && !frameLayout.mindMapBranchStyle && !frameLayout.frameAppearance && !frameLayout.shapeRotation && !frameLayout.textResize
         && !assignsFrame && !Object.hasOwn(fields, 'x') && !Object.hasOwn(fields, 'y')) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
       }
@@ -367,18 +372,27 @@ function frameLayoutComparison(input, allowStickyBatch) {
   const stylingText = Object.hasOwn(guard, 'stickyTypography');
   const tagging = Object.hasOwn(guard, 'stickyTags');
   const stylingMindMap = Object.hasOwn(guard, 'mindMapStyle');
+  const stylingMindMapBranch = Object.hasOwn(guard, 'mindMapBranchStyle');
   const stylingFrame = Object.hasOwn(guard, 'frameAppearance');
   const rotating = Object.hasOwn(guard, 'shapeRotation');
   const resizingText = Object.hasOwn(guard, 'textResize');
   const modeCount = Number(resizing) + Number(dropping) + Number(styling) + Number(drawing)
-    + Number(filling) + Number(sizingText) + Number(stylingText) + Number(tagging) + Number(stylingMindMap) + Number(stylingFrame) + Number(rotating) + Number(resizingText);
+    + Number(filling) + Number(sizingText) + Number(stylingText) + Number(tagging) + Number(stylingMindMap) + Number(stylingMindMapBranch) + Number(stylingFrame) + Number(rotating) + Number(resizingText);
   if (((resizing || filling || sizingText || stylingText || tagging || stylingMindMap) && !allowStickyBatch) || modeCount > 1
-    || (allowStickyBatch && (dropping || drawing || stylingFrame || rotating || resizingText))
+    || (allowStickyBatch && (dropping || drawing || stylingFrame || stylingMindMapBranch || rotating || resizingText))
     || Object.keys(guard).length !== 3 + modeCount
     || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
     throw invalid('Position de cadre attendue invalide.');
   }
   const layout = { x: coordinate(guard.x), y: coordinate(guard.y), parentId: guard.parentId === null ? null : identifier(guard.parentId) };
+  if (stylingMindMapBranch) {
+    const witness = requireRecord(guard.mindMapBranchStyle);
+    const { observedRevision, mindMapParentId, style } = witness;
+    if (Object.keys(witness).length !== 3 || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
+      throw invalid('Style observé de la liaison de carte mentale invalide.');
+    }
+    return { ...layout, mindMapBranchStyle: { observedRevision, mindMapParentId: identifier(mindMapParentId), style: mindMapBranchStyleInput(style) } };
+  }
   if (stylingMindMap) {
     const witness = requireRecord(guard.mindMapStyle);
     const { observedRevision, w, h, field, value, mindMapParentId, groupId, legacyColor } = witness;
@@ -557,6 +571,10 @@ export function boardObjectInput(input) {
   }
   if (fields.frameParentId !== null && fields.frameParentId === id) throw invalid('Un objet ne peut pas être son propre cadre parent.');
   const validated = validateObjectFields(fields);
+  if (Object.hasOwn(validated, 'mindMapBranchStyle') && (type !== 'rect' || validated.mindMapParentId === undefined)) {
+    throw invalid('Le style de liaison doit viser un nœud de carte mentale.');
+  }
+  if (validated.mindMapParentId === null || validated.mindMapBranchStyle === null) delete validated.mindMapBranchStyle;
   validatePrototypeControl({ type, ...validated });
   validatePrototypeBranchMode({ type, ...validated });
   if (validated.prototypeBranch === null) delete validated.prototypeBranch;
@@ -1153,6 +1171,17 @@ function stickySketch(input) {
   catch (error) { throw invalid(error.message); }
 }
 
+function mindMapBranchStyleInput(input) {
+  if (input === null) return null;
+  const style = requireRecord(input);
+  if (Object.keys(style).length !== mindMapBranchStyleFields.length || !mindMapBranchStyleFields.every(key => Object.hasOwn(style, key))) {
+    throw invalid('Style de liaison de carte mentale invalide.');
+  }
+  return { stroke: color(style.stroke), strokeWidth: styleNumber(style.strokeWidth, 32),
+    linePattern: styleOption(style.linePattern, linePatterns), lineStartArrow: styleOption(style.lineStartArrow, lineArrows),
+    lineEndArrow: styleOption(style.lineEndArrow, lineArrows) };
+}
+
 const fieldValidators = new Map([
   ['x', coordinate], ['y', coordinate], ['w', dimension], ['h', dimension],
   ['text', (value) => boundedString(value, 8192)],
@@ -1188,6 +1217,7 @@ const fieldValidators = new Map([
   ['cardMirrorOf', identifier],
   ['linkUrl', objectLink],
   ['mindMapParentId', (value) => value === null ? null : identifier(value)],
+  ['mindMapBranchStyle', mindMapBranchStyleInput],
   ['frameParentId', (value) => value === null ? null : identifier(value)],
   ['frameTitleHidden', (value) => {
     if (typeof value !== 'boolean') throw invalid('Visibilité du titre invalide.');

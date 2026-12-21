@@ -5,6 +5,7 @@ import { layoutGridArea } from '../server/grid-area-layout.mjs';
 import { clipboardSelectionCenter } from '../server/shape-rotation.mjs';
 import { boardObjectInput, detachVideoAttachment, isPrototypeBranch, stripCardAssignee } from '../server/validation.mjs';
 import { normalizeMindMapArchive } from '../server/mind-map.mjs';
+import { omitRootMindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 import { validateFrameHierarchyArchive } from '../server/frame-hierarchy.mjs';
 import { validateCardDependencyArchive } from '../server/card-dependencies.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
@@ -51,7 +52,7 @@ export function detachExternalLinks(selection: BoardObject[], byId: (id: string)
       if (!independent) throw new Error('La carte source de cette sélection est introuvable.');
       return independent;
     }
-    if (object.mindMapParentId && !selected.has(object.mindMapParentId)) return { ...object, mindMapParentId: null };
+    if (object.mindMapParentId && !selected.has(object.mindMapParentId)) return omitRootMindMapBranchStyle({ ...object, mindMapParentId: null });
     const { fromId, toId, cardDependency, ...fields } = object;
     if ((!fromId && !toId) || !['line', 'arrow', 'connector'].includes(object.type)) return object;
     const from = fromId && byId(fromId);

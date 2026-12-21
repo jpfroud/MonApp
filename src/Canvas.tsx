@@ -1764,9 +1764,15 @@ function positionChangeIndices(changes: CanvasProps['positionChanges'], before: 
   return changes.indices;
 }
 
-function drawMindMapBranches(context: CanvasRenderingContext2D, branches: BoardObject[], objects: Map<string, BoardObject>, view: Box, loadImage: (url: string) => HTMLImageElement | undefined) {
+function drawMindMapBranches(context: CanvasRenderingContext2D, branches: BoardObject[], objects: Map<string, BoardObject>, view: Box, loadImage: (url: string) => HTMLImageElement | undefined,
+  selectedChildId?: string, zoom = 1) {
   for (const branch of branches) {
-    if (objectIsVisible(branch, view, objects)) drawObject(context, branch, objects, false, loadImage);
+    if (!objectIsVisible(branch, view, objects)) continue;
+    if (selectedChildId && branch.toId === selectedChildId) {
+      drawObject(context, { ...branch, stroke: SELECTED, strokeWidth: (branch.strokeWidth ?? 2.5) + 5 / zoom,
+        opacity: .45, linePattern: 'solid', lineStartArrow: 'none', lineEndArrow: 'none' }, objects, false, loadImage);
+    }
+    drawObject(context, branch, objects, false, loadImage);
   }
 }
 
@@ -2092,6 +2098,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const mirrorsBySource = useRef(new Map<string, Set<string>>());
   const anchoredLines = useRef(0);
   const mindMapBranches = useRef<BoardObject[]>([]);
+  const mindMapBranchPress = useRef<{ childId: string; screen: Vector } | null>(null);
   const editedRequest = useRef<string | null>(null);
   const localLaser = useRef<VisibleLaserTrail[]>([]);
   const usedLaser = useRef(false);
@@ -2320,7 +2327,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     paintedReactions.current = reactionTargets && stickyReactionAction
       ? { camera: { ...camera }, observedRevision: stickyReactionAction.observedRevision, targets: reactionTargets } : null;
     if (tiles) {
-      drawMindMapBranches(context, mindMapBranches.current, objects, view, makeImage);
+      drawMindMapBranches(context, mindMapBranches.current, objects, view, makeImage, current.current.selectedMindMapBranchId, camera.zoom);
       const backing = !mindMapBranches.current.length && !current.current.canvasBounds ? overviewBackingView(context.canvas, camera, ratio) : undefined;
       paintOverview(context, tiles, view, objects, orderedIndices.current, backing, damage?.world, syncedCopies);
     } else {
@@ -2335,7 +2342,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (!branchesDrawn && original.type !== 'frame') {
           context.save();
           context.globalAlpha = searchMatchIds ? searchUnmatchedOpacity : 1;
-          drawMindMapBranches(context, mindMapBranches.current, objects, view, makeImage);
+          drawMindMapBranches(context, mindMapBranches.current, objects, view, makeImage, current.current.selectedMindMapBranchId, camera.zoom);
           context.restore();
           branchesDrawn = true;
         }
@@ -2497,6 +2504,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     for (const id of selected) {
       const object = objects.get(id);
       if (!object) continue;
+      if (current.current.selectedMindMapBranchId === id) {
+        const branch = mindMapBranches.current.find(line => line.toId === id);
+        if (branch && showSelectionToolbar) {
+          const box = objectBounds(branch, objects, camera.zoom);
+          const painted = { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom };
+          if (intersects(painted, screen)) toolbarAnchor = painted;
+        }
+        continue;
+      }
       const box = objectBounds(object, objects, camera.zoom);
       if (intersects(box, view)) {
         const paintedBounds = { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom };
@@ -5489,7 +5505,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function selectedResizeTarget(point: Vector, shift: boolean, stickyOnly = false): ResizeTarget | undefined {
     const { canEdit, tool, prototypeLink, notePlacement, selectedIds, notePermissions, linkedCopyIds } = current.current;
-    if (!canEdit || tool !== 'select' || prototypeLink || notePlacement) return;
+    if (!canEdit || tool !== 'select' || prototypeLink || notePlacement || current.current.selectedMindMapBranchId) return;
     const selection = stickyResizeSelection();
     if (selection) {
       for (let index = selection.objects.length - 1; index >= 0; index--) {
@@ -5835,6 +5851,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     stickySelectionPress.current = null;
+    mindMapBranchPress.current = null;
     if (pendingSuggestion.current) {
       // The dismissing click must not start another connector or place the previous tool's object.
       event.preventDefault();
@@ -6022,7 +6039,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       requestDraw();
       return;
     }
-    const rotationObject = !touching && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey
+    const rotationObject = !current.current.selectedMindMapBranchId && !touching && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey
       ? rotationGripAt(screen) : undefined;
     if (rotationObject) {
       const prepared = current.current.shapeRotationDrag?.prepare(rotationObject);
@@ -6063,6 +6080,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     const target = hitTest(start);
+    if ((!target || target.type === 'frame') && pointInCanvas(start) && canEdit && tool === 'select' && event.isPrimary && event.button === 0
+      && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && current.current.onMindMapBranchSelection) {
+      const branch = [...mindMapBranches.current].reverse().find(line => hitObject(line, start, viewport.current.zoom, objectsById.current));
+      if (branch?.toId) {
+        const child = objectsById.current.get(branch.toId);
+        const parent = branch.fromId && objectsById.current.get(branch.fromId);
+        if (isMindMapNode(child) && parent && !child.locked && !parent.locked) {
+          mindMapBranchPress.current = { childId: child.id, screen };
+          event.preventDefault();
+          return;
+        }
+      }
+    }
     const prepareFrameShell = current.current.prepareFrameShellDrag;
     if (prepareFrameShell && tool === 'select' && event.isPrimary && event.pointerType === 'mouse' && event.button === 0
       && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && target?.type === 'frame') {
@@ -6926,6 +6956,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       return;
     }
+    if (current.current.selectedMindMapBranchId && (event.key === 'Enter' || event.key === 'Delete' || event.key === 'Backspace' || event.key.startsWith('Arrow')
+      || event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const keyboardContext = event.key === 'Enter' && event.ctrlKey !== event.metaKey && !event.altKey && !event.shiftKey
       && !event.nativeEvent.isComposing && !editing.current;
     if (current.current.onContextMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10') || keyboardContext)) {
@@ -7151,6 +7187,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (current.current.onContextMenu) event.preventDefault();
         }}
         onClick={(event) => {
+          const branchPress = mindMapBranchPress.current;
+          mindMapBranchPress.current = null;
+          if (branchPress && distance(branchPress.screen, localPoint(event, event.currentTarget)) <= 3) {
+            current.current.onMindMapBranchSelection?.(branchPress.childId);
+            backgroundClick.current = false;
+          }
           if (event.detail === 1) {
             doubleClickStartedOnTemporaryTool.current = temporaryToolClick.current;
             doubleClickStartedOnStickySketch.current = stickySketchClick.current;

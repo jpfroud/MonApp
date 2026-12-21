@@ -1,0 +1,138 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+import { startServer } from '../product/support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+
+const button = (where, name) => where.getByRole('button', { name, exact: true });
+
+test('a mind-map branch can be selected and styled without changing its nodes', async ({ browser }) => {
+  const app = await startServer(':memory:', { mindMapBranchStyles: true });
+  const ownerContext = await browser.newContext({ baseURL: app.url, viewport: { width: 1280, height: 760 }, reducedMotion: 'reduce' });
+  const readerContext = await browser.newContext({ baseURL: app.url, viewport: { width: 1280, height: 760 }, reducedMotion: 'reduce' });
+  try {
+    const owner = await ownerContext.newPage();
+    const reader = await readerContext.newPage();
+    const [, email] = await Promise.all([registerByApi(owner, 'Carte propriétaire'), registerByApi(reader, 'Carte lectrice')]);
+    const root = { id: randomUUID(), type: 'rect', mindMapParentId: null, x: -180, y: -28, w: 176, h: 56, text: 'Projet' };
+    const child = { ...root, id: randomUUID(), mindMapParentId: root.id, x: 70, text: 'Piste', stroke: '#123456', fill: '#ffffff' };
+    const imported = await owner.request.post('/api/boards/import', { data: { name: 'Liaisons', objects: [root, child] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    await grantByApi(owner, board.id, email, 'viewer');
+    await Promise.all([owner, reader].map(page => page.goto(`/?board=${board.id}`)));
+    await Promise.all([owner, reader].map(page => expect(page.locator('#connection-status')).toContainText('En direct')));
+    await owner.bringToFront();
+    await owner.getByRole('button', { name: /^Niveau de zoom/ }).click();
+    await owner.getByRole('menuitemradio', { name: '100 % · Taille réelle', exact: true }).click();
+    const canvas = owner.getByTestId('board-canvas');
+    const bounds = await canvas.boundingBox();
+    const midpoint = (root.x + root.w + child.x) / 2;
+    const center = (root.x + child.x + child.w) / 2;
+    await owner.mouse.click(bounds.x + bounds.width / 2 + midpoint - center, bounds.y + bounds.height / 2);
+    const toolbar = owner.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    const panel = toolbar.getByRole('group', { name: 'Apparence de la liaison de carte mentale', exact: true });
+    await expect(panel).toBeVisible();
+    const read = async () => (await (await owner.request.get(`/api/boards/${board.id}`)).json()).objects;
+    const readStyle = async () => (await read()).find(object => object.id === child.id).mindMapBranchStyle;
+    await canvas.press('Delete');
+    expect(await read()).toEqual([root, child]);
+    await panel.getByRole('combobox', { name: 'Trait' }).selectOption('dashed');
+    await expect.poll(readStyle).toMatchObject({ linePattern: 'dashed' });
+    await panel.getByRole('combobox', { name: 'Flèche à l’arrivée' }).selectOption('arrow');
+    await expect.poll(readStyle).toMatchObject({ lineEndArrow: 'arrow' });
+    await panel.getByRole('spinbutton', { name: 'Épaisseur du trait' }).fill('4');
+    await panel.getByRole('spinbutton', { name: 'Épaisseur du trait' }).press('Enter');
+    await expect.poll(readStyle).toMatchObject({ strokeWidth: 4 });
+    const color = button(toolbar, 'Couleur de la liaison de carte mentale');
+    await color.press('Enter');
+    const palette = toolbar.getByRole('group', { name: 'Couleur de la liaison de carte mentale', exact: true });
+    await button(palette, 'Couleur personnalisée').press('Enter');
+    const hex = palette.getByRole('textbox', { name: 'Hexadécimal' });
+    await hex.fill('#345');
+    await hex.press('Enter');
+    await expect.poll(readStyle).toMatchObject({ stroke: '#334455', strokeWidth: 4, linePattern: 'dashed', lineEndArrow: 'arrow' });
+    const styled = await read();
+    expect(styled).toEqual([root, { ...child, mindMapBranchStyle: await readStyle() }]);
+    await reader.bringToFront();
+    await expect(button(reader, 'Couleur de la liaison de carte mentale')).toHaveCount(0);
+    await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Exporter');
+    const [download] = await Promise.all([reader.waitForEvent('download'), button(reader, 'Exporter en SVG').click()]);
+    const svg = (await readFile(await download.path())).toString('utf8');
+    expect(svg).toContain('#334455');
+    await owner.bringToFront();
+    await button(owner, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(readStyle).toMatchObject({ stroke: '#438b87' });
+    await button(owner, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(readStyle).toMatchObject({ stroke: '#334455' });
+    await button(toolbar, 'Apparence de la liaison de carte mentale').click();
+    await button(panel, 'Réinitialiser la liaison').click();
+    await expect.poll(readStyle).toBeUndefined();
+    await button(owner, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(readStyle).toMatchObject({ stroke: '#334455' });
+    await owner.reload();
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    expect(await read()).toEqual(styled);
+  } finally { await readerContext.close(); await ownerContext.close(); await app.close(); }
+});
+
+test('a narrow tactile branch keeps the color and style controls reachable', async ({ browser }) => {
+  const app = await startServer(':memory:', { mindMapBranchStyles: true });
+  const context = await browser.newContext({ baseURL: app.url, viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
+  try {
+    const page = await context.newPage();
+    await registerByApi(page, 'Carte tactile');
+    const root = { id: randomUUID(), type: 'rect', mindMapParentId: null, x: -180, y: -28, w: 176, h: 56 };
+    const child = { ...root, id: randomUUID(), mindMapParentId: root.id, x: 70 };
+    const imported = await page.request.post('/api/boards/import', { data: { name: 'Liaison tactile', objects: [root, child] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    await page.goto(`/?board=${board.id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    const bounds = await page.getByTestId('board-canvas').boundingBox();
+    await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    const color = button(toolbar, 'Couleur de la liaison de carte mentale');
+    await expect(color).toBeVisible();
+    const control = await color.boundingBox();
+    expect(control.x).toBeGreaterThanOrEqual(0);
+    expect(control.x + control.width).toBeLessThanOrEqual(390);
+    await color.tap();
+    const palette = toolbar.getByRole('group', { name: 'Couleur de la liaison de carte mentale', exact: true });
+    await button(palette, 'Appliquer la couleur Menthe').tap();
+    await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(object => object.id === child.id).mindMapBranchStyle?.stroke).toBe('#bde9e1');
+  } finally { await context.close(); await app.close(); }
+});
+
+const previousDist = process.env.MONAPP_MIND_MAP_BRANCH_PREVIOUS_DIST;
+test('the previous client can move and duplicate a map with a styled branch', async ({ browser }) => {
+  test.skip(!previousDist, 'Set MONAPP_MIND_MAP_BRANCH_PREVIOUS_DIST to the exact 8dcc2f9 client build.');
+  const app = await startServer(':memory:', { staticDir: previousDist, mindMapBranchStyles: true });
+  const context = await browser.newContext({ baseURL: app.url, viewport: { width: 1280, height: 760 }, reducedMotion: 'reduce' });
+  try {
+    const page = await context.newPage();
+    await registerByApi(page, 'Ancien client');
+    const root = { id: randomUUID(), type: 'rect', mindMapParentId: null, x: -180, y: -28, w: 176, h: 56, text: 'Projet' };
+    const style = { stroke: '#334455', strokeWidth: 4, linePattern: 'dashed', lineStartArrow: 'none', lineEndArrow: 'arrow' };
+    const child = { ...root, id: randomUUID(), mindMapParentId: root.id, x: 70, text: 'Piste', mindMapBranchStyle: style };
+    const imported = await page.request.post('/api/boards/import', { data: { name: 'Carte mixte', objects: [root, child] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    await page.goto(`/?board=${board.id}#object=${child.id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    const canvas = page.getByTestId('board-canvas');
+    const read = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects;
+    await expect(button(page, 'Couleur de la liaison de carte mentale')).toHaveCount(0);
+    await canvas.press('ArrowRight');
+    await expect.poll(async () => (await read()).find(object => object.id === child.id).x).not.toBe(child.x);
+    await canvas.press('ControlOrMeta+a');
+    await canvas.press('ControlOrMeta+d');
+    await expect.poll(async () => (await read()).length).toBe(4);
+    const saved = await read();
+    expect(saved.find(object => object.id === child.id).mindMapBranchStyle).toEqual(style);
+    const duplicates = saved.filter(object => object.id !== root.id && object.id !== child.id);
+    expect(duplicates.find(object => object.text === 'Piste').mindMapParentId).toBe(duplicates.find(object => object.text === 'Projet').id);
+    expect(duplicates.every(object => object.mindMapBranchStyle === undefined)).toBe(true);
+  } finally { await context.close(); await app.close(); }
+});

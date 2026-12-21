@@ -1,5 +1,6 @@
 import { isConnectionLine } from './connection-line.ts';
 import type { BoardObject, Point } from './model';
+import { defaultMindMapBranchStyle, mindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 
 export type MindMapNode = BoardObject & { type: 'rect'; mindMapParentId: string | null };
 export type MindMapRelation = 'child' | 'sibling';
@@ -9,7 +10,7 @@ const nodeHeight = 56;
 const columnGap = 68;
 const rowGap = 24;
 const coordinateLimit = 1e8;
-const branchColor = '#438b87';
+const branchColor = defaultMindMapBranchStyle.stroke;
 
 export function isMindMapNode(object?: BoardObject): object is MindMapNode {
   return object?.type === 'rect' && object.mindMapParentId !== undefined;
@@ -54,7 +55,7 @@ export function deriveMindMapBranches(objects: readonly BoardObject[]): BoardObj
     const parent = indexed.get(child.mindMapParentId);
     if (!isMindMapNode(parent)) continue;
     branches.push({ id: `mind-map-branch:${child.id}`, type: 'line', x: 0, y: 0, w: 0, h: 0,
-      fromId: parent.id, toId: child.id, stroke: branchColor, strokeWidth: 2.5 });
+      fromId: parent.id, toId: child.id, ...mindMapBranchStyle(child) });
   }
   return branches;
 }

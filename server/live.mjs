@@ -8,6 +8,7 @@ import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
 import { stickyClearBatchInput, stickyClearBatchType } from './sticky-clear.mjs';
 import { mindMapRichFontInput, mindMapRichFontBatchType } from './mind-map-rich-font.mjs';
+import { legacyMindMapBranchProjection } from './mind-map-branch-style.mjs';
 import { layerStepBatchInput, layerStepBatchType } from './layer-step.mjs';
 import { editableRichTextLabelTypes, projectEditableLabelFormat, richTextShapeLabelTypes } from './board-rich-text.mjs';
 import { projectTableRichCellFormat } from './board-rich-table-cells.mjs';
@@ -194,6 +195,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.stickyClearBatches && { stickyClearBatches: true }),
       ...(client.stickyStyleBatches && { stickyStyleBatches: true }),
       ...(client.mindMapStyleBatches && { mindMapStyleBatches: true }),
+      ...(client.mindMapBranchStyles && { mindMapBranchStyles: true }),
       ...(client.mindMapRichFontBatches && { mindMapRichFontBatches: true }),
       ...(client.connectionStyleBatches && { connectionStyleBatches: true }),
       ...(client.layerStepBatches && { layerStepBatches: true }),
@@ -470,6 +472,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (client.socket.readyState === WebSocket.OPEN) client.socket.close(code, reason);
   }
 
+  let lastLegacyBranchPayload;
   function send(client, message, ephemeral = false) {
     if (!canDeliver(client)) return;
     if (client.session.expiresAt <= Date.now()) {
@@ -484,6 +487,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (ephemeral) {
       if (queued > ephemeralBufferLimit) return ephemeralBackpressure;
       if (typeof message === 'function') message = message();
+    }
+    if (!client.mindMapBranchStyles && !ephemeral && (typeof message === 'string' || Buffer.isBuffer(message))
+      && message.includes('"mindMapBranchStyle"')) {
+      if (lastLegacyBranchPayload?.source !== message) {
+        lastLegacyBranchPayload = { source: message, payload: JSON.stringify(legacyMindMapBranchProjection(JSON.parse(message.toString()))) };
+      }
+      message = lastLegacyBranchPayload.payload;
     }
     client.socket.send(message, Buffer.isBuffer(message) ? { binary: false } : undefined);
   }
@@ -1505,6 +1515,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
       const operation = operationInput(input.op);
       if (operation.expectedFrameLayout?.textResize && !client.textResize) throw invalid('Redimensionnement du texte indisponible.');
+      if (operation.expectedFrameLayout?.mindMapBranchStyle && (!client.mindMapBranchStyles || client.room.breakoutSession || client.room.sharedPresentation)) {
+        throw invalid('Style de liaison de carte mentale indisponible dans cette connexion.');
+      }
       if (queueCanvasWrite(client, operation, scope, raw.length)) return;
       publishSingleOperation(client, operation,
         store.applyOperation(client.boardId, client.session.user.id, operation, scope, client.ssoPrincipal));
@@ -1595,6 +1608,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const noteStyleResets = url.searchParams.getAll('noteStyleResets');
       const noteTextStyleResets = url.searchParams.getAll('noteTextStyleResets');
       const mindMapStyleBatches = url.searchParams.getAll('mindMapStyleBatches');
+      const mindMapBranchStyles = url.searchParams.getAll('mindMapBranchStyles');
       const mindMapRichFontBatches = url.searchParams.getAll('mindMapRichFontBatches');
       const connectionStyleBatches = url.searchParams.getAll('connectionStyleBatches');
       const objectConversionTagReset = url.searchParams.getAll('objectConversionTagReset');
@@ -1681,6 +1695,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
         mindMapStyleBatches: accounts.length === 1 && mindMapStyleBatches.length === 1 && mindMapStyleBatches[0] === '1',
+        mindMapBranchStyles: store.mindMapBranchStyles && accounts.length === 1 && mindMapBranchStyles.length === 1 && mindMapBranchStyles[0] === '1',
         mindMapRichFontBatches: accounts.length === 1 && shapeLabels && lists && links && mindMapRichFontBatches.length === 1 && mindMapRichFontBatches[0] === '1',
         connectionStyleBatches: accounts.length === 1 && connectionStyleBatches.length === 1 && connectionStyleBatches[0] === '1',
         objectConversionTagReset: objectConversionTagReset.length === 1 && objectConversionTagReset[0] === '1',

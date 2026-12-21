@@ -1,6 +1,7 @@
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 export type ObjectType = 'sticky' | 'rect' | 'ellipse' | 'text' | 'pen' | 'line' | 'arrow' | 'frame' | 'image' | 'connector' | 'card' | 'table' | 'code' | 'document' | 'chart' | 'video';
 import { omitDefaultFrameAppearance, type FrameAppearance } from '../server/frame-appearance.mjs';
+import type { MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 import type { ReactNode, RefObject } from 'react';
 import type { BrushPresets } from './brush-settings';
 import type { CardDates, CardDetails, CardFields } from './card-fields';
@@ -150,6 +151,7 @@ export interface BoardObject extends CardFields, CardDetails {
   fromId?: string;
   toId?: string;
   mindMapParentId?: string | null;
+  mindMapBranchStyle?: MindMapBranchStyle;
   frameParentId?: string | null;
   frameTitleHidden?: boolean;
   gridArea?: GridAreaMarker;
@@ -259,7 +261,7 @@ export type ConnectionStyleWitness = { [Field in ConnectionStyleField]?: NonNull
 export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: BoardNoteTextStyle[Field] | null };
 
 type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl' | 'stickySketch'
-  | keyof BoardNoteTextStyle | ConnectionStyleField | 'color' | 'fill' | 'shape' | 'tags'>>;
+  | keyof BoardNoteTextStyle | ConnectionStyleField | 'color' | 'fill' | 'shape' | 'tags' | 'mindMapBranchStyle'>>;
 type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & ConnectionStyleWitness & {
   type?: 'text' | 'sticky' | 'rect' | 'ellipse'; // Authoritative conversion events only.
   color?: string | null;
@@ -271,6 +273,7 @@ type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & Connectio
   tableFields?: TableFieldLayout;
   tableRowLayout?: TableRowLayout | null;
   stickySketch?: StickySketch | null;
+  mindMapBranchStyle?: MindMapBranchStyle | null;
 };
 
 export type BoardOperation =
@@ -294,6 +297,7 @@ export type BoardOperation =
         stickyTags?: { observedRevision: number };
         mindMapStyle?: { observedRevision: number; w: number; h: number; mindMapParentId: string | null; groupId: string | null;
           field: MindMapStyleField; value: string | number | null; legacyColor?: string | null };
+        mindMapBranchStyle?: { observedRevision: number; mindMapParentId: string; style: MindMapBranchStyle | null };
         stickyAppearance?: { w: number; h: number; shape: ShapeKind; strokeWidth: number; observedRevision: number };
         stickySketch?: { observedRevision: number; strokes: StickySketch | null };
         frameAppearance?: { observedRevision: number; style: Partial<FrameAppearance> } }; expectedDiagramMove?: DiagramMoveGuard;
@@ -401,6 +405,7 @@ export interface Snapshot {
   noteDragCopies?: boolean;
   objectDragCopies?: boolean;
   frameAppearance?: boolean;
+  mindMapBranchStyles?: boolean;
   frameObjectDrops?: boolean;
   frameObjectDropBatches?: boolean;
   gridAreas?: boolean;
@@ -630,6 +635,8 @@ export interface CanvasProps {
   brushPresets: BrushPresets;
   assistedDrawing?: boolean;
   onSelection: (ids: string[]) => void;
+  onMindMapBranchSelection?: (childId: string) => void;
+  selectedMindMapBranchId?: string;
   onStickySelectionClick?: () => void;
   onContextMenu?: (request: CanvasContextRequest) => void;
   onToolChange: (tool: Tool) => void;
@@ -723,14 +730,15 @@ export interface CanvasProps {
 
 export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPatch): BoardObject {
   const { fontSize, textAlign, fontWeight, fontStyle, textColor, color, fill, shape, stroke, strokeWidth, stickySketch, tags,
-    opacity, lineRoute, linePattern, lineStartArrow, lineEndArrow, ...fields } = patch;
+    opacity, lineRoute, linePattern, lineStartArrow, lineEndArrow, mindMapBranchStyle, ...fields } = patch;
   const updated = { ...object, ...fields, ...(fontSize != null && { fontSize }),
     ...(textAlign != null && { textAlign }), ...(fontWeight != null && { fontWeight }),
     ...(fontStyle != null && { fontStyle }), ...(textColor != null && { textColor }),
     ...(color != null && { color }), ...(fill != null && { fill }), ...(shape != null && { shape }), ...(stroke != null && { stroke }),
     ...(strokeWidth != null && { strokeWidth }), ...(stickySketch != null && { stickySketch }), ...(tags != null && { tags }), ...(opacity != null && { opacity }),
     ...(lineRoute != null && { lineRoute }), ...(linePattern != null && { linePattern }),
-    ...(lineStartArrow != null && { lineStartArrow }), ...(lineEndArrow != null && { lineEndArrow }) };
+    ...(lineStartArrow != null && { lineStartArrow }), ...(lineEndArrow != null && { lineEndArrow }),
+    ...(mindMapBranchStyle != null && { mindMapBranchStyle }) };
   if (updated.rotationActive === false) delete updated.rotationActive;
   const mindMapNode = object.type === 'rect' && object.mindMapParentId !== undefined;
   if (fontSize === null && (object.type === 'sticky' || object.type === 'text' || patch.type !== undefined || mindMapNode)) delete updated.fontSize;
@@ -752,6 +760,7 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     for (const field of stickyStyleFields) if (patch[field] === null) delete updated[field];
   }
   if (mindMapNode) {
+    if (mindMapBranchStyle === null) delete updated.mindMapBranchStyle;
     if (textAlign === null) delete updated.textAlign;
     if (fontWeight === null) delete updated.fontWeight;
     if (fontStyle === null) delete updated.fontStyle;

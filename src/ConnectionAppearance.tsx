@@ -8,13 +8,14 @@ import type { BoardObject, LineArrow, LinePattern, LineRoute } from './model';
 export type ConnectionAppearancePatch = Partial<Pick<BoardObject, 'stroke' | 'strokeWidth' | 'lineRoute' | 'linePattern'
   | 'lineStartArrow' | 'lineEndArrow' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'textColor'>>;
 
-export function ConnectionAppearance({ line, mode, change, editLabel, open, setOpen }: {
+export function ConnectionAppearance({ line, mode, change, editLabel, open, setOpen, branchReset }: {
   line: BoardObject;
   mode: 'line' | 'label';
   change: (patch: ConnectionAppearancePatch) => boolean;
   editLabel: () => void;
   open: boolean;
   setOpen: (open: boolean) => void;
+  branchReset?: () => void;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -22,7 +23,7 @@ export function ConnectionAppearance({ line, mode, change, editLabel, open, setO
   const cancelled = useRef(false);
   const { bind: activate, reset } = useAppearanceButton();
   const isLabel = mode === 'label';
-  const title = isLabel ? 'Format du libellé' : 'Apparence du connecteur';
+  const title = isLabel ? 'Format du libellé' : branchReset ? 'Apparence de la liaison de carte mentale' : 'Apparence du connecteur';
   const style = connectionStyle(line);
   const label = connectionLabelStyle(line);
 
@@ -79,7 +80,7 @@ export function ConnectionAppearance({ line, mode, change, editLabel, open, setO
         <button type="button" aria-label="Italique" aria-pressed={line.fontStyle === 'italic'}
           {...activate(() => change({ fontStyle: line.fontStyle === 'italic' ? 'normal' : 'italic' }))}><em>I</em></button>
       </> : <>
-        {(!line.fromId || line.fromId !== line.toId) && <label>Trajet<select value={style.lineRoute}
+        {!branchReset && (!line.fromId || line.fromId !== line.toId) && <label>Trajet<select value={style.lineRoute}
           onChange={event => change({ lineRoute: event.currentTarget.value as LineRoute })}>
           <option value="straight">Direct</option><option value="elbow">À angle droit</option><option value="curve">Courbe</option>
         </select></label>}
@@ -94,6 +95,7 @@ export function ConnectionAppearance({ line, mode, change, editLabel, open, setO
         </select></label>
         <AppearanceNumber label="Épaisseur du trait" value={line.strokeWidth ?? 2.5} max={32} step={0.1}
           cancelled={cancelled} change={strokeWidth => change({ strokeWidth })}/>
+        {branchReset && <button type="button" className="button button-secondary" onClick={branchReset}>Réinitialiser la liaison</button>}
       </>}
     </div>}
   </>;

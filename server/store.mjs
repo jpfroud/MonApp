@@ -100,6 +100,7 @@ import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
 import { createFrameHierarchy, frameHierarchyRejection, frameHierarchySchema, frameRootFrames, isFrameHierarchyRejection, validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
 import { createLibrarySearch, librarySearchSchema } from './library-search.mjs';
 import { normalizeMindMapArchive, validateMindMapCreation } from './mind-map.mjs';
+import { sameMindMapBranchStyle } from './mind-map-branch-style.mjs';
 import { maximumClusterNotes, planNoteCluster } from './note-cluster-layout.mjs';
 import { clusterAnchors, clusterCommits, clusterPositionOperations, createNoteClusterReceipts,
   noteClusterChanged, noteClusterLayoutDigest, noteClusterSchema } from './note-clusters.mjs';
@@ -633,7 +634,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
   organizationSsoProfile, organizationSsoNow, allowOrganizationSsoPolicySlice = false,
-  discoveryScanExecutor, organizationSsoRuntime = false, rolling = false,
+  discoveryScanExecutor, organizationSsoRuntime = false, rolling = false, mindMapBranchStyles = false,
 } = {}) {
   if (allowOrganizationSsoPolicySlice && process.env.NODE_ENV !== 'test') throw new Error('SSO policy slice requires an isolated test');
   if (organizationSsoRuntime && (dbPath === ':memory:' || !existsSync(dbPath))) {
@@ -1431,6 +1432,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     let notificationRecipients;
     if (operation.kind === 'create') {
       const { object } = operation;
+      if (object.mindMapBranchStyle && !mindMapBranchStyles) throw invalid('Les styles de liaison de carte mentale ne sont pas activés.');
       const previous = statement.objectById.get(boardId, object.id);
       if (previous && !previous.deleted) {
         throw new RequestError(409, 'object_exists', 'Cet identifiant d’objet est déjà utilisé.');
@@ -1517,6 +1519,26 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || zoneAppearance.observedRevision > previousBoardRevision)) throw objectReplaced();
       if (!current || current.deleted) throw missingObject();
       const object = JSON.parse(current.payload);
+      const branchStyle = operation.expectedFrameLayout?.mindMapBranchStyle;
+      if (operation.kind === 'update' && Object.hasOwn(operation.patch, 'mindMapBranchStyle') && !branchStyle) {
+        throw invalid('Indiquez le style observé avant de modifier la liaison de carte mentale.');
+      }
+      if (branchStyle) {
+        if (!mindMapBranchStyles) throw invalid('Les styles de liaison de carte mentale ne sont pas activés.');
+        const { observedRevision, mindMapParentId, style } = branchStyle;
+        const parentRow = statement.objectById.get(boardId, mindMapParentId);
+        if (current.created_revision > observedRevision || observedRevision > previousBoardRevision || !parentRow || parentRow.deleted
+          || parentRow.created_revision > observedRevision) throw objectReplaced();
+        const parent = JSON.parse(parentRow.payload);
+        if (object.type !== 'rect' || object.mindMapParentId !== mindMapParentId || parent.type !== 'rect' || parent.mindMapParentId === undefined
+          || !sameMindMapBranchStyle(object.mindMapBranchStyle, style)) throw frameLayoutChanged();
+        if (object.locked || parent.locked) throw new RequestError(409, 'object_locked', 'Un nœud de la liaison est verrouillé.');
+        facilitatorLocks.requireMutable(boardId, object.id);
+        facilitatorLocks.requireMutable(boardId, parent.id);
+        if (boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)
+          || boardSyncedCopies.isLinked(boardId, parent.id, parentRow.created_revision)) throw syncedCopyReadOnly();
+        if (privateWorkshop.isActive(boardId)) throw frameDropPrivateWorkshop();
+      }
       const textResize = operation.expectedFrameLayout?.textResize;
       if (textResize) {
         if (current.created_revision > textResize.observedRevision || textResize.observedRevision > previousBoardRevision) throw objectReplaced();
@@ -1731,6 +1753,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (stickyTypography && storedPatch[stickyTypography.field] === null) delete next[stickyTypography.field];
           if (stickyStyleGuard) for (const [field, value] of Object.entries(storedPatch)) if (value === null) delete next[field];
           if (mindMapStyle && storedPatch[mindMapStyle.field] === null) delete next[mindMapStyle.field];
+          if (branchStyle && storedPatch.mindMapBranchStyle === null) delete next.mindMapBranchStyle;
           if (connectionStyleGuard) for (const [field, value] of Object.entries(storedPatch)) if (value === null) delete next[field];
           if (visitorStyleField !== null && storedPatch[visitorStyleField] === null) delete next[visitorStyleField];
           if (visitorRichTextReset) delete next.text;
@@ -2621,6 +2644,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function validateArchiveObjects(objects, { allowMissingBranches } = {}) {
+    if (!mindMapBranchStyles && objects.some(object => object.mindMapBranchStyle)) throw invalid('Les styles de liaison de carte mentale ne sont pas activés.');
     validateCardDependencyArchive(objects);
     validateCardMirrorArchive(objects);
     validateFrameHierarchyArchive(objects);
@@ -6670,6 +6694,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     canGroupCanvasOperation,
+    mindMapBranchStyles,
     setCanvasWriteBarrier(flush) { flushCanvasWritesBeforeTransaction = flush; },
     commitCanvasOperations(requests) {
       if (requests.length < 1 || requests.length > 32) throw new RangeError('1–32 canvas operations expected');

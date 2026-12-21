@@ -1,4 +1,5 @@
 import { invalid, RequestError } from './validation.mjs';
+import { omitRootMindMapBranchStyle } from './mind-map-branch-style.mjs';
 
 function isNode(object) {
   return object?.type === 'rect' && object.mindMapParentId !== undefined;
@@ -33,7 +34,7 @@ export function normalizeMindMapArchive(objects, { parentsFirst = false } = {}) 
     if (!isNode(object) || object.mindMapParentId === null) return object;
     const parent = indexed.get(object.mindMapParentId);
     if (!parent) {
-      const root = { ...object, mindMapParentId: null };
+      const root = omitRootMindMapBranchStyle({ ...object, mindMapParentId: null });
       indexed.set(root.id, root);
       return root;
     }

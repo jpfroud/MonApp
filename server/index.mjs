@@ -261,6 +261,7 @@ export function createMonAppServer({
   secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
   groupCanvasWrites, groupCallTest, groupCallRuntime, rollingAsset,
+  mindMapBranchStyles = process.env.MONAPP_MIND_MAP_BRANCH_STYLES === '1',
 } = {}) {
   const env = oidcTest?.env ?? process.env;
   let maintenance = !rollingAsset;
@@ -360,6 +361,7 @@ export function createMonAppServer({
   const keywordExecutor = createNoteKeywordExecutor();
   const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
     rolling: Boolean(rollingAsset),
+    mindMapBranchStyles,
     visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
     visitorBreakoutActive: boardId => live.hasActiveBreakout(boardId),
     directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
