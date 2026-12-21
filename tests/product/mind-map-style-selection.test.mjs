@@ -487,7 +487,7 @@ test('sticky family admits 200 imported notes with long identifiers and rejects 
   await reject(writer.client, extra, 'invalid_request');
 });
 
-for (const variable of ['MONAPP_MIND_MAP_STYLE_PREVIOUS_55', 'MONAPP_MIND_MAP_STYLE_PREVIOUS_B101']) {
+for (const variable of ['MONAPP_MIND_MAP_STYLE_PREVIOUS_55', 'MONAPP_MIND_MAP_STYLE_PREVIOUS_B101', 'MONAPP_MIND_MAP_STYLE_PREVIOUS_2C']) {
   test('sticky collective family remains readable and rejects reuse as individual edits across the exact prior server ' + variable, {
     timeout: 20_000, skip: !process.env[variable],
   }, async t => {
