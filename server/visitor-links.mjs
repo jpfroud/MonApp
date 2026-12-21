@@ -3,7 +3,7 @@ import { detachVideoAttachment, invalid, requireRecord, RequestError } from './v
 import { visitorPassword } from './visitor-passwords.mjs';
 import { createVisitorNoteHistory, visitorNoteHistorySchema } from './visitor-note-history.mjs';
 import { hasRichTextLinks } from './board-rich-text.mjs';
-import { isVisitorBasicShape, isVisitorConnectorAnchor, isVisitorRemovableNote, isVisitorStyledConnector,
+import { isVisitorBasicShape, isVisitorConnectorAnchor, isVisitorRemovableNote, isVisitorStickyTagTarget, isVisitorStyledConnector,
   visitorFreeTextStyleHistoryType } from './visitor-note-operations.mjs';
 import { visitorCommentInput, visitorCommentSchema } from './visitor-comments.mjs';
 
@@ -265,7 +265,7 @@ function portableObject(canonical) {
 function projectionCapabilities(options) {
   return [options?.freeText === true, options?.basicShapes === true, options?.shapeColors === true,
     options?.connectors === true, options?.connectorStyles === true, options?.noteRemoval === true, options?.pen === true,
-    options?.roundNotes === true, options?.freeTextStyle === true, options?.stickyTagsHistory === true];
+    options?.roundNotes === true, options?.freeTextStyle === true, options?.stickyTagsHistory === true, options?.stickyTags === true];
 }
 
 function touchedProjectionObjects(rows, after, through) {
@@ -429,7 +429,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
   }
 
   function snapshotContext(session, sessionHash, supportsFreeText, supportsBasicShapes, supportsShapeColors, supportsConnectors,
-    supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes, supportsFreeTextStyle, supportsStickyTagsHistory) {
+    supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes, supportsFreeTextStyle, supportsStickyTagsHistory, supportsStickyTagsWrite) {
     const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
     const background = readBackground(id);
     const startView = readStartView(id);
@@ -438,7 +438,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         supportsShapeColors, supportsConnectors, supportsConnectors && supportsConnectorStyles, supportsNoteRemoval, supportsPen,
         supportsFreeTextStyle && !breakoutActive(id), supportsStickyTagsHistory && !breakoutActive(id) && historyV13Available()) : null;
     const writable = history ? !privateRound(id) : false;
+    const stickyTags = Boolean(history?.stickyTags && supportsStickyTagsWrite);
     const contribution = history ? { writable, noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
+      ...(stickyTags && { stickyTags: true }),
       ...(supportsRoundNotes && { roundNotes: true }),
       ...(writable && session.note_comments && { noteComments: true }),
       history: history.heads } : null;
@@ -528,8 +530,10 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         if (contribution && permissions && !object.groupId && !object.locked && !row.facilitator_locked && !row.linked) {
           const richTextWritable = !hasRichTextLinks(storedFormat);
           const removable = noteRemoval && contribution.writable && richTextWritable && isVisitorRemovableNote(canonical);
+          const tagsWritable = contribution.stickyTags && contribution.writable && isVisitorStickyTagTarget(canonical);
           const access = { id: object.id, createdRevision: row.created_revision, textEditable: storedFormat === null,
-            richTextWritable, ...(connectorAnchor && { connectorAnchor: true }), ...(removable && { removable: true }) };
+            richTextWritable, ...(connectorAnchor && { connectorAnchor: true }), ...(removable && { removable: true }),
+            ...(tagsWritable && { tagsWritable: true }) };
           countBytes(Buffer.byteLength(JSON.stringify(access)) + 1);
           permissions.push(access);
         }
@@ -644,9 +648,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     },
     snapshot(sessionHash, cachedVersion, linkPin = null, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,
       supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false, supportsRoundNotes = false,
-      supportsFreeTextStyle = false, supportsStickyTagsHistory = false) {
+      supportsFreeTextStyle = false, supportsStickyTagsHistory = false, supportsStickyTagsWrite = false) {
       return readSnapshot(sessionHash, cachedVersion, linkPin, [supportsFreeText, supportsBasicShapes, supportsShapeColors,
-        supportsConnectors, supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes, supportsFreeTextStyle, supportsStickyTagsHistory]);
+        supportsConnectors, supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes, supportsFreeTextStyle, supportsStickyTagsHistory, supportsStickyTagsWrite]);
     },
     projectionSnapshot(sessionHash, linkId, capabilities) {
       if (!linkId) throw accessUnavailable();
@@ -787,9 +791,6 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           return { receipt: { operationId: request.id, objectId: previous.object_id, createdRevision: previous.created_revision,
             revision: previous.revision, duplicate: true } };
         }
-        if (stickyAppearanceField === 'tags' && request.kind === 'update') {
-          throw new RequestError(409, 'visitor_note_tags_unavailable', 'La pose de ces étiquettes est indisponible.');
-        }
         if (request.kind === 'rich-text') {
           requireReceiptTarget(session.id, request.objectId, request.expectedCreatedRevision, 'update', objectType);
           if (request.observedRevision > session.revision || request.observedRevision < request.expectedCreatedRevision
@@ -814,7 +815,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const { operation, objectId, createdRevision, revision, time, textFormat, connectorAnchors } = written;
         if (!savedAuthor) insertAuthor.run(sessionHash, author);
         const payload = { ...operation, ...(historyType !== 'sticky' && { visitorObjectType: historyType }),
-          ...(noteHistory.usesV13(session.id, author) && { visitorHistoryVersion: 13 }),
+          ...((stickyAppearanceField || noteHistory.usesV13(session.id, author)) && { visitorHistoryVersion: 13 }),
           ...(stickyAppearanceField && { visitorStickyAppearanceField: stickyAppearanceField }),
           ...(shapeColor && { visitorShapeColor: shapeColor }),
           ...(connectorField && { visitorConnectorField: connectorField }),

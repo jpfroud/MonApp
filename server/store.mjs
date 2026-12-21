@@ -17,7 +17,7 @@ import { createWorkshopTools, hasWorkshopMixedTypes, initializeWorkshopTools, is
 import { createStickyReactions, stickyReactionsSchema } from './sticky-reactions.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStickyTagTarget, isVisitorStickyTagsValue, isVisitorStyledConnector,
-  visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags }
+  visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags, visitorStickyTagsValues }
   from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
@@ -2327,7 +2327,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (request.object.type === 'pen') requireVisitorPenBounds(boardId, request.object);
       return commitVisitorScene(session, { id: request.id, kind: 'create', object: request.object }, session.revision + 1);
     }
-    const { id, objectId, expectedCreatedRevision, expected, patch, shapeColor, connectorField } = request;
+    const { id, objectId, expectedCreatedRevision, expected, patch, shapeColor, connectorField, stickyAppearanceField } = request;
+    if (stickyAppearanceField === 'tags') {
+      const object = readVisitorStickyTagTarget(boardId, objectId, expectedCreatedRevision);
+      const values = visitorStickyTagsValues(expected, patch);
+      const prior = visitorStickyTags(object);
+      if (signature(prior) !== signature(values.expected.tags)) {
+        throw new RequestError(409, 'visitor_note_changed', 'Les étiquettes ont changé depuis votre dernière lecture.');
+      }
+      if (signature(prior) === signature(values.patch.tags)) throw invalid('Les étiquettes sont déjà à jour.');
+      return commitVisitorScene(session, { id, kind: 'update', objectId, patch: values.patch },
+        expectedCreatedRevision, { tags: prior }, 'tags');
+    }
     if (request.kind === 'delete' && request.removeNote === true) return removeVisitorNote(session, id, objectId, expectedCreatedRevision);
     if (connectorField) {
       const anchors = { from: request.from, to: request.to };

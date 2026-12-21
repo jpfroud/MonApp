@@ -41,7 +41,7 @@ function seedTagHistory(path, boardId, note, tags) {
   }
 }
 
-test('visitor tags history negotiates restoration and keeps the connected member and old client coherent', async ({ browser }) => {
+async function visitTags(browser, run, touch = false, intercept) {
   test.skip(!certificates, 'Requires short-lived HTTPS certificates for the loopback fixture.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
@@ -51,7 +51,10 @@ test('visitor tags history negotiates restoration and keeps the connected member
     installVisitorHistoryV13Migration(db);
   }
   let app;
-  const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  const tls = createServer({ key, cert }, (request, response) => {
+    intercept?.(request, response);
+    app.server.emit('request', request, response);
+  });
   const contexts = [];
   try {
     tls.listen(0, '127.0.0.1');
@@ -59,8 +62,9 @@ test('visitor tags history negotiates restoration and keeps the connected member
     const baseURL = 'https://127.0.0.1:' + tls.address().port;
     app = makeVisitorApp(baseURL, database.path);
     tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
-    async function open() {
-      const context = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    async function open(mobile = false) {
+      const context = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, serviceWorkers: 'block', reducedMotion: 'reduce',
+        ...(mobile && { viewport: { width: 390, height: 844 }, hasTouch: true }) });
       contexts.push(context);
       return context.newPage();
     }
@@ -74,7 +78,7 @@ test('visitor tags history negotiates restoration and keeps the connected member
     const link = await owner.request.post(path + '/visitor-link', { data: { role: 'contribute', durationHours: 1 }, headers });
     expect(link.status()).toBe(201);
     const grant = await link.json();
-    const guest = await open();
+    const guest = await open(touch);
     const writes = [];
     guest.on('request', request => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/visitors/notes') writes.push(request.postDataJSON());
@@ -83,12 +87,26 @@ test('visitor tags history negotiates restoration and keeps the connected member
     await button(guest, 'Ouvrir pour contribuer').click();
     await expect(button(guest, 'Post-it')).toBeEnabled();
     const canvas = guest.getByTestId('board-canvas');
-    await canvas.dblclick();
+    if (touch) {
+      await button(guest, 'Post-it').tap();
+      await button(guest.getByRole('group', { name: 'Créer un post-it', exact: true }), 'Post-it Menthe').tap();
+    } else await canvas.dblclick();
     await guest.getByTestId('canvas-text-editor').fill('Post-it visiteur');
     await guest.getByTestId('canvas-text-editor').press('Control+Enter');
     await expect(button(guest, 'Annuler')).toBeEnabled();
     await expect.poll(async () => (await scene())[0]?.text).toBe('Post-it visiteur');
     const note = (await scene())[0];
+    await run({ database, boardId, note, owner, guest, canvas, scene, writes, path, headers, grant });
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+}
+
+test('visitor tags history negotiates restoration and keeps the connected member and old client coherent', async ({ browser }) => {
+  await visitTags(browser, async ({ database, boardId, note, owner, guest, scene, writes, path, headers, grant }) => {
     const targetOperationId = seedTagHistory(database.path, boardId, note, ['À valider']);
 
     const oldCapabilities = async route => {
@@ -125,10 +143,158 @@ test('visitor tags history negotiates restoration and keeps the connected member
     expect(revoked.ok()).toBe(true);
     await expect(button(guest, 'Annuler')).toHaveCount(0);
     expect((await scene())[0].tags).toEqual(['À valider']);
-  } finally {
-    await Promise.all(contexts.map(context => context.close()));
-    tls.closeAllConnections();
-    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
-    await database.close();
+  });
+});
+
+test('a guest adds and removes individual tags, reuses labels and keeps a concurrent draft', async ({ browser }) => {
+  await visitTags(browser, async ({ boardId, note, owner, guest, canvas, scene, writes }) => {
+    const trigger = button(guest, 'Étiquettes du post-it');
+    const tags = guest.getByRole('region', { name: 'Étiquettes de la note', exact: true });
+    const input = tags.getByRole('textbox', { name: 'Nouvelle étiquette' });
+    const add = button(tags, 'Ajouter');
+    await trigger.press('Enter');
+    await expect(input).toBeFocused();
+    await input.fill('Priorité');
+    await add.press('Enter');
+    await expect.poll(async () => (await scene())[0].tags).toEqual(['Priorité']);
+    await expect(input).toHaveValue('');
+    await expect(tags.getByText('Priorité', { exact: true })).toBeVisible();
+    await input.fill('PRIORITÉ');
+    await expect(add).toBeDisabled();
+    await input.press('Escape');
+    await expect(trigger).toBeFocused();
+    await canvas.press('Shift+F10');
+    await guest.getByRole('menuitem', { name: 'Étiquettes du post-it', exact: true }).press('Enter');
+    await expect(input).toBeFocused();
+
+    await owner.goto('/?board=' + boardId + '#object=' + note.id);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(owner, 'Étiquettes, liens et actions');
+    const ownerTags = owner.getByRole('region', { name: 'Étiquettes de la note', exact: true });
+    await expect(ownerTags.getByText('Priorité', { exact: true })).toBeVisible();
+    await guest.bringToFront();
+    await input.fill('Atelier');
+    const held = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const delay = async route => {
+      const command = route.request().postDataJSON();
+      if (command.stickyAppearanceField !== 'tags' || command.kind !== 'update') return route.continue();
+      held.resolve();
+      await release.promise;
+      await route.continue();
+    };
+    await guest.route('**/api/visitors/notes', delay);
+    try {
+      await add.press('Enter');
+      await held.promise;
+      await ownerTags.getByRole('textbox', { name: 'Nouvelle étiquette' }).fill('Décisions');
+      await button(ownerTags, 'Ajouter').click();
+      await expect.poll(async () => (await scene())[0].tags).toEqual(['Priorité', 'Décisions']);
+    } finally { release.resolve(); }
+    await expect(guest.getByRole('alert')).toContainText('Les étiquettes ont changé');
+    await guest.unroute('**/api/visitors/notes', delay);
+    await expect(input).toHaveValue('Atelier');
+    await expect(tags.getByText('Décisions', { exact: true })).toBeVisible();
+    await add.press('Enter');
+    await expect.poll(async () => (await scene())[0].tags).toEqual(['Priorité', 'Décisions', 'Atelier']);
+    await expect(input).toHaveValue('');
+    await button(tags, 'Retirer l’étiquette Décisions').click();
+    await expect.poll(async () => (await scene())[0].tags).toEqual(['Priorité', 'Atelier']);
+    await input.press('Escape');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => (await scene())[0].tags).toEqual(['Priorité', 'Décisions', 'Atelier']);
+    const box = await canvas.boundingBox();
+    await canvas.dblclick({ position: { x: box.width - 180, y: 120 } });
+    await guest.getByTestId('canvas-text-editor').press('Escape');
+    await expect.poll(async () => (await scene()).length).toBe(2);
+    await trigger.press('Enter');
+    await button(tags, 'Étiquettes utilisées sur le tableau').click();
+    await tags.getByRole('combobox', { name: 'Réutiliser une étiquette' }).selectOption('Priorité');
+    await expect.poll(async () => (await scene())[1].tags).toEqual(['Priorité']);
+    expect(writes.filter(command => command.stickyAppearanceField === 'tags' && command.kind === 'update')).toHaveLength(5);
+  });
+});
+
+test('a submitted tag placement recovers its lost receipt through the history capability', async ({ browser }) => {
+  let armed = false;
+  let committed;
+  let duplicate;
+  function intercept(request, response) {
+    const path = new URL(request.url, 'https://localhost').pathname;
+    // Model the older bridge's advertised capability while the exact bridge is verified separately.
+    if (path === '/api/visitors/board' && committed) delete request.headersDistinct['x-monapp-visitor-sticky-tags'];
+    if (path !== '/api/visitors/notes' || request.method !== 'POST' || !armed) return;
+    const { writeHead, end } = response;
+    const loseReceipt = !committed;
+    response.writeHead = function (status, ...args) {
+      return writeHead.call(this, loseReceipt && status === 200 ? 503 : status, ...args);
+    };
+    response.end = function (body, ...args) {
+      const receipt = JSON.parse(String(body));
+      if (loseReceipt && receipt.operationId) {
+        committed = receipt;
+        return end.call(this, '{"code":"fixture_unconfirmed"}', ...args);
+      }
+      if (receipt.duplicate) duplicate = receipt;
+      return end.call(this, body, ...args);
+    };
   }
+  await visitTags(browser, async ({ guest, scene, writes }) => {
+    const trigger = button(guest, 'Étiquettes du post-it');
+    armed = true;
+    await trigger.press('Enter');
+    const tags = guest.getByRole('region', { name: 'Étiquettes de la note' });
+    await tags.getByRole('textbox', { name: 'Nouvelle étiquette' }).fill('Confirmation');
+    await button(tags, 'Ajouter').press('Enter');
+    await expect.poll(async () => (await scene())[0].tags).toEqual(['Confirmation']);
+    const retry = button(guest, 'Réessayer l’enregistrement');
+    await expect(retry).toBeEnabled();
+    await expect(trigger).toHaveCount(0);
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    expect(duplicate).toMatchObject({ operationId: committed.operationId, revision: committed.revision, duplicate: true });
+    const placements = writes.filter(command => command.stickyAppearanceField === 'tags' && command.kind === 'update');
+    expect(placements).toHaveLength(2);
+    expect(placements[0]).toEqual(placements[1]);
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => Object.hasOwn((await scene())[0], 'tags')).toBe(false);
+  }, false, intercept);
+});
+
+test('visitor tag editing stays compact on a phone', async ({ browser }) => {
+  await visitTags(browser, async ({ guest, scene }) => {
+    const actions = guest.getByRole('group', { name: 'Actions du post-it' });
+    const rows = await actions.evaluate(element => new Set(Array.from(element.querySelectorAll('button'), item => item.getBoundingClientRect())
+      .filter(box => box.width > 0).map(box => Math.round(box.top + box.height / 2))).size);
+    expect(rows).toBe(1);
+    await button(guest, 'Étiquettes du post-it').tap();
+    const tags = guest.getByRole('region', { name: 'Étiquettes de la note' });
+    const box = await tags.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await tags.getByRole('textbox', { name: 'Nouvelle étiquette' }).fill('Prioritaire');
+    await button(tags, 'Ajouter').tap();
+    await expect.poll(async () => (await scene())[0].tags).toEqual(['Prioritaire']);
+  }, true);
+});
+
+test('the exact tags bridge still restores history but never offers initial tag editing', async ({ browser }) => {
+  test.skip(!process.env.MONAPP_VISITOR_COLOR_PREVIOUS_SERVER, 'Run against the exact V13 tags bridge server.');
+  await visitTags(browser, async ({ database, boardId, note, guest, scene, writes }) => {
+    await expect(button(guest, 'Étiquettes du post-it')).toHaveCount(0);
+    const action = seedTagHistory(database.path, boardId, note, ['Passerelle']);
+    // Reload proves the UI negotiates the history capability on the historical server anew.
+    await guest.reload();
+    await expect(button(guest, 'Post-it')).toBeEnabled();
+    await expect(button(guest, 'Étiquettes du post-it')).toHaveCount(0);
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => Object.hasOwn((await scene())[0], 'tags')).toBe(false);
+    expect(writes.at(-1)).toMatchObject({ kind: 'undo', targetOperationId: action, stickyAppearanceField: 'tags' });
+    await expect(button(guest, 'Rétablir')).toBeEnabled();
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene())[0].tags).toEqual(['Passerelle']);
+  });
 });

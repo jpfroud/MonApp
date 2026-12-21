@@ -1,5 +1,5 @@
-import { ChevronDown, Circle, Hand, Keyboard, MessageSquare, MousePointer2, MoveDiagonal, Palette, Pen, RectangleHorizontal, Redo2, Shapes, StickyNote, Trash2, Type, Undo2, Waypoints, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+import { ChevronDown, Circle, Hand, Keyboard, MessageSquare, MousePointer2, MoveDiagonal, Palette, Pen, RectangleHorizontal, Redo2, Shapes, StickyNote, Tag, Trash2, Type, Undo2, Waypoints, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentProps, type KeyboardEvent, type Ref } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import BoardContextMenu from './BoardContextMenu';
@@ -11,6 +11,8 @@ import type { BoardObject, CameraCommand, CanvasContextRequest, CanvasSelectionF
 import { boardColorName, VisitorColorPalette } from './SelectionColorSwatches';
 import VisitorConnectorPicker from './VisitorConnectorPicker';
 import VisitorConnectorStyleActions from './VisitorConnectorStyleActions';
+import StickyTags from './StickyTags';
+import { stickyTagKey } from './sticky-tags';
 import VisitorNoteSize from './VisitorNoteSize';
 import { stickyFormat } from './sticky-appearance';
 import VisitorNoteTextStyle from './VisitorNoteTextStyle';
@@ -118,7 +120,7 @@ function VisitorReadingDialog({ object, trigger, close }: { object: VisitorTextO
 }
 
 function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor, colorEpoch, resize, textEpoch, changeTextStyle, remove, restoreFocus, effectiveInk,
-  openSize, openText }: {
+  openSize, openText, openTags, changeTags, tagsPending, availableTags }: {
   note: BoardObject;
   format?: BoardLabelTextFormat;
   effectiveInk?: string;
@@ -127,6 +129,10 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
   epoch?: symbol;
   openSize: Ref<() => void>;
   openText: Ref<() => void>;
+  openTags: Ref<() => void>;
+  changeTags?: (next: string[], expected: string[], accept?: () => void) => boolean;
+  tagsPending?: boolean;
+  availableTags: () => string[];
   chooseColor?: (color: string) => boolean;
   colorEpoch?: symbol;
   resize?: ComponentProps<typeof VisitorNoteSize>['resize'];
@@ -135,11 +141,15 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
   remove?: () => void;
   restoreFocus: (button: HTMLButtonElement) => void;
 }) {
-  const [panel, setPanel] = useState<'color' | 'size' | 'text'>();
+  const [panel, setPanel] = useState<'color' | 'size' | 'text' | 'tags'>();
   const root = useRef<HTMLDivElement | null>(null);
   const panelEpoch = useRef(epoch);
   const attachGroup = useCallback((element: HTMLDivElement | null) => { root.current = element; group(element); }, [group]);
   const colorId = useId();
+  const tagsId = useId();
+  const tagsButton = useRef<HTMLButtonElement>(null);
+  const tagsInput = useRef<HTMLInputElement>(null);
+  const tagsPanel = useRef<HTMLDivElement>(null);
   const colorButton = useRef<HTMLButtonElement>(null);
   const [colorSource, setColorSource] = useState<{ value: string; epoch: symbol; choose: (value: string) => boolean }>();
   const [colorFeedback, setColorFeedback] = useState('');
@@ -154,25 +164,45 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
     setColorSource(undefined);
   }, [restoreFocus]);
 
+  function showTags() {
+    if (disabled || !changeTags) return;
+    if (panel === 'tags') tagsInput.current?.focus({ preventScroll: true });
+    else setPanel('tags');
+  }
+  useImperativeHandle(openTags, () => showTags);
+
+  function closeTags() {
+    setPanel(undefined);
+    if (tagsButton.current) restoreFocus(tagsButton.current);
+  }
+
+  useLayoutEffect(() => {
+    if (panel === 'tags') {
+      const target = tagsInput.current?.disabled ? tagsPanel.current?.querySelector<HTMLButtonElement>('button:enabled') : tagsInput.current;
+      target?.focus({ preventScroll: true });
+    }
+  }, [panel]);
+
   useLayoutEffect(() => {
     const connectionChanged = panelEpoch.current !== epoch;
     panelEpoch.current = epoch;
     if (panel === 'color' && (disabled || !chooseColor || colorSource?.epoch !== colorEpoch || connectionChanged)) closeColor();
-    else if (panel && (disabled || connectionChanged || panel === 'size' && !resize || panel === 'text' && !changeTextStyle)) {
+    else if (panel && (disabled || connectionChanged || panel === 'size' && !resize || panel === 'text' && !changeTextStyle || panel === 'tags' && !changeTags)) {
       setPanel(undefined);
       if (document.activeElement === document.body || root.current?.contains(document.activeElement)) {
         root.current?.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
       }
     }
-  }, [panel, disabled, epoch, chooseColor, colorSource?.epoch, colorEpoch, closeColor, resize, changeTextStyle]);
+  }, [panel, disabled, epoch, chooseColor, colorSource?.epoch, colorEpoch, closeColor, resize, changeTextStyle, changeTags]);
   const sticky = note.type === 'sticky';
-  return <div ref={attachGroup} className={`selection-formatting visitor-note-actions${sticky ? '' : ' visitor-note-actions--text'}`}
+  return <div ref={attachGroup} className={`selection-formatting visitor-note-actions${sticky ? '' : ' visitor-note-actions--text'}${changeTags ? ' visitor-note-actions--tags' : ''}`}
     role="group" aria-label={sticky ? 'Actions du post-it' : 'Actions du texte autonome'}
     onKeyDown={event => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
       if (panel === 'color') closeColor();
+      else if (panel === 'tags') closeTags();
       else event.currentTarget.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
     }}>
     {chooseColor && <button ref={colorButton} type="button" className="visitor-note-color__trigger" aria-label="Couleur du post-it"
@@ -198,6 +228,20 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
       openFromMenu={openSize} onOpen={open => setPanel(open ? 'size' : undefined)} resize={resize}/>}
     {changeTextStyle && textEpoch && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'} epoch={textEpoch} effectiveInk={effectiveInk}
       openFromMenu={openText} onOpen={open => setPanel(open ? 'text' : undefined)} update={changeTextStyle} restoreFocus={restoreFocus}/>}
+    {changeTags && <button ref={tagsButton} type="button" className="visitor-note-tags__toggle" aria-label="Étiquettes du post-it"
+      title="Étiquettes du post-it" aria-expanded={panel === 'tags'} aria-controls={panel === 'tags' ? tagsId : undefined}
+      disabled={disabled} onClick={panel === 'tags' ? closeTags : showTags}><Tag size={16} aria-hidden="true"/></button>}
+    {panel === 'tags' && changeTags && <div ref={tagsPanel} id={tagsId} className="visitor-note-tags__panel"
+      onFocusCapture={event => {
+        const panel = event.currentTarget;
+        const top = panel.getBoundingClientRect().top + panel.clientTop;
+        const target = event.target.getBoundingClientRect();
+        if (target.top < top) panel.scrollTop += target.top - top;
+        else if (target.bottom > top + panel.clientHeight) panel.scrollTop += target.bottom - top - panel.clientHeight;
+      }}>
+      <StickyTags tags={note.tags ?? []} canEdit={!disabled} pending={tagsPending} available={availableTags}
+        update={changeTags} inputRef={tagsInput} showHeading={false}/>
+    </div>}
     {remove && <button type="button" aria-label="Supprimer le post-it" title="Supprimer le post-it" disabled={disabled}
       onPointerDown={event => {
         if (event.isPrimary && event.button === 0) removalPress.current = { pointerId: event.pointerId, remove };
@@ -247,6 +291,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const selectionActionsGroup = useRef<HTMLDivElement>(null);
   const openNoteSize = useRef<() => void>(null);
   const openNoteText = useRef<() => void>(null);
+  const openNoteTags = useRef<() => void>(null);
   const selectionActionsFocus = useRef<CanvasSelectionFocusRequest | null>(null);
   const setSelectionActionsGroup = useCallback((element: HTMLDivElement | null) => {
     const previous = selectionActionsGroup.current;
@@ -360,11 +405,12 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     const resizeTarget = sticky && selectedNote ? notes.resizeTarget(selectedNote.id) : undefined;
     const textTarget = selectedNote && notes.noteStyleTarget(selectedNote.id, sticky ? 'noteTextStyle' : 'freeTextStyle');
     const removalTarget = sticky && selectedNote ? notes.noteRemovalTarget(selectedNote.id) : undefined;
-    return { selectedNote, colorTarget, resizeTarget, textTarget, removalTarget,
-      formattingTarget: resizeTarget ?? colorTarget ?? textTarget };
+    const tagTarget = sticky && selectedNote ? notes.stickyTagsTarget(selectedNote.id) : undefined;
+    return { selectedNote, colorTarget, resizeTarget, textTarget, removalTarget, tagTarget,
+      formattingTarget: resizeTarget ?? colorTarget ?? textTarget ?? tagTarget };
   }
 
-  const { selectedNote, colorTarget, resizeTarget, textTarget, removalTarget, formattingTarget } =
+  const { selectedNote, colorTarget, resizeTarget, textTarget, removalTarget, tagTarget, formattingTarget } =
     noteTargets(tool === 'select' && selectedIds.length === 1 ? selectedIds[0] : undefined);
   const menuComment = noteMenu?.comment;
   const currentMenuComment = menuComment && currentCommentTarget(snapshot, connection, snapshotRead, menuComment.objectId);
@@ -377,13 +423,13 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const canOpenComments = Boolean(noteCommentsAvailable && connection?.writable && snapshot?.contribution?.writable && noteReadCurrent);
 
   const canFormatNote = notes.writable && noteReadCurrent && (snapshot?.contribution?.noteColor
-    || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle || notes.freeTextStyleWritable);
+    || snapshot?.contribution?.noteResize || snapshot?.contribution?.noteTextStyle || notes.freeTextStyleWritable || snapshot?.contribution?.stickyTags);
   const menuFormatting = noteMenu?.formatting;
   const formattingAction = canFormatNote && menuFormatting && formattingTarget && formattingTarget.id === menuFormatting.id
     && formattingTarget.scope === menuFormatting.scope && connectionEpoch === menuFormatting.epoch
     && formattingTarget.generation === menuFormatting.generation;
 
-  function openFormatting(command: 'text' | 'size' | 'color') {
+  function openFormatting(command: 'text' | 'size' | 'color' | 'tags') {
     const group = selectionActionsGroup.current;
     const toolbar = group?.closest('.monapp-canvas__selection-toolbar');
     if (!group || !toolbar || !menuFormatting) return;
@@ -392,6 +438,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         || !toolbar.hasAttribute('data-positioned')) return;
       if (command === 'text') openNoteText.current?.();
       else if (command === 'size') openNoteSize.current?.();
+      else if (command === 'tags') openNoteTags.current?.();
       else focusNoteColor();
     };
     // A right click can change the selection. Canvas positions its toolbar on the next paint.
@@ -795,7 +842,23 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         chooseColor={notes.chooseShapeColor} requestFocus={requestSelectionFocus}/>
       : selectedNote && noteTarget && <VisitorNoteActions group={setSelectionActionsGroup} note={selectedNote} disabled={!notes.writable} epoch={connectionEpoch}
       key={JSON.stringify([noteTarget.id, noteTarget.scope, notes.toolbarGeneration(noteTarget.id, noteTarget.generation), notes.writable])}
-      openSize={openNoteSize} openText={openNoteText}
+      openSize={openNoteSize} openText={openNoteText} openTags={openNoteTags}
+      tagsPending={notes.stickyTagsPending(selectedNote.id)} changeTags={tagTarget ? (next, expected, accept) => {
+        const changed = notes.changeStickyTags(tagTarget, next, expected, accept);
+        if (!changed) notes.reportInteractionError('Les étiquettes ont changé. Vérifiez la note avant de réessayer.');
+        return changed;
+      } : undefined}
+      availableTags={() => {
+        const tags = new Map<string, string>();
+        for (const object of notes.objects) {
+          for (const label of object.tags ?? []) {
+            if (!tags.has(stickyTagKey(label))) tags.set(stickyTagKey(label), label);
+            if (tags.size >= 150) break;
+          }
+          if (tags.size >= 150) break;
+        }
+        return [...tags.values()].sort(new Intl.Collator('fr').compare);
+      }}
       format={richTextFormats?.get(selectedNote.id)}
       effectiveInk={selectedNote.type === 'text' ? renderedLabelColor(selectedNote, textStyle(selectedNote).textColor, surfaceInk) : undefined}
       restoreFocus={requestSelectionFocus}
@@ -942,6 +1005,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
               run: () => openFormatting('size') }] : []),
             ...(formattingAction && colorTarget ? [{ label: 'Couleur du post-it', icon: <Palette aria-hidden="true" size={16}/>,
               run: () => openFormatting('color') }] : []),
+            ...(formattingAction && tagTarget ? [{ label: 'Étiquettes du post-it', icon: <Tag aria-hidden="true" size={16}/>,
+              run: () => openFormatting('tags') }] : []),
             ...(removalAction ? [{ label: 'Supprimer le post-it', icon: <Trash2 aria-hidden="true" size={16}/>, danger: true,
               run: () => notes.removeNote(removalAction) }] : []),
           ]} close={closeNoteMenu}/>}

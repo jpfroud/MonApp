@@ -9,6 +9,7 @@ export interface VisitorNotePermission {
   richTextWritable?: boolean;
   connectorAnchor?: true;
   removable?: true;
+  tagsWritable?: true;
 }
 
 export interface VisitorNoteComment {
@@ -71,6 +72,7 @@ export interface VisitorSnapshot {
     noteComments?: true;
     noteRemoval?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyTagsHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };
+    stickyTags?: true;
     pen?: { writable: boolean; history: Record<VisitorNoteHistoryAction, boolean> };
     freeText?: {
       objects: VisitorNotePermission[];
@@ -118,7 +120,7 @@ export async function visitorRequest<T>(path: string, method = 'GET', body?: obj
         'X-MonApp-Visitor-Free-Text': '1', 'X-MonApp-Visitor-Basic-Shapes': '1', 'X-MonApp-Visitor-Shape-Colors': '1',
         'X-MonApp-Visitor-Connectors': '1', 'X-MonApp-Visitor-Connector-Styles': '1', 'X-MonApp-Visitor-Note-Removal': '1',
         'X-MonApp-Visitor-Pen': '1', 'X-MonApp-Visitor-Round-Notes': '1',
-        'X-MonApp-Visitor-Free-Text-Style': '1', 'X-MonApp-Visitor-Sticky-Tags-History': '1',
+        'X-MonApp-Visitor-Free-Text-Style': '1', 'X-MonApp-Visitor-Sticky-Tags-History': '1', 'X-MonApp-Visitor-Sticky-Tags': '1',
       }),
     },
     ...(body && { body: JSON.stringify(body) }),

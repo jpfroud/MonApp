@@ -297,7 +297,7 @@ test('a tags-history bridge restores exact absence, exposes only negotiated head
   assert.equal(JSON.parse(receipt.payload).visitorHistoryVersion, 13);
 });
 
-test('a tags-history bridge replays a confirmed placement without enabling any new placement', async t => {
+test('a tags-history bridge replays a confirmed placement without enabling any new placement', { skip: !process.env.MONAPP_VISITOR_TAGS_BRIDGE_STORE }, async t => {
   const f = await fixture(t);
   installVisitorHistoryV13Migration(f.db);
   f.seedV13();
@@ -308,8 +308,10 @@ test('a tags-history bridge replays a confirmed placement without enabling any n
   // A synthetic receipt uses the same canonical command digest as the later placement binary.
   const digest = createHash('sha256').update('monapp:visitor:note-operation:').update(JSON.stringify(request)).digest('hex');
   f.db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
-  const scope = f.first.visitorLinks.liveStates([f.actor])[0].scope;
-  const replay = command => f.first.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, command, scope);
+  const { createStore: bridge } = await import(pathToFileURL(process.env.MONAPP_VISITOR_TAGS_BRIDGE_STORE).href);
+  const old = f.openStore(bridge);
+  const scope = old.visitorLinks.liveStates([f.actor])[0].scope;
+  const replay = command => old.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, command, scope);
   const before = f.state(f.first);
   const recovered = replay(request);
   assert.deepEqual(recovered.receipt, { operationId: action.id, objectId: f.note.id, createdRevision: f.created.createdRevision,
@@ -317,8 +319,8 @@ test('a tags-history bridge replays a confirmed placement without enabling any n
   assert.equal(recovered.commit, undefined);
   assert.throws(() => replay({ ...request, patch: { tags: ['Autre'] } }), { code: 'visitor_operation_conflict' });
   assert.throws(() => replay({ ...request, id: randomUUID() }), { code: 'visitor_note_tags_unavailable' });
-  assert.throws(() => f.first.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, 'other-scope'));
-  assert.equal(tagSnapshot(f, f.first, { stickyTagsHistory: true, stickyTags: true }).snapshot.contribution.stickyTags, undefined);
+  assert.throws(() => old.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, 'other-scope'));
+  assert.equal(tagSnapshot(f, old, { stickyTagsHistory: true, stickyTags: true }).snapshot.contribution.stickyTags, undefined);
   assert.equal(f.state(f.first).revision, before.revision);
   assert.deepEqual(f.state(f.first).objects, before.objects);
 });
@@ -377,4 +379,96 @@ test('tags history keeps exact values when removal and recovery rebind the note 
   assert.equal(Object.hasOwn(f.state(f.first).objects[0], 'tags'), false);
   writeTagHistory(f, f.first, 'redo', action.id);
   assert.deepEqual(f.state(f.second).objects[0].tags, ['Décisions']);
+});
+
+const exactTagsBridgePath = process.env.MONAPP_VISITOR_TAGS_BRIDGE_STORE;
+test('new tags writes import the old stack and survive an exact tags bridge handover and backup', { skip: !exactTagsBridgePath }, async t => {
+  const { createStore: bridge } = await import(pathToFileURL(exactTagsBridgePath).href);
+  const f = await fixture(t);
+  const { first, second, note, author, created, db } = f;
+  const capabilities = { stickyTagsHistory: true, stickyTags: true };
+  const observe = store => tagSnapshot(f, store, capabilities).snapshot;
+  const request = visitorNoteOperation({ id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedCreatedRevision: created.createdRevision, stickyAppearanceField: 'tags', expected: { tags: null }, patch: { tags: ['À discuter'] } },
+    ...Array(9).fill(false), true, true);
+  function pose(store, command = request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, command, state.scope).receipt;
+  }
+  assert.equal(observe(first).contribution.stickyTags, undefined);
+  assert.throws(() => pose(first), { code: 'visitor_note_tags_unavailable' });
+  installVisitorHistoryV13Migration(db);
+  assert.equal(observe(first).contribution.stickyTags, true);
+  assert.equal(observe(second).contribution.notes[0].tagsWritable, true);
+  const before = f.state(first);
+  const tagged = pose(first);
+  assert.equal(pose(second).duplicate, true);
+  assert.deepEqual(f.state(second).objects[0].tags, ['À discuter']);
+  assert.equal(f.state(first).revision, before.revision + 1);
+  assert.equal(historyRows(db, author).length, 3);
+  const receipt = db.prepare('SELECT payload FROM board_visitor_operations WHERE operation_id = ?').get(request.id);
+  assert.equal(JSON.parse(receipt.payload).visitorHistoryVersion, 13);
+  assert.equal(JSON.parse(receipt.payload).visitorStickyAppearanceField, 'tags');
+  const old = f.openStore(bridge);
+  assert.equal(old.isDatabaseReady(), true);
+  assert.equal(observe(old).contribution.stickyTags, undefined);
+  assert.equal(observe(old).contribution.notes[0].tagsWritable, undefined);
+  assert.equal(observe(old).contribution.stickyTagsHistory.history.undo, true);
+  assert.equal(pose(old).duplicate, true);
+  assert.throws(() => pose(old, { ...request, patch: { tags: ['Autre'] } }), { code: 'visitor_operation_conflict' });
+  assert.throws(() => pose(old, { ...request, id: randomUUID(), expected: { tags: ['À discuter'] }, patch: { tags: ['Interdit'] } }),
+    { code: 'visitor_note_tags_unavailable' });
+  writeTagHistory(f, old, 'undo', tagged.operationId);
+  assert.equal(Object.hasOwn(f.state(first).objects[0], 'tags'), false);
+  writeTagHistory(f, second, 'redo', tagged.operationId);
+  assert.deepEqual(f.state(old).objects[0].tags, ['À discuter']);
+  const backupPath = f.archive('v13-active');
+  const { backupMonApp } = await import('../../scripts/backup.mjs');
+  await backupMonApp(f.path, backupPath);
+  const restored = bridge(backupPath, {}, {}, undefined, options);
+  try {
+    assert.deepEqual(f.state(restored).objects[0].tags, ['À discuter']);
+    writeTagHistory(f, restored, 'undo', tagged.operationId);
+    assert.equal(Object.hasOwn(f.state(restored).objects[0], 'tags'), false);
+    writeTagHistory(f, restored, 'redo', tagged.operationId);
+    assert.deepEqual(f.state(restored).objects[0].tags, ['À discuter']);
+    assert.deepEqual(f.state(first).objects[0].tags, ['À discuter']);
+  } finally { restored.close(); }
+});
+
+test('initial visitor tag writes compare the exact list, enforce limits and refuse locked or ineligible targets', async t => {
+  const f = await fixture(t);
+  installVisitorHistoryV13Migration(f.db);
+  const { first, second, note, created, owner, board } = f;
+  const parse = (before, after) => visitorNoteOperation({ id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedCreatedRevision: created.createdRevision, stickyAppearanceField: 'tags', expected: { tags: before }, patch: { tags: after } },
+    ...Array(9).fill(false), true, true);
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  assert.throws(() => parse(null, ['X', 'x']));
+  assert.throws(() => parse(null, ['---']));
+  assert.throws(() => parse(null, Array.from({ length: 9 }, (_, i) => `Étiquette ${i}`)));
+  assert.throws(() => parse(null, ['x'.repeat(33)]));
+  const readBoard = first.createBoard(owner.id, 'Lecture seule');
+  const readLink = first.visitorLinks.create(readBoard.id, owner.id, 60 * 60 * 1000, null, 'view');
+  const { token } = first.visitorLinks.redeem(readLink.token, null);
+  const reader = visitorSessionHash({ headers: { cookie: '__Host-monapp_visitor=' + token } });
+  assert.throws(() => first.visitorLinks.writeNote(reader, readLink.link.id, parse(null, ['Priorité']), null),
+    { code: 'visitor_read_only' });
+  assert.equal(first.visitorLinks.projectionSnapshot(reader, readLink.link.id, { stickyTagsHistory: true, stickyTags: true }).snapshot.contribution, undefined);
+  assert.throws(() => write(first, { ...parse(null, ['Priorité']), expectedCreatedRevision: created.createdRevision + 1 }), { code: 'object_replaced' });
+  write(first, parse(null, ['Priorité']));
+  const before = f.state(first);
+  assert.throws(() => write(second, parse(null, ['Périmé'])), { code: 'visitor_note_changed' });
+  assert.deepEqual(f.state(second).objects, before.objects);
+  assert.equal(f.state(second).revision, before.revision);
+  const scope = before.draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: true } }, scope);
+  assert.throws(() => write(second, parse(['Priorité'], ['Refus'])), { code: 'visitor_note_tags_unavailable' });
+  assert.deepEqual(f.state(second).objects[0].tags, ['Priorité']);
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: false } }, scope);
+  write(second, parse(['Priorité'], []));
+  assert.deepEqual(f.state(first).objects[0].tags, []);
 });
