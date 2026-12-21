@@ -14151,11 +14151,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     ? selected : undefined;
   const connectionScope = sync.draftScope;
   const connectionEpoch = connectionSelectionEpoch.current;
-  function currentToolbarConnection(source: BoardObject) {
+  function currentToolbarConnection(source: BoardObject, requireSelectionTool = true) {
     const current = getProjectedObject(sync, source.id);
     const pending = sync.pendingByObject.get(source.id);
     if (selectionContext.current.selectedIds.length === 1 && selectionContext.current.selectedIds[0] === source.id
-      && selectionContext.current.tool === 'select' && connectionSelectionEpoch.current === connectionEpoch
+      && (!requireSelectionTool || selectionContext.current.tool === 'select') && connectionSelectionEpoch.current === connectionEpoch
       && toolbarConnection === source && sync.ready && sync.writeAllowed && !sync.terminal && sync.draftScope === connectionScope
       && socket.current?.readyState === WebSocket.OPEN
       && !replication.current.revoked && !replication.current.renewingSession && checkOrganizationProof.current()
@@ -14180,6 +14180,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const current = currentToolbarConnection(toolbarConnection);
       if (current && current.text === toolbarConnection.text) setConnectionLabelEditRequest({ object: toolbarConnection, epoch: connectionEpoch });
       else setNotice('Attendez la confirmation du connecteur avant de modifier son libellé.');
+    },
+  };
+  const propertyConnectionColor = toolbarConnection && connectionFormatting && {
+    key: connectionFormatting.key,
+    choose: (value: string) => {
+      const current = currentToolbarConnection(toolbarConnection, false);
+      if (!current || current.stroke !== toolbarConnection.stroke || current.color !== toolbarConnection.color) {
+        setNotice('Le réglage du connecteur a changé. Vérifiez sa valeur actuelle.'); return;
+      }
+      if (canonicalFillColor(current.stroke ?? current.color ?? '#8065e9') === canonicalFillColor(value)) return;
+      if (enqueue(newOperation({ kind: 'update', objectId: current.id, patch: swatchPatch(current.type, value) }))) setColor(value);
     },
   };
   const textBackgroundTarget = selectedIds.length === 1 && isTextBackgroundTarget(formattingTarget) && sync.textBackgroundEdits
@@ -15163,7 +15174,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
              <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
                editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={linkedCopyIds.has(object.id) && !syncedCopies.has(object.id)}/>)}</ul>
         </div>}
-        {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} paragraphInk={selectedParagraphInk} members={members} selectionCount={selectedIds.length} canEdit={canEdit} color={color} update={updateObject} setColor={setColor} remove={removeSelected} duplicate={duplicateSelection}
+        {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} color={color} update={updateObject} setColor={setColor} remove={removeSelected} duplicate={duplicateSelection}
           stickyFontSize={stickyFontSize} hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
           onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}
@@ -16262,19 +16273,20 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
   </fieldset>;
 }
 
-function ObjectProperties({ object, paragraphInk, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; paragraphInk?: string; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
+function ObjectProperties({ object, paragraphInk, connectionColorAction, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, color, update, setColor, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; paragraphInk?: string; connectionColorAction?: { key: string; choose: (value: string) => void }; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; color: string; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; setColor: (color: string) => void; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const isSticky = object?.type === 'sticky';
   const paragraph = object?.type === 'text' && !syncedCopy && selectionCount === 1;
   const fillObject = object && selectionCount === 1 && (isSticky || isShape(object)) ? object : undefined;
   const compactShape = Boolean(fillObject && !isSticky && !syncedCopy);
-  const compactObject = compactShape || paragraph;
+  const lineStyle = object && isConnectionLine(object) ? connectionStyle(object) : null;
+  const compactConnection = Boolean(lineStyle && !syncedCopy && selectionCount === 1);
+  const compactObject = compactShape || paragraph || compactConnection;
   const activeColor = (object?.type === 'text' ? object.textColor : object?.fill) ?? object?.color ?? color;
   const canChange = canEdit && !object?.locked;
   const canChangeContent = canChange && cardActions?.canEditContent !== false;
   const format = object?.type === 'code' || object?.type === 'document' || object?.type === 'chart' ? object.type : null;
   const formatLabel = format === 'chart' ? 'graphique' : format;
   const labelIsEditable = object && !syncedCopy && !format && !['pen', 'image', 'table'].includes(object.type);
-  const lineStyle = object && isConnectionLine(object) ? connectionStyle(object) : null;
   const title = syncedCopy === 'unavailable' ? 'Copie liée' : syncedCopy ? objectLabels[syncedCopy]
     : object ? isGridArea(object) ? 'Zone en grille' : objectLabel(object) : selectionCount ? `${selectionCount} objets` : 'Aucune sélection';
   const detail = object?.locked ? 'Objet verrouillé' : syncedCopy === 'unavailable' ? undefined : syncedCopy ? 'Copie liée'
@@ -16293,13 +16305,22 @@ function ObjectProperties({ object, paragraphInk, gridManagedNote, stickyFontSiz
     color={paragraphInk} target="text" disabled={!canChange} onChoose={value => {
       if (canonicalFillColor(paragraphInk) !== canonicalFillColor(value)) update({ textColor: value });
     }}/>;
+  const connectionColor = compactConnection && object ? canonicalFillColor(object.stroke ?? object.color ?? '#8065e9') : undefined;
+  const quickConnectionColor = object && connectionColor && (canChange && !connectionColorAction
+    ? <fieldset className="swatch-field"><legend>Couleur du trait</legend><div className="swatch-grid">{swatches.map(swatch =>
+      <button type="button" className={`swatch ${connectionColor === swatch.value ? 'is-active' : ''}`} key={swatch.value}
+        title={swatch.label} aria-label={swatch.label} aria-pressed={connectionColor === swatch.value}
+        style={{ '--swatch': swatch.value } as CSSProperties} onClick={() => setSwatch(swatch.value)}/>)}</div></fieldset>
+    : <PropertyColorControl key={`line:${object.id}:${canChange}:${connectionColorAction?.key}`} captureChoice
+      color={connectionColor} target="stroke" label="Couleur du trait" disabled={!canChange || !connectionColorAction}
+      onChoose={value => connectionColorAction?.choose(value)}/>);
   const objectLockControl = canEdit && object && (lockControl ?? <label className="checkbox-field"><input type="checkbox"
     checked={!!object.locked} onChange={event => update({ locked: event.target.checked })}/> Verrouiller l’objet</label>);
   return <div className="panel-body properties-panel">
     <div className="property-object"><span className="outline-icon"><Icon name={icon} size={17}/></span>
       <div><strong>{title}</strong>{detail && <span>{detail}</span>}</div>
     </div>
-    {compactObject && <div className="property-primary-controls">{quickFill}{quickTextColor}{objectLockControl}</div>}
+    {compactObject && <div className="property-primary-controls">{quickFill}{quickTextColor}{quickConnectionColor}{objectLockControl}</div>}
     {syncedCopy && (openSyncedSource ? <button type="button" className="button button-secondary" onClick={openSyncedSource}><Icon name="arrow" size={15}/> Ouvrir l’original</button>
       : <p className="field-hint">Original indisponible.</p>)}
     {syncedTableView}
@@ -16363,7 +16384,7 @@ function ObjectProperties({ object, paragraphInk, gridManagedNote, stickyFontSiz
           <label>Flèche à l’arrivée<select value={lineStyle.lineEndArrow} onChange={event => update({ lineEndArrow: event.currentTarget.value as LineArrow })}>
             <option value="none">Aucune</option><option value="arrow">Flèche</option>
           </select></label>
-          <label>Couleur du trait<input type="color" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.currentTarget.value })}/></label>
+          <label>Couleur exacte du trait<input type="color" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.currentTarget.value })}/></label>
           <StyleNumber label="Épaisseur du trait" value={object.strokeWidth ?? 2.5} min={0} max={32} step={0.1} update={strokeWidth => update({ strokeWidth })}/>
         </>}
         {isShape(object) && <>
@@ -16388,8 +16409,8 @@ function ObjectProperties({ object, paragraphInk, gridManagedNote, stickyFontSiz
         <div className="text-style-buttons"><button type="button" className="button button-secondary" aria-pressed={object.fontWeight === 'bold'} onClick={() => update({ fontWeight: object.fontWeight === 'bold' ? 'normal' : 'bold' })}>Gras</button><button type="button" className="button button-secondary" aria-pressed={object.fontStyle === 'italic'} onClick={() => update({ fontStyle: object.fontStyle === 'italic' ? 'normal' : 'italic' })}>Italique</button></div>
       </div></fieldset>}
       </PropertyDisclosure>
-      <PropertyDisclosure enabled={isSticky || paragraph} title="Disposition et position">
-        {(isSticky || paragraph) && arrangement}
+      <PropertyDisclosure enabled={isSticky || paragraph || compactConnection} title="Disposition et position">
+        {(isSticky || paragraph || compactConnection) && arrangement}
         <fieldset disabled={!canChange || gridManagedNote}><legend>Position et taille</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]}><span>{['X', 'Y', 'L', 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={['Position horizontale', 'Position verticale', 'Largeur', 'Hauteur'][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" readOnly={field === 'h' && isGridArea(object)} onBlur={event => { const value = event.target.valueAsNumber; if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update({ [field]: value }); }}/></label>)}</div></fieldset>
       </PropertyDisclosure>
     </form>}
@@ -16400,7 +16421,7 @@ function ObjectProperties({ object, paragraphInk, gridManagedNote, stickyFontSiz
     {object?.type === 'image' && canChange && onReplaceImage && <button className="button button-secondary replace-image-button" type="button" onClick={() => onReplaceImage(object)}><Icon name="upload" size={15}/> Remplacer l’image</button>}
     {object?.type === 'image' && imageAlternative}
     {!isSticky && !compactObject && object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
-    {!paragraph && !compactShape && !syncedCopy && !format && object?.type !== 'video' && (fillObject
+    {!compactObject && !syncedCopy && !format && object?.type !== 'video' && (fillObject
       ? quickFill
       : <fieldset className="swatch-field" disabled={!canChange}><legend>Couleur</legend><div className="swatch-grid">{swatches.map(swatch => <button type="button" className={`swatch ${activeColor.toLowerCase() === swatch.value ? 'is-active' : ''}`} key={swatch.value} title={swatch.label} aria-label={swatch.label} aria-pressed={activeColor.toLowerCase() === swatch.value} style={{ '--swatch': swatch.value } as CSSProperties} onClick={() => setSwatch(swatch.value)}/>)}</div></fieldset>)}
     {object && <PropertyDisclosure key={`actions:${object.id}`} enabled={isSticky || compactObject} title={compactObject ? 'Liens et actions' : 'Étiquettes, liens et actions'}>

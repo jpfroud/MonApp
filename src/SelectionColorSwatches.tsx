@@ -398,18 +398,23 @@ export function VisitorColorPalette({ id, title, activeColor, sampleColor = acti
   </div>;
 }
 
-export function PropertyColorControl({ color, target, disabled, onChoose }: {
+export function PropertyColorControl({ color, target, label, disabled, onChoose, captureChoice = false }: {
   color: string;
-  target?: 'text';
+  target?: 'text' | 'stroke';
+  label?: string;
   disabled: boolean;
   onChoose: (color: string) => void;
+  captureChoice?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const observedChoice = useRef(onChoose);
   const activeColor = canonicalFillColor(color);
   const value = boardColorName(activeColor) ?? activeColor;
   return <div className="property-color">
-    <StickyColorControl activeColor={activeColor} target={target} disabled={disabled} open={open && !disabled} setOpen={setOpen}
-      propertyValue={value} onChoose={onChoose}/>
+    <StickyColorControl activeColor={activeColor} target={target} label={label} disabled={disabled} open={open && !disabled} setOpen={next => {
+      if (next) observedChoice.current = onChoose;
+      setOpen(next);
+    }} propertyValue={value} onChoose={captureChoice ? observedChoice.current : onChoose}/>
   </div>;
 }
 

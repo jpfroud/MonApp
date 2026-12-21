@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 test('connection routes, patterns and separate arrowheads synchronize and export as separate strokes', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -19,6 +19,7 @@ test('connection routes, patterns and separate arrowheads synchronize and export
     await grantByApi(page, board.id, email, 'viewer');
     await Promise.all([page.goto(url), viewer.goto(url)]);
     for (const view of [page, viewer]) await expect(view.locator('#connection-status')).toContainText('En direct');
+    await Promise.all([page, viewer].map(view => showObjectProperties(view, 'Apparence et format du texte')));
 
     const choice = (view, name) => view.getByRole('combobox', { name, exact: true });
     const route = choice(page, 'Trajet');
@@ -68,6 +69,8 @@ test('connection routes, patterns and separate arrowheads synchronize and export
     await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
     await expect.poll(stored).toMatchObject(options);
     await viewer.reload();
+    await expect(viewer.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(viewer, 'Apparence et format du texte');
     await expect(choice(viewer, 'Trajet')).toHaveValue('elbow');
     await expect(choice(viewer, 'Flèche au départ')).toHaveValue('arrow');
   } finally { await context.close(); }

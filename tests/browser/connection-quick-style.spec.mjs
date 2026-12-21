@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { connectBoard } from '../product/support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const toolbar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
@@ -30,6 +31,102 @@ async function openSelection(page, boardId, object) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(object.text);
 }
+
+test('connector properties keep stroke and locking accessible and group advanced controls on demand', async ({ page, browser, baseURL }) => {
+  const { boardId, line } = await fixture(page);
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reader = await context.newPage();
+    await grantByApi(page, boardId, await registerByApi(reader, 'Lecture du trait'), 'viewer');
+    await openSelection(page, boardId, line);
+    await openSelection(reader, boardId, line);
+    const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const readProperties = reader.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const stroke = button(properties, 'Couleur du trait');
+    const readStroke = button(readProperties, 'Couleur du trait');
+    await expect(stroke).toBeVisible();
+    await expect(readStroke).toBeDisabled();
+    await expect(stroke).toContainText('#176a56');
+    const lock = properties.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
+    await expect(lock).toBeVisible();
+    for (const title of ['Apparence et format du texte', 'Disposition et position', 'Liens et actions']) {
+      const section = properties.locator('summary').getByText(title, { exact: true });
+      await expect(section).toBeVisible();
+      expect(await section.evaluate(item => item.closest('details').open)).toBe(false);
+    }
+    await expect(properties.getByRole('combobox', { name: 'Trajet', exact: true })).toBeHidden();
+    await expect(properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toBeHidden();
+    const read = async () => (await (await reader.request.get(`/api/boards/${boardId}`)).json()).objects.find(object => object.id === line.id);
+    const baseline = await read();
+    await stroke.press('Enter');
+    await button(properties, 'Plus de couleurs').press('Enter');
+    await button(properties, 'Appliquer la couleur Glacier').press('Enter');
+    await expect.poll(read).toEqual({ ...baseline, color: '#b7e5f4', stroke: '#b7e5f4' });
+    await expect(stroke).toContainText('Glacier');
+    await expect(readStroke).toContainText('Glacier');
+    await expect(button(toolbar(page), 'Couleur du trait')).toHaveAttribute('aria-description', 'Couleur actuelle glacier.');
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(read).toEqual(baseline);
+    await showObjectProperties(page, 'Apparence et format du texte');
+    await expect(properties.getByRole('combobox', { name: 'Trajet', exact: true })).toHaveValue('straight');
+    await expect(properties.getByLabel('Couleur exacte du trait', { exact: true })).toHaveValue('#176a56');
+    await showObjectProperties(page, 'Disposition et position');
+    await expect(properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toHaveValue(String(line.x));
+    await showObjectProperties(page, 'Liens et actions');
+    await expect(properties.getByRole('region', { name: 'Lien associé' })).toBeVisible();
+    await lock.click();
+    await expect.poll(read).toEqual({ ...baseline, locked: true });
+    await expect(lock).toBeChecked();
+    await expect(stroke).toBeDisabled();
+    await expect(button(toolbar(page), 'Couleur du trait')).toHaveCount(0);
+    await lock.click();
+    await expect.poll(async () => Boolean((await read()).locked)).toBe(false);
+    await expect(lock).not.toBeChecked();
+    await expect(stroke).toBeEnabled();
+  } finally { await context.close(); }
+});
+
+test('a connector property palette does not commit an older color draft over a remote stroke', async ({ page, baseURL }) => {
+  const { boardId, line } = await fixture(page);
+  await openSelection(page, boardId, line);
+  const path = `/api/boards/${boardId}`;
+  const read = async () => (await (await page.request.get(path)).json());
+  const property = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const stroke = button(property, 'Couleur du trait');
+  const palette = property.getByRole('group', { name: 'Couleur du trait', exact: true });
+  const hex = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const live = connectBoard(baseURL, boardId, `${session.name}=${session.value}`);
+  try {
+    await live.open;
+    const { draftScope, revision } = await live.next(frame => frame.type === 'snapshot');
+    const openCustom = async () => {
+      await stroke.press('Enter');
+      await button(palette, 'Couleur personnalisée').press('Enter');
+      await hex.fill('#345');
+    };
+    await openCustom();
+    const op = { id: randomUUID(), kind: 'update', objectId: line.id, patch: { stroke: '#123456' } };
+    live.send({ type: 'op', draftScope, op });
+    expect((await live.next(frame => frame.op?.id === op.id || frame.opId === op.id)).revision).toBe(revision + 1);
+    await expect(stroke).toContainText('#123456');
+    await hex.fill('#345');
+    await hex.press('Enter');
+    await expect(page.getByText('Le réglage du connecteur a changé. Vérifiez sa valeur actuelle.', { exact: true })).toBeVisible();
+    expect((await read()).revision).toBe(revision + 1);
+    expect((await read()).objects.find(object => object.id === line.id)).toMatchObject({ stroke: '#123456', color: line.color });
+    await expect(stroke).toBeFocused();
+    await openCustom();
+    await hex.press('Enter');
+    await expect.poll(async () => (await read()).objects.find(object => object.id === line.id)).toMatchObject({ stroke: '#334455', color: '#334455' });
+    await page.getByTestId('board-canvas').press('h');
+    await expect(button(page, 'Déplacer la vue (H)')).toHaveAttribute('aria-pressed', 'true');
+    await expect(stroke).toBeVisible();
+    await stroke.press('Enter');
+    await button(palette, 'Appliquer la couleur Menthe').press('Enter');
+    await expect.poll(async () => (await read()).objects.find(object => object.id === line.id)).toMatchObject({ stroke: '#bde9e1', color: '#bde9e1' });
+  } finally { await live.close(); }
+});
 
 function observe(page, boardId) {
   const commits = [], writes = [];
