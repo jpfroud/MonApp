@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, registerByApi, replaceThroughMember } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -235,6 +235,82 @@ test('a guest palette draft stays open when a locally created note receives its 
       await hex.press('Enter');
       await expect.poll(async () => (await scene()).objects[0].color).toBe('#234567');
       expect(writes.filter(command => command.patch?.color === '#234567')).toHaveLength(1);
+    } finally {
+      release.resolve();
+      await guest.unrouteAll({ behavior: 'wait' });
+    }
+  });
+});
+
+test('a guest size draft stays open when the creation reaches the board before its receipt', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ guest, canvas, scene, field, writes }) => {
+    const release = Promise.withResolvers();
+    const held = Promise.withResolvers();
+    await guest.route('**/api/visitors/notes', async route => {
+      const response = await route.fetch();
+      held.resolve();
+      await release.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    try {
+      await canvas.dblclick();
+      await expect(field).toBeFocused();
+      await field.press('Escape');
+      await held.promise;
+      await expect.poll(async () => (await scene()).objects).toHaveLength(1);
+      const trigger = button(guest, 'Taille du post-it');
+      const form = guest.getByRole('form', { name: 'Dimensions du post-it', exact: true });
+      const width = form.getByRole('spinbutton', { name: 'Largeur', exact: true });
+      await trigger.click();
+      await width.fill('228');
+      await expect(button(guest, 'Annuler')).toBeDisabled();
+      release.resolve();
+      await expect(button(guest, 'Annuler')).toBeEnabled();
+      await expect(width).toBeFocused();
+      await expect(width).toHaveValue('228');
+      await button(form, 'Appliquer la taille').click();
+      await expect.poll(async () => (await scene()).objects[0].w).toBe(228);
+      expect(writes.filter(command => command.patch?.w === 228)).toHaveLength(1);
+    } finally {
+      release.resolve();
+      await guest.unrouteAll({ behavior: 'wait' });
+    }
+  });
+});
+
+test('a guest discards a pending size draft when the member replaces its note before the creation receipt', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ owner, path, guest, canvas, scene, field, writes }) => {
+    await owner.goto('/');
+    await guest.bringToFront();
+    const release = Promise.withResolvers();
+    await guest.route('**/api/visitors/notes', async route => {
+      const response = await route.fetch();
+      await release.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    try {
+      await canvas.dblclick();
+      await expect(field).toBeFocused();
+      await field.press('Escape');
+      await expect.poll(async () => (await scene()).objects).toHaveLength(1);
+      const note = (await scene()).objects[0];
+      const trigger = button(guest, 'Taille du post-it');
+      const form = guest.getByRole('form', { name: 'Dimensions du post-it', exact: true });
+      await trigger.click();
+      await form.getByRole('spinbutton', { name: 'Largeur', exact: true }).fill('228');
+      const revision = await replaceThroughMember(owner, path.split('/').at(-1), note);
+      await expect.poll(async () => (await scene()).revision).toBe(revision);
+      await expect(form).toHaveCount(0);
+      const creationReceipt = guest.waitForResponse(response => response.request().method() === 'POST'
+        && new URL(response.url()).pathname === '/api/visitors/notes' && response.request().postDataJSON().kind === 'create');
+      release.resolve();
+      expect((await creationReceipt).ok()).toBe(true);
+      await expect(form).toHaveCount(0);
+      await canvas.click();
+      await trigger.click();
+      await expect(form.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue(String(note.w));
+      expect((await scene()).objects).toEqual([note]);
+      expect(writes).toHaveLength(1);
     } finally {
       release.resolve();
       await guest.unrouteAll({ behavior: 'wait' });

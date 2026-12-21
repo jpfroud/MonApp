@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showObjectProperties } from './support.mjs';
+import { createBoardByApi, registerByApiWithLegacyCanvasLayout as registerByApi, replaceThroughMember, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const visitorCookie = '__Host-monapp_visitor';
@@ -86,42 +86,6 @@ async function observeVisitorShapes(page) {
     };
   });
   return () => page.evaluate(() => window.canevifVisitorShapes);
-}
-
-async function replaceThroughMember(page, boardId, object) {
-  return page.evaluate(async ({ boardId, object }) => {
-    const url = new URL(`/api/boards/${boardId}/live`, location.href);
-    url.protocol = 'wss:';
-    const socket = new WebSocket(url);
-    const remove = { id: crypto.randomUUID(), kind: 'delete', objectId: object.id };
-    const insert = { id: crypto.randomUUID(), kind: 'create', object };
-    try {
-      return await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('Member replacement timed out')), 5000);
-        const finish = (error, revision) => {
-          clearTimeout(timer);
-          if (error) reject(error);
-          else resolve(revision);
-        };
-        let draftScope;
-        const send = op => socket.send(JSON.stringify({ type: 'op', draftScope, op }));
-        socket.addEventListener('error', () => finish(new Error('Member connection interrupted')), { once: true });
-        socket.addEventListener('message', ({ data }) => {
-          const entry = JSON.parse(data);
-          if (entry.type === 'snapshot') { draftScope = entry.draftScope; send(remove); return; }
-          if (entry.type === 'error' && [remove.id, insert.id].includes(entry.opId)) {
-            finish(new Error(`Member replacement refused: ${entry.code}`));
-            return;
-          }
-          const operations = entry.type === 'ops' ? entry.operations : entry.type === 'op' ? [entry] : [];
-          for (const { op, revision } of operations) {
-            if (op.id === remove.id) send(insert);
-            if (op.id === insert.id) finish(undefined, revision);
-          }
-        });
-      });
-    } finally { socket.close(); }
-  }, { boardId, object });
 }
 
 test('a guest edits a live board over HTTPS without an account and immediately loses write access on revocation', async ({ browser }, testInfo) => {

@@ -320,6 +320,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     historyReadMinimum: 0, scope: undefined as string | undefined, controller: new AbortController(),
     confirmedSize: undefined as ConfirmedStickySize | undefined });
   const resolvedCreations = useRef(new WeakMap<LocalCreation, number>());
+  const firstToolbarCreations = useRef(new WeakMap<LocalCreation, number>());
   const confirmedToolbarCreations = useRef(new Map<string, { creation: LocalCreation; generation: number }>());
   const objects = useMemo(() => projections(snapshot, entries, resolvedCreations.current, connectorAnchors), [entries, snapshot, connectorAnchors]);
   const writable = Boolean(snapshot?.contribution?.writable && connection?.writable
@@ -346,7 +347,15 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
 
   function toolbarGeneration(id: string, generation: CanvasNoteGeneration) {
     const confirmed = confirmedToolbarCreations.current.get(id);
-    return confirmed?.generation === generation ? confirmed.creation : generation;
+    if (confirmed?.generation === generation) return confirmed.creation;
+    const pending = localCreation(id, entries)?.creation;
+    if (pending && typeof generation === 'number' && !resolvedCreations.current.has(pending)) {
+      const first = firstToolbarCreations.current.get(pending);
+      // A projection may arrive before the POST receipt. Keep the local toolbar for its first
+      // observed incarnation, but close its drafts if that incarnation is replaced.
+      if (first === undefined || first === generation) return pending;
+    }
+    return generation;
   }
 
   function objectPermission(id: string, viewed = runtime.current.snapshot) {
@@ -964,7 +973,10 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       if (entry.kind === 'note' && entry.creation) {
         resolvedCreations.current.set(entry.creation, receipt.createdRevision);
         if (entry.operation.kind === 'create' && (entry.operation.object.type === 'sticky' || entry.operation.object.type === 'text')) {
-          confirmedToolbarCreations.current.set(entry.objectId, { creation: entry.creation, generation: receipt.createdRevision });
+          const first = firstToolbarCreations.current.get(entry.creation);
+          if (first === undefined || first === receipt.createdRevision) {
+            confirmedToolbarCreations.current.set(entry.objectId, { creation: entry.creation, generation: receipt.createdRevision });
+          }
         }
       }
       if (stickyAppearanceField !== 'shape' && !objectType && resize && 'w' in resize.patch && 'w' in resize.values && resize.patch.w >= 16 && resize.patch.h >= 16
@@ -1107,9 +1119,15 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       else if (text !== undefined) setDraft(current => current ?? text);
     }
     if (connection) state.scope = connection.scope;
-    if (snapshot && snapshotRead?.scope === state.scope && confirmedToolbarCreations.current.size) {
+    if (snapshot && snapshotRead?.scope === state.scope && (confirmedToolbarCreations.current.size
+      || state.entries.some(entry => entry.kind === 'note' && entry.creation && !entry.receipt))) {
       const liveNotes = new Map([...(snapshot.contribution?.notes ?? []), ...(snapshot.contribution?.freeText?.objects ?? [])]
         .map(note => [note.id, note.createdRevision]));
+      for (const entry of state.entries) {
+        if (entry.kind !== 'note' || !entry.creation || entry.receipt || firstToolbarCreations.current.has(entry.creation)) continue;
+        const observed = liveNotes.get(entry.objectId);
+        if (observed !== undefined) firstToolbarCreations.current.set(entry.creation, observed);
+      }
       for (const [id, confirmed] of confirmedToolbarCreations.current) {
         if (snapshot.revision >= confirmed.generation && liveNotes.get(id) !== confirmed.generation) confirmedToolbarCreations.current.delete(id);
       }
