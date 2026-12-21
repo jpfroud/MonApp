@@ -8,7 +8,7 @@ import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
-import { prepareCompetingWrites } from './visitor-note-history.mjs';
+import { prepareCompetingWrites, visitorHistoryV13Table, visitorHistoryV13Trigger, visitorNoteHistoryV13Schema } from './visitor-note-history.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
 import { createWorkshopTools, hasWorkshopMixedTypes, initializeWorkshopTools, isWorkshopCopySource,
   isWorkshopMixedCopySource, workshopToolRestriction } from './workshop-tools.mjs';
@@ -518,9 +518,13 @@ function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationS
     const legacySchema = schemaDefinition(reference);
     reference.exec(accountColorPaletteSchema);
     const paletteSchema = schemaDefinition(reference);
-    // Prepare the third exact reference in private memory. No service startup installs V3 on disk.
+    // Build exact references in memory; neither optional contract is installed by service startup.
+    reference.exec(visitorNoteHistoryV13Schema);
+    const visitorV13Schema = schemaDefinition(reference);
     reference.exec(`DROP TRIGGER facilitator_lock_claim_checked;\n${facilitatorLockClaimSchema(facilitatorLockV3)}`);
-    return { legacySchema, paletteSchema, facilitatorV3Schema: schemaDefinition(reference) };
+    const combinedSchema = schemaDefinition(reference);
+    reference.exec(`DROP TRIGGER ${visitorHistoryV13Trigger}; DROP TABLE ${visitorHistoryV13Table};`);
+    return { legacySchema, paletteSchema, facilitatorV3Schema: schemaDefinition(reference), visitorV13Schema, combinedSchema };
   } finally { reference.close(); }
 }
 
@@ -529,12 +533,12 @@ function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationS
 function inspectExactMigrationSchema(db, requireWal) {
   const organizationSso = openOrganizationSsoPolicyRegistry(db, { allowEnforced: true, includeDisabled: true });
   const ranking = Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name = 'board_presentation_quiz_guest_run_uses'").get());
-  const { legacySchema, paletteSchema, facilitatorV3Schema } = expectedRollingSchemas(ranking, Boolean(organizationSso));
+  const schemas = expectedRollingSchemas(ranking, Boolean(organizationSso));
   const installed = schemaDefinition(db);
   if ((requireWal && db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal')
     || db.prepare('PRAGMA user_version').get().user_version !== 0
-    || (installed !== legacySchema && installed !== paletteSchema && installed !== facilitatorV3Schema)) throw rollingSchemaError();
-  return { installed, legacySchema, paletteSchema, facilitatorV3Schema };
+    || !Object.values(schemas).includes(installed)) throw rollingSchemaError();
+  return { installed, ...schemas };
 }
 
 export function inspectAccountColorPaletteMigration(db, { requireWal = true } = {}) {
@@ -543,12 +547,22 @@ export function inspectAccountColorPaletteMigration(db, { requireWal = true } = 
 }
 
 export function inspectFacilitatorV3Migration(db, { requireWal = true } = {}) {
-  const { installed, paletteSchema, facilitatorV3Schema } = inspectExactMigrationSchema(db, requireWal);
-  if (installed !== paletteSchema && installed !== facilitatorV3Schema) throw rollingSchemaError();
-  const hasV3 = installed === facilitatorV3Schema;
+  const { installed, legacySchema, facilitatorV3Schema, visitorV13Schema, combinedSchema } = inspectExactMigrationSchema(db, requireWal);
+  if (installed === legacySchema) throw rollingSchemaError();
+  const hasV3 = installed === facilitatorV3Schema || installed === combinedSchema;
   const { contract } = inspectFacilitatorLocks(db);
   if (contract !== (hasV3 ? facilitatorLockV3 : facilitatorLockV2)) throw rollingSchemaError();
-  return { hasV3, facilitatorV3Schema };
+  return { hasV3, facilitatorV3Schema: installed === visitorV13Schema || installed === combinedSchema ? combinedSchema : facilitatorV3Schema };
+}
+
+export function inspectVisitorHistoryV13Migration(db, { requireWal = true } = {}) {
+  const { installed, legacySchema, facilitatorV3Schema, visitorV13Schema, combinedSchema } = inspectExactMigrationSchema(db, requireWal);
+  if (installed === legacySchema) throw rollingSchemaError();
+  const hasV3 = installed === facilitatorV3Schema || installed === combinedSchema;
+  const hasV13 = installed === visitorV13Schema || installed === combinedSchema;
+  const { contract } = inspectFacilitatorLocks(db);
+  if (contract !== (hasV3 ? facilitatorLockV3 : facilitatorLockV2)) throw rollingSchemaError();
+  return { hasV13, visitorV13Schema: hasV3 ? combinedSchema : visitorV13Schema };
 }
 
 function requireMigrationIntegrity(db) {
@@ -571,6 +585,22 @@ export function installFacilitatorV3Migration(db) {
       || schemaDefinition(db) !== facilitatorV3Schema) throw rollingSchemaError();
     const { contract, requiresV3 } = inspectFacilitatorLocks(db);
     if (contract !== facilitatorLockV3 || requiresV3) throw rollingSchemaError();
+    requireMigrationIntegrity(db);
+    return true;
+  });
+}
+
+export function installVisitorHistoryV13Migration(db) {
+  return runTransaction(db, () => {
+    const { hasV13, visitorV13Schema } = inspectVisitorHistoryV13Migration(db);
+    if (hasV13) {
+      requireMigrationIntegrity(db);
+      return false;
+    }
+    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
+    db.exec(visitorNoteHistoryV13Schema);
+    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + 2
+      || schemaDefinition(db) !== visitorV13Schema) throw rollingSchemaError();
     requireMigrationIntegrity(db);
     return true;
   });
@@ -618,6 +648,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let flushCanvasWritesBeforeTransaction;
   let checkRollingVersion;
   let facilitatorV3Generation;
+  let visitorV13Generation;
 
   try {
     if (rolling) db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}; PRAGMA foreign_keys = ON;
@@ -633,43 +664,55 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (readGrantSsoPolicies?.hasEnforcedPolicies) ssoRegistry = readGrantSsoPolicies;
     if (rolling) {
       // Only a private in-memory database may run migrations during a handover.
-      const { legacySchema, paletteSchema, facilitatorV3Schema } = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
+      const schemas = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
+      const { legacySchema, paletteSchema, facilitatorV3Schema, visitorV13Schema, combinedSchema } = schemas;
       transaction(() => {
         const installedSchema = schemaDefinition(db);
         if (db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal'
-          || (installedSchema !== legacySchema && installedSchema !== paletteSchema && installedSchema !== facilitatorV3Schema)) throw rollingSchemaError();
-        if (installedSchema === facilitatorV3Schema) {
-          inspectFacilitatorLocks(db);
-          facilitatorV3Generation = db.prepare('PRAGMA schema_version').get().schema_version;
-        }
+          || !Object.values(schemas).includes(installedSchema)) throw rollingSchemaError();
         const schemaVersion = db.prepare('PRAGMA schema_version');
         const userVersion = db.prepare('PRAGMA user_version');
         let expected = schemaVersion.get().schema_version;
         let accepted = installedSchema;
+        function recognize(schema, generation) {
+          const hasV3 = schema === facilitatorV3Schema || schema === combinedSchema;
+          const hasV13 = schema === visitorV13Schema || schema === combinedSchema;
+          if (hasV3 || hasV13) inspectFacilitatorLocks(db);
+          if (hasV3) facilitatorV3Generation = generation;
+          if (hasV13) visitorV13Generation = generation;
+        }
+        recognize(accepted, expected);
+        const transitions = new Map([
+          [legacySchema, [[paletteSchema, 1]]],
+          [paletteSchema, [[facilitatorV3Schema, 2], [visitorV13Schema, 2]]],
+          [facilitatorV3Schema, [[combinedSchema, 2]]],
+          [visitorV13Schema, [[combinedSchema, 2]]],
+        ]);
         checkRollingVersion = () => {
           if (userVersion.get().user_version !== 0) throw rollingSchemaError();
           const current = schemaVersion.get().schema_version;
           if (current === expected) return;
-          // Both transitions are individually attested by their exact target and the expected count of DDL statements.
-          // Palette activation must have been observed before the V3 claim trigger can be admitted.
-          const target = accepted === legacySchema ? paletteSchema : accepted === paletteSchema ? facilitatorV3Schema : undefined;
-          const increment = accepted === legacySchema ? 1 : 2;
-          if (!target || current !== expected + increment || schemaDefinition(db) !== target) throw rollingSchemaError();
-          if (target === facilitatorV3Schema) {
-            inspectFacilitatorLocks(db);
-            facilitatorV3Generation = current;
-          }
+          // Each migration must be observed separately. Both contracts require the palette first.
+          const candidates = transitions.get(accepted)?.filter(([, increment]) => current === expected + increment);
+          const target = candidates?.length && schemaDefinition(db);
+          if (!target || !candidates.some(([schema]) => target === schema)) throw rollingSchemaError();
+          recognize(target, current);
           expected = current;
           accepted = target;
         };
         checkRollingVersion();
       }, 'DEFERRED');
     } else {
-      if (inspectFacilitatorLocks(db).contract === facilitatorLockV3) {
-        // A V3 database is already migrated. Do not repair or silently replace its guard with an older one.
-        const { facilitatorV3Schema } = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
-        if (db.prepare('PRAGMA user_version').get().user_version !== 0 || schemaDefinition(db) !== facilitatorV3Schema) throw rollingSchemaError();
-        facilitatorV3Generation = db.prepare('PRAGMA schema_version').get().schema_version;
+      const facilitatorV3 = inspectFacilitatorLocks(db).contract === facilitatorLockV3;
+      const visitorV13 = Boolean(db.prepare('SELECT 1 FROM sqlite_schema WHERE lower(name) IN (?, ?) LIMIT 1').get(visitorHistoryV13Table, visitorHistoryV13Trigger));
+      if (facilitatorV3 || visitorV13) {
+        // Do not repair a migrated database or silently replace its guards with older definitions.
+        const { facilitatorV3Schema, visitorV13Schema, combinedSchema } = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
+        const expected = facilitatorV3 && visitorV13 ? combinedSchema : facilitatorV3 ? facilitatorV3Schema : visitorV13Schema;
+        if (db.prepare('PRAGMA user_version').get().user_version !== 0 || schemaDefinition(db) !== expected) throw rollingSchemaError();
+        const generation = db.prepare('PRAGMA schema_version').get().schema_version;
+        if (facilitatorV3) facilitatorV3Generation = generation;
+        if (visitorV13) visitorV13Generation = generation;
       }
       installSchema(db, transaction, audienceQuizRankingEnabled);
       transaction(() => installAccountColorPaletteTable(db));
@@ -890,6 +933,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       checkRollingVersion();
       return work();
     }, mode);
+  }
+
+  const hasVisitorV13Objects = db.prepare('SELECT 1 FROM sqlite_schema WHERE lower(name) IN (?, ?) LIMIT 1');
+  function visitorHistoryV13Available() {
+    const present = Boolean(hasVisitorV13Objects.get(visitorHistoryV13Table, visitorHistoryV13Trigger));
+    if (visitorV13Generation === undefined && !present) return false;
+    if (!present || visitorV13Generation === undefined || db.prepare('PRAGMA user_version').get().user_version !== 0
+      || db.prepare('PRAGMA schema_version').get().schema_version !== visitorV13Generation) throw rollingSchemaError();
+    return true;
   }
 
   function facilitatorV3ReleaseAvailable() {
@@ -4198,6 +4250,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const visitorLinks = createVisitorLinks(db, {
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
     organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
+    historyV13Available: visitorHistoryV13Available,
     accountActive, privateRound: privateWorkshop.isActive,
     breakoutActive: visitorBreakoutActive,
     allowPen: boardId => {
@@ -4993,6 +5046,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       try {
         return runTransaction(db, () => {
           checkRollingVersion?.();
+          visitorHistoryV13Available();
           db.prepare('SELECT id FROM boards LIMIT 1').get();
           return true;
         });

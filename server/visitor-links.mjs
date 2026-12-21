@@ -273,9 +273,10 @@ function touchedProjectionObjects(rows, after, through) {
     try { operation = JSON.parse(row.payload); }
     catch (error) { if (error instanceof SyntaxError) return null; throw error; }
     if (!operation || typeof operation !== 'object' || Array.isArray(operation)) return null;
-    const { id, kind, objectId, patch, visitorObjectType, ...extra } = operation;
+    const { id, kind, objectId, patch, visitorObjectType, visitorHistoryVersion, ...extra } = operation;
     if (kind !== 'update' || typeof id !== 'string' || typeof objectId !== 'string'
       || (row.object_id !== null && row.object_id !== objectId) || Object.keys(extra).length || (visitorObjectType !== undefined && !simpleProjectionTypes.has(visitorObjectType))
+      || (visitorHistoryVersion !== undefined && visitorHistoryVersion !== 13)
       || !patch || typeof patch !== 'object' || Array.isArray(patch)) return null;
     const keys = Object.keys(patch).sort().join(',');
     const editsText = keys === 'text' && typeof patch.text === 'string';
@@ -299,7 +300,7 @@ function isSimpleProjectionObject(object, change) {
 
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView,
   iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, requireReceiptTarget, organizationPolicy, requireCurrentSession,
-  visitorComments, requireCommentTarget, allowPen = () => false, contributionEnabled = false, now = Date.now }) {
+  visitorComments, requireCommentTarget, allowPen = () => false, contributionEnabled = false, historyV13Available, now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
@@ -344,7 +345,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
   const insertReceipt = db.prepare(`INSERT INTO board_visitor_operations
     (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const noteHistory = createVisitorNoteHistory(db);
+  const noteHistory = createVisitorNoteHistory(db, historyV13Available);
 
   function eligible(boardId, actorId, role = 'read') {
     if (role === 'contribute' && !contributionEnabled || boardEligible.get(boardId)?.owner_id !== actorId) return false;
@@ -792,6 +793,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const { operation, objectId, createdRevision, revision, time, textFormat, connectorAnchors } = written;
         if (!savedAuthor) insertAuthor.run(sessionHash, author);
         const payload = { ...operation, ...(historyType !== 'sticky' && { visitorObjectType: historyType }),
+          ...(noteHistory.usesV13(session.id, author) && { visitorHistoryVersion: 13 }),
           ...(shapeColor && { visitorShapeColor: shapeColor }),
           ...(connectorField && { visitorConnectorField: connectorField }),
           ...(removeNote && { visitorNoteRemoval: true }),

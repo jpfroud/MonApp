@@ -12,7 +12,7 @@ const companions = ['-wal', '-shm', '-journal'];
 const knownReasons = new Set([
   'invalid_arguments', 'invalid_database', 'database_attestation_mismatch', 'database_companions_present',
   'unknown_facilitator_lock_state', 'facilitator_lock_v2_required', 'facilitator_locks_require_v2',
-  'candidate_integrity_failed', 'destination_exists',
+  'candidate_integrity_failed', 'destination_exists', 'visitor_history_v13_unsupported',
 ]);
 
 function denied(code) {
@@ -39,6 +39,8 @@ function convert(candidate) {
   if (db.prepare('PRAGMA journal_mode = DELETE').get()?.journal_mode !== 'delete') throw denied('candidate_integrity_failed');
   db.exec('BEGIN IMMEDIATE');
   try {
+    if (db.prepare(`SELECT 1 FROM sqlite_schema WHERE lower(name) IN
+      ('board_visitor_note_history_v13', 'board_visitor_history_v13_receipt_checked') LIMIT 1`).get()) throw denied('visitor_history_v13_unsupported');
     restoreFacilitatorLocksV1(db);
     if (db.prepare('PRAGMA integrity_check(1)').get()?.integrity_check !== 'ok'
         || db.prepare('PRAGMA foreign_key_check').get()) throw denied('candidate_integrity_failed');

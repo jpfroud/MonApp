@@ -246,6 +246,9 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
     try {
       db.exec('PRAGMA trusted_schema = OFF; PRAGMA query_only = ON; BEGIN DEFERRED');
       if (db.prepare('PRAGMA quick_check(1)').get()?.quick_check !== 'ok') deny(stage);
+      // The physical bridge is not yet a qualified rollback contract for new V13 actions.
+      if (db.prepare(`SELECT 1 FROM sqlite_schema WHERE lower(name) IN
+        ('board_visitor_note_history_v13', 'board_visitor_history_v13_receipt_checked') LIMIT 1`).get()) deny('visitor_history_v13_unsupported');
       report.policyState = databasePolicy(db, profile.sso);
       try { locks = inspectFacilitatorLocks(db); }
       catch (error) {

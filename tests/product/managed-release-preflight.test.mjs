@@ -105,6 +105,7 @@ test('the container runtime inventory covers its packaged tools and is accepted 
   f.write(preparationPath, 'offline SSO preparation for the container');
   f.write(migrationPath, 'account color palette migration for the container');
   f.write('scripts/migrate-facilitator-lock-v3.mjs', 'V3 facilitator lock migration for the container');
+  f.write('scripts/migrate-visitor-history-v13.mjs', 'visitor history V13 migration for the container');
   const lockPreparationPath = 'scripts/prepare-facilitator-lock-return.mjs';
   f.write(lockPreparationPath, 'offline facilitator lock preparation for the container');
   f.write('scripts/managed-release-preflight.mjs', 'the packaged rollback gate');
@@ -121,6 +122,7 @@ test('the container runtime inventory covers its packaged tools and is accepted 
   assert.ok(manifest.split('\n').includes(digest('storage preparation for the container') + '  ' + storagePath));
   assert.ok(manifest.split('\n').includes(digest('offline SSO preparation for the container') + '  ' + preparationPath));
   assert.ok(manifest.split('\n').includes(digest('account color palette migration for the container') + '  ' + migrationPath));
+  assert.ok(manifest.split('\n').includes(digest('visitor history V13 migration for the container') + '  scripts/migrate-visitor-history-v13.mjs'));
   assert.ok(manifest.split('\n').includes(digest('offline facilitator lock preparation for the container') + '  ' + lockPreparationPath));
   f.approve(manifest);
   assert.equal(f.inspect().safe, true);
@@ -130,6 +132,14 @@ test('the container runtime inventory covers its packaged tools and is accepted 
   assert.equal(f.inspect().safe, true);
   f.write(preparationPath, 'changed preparation');
   assert.equal(f.inspect().reason, 'release_integrity_failed');
+});
+
+test('a V13 history database cannot pass a rollback profile that predates its compatibility contract', t => {
+  const f = fixture(t);
+  using db = new DatabaseSync(f.databasePath);
+  db.exec('CREATE TABLE board_visitor_note_history_v13 (id INTEGER)');
+  assert.equal(f.inspect().safe, false);
+  assert.equal(f.inspect().reason, 'visitor_history_v13_unsupported');
 });
 
 test('self-reported capabilities and rewritten manifests never replace the operator digest', t => {

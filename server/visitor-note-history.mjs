@@ -3,6 +3,8 @@ import { isVisitorBasicShapeType, isVisitorConnectorStyleField, isVisitorNoteTex
   visitorFreeTextStyleHistoryType, visitorNoteBounds, visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 
 const historyLimit = 100;
+export const visitorHistoryV13Table = 'board_visitor_note_history_v13';
+export const visitorHistoryV13Trigger = 'board_visitor_history_v13_receipt_checked';
 const historyTables = ['board_visitor_note_history_v12', 'board_visitor_note_history_v11', 'board_visitor_note_history_v10', 'board_visitor_note_history_v9', 'board_visitor_note_history_v8', 'board_visitor_note_history_v7', 'board_visitor_note_history_v6', 'board_visitor_note_history_v5', 'board_visitor_note_history_v4', 'board_visitor_note_history_v3',
   'board_visitor_note_history_v2', 'board_visitor_note_history'];
 const historyColumns = 'board_id, author_id, original_revision, object_id, generation, before, undo_revision, redo_revision, discarded';
@@ -28,6 +30,21 @@ const historySchema = table => `
 export const visitorNoteHistorySchema = historyTables.map(historySchema).join('') + `
   CREATE INDEX IF NOT EXISTS board_visitor_operations_by_author_revision
     ON board_visitor_operations(board_id, author_id, revision);
+`;
+
+// The classic V12 executable can open a V2-lock database with extra tables. Fence its
+// receipts once an author's stack has advanced, so the surrounding scene write rolls back.
+export const visitorNoteHistoryV13Schema = historySchema(visitorHistoryV13Table) + `
+  CREATE TRIGGER IF NOT EXISTS ${visitorHistoryV13Trigger}
+    BEFORE INSERT ON board_visitor_operations
+    WHEN (EXISTS (SELECT 1 FROM ${visitorHistoryV13Table}
+      WHERE board_id = NEW.board_id AND author_id = NEW.author_id)
+      OR (SELECT json_extract(payload, '$.visitorHistoryVersion') FROM board_visitor_operations
+        WHERE board_id = NEW.board_id AND author_id = NEW.author_id ORDER BY revision DESC LIMIT 1) IS 13)
+      AND (CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.visitorHistoryVersion') ELSE NULL END) IS NOT 13
+    BEGIN
+      SELECT RAISE(ABORT, 'monapp_visitor_history_v13');
+    END;
 `;
 
 function affectedField(operation, shapeColor = null, connectorField = null, removeNote = false) {
@@ -210,7 +227,7 @@ function prepareHistoryTable(db, table, competingWrites) {
   };
 }
 
-export function createVisitorNoteHistory(db) {
+export function createVisitorNoteHistory(db, v13Available = () => false) {
   const competingWrites = prepareCompetingWrites(db);
   const histories = historyTables.map(table => prepareHistoryTable(db, table, competingWrites));
   const [penHistory, noteRemovalHistory, connectorStylesHistory, connectorHistory, colorHistory, shapeHistory, textHistory, stickyHistory] = histories;
@@ -224,20 +241,38 @@ export function createVisitorNoteHistory(db) {
       db.prepare(`INSERT INTO ${historyTables[targetIndex]} (${historyColumns})
         SELECT ${historyColumns} FROM ${historyTables[targetIndex + offset + 1]} WHERE board_id = ? AND author_id = ?`)]))]));
 
+  let v13History;
+  function activeV13History() {
+    if (!v13Available()) return undefined;
+    if (!v13History) {
+      v13History = prepareHistoryTable(db, visitorHistoryV13Table, competingWrites);
+      imports.set(v13History, new Map(histories.map((source, index) => [source,
+        db.prepare(`INSERT INTO ${visitorHistoryV13Table} (${historyColumns})
+          SELECT ${historyColumns} FROM ${historyTables[index]} WHERE board_id = ? AND author_id = ?`)])));
+    }
+    return v13History;
+  }
+
+  function availableHistories() {
+    const active = activeV13History();
+    return active ? [active, ...histories] : histories;
+  }
+
   function activeHistory(boardId, authorId) {
     const revision = latest.get(boardId, authorId)?.revision;
-    return histories.find(history => history.isCurrent(boardId, authorId, revision));
+    return revision === undefined ? undefined : availableHistories().find(history => history.isCurrent(boardId, authorId, revision));
   }
 
   function prepareWrite(boardId, authorId, revision, objectType, shapeColor, connectorField, removeNote = false) {
+    const available = availableHistories();
     const priorRevision = previous.get(boardId, authorId, revision)?.revision;
-    const source = priorRevision === undefined ? undefined : histories.find(history => history.isCurrent(boardId, authorId, priorRevision));
+    const source = priorRevision === undefined ? undefined : available.find(history => history.isCurrent(boardId, authorId, priorRevision));
     // Import forward only. A compatible stack stays on the earliest version that supports it.
     const writtenHistory = objectType === 'pen' ? penHistory : removeNote ? noteRemovalHistory : connectorField ? connectorStylesHistory
       : objectType === 'connector' ? connectorHistory : shapeColor ? colorHistory
       : isVisitorBasicShapeType(objectType) ? shapeHistory
         : objectType === 'text' || objectType === visitorFreeTextStyleHistoryType ? textHistory : stickyHistory;
-    const target = histories.find(history => history === source || history === writtenHistory);
+    const target = available.find(history => history === source || history === writtenHistory);
     if (source !== target) {
       target.reset(boardId, authorId);
       imports.get(target).get(source)?.run(boardId, authorId);
@@ -246,6 +281,12 @@ export function createVisitorNoteHistory(db) {
   }
 
   return {
+    usesV13(boardId, authorId) {
+      const history = activeV13History();
+      if (!history) return false;
+      const revision = latest.get(boardId, authorId)?.revision;
+      return revision !== undefined && history.isCurrent(boardId, authorId, revision);
+    },
     textChangedSince(boardId, objectId, revision) {
       return Boolean(competingWrites({ boardId, objectId, revision, field: 'text' }, null));
     },

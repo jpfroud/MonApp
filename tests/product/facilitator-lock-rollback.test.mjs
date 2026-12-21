@@ -288,6 +288,16 @@ test('V3 requires an explicitly approved compatible stopped package even while n
   assert.equal(f.offline().reason, 'facilitator_lock_v3_unsupported');
 });
 
+test('a V13 history database cannot be prepared for an older facilitator lock contract', async t => {
+  const f = fixture(t);
+  f.mutate(db => db.exec('CREATE TABLE board_visitor_note_history_v13 (id INTEGER)'));
+  const output = join(f.root, 'candidate-v1.sqlite');
+  const digest = f.databaseDigest();
+  await assert.rejects(prepareFacilitatorLockReturn({ source: f.databasePath, output, stoppedDatabaseSha256: digest }),
+    { code: 'visitor_history_v13_unsupported' });
+  assert.equal(f.databaseDigest(), digest);
+});
+
 test('a v2 schema requires a new stopped copy before v1 is admitted and keeps eligible note locks', async t => {
   const f = fixture(t);
   const output = join(f.root, 'candidate.sqlite');
