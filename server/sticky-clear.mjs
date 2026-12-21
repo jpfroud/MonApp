@@ -9,7 +9,7 @@ export const stickyClearUnavailable = () => new RequestError(409, 'sticky_clear_
 
 const empty = { text: '', tags: [], linkUrl: null };
 
-export function stickyClearBatchInput(input) {
+export function stickyClearBatchInput(input, { allowEmpty = false } = {}) {
   const { direction, observedRevision, items } = requireRecord(input.stickyClear);
   if (Object.keys(input).length !== 5 || Object.keys(input.stickyClear).length !== 3
     || !['clear', 'restore'].includes(direction) || !Number.isSafeInteger(observedRevision) || observedRevision < 0
@@ -46,7 +46,7 @@ export function stickyClearBatchInput(input) {
     restoreOperations.push({ id: id.padEnd(36, '0'), kind, objectId, patch: original });
     return { id, kind, objectId, patch: expected };
   });
-  if (!items.some(({ text, tags, linkUrl, textFormat }) => text || tags.length || linkUrl || textFormat)) {
+  if (!allowEmpty && !items.some(({ text, tags, linkUrl, textFormat }) => text || tags.length || linkUrl || textFormat)) {
     throw invalid('Les post-it sont déjà vides.');
   }
   const largest = { ...input, id: input.id.padEnd(36, '0'), operations: restoreOperations,

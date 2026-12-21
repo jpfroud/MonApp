@@ -63,6 +63,8 @@ import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, sh
 import { isTextBackgroundTarget } from './text-background.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
 import { checkStickyClearContent, stickyClearChanged, stickyClearUnavailable } from './sticky-clear.mjs';
+import { createStickyReactionCompensation, stickyClearReactionContentHash, stickyReactionCompensationChanged,
+  stickyReactionCompensationFull, stickyReactionCompensationUnavailable } from './sticky-clear-reactions.mjs';
 import { createObjectActivityReader } from './object-activity.mjs';
 import { checkLayerStepOrder, layerStepChanged } from './layer-step.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
@@ -737,7 +739,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
   organizationSsoProfile, organizationSsoNow, allowOrganizationSsoPolicySlice = false,
-  discoveryScanExecutor, organizationSsoRuntime = false, rolling = false, mindMapBranchStyles = false,
+  discoveryScanExecutor, organizationSsoRuntime = false, rolling = false, mindMapBranchStyles = false, stickyClearReactionBatchesEnabled = false,
 } = {}) {
   if (allowOrganizationSsoPolicySlice && process.env.NODE_ENV !== 'test') throw new Error('SSO policy slice requires an isolated test');
   if (organizationSsoRuntime && (dbPath === ':memory:' || !existsSync(dbPath))) {
@@ -1291,6 +1293,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function previousRejection(code) {
     if (code === 'sticky_clear_changed') return stickyClearChanged();
+    if (code === 'sticky_reaction_compensation_changed') return stickyReactionCompensationChanged();
+    if (code === 'sticky_reaction_compensation_unavailable') return stickyReactionCompensationUnavailable();
+    if (code === 'sticky_reaction_compensation_full') return stickyReactionCompensationFull();
     if (code === 'layer_step_changed') return layerStepChanged();
     if (code === 'workshop_tool_restricted') return workshopToolRestriction();
     if (code === 'rich_copy_recovery_unavailable') return richCopyRecoveryUnavailable();
@@ -1343,7 +1348,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function isTerminalFailure(error) {
     return error instanceof RequestError && (terminalOperationErrors.has(error.code) || error.code === 'workshop_tool_restricted'
-      || error.code === 'sticky_clear_changed' || error.code === 'layer_step_changed' || error.code === 'connector_drop_out_of_bounds'
+      || error.code === 'sticky_clear_changed' || error.code === 'sticky_reaction_compensation_changed'
+      || error.code === 'sticky_reaction_compensation_unavailable' || error.code === 'sticky_reaction_compensation_full'
+      || error.code === 'layer_step_changed' || error.code === 'connector_drop_out_of_bounds'
       || error.code === 'frame_drop_private_workshop' || error.code === 'sticky_appearance_private_workshop' || error.code === 'grid_area_managed'
       || error.code === 'sticky_fill_changed' || error.code === 'sticky_text_size_changed' || error.code === 'sticky_typography_changed'
       || error.code === 'text_background_changed' || error.code === 'pictogram_changed' || error.code === 'pictogram_unavailable'
@@ -5228,7 +5235,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeOperationBatch(board, userId, operations, id, scope,
-    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, mindMapRichFontBatch, stickyRichFontBatch, objectRichFontBatch, liveWorkshop } = {}) {
+    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, reactionCompensation, mindMapRichFontBatch, stickyRichFontBatch, objectRichFontBatch, liveWorkshop } = {}) {
     const boardId = board.id;
     const stickyFormat = stickyFormattingBatch(operations);
     const stickyStyleFormat = stickyStyleBatch(operations);
@@ -5243,6 +5250,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const frameDropBatchHash = frameDropBatch && createHash('sha256').update(signature([id, operations])).digest('hex');
       const imageSizeBatchHash = imageSizeBatch && createHash('sha256').update(signature([id, scope, imageSizeBatch])).digest('hex');
       const stickyClearBatchHash = stickyClearBatch && createHash('sha256').update(signature([id, scope, stickyClearBatch])).digest('hex');
+      const reactionBatchHash = reactionCompensation && createHash('sha256').update(signature(['sticky-clear-reactions-v2', id, scope, stickyClearBatch])).digest('hex');
+      const reactionContentHash = reactionCompensation && stickyClearReactionContentHash(stickyClearBatch);
       const stickyStyleBatchHash = stickyStyleFormat && createHash('sha256').update(signature([id, scope, operations])).digest('hex');
       const mindMapRichFontHash = mindMapRichFontBatch && createHash('sha256').update(signature([id, scope, mindMapRichFontBatch])).digest('hex');
       const stickyRichFontHash = stickyRichFontBatch && createHash('sha256').update(signature(['sticky-rich-font', id, scope, stickyRichFontBatch])).digest('hex');
@@ -5278,6 +5287,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           : richCopy ? richPayload(gridProof && { ...gridProof, ...(cut ? { cut } : generation) })
           : frameDropBatchHash ? operationSignature({ ...operation, frameDropBatchHash })
             : imageSizeBatchHash ? operationSignature({ ...operation, imageSizeBatchHash })
+            : reactionBatchHash ? operationSignature({ ...operation, stickyClearReactionBatchHash: reactionBatchHash, stickyClearReactionContentHash: reactionContentHash })
             : stickyClearBatchHash ? operationSignature({ ...operation, stickyClearBatchHash })
             : mindMapRichFontHash ? operationSignature({ ...operation, richTextHash: mindMapRichFontHash })
             : stickyRichFontHash ? operationSignature({ ...operation, richTextHash: stickyRichFontHash })
@@ -5294,7 +5304,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const previousEntries = entries.filter(({ previous }) => previous);
       if (previousEntries.length === entries.length) {
         db.exec('RELEASE arrangement');
-        return { duplicate: true, revisions: entries.map(({ previous }) => previous.revision) };
+        return { duplicate: true, revisions: entries.map(({ previous }) => previous.revision),
+          ...(reactionCompensation && { reactionCompensation: reactionCompensation.confirmed(boardId, userId, scope, operations[0].id) }) };
       }
       if (previousEntries.length) {
         throw new RequestError(409, 'operation_id_conflict', 'Cette action mêle des opérations déjà enregistrées et de nouvelles opérations.');
@@ -5355,6 +5366,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         : mindMapRichFontBatch ? checkSelectionRichFontBatch(board, mindMapRichFontBatch)
           : stickyRichFontBatch ? checkSelectionRichFontBatch(board, stickyRichFontBatch, 'sticky')
             : objectRichFontBatch && checkSelectionRichFontBatch(board, objectRichFontBatch, 'objects');
+      const applyReactionCompensation = reactionCompensation?.prepare(boardId, userId, scope, stickyClearBatch, reactionContentHash);
       if (layerStepBatch) checkLayerStepBatch(board, layerStepBatch);
       if (frameDropBatch) checkFrameDropBatch(board, frameDropBatch);
       const validatedFrameBatch = !frameDropBatch && (mindMapFormat
@@ -5410,9 +5422,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         });
         if (missing) throw richCopyRecoveryUnavailable();
       }
+      const compensationReceipt = applyReactionCompensation?.(operations[0].id);
       statement.updateRevision.run(revisions.at(-1), time, boardId);
       db.exec('RELEASE arrangement');
-      return { duplicate: false, revisions, ...(fieldChanges && { tableFields: fieldChanges }),
+      return { duplicate: false, revisions, ...(reactionCompensation && { reactionCompensation: compensationReceipt }), ...(fieldChanges && { tableFields: fieldChanges }),
         ...(notificationRecipients && { notificationRecipients }) };
     } catch (error) {
       const failure = richCopy && error?.code === 'ERR_SQLITE_ERROR' && error.message === richTextPermitRequired
@@ -7178,6 +7191,32 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (result.rejection) throw result.rejection;
       return result;
     },
+    // Store-only entry until negotiation, public projection and invalidation are qualified.
+    applyStickyClearReactionBatch(boardId, userId, batch, id, scope, sessionHash, principal, liveWorkshop) {
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const sessionPrincipal = principal?.sessionHash === sessionHash ? principal : undefined;
+        const board = requireWriteBoardWithSso(boardId, userId, scope, sessionPrincipal);
+        if (!stickyClearReactionBatchesEnabled || !stickyReactionCompensationAvailable() || !batch.reactions) {
+          throw new RequestError(404, 'sticky_clear_reactions_unsupported', 'Le vidage des réactions n’est pas disponible sur ce service.');
+        }
+        if (replicationRestricted(board)) throw formattingRestricted();
+        const reactionCompensation = createStickyReactionCompensation(db, {
+          now: archiveNow,
+          eligibleReactor(targetBoardId, reactorId) {
+            const reactorBoard = access(targetBoardId, reactorId);
+            if (!reactorBoard || !canComment(reactorBoard.role) || !accountActive(reactorId)) return false;
+            // Eligibility under an enforced SSO policy must be proven. The
+            // requester cannot supply or impersonate another reactor's session.
+            const decision = organizationSsoDecision(reactorBoard.organization_id, reactorId, reactorId === userId ? sessionPrincipal : undefined);
+            return !decision || decision.allowed;
+          },
+        });
+        return writeOperationBatch(board, userId, batch.operations, id, scope, { stickyClearBatch: batch, reactionCompensation, liveWorkshop });
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
     applyLayerStepBatch(boardId, userId, batch, id, scope, sessionHash, principal) {
       const result = transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
@@ -7612,6 +7651,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       deletedObjects.prune();
       tableCopyRecovery.prune();
       presenterNotes.pruneCuts();
+      if (stickyClearReactionBatchesEnabled) transaction(() => {
+        if (stickyReactionCompensationAvailable()) createStickyReactionCompensation(db, { now: archiveNow }).prune();
+      });
     },
     createComment(boardId, userId, { text, objectId, parentId, mentions = [], mentionBoard = false }, principal, presentation) {
       return transaction(() => {
