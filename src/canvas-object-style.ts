@@ -1,6 +1,6 @@
 import type { BoardObject } from './model';
 import type { boardBackgrounds } from './board-background';
-import { bpmnObjectGeometry } from './bpmn-shape';
+import { bpmnObjectGeometry } from './bpmn-shape.ts';
 
 export const canvasInk = '#29263d';
 
