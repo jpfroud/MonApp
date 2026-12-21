@@ -143,6 +143,10 @@ export function visitorFreeTextCapability(request) {
   return visitorCapability(request, 'x-monapp-visitor-free-text');
 }
 
+export function visitorStickyTagsCapability(request) {
+  return visitorCapability(request, 'x-monapp-visitor-sticky-tags');
+}
+
 export function visitorStickyTagsHistoryCapability(request) {
   return visitorCapability(request, 'x-monapp-visitor-sticky-tags-history');
 }
@@ -767,7 +771,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const removeNote = request.removeNote === true;
         const stickyAppearanceField = request.stickyAppearanceField ?? null;
         if (stickyAppearanceField !== null && (stickyAppearanceField !== 'tags' || !historyV13Available()
-          || breakoutActive(session.id) || !['undo', 'redo'].includes(request.kind))) {
+          || breakoutActive(session.id) || !['update', 'undo', 'redo'].includes(request.kind))) {
           throw new RequestError(409, 'visitor_note_tags_unavailable', 'La reprise de ces étiquettes est indisponible.');
         }
         const digest = hash('note-operation', JSON.stringify(request));
@@ -782,6 +786,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           requireReceiptTarget(session.id, previous.object_id, previous.created_revision, previous.kind, objectType, anchors, connectorField, stickyAppearanceField);
           return { receipt: { operationId: request.id, objectId: previous.object_id, createdRevision: previous.created_revision,
             revision: previous.revision, duplicate: true } };
+        }
+        if (stickyAppearanceField === 'tags' && request.kind === 'update') {
+          throw new RequestError(409, 'visitor_note_tags_unavailable', 'La pose de ces étiquettes est indisponible.');
         }
         if (request.kind === 'rich-text') {
           requireReceiptTarget(session.id, request.objectId, request.expectedCreatedRevision, 'update', objectType);

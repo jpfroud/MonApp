@@ -82,7 +82,7 @@ import { emailAddress, identifier, invalid, requiredText, RequestError, requireR
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
-  visitorCookie, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorLinkCapacityCapability, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
+  visitorCookie, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorLinkCapacityCapability, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
   visitorLinkRedemption, visitorNoteRemovalCapability, visitorPassphraseRequired, visitorPenCapability, visitorRoundNotesCapability,
   visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
 import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
@@ -816,7 +816,7 @@ export function createMonAppServer({
         const operation = visitorNoteOperation(await readJson(request, false, 128 * 1024),
           visitorFreeTextCapability(request), visitorBasicShapesCapability(request), visitorShapeColorsCapability(request),
           visitorConnectorsCapability(request), visitorConnectorStylesCapability(request), visitorNoteRemovalCapability(request), visitorPenCapability(request),
-          visitorRoundNotesCapability(request), visitorFreeTextStyleCapability(request), visitorStickyTagsHistoryCapability(request));
+          visitorRoundNotesCapability(request), visitorFreeTextStyleCapability(request), visitorStickyTagsHistoryCapability(request), visitorStickyTagsCapability(request));
         const { receipt, commit, textFormat } = store.visitorLinks.writeNote(visitorSessionHash(request), linkPin, operation, scopePin);
         if (commit) {
           const { boardId, ...applied } = commit;

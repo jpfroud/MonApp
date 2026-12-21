@@ -120,6 +120,15 @@ export function visitorStickyTags(object) {
   return Object.hasOwn(object, 'tags') ? object.tags : null;
 }
 
+export function visitorStickyTagsValues(expected, patch) {
+  if (!exactFields(requireRecord(expected), ['tags']) || !exactFields(requireRecord(patch), ['tags'])
+    || !isVisitorStickyTagsValue(expected.tags) || !Array.isArray(patch.tags) || !isVisitorStickyTagsValue(patch.tags)
+    || patch.tags.some(label => stickyTagLabel(label, (expected.tags ?? []).includes(label)) !== label)) {
+    throw invalid('Indiquez les étiquettes actuelles et les nouvelles étiquettes du post-it.');
+  }
+  return { expected: { tags: expected.tags }, patch: { tags: patch.tags } };
+}
+
 export function isVisitorStyledConnector(object) {
   return Boolean(object?.type === 'connector' && object.fromId && object.toId && object.fromId !== object.toId
     && !object.groupId && !object.frameParentId && !object.locked && !object.cardDependency
@@ -219,14 +228,19 @@ function visitorPen(object) {
 
 export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,
   supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false, supportsRoundNotes = false,
-  supportsFreeTextStyle = false, supportsStickyTagsHistory = false) {
+  supportsFreeTextStyle = false, supportsStickyTagsHistory = false, supportsStickyTagsCommand = false) {
   const operation = requireRecord(input);
   if (Object.hasOwn(operation, 'stickyAppearanceField')) {
-    if (!supportsStickyTagsHistory || operation.stickyAppearanceField !== 'tags'
-      || !['undo', 'redo'].includes(operation.kind) || !exactFields(operation, ['id', 'kind', 'stickyAppearanceField', 'targetOperationId'])) {
-      throw invalid('Reprise des étiquettes du post-it indisponible.');
+    if (!supportsStickyTagsHistory || operation.stickyAppearanceField !== 'tags') throw invalid('Étiquettes du post-it indisponibles.');
+    if (['undo', 'redo'].includes(operation.kind) && exactFields(operation, ['id', 'kind', 'stickyAppearanceField', 'targetOperationId'])) {
+      return { id: operationId(operation.id), kind: operation.kind, stickyAppearanceField: 'tags', targetOperationId: operationId(operation.targetOperationId) };
     }
-    return { id: operationId(operation.id), kind: operation.kind, stickyAppearanceField: 'tags', targetOperationId: operationId(operation.targetOperationId) };
+    if (supportsStickyTagsCommand && operation.kind === 'update' && exactFields(operation, [...updateFields, 'stickyAppearanceField'])
+      && Number.isSafeInteger(operation.expectedCreatedRevision)) {
+      return { id: operationId(operation.id), kind: 'update', objectId: identifier(operation.objectId),
+        expectedCreatedRevision: operation.expectedCreatedRevision, stickyAppearanceField: 'tags', ...visitorStickyTagsValues(operation.expected, operation.patch) };
+    }
+    throw invalid('Modification des étiquettes du post-it indisponible.');
   }
   if (operation.kind === 'delete' || Object.hasOwn(operation, 'removeNote')) return noteRemovalOperation(operation, supportsNoteRemoval);
   if (Object.hasOwn(operation, 'connectorField')) return connectorStyleOperation(operation, supportsConnectors && supportsConnectorStyles);

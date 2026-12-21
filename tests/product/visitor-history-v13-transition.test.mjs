@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -295,6 +295,32 @@ test('a tags-history bridge restores exact absence, exposes only negotiated head
   const receipt = f.db.prepare('SELECT payload FROM board_visitor_operations WHERE operation_id = ?').get(restored.operationId);
   assert.equal(JSON.parse(receipt.payload).visitorStickyAppearanceField, 'tags');
   assert.equal(JSON.parse(receipt.payload).visitorHistoryVersion, 13);
+});
+
+test('a tags-history bridge replays a confirmed placement without enabling any new placement', async t => {
+  const f = await fixture(t);
+  installVisitorHistoryV13Migration(f.db);
+  f.seedV13();
+  const action = seedTagAction(f, null, ['Priorité']);
+  const input = { id: action.id, kind: 'update', objectId: f.note.id, expectedCreatedRevision: f.created.createdRevision,
+    stickyAppearanceField: 'tags', expected: { tags: null }, patch: { tags: ['Priorité'] } };
+  const request = visitorNoteOperation(input, ...Array(9).fill(false), true, true);
+  // A synthetic receipt uses the same canonical command digest as the later placement binary.
+  const digest = createHash('sha256').update('monapp:visitor:note-operation:').update(JSON.stringify(request)).digest('hex');
+  f.db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
+  const scope = f.first.visitorLinks.liveStates([f.actor])[0].scope;
+  const replay = command => f.first.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, command, scope);
+  const before = f.state(f.first);
+  const recovered = replay(request);
+  assert.deepEqual(recovered.receipt, { operationId: action.id, objectId: f.note.id, createdRevision: f.created.createdRevision,
+    revision: action.revision, duplicate: true });
+  assert.equal(recovered.commit, undefined);
+  assert.throws(() => replay({ ...request, patch: { tags: ['Autre'] } }), { code: 'visitor_operation_conflict' });
+  assert.throws(() => replay({ ...request, id: randomUUID() }), { code: 'visitor_note_tags_unavailable' });
+  assert.throws(() => f.first.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, 'other-scope'));
+  assert.equal(tagSnapshot(f, f.first, { stickyTagsHistory: true, stickyTags: true }).snapshot.contribution.stickyTags, undefined);
+  assert.equal(f.state(f.first).revision, before.revision);
+  assert.deepEqual(f.state(f.first).objects, before.objects);
 });
 
 test('a tags-history bridge preserves empty arrays, refuses protected targets and detects intervening field writes', async t => {
