@@ -537,3 +537,113 @@ test('the silhouette bridge restores dimensions and the confirmed round creation
     }).toEqual({ shape: 'ellipse', w: side, h: side });
   });
 });
+
+test('guest silhouettes support rectangle square round, keyboard context and confirmed new model', async ({ browser }) => {
+  let armed = false;
+  let committed;
+  let duplicate;
+  function intercept(request, response) {
+    const path = new URL(request.url, 'https://localhost').pathname;
+    if (path === '/api/visitors/board' && committed) delete request.headersDistinct['x-monapp-visitor-sticky-shape'];
+    if (path !== '/api/visitors/notes' || request.method !== 'POST' || !armed) return;
+    const { writeHead, end } = response;
+    const loseReceipt = !committed;
+    response.writeHead = function (status, ...args) {
+      return writeHead.call(this, loseReceipt && status === 200 ? 503 : status, ...args);
+    };
+    response.end = function (body, ...args) {
+      const receipt = JSON.parse(String(body));
+      if (loseReceipt && receipt.operationId) {
+        committed = receipt;
+        return end.call(this, '{"code":"fixture_unconfirmed"}', ...args);
+      }
+      if (receipt.duplicate) duplicate = receipt;
+      return end.call(this, body, ...args);
+    };
+  }
+  await visitTags(browser, async ({ note, guest, canvas, scene }) => {
+    const trigger = button(guest, 'Taille du post-it');
+    const shapes = guest.getByRole('group', { name: 'Forme du post-it', exact: true });
+    const side = Math.min(note.w, note.h);
+    const geometry = async () => {
+      const current = (await scene())[0];
+      return { shape: current.shape ?? null, w: current.w, h: current.h };
+    };
+    await trigger.press('Enter');
+    await expect(button(shapes, 'Rectangle')).toHaveAttribute('aria-pressed', 'true');
+    await button(shapes, 'Rond').press('Enter');
+    await expect.poll(geometry).toEqual({ shape: 'ellipse', w: side, h: side });
+    await expect(trigger).toBeFocused();
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await button(guest, 'Annuler').click();
+    await expect.poll(geometry).toEqual({ shape: note.shape ?? null, w: note.w, h: note.h });
+    await expect(button(guest, 'Rétablir')).toBeEnabled();
+    await button(guest, 'Rétablir').click();
+    await expect.poll(geometry).toEqual({ shape: 'ellipse', w: side, h: side });
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await canvas.press('Shift+F10');
+    await guest.getByRole('menuitem', { name: 'Forme du post-it', exact: true }).press('Enter');
+    await expect(button(shapes, 'Rectangle')).toBeFocused();
+    await expect(button(shapes, 'Rond')).toHaveAttribute('aria-pressed', 'true');
+    await button(shapes, 'Carré').press('Enter');
+    await expect.poll(geometry).toEqual({ shape: 'rounded-rectangle', w: side, h: side });
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await trigger.press('Enter');
+    armed = true;
+    await button(shapes, 'Rectangle').press('Enter');
+    const rectangle = { shape: 'rounded-rectangle', w: side * 188 / 160, h: side };
+    await expect.poll(geometry).toEqual(rectangle);
+    const retry = button(guest, 'Réessayer l’enregistrement');
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    expect(duplicate).toMatchObject({ operationId: committed.operationId, revision: committed.revision, duplicate: true, stickyGeometry: rectangle });
+    const box = await canvas.boundingBox();
+    await canvas.dblclick({ position: { x: box.width - 180, y: 120 } });
+    await guest.getByTestId('canvas-text-editor').press('Escape');
+    await expect.poll(async () => {
+      const created = (await scene())[1];
+      return created && { shape: created.shape ?? null, w: created.w, h: created.h };
+    }).toEqual({ shape: null, w: side * 188 / 160, h: side });
+  }, false, intercept);
+});
+
+test('round silhouette and the subsequent creation model work on a guest phone', async ({ browser }) => {
+  await visitTags(browser, async ({ note, guest, scene }) => {
+    const side = Math.min(note.w, note.h);
+    await button(guest, 'Taille du post-it').tap();
+    const shapes = guest.getByRole('group', { name: 'Forme du post-it', exact: true });
+    await expect.poll(async () => {
+      const box = await shapes.boundingBox();
+      return Boolean(box && box.x >= 0 && box.x + box.width <= 390);
+    }).toBe(true);
+    await button(shapes, 'Rond').tap();
+    await expect.poll(async () => (await scene())[0].shape).toBe('ellipse');
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await button(guest, 'Post-it').tap();
+    await button(guest.getByRole('group', { name: 'Créer un post-it', exact: true }), 'Post-it Menthe').tap();
+    await guest.getByTestId('canvas-text-editor').press('Escape');
+    await expect.poll(async () => {
+      const created = (await scene())[1];
+      return created && { shape: created.shape, w: created.w, h: created.h };
+    }).toEqual({ shape: 'ellipse', w: side, h: side });
+  }, true);
+});
+
+test('the exact silhouette bridge keeps its history but hides the new format choices', async ({ browser }) => {
+  test.skip(!process.env.MONAPP_VISITOR_COLOR_PREVIOUS_SERVER, 'Run against the exact V13 silhouette bridge.');
+  await visitTags(browser, async ({ database, boardId, note, guest, scene }) => {
+    await button(guest, 'Taille du post-it').press('Enter');
+    await expect(guest.getByRole('group', { name: 'Forme du post-it', exact: true })).toHaveCount(0);
+    await guest.keyboard.press('Escape');
+    seedAppearanceHistory(database.path, boardId, note, { shape: 'ellipse', w: 160, h: 160 }, 'shape');
+    await guest.reload();
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => (await scene())[0].shape ?? null).toBe(note.shape ?? null);
+    await expect(button(guest, 'Rétablir')).toBeEnabled();
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene())[0].shape).toBe('ellipse');
+  });
+});

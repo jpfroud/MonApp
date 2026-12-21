@@ -118,6 +118,25 @@
   border-top: 1px solid #e3eaf0;
 }
 
+.visitor-note-format {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+}
+.visitor-note-format legend { font-size: .8rem; font-weight: 650; }
+.selection-formatting .visitor-note-format .button {
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  padding: 5px;
+}
+@media (pointer: coarse) {
+  .selection-formatting .visitor-note-format .button { min-height: 40px; }
+}
 .visitor-note-size__form label,
 .visitor-note-text-style__panel label {
   display: grid;

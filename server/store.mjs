@@ -17,7 +17,7 @@ import { createWorkshopTools, hasWorkshopMixedTypes, initializeWorkshopTools, is
 import { createStickyReactions, stickyReactionsSchema } from './sticky-reactions.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStickyTagTarget, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStickyStrokeWidthValue, isVisitorStickyShapeValue, isVisitorStyledConnector,
-  visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags, visitorStickyTagsValues, visitorStickyStrokeValues, visitorStickyStrokeWidthValues, visitorStickyShape }
+  visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags, visitorStickyTagsValues, visitorStickyStrokeValues, visitorStickyStrokeWidthValues, visitorStickyShape, visitorStickyShapeValues }
   from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
@@ -2359,6 +2359,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (prior !== values.expected.strokeWidth) throw new RequestError(409, 'visitor_note_changed', 'L’épaisseur du contour a changé.');
       if (prior === values.patch.strokeWidth) throw invalid('L’épaisseur est déjà à jour.');
       return commitVisitorScene(session, { id, kind: 'update', objectId, patch: values.patch }, expectedCreatedRevision, { strokeWidth: prior }, 'strokeWidth');
+    }
+    if (stickyAppearanceField === 'shape') {
+      const object = readVisitorStickyTagTarget(boardId, objectId, expectedCreatedRevision, 'shape');
+      const values = visitorStickyShapeValues(expected, patch);
+      const prior = visitorStickyShape(object);
+      if (signature(prior) !== signature(values.expected)) throw new RequestError(409, 'visitor_note_changed', 'Le format du post-it a changé.');
+      if (signature(prior) === signature(values.patch)) throw invalid('Le format est déjà à jour.');
+      return commitVisitorScene(session, { id, kind: 'update', objectId, patch: values.patch }, expectedCreatedRevision, prior, 'shape');
     }
     if (request.kind === 'delete' && request.removeNote === true) return removeVisitorNote(session, id, objectId, expectedCreatedRevision);
     if (connectorField) {

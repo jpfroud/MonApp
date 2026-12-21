@@ -3,7 +3,7 @@ import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { CanvasNoteGeneration, CanvasNoteGeometry, CanvasNoteObservation, CanvasNoteResizeObservation, CanvasNoteResizeTarget } from './Canvas';
 import { canonicalFillColor, objectBodyFill, textStyle } from './canvas-object-style';
 import { isGridArea } from './grid-area';
-import { nextStickyX } from './sticky-appearance';
+import { nextStickyX, stickyFormatPatch, type StickyFormat } from './sticky-appearance';
 import { applyOperation, type BoardNoteTextStylePatch, type BoardObject, type BoardOperation, type CanvasProps,
   type CanvasRichTextResult, type StickyGeometry } from './model';
 import { visitorConnectorObject } from './visitor-connector';
@@ -16,8 +16,8 @@ import type { VisitorLiveConnection } from './use-visitor-live';
 type NoteFields = { text: string } | { x: number; y: number };
 type ColorFields = { color: string | null; fill: string | null };
 type ShapeColorExpected = { fill: string | null } | { stroke: string | null };
-type NoteExpected = NoteFields | ColorFields | ShapeColorExpected | CanvasNoteGeometry | BoardNoteTextStylePatch | { tags: string[] | null } | { stroke: string | null } | { strokeWidth: number | null };
-type NotePatch = NoteFields | { color: string } | { fill: string } | { stroke: string } | CanvasNoteGeometry | BoardNoteTextStylePatch | { tags: string[] } | { strokeWidth: number };
+type NoteExpected = NoteFields | ColorFields | ShapeColorExpected | CanvasNoteGeometry | BoardNoteTextStylePatch | { tags: string[] | null } | { stroke: string | null } | { strokeWidth: number | null } | StickyShapeGeometry;
+type NotePatch = NoteFields | { color: string } | { fill: string } | { stroke: string } | CanvasNoteGeometry | BoardNoteTextStylePatch | { tags: string[] } | { strokeWidth: number } | StickyShapeGeometry;
 type NoteStyleCapability = 'noteColor' | 'noteTextStyle' | 'freeTextStyle';
 type NoteStyleTarget = { id: string; scope: string; generation: CanvasNoteGeneration; connectionEpoch: symbol; objectType?: 'text' };
 type NoteColorTarget = NoteStyleTarget & { colors: { color: string | null; fill: string | null } };
@@ -34,12 +34,12 @@ type VisitorCreation = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'> &
     | { type: VisitorBasicShapeType; stroke: string; fill: string; shape?: BoardObject['shape'] }
     | { type: 'pen'; points: NonNullable<BoardObject['points']>; color: string; strokeWidth: number });
 type VisitorCommandTarget = { objectType?: VisitorObjectType; freeTextStyle?: true; shapeColor?: VisitorShapeColor; connectorField?: VisitorConnectorField; removeNote?: true; stickyAppearanceField?: 'tags' | 'stroke' | 'strokeWidth' | 'shape' };
-type NegotiatedCapability = 'freeText' | 'freeTextStyle' | 'basicShapes' | 'shapeColors' | 'connectors' | 'connectorStyles' | 'noteRemoval' | 'pen' | 'roundNotes' | 'stickyTagsHistory' | 'stickyTags' | 'stickyStrokeHistory' | 'stickyStroke' | 'stickyStrokeWidthHistory' | 'stickyStrokeWidth' | 'stickyShapeHistory';
+type NegotiatedCapability = 'freeText' | 'freeTextStyle' | 'basicShapes' | 'shapeColors' | 'connectors' | 'connectorStyles' | 'noteRemoval' | 'pen' | 'roundNotes' | 'stickyTagsHistory' | 'stickyTags' | 'stickyStrokeHistory' | 'stickyStroke' | 'stickyStrokeWidthHistory' | 'stickyStrokeWidth' | 'stickyShapeHistory' | 'stickyShape';
 type NoteCommand = { id: string; kind: 'create'; object: VisitorCreation }
   | ({ id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch } & VisitorCommandTarget);
 type RichTextCommand = { id: string; kind: 'rich-text'; objectId: string; expectedCreatedRevision: number;
   observedRevision: number; expectedText: string | null; text: string | null; textFormat: BoardLabelTextFormat | null; objectType?: 'text' };
-type StickyShapeGeometry = { shape: 'rectangle' | 'rounded-rectangle' | 'ellipse' | null; w: number; h: number };
+export type StickyShapeGeometry = { shape: 'rectangle' | 'rounded-rectangle' | 'ellipse' | null; w: number; h: number };
 type NoteReceipt = { operationId: string; objectId: string; createdRevision: number; revision: number; stickyGeometry?: StickyShapeGeometry };
 type LocalCreation = Exclude<CanvasNoteGeneration, number>;
 type PendingOperation = { scope: string; receipt?: NoteReceipt; uncertain?: true; roundCreation?: true } & VisitorCommandTarget;
@@ -122,7 +122,7 @@ function commandCapability({ objectType, freeTextStyle, shapeColor, connectorFie
   if (stickyAppearanceField === 'tags') return kind === 'note' ? 'stickyTags' : 'stickyTagsHistory';
   if (stickyAppearanceField === 'stroke') return kind === 'note' ? 'stickyStroke' : 'stickyStrokeHistory';
   if (stickyAppearanceField === 'strokeWidth') return kind === 'note' ? 'stickyStrokeWidth' : 'stickyStrokeWidthHistory';
-  if (stickyAppearanceField === 'shape') return 'stickyShapeHistory';
+  if (stickyAppearanceField === 'shape') return kind === 'note' ? 'stickyShape' : 'stickyShapeHistory';
   if (freeTextStyle) return 'freeTextStyle';
   if (removeNote) return 'noteRemoval';
   if (connectorField) return 'connectorStyles';
@@ -138,6 +138,8 @@ function pendingCapability(entry: Pending, snapshot: VisitorSnapshot | null) {
       && !hasCapability(snapshot, 'stickyStroke')) return 'stickyStrokeHistory';
   if (entry.kind === 'note' && entry.stickyAppearanceField === 'strokeWidth' && entry.command?.kind === 'update'
       && !hasCapability(snapshot, 'stickyStrokeWidth')) return 'stickyStrokeWidthHistory';
+  if (entry.kind === 'note' && entry.stickyAppearanceField === 'shape' && entry.command?.kind === 'update'
+      && !hasCapability(snapshot, 'stickyShape')) return 'stickyShapeHistory';
   return commandCapability(entry);
 }
 
@@ -241,7 +243,7 @@ function projections(snapshot: VisitorSnapshot | null, entries: Pending[], resol
       const sameIncarnation = resolvedGeneration !== undefined && resolvedGeneration === permissions.get(entry.objectId)
         || generation === local.get(entry.objectId);
       if (!sameIncarnation || Object.entries(values).some(([field, value]) => {
-        const key = field as 'text' | keyof CanvasNoteGeometry | keyof BoardNoteTextStylePatch | 'color' | 'fill' | 'stroke';
+        const key = field as 'text' | keyof CanvasNoteGeometry | keyof BoardNoteTextStylePatch | 'color' | 'fill' | 'stroke' | 'strokeWidth' | 'shape';
         return (current[key] ?? (key === 'text' ? '' : null)) !== value;
       })) continue;
     } else continue;
@@ -677,6 +679,34 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       original: { generation: target.generation, values: { strokeWidth: target.before }, patch } });
   }
 
+  function stickyShapeTarget(id: string): (VisitorStickyAppearanceTarget & { before: StickyShapeGeometry }) | undefined {
+    if (!freshCapability(snapshot, connection, snapshotRead, 'stickyShape') || !connection) return;
+    const permission = snapshot?.contribution?.notes.find(note => note.id === id && note.shapeWritable);
+    const object = snapshot?.objects.find(item => item.id === id);
+    if (!permission || !object) return;
+    const shape = object.shape ?? null;
+    if (shape !== null && shape !== 'rectangle' && shape !== 'rounded-rectangle' && shape !== 'ellipse') return;
+    return { id, scope: connection.scope, generation: permission.createdRevision, connectionEpoch: connection.epoch,
+      before: { shape, w: object.w, h: object.h } };
+  }
+
+  function changeStickyShape(target: VisitorStickyAppearanceTarget, before: StickyShapeGeometry, format: StickyFormat) {
+    const state = runtime.current;
+    if (writeScope() !== target.scope || state.connection?.epoch !== target.connectionEpoch || !canWriteCapability('stickyShape')
+      || !state.snapshot?.contribution?.notes.some(note => note.id === target.id && note.createdRevision === target.generation && note.shapeWritable)
+      || state.entries.some(entry => entry.kind !== 'history' && entry.objectId === target.id)) return false;
+    const current = state.snapshot.objects.find(object => object.id === target.id && object.type === 'sticky' && !object.locked && !object.groupId);
+    if (!current || (current.shape ?? null) !== before.shape || current.w !== before.w || current.h !== before.h) return false;
+    const proposed = stickyFormatPatch(current, format);
+    const patch: StickyShapeGeometry = { shape: format === 'round' ? 'ellipse' : 'rounded-rectangle',
+      w: proposed.w ?? current.w, h: proposed.h ?? current.h };
+    if (patch.w > 1e6 || patch.h > 1e6) return false;
+    if (before.shape === patch.shape && before.w === patch.w && before.h === patch.h) return true;
+    const operation = { id: crypto.randomUUID(), kind: 'update' as const, objectId: target.id, patch };
+    return enqueue({ kind: 'note', operation, objectId: target.id, scope: target.scope, stickyAppearanceField: 'shape',
+      original: { generation: target.generation, values: before, patch } });
+  }
+
   function resizeTarget(id: string): CanvasNoteResizeTarget | undefined {
     if (snapshot?.contribution?.noteResize !== true || !connection || snapshotRead?.scope !== connection.scope
       || snapshotRead.connectionEpoch !== connection.epoch) return;
@@ -816,7 +846,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       && error.status === 409 && error.code === 'visitor_note_changed' ? Object.keys(entry.original.patch)[0] : undefined;
     const freeTextStyleUnavailable = entry.freeTextStyle && error.code === 'visitor_free_text_style_unavailable';
     const appearanceConflict = entry.stickyAppearanceField && (error.status === 403 || error.code === 'visitor_note_changed'
-      || error.code === 'visitor_note_tags_unavailable' || error.code === 'visitor_note_stroke_unavailable');
+      || error.code === 'visitor_note_tags_unavailable' || error.code === 'visitor_note_stroke_unavailable' || error.code === 'visitor_note_shape_unavailable');
     const rejected = state.entries.filter(item => item.kind !== 'history' && item.objectId === entry.objectId && !item.receipt
       && (!shapeValueConflict || (item.objectType === entry.objectType && item.shapeColor === entry.shapeColor))
       && (!freeTextStyleConflict || item.kind === 'note' && item.freeTextStyle && item.original && Object.hasOwn(item.original.patch, freeTextStyleConflict))
@@ -831,6 +861,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const conflict = error.status === 404 || (error.status === 409 && error.code !== 'visitor_private_workshop');
     for (const item of rejected) if (item.kind === 'rich-text') item.complete(conflict ? 'conflict' : false);
     setNotice(appearanceConflict ? (entry.stickyAppearanceField === 'tags' ? 'Les étiquettes ont changé. Vérifiez la note avant de réessayer.'
+        : entry.stickyAppearanceField === 'shape' ? 'Le format a changé. Vérifiez la note avant de réessayer.'
         : 'Le contour a changé. Vérifiez la note avant de réessayer.')
       : entry.kind === 'connector-style' && error.code !== 'visitor_private_workshop'
         ? 'Le réglage du connecteur n’a pas été enregistré. Sélectionnez sa version actuelle pour reprendre.'
@@ -911,6 +942,12 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       if (stickyAppearanceField === 'shape' && (!shapeGeometry || ![null, 'rectangle', 'rounded-rectangle', 'ellipse'].includes(shapeGeometry.shape)
         || ![shapeGeometry.w, shapeGeometry.h].every(dimension => Number.isFinite(dimension) && dimension >= 0 && dimension <= 1e6))) {
         throw new Error('Invalid sticky geometry receipt');
+      }
+      if (shapeGeometry && entry.kind === 'note' && entry.command.kind === 'update') {
+        const requested = entry.command.patch;
+        if (!('shape' in requested) || shapeGeometry.shape !== requested.shape || shapeGeometry.w !== requested.w || shapeGeometry.h !== requested.h) {
+          throw new Error('Invalid sticky geometry receipt');
+        }
       }
       entry.receipt = receipt;
       if (shapeGeometry && state.connection?.scope === entry.scope && state.snapshotRead?.scope === entry.scope
@@ -1009,6 +1046,8 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       ? 'Les réglages du connecteur ne sont plus disponibles.'
       : discarded.some(entry => entry.objectType === 'connector')
       ? 'Les extrémités ont changé ou la création de connecteurs est indisponible.'
+      : discarded.some(entry => entry.stickyAppearanceField === 'shape')
+      ? 'Le format n’est plus disponible.'
       : discarded.some(entry => entry.stickyAppearanceField === 'stroke' || entry.stickyAppearanceField === 'strokeWidth')
       ? 'Le contour n’est plus disponible.'
       : discarded.some(entry => entry.stickyAppearanceField === 'tags')
@@ -1113,7 +1152,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (capability === 'roundNotes') return roundNotesWritable;
     if (capability === 'pen') return penWritable;
     if (capability === 'freeTextStyle') return freeTextStyleWritable;
-    if (capability === 'stickyTagsHistory' || capability === 'stickyTags' || capability === 'stickyStrokeHistory' || capability === 'stickyStroke' || capability === 'stickyStrokeWidthHistory' || capability === 'stickyStrokeWidth' || capability === 'stickyShapeHistory') return writable && freshCapability(snapshot, connection, snapshotRead, capability);
+    if (capability === 'stickyTagsHistory' || capability === 'stickyTags' || capability === 'stickyStrokeHistory' || capability === 'stickyStroke' || capability === 'stickyStrokeWidthHistory' || capability === 'stickyStrokeWidth' || capability === 'stickyShapeHistory' || capability === 'stickyShape') return writable && freshCapability(snapshot, connection, snapshotRead, capability);
     return capability !== 'freeText' || freeTextWritable;
   }
   const retryEntry = entries.find(entry => !entry.receipt);
@@ -1123,7 +1162,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     connectorsAvailable, connectorsWritable, connectorAnchors, connect,
     connectorStylesAvailable, connectorStyleTarget, changeConnectorStyle, connectorDraft,
     preserveConnectorDraft: setConnectorDraft, clearConnectorDraft: () => setConnectorDraft(null),
-    noteRemovalAvailable, noteRemovalTarget, removeNote, stickyTagsTarget, stickyTagsPending, changeStickyTags, stickyStrokeTarget, changeStickyStroke, stickyStrokeWidthTarget, changeStickyStrokeWidth,
+    noteRemovalAvailable, noteRemovalTarget, removeNote, stickyTagsTarget, stickyTagsPending, changeStickyTags, stickyStrokeTarget, changeStickyStroke, stickyStrokeWidthTarget, changeStickyStrokeWidth, stickyShapeTarget, changeStickyShape,
     penAvailable, penWritable, roundNotesWritable,
     history, historyAction, canUndo: canUseHistory && Boolean(history?.undo) && capabilityReady(commandCapability(historyTarget(snapshot, 'undo'))),
     canRedo: canUseHistory && Boolean(history?.redo) && capabilityReady(commandCapability(historyTarget(snapshot, 'redo'))),

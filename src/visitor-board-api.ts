@@ -12,6 +12,7 @@ export interface VisitorNotePermission {
   tagsWritable?: true;
   strokeWritable?: true;
   strokeWidthWritable?: true;
+  shapeWritable?: true;
 }
 
 export interface VisitorNoteComment {
@@ -77,6 +78,7 @@ export interface VisitorSnapshot {
     stickyStrokeHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyStrokeWidthHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyShapeHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };
+    stickyShape?: true;
     stickyStrokeWidth?: true;
     stickyStroke?: true;
     stickyTags?: true;

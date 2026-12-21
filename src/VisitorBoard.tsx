@@ -13,14 +13,14 @@ import VisitorConnectorPicker from './VisitorConnectorPicker';
 import VisitorConnectorStyleActions from './VisitorConnectorStyleActions';
 import StickyTags from './StickyTags';
 import { stickyTagKey } from './sticky-tags';
-import { stickyBorderInk } from './sticky-appearance';
+import { stickyBorderInk, type StickyFormat } from './sticky-appearance';
 import VisitorNoteSize from './VisitorNoteSize';
 import { stickyFormat } from './sticky-appearance';
 import VisitorNoteTextStyle from './VisitorNoteTextStyle';
 import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from './VisitorNoteComments';
 import VisitorShapeActions from './VisitorShapeActions';
 import { useVisitorLive, type VisitorLiveConnection } from './use-visitor-live';
-import { useVisitorNotes, type VisitorNoteRemovalTarget } from './use-visitor-notes';
+import { useVisitorNotes, type VisitorNoteRemovalTarget, type StickyShapeGeometry } from './use-visitor-notes';
 import { applyVisitorProjection, type VisitorProjectionDelta } from './visitor-projection';
 import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
   type UnchangedVisitorSnapshot, type VisitorBasicShapeType, type VisitorConnectorStyleTarget, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
@@ -143,14 +143,14 @@ function VisitorStrokeWidthControl({ value, disabled, choose }: { value: number;
 }
 
 function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor, colorEpoch, resize, textEpoch, changeTextStyle, remove, restoreFocus, effectiveInk,
-  openSize, openText, openTags, changeTags, tagsPending, availableTags, chooseStroke, strokeEpoch, chooseStrokeWidth, strokeWidthEpoch }: {
+  openSize, openText, openTags, changeTags, tagsPending, availableTags, chooseStroke, strokeEpoch, chooseStrokeWidth, strokeWidthEpoch, shape, changeFormat }: {
   note: BoardObject;
   format?: BoardLabelTextFormat;
   effectiveInk?: string;
   disabled: boolean;
   group: (element: HTMLDivElement | null) => void;
   epoch?: symbol;
-  openSize: Ref<() => void>;
+  openSize: Ref<(focusFormat?: boolean) => void>;
   openText: Ref<() => void>;
   openTags: Ref<() => void>;
   changeTags?: (next: string[], expected: string[], accept?: () => void) => boolean;
@@ -163,6 +163,8 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
   chooseStrokeWidth?: (width: number) => boolean;
   strokeWidthEpoch?: symbol;
   resize?: ComponentProps<typeof VisitorNoteSize>['resize'];
+  shape?: StickyShapeGeometry;
+  changeFormat?: (before: StickyShapeGeometry, format: StickyFormat) => boolean;
   textEpoch?: symbol;
   changeTextStyle?: (change: VisitorNoteTextStyleChange) => boolean;
   remove?: () => void;
@@ -260,7 +262,7 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
           if (colorSource.width?.choose(width)) closeColor();
           else setColorFeedback('L’épaisseur a changé. Fermez puis rouvrez la palette.');
         }}/> : undefined}/>}
-    {resize && <VisitorNoteSize geometry={{ x: note.x, y: note.y, w: note.w, h: note.h }} format={stickyFormat(note)} disabled={disabled} open={panel === 'size'}
+    {resize && <VisitorNoteSize geometry={{ x: note.x, y: note.y, w: note.w, h: note.h }} format={stickyFormat(note)} shape={shape} changeFormat={changeFormat} disabled={disabled} open={panel === 'size'}
       openFromMenu={openSize} onOpen={open => setPanel(open ? 'size' : undefined)} resize={resize}/>}
     {changeTextStyle && textEpoch && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'} epoch={textEpoch} effectiveInk={effectiveInk}
       openFromMenu={openText} onOpen={open => setPanel(open ? 'text' : undefined)} update={changeTextStyle} restoreFocus={restoreFocus}/>}
@@ -341,7 +343,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const connectorPickerTrigger = useRef<HTMLButtonElement>(null);
   const commentRetryUntil = useRef(0);
   const selectionActionsGroup = useRef<HTMLDivElement>(null);
-  const openNoteSize = useRef<() => void>(null);
+  const openNoteSize = useRef<(focusFormat?: boolean) => void>(null);
   const openNoteText = useRef<() => void>(null);
   const openNoteTags = useRef<() => void>(null);
   const selectionActionsFocus = useRef<CanvasSelectionFocusRequest | null>(null);
@@ -460,11 +462,12 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     const tagTarget = sticky && selectedNote ? notes.stickyTagsTarget(selectedNote.id) : undefined;
     const strokeTarget = sticky && selectedNote ? notes.stickyStrokeTarget(selectedNote.id) : undefined;
     const strokeWidthTarget = sticky && selectedNote ? notes.stickyStrokeWidthTarget(selectedNote.id) : undefined;
-    return { selectedNote, colorTarget, resizeTarget, textTarget, removalTarget, tagTarget, strokeTarget, strokeWidthTarget,
-      formattingTarget: resizeTarget ?? colorTarget ?? textTarget ?? tagTarget ?? strokeTarget ?? strokeWidthTarget };
+    const stickyFormatTarget = sticky && selectedNote ? notes.stickyShapeTarget(selectedNote.id) : undefined;
+    return { selectedNote, colorTarget, resizeTarget, textTarget, removalTarget, tagTarget, strokeTarget, strokeWidthTarget, stickyFormatTarget,
+      formattingTarget: resizeTarget ?? colorTarget ?? textTarget ?? tagTarget ?? strokeTarget ?? strokeWidthTarget ?? stickyFormatTarget };
   }
 
-  const { selectedNote, colorTarget, resizeTarget, textTarget, removalTarget, tagTarget, strokeTarget, strokeWidthTarget, formattingTarget } =
+  const { selectedNote, colorTarget, resizeTarget, textTarget, removalTarget, tagTarget, strokeTarget, strokeWidthTarget, stickyFormatTarget, formattingTarget } =
     noteTargets(tool === 'select' && selectedIds.length === 1 ? selectedIds[0] : undefined);
   const menuComment = noteMenu?.comment;
   const currentMenuComment = menuComment && currentCommentTarget(snapshot, connection, snapshotRead, menuComment.objectId);
@@ -483,7 +486,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     && formattingTarget.scope === menuFormatting.scope && connectionEpoch === menuFormatting.epoch
     && formattingTarget.generation === menuFormatting.generation;
 
-  function openFormatting(command: 'text' | 'size' | 'color' | 'tags' | 'stroke') {
+  function openFormatting(command: 'text' | 'size' | 'color' | 'tags' | 'stroke' | 'shape') {
     const group = selectionActionsGroup.current;
     const toolbar = group?.closest('.monapp-canvas__selection-toolbar');
     if (!group || !toolbar || !menuFormatting) return;
@@ -491,7 +494,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       if (selectionActionsGroup.current !== group || readyEpoch.current !== menuFormatting.epoch
         || !toolbar.hasAttribute('data-positioned')) return;
       if (command === 'text') openNoteText.current?.();
-      else if (command === 'size') openNoteSize.current?.();
+      else if (command === 'size' || command === 'shape') openNoteSize.current?.(command === 'shape');
       else if (command === 'tags') openNoteTags.current?.();
       else focusNoteColor(command);
     };
@@ -920,6 +923,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       strokeEpoch={strokeTarget?.connectionEpoch} chooseStroke={strokeTarget ? color => notes.changeStickyStroke(strokeTarget, color) : undefined}
       strokeWidthEpoch={strokeWidthTarget?.connectionEpoch} chooseStrokeWidth={strokeWidthTarget ? width => notes.changeStickyStrokeWidth(strokeWidthTarget, width) : undefined}
       resize={resizeTarget ? (before, after) => notes.resize({ ...resizeTarget, geometry: before }, after) : undefined}
+      shape={stickyFormatTarget?.before} changeFormat={stickyFormatTarget ? (before, format) => notes.changeStickyShape(stickyFormatTarget, before, format) : undefined}
       textEpoch={textTarget?.connectionEpoch} changeTextStyle={textTarget ? change => notes.changeTextStyle(textTarget, change) : undefined}
       remove={removalTarget ? () => { if (notes.removeNote(removalTarget)) focusCanvas(); } : undefined}/>;
     return <div className="visitor-board">
@@ -1061,6 +1065,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
               run: () => openFormatting('size') }] : []),
             ...(formattingAction && colorTarget ? [{ label: 'Couleur du post-it', icon: <Palette aria-hidden="true" size={16}/>,
               run: () => openFormatting('color') }] : []),
+            ...(formattingAction && stickyFormatTarget && resizeTarget ? [{ label: 'Forme du post-it', icon: <Shapes aria-hidden="true" size={16}/>,
+              run: () => openFormatting('shape') }] : []),
             ...(formattingAction && strokeTarget ? [{ label: 'Couleur du contour', icon: <RectangleHorizontal aria-hidden="true" size={16}/>,
               run: () => openFormatting('stroke') }] : []),
             ...(formattingAction && tagTarget ? [{ label: 'Étiquettes du post-it', icon: <Tag aria-hidden="true" size={16}/>,

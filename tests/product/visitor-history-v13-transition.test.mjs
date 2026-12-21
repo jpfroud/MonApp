@@ -749,7 +749,11 @@ test('the sticky silhouette bridge restores implicit shape and dimensions and fe
   const duplicate = write(second, command);
   assert.equal(duplicate.duplicate, true);
   assert.deepEqual(duplicate.stickyGeometry, round);
-  assert.throws(() => write(second, { ...command, id: randomUUID() }), { code: 'visitor_note_shape_unavailable' });
+  const bridgePath = process.env.MONAPP_VISITOR_SHAPE_BRIDGE_STORE;
+  if (bridgePath) {
+    const old = f.openStore((await import(pathToFileURL(bridgePath).href)).createStore);
+    assert.throws(() => write(old, { ...command, id: randomUUID() }), { code: 'visitor_note_shape_unavailable' });
+  }
   assert.throws(() => write(second, { ...command, patch: { shape: 'rounded-rectangle', w: 160, h: 160 } }), { code: 'visitor_operation_conflict' });
   const scope = f.state(first).draftScope;
   first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { x: 30 } }, scope);
@@ -782,4 +786,54 @@ test('a later member silhouette conflicts with a previous visitor resize even if
   format('rounded-rectangle', 180, 160, 'ellipse', 160, 160);
   assert.throws(() => f.write(second, { id: randomUUID(), kind: 'undo', targetOperationId: resize.operationId }), { code: 'visitor_history_conflict' });
   assert.equal(f.state(first).objects[0].w, 180);
+});
+
+const exactShapeBridge = process.env.MONAPP_VISITOR_SHAPE_BRIDGE_STORE;
+test('visitor silhouette placement is CAS checked, reports its geometry, and survives the exact replay bridge', { skip: !exactShapeBridge }, async t => {
+  const { createStore: replayBridge } = await import(pathToFileURL(exactShapeBridge).href);
+  const f = await fixture(t);
+  const { first, second, owner, board, note, created } = f;
+  const caps = { stickyShapeHistory: true, stickyShape: true };
+  const decode = value => visitorNoteOperation(value, ...Array(15).fill(false), true, true);
+  const format = (expected, patch) => decode({ id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedCreatedRevision: created.createdRevision, stickyAppearanceField: 'shape', expected, patch });
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  const rectangle = { shape: null, w: 188, h: 160 };
+  const round = { shape: 'ellipse', w: 160, h: 160 };
+  const square = { shape: 'rounded-rectangle', w: 160, h: 160 };
+  const change = format(rectangle, round);
+  assert.throws(() => write(first, change), { code: 'visitor_note_shape_unavailable' });
+  assert.throws(() => format(rectangle, { shape: 'ellipse', w: 180, h: 160 }));
+  installVisitorHistoryV13Migration(f.db);
+  const projection = tagSnapshot(f, first, caps).snapshot;
+  assert.equal(projection.contribution.stickyShape, true);
+  assert.equal(projection.contribution.notes[0].shapeWritable, true);
+  const placed = write(first, change);
+  assert.deepEqual(placed.stickyGeometry, round);
+  assert.deepEqual(write(second, change).stickyGeometry, round);
+  assert.throws(() => write(second, format(rectangle, square)), { code: 'visitor_note_changed' });
+  assert.throws(() => write(second, { ...format(round, square), expectedCreatedRevision: created.createdRevision + 1 }), { code: 'object_replaced' });
+  const old = f.openStore(replayBridge);
+  assert.equal(old.isDatabaseReady(), true);
+  assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyShape, undefined);
+  const repeated = write(old, change);
+  assert.equal(repeated.duplicate, true);
+  assert.deepEqual(repeated.stickyGeometry, round);
+  assert.throws(() => write(old, format(round, square)), { code: 'visitor_note_shape_unavailable' });
+  const scope = f.state(first).draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: true } }, scope);
+  assert.throws(() => write(second, format(round, square)), { code: 'visitor_note_shape_unavailable' });
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: false, x: 21 } }, scope);
+  const history = (kind, target = placed.operationId) => decode({ id: randomUUID(), kind, targetOperationId: target, stickyAppearanceField: 'shape' });
+  const undone = write(old, history('undo'));
+  assert.deepEqual(undone.stickyGeometry, rectangle);
+  assert.equal(Object.hasOwn(f.state(first).objects[0], 'shape'), false);
+  assert.equal(f.state(first).objects[0].x, 21);
+  assert.deepEqual(write(second, history('redo')).stickyGeometry, round);
+  const squared = write(first, format(round, square));
+  assert.deepEqual(squared.stickyGeometry, square);
+  assert.deepEqual(write(old, history('undo', squared.operationId)).stickyGeometry, round);
 });
