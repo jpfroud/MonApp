@@ -22,7 +22,7 @@ function base() {
   const values = {
     IMAGE_REPOSITORY: 'registry.invalid/recette/canevif', IMAGE_SHA256: 'a'.repeat(64),
     ROUTE_HOST: 'canevif.example.test', STORAGE_CLASS: 'qualification-local', DATA_SIZE: '10Gi',
-    TRUSTED_PROXY_IPS: '', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1', MONAPP_VISITOR_HISTORY_V13_STYLES: '0',
+    TRUSTED_PROXY_IPS: '', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1', MONAPP_VISITOR_HISTORY_V13_STYLES: '0', MONAPP_MIND_MAP_BRANCH_STYLES: '0',
   };
   const { objects } = JSON.parse(template.replace(/\$\{([A-Z_0-9]+)\}/gu, (_, name) => values[name]));
   return { apiVersion: 'v1', kind: 'List', metadata: {}, items: objects };

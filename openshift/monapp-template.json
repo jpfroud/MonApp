@@ -39,6 +39,11 @@
       "value": "0"
     },
     {
+      "name": "MONAPP_MIND_MAP_BRANCH_STYLES",
+      "description": "Laisser 0 pendant la mise à jour. Mettre 1 après retrait des versions incompatibles pour activer le style des liaisons de carte mentale.",
+      "value": "0"
+    },
+    {
       "name": "STORAGE_CLASS",
       "description": "Classe de stockage bloc qui fournit un système de fichiers POSIX compatible avec SQLite WAL et le fsGroup du projet.",
       "required": true
@@ -185,6 +190,10 @@
                   {
                     "name": "MONAPP_VISITOR_HISTORY_V13_STYLES",
                     "value": "${MONAPP_VISITOR_HISTORY_V13_STYLES}"
+                  },
+                  {
+                    "name": "MONAPP_MIND_MAP_BRANCH_STYLES",
+                    "value": "${MONAPP_MIND_MAP_BRANCH_STYLES}"
                   },
                   {
                     "name": "MONAPP_TRUSTED_PROXY_IPS",

@@ -26,7 +26,7 @@ function base(visitorLinks = '0', visitorContribution = '0') {
   const [IMAGE_REPOSITORY, IMAGE_SHA256] = appImage.split('@sha256:');
   const parameters = { IMAGE_REPOSITORY, IMAGE_SHA256, ROUTE_HOST: 'monapp.example.test',
     STORAGE_CLASS: 'qualification-local', TRUSTED_PROXY_IPS: '', DATA_SIZE: '10Gi',
-    MONAPP_VISITOR_LINKS: visitorLinks, MONAPP_VISITOR_CONTRIBUTION: visitorContribution, MONAPP_VISITOR_HISTORY_V13_STYLES: '0' };
+    MONAPP_VISITOR_LINKS: visitorLinks, MONAPP_VISITOR_CONTRIBUTION: visitorContribution, MONAPP_VISITOR_HISTORY_V13_STYLES: '0', MONAPP_MIND_MAP_BRANCH_STYLES: '0' };
   const { objects } = JSON.parse(template.replace(/\$\{([A-Z_0-9]+)\}/gu, (_, name) => {
     assert(Object.hasOwn(parameters, name));
     return parameters[name];
@@ -46,14 +46,17 @@ test('the group-call renderer preserves both visitor opt-ins and accepts legacy 
       { name: links, value: linkValue }, { name: contribution, value: contributionValue },
     ]);
   }
-  const styles = 'MONAPP_VISITOR_HISTORY_V13_STYLES';
-  const activated = base('1', '1');
-  pod(activated).containers[0].env.find(entry => entry.name === styles).value = '1';
-  assert.equal(pod(renderGroupCalls(activated, options)).containers[0].env.find(entry => entry.name === styles).value, '1');
-  const malformed = base('1', '1');
-  pod(malformed).containers[0].env.find(entry => entry.name === styles).value = 'enabled';
-  assert.throws(() => renderGroupCalls(malformed, options), /Configuration MonApp/u);
-  for (const absent of [[contribution], [links, contribution, styles]]) {
+  const styleFlags = ['MONAPP_VISITOR_HISTORY_V13_STYLES', 'MONAPP_MIND_MAP_BRANCH_STYLES'];
+  for (const styles of styleFlags) {
+    const activated = base('1', '1');
+    const entry = pod(activated).containers[0].env.find(entry => entry.name === styles);
+    assert.equal(entry.value, '0');
+    entry.value = '1';
+    assert.equal(pod(renderGroupCalls(activated, options)).containers[0].env.find(entry => entry.name === styles).value, '1');
+    entry.value = 'enabled';
+    assert.throws(() => renderGroupCalls(activated, options), /Configuration MonApp/u);
+  }
+  for (const absent of [[contribution], [links, contribution, ...styleFlags]]) {
     const legacy = base('1');
     const app = pod(legacy).containers[0];
     app.env = app.env.filter(entry => !absent.includes(entry.name));

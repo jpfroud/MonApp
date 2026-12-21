@@ -73,16 +73,19 @@ function validateBase(resources) {
   const visitorLinks = Array.isArray(app.env) && app.env.find(entry => entry?.name === 'MONAPP_VISITOR_LINKS');
   const visitorContribution = Array.isArray(app.env) && app.env.find(entry => entry?.name === 'MONAPP_VISITOR_CONTRIBUTION');
   const visitorStyles = Array.isArray(app.env) && app.env.find(entry => entry?.name === 'MONAPP_VISITOR_HISTORY_V13_STYLES');
+  const mindMapStyles = Array.isArray(app.env) && app.env.find(entry => entry?.name === 'MONAPP_MIND_MAP_BRANCH_STYLES');
   const expectedEnv = {
     ...baseEnv, MONAPP_PUBLIC_ORIGIN: 'https://' + route.host, MONAPP_TRUSTED_PROXY_IPS: undefined,
     ...(visitorLinks && { MONAPP_VISITOR_LINKS: undefined }),
     ...(visitorContribution && { MONAPP_VISITOR_CONTRIBUTION: undefined }),
     ...(visitorStyles && { MONAPP_VISITOR_HISTORY_V13_STYLES: undefined }),
+    ...(mindMapStyles && { MONAPP_MIND_MAP_BRANCH_STYLES: undefined }),
   };
   requireShape(Array.isArray(app.env) && app.env.length === Object.keys(expectedEnv).length
     && (!visitorLinks || ['0', '1'].includes(visitorLinks.value))
     && (!visitorContribution || ['0', '1'].includes(visitorContribution.value))
     && (!visitorStyles || ['0', '1'].includes(visitorStyles.value))
+    && (!mindMapStyles || ['0', '1'].includes(mindMapStyles.value))
     && new Set(app.env.map(entry => entry?.name)).size === app.env.length
     && app.env.every(entry => entry && Object.hasOwn(expectedEnv, entry.name) && typeof entry.value === 'string'
       && entry.valueFrom === undefined && (expectedEnv[entry.name] === undefined || entry.value === expectedEnv[entry.name])),

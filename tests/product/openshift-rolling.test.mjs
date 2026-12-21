@@ -20,20 +20,26 @@ function base() {
   const values = {
     IMAGE_REPOSITORY: 'registry.invalid/recette/canevif', IMAGE_SHA256: 'a'.repeat(64),
     ROUTE_HOST: routeHost, STORAGE_CLASS: 'qualification-local', DATA_SIZE: '10Gi',
-    TRUSTED_PROXY_IPS: '', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1', MONAPP_VISITOR_HISTORY_V13_STYLES: '0',
+    TRUSTED_PROXY_IPS: '', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1', MONAPP_VISITOR_HISTORY_V13_STYLES: '0', MONAPP_MIND_MAP_BRANCH_STYLES: '0',
   };
   const { objects } = JSON.parse(JSON.stringify(template), (_, value) => typeof value === 'string'
     ? value.replace(/\$\{([A-Z_0-9]+)\}/gu, (_, name) => values[name]) : value);
   return { apiVersion: 'v1', kind: 'List', metadata: {}, items: objects };
 }
 
-test('V13 appearance activation survives OIDC and rolling renderers', () => {
-  const input = base();
-  const flag = 'MONAPP_VISITOR_HISTORY_V13_STYLES';
-  app(input).env.find(entry => entry.name === flag).value = '1';
-  const withOidc = renderOidc(input, oidc);
-  const output = renderRolling(withOidc, { node, phase: 'bootstrap' });
-  assert.equal(app(output).env.find(entry => entry.name === flag).value, '1');
+test('appearance activation survives OIDC and rolling renderers', () => {
+  for (const flag of ['MONAPP_VISITOR_HISTORY_V13_STYLES', 'MONAPP_MIND_MAP_BRANCH_STYLES']) {
+    const input = base();
+    const entry = app(input).env.find(entry => entry.name === flag);
+    assert.equal(entry.value, '0');
+    entry.value = '1';
+    const withOidc = renderOidc(input, oidc);
+    const output = renderRolling(withOidc, { node, phase: 'bootstrap' });
+    assert.equal(app(output).env.find(entry => entry.name === flag).value, '1');
+    entry.value = 'invalid';
+    assert.throws(() => renderOidc(input, oidc));
+    assert.throws(() => renderRolling(input, { node, phase: 'bootstrap' }));
+  }
 });
 
 test('bootstrap pins one replica and enables rolling readiness under Recreate', () => {
