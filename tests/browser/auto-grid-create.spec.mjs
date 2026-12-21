@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showObjectProperties } from './support.mjs';
 
 const viewport = { width: 1440, height: 900 };
 const startView = { x: 360, y: 240, zoom: 1 };
@@ -58,7 +58,8 @@ test('a centered note shortcut obeys the grid layout and lock in the same path a
   const readGrid = async () => (await scene(page, boardId)).objects.find(item => item.gridArea?.version === 1);
   await expect.poll(readGrid).toMatchObject({ gridArea: { noteIds: [] } });
   const area = await readGrid();
-  await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
+  const initialProperties = await showObjectProperties(page, 'Disposition et position');
+  await expect(initialProperties.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
 
   await canvas.press('Control+Alt+KeyX');
   const field = editor(page);
@@ -75,7 +76,8 @@ test('a centered note shortcut obeys the grid layout and lock in the same path a
 
   await button(page, 'Rechercher').click();
   await page.locator('.outline-list').getByRole('button', { name: /^Zone en grille/ }).click();
-  await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
+  const gridProperties = await showObjectProperties(page, 'Disposition et position');
+  await expect(gridProperties.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
   const lock = page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
   await lock.click();
   await expect.poll(readGrid).toMatchObject({ locked: true });
@@ -145,7 +147,8 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     expect(await canvas.evaluate((surface, coord) => document.elementFromPoint(coord.x, coord.y) === surface, resizePoint)).toBe(true);
     await page.mouse.click(resizePoint.x, resizePoint.y);
     await openSelectionProperties(page, canvas);
-    const width = page.getByRole('spinbutton', { name: 'Largeur', exact: true });
+    const gridProperties = await showObjectProperties(page, 'Disposition et position');
+    const width = gridProperties.getByRole('spinbutton', { name: 'Largeur', exact: true });
     await expect(width).toHaveValue('420');
     await width.fill('320');
     await width.press('Tab');
