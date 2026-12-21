@@ -1,4 +1,12 @@
 # Plan actif et passage de relais
+## 21 décembre 2026 · Correctif du fond de texte et candidat de reprise
+
+Le second écart détecté dans le banc de 581f125 a été reproduit sur 23d428a en WebKit Linux : après un reçu confirmé, le fond du texte affichait encore la couleur précédente et une deuxième commande envoyait cette valeur obsolète, rejetée par le CAS serveur. Le témoin déterministe qui retient les callbacks de peinture échoue avant correction. `dd767c2` publie immédiatement la projection confirmée et garde le contrôle contre une valeur périmée; deux répétitions sur chacun des trois moteurs réussissent, avec les vérifications d’export et de concurrence inchangées. TypeScript, Vite et revue indépendante réussis. Le défaut de champ Largeur de grille était limité au banc : `2b11d9a` ouvre le groupe de propriétés prévu; 6/6 parcours réussissent avec les assertions préservées.
+
+Le candidat de recette `25660024d7f0a13184d99fd833bd1ca647c75614`, propre dans `D:/dev/Canevif-Fond-Recette-Finale`, incorpore ces deux commits par cherry-pick du 23d428a. Sa source privée a été poussée puis vérifiée sur [codex/canevif-essai-2566002](https://github.com/jpfroud/MonApp/tree/codex/canevif-essai-2566002). Aucun serveur, verrou de dépendances ou contrat de migration n’a changé depuis 23d428a. La qualification de l’image exacte démarre dans `.local/preversion-atelier/run-da3ef545b75e`. La recette produit exacte de 23d428a s’est terminée avec 1821 réussites, 30 conditionnels historiques et aucun échec. La nouvelle image doit passer sa propre qualification; le dernier paquet publié reste 2c14539. Consulter `.local/preversion-atelier/ETAT.md` pour les traces et les commandes de reprise. Aucun déploiement réel.
+
+La branche de développement a intégré les deux commits `d0e27bc`, `f883a3b`; le build intégré TypeScript et Vite passe et la recette fond/grille intégrée se poursuit. Le quota constaté reste de 52 %; finir les opérations en cours et sécuriser un point de reprise à 50 % sans ouvrir de nouveau lot.
+
 
 ## 21 décembre 2026 · Dernière recette intégrée et limite de publication
 
