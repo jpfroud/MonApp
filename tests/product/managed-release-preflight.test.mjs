@@ -8,9 +8,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkManagedRelease } from '../../scripts/managed-release-preflight.mjs';
-import { createStore, installStickyReactionCounterMigration, installVisitorHistoryV13Migration } from '../../server/store.mjs';
+import { createStore, installStickyReactionCompensationMigration, installStickyReactionCounterMigration, installVisitorHistoryV13Migration } from '../../server/store.mjs';
 import { restoreFacilitatorLocksV1 } from '../../server/facilitator-locks.mjs';
 import { stickyReactionCounterContract, stickyReactionCounterObjects } from '../../server/sticky-reaction-counter-schema.mjs';
+import { stickyReactionCompensationContract, stickyReactionCompensationObjects } from '../../server/sticky-reaction-compensation-schema.mjs';
 import { organizationSsoPolicySchema, organizationSsoProfileFingerprint } from '../../server/organization-sso-policy.mjs';
 
 const manifestName = '.local/build-record/sha256.txt';
@@ -179,6 +180,42 @@ test('a volume with reaction counters requires an exact attested counter bridge 
     db.exec(`DROP TRIGGER ${stickyReactionCounterObjects[1]}`);
   }
   assert.equal(inspectStopped().reason, 'sticky_reaction_counter_invalid');
+});
+
+test('a compensation volume requires an attested second bridge and the exact counter prerequisite', t => {
+  const f = fixture(t);
+  createStore(f.databasePath).close();
+  {
+    using db = new DatabaseSync(f.databasePath);
+    installStickyReactionCounterMigration(db);
+    installStickyReactionCompensationMigration(db);
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE');
+  }
+  const baseFiles = ['server/facilitator-locks.mjs', 'server/facilitator-lock-contract.mjs', 'scripts/prepare-facilitator-lock-return.mjs',
+    'scripts/managed-release-preflight.mjs', 'server/sticky-reaction-counter-schema.mjs', 'server/store.mjs'];
+  for (const file of baseFiles) f.write(file, file);
+  const manifestWith = files => f.manifest(files.map(file => digest(file) + '  ' + file).join('\n') + '\n');
+  const baseProfile = { sso: ssoRegistryV1, facilitatorLock: 'sqlite-v2', stickyReactionCounters: stickyReactionCounterContract };
+  const profile = { ...baseProfile, stickyReactionCompensation: stickyReactionCompensationContract };
+  const inspectStopped = () => f.inspect({ stoppedDatabaseSha256: digest(readFileSync(f.databasePath)) });
+  f.approve(manifestWith(baseFiles), { sso: ssoRegistryV1, facilitatorLock: 'sqlite-v2', stickyReactionCompensation: stickyReactionCompensationContract });
+  assert.equal(inspectStopped().reason, 'invalid_registry');
+  f.approve(manifestWith(baseFiles), baseProfile);
+  assert.equal(inspectStopped().reason, 'sticky_reaction_compensation_unsupported');
+  f.approve(manifestWith(baseFiles), profile);
+  assert.equal(inspectStopped().reason, 'sticky_reaction_compensation_contract_mismatch');
+  const file = 'server/sticky-reaction-compensation-schema.mjs';
+  f.write(file, file);
+  f.approve(manifestWith([...baseFiles, file]), profile);
+  assert.equal(f.inspect().reason, 'sticky_reaction_counter_offline_attestation_required');
+  const report = inspectStopped();
+  assert.equal(report.safe, true, JSON.stringify(report));
+  assert.equal(report.stickyReactionCompensationSchema, stickyReactionCompensationContract);
+  {
+    using db = new DatabaseSync(f.databasePath);
+    db.exec(`DROP TRIGGER ${stickyReactionCompensationObjects.at(-1)}`);
+  }
+  assert.equal(inspectStopped().reason, 'sticky_reaction_compensation_invalid');
 });
 
 test('the attested tags V13 bridge can read exact schemas while an older or incomplete profile is refused', t => {

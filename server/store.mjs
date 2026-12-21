@@ -11,6 +11,8 @@ import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { prepareCompetingWrites, visitorHistoryV13Table, visitorHistoryV13Trigger, visitorNoteHistoryV13Schema } from './visitor-note-history.mjs';
 import { stickyReactionCounterObjects, stickyReactionCounterSchema, stickyReactionCounterSchemaIncrement,
   stickyReactionIncarnationsCurrent } from './sticky-reaction-counter-schema.mjs';
+import { stickyReactionCompensationObjects, stickyReactionCompensationSchema, stickyReactionCompensationSchemaIncrement,
+  stickyReactionCompensationConsistent } from './sticky-reaction-compensation-schema.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
 import { createWorkshopTools, hasWorkshopMixedTypes, initializeWorkshopTools, isWorkshopCopySource,
   isWorkshopMixedCopySource, workshopToolRestriction } from './workshop-tools.mjs';
@@ -452,9 +454,9 @@ function schemaDefinition(db) {
     WHERE sql IS NOT NULL AND name NOT IN ('sqlite_stat1', 'sqlite_stat4') ORDER BY type, name`).all());
 }
 
-function hasReactionCounterObjects(db) {
-  const placeholders = stickyReactionCounterObjects.map(() => '?').join(', ');
-  return Boolean(db.prepare(`SELECT 1 FROM sqlite_schema WHERE lower(name) IN (${placeholders}) LIMIT 1`).get(...stickyReactionCounterObjects));
+function hasNamedSchemaObjects(db, objects) {
+  const placeholders = objects.map(() => '?').join(', ');
+  return Boolean(db.prepare(`SELECT 1 FROM sqlite_schema WHERE lower(name) IN (${placeholders}) LIMIT 1`).get(...objects));
 }
 
 function runTransaction(db, work, mode = 'IMMEDIATE') {
@@ -525,7 +527,7 @@ function installSchema(db, transaction, audienceQuizRankingEnabled) {
   db.exec(boardInviteSchema);
 }
 
-const rollingSchemaIncrements = { hasPalette: 1, hasV3: 2, hasV13: 2, hasReactionCounters: stickyReactionCounterSchemaIncrement };
+const rollingSchemaIncrements = { hasPalette: 1, hasV3: 2, hasV13: 2, hasReactionCounters: stickyReactionCounterSchemaIncrement, hasReactionCompensation: stickyReactionCompensationSchemaIncrement };
 const rollingSchemaFeatures = Object.keys(rollingSchemaIncrements);
 
 function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
@@ -535,13 +537,15 @@ function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationS
     if (includeOrganizationSso) reference.exec(organizationSsoPolicySchema);
     const variants = [];
     function capture(hasPalette, hasV3 = false, hasV13 = false) {
-      const features = { hasPalette, hasV3, hasV13, hasReactionCounters: false };
+      const features = { hasPalette, hasV3, hasV13, hasReactionCounters: false, hasReactionCompensation: false };
       variants.push({ ...features, definition: schemaDefinition(reference) });
       if (!hasPalette) return;
       reference.exec('SAVEPOINT reaction_counter_reference');
       try {
         reference.exec(stickyReactionCounterSchema);
         variants.push({ ...features, hasReactionCounters: true, definition: schemaDefinition(reference) });
+        reference.exec(stickyReactionCompensationSchema);
+        variants.push({ ...features, hasReactionCounters: true, hasReactionCompensation: true, definition: schemaDefinition(reference) });
       } finally {
         reference.exec('ROLLBACK TO reaction_counter_reference; RELEASE reaction_counter_reference');
       }
@@ -582,6 +586,10 @@ function inspectExactMigrationSchema(db, requireWal) {
   if ((requireWal && db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal')
     || db.prepare('PRAGMA user_version').get().user_version !== 0
     || !current) throw rollingSchemaError();
+  if (current.hasReactionCompensation) {
+    requireReactionIncarnations(db, true);
+    requireReactionCompensation(db);
+  }
   return { variants, current };
 }
 
@@ -613,6 +621,21 @@ export function inspectStickyReactionCounterMigration(db, { requireWal = true } 
   return { hasReactionCounters: current.hasReactionCounters, reactionCounterSchema: schemaWithFeature(variants, current, 'hasReactionCounters') };
 }
 
+export function inspectStickyReactionCompensationMigration(db, { requireWal = true } = {}) {
+  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
+  if (!current.hasReactionCounters) throw rollingSchemaError();
+  requireFacilitatorSchemaContract(db, current);
+  requireReactionIncarnations(db, true);
+  return { hasReactionCompensation: current.hasReactionCompensation,
+    reactionCompensationSchema: schemaWithFeature(variants, current, 'hasReactionCompensation') };
+}
+
+function requireReactionCompensation(db) {
+  if (!stickyReactionCompensationConsistent(db)) {
+    throw Object.assign(new Error('Un reçu compensatoire de réactions est incohérent.'), { code: 'sqlite_integrity_failed' });
+  }
+}
+
 function requireMigrationIntegrity(db) {
   const integrity = db.prepare('PRAGMA quick_check').all();
   if (integrity.length !== 1 || integrity[0].quick_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
@@ -639,6 +662,22 @@ export function installStickyReactionCounterMigration(db) {
     if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + stickyReactionCounterSchemaIncrement
       || schemaDefinition(db) !== reactionCounterSchema) throw rollingSchemaError();
     requireMigrationIntegrity(db);
+    return true;
+  });
+}
+
+// Future maintenance building block. No startup or operator command calls it yet.
+export function installStickyReactionCompensationMigration(db) {
+  return runTransaction(db, () => {
+    const { hasReactionCompensation, reactionCompensationSchema } = inspectStickyReactionCompensationMigration(db);
+    requireMigrationIntegrity(db);
+    if (hasReactionCompensation) return false;
+    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
+    db.exec(stickyReactionCompensationSchema);
+    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + stickyReactionCompensationSchemaIncrement
+      || schemaDefinition(db) !== reactionCompensationSchema) throw rollingSchemaError();
+    requireMigrationIntegrity(db);
+    requireReactionCompensation(db);
     return true;
   });
 }
@@ -721,6 +760,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let facilitatorV3Generation;
   let visitorV13Generation;
   let reactionCounterGeneration;
+  let reactionCompensationGeneration;
 
   try {
     if (rolling) db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}; PRAGMA foreign_keys = ON;
@@ -752,6 +792,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             requireReactionIncarnations(db, true);
             reactionCounterGeneration = generation;
           }
+          if (variant.hasReactionCompensation) {
+            requireReactionCompensation(db);
+            reactionCompensationGeneration = generation;
+          }
         }
         recognize(accepted, expected);
         checkRollingVersion = () => {
@@ -776,20 +820,26 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     } else {
       const facilitatorV3 = inspectFacilitatorLocks(db).contract === facilitatorLockV3;
       const visitorV13 = Boolean(db.prepare('SELECT 1 FROM sqlite_schema WHERE lower(name) IN (?, ?) LIMIT 1').get(visitorHistoryV13Table, visitorHistoryV13Trigger));
-      const reactionCounters = hasReactionCounterObjects(db);
-      if (facilitatorV3 || visitorV13 || reactionCounters) {
+      const reactionCounters = hasNamedSchemaObjects(db, stickyReactionCounterObjects);
+      const reactionCompensation = hasNamedSchemaObjects(db, stickyReactionCompensationObjects);
+      if (facilitatorV3 || visitorV13 || reactionCounters || reactionCompensation) {
         // Do not repair a migrated database or silently replace its guards with older definitions.
         const variants = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
         const installed = schemaDefinition(db);
         const variant = variants.find(candidate => candidate.definition === installed);
         if (db.prepare('PRAGMA user_version').get().user_version !== 0 || !variant
-          || variant.hasV3 !== facilitatorV3 || variant.hasV13 !== visitorV13 || variant.hasReactionCounters !== reactionCounters) throw rollingSchemaError();
+          || variant.hasV3 !== facilitatorV3 || variant.hasV13 !== visitorV13 || variant.hasReactionCounters !== reactionCounters
+          || variant.hasReactionCompensation !== reactionCompensation) throw rollingSchemaError();
         const generation = db.prepare('PRAGMA schema_version').get().schema_version;
         if (facilitatorV3) facilitatorV3Generation = generation;
         if (visitorV13) visitorV13Generation = generation;
         if (reactionCounters) {
           requireReactionIncarnations(db, true);
           reactionCounterGeneration = generation;
+        }
+        if (reactionCompensation) {
+          requireReactionCompensation(db);
+          reactionCompensationGeneration = generation;
         }
       }
       installSchema(db, transaction, audienceQuizRankingEnabled);
@@ -1033,10 +1083,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function stickyReactionCountersAvailable() {
-    const present = hasReactionCounterObjects(db);
+    const present = hasNamedSchemaObjects(db, stickyReactionCounterObjects);
     if (reactionCounterGeneration === undefined && !present) return false;
     if (!present || reactionCounterGeneration === undefined || db.prepare('PRAGMA user_version').get().user_version !== 0
       || db.prepare('PRAGMA schema_version').get().schema_version !== reactionCounterGeneration) throw rollingSchemaError();
+    return true;
+  }
+
+  function stickyReactionCompensationAvailable() {
+    const present = hasNamedSchemaObjects(db, stickyReactionCompensationObjects);
+    if (reactionCompensationGeneration === undefined && !present) return false;
+    if (!present || reactionCompensationGeneration === undefined || db.prepare('PRAGMA user_version').get().user_version !== 0
+      || db.prepare('PRAGMA schema_version').get().schema_version !== reactionCompensationGeneration) throw rollingSchemaError();
     return true;
   }
 
@@ -5411,6 +5469,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           checkRollingVersion?.();
           visitorHistoryV13Available();
           stickyReactionCountersAvailable();
+          stickyReactionCompensationAvailable();
           db.prepare('SELECT id FROM boards LIMIT 1').get();
           return true;
         });

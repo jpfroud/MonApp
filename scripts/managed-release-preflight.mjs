@@ -9,6 +9,7 @@ import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3 } from '../serv
 import { openOrganizationSsoPolicyRegistry } from '../server/organization-sso-policy.mjs';
 import { inspectVisitorHistoryV13Objects, visitorTagsHistoryContract, visitorStrokeHistoryContract, visitorBorderHistoryContract, visitorStickyShapeHistoryContract } from '../server/visitor-note-history.mjs';
 import { inspectStickyReactionCounterObjects, stickyReactionCounterContract, stickyReactionIncarnationsCurrent } from '../server/sticky-reaction-counter-schema.mjs';
+import { inspectStickyReactionCompensationObjects, stickyReactionCompensationContract, stickyReactionCompensationConsistent } from '../server/sticky-reaction-compensation-schema.mjs';
 import { accountColorPaletteSchema } from '../server/account-color-palette-schema.mjs';
 
 const scope = 'managed-release-preflight';
@@ -55,10 +56,12 @@ function releaseProfile(value) {
   if (supportedContracts.has(value)) return { sso: value, facilitatorLock: null, visitorHistory: null };
   if (!value || typeof value !== 'object' || Array.isArray(value)
       || !supportedContracts.has(value.sso) || !facilitatorLockContracts.has(value.facilitatorLock)
-      || Object.keys(value).some(key => !['sso', 'facilitatorLock', 'visitorHistory', 'stickyReactionCounters'].includes(key))
+      || Object.keys(value).some(key => !['sso', 'facilitatorLock', 'visitorHistory', 'stickyReactionCounters', 'stickyReactionCompensation'].includes(key))
       || (Object.hasOwn(value, 'visitorHistory') && !visitorHistoryContracts.has(value.visitorHistory))
       || (Object.hasOwn(value, 'stickyReactionCounters') && (value.stickyReactionCounters !== stickyReactionCounterContract
-        || ![facilitatorLockV2, facilitatorLockV3].includes(value.facilitatorLock)))) deny('invalid_registry');
+        || ![facilitatorLockV2, facilitatorLockV3].includes(value.facilitatorLock)))
+      || (Object.hasOwn(value, 'stickyReactionCompensation') && (value.stickyReactionCompensation !== stickyReactionCompensationContract
+        || value.stickyReactionCounters !== stickyReactionCounterContract))) deny('invalid_registry');
   return { ...value, visitorHistory: value.visitorHistory ?? null };
 }
 
@@ -256,6 +259,10 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
       if (files.some(file => !expected.has(file))) deny('sticky_reaction_counter_contract_mismatch');
       report.stickyReactionCounterContract = profile.stickyReactionCounters;
     }
+    if (profile.stickyReactionCompensation) {
+      if (!expected.has('server/sticky-reaction-compensation-schema.mjs')) deny('sticky_reaction_compensation_contract_mismatch');
+      report.stickyReactionCompensationContract = profile.stickyReactionCompensation;
+    }
 
     stage = 'invalid_database';
     if (!lstatSync(databasePath).isFile()) deny(stage);
@@ -294,6 +301,14 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
           || db.prepare('PRAGMA user_version').get().user_version !== 0 || !stickyReactionIncarnationsCurrent(db, true)) deny('sticky_reaction_counter_invalid');
         if (!offline) deny('sticky_reaction_counter_offline_attestation_required');
         report.stickyReactionCounterSchema = reactionCounters;
+      }
+      const reactionCompensation = inspectStickyReactionCompensationObjects(db);
+      if (reactionCompensation !== 'absent') {
+        if (profile.stickyReactionCompensation !== stickyReactionCompensationContract) deny('sticky_reaction_compensation_unsupported');
+        if (reactionCompensation !== stickyReactionCompensationContract || reactionCounters !== stickyReactionCounterContract
+          || !stickyReactionCompensationConsistent(db)) deny('sticky_reaction_compensation_invalid');
+        if (!offline) deny('sticky_reaction_compensation_offline_attestation_required');
+        report.stickyReactionCompensationSchema = reactionCompensation;
       }
       report.policyState = databasePolicy(db, profile.sso);
       try { locks = inspectFacilitatorLocks(db); }
