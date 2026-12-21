@@ -1718,7 +1718,12 @@ test('a reader browses visible object types and can announce the focused selecti
     await expect(canvas).toBeFocused();
     await live.locator('span').evaluate(node => { node.dataset.beforeMenuAnnouncement = 'true'; });
     await canvas.press('Control+Enter');
-    const menuAnnouncement = objectActions(reader).getByRole('menuitem', { name: 'Annoncer la sélection', exact: true });
+    const selectionMenu = objectActions(reader);
+    const menuActivity = selectionMenu.getByRole('menuitem', { name: 'Activité de l’objet', exact: true });
+    const menuAnnouncement = selectionMenu.getByRole('menuitem', { name: 'Annoncer la sélection', exact: true });
+    await expect(menuActivity).toBeVisible();
+    await reader.keyboard.press('a');
+    await expect(menuActivity).toBeFocused();
     await reader.keyboard.press('a');
     await expect(menuAnnouncement).toBeFocused();
     await reader.keyboard.press('Enter');
