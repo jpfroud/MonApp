@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, makeBoard, registerWithLegacyCanvasLayout as register, registerByApiWithLegacyCanvasLayout as registerByApi, share, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, makeBoard, registerWithLegacyCanvasLayout as register, registerByApiWithLegacyCanvasLayout as registerByApi,
+  registerByApi as registerFresh, share, showBoardOptionsGroup } from './support.mjs';
 
 test('keyboard-built mind-map branches stay attached when a node moves and through export', async ({ page, browser, baseURL }, testInfo) => {
   const readerContext = await browser.newContext({ baseURL });
@@ -114,7 +115,7 @@ function boardToScreen(axis, dimension, screenStart, screenLength, objects, targ
 test('mind-map nodes expose independent fill, contour and text sizes without altering their branches', async ({ page, browser, baseURL }) => {
   await page.setViewportSize({ width: 1280, height: 760 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await registerByApi(page, 'Membre carte stylée');
+  await registerFresh(page, 'Membre carte stylée');
   const root = { id: randomUUID(), type: 'rect', mindMapParentId: null, shape: 'rounded-rectangle', text: 'Projet central',
     x: -180, y: -70, w: 176, h: 56, fill: '#dff8f5', stroke: '#438b87', strokeWidth: 1.5 };
   const child = { ...root, id: randomUUID(), mindMapParentId: root.id, text: 'Piste enfant', x: 70, fill: '#ffffff', fontSize: 22 };
@@ -141,7 +142,7 @@ test('mind-map nodes expose independent fill, contour and text sizes without alt
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1280, height: 760 }, reducedMotion: 'reduce' });
   try {
     const reader = await readerContext.newPage();
-    const email = await registerByApi(reader, 'Lectrice carte stylée');
+    const email = await registerFresh(reader, 'Lectrice carte stylée');
     await grantByApi(page, id, email, 'viewer');
     await Promise.all([page, reader].map(view => view.goto(`/?board=${id}`)));
     await Promise.all([page, reader].map(view => expect(view.locator('#connection-status')).toContainText('En direct')));
@@ -225,7 +226,7 @@ test.describe('mind-map node formatting on a phone', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
   test('the complete palette and direct font size remain reachable by touch', async ({ page }) => {
-    await registerByApi(page, 'Carte mentale tactile');
+    await registerFresh(page, 'Carte mentale tactile');
     const node = { id: randomUUID(), type: 'rect', mindMapParentId: null, shape: 'rounded-rectangle', text: 'Idée principale',
       x: -88, y: -28, w: 176, h: 56, fill: '#dff8f5', stroke: '#438b87', strokeWidth: 1.5 };
     const response = await page.request.post('/api/boards/import', { data: { name: 'Carte tactile', objects: [node] } });
