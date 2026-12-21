@@ -1,12 +1,13 @@
 import { RequestError } from './validation.mjs';
 import { isVisitorBasicShapeType, isVisitorConnectorStyleField, isVisitorNoteTextStyleField, isVisitorShapeColorField,
-  visitorFreeTextStyleHistoryType, visitorNoteBounds, visitorNoteTextStyleField, isVisitorStickyTagsValue, isVisitorStickyStrokeValue } from './visitor-note-operations.mjs';
+  visitorFreeTextStyleHistoryType, visitorNoteBounds, visitorNoteTextStyleField, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStickyStrokeWidthValue } from './visitor-note-operations.mjs';
 
 const historyLimit = 100;
 export const visitorHistoryV13Table = 'board_visitor_note_history_v13';
 export const visitorHistoryV13Trigger = 'board_visitor_history_v13_receipt_checked';
 export const visitorTagsHistoryContract = 'sqlite-visitor-tags-v13';
 export const visitorStrokeHistoryContract = 'sqlite-visitor-tags-stroke-v13';
+export const visitorBorderHistoryContract = 'sqlite-visitor-tags-border-v13';
 const historyTables = ['board_visitor_note_history_v12', 'board_visitor_note_history_v11', 'board_visitor_note_history_v10', 'board_visitor_note_history_v9', 'board_visitor_note_history_v8', 'board_visitor_note_history_v7', 'board_visitor_note_history_v6', 'board_visitor_note_history_v5', 'board_visitor_note_history_v4', 'board_visitor_note_history_v3',
   'board_visitor_note_history_v2', 'board_visitor_note_history'];
 const historyColumns = 'board_id, author_id, original_revision, object_id, generation, before, undo_revision, redo_revision, discarded';
@@ -65,10 +66,11 @@ export function inspectVisitorHistoryV13Objects(db) {
 
 function affectedField(operation, shapeColor = null, connectorField = null, removeNote = false, stickyAppearanceField = null) {
   if (stickyAppearanceField !== null) {
-    if (!['tags', 'stroke'].includes(stickyAppearanceField) || shapeColor !== null || connectorField !== null || removeNote
+    if (!['tags', 'stroke', 'strokeWidth'].includes(stickyAppearanceField) || shapeColor !== null || connectorField !== null || removeNote
       || operation.kind !== 'update' || !operation.patch || Object.keys(operation.patch).length !== 1
       || !Object.hasOwn(operation.patch, stickyAppearanceField)
-      || !(stickyAppearanceField === 'tags' ? isVisitorStickyTagsValue(operation.patch.tags) : isVisitorStickyStrokeValue(operation.patch.stroke))) throw unavailable();
+      || !(stickyAppearanceField === 'tags' ? isVisitorStickyTagsValue(operation.patch.tags)
+        : stickyAppearanceField === 'stroke' ? isVisitorStickyStrokeValue(operation.patch.stroke) : isVisitorStickyStrokeWidthValue(operation.patch.strokeWidth))) throw unavailable();
     return stickyAppearanceField;
   }
   if (removeNote) {
@@ -114,6 +116,9 @@ function preimage(field, before, connectorField = null, removeNote = false) {
   }
   if (field === 'stroke' && before && Object.hasOwn(before, 'stroke') && isVisitorStickyStrokeValue(before.stroke)) {
     return JSON.stringify({ stroke: before.stroke });
+  }
+  if (field === 'strokeWidth' && before && Object.hasOwn(before, 'strokeWidth') && isVisitorStickyStrokeWidthValue(before.strokeWidth)) {
+    return JSON.stringify({ strokeWidth: before.strokeWidth });
   }
   if (connectorField && before && Object.hasOwn(before, field)) return JSON.stringify({ [field]: before[field] });
   if (field === 'text' && before && (before.text === null || typeof before.text === 'string')) {
@@ -326,7 +331,7 @@ export function createVisitorNoteHistory(db, v13Available = () => false) {
       return Boolean(competingWrites({ boardId, objectId, revision, field: 'all' }, null));
     },
     state(boardId, authorId, supportsFreeText, supportsBasicShapes, supportsShapeColors, supportsConnectors, supportsConnectorStyles,
-      supportsNoteRemoval = false, supportsPen = false, supportsFreeTextStyle = false, supportsStickyTagsHistory = false, supportsStickyStrokeHistory = false) {
+      supportsNoteRemoval = false, supportsPen = false, supportsFreeTextStyle = false, supportsStickyTagsHistory = false, supportsStickyStrokeHistory = false, supportsStickyStrokeWidthHistory = false) {
       const { undo, redo } = (authorId && activeHistory(boardId, authorId)?.state(boardId, authorId)) || {};
       const text = head => head?.type === 'text';
       const textStyle = head => head?.type === visitorFreeTextStyleHistoryType;
@@ -340,8 +345,9 @@ export function createVisitorNoteHistory(db, v13Available = () => false) {
       const pen = head => head?.type === 'pen';
       const tags = head => head?.type === 'sticky' && head.stickyAppearanceField === 'tags';
       const stroke = head => head?.type === 'sticky' && head.stickyAppearanceField === 'stroke';
+      const strokeWidth = head => head?.type === 'sticky' && head.stickyAppearanceField === 'strokeWidth';
       const appearanceVisible = head => head?.stickyAppearanceField == null || (supportsStickyTagsHistory && tags(head))
-        || (supportsStickyStrokeHistory && stroke(head));
+        || (supportsStickyStrokeHistory && stroke(head)) || (supportsStickyStrokeWidthHistory && strokeWidth(head));
       const visible = head => appearanceVisible(head) && (!removal(head) || supportsNoteRemoval) && (head?.type === 'sticky'
         || (supportsFreeText && text(head)) || (supportsFreeText && supportsFreeTextStyle && textStyle(head))
         || (supportsBasicShapes && shape(head)) || (supportsConnectors && connector(head)) || (supportsPen && pen(head)))
@@ -356,7 +362,8 @@ export function createVisitorNoteHistory(db, v13Available = () => false) {
         ...(supportsNoteRemoval && { noteRemoval: { undo: removal(undo), redo: removal(redo) } }),
         ...(supportsPen && { pen: { undo: pen(undo), redo: pen(redo) } }),
         ...(supportsStickyTagsHistory && { stickyTags: { undo: tags(undo), redo: tags(redo) } }),
-        ...(supportsStickyStrokeHistory && { stickyStroke: { undo: stroke(undo), redo: stroke(redo) } }) };
+        ...(supportsStickyStrokeHistory && { stickyStroke: { undo: stroke(undo), redo: stroke(redo) } }),
+        ...(supportsStickyStrokeWidthHistory && { stickyStrokeWidth: { undo: strokeWidth(undo), redo: strokeWidth(redo) } }) };
     },
     remember(boardId, authorId, request, result, objectType) {
       const history = prepareWrite(boardId, authorId, result.revision, objectType, request.shapeColor, request.connectorField, request.removeNote, request.stickyAppearanceField);

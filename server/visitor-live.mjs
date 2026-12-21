@@ -223,7 +223,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       return null;
     }
     const { objects, history, freeTextHistory, freeTextStyleHistory, basicShapesHistory, shapeColorsHistory, connectorsHistory, connectorStylesHistory,
-      noteRemovalHistory, penHistory, stickyTagsHistory, stickyStrokeHistory } = result.projection;
+      noteRemovalHistory, penHistory, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory } = result.projection;
     const ack = projectionToken();
     const message = JSON.stringify({ type: 'projection-delta', fromRevision: basis.revision, revision: result.basis.revision,
       version: result.basis.version, objects, history, ...(caps.freeText && { freeTextHistory }),
@@ -231,7 +231,8 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       ...(caps.basicShapes && { basicShapesHistory }), ...(caps.basicShapes && caps.shapeColors && { shapeColorsHistory }),
       ...(caps.connectors && { connectorsHistory }), ...(caps.connectors && caps.connectorStyles && { connectorStylesHistory }),
       ...(caps.noteRemoval && { noteRemovalHistory }), ...(caps.pen && { penHistory }),
-      ...(caps.stickyTagsHistory && { stickyTagsHistory }), ...(caps.stickyStrokeHistory && { stickyStrokeHistory }), ack });
+      ...(caps.stickyTagsHistory && { stickyTagsHistory }), ...(caps.stickyStrokeHistory && { stickyStrokeHistory }),
+      ...(caps.stickyStrokeWidthHistory && { stickyStrokeWidthHistory }), ack });
     if (!fits(client.socket, message)) {
       resetProjection(client, true);
       return null;

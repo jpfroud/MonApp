@@ -425,3 +425,29 @@ test('the exact contour bridge offers compensation but does not advertise placem
     await expect.poll(async () => (await scene())[0].stroke).toBe('#234567');
   });
 });
+
+test('the border-width bridge preserves zero and restores the implicit width', async ({ browser }) => {
+  await visitTags(browser, async ({ database, boardId, note, guest, scene, writes }) => {
+    const action = seedAppearanceHistory(database.path, boardId, note, 0, 'strokeWidth');
+    const oldCapabilities = async route => {
+      const headers = { ...route.request().headers() };
+      delete headers['x-monapp-visitor-sticky-stroke-width-history'];
+      await route.continue({ headers });
+    };
+    await guest.route('**/api/visitors/board*', oldCapabilities);
+    await guest.reload();
+    await expect(button(guest, 'Annuler')).toBeDisabled();
+    await guest.unroute('**/api/visitors/board*', oldCapabilities);
+    await guest.reload();
+    await expect(button(guest, 'Annuler')).toBeEnabled();
+    await button(guest, 'Annuler').click();
+    await expect.poll(async () => Object.hasOwn((await scene())[0], 'strokeWidth')).toBe(false);
+    await expect(button(guest, 'Rétablir')).toBeEnabled();
+    await button(guest, 'Rétablir').click();
+    await expect.poll(async () => (await scene())[0].strokeWidth).toBe(0);
+    expect(writes.slice(-2)).toEqual([
+      expect.objectContaining({ kind: 'undo', targetOperationId: action, stickyAppearanceField: 'strokeWidth' }),
+      expect.objectContaining({ kind: 'redo', targetOperationId: action, stickyAppearanceField: 'strokeWidth' }),
+    ]);
+  });
+});

@@ -765,7 +765,7 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     if (fill === null) delete updated.fill;
     if (patch.type !== undefined && shape === null) delete updated.shape;
     if (patch.type !== undefined && stroke === null) delete updated.stroke;
-    if (patch.type !== undefined && strokeWidth === null) delete updated.strokeWidth;
+    if (strokeWidth === null) delete updated.strokeWidth;
     if (stickySketch === null) delete updated.stickySketch;
     if (tags === null) delete updated.tags;
     if (patch.type !== undefined && patch.type !== 'sticky' && patch.tags?.length === 0) delete updated.tags;

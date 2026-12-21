@@ -33,8 +33,8 @@ type VisitorCreation = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'> &
   (({ text: string } & ({ type: 'sticky'; color?: string; shape?: 'ellipse' } | { type: 'text' }))
     | { type: VisitorBasicShapeType; stroke: string; fill: string; shape?: BoardObject['shape'] }
     | { type: 'pen'; points: NonNullable<BoardObject['points']>; color: string; strokeWidth: number });
-type VisitorCommandTarget = { objectType?: VisitorObjectType; freeTextStyle?: true; shapeColor?: VisitorShapeColor; connectorField?: VisitorConnectorField; removeNote?: true; stickyAppearanceField?: 'tags' | 'stroke' };
-type NegotiatedCapability = 'freeText' | 'freeTextStyle' | 'basicShapes' | 'shapeColors' | 'connectors' | 'connectorStyles' | 'noteRemoval' | 'pen' | 'roundNotes' | 'stickyTagsHistory' | 'stickyTags' | 'stickyStrokeHistory' | 'stickyStroke';
+type VisitorCommandTarget = { objectType?: VisitorObjectType; freeTextStyle?: true; shapeColor?: VisitorShapeColor; connectorField?: VisitorConnectorField; removeNote?: true; stickyAppearanceField?: 'tags' | 'stroke' | 'strokeWidth' };
+type NegotiatedCapability = 'freeText' | 'freeTextStyle' | 'basicShapes' | 'shapeColors' | 'connectors' | 'connectorStyles' | 'noteRemoval' | 'pen' | 'roundNotes' | 'stickyTagsHistory' | 'stickyTags' | 'stickyStrokeHistory' | 'stickyStroke' | 'stickyStrokeWidthHistory';
 type NoteCommand = { id: string; kind: 'create'; object: VisitorCreation }
   | ({ id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch } & VisitorCommandTarget);
 type RichTextCommand = { id: string; kind: 'rich-text'; objectId: string; expectedCreatedRevision: number;
@@ -120,6 +120,7 @@ function commandCapability({ objectType, freeTextStyle, shapeColor, connectorFie
   if (roundCreation) return 'roundNotes';
   if (stickyAppearanceField === 'tags') return kind === 'note' ? 'stickyTags' : 'stickyTagsHistory';
   if (stickyAppearanceField === 'stroke') return kind === 'note' ? 'stickyStroke' : 'stickyStrokeHistory';
+  if (stickyAppearanceField === 'strokeWidth') return 'stickyStrokeWidthHistory';
   if (freeTextStyle) return 'freeTextStyle';
   if (removeNote) return 'noteRemoval';
   if (connectorField) return 'connectorStyles';
@@ -140,6 +141,7 @@ function historyTarget(snapshot: VisitorSnapshot | null, kind: VisitorNoteHistor
   const contribution = snapshot?.contribution;
   if (contribution?.stickyTagsHistory?.history?.[kind]) return { stickyAppearanceField: 'tags' };
   if (contribution?.stickyStrokeHistory?.history?.[kind]) return { stickyAppearanceField: 'stroke' };
+  if (contribution?.stickyStrokeWidthHistory?.history?.[kind]) return { stickyAppearanceField: 'strokeWidth' };
   if (contribution?.freeTextStyle?.history[kind]) return { objectType: 'text', freeTextStyle: true };
   if (contribution?.pen?.history[kind]) return { objectType: 'pen' };
   if (contribution?.noteRemoval?.history[kind]) return { removeNote: true };
@@ -1072,7 +1074,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (capability === 'roundNotes') return roundNotesWritable;
     if (capability === 'pen') return penWritable;
     if (capability === 'freeTextStyle') return freeTextStyleWritable;
-    if (capability === 'stickyTagsHistory' || capability === 'stickyTags' || capability === 'stickyStrokeHistory' || capability === 'stickyStroke') return writable && freshCapability(snapshot, connection, snapshotRead, capability);
+    if (capability === 'stickyTagsHistory' || capability === 'stickyTags' || capability === 'stickyStrokeHistory' || capability === 'stickyStroke' || capability === 'stickyStrokeWidthHistory') return writable && freshCapability(snapshot, connection, snapshotRead, capability);
     return capability !== 'freeText' || freeTextWritable;
   }
   const retryEntry = entries.find(entry => !entry.receipt);

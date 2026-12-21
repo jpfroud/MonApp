@@ -74,6 +74,7 @@ export interface VisitorSnapshot {
     noteRemoval?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyTagsHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyStrokeHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };
+    stickyStrokeWidthHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyStroke?: true;
     stickyTags?: true;
     pen?: { writable: boolean; history: Record<VisitorNoteHistoryAction, boolean> };
@@ -125,6 +126,7 @@ export async function visitorRequest<T>(path: string, method = 'GET', body?: obj
         'X-MonApp-Visitor-Pen': '1', 'X-MonApp-Visitor-Round-Notes': '1',
         'X-MonApp-Visitor-Free-Text-Style': '1', 'X-MonApp-Visitor-Sticky-Tags-History': '1', 'X-MonApp-Visitor-Sticky-Tags': '1',
         'X-MonApp-Visitor-Sticky-Stroke-History': '1', 'X-MonApp-Visitor-Sticky-Stroke': '1',
+        'X-MonApp-Visitor-Sticky-Stroke-Width-History': '1', 'X-MonApp-Visitor-Sticky-Stroke-Width': '1',
       }),
     },
     ...(body && { body: JSON.stringify(body) }),

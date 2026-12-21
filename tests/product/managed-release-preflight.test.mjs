@@ -226,6 +226,15 @@ test('the attested tags V13 bridge can read exact schemas while an older or inco
   {
     using database = new DatabaseSync(f.databasePath);
     database.prepare('UPDATE board_visitor_operations SET payload = ? WHERE board_id = ?').run(
+      JSON.stringify({ visitorHistoryVersion: 13, visitorStickyAppearanceField: 'strokeWidth' }), board.id);
+  }
+  stopDatabase();
+  assert.equal(f.inspect({ stoppedDatabaseSha256: digest(readFileSync(f.databasePath)) }).reason, 'visitor_history_v13_unsupported');
+  f.approve(manifest, { ...profile, visitorHistory: 'sqlite-visitor-tags-border-v13' });
+  assert.equal(f.inspect({ stoppedDatabaseSha256: digest(readFileSync(f.databasePath)) }).visitorHistorySchema, 'sqlite-visitor-tags-border-v13');
+  {
+    using database = new DatabaseSync(f.databasePath);
+    database.prepare('UPDATE board_visitor_operations SET payload = ? WHERE board_id = ?').run(
       JSON.stringify({ visitorHistoryVersion: 13, visitorStickyAppearanceField: 'shape' }), board.id);
   }
   stopDatabase();

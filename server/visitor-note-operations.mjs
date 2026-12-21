@@ -141,6 +141,18 @@ export function visitorStickyStrokeValues(expected, patch) {
   return { expected: { stroke: expected.stroke }, patch: { stroke: patch.stroke } };
 }
 
+export function isVisitorStickyStrokeWidthValue(value) {
+  return value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 32);
+}
+
+export function visitorStickyStrokeWidthValues(expected, patch) {
+  if (!exactFields(requireRecord(expected), ['strokeWidth']) || !exactFields(requireRecord(patch), ['strokeWidth'])
+    || !isVisitorStickyStrokeWidthValue(expected.strokeWidth) || patch.strokeWidth === null || !isVisitorStickyStrokeWidthValue(patch.strokeWidth)) {
+    throw invalid('Indiquez l’épaisseur actuelle et une nouvelle épaisseur entre 0 et 32.');
+  }
+  return { expected: { strokeWidth: expected.strokeWidth }, patch: { strokeWidth: patch.strokeWidth } };
+}
+
 export function isVisitorStyledConnector(object) {
   return Boolean(object?.type === 'connector' && object.fromId && object.toId && object.fromId !== object.toId
     && !object.groupId && !object.frameParentId && !object.locked && !object.cardDependency
@@ -240,21 +252,22 @@ function visitorPen(object) {
 
 export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,
   supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false, supportsRoundNotes = false,
-  supportsFreeTextStyle = false, supportsStickyTagsHistory = false, supportsStickyTagsCommand = false, supportsStickyStrokeHistory = false, supportsStickyStrokeCommand = false) {
+  supportsFreeTextStyle = false, supportsStickyTagsHistory = false, supportsStickyTagsCommand = false, supportsStickyStrokeHistory = false, supportsStickyStrokeCommand = false, supportsStickyStrokeWidthHistory = false, supportsStickyStrokeWidthCommand = false) {
   const operation = requireRecord(input);
   if (Object.hasOwn(operation, 'stickyAppearanceField')) {
     const field = operation.stickyAppearanceField;
-    const historySupported = field === 'tags' ? supportsStickyTagsHistory : field === 'stroke' && supportsStickyStrokeHistory;
+    const historySupported = field === 'tags' ? supportsStickyTagsHistory : field === 'stroke' ? supportsStickyStrokeHistory : field === 'strokeWidth' && supportsStickyStrokeWidthHistory;
     if (!historySupported) throw invalid('Apparence du post-it indisponible.');
     if (['undo', 'redo'].includes(operation.kind) && exactFields(operation, ['id', 'kind', 'stickyAppearanceField', 'targetOperationId'])) {
       return { id: operationId(operation.id), kind: operation.kind, stickyAppearanceField: field, targetOperationId: operationId(operation.targetOperationId) };
     }
-    const commandSupported = field === 'tags' ? supportsStickyTagsCommand : supportsStickyStrokeCommand;
+    const commandSupported = field === 'tags' ? supportsStickyTagsCommand : field === 'stroke' ? supportsStickyStrokeCommand : supportsStickyStrokeWidthCommand;
     if (commandSupported && operation.kind === 'update' && exactFields(operation, [...updateFields, 'stickyAppearanceField'])
       && Number.isSafeInteger(operation.expectedCreatedRevision)) {
       return { id: operationId(operation.id), kind: 'update', objectId: identifier(operation.objectId),
         expectedCreatedRevision: operation.expectedCreatedRevision, stickyAppearanceField: field,
-        ...(field === 'tags' ? visitorStickyTagsValues(operation.expected, operation.patch) : visitorStickyStrokeValues(operation.expected, operation.patch)) };
+        ...(field === 'tags' ? visitorStickyTagsValues(operation.expected, operation.patch)
+          : field === 'stroke' ? visitorStickyStrokeValues(operation.expected, operation.patch) : visitorStickyStrokeWidthValues(operation.expected, operation.patch)) };
     }
     throw invalid('Modification des étiquettes du post-it indisponible.');
   }
