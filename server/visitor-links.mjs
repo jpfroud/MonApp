@@ -143,6 +143,10 @@ export function visitorFreeTextCapability(request) {
   return visitorCapability(request, 'x-monapp-visitor-free-text');
 }
 
+export function visitorStickyTagsHistoryCapability(request) {
+  return visitorCapability(request, 'x-monapp-visitor-sticky-tags-history');
+}
+
 export function visitorFreeTextStyleCapability(request) {
   return visitorCapability(request, 'x-monapp-visitor-free-text-style');
 }
@@ -257,7 +261,7 @@ function portableObject(canonical) {
 function projectionCapabilities(options) {
   return [options?.freeText === true, options?.basicShapes === true, options?.shapeColors === true,
     options?.connectors === true, options?.connectorStyles === true, options?.noteRemoval === true, options?.pen === true,
-    options?.roundNotes === true, options?.freeTextStyle === true];
+    options?.roundNotes === true, options?.freeTextStyle === true, options?.stickyTagsHistory === true];
 }
 
 function touchedProjectionObjects(rows, after, through) {
@@ -300,7 +304,7 @@ function isSimpleProjectionObject(object, change) {
 
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView,
   iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, requireReceiptTarget, organizationPolicy, requireCurrentSession,
-  visitorComments, requireCommentTarget, allowPen = () => false, contributionEnabled = false, historyV13Available, now = Date.now }) {
+  visitorComments, requireCommentTarget, allowPen = () => false, contributionEnabled = false, historyV13Available = () => false, now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
@@ -339,7 +343,8 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
   const readReceipt = db.prepare(`SELECT request_digest, object_id, created_revision, revision,
     json_extract(payload, '$.kind') AS kind, json_extract(payload, '$.visitorObjectType') AS object_type,
     json_extract(payload, '$.visitorShapeColor') AS shape_color, json_extract(payload, '$.visitorConnectorAnchors') AS connector_anchors,
-    json_extract(payload, '$.visitorConnectorField') AS connector_field, json_extract(payload, '$.visitorNoteRemoval') AS note_removal
+    json_extract(payload, '$.visitorConnectorField') AS connector_field, json_extract(payload, '$.visitorNoteRemoval') AS note_removal,
+    json_extract(payload, '$.visitorStickyAppearanceField') AS sticky_appearance_field
     FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? AND operation_id = ?`);
   const insertReceipt = db.prepare(`INSERT INTO board_visitor_operations
@@ -420,14 +425,14 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
   }
 
   function snapshotContext(session, sessionHash, supportsFreeText, supportsBasicShapes, supportsShapeColors, supportsConnectors,
-    supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes, supportsFreeTextStyle) {
+    supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes, supportsFreeTextStyle, supportsStickyTagsHistory) {
     const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
     const background = readBackground(id);
     const startView = readStartView(id);
     const history = session.contribution
       ? noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null, supportsFreeText, supportsBasicShapes,
         supportsShapeColors, supportsConnectors, supportsConnectors && supportsConnectorStyles, supportsNoteRemoval, supportsPen,
-        supportsFreeTextStyle && !breakoutActive(id)) : null;
+        supportsFreeTextStyle && !breakoutActive(id), supportsStickyTagsHistory && !breakoutActive(id) && historyV13Available()) : null;
     const writable = history ? !privateRound(id) : false;
     const contribution = history ? { writable, noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
       ...(supportsRoundNotes && { roundNotes: true }),
@@ -441,6 +446,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     const connectorStyles = history?.connectorStyles ? { objects: [], history: history.connectorStyles } : null;
     const noteRemoval = history?.noteRemoval ? { history: history.noteRemoval } : null;
     const pen = history?.pen ? { writable: writable && allowPen(id), history: history.pen } : null;
+    const stickyTagsHistory = history?.stickyTags ? { history: history.stickyTags } : null;
     const scope = contribution ? contributionScope(sessionHash) : null;
     const version = hash('snapshot', JSON.stringify([snapshotProjectionVersion, linkId, id, name, revision, background, startView,
       ...(contribution ? [scope, contribution] : []), ...(freeText ? [freeText.history] : []),
@@ -448,18 +454,18 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       ...(basicShapes ? [['basicShapes', basicShapes.history]] : []), ...(shapeColors ? [['shapeColors', shapeColors.history]] : []),
       ...(connectors ? [['connectors', connectors.history]] : []),
       ...(connectorStyles ? [['connectorStyles', connectorStyles.history]] : []), ...(noteRemoval ? [['noteRemoval', noteRemoval.history]] : []),
-      ...(pen ? [['pen', pen]] : [])]));
+      ...(pen ? [['pen', pen]] : []), ...(stickyTagsHistory ? [['stickyTagsHistory', stickyTagsHistory.history]] : [])]));
     const visit = { linkId, version, expiresAt: isoDate(expiry), ...contributionRole(session) };
     return { visit, board: { id, name, background }, startView, revision, scope, contribution, freeText, freeTextStyle, basicShapes, shapeColors,
-      connectors, connectorStyles, noteRemoval, pen };
+      connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory };
   }
 
   function projectionBasis(context, budget) {
-    const { board, visit, startView, revision, scope, contribution, freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen } = context;
+    const { board, visit, startView, revision, scope, contribution, freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory } = context;
     const { history, ...permissions } = contribution;
     const metadataVersion = hash('projection-metadata', JSON.stringify([snapshotProjectionVersion, board, startView, visit.linkId,
       visit.expiresAt, permissions, Boolean(freeText), Boolean(basicShapes), Boolean(shapeColors), ...(freeTextStyle ? ['freeTextStyle'] : []), ...(connectors ? [true] : []),
-      ...(connectorStyles ? ['connectorStyles'] : []), ...(noteRemoval ? ['noteRemoval'] : []), ...(pen ? [['pen', pen.writable]] : [])]));
+      ...(connectorStyles ? ['connectorStyles'] : []), ...(noteRemoval ? ['noteRemoval'] : []), ...(pen ? [['pen', pen.writable]] : []), ...(stickyTagsHistory ? ['stickyTagsHistory'] : [])]));
     return { boardId: board.id, scope, revision, version: visit.version, metadataVersion, budget, writable: contribution.writable };
   }
 
@@ -467,7 +473,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     return transaction(() => {
       const session = authorizedSession(sessionHash, linkPin, now());
       const context = snapshotContext(session, sessionHash, ...capabilities);
-      const { visit, board, startView, revision, contribution, freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen } = context;
+      const { visit, board, startView, revision, contribution, freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory } = context;
       if (visit.version === cachedVersion) return { unchanged: true, ...visit };
 
       let bytes = 0;
@@ -489,6 +495,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       if (connectorStyles) countBytes(Buffer.byteLength(JSON.stringify({ connectorStyles })));
       if (noteRemoval) countBytes(Buffer.byteLength(JSON.stringify({ noteRemoval })));
       if (pen) countBytes(Buffer.byteLength(JSON.stringify({ pen })));
+      if (stickyTagsHistory) countBytes(Buffer.byteLength(JSON.stringify({ stickyTagsHistory })));
       for (const row of iterateObjects(board.id, Boolean(contribution))) {
         const { payload, text_format: rawFormat } = row;
         countBytes(Buffer.byteLength(payload));
@@ -550,7 +557,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         ...(textFormats.length > 0 && { textFormats }),
         ...(contribution && { contribution: { ...contribution, notes, ...(freeText && { freeText }), ...(freeTextStyle && { freeTextStyle }), ...(basicShapes && { basicShapes }),
           ...(shapeColors && { shapeColors }), ...(connectors && { connectors }), ...(connectorStyles && { connectorStyles }),
-          ...(noteRemoval && { noteRemoval }), ...(pen && { pen }) } }) };
+          ...(noteRemoval && { noteRemoval }), ...(pen && { pen }), ...(stickyTagsHistory && { stickyTagsHistory }) } }) };
       return withProjectionBasis ? { snapshot, basis: contribution ? projectionBasis(context, bytes) : null } : snapshot;
     }, 'DEFERRED');
   }
@@ -633,9 +640,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     },
     snapshot(sessionHash, cachedVersion, linkPin = null, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,
       supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false, supportsRoundNotes = false,
-      supportsFreeTextStyle = false) {
+      supportsFreeTextStyle = false, supportsStickyTagsHistory = false) {
       return readSnapshot(sessionHash, cachedVersion, linkPin, [supportsFreeText, supportsBasicShapes, supportsShapeColors,
-        supportsConnectors, supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes, supportsFreeTextStyle]);
+        supportsConnectors, supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes, supportsFreeTextStyle, supportsStickyTagsHistory]);
     },
     projectionSnapshot(sessionHash, linkId, capabilities) {
       if (!linkId) throw accessUnavailable();
@@ -652,7 +659,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           || !Number.isSafeInteger(basis.budget) || basis.budget < 0 || basis.budget > snapshotByteLimit) return refresh;
 
         const context = snapshotContext(session, sessionHash, ...projectionCapabilities(capabilities));
-        const { revision, contribution, freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen } = context;
+        const { revision, contribution, freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory } = context;
         const nextBasis = projectionBasis(context, basis.budget);
         if (nextBasis.metadataVersion !== basis.metadataVersion) return refresh;
         if (revision === basis.revision) return nextBasis.version === basis.version ? { kind: 'unchanged' } : refresh;
@@ -669,6 +676,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           ...(connectorStyles && { connectorStylesHistory: connectorStyles.history }),
           ...(noteRemoval && { noteRemovalHistory: noteRemoval.history }),
           ...(pen && { penHistory: pen.history }),
+          ...(stickyTagsHistory && { stickyTagsHistory: stickyTagsHistory.history }),
           objects: [] };
         // The socket checks its actual envelope and buffered amount. Bound the materialized projection here too.
         let bytes = Buffer.byteLength(JSON.stringify(projection));
@@ -757,15 +765,21 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const shapeColor = request.shapeColor ?? null;
         const connectorField = request.connectorField ?? null;
         const removeNote = request.removeNote === true;
+        const stickyAppearanceField = request.stickyAppearanceField ?? null;
+        if (stickyAppearanceField !== null && (stickyAppearanceField !== 'tags' || !historyV13Available()
+          || breakoutActive(session.id) || !['undo', 'redo'].includes(request.kind))) {
+          throw new RequestError(409, 'visitor_note_tags_unavailable', 'La reprise de ces étiquettes est indisponible.');
+        }
         const digest = hash('note-operation', JSON.stringify(request));
         const previous = readReceipt.get(session.id, author, request.id);
         if (previous) {
           if (previous.request_digest !== digest || (previous.object_type ?? 'sticky') !== historyType || previous.shape_color !== shapeColor
-            || previous.connector_field !== connectorField || Boolean(previous.note_removal) !== removeNote) {
+            || previous.connector_field !== connectorField || Boolean(previous.note_removal) !== removeNote
+            || previous.sticky_appearance_field !== stickyAppearanceField) {
             throw new RequestError(409, 'visitor_operation_conflict', 'Cet identifiant désigne déjà une autre opération.');
           }
           const anchors = previous.connector_anchors === null ? null : JSON.parse(previous.connector_anchors);
-          requireReceiptTarget(session.id, previous.object_id, previous.created_revision, previous.kind, objectType, anchors, connectorField);
+          requireReceiptTarget(session.id, previous.object_id, previous.created_revision, previous.kind, objectType, anchors, connectorField, stickyAppearanceField);
           return { receipt: { operationId: request.id, objectId: previous.object_id, createdRevision: previous.created_revision,
             revision: previous.revision, duplicate: true } };
         }
@@ -783,7 +797,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         }
         const historyAction = request.kind === 'undo' || request.kind === 'redo' ? request.kind : null;
         const step = historyAction ? noteHistory.prepare(session.id, author, historyAction, request.targetOperationId,
-          historyType, shapeColor, connectorField, removeNote) : null;
+          historyType, shapeColor, connectorField, removeNote, stickyAppearanceField) : null;
         if (historyAction && !step) return { historyConflict: true };
         const written = step ? mutateNoteHistory(session, request, step) : mutateNote(session, request);
         if (written === null && removeNote && historyAction === 'undo') {
@@ -794,13 +808,14 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         if (!savedAuthor) insertAuthor.run(sessionHash, author);
         const payload = { ...operation, ...(historyType !== 'sticky' && { visitorObjectType: historyType }),
           ...(noteHistory.usesV13(session.id, author) && { visitorHistoryVersion: 13 }),
+          ...(stickyAppearanceField && { visitorStickyAppearanceField: stickyAppearanceField }),
           ...(shapeColor && { visitorShapeColor: shapeColor }),
           ...(connectorField && { visitorConnectorField: connectorField }),
           ...(removeNote && { visitorNoteRemoval: true }),
           ...(historyAction && { visitorHistoryAction: historyAction }), ...(connectorAnchors && { visitorConnectorAnchors: connectorAnchors }),
           ...(textFormat !== undefined && { visitorRichText: true }) };
         insertReceipt.run(session.id, revision, author, request.id, digest, objectId, createdRevision, JSON.stringify(payload), time);
-        if (step) noteHistory.record(session.id, author, historyAction, step, written, historyType, shapeColor, connectorField, removeNote);
+        if (step) noteHistory.record(session.id, author, historyAction, step, written, historyType, shapeColor, connectorField, removeNote, stickyAppearanceField);
         else noteHistory.remember(session.id, author, request, written, historyType);
         return { receipt: { operationId: request.id, objectId, createdRevision, revision, duplicate: false },
           commit: { boardId: session.id, op: operation, revision, userId: author }, textFormat };

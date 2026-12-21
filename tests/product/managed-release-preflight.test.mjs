@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkManagedRelease } from '../../scripts/managed-release-preflight.mjs';
-import { createStore } from '../../server/store.mjs';
+import { createStore, installVisitorHistoryV13Migration } from '../../server/store.mjs';
 import { restoreFacilitatorLocksV1 } from '../../server/facilitator-locks.mjs';
 import { organizationSsoPolicySchema, organizationSsoProfileFingerprint } from '../../server/organization-sso-policy.mjs';
 
@@ -140,6 +140,45 @@ test('a V13 history database cannot pass a rollback profile that predates its co
   db.exec('CREATE TABLE board_visitor_note_history_v13 (id INTEGER)');
   assert.equal(f.inspect().safe, false);
   assert.equal(f.inspect().reason, 'visitor_history_v13_unsupported');
+});
+
+test('the attested tags V13 bridge can read exact schemas while an older or incomplete profile is refused', t => {
+  const f = fixture(t);
+  createStore(f.databasePath).close();
+  const db = new DatabaseSync(f.databasePath);
+  try { installVisitorHistoryV13Migration(db); }
+  finally { db.close(); }
+  const manifestFiles = ['server/facilitator-locks.mjs', 'server/facilitator-lock-contract.mjs', 'scripts/prepare-facilitator-lock-return.mjs',
+    'scripts/managed-release-preflight.mjs', 'server/visitor-note-history.mjs', 'server/visitor-note-operations.mjs',
+    'server/visitor-links.mjs', 'scripts/migrate-visitor-history-v13.mjs'];
+  for (const file of manifestFiles) f.write(file, file);
+  const extra = manifestFiles.map(file => digest(file) + '  ' + file).join('\n') + '\n';
+  const manifest = f.manifest(extra);
+  const profile = { sso: 'organization-sso-registry-v1', facilitatorLock: 'sqlite-v2', visitorHistory: 'sqlite-visitor-tags-v13' };
+  f.approve(manifest, { sso: profile.sso, facilitatorLock: profile.facilitatorLock });
+  assert.equal(f.inspect().reason, 'visitor_history_v13_unsupported');
+  f.approve(manifest, profile);
+  assert.equal(f.inspect().reason, 'visitor_history_v13_offline_attestation_required');
+  function stopDatabase() {
+    using database = new DatabaseSync(f.databasePath);
+    database.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE');
+  }
+  stopDatabase();
+  const report = f.inspect({ stoppedDatabaseSha256: digest(readFileSync(f.databasePath)) });
+  assert.equal(report.safe, true, JSON.stringify(report));
+  assert.equal(report.visitorHistorySchema, 'sqlite-visitor-tags-v13');
+  const store = createStore(f.databasePath);
+  const owner = store.createUser('Autre', 'v13-preflight@example.test', 'fixture');
+  const board = store.createBoard(owner.id, 'Champ futur');
+  store.close();
+  {
+    using database = new DatabaseSync(f.databasePath);
+    database.prepare(`INSERT INTO board_visitor_operations (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
+      VALUES (?, 1, 'author', 'operation', 'fixture', 'note', 0, ?, 'synthetic')`).run(board.id,
+      JSON.stringify({ visitorHistoryVersion: 13, visitorStickyAppearanceField: 'stroke' }));
+  }
+  stopDatabase();
+  assert.equal(f.inspect({ stoppedDatabaseSha256: digest(readFileSync(f.databasePath)) }).reason, 'visitor_history_v13_unsupported');
 });
 
 test('self-reported capabilities and rewritten manifests never replace the operator digest', t => {

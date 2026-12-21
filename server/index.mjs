@@ -82,7 +82,7 @@ import { emailAddress, identifier, invalid, requiredText, RequestError, requireR
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
-  visitorCookie, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorLinkCapacityCapability, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
+  visitorCookie, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorLinkCapacityCapability, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
   visitorLinkRedemption, visitorNoteRemovalCapability, visitorPassphraseRequired, visitorPenCapability, visitorRoundNotesCapability,
   visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
 import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
@@ -799,13 +799,14 @@ export function createMonAppServer({
         const caps = { freeText: visitorFreeTextCapability(request), basicShapes: visitorBasicShapesCapability(request),
           shapeColors: visitorShapeColorsCapability(request), connectors: visitorConnectorsCapability(request),
           connectorStyles: visitorConnectorStylesCapability(request), noteRemoval: visitorNoteRemovalCapability(request), pen: visitorPenCapability(request),
-          roundNotes: visitorRoundNotesCapability(request), freeTextStyle: visitorFreeTextStyleCapability(request) };
+          roundNotes: visitorRoundNotesCapability(request), freeTextStyle: visitorFreeTextStyleCapability(request),
+          stickyTagsHistory: visitorStickyTagsHistoryCapability(request) };
         if (channel && version === null) {
           if (!visitorLive) throw new RequestError(409, 'visitor_projection_channel_unavailable', 'Reconnectez le flux de ce tableau.');
           return json(response, 200, visitorLive.snapshotForProjection(channel, sessionHash, linkId, caps));
         }
         return json(response, 200, store.visitorLinks.snapshot(sessionHash, version, linkId, caps.freeText, caps.basicShapes,
-          caps.shapeColors, caps.connectors, caps.connectorStyles, caps.noteRemoval, caps.pen, caps.roundNotes, caps.freeTextStyle));
+          caps.shapeColors, caps.connectors, caps.connectorStyles, caps.noteRemoval, caps.pen, caps.roundNotes, caps.freeTextStyle, caps.stickyTagsHistory));
       }
       if (method === 'POST' && path === '/api/visitors/notes' && visitorContributionEnabled) {
         requireCanonicalOrigin(request, visitorOrigin);
@@ -815,12 +816,12 @@ export function createMonAppServer({
         const operation = visitorNoteOperation(await readJson(request, false, 128 * 1024),
           visitorFreeTextCapability(request), visitorBasicShapesCapability(request), visitorShapeColorsCapability(request),
           visitorConnectorsCapability(request), visitorConnectorStylesCapability(request), visitorNoteRemovalCapability(request), visitorPenCapability(request),
-          visitorRoundNotesCapability(request), visitorFreeTextStyleCapability(request));
+          visitorRoundNotesCapability(request), visitorFreeTextStyleCapability(request), visitorStickyTagsHistoryCapability(request));
         const { receipt, commit, textFormat } = store.visitorLinks.writeNote(visitorSessionHash(request), linkPin, operation, scopePin);
         if (commit) {
           const { boardId, ...applied } = commit;
           visitorLive.invalidate();
-          live.publishVisitorNoteOperation(boardId, applied, textFormat, operation.shapeColor, operation.connectorField, operation.freeTextStyle);
+          live.publishVisitorNoteOperation(boardId, applied, textFormat, operation.shapeColor, operation.connectorField, operation.freeTextStyle, operation.stickyAppearanceField);
         }
         return json(response, 200, receipt);
       }

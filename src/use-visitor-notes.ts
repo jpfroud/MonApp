@@ -32,8 +32,8 @@ type VisitorCreation = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'> &
   (({ text: string } & ({ type: 'sticky'; color?: string; shape?: 'ellipse' } | { type: 'text' }))
     | { type: VisitorBasicShapeType; stroke: string; fill: string; shape?: BoardObject['shape'] }
     | { type: 'pen'; points: NonNullable<BoardObject['points']>; color: string; strokeWidth: number });
-type VisitorCommandTarget = { objectType?: VisitorObjectType; freeTextStyle?: true; shapeColor?: VisitorShapeColor; connectorField?: VisitorConnectorField; removeNote?: true };
-type NegotiatedCapability = 'freeText' | 'freeTextStyle' | 'basicShapes' | 'shapeColors' | 'connectors' | 'connectorStyles' | 'noteRemoval' | 'pen' | 'roundNotes';
+type VisitorCommandTarget = { objectType?: VisitorObjectType; freeTextStyle?: true; shapeColor?: VisitorShapeColor; connectorField?: VisitorConnectorField; removeNote?: true; stickyAppearanceField?: 'tags' };
+type NegotiatedCapability = 'freeText' | 'freeTextStyle' | 'basicShapes' | 'shapeColors' | 'connectors' | 'connectorStyles' | 'noteRemoval' | 'pen' | 'roundNotes' | 'stickyTagsHistory';
 type NoteCommand = { id: string; kind: 'create'; object: VisitorCreation }
   | ({ id: string; kind: 'update'; objectId: string; expectedCreatedRevision: number; expected: NoteExpected; patch: NotePatch } & VisitorCommandTarget);
 type RichTextCommand = { id: string; kind: 'rich-text'; objectId: string; expectedCreatedRevision: number;
@@ -114,8 +114,9 @@ function objectCapability(objectType: VisitorObjectType) {
   return objectType === 'text' ? 'freeText' : 'basicShapes';
 }
 
-function commandCapability({ objectType, freeTextStyle, shapeColor, connectorField, removeNote, roundCreation }: VisitorCommandTarget & { roundCreation?: true }): NegotiatedCapability | undefined {
+function commandCapability({ objectType, freeTextStyle, shapeColor, connectorField, removeNote, roundCreation, stickyAppearanceField }: VisitorCommandTarget & { roundCreation?: true }): NegotiatedCapability | undefined {
   if (roundCreation) return 'roundNotes';
+  if (stickyAppearanceField === 'tags') return 'stickyTagsHistory';
   if (freeTextStyle) return 'freeTextStyle';
   if (removeNote) return 'noteRemoval';
   if (connectorField) return 'connectorStyles';
@@ -124,6 +125,7 @@ function commandCapability({ objectType, freeTextStyle, shapeColor, connectorFie
 
 function historyTarget(snapshot: VisitorSnapshot | null, kind: VisitorNoteHistoryAction): VisitorCommandTarget {
   const contribution = snapshot?.contribution;
+  if (contribution?.stickyTagsHistory?.history?.[kind]) return { stickyAppearanceField: 'tags' };
   if (contribution?.freeTextStyle?.history[kind]) return { objectType: 'text', freeTextStyle: true };
   if (contribution?.pen?.history[kind]) return { objectType: 'pen' };
   if (contribution?.noteRemoval?.history[kind]) return { removeNote: true };
@@ -754,7 +756,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const richText = entry.kind === 'rich-text';
     const { objectType, shapeColor, freeTextStyle } = entry;
     const capability = commandCapability(entry);
-    if ((resize || textStyle || richText || objectType || entry.removeNote) && state.snapshotRead?.scope !== peer.scope) return;
+    if ((resize || textStyle || richText || objectType || entry.removeNote || entry.stickyAppearanceField) && state.snapshotRead?.scope !== peer.scope) return;
     if ((!objectType && resize && live.contribution.noteResize !== true) || (textStyle && !freeTextStyle && live.contribution.noteTextStyle !== true)
       || (capability && !hasCapability(live, capability)) || (richText && !objectType && live.contribution.noteRichText !== true)) {
       rejects(entry, new VisitorRequestError(403));
@@ -999,6 +1001,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     if (capability === 'roundNotes') return roundNotesWritable;
     if (capability === 'pen') return penWritable;
     if (capability === 'freeTextStyle') return freeTextStyleWritable;
+    if (capability === 'stickyTagsHistory') return writable && freshCapability(snapshot, connection, snapshotRead, capability);
     return capability !== 'freeText' || freeTextWritable;
   }
   const retryNeedsFreshProjection = !targetReady(entries.find(entry => !entry.receipt));

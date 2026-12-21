@@ -1,5 +1,6 @@
 import { boardObjectInput, coordinate, identifier, invalid, operationInput, requireRecord } from './validation.mjs';
 import { boardRichTextLimits, normalizeEditableLabelFormat } from './board-rich-text.mjs';
+import { stickyTagKey, stickyTagLabel, stickyTagLimit } from './sticky-tags.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const noteColorHex = /^#[0-9a-f]{6}$/iu;
@@ -96,6 +97,27 @@ export function isVisitorConnectorAnchor(object) {
 
 export function isVisitorRemovableNote(object) {
   return object?.type === 'sticky' && isVisitorConnectorAnchor(object);
+}
+
+export function isVisitorStickyTagTarget(object) {
+  return isVisitorRemovableNote(object) && object.opacity !== 0 && object.rotationActive !== true;
+}
+
+export function isVisitorStickyTagsValue(value) {
+  if (value === null) return true;
+  if (!Array.isArray(value) || value.length > stickyTagLimit) return false;
+  const keys = new Set();
+  for (const label of value) {
+    if (typeof label !== 'string' || stickyTagLabel(label, true) !== label) return false;
+    const key = stickyTagKey(label);
+    if (keys.has(key)) return false;
+    keys.add(key);
+  }
+  return true;
+}
+
+export function visitorStickyTags(object) {
+  return Object.hasOwn(object, 'tags') ? object.tags : null;
 }
 
 export function isVisitorStyledConnector(object) {
@@ -197,8 +219,15 @@ function visitorPen(object) {
 
 export function visitorNoteOperation(input, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,
   supportsConnectors = false, supportsConnectorStyles = false, supportsNoteRemoval = false, supportsPen = false, supportsRoundNotes = false,
-  supportsFreeTextStyle = false) {
+  supportsFreeTextStyle = false, supportsStickyTagsHistory = false) {
   const operation = requireRecord(input);
+  if (Object.hasOwn(operation, 'stickyAppearanceField')) {
+    if (!supportsStickyTagsHistory || operation.stickyAppearanceField !== 'tags'
+      || !['undo', 'redo'].includes(operation.kind) || !exactFields(operation, ['id', 'kind', 'stickyAppearanceField', 'targetOperationId'])) {
+      throw invalid('Reprise des étiquettes du post-it indisponible.');
+    }
+    return { id: operationId(operation.id), kind: operation.kind, stickyAppearanceField: 'tags', targetOperationId: operationId(operation.targetOperationId) };
+  }
   if (operation.kind === 'delete' || Object.hasOwn(operation, 'removeNote')) return noteRemovalOperation(operation, supportsNoteRemoval);
   if (Object.hasOwn(operation, 'connectorField')) return connectorStyleOperation(operation, supportsConnectors && supportsConnectorStyles);
   if (operation.kind === 'connect') {

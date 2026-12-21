@@ -14,7 +14,8 @@ import { createWorkshopTools, hasWorkshopMixedTypes, initializeWorkshopTools, is
   isWorkshopMixedCopySource, workshopToolRestriction } from './workshop-tools.mjs';
 import { createStickyReactions, stickyReactionsSchema } from './sticky-reactions.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
-  isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStyledConnector, visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField }
+  isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStickyTagTarget, isVisitorStickyTagsValue, isVisitorStyledConnector,
+  visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags }
   from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
@@ -1550,7 +1551,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       } else {
         if (visitorStyleField !== null) {
           const noteStyle = object.type === 'sticky' && (visitorStyleField === 'color' || visitorStyleField === 'fill'
-            || isVisitorNoteTextStyleField(visitorStyleField));
+            || isVisitorNoteTextStyleField(visitorStyleField) || (visitorStyleField === 'tags' && isVisitorStickyTagTarget(object)));
           const freeTextStyle = object.type === 'text' && isVisitorNoteTextStyleField(visitorStyleField);
           const shapeStyle = isVisitorShapeColorField(visitorStyleField) && isVisitorBasicShape(object);
           const connectorStyle = isVisitorConnectorStyleField(visitorStyleField) && isVisitorStyledConnector(object);
@@ -2047,7 +2048,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return object;
   }
 
-  function requireVisitorReceiptTarget(boardId, objectId, generation, kind, objectType, connectorAnchors = null, connectorField = null) {
+  function readVisitorStickyTagTarget(boardId, objectId, generation) {
+    const object = readVisitorNoteTarget(boardId, objectId, generation, 'sticky');
+    facilitatorLocks.requireMutable(boardId, objectId);
+    if (!isVisitorStickyTagTarget(object)) throw new RequestError(409, 'visitor_note_tags_unavailable', 'Ces étiquettes ne sont plus modifiables.');
+    return object;
+  }
+
+  function requireVisitorReceiptTarget(boardId, objectId, generation, kind, objectType, connectorAnchors = null, connectorField = null, stickyAppearanceField = null) {
+    if (stickyAppearanceField === 'tags') return readVisitorStickyTagTarget(boardId, objectId, generation);
     if (kind === 'delete') return requireVisitorTombstone(boardId, objectId, generation);
     if (connectorField) return readVisitorConnectorForStyle(boardId, objectId, generation, connectorAnchors);
     const object = readVisitorNoteTarget(boardId, objectId, generation, objectType);
@@ -2210,9 +2219,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function mutateVisitorNoteHistory(session, request, step) {
-    const { id, kind, shapeColor, connectorField, removeNote } = request;
+    const { id, kind, shapeColor, connectorField, removeNote, stickyAppearanceField } = request;
     const { objectId, generation, operation: source, before } = step;
     const conflict = () => new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');
+    if (stickyAppearanceField === 'tags') {
+      const current = readVisitorStickyTagTarget(session.id, objectId, generation);
+      if (source.kind !== 'update' || source.visitorStickyAppearanceField !== 'tags'
+        || !isVisitorStickyTagsValue(source.patch?.tags) || !isVisitorStickyTagsValue(before?.tags)) throw conflict();
+      const expected = kind === 'undo' ? source.patch.tags : before.tags;
+      if (signature(visitorStickyTags(current)) !== signature(expected)) throw conflict();
+      const patch = { tags: kind === 'undo' ? before.tags : source.patch.tags };
+      return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, generation, null, 'tags');
+    }
     if (removeNote) {
       if (source.kind !== 'delete' || !before?.noteState) throw conflict();
       return kind === 'undo' ? restoreVisitorNote(session, id, step) : removeVisitorNote(session, id, objectId, generation, before.noteState);

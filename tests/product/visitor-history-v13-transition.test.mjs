@@ -209,3 +209,146 @@ test('exact previous rolling reader is refused and previous classic writer canno
   assert.deepEqual(state(second).objects, after.objects);
   assert.equal(state(second).revision, after.revision);
 });
+
+function seedTagAction(f, before, after) {
+  const { db, note, author, board, first } = f;
+  const current = f.state(first);
+  const revision = current.revision + 1;
+  const id = randomUUID();
+  const time = new Date().toISOString();
+  const source = current.objects.find(object => object.id === note.id);
+  const next = { ...source, tags: after };
+  if (after === null) delete next.tags;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?').run(JSON.stringify(next), board.id, note.id);
+    db.prepare('UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?').run(revision, time, board.id);
+    const payload = { id, kind: 'update', objectId: note.id, patch: { tags: after }, visitorHistoryVersion: 13, visitorStickyAppearanceField: 'tags' };
+    db.prepare(`INSERT INTO board_visitor_operations (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(board.id, revision, author, id, 'fixture', note.id, f.created.createdRevision, JSON.stringify(payload), time);
+    db.prepare(`INSERT INTO ${visitorHistoryV13Table} (board_id, author_id, original_revision, object_id, generation, before)
+      VALUES (?, ?, ?, ?, ?, ?)`).run(board.id, author, revision, note.id, f.created.createdRevision, JSON.stringify({ tags: before }));
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return { id, revision };
+}
+
+function writeTagHistory(f, store, kind, target, requestId = randomUUID()) {
+  const input = { id: requestId, kind, targetOperationId: target, stickyAppearanceField: 'tags' };
+  const request = visitorNoteOperation(input, ...Array(9).fill(false), true);
+  const [state] = store.visitorLinks.liveStates([f.actor]);
+  return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+}
+
+function tagSnapshot(f, store, capabilities = { stickyTagsHistory: true }) {
+  return store.visitorLinks.projectionSnapshot(f.actor.sessionHash, f.actor.linkId, capabilities);
+}
+
+test('a tags-history bridge restores exact absence, exposes only negotiated heads and deduplicates compensation', async t => {
+  const f = await fixture(t);
+  installVisitorHistoryV13Migration(f.db);
+  f.seedV13();
+  const tags = ['Priorité', 'Budget'];
+  const action = seedTagAction(f, null, tags);
+  const { first, second, note, owner, board } = f;
+  const initial = tagSnapshot(f, first);
+  assert.deepEqual(initial.snapshot.objects[0].tags, tags);
+  assert.equal(initial.snapshot.contribution.history.undo, action.id);
+  assert.deepEqual(initial.snapshot.contribution.stickyTagsHistory.history, { undo: true, redo: false });
+  const legacy = tagSnapshot(f, second, {});
+  assert.equal(legacy.snapshot.contribution.history.undo, null);
+  assert.equal(legacy.snapshot.contribution.stickyTagsHistory, undefined);
+  assert.throws(() => f.write(second, { id: randomUUID(), kind: 'undo', targetOperationId: action.id }), { code: 'visitor_history_unavailable' });
+  assert.throws(() => visitorNoteOperation({ id: randomUUID(), kind: 'update', objectId: note.id, stickyAppearanceField: 'tags',
+    expectedCreatedRevision: f.created.createdRevision, expected: { tags }, patch: { tags: ['Interdit'] } }, ...Array(9).fill(false), true));
+  assert.throws(() => visitorNoteOperation({ id: randomUUID(), kind: 'undo', targetOperationId: action.id, stickyAppearanceField: 'tags' }));
+  const scope = f.state(first).draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { x: 17 } }, scope);
+  const requestId = randomUUID();
+  const undone = writeTagHistory(f, second, 'undo', action.id, requestId);
+  assert.equal(writeTagHistory(f, first, 'undo', action.id, requestId).duplicate, true);
+  assert.equal(Object.hasOwn(f.state(first).objects[0], 'tags'), false);
+  assert.equal(f.state(first).objects[0].x, 17);
+  const after = tagSnapshot(f, first);
+  assert.equal(after.snapshot.contribution.history.undo, f.edited.operationId);
+  assert.deepEqual(after.snapshot.contribution.stickyTagsHistory.history, { undo: false, redo: true });
+  assert.equal(first.visitorLinks.projectionDelta(f.actor.sessionHash, f.actor.linkId, { stickyTagsHistory: true }, initial.basis).kind, 'refresh');
+  const legacyAfter = tagSnapshot(f, first, {});
+  assert.equal(legacyAfter.snapshot.contribution.history.redo, null);
+  assert.equal(legacyAfter.snapshot.contribution.history.undo, f.edited.operationId);
+  const restored = writeTagHistory(f, second, 'redo', action.id);
+  assert.ok(restored.revision > undone.revision);
+  assert.deepEqual(f.state(first).objects[0].tags, tags);
+  // Compatible operations continue above the tagged action and update its heads through deltas.
+  const initialForMove = tagSnapshot(f, first);
+  const moved = f.write(second, { id: randomUUID(), kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
+    expected: { x: 17, y: 0 }, patch: { x: 25, y: 0 } });
+  const delta = first.visitorLinks.projectionDelta(f.actor.sessionHash, f.actor.linkId, { stickyTagsHistory: true }, initialForMove.basis);
+  assert.equal(delta.kind, 'delta');
+  assert.equal(delta.projection.history.undo, moved.operationId);
+  assert.deepEqual(delta.projection.stickyTagsHistory, { undo: false, redo: false });
+  f.write(first, { id: randomUUID(), kind: 'undo', targetOperationId: moved.operationId });
+  assert.equal(tagSnapshot(f, second).snapshot.contribution.history.undo, action.id);
+  const receipt = f.db.prepare('SELECT payload FROM board_visitor_operations WHERE operation_id = ?').get(restored.operationId);
+  assert.equal(JSON.parse(receipt.payload).visitorStickyAppearanceField, 'tags');
+  assert.equal(JSON.parse(receipt.payload).visitorHistoryVersion, 13);
+});
+
+test('a tags-history bridge preserves empty arrays, refuses protected targets and detects intervening field writes', async t => {
+  const f = await fixture(t);
+  installVisitorHistoryV13Migration(f.db);
+  f.seedV13();
+  const { first, second, note, owner, board } = f;
+  const emptying = seedTagAction(f, null, []);
+  const added = seedTagAction(f, [], ['Décisions']);
+  const scope = f.state(first).draftScope;
+  const guard = patch => first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch }, scope);
+  guard({ locked: true });
+  assert.throws(() => writeTagHistory(f, second, 'undo', added.id), { code: 'visitor_note_tags_unavailable' });
+  assert.equal(tagSnapshot(f, first).snapshot.contribution.history.undo, added.id);
+  guard({ locked: false });
+  writeTagHistory(f, second, 'undo', added.id);
+  assert.deepEqual(f.state(first).objects[0].tags, []);
+  writeTagHistory(f, first, 'undo', emptying.id);
+  assert.equal(Object.hasOwn(f.state(second).objects[0], 'tags'), false);
+  writeTagHistory(f, second, 'redo', emptying.id);
+  assert.deepEqual(f.state(first).objects[0].tags, []);
+  writeTagHistory(f, first, 'redo', added.id);
+  assert.deepEqual(f.state(first).objects[0].tags, ['Décisions']);
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedTags: ['Décisions'], patch: { tags: ['Autre'] } }, scope);
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedTags: ['Autre'], patch: { tags: ['Décisions'] } }, scope);
+  const before = f.state(second);
+  assert.throws(() => writeTagHistory(f, second, 'undo', added.id), { code: 'visitor_history_conflict' });
+  assert.deepEqual(f.state(first).objects, before.objects);
+  assert.equal(f.state(first).revision, before.revision);
+  assert.notEqual(tagSnapshot(f, first).snapshot.contribution.history.undo, added.id);
+});
+
+test('tags history keeps exact values when removal and recovery rebind the note generation', async t => {
+  const f = await fixture(t);
+  installVisitorHistoryV13Migration(f.db);
+  f.seedV13();
+  const action = seedTagAction(f, null, ['Décisions']);
+  const writeRemoval = input => {
+    const request = visitorNoteOperation(input, false, false, false, false, false, true);
+    const [state] = f.first.visitorLinks.liveStates([f.actor]);
+    return f.first.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  };
+  const removed = writeRemoval({ id: randomUUID(), kind: 'delete', objectId: f.note.id,
+    expectedCreatedRevision: f.created.createdRevision, observedRevision: action.revision });
+  assert.deepEqual(f.state(f.second).objects, []);
+  const restored = writeRemoval({ id: randomUUID(), kind: 'undo', targetOperationId: removed.operationId, removeNote: true });
+  assert.ok(restored.createdRevision > f.created.createdRevision);
+  assert.deepEqual(f.state(f.second).objects[0].tags, ['Décisions']);
+  const rebound = historyRows(f.db, f.author).find(row => row.original_revision === action.revision);
+  assert.equal(rebound.generation, restored.createdRevision);
+  writeTagHistory(f, f.second, 'undo', action.id);
+  assert.equal(Object.hasOwn(f.state(f.first).objects[0], 'tags'), false);
+  writeTagHistory(f, f.first, 'redo', action.id);
+  assert.deepEqual(f.state(f.second).objects[0].tags, ['Décisions']);
+});

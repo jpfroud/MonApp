@@ -252,7 +252,7 @@ export type MindMapStyleField = StickyTypographyField | 'fontSize' | 'textColor'
 export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: BoardNoteTextStyle[Field] | null };
 
 type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl' | 'stickySketch'
-  | keyof BoardNoteTextStyle | 'color' | 'fill' | 'shape' | 'stroke' | 'strokeWidth'>>;
+  | keyof BoardNoteTextStyle | 'color' | 'fill' | 'shape' | 'stroke' | 'strokeWidth' | 'tags'>>;
 type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & {
   type?: 'text' | 'sticky' | 'rect' | 'ellipse'; // Authoritative conversion events only.
   color?: string | null;
@@ -260,6 +260,7 @@ type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & {
   shape?: ShapeKind | null;
   stroke?: string | null;
   strokeWidth?: number | null;
+  tags?: string[] | null;
   tableFields?: TableFieldLayout;
   tableRowLayout?: TableRowLayout | null;
   stickySketch?: StickySketch | null;
@@ -710,12 +711,12 @@ export interface CanvasProps {
 }
 
 export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPatch): BoardObject {
-  const { fontSize, textAlign, fontWeight, fontStyle, textColor, color, fill, shape, stroke, strokeWidth, stickySketch, ...fields } = patch;
+  const { fontSize, textAlign, fontWeight, fontStyle, textColor, color, fill, shape, stroke, strokeWidth, stickySketch, tags, ...fields } = patch;
   const updated = { ...object, ...fields, ...(fontSize != null && { fontSize }),
     ...(textAlign != null && { textAlign }), ...(fontWeight != null && { fontWeight }),
     ...(fontStyle != null && { fontStyle }), ...(textColor != null && { textColor }),
     ...(color != null && { color }), ...(fill != null && { fill }), ...(shape != null && { shape }), ...(stroke != null && { stroke }),
-    ...(strokeWidth != null && { strokeWidth }), ...(stickySketch != null && { stickySketch }) };
+    ...(strokeWidth != null && { strokeWidth }), ...(stickySketch != null && { stickySketch }), ...(tags != null && { tags }) };
   if (updated.rotationActive === false) delete updated.rotationActive;
   const mindMapNode = object.type === 'rect' && object.mindMapParentId !== undefined;
   if (fontSize === null && (object.type === 'sticky' || object.type === 'text' || patch.type !== undefined || mindMapNode)) delete updated.fontSize;
@@ -730,6 +731,7 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     if (patch.type !== undefined && stroke === null) delete updated.stroke;
     if (patch.type !== undefined && strokeWidth === null) delete updated.strokeWidth;
     if (stickySketch === null) delete updated.stickySketch;
+    if (tags === null) delete updated.tags;
     if (patch.type !== undefined && patch.type !== 'sticky' && patch.tags?.length === 0) delete updated.tags;
   }
   if (mindMapNode) {

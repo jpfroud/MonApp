@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { inspectFacilitatorLocks } from '../server/facilitator-locks.mjs';
 import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3 } from '../server/facilitator-lock-contract.mjs';
 import { openOrganizationSsoPolicyRegistry } from '../server/organization-sso-policy.mjs';
+import { inspectVisitorHistoryV13Objects, visitorTagsHistoryContract } from '../server/visitor-note-history.mjs';
 
 const scope = 'managed-release-preflight';
 const manifestPath = '.local/build-record/sha256.txt';
@@ -48,10 +49,12 @@ function containsPath(root, path) {
 }
 
 function releaseProfile(value) {
-  if (supportedContracts.has(value)) return { sso: value, facilitatorLock: null };
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 2
-      || !supportedContracts.has(value.sso) || !facilitatorLockContracts.has(value.facilitatorLock)) deny('invalid_registry');
-  return value;
+  if (supportedContracts.has(value)) return { sso: value, facilitatorLock: null, visitorHistory: null };
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+      || !supportedContracts.has(value.sso) || !facilitatorLockContracts.has(value.facilitatorLock)
+      || Object.keys(value).some(key => !['sso', 'facilitatorLock', 'visitorHistory'].includes(key))
+      || (Object.hasOwn(value, 'visitorHistory') && value.visitorHistory !== visitorTagsHistoryContract)) deny('invalid_registry');
+  return { ...value, visitorHistory: value.visitorHistory ?? null };
 }
 
 function readRegistry(path, releaseRoot) {
@@ -236,6 +239,12 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
       }
       report.facilitatorLockContract = profile.facilitatorLock;
     }
+    if (profile.visitorHistory) {
+      const files = ['server/visitor-note-history.mjs', 'server/visitor-note-operations.mjs', 'server/visitor-links.mjs',
+        'scripts/migrate-visitor-history-v13.mjs', 'scripts/managed-release-preflight.mjs'];
+      if (files.some(file => !expected.has(file))) deny('visitor_history_contract_mismatch');
+      report.visitorHistoryContract = profile.visitorHistory;
+    }
 
     stage = 'invalid_database';
     if (!lstatSync(databasePath).isFile()) deny(stage);
@@ -246,9 +255,19 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
     try {
       db.exec('PRAGMA trusted_schema = OFF; PRAGMA query_only = ON; BEGIN DEFERRED');
       if (db.prepare('PRAGMA quick_check(1)').get()?.quick_check !== 'ok') deny(stage);
-      // The physical bridge is not yet a qualified rollback contract for new V13 actions.
-      if (db.prepare(`SELECT 1 FROM sqlite_schema WHERE lower(name) IN
-        ('board_visitor_note_history_v13', 'board_visitor_history_v13_receipt_checked') LIMIT 1`).get()) deny('visitor_history_v13_unsupported');
+      const visitorHistory = inspectVisitorHistoryV13Objects(db);
+      if (visitorHistory !== 'absent') {
+        if (profile.visitorHistory !== visitorTagsHistoryContract) deny('visitor_history_v13_unsupported');
+        if (visitorHistory !== 'v13') deny('visitor_history_v13_invalid');
+        if (!offline) deny('visitor_history_v13_offline_attestation_required');
+        // A later V13 appearance field must be attested by its own compatible bridge.
+        const unsupported = db.prepare(`SELECT 1 FROM board_visitor_operations
+          WHERE json_type(payload, '$.visitorStickyAppearanceField') IS NOT NULL
+          AND (json_extract(payload, '$.visitorStickyAppearanceField') IS NOT 'tags'
+            OR json_extract(payload, '$.visitorHistoryVersion') IS NOT 13) LIMIT 1`).get();
+        if (unsupported) deny('visitor_history_v13_unsupported');
+        report.visitorHistorySchema = visitorTagsHistoryContract;
+      }
       report.policyState = databasePolicy(db, profile.sso);
       try { locks = inspectFacilitatorLocks(db); }
       catch (error) {

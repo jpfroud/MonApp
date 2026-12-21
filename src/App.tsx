@@ -3285,7 +3285,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   return { kind: 'update', objectId: operation.objectId, patch,
     ...(operation.expectedText !== undefined ? { expectedText: operation.patch.text } : {}),
     ...(operation.expectedImageAlt !== undefined ? { expectedImageAlt: operation.patch.imageAlt ?? null } : {}),
-    ...(operation.expectedTags !== undefined ? { expectedTags: operation.patch.tags } : {}),
+    ...(operation.expectedTags !== undefined ? { expectedTags: operation.patch.tags ?? [] } : {}),
     ...(operation.expectedCardDates ? { expectedCardDates: cardDates({ ...operation.expectedCardDates, ...operation.patch }) } : {}),
     ...(operation.expectedCardDetails ? { expectedCardDetails: {
       ...(operation.patch.cardDescription !== undefined ? { cardDescription: operation.patch.cardDescription } : {}),

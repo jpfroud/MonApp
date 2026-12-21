@@ -1824,10 +1824,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishContributionOperations(boardId, operations) {
       broadcastOperationBatch(rooms.get(boardId), operations, broadcastContribution);
     },
-    publishVisitorNoteOperation(boardId, commit, textFormat, shapeColor, connectorField, freeTextStyle) {
+    publishVisitorNoteOperation(boardId, commit, textFormat, shapeColor, connectorField, freeTextStyle, stickyAppearanceField) {
       const { op } = commit;
       const room = rooms.get(boardId);
       if (!room) return;
+      if (stickyAppearanceField === 'tags' && op.kind === 'update' && op.patch.tags === null) {
+        return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
+      }
       if (textFormat !== undefined) {
         if (op.kind === 'update' && op.patch.text === null) {
           return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
