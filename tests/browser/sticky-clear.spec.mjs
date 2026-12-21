@@ -176,14 +176,20 @@ test('un changement puis son annulation pendant l’appui sur le menu invalident
     await expect(activity(0)).toBeVisible();
     await canvas.press('Shift+F10');
     await expect(clear(page)).toBeVisible();
+    const clipboard = menu(page).getByRole('group', { name: 'Presse-papiers', exact: true });
+    await expect(clipboard).toBeVisible();
+    const pressedButton = await clear(page).elementHandle();
     await clear(page).hover();
     await page.mouse.down();
     try {
       await remote.canvas.press('ArrowRight');
       await expect(activity(1)).toBeVisible();
+      await expect(clipboard).toHaveCount(0);
+      expect(await pressedButton.evaluate(node => node.isConnected)).toBe(true);
       await button(peer, 'Annuler (Ctrl+Z)').click();
       await expect(activity(2)).toBeVisible();
       await expect(clear(page)).toBeVisible();
+      expect(await pressedButton.evaluate(node => node.isConnected)).toBe(true);
     } finally { await page.mouse.up(); }
     await expect(menu(page)).toBeHidden();
     await expect(page.getByText(/changé|été modifié|conflit/iu)).toBeVisible();
