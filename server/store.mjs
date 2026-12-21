@@ -7365,19 +7365,29 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }) };
       }, 'DEFERRED');
     },
-    readStickyInformation(boardId, userId, principal, id, observedRevision, breakoutActive) {
+    readStickyInformation(boardId, userId, principal, id, observedRevision, contextBlocked, native = false) {
       return transaction(() => {
         requireCurrentSession(userId, principal.sessionHash, Date.now());
         const board = requireBoardWithSso(boardId, userId, undefined, principal);
-        if (breakoutActive || privateWorkshop.isActive(boardId)) {
-          throw new RequestError(409, 'note_information_unavailable', 'Les informations du post-it sont suspendues pendant l’atelier.');
+        if (contextBlocked || privateWorkshop.isActive(boardId)) {
+          throw new RequestError(409, 'note_information_unavailable', native ? 'Les informations de l’objet sont suspendues pendant l’atelier.'
+            : 'Les informations du post-it sont suspendues pendant l’atelier.');
         }
         const row = statement.objectById.get(boardId, id);
         if (!row || row.deleted) throw missingObject();
         if (row.created_revision > observedRevision || observedRevision > board.revision
           || statement.objectTypeConvertedSince.get(boardId, id, observedRevision)) throw objectReplaced();
         const object = JSON.parse(row.payload);
-        if (object.type !== 'sticky' || object.opacity === 0 || boardSyncedCopies.isLinked(boardId, id, row.created_revision)) throw missingObject();
+        if (object.opacity === 0 || boardSyncedCopies.isLinked(boardId, id, row.created_revision)) throw missingObject();
+        if (native) {
+          const { bounds } = boardCanvasBounds.read(boardId);
+          if (!['text', 'rect', 'ellipse'].includes(object.type)
+            || (bounds && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) throw missingObject();
+          const [editor] = noteLastEditor.read(boardId, board.revision, false, id, true);
+          return { scope: 'native-object-information-v1', revision: board.revision,
+            object: { id, type: object.type, text: object.text ?? '' }, editor: editor ?? null };
+        }
+        if (object.type !== 'sticky') throw missingObject();
         const [editor] = noteLastEditor.read(boardId, board.revision, false, id);
         return { revision: board.revision, note: { id, type: 'sticky', text: object.text ?? '' }, editor: editor ?? null };
       }, 'DEFERRED');

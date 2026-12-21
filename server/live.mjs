@@ -228,6 +228,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.stickyReactions && { stickyReactions: true }),
       ...(client.stickyReactionCountsPrincipal && { stickyReactionCounts: true, stickyReactionToggle: true }),
       ...(client.nativeObjectEditors && { nativeObjectEditors: true }),
+      ...(client.nativeObjectInformation && { nativeObjectInformation: true }),
       ...(client.noteEditors && { noteEditorBadges: store.hasNoteLastEditorBadges(client.boardId), stickyInformation: true }),
       ...(client.objectActivity && { objectActivity: true }),
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
@@ -1657,6 +1658,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
       const noteEditors = url.searchParams.getAll('noteEditors');
       const nativeObjectEditors = url.searchParams.getAll('nativeObjectEditors');
+      const nativeObjectInformation = url.searchParams.getAll('nativeObjectInformation');
       const objectActivity = url.searchParams.getAll('objectActivity');
       const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
       const lists = richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1';
@@ -1741,6 +1743,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         noteEditors: accounts.length === 1 && noteEditors.length === 1 && noteEditors[0] === '1',
         nativeObjectEditors: accounts.length === 1 && nativeObjectEditors.length === 1 && nativeObjectEditors[0] === '1',
+        nativeObjectInformation: accounts.length === 1 && nativeObjectInformation.length === 1 && nativeObjectInformation[0] === '1',
         objectActivity: accounts.length === 1 && objectActivity.length === 1 && objectActivity[0] === '1',
         richTextSupported,
         richTextFeatures: { lists, links, shapeLabels, cells, cellLists, cellLinks },

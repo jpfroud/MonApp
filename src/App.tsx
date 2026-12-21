@@ -1749,9 +1749,11 @@ function BoardPanelNavigation({ panel, select, openPresentationOutline, compact,
     </div>
   </div>;
 }
-type StickyInformationTarget = { id: string; observedRevision: number; connection: WebSocket; role: Role };
+type NativeInformationType = 'text' | 'rect' | 'ellipse';
+type StickyInformationTarget = { id: string; type: 'sticky' | NativeInformationType; observedRevision: number; connection: WebSocket; role: Role };
 type ObjectActivityTarget = { id: string; observedRevision: number; connection: WebSocket; role: Role };
-type StickyInformation = { revision: number; note: { id: string; type: 'sticky'; text: string }; editor: NoteEditor | null };
+type StickyInformation = { revision: number; note: { id: string; type: 'sticky' | NativeInformationType; text: string }; editor: NoteEditor | null };
+type NativeObjectInformation = { scope: 'native-object-information-v1'; revision: number; object: { id: string; type: NativeInformationType; text: string }; editor: NoteEditor | null };
 type ImageCropLease = { scope: string; connection: WebSocket; role: Role };
 type ImageCropTarget = { object: BoardObject; lease: ImageCropLease; controller: AbortController; trigger?: HTMLElement };
 type ImageCropSource = { originalUrl: string; pixelWidth: number; pixelHeight: number; crop: ImageCropRect; proof: string; version: number | null };
@@ -4012,6 +4014,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [noteEditorBadges, setNoteEditorBadges] = useState<boolean>();
   const [nativeObjectEditors, setNativeObjectEditors] = useState(false);
   const [stickyInformationSupported, setStickyInformationSupported] = useState(false);
+  const [nativeInformationSupported, setNativeInformationSupported] = useState(false);
   const [objectActivitySupported, setObjectActivitySupported] = useState(false);
   const [objectActivityTarget, setObjectActivityTarget] = useState<ObjectActivityTarget>();
   const objectActivityCurrent = useRef<ObjectActivityTarget | undefined>(undefined);
@@ -5175,7 +5178,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         presentationOutlineParagraphs: '1', presentationOutlineFrames: '1',
         presentationOutlineFocus: '1',
         presentationOutlineParagraphFocus: '1', presentationOutlineFrameFocus: '1', presentationOutlineFrameVeil: '1',
-        stickyReactions: '1', stickyReactionCounts: '1', noteEditors: '1', nativeObjectEditors: '1', objectActivity: '1',
+        stickyReactions: '1', stickyReactionCounts: '1', noteEditors: '1', nativeObjectEditors: '1', nativeObjectInformation: '1', objectActivity: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
       const connection = new WebSocket(`${protocol}//${window.location.host}/api/boards/${encodeURIComponent(initialBoard.id)}/live?${liveQuery}`);
@@ -5535,8 +5538,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             if (stickyReactionPanelId.current === objectId) setStickyReactionTarget(undefined);
           }
-          if (operation.kind !== 'update' || leavesSticky) {
-            setStickyInformation(current => current?.id === objectId ? undefined : current);
+          if (operation.kind !== 'update' || operation.patch.type !== undefined) {
+            setStickyInformation(current => current?.id === objectId && (operation.kind !== 'update' || operation.patch.type !== current.type) ? undefined : current);
           }
           if (objectActivityCurrent.current?.id === objectId && (operation.kind !== 'update' || operation.patch.type !== undefined)) {
             objectActivityCurrent.current = undefined;
@@ -5549,8 +5552,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           if (changesEditorContent && (editorObjectType === 'sticky' || editorObjectType && ['text', 'rect', 'ellipse'].includes(editorObjectType)
             || operation.kind === 'update' && operation.patch.type === 'sticky')) {
             noteEditorChange.current?.(revision);
-            if (editorObjectType === 'sticky' && operation.kind === 'update' && !leavesSticky) {
-              setStickyInformation(current => current?.id === objectId ? { ...current } : current);
+            if (operation.kind === 'update') {
+              setStickyInformation(current => current?.id === objectId && current.type === editorObjectType
+                && (operation.patch.type === undefined || operation.patch.type === current.type) ? { ...current } : current);
             }
           }
           if ((operation.kind !== 'update' || 'type' in operation.patch) && selectionContext.current.selectedIds.includes(objectId)) {
@@ -5944,6 +5948,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setNoteEditorBadges(data.noteEditorBadges);
             setNativeObjectEditors(data.nativeObjectEditors === true);
             setStickyInformationSupported(data.stickyInformation === true);
+            setNativeInformationSupported(data.nativeObjectInformation === true);
             setObjectActivitySupported(data.objectActivity === true);
             objectActivityCurrent.current = undefined;
             setObjectActivityTarget(undefined);
@@ -12855,16 +12860,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [closeQuickNoteTags, dialog, focusBoardSurface, quickNoteTags, quickTagsNote, quickTagsSelection]);
   const canReadStickyInformation = stickyInformationSupported && noteEditorSurface && !breakoutSession && !sharedCanvas;
+  const canReadNativeInformation = nativeInformationSupported && noteEditorSurface && !breakoutSession && !sharedCanvas
+    && !navigationFrame && !sharedPresentation && !sharedMode && !presentationOpen && !presentationOffer && !canvasOnlyActive;
   function stickyInformationObject(id: string) {
     const object = sync.objects.get(id);
-    if (!object || object.type !== 'sticky' || object.opacity === 0 || linkedCopyIds.has(id) || mindMapView.hidden.has(id)) return;
-    if (declaredCanvasBounds && !showOutsideCanvas
+    if (!object || object.opacity === 0 || linkedCopyIds.has(id) || mindMapView.hidden.has(id)) return;
+    if (object.type === 'sticky' ? !canReadStickyInformation
+      : !canReadNativeInformation || (object.type !== 'text' && object.type !== 'rect' && object.type !== 'ellipse')) return;
+    if (declaredCanvasBounds && (object.type !== 'sticky' || !showOutsideCanvas)
       && !canvasBoundsContainPoint(declaredCanvasBounds, { x: object.x + object.w / 2, y: object.y + object.h / 2 })) return;
-    return object;
+    return object as BoardObject & { type: StickyInformationTarget['type'] };
   }
   const stickyInformationObjectNow = stickyInformation && stickyInformationObject(stickyInformation.id);
-  const activeStickyInformation = dialog === 'sticky-information' && canReadStickyInformation && stickyInformationObjectNow
-    && stickyInformation?.connection === socket.current && stickyInformation.role === board.role ? stickyInformation : undefined;
+  const activeStickyInformation = dialog === 'sticky-information' && stickyInformationObjectNow
+    && stickyInformationObjectNow.type === stickyInformation?.type && stickyInformation?.connection === socket.current && stickyInformation.role === board.role ? stickyInformation : undefined;
   const currentStickyInformationResult = stickyInformationResult?.target === activeStickyInformation ? stickyInformationResult : undefined;
   const stickyInformationLabel = (currentStickyInformationResult?.data?.note.text ?? stickyInformationObjectNow?.text)?.trim() || 'Sans texte';
   const closeStickyInformation = useCallback(() => {
@@ -12884,12 +12893,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && !logoutPending.current && !cursorChatPrivate.current && !liveBreakoutSession.current && authorizeNoteEditor();
     if (current()) {
       const path = '/boards/' + encodeURIComponent(board.id) + '/note-last-editors/' + encodeURIComponent(target.id)
-        + '?observedRevision=' + target.observedRevision;
-      void request<StickyInformation>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+        + '?observedRevision=' + target.observedRevision + (target.type === 'sticky' ? '' : '&objects=1');
+      void request<StickyInformation | NativeObjectInformation>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
         { 'X-MonApp-Account': user.id }).then(data => {
-        if (current() && data.revision >= target.observedRevision && data.note?.id === target.id && data.note.type === 'sticky') {
-          setStickyInformationResult({ target, data });
-        }
+        if (!current() || !data || !Number.isSafeInteger(data.revision) || data.revision < target.observedRevision) return;
+        const note = target.type === 'sticky' && 'note' in data ? data.note
+          : 'scope' in data && data.scope === 'native-object-information-v1' && target.type !== 'sticky' ? data.object : undefined;
+        if (note?.id === target.id && note.type === target.type && typeof note.text === 'string') {
+          setStickyInformationResult({ target, data: { revision: data.revision, note, editor: data.editor } });
+        } else setStickyInformationResult({ target });
       }).catch(error => {
         if (!current()) return;
         if (error instanceof ApiRequestError && [401, 403, 404, 409].includes(error.status)) closeStickyInformation();
@@ -12901,9 +12913,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function openStickyInformation(id: string) {
     const connection = socket.current;
-    if (!canReadStickyInformation || !stickyInformationObject(id) || sync.pendingByObject.has(id)
-      || connection?.readyState !== WebSocket.OPEN || !authorizeNoteEditor()) return;
-    setStickyInformation({ id, observedRevision: sync.revision, role: board.role, connection });
+    const target = stickyInformationObject(id);
+    if (!target || sync.pendingByObject.has(id) || connection?.readyState !== WebSocket.OPEN || !authorizeNoteEditor()) return;
+    setStickyInformation({ id, type: target.type, observedRevision: sync.revision, role: board.role, connection });
     setDialog('sticky-information');
   }
 
@@ -14424,8 +14436,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
 
       if (canEdit) add('Objet', 'Propriétés', 'settings', showProperties);
-      if (sticky && canReadStickyInformation && stickyInformationObject(sticky.id) && !sync.pendingByObject.has(sticky.id)) {
-        add('Objet', 'Informations du post-it', 'people', () => openStickyInformation(sticky.id));
+      if (single && stickyInformationObject(single.id) && !sync.pendingByObject.has(single.id)) {
+        add('Objet', single.type === 'sticky' ? 'Informations du post-it' : 'Informations de l’objet', 'people', () => openStickyInformation(single.id));
       }
       if (single && canReadObjectActivity && objectActivityObject(single.id) && !sync.pendingByObject.has(single.id)) {
         add('Objet', 'Activité de l’objet', 'history', () => openObjectActivity(single.id));
@@ -16230,9 +16242,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           ? 'L’aperçu n’a pas pu être ouvert. Fermez puis réessayez.' : 'Préparation de l’aperçu…'}</p>}
     </Dialog>}
     {dialog === 'object-link' && objectLinkId && <ObjectLinkDialog objectId={objectLinkId} boardId={board.id} close={() => setDialog(null)}/>}
-    {activeStickyInformation && <Dialog title="Informations du post-it" icon="people" onClose={closeStickyInformation}
+    {activeStickyInformation && stickyInformationObjectNow && <Dialog title={activeStickyInformation.type === 'sticky' ? 'Informations du post-it' : 'Informations de l’objet'} icon="people" onClose={closeStickyInformation}
       restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[data-testid="board-canvas"]')}>
-      <p><strong>Type</strong> Post-it</p>
+      <p><strong>Type</strong> {activeStickyInformation.type === 'sticky' ? 'Post-it' : objectLabel(stickyInformationObjectNow)}</p>
       <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><strong>Libellé</strong> {stickyInformationLabel}</p>
       <p role="status"><strong>Dernière modification par</strong> {currentStickyInformationResult
         ? noteEditorName(currentStickyInformationResult.data?.editor ?? undefined) : 'Chargement…'}</p>

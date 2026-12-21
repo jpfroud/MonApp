@@ -132,6 +132,7 @@ export function createNoteLastEditor(db, activeName) {
   const notesWithEvidence = db.prepare(noteEvidence());
   const noteWithEvidence = db.prepare(noteEvidence() + ' AND n.id = ?');
   let objectsWithEvidence;
+  let objectWithEvidence;
 
   return {
     remember(boardId, id, generation, revision, changed) {
@@ -158,9 +159,11 @@ export function createNoteLastEditor(db, activeName) {
     read(boardId, revision, badgesOnly = false, objectId, native = false) {
       const names = new Map();
       const result = [];
-      const rows = native ? (objectsWithEvidence ??= db.prepare(noteEvidence(true))).iterate(revision, boardId, 0)
+      const rows = native
+        ? objectId === undefined ? (objectsWithEvidence ??= db.prepare(noteEvidence(true))).iterate(revision, boardId, 0)
+          : (objectWithEvidence ??= db.prepare(noteEvidence(true) + ' AND n.id = ?')).iterate(revision, boardId, 0, objectId)
         : objectId === undefined ? notesWithEvidence.iterate(revision, boardId, Number(badgesOnly))
-        : noteWithEvidence.iterate(revision, boardId, Number(badgesOnly), objectId);
+          : noteWithEvidence.iterate(revision, boardId, Number(badgesOnly), objectId);
       for (const { id, anonymous, memberId, visitorId, visitorName, shown } of rows) {
         const badge = shown ? { badge: true } : {};
         if (anonymous) {

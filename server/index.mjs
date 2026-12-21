@@ -1920,10 +1920,11 @@ export function createMonAppServer({
           if (itemId) {
             const value = url.searchParams.get('observedRevision');
             const observedRevision = Number(value);
-            if (url.searchParams.size !== 1 || value !== String(observedRevision)
-              || !Number.isSafeInteger(observedRevision) || observedRevision < 0) throw invalid('Révision du post-it invalide.');
+            const native = url.searchParams.get('objects') === '1';
+            if (url.searchParams.size !== (native ? 2 : 1) || value !== String(observedRevision)
+              || !Number.isSafeInteger(observedRevision) || observedRevision < 0) throw invalid('Révision de l’objet invalide.');
             return json(response, 200, store.readStickyInformation(boardId, user.id, principal,
-              identifier(segment(itemId)), observedRevision, live.hasActiveBreakout(boardId)));
+              identifier(segment(itemId)), observedRevision, native ? live.nativeObjectEditContextBlocked(boardId) : live.hasActiveBreakout(boardId), native));
           }
           const badgesOnly = url.search === '?badges=1';
           const native = url.search === '?objects=1';

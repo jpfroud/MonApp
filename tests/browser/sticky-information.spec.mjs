@@ -67,3 +67,97 @@ test('a reader inspects one post-it, sees only its confirmed attribution, and re
     await expect(canvas).toBeFocused();
   } finally { await readerContext.close(); }
 });
+
+
+test('native text and shape information is targeted, refreshed and closed for readers', async ({ page, browser, baseURL }) => {
+  const readerContext = await browser.newContext({ baseURL });
+  try {
+    const reader = await readerContext.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Texte'), registerByApi(reader, 'Lecture des formes')]);
+    const text = { id: randomUUID(), type: 'text', text: 'Intitulé importé', x: -180, y: -70, w: 165, h: 110 };
+    const shape = { id: randomUUID(), type: 'ellipse', text: 'Forme importée', x: 90, y: -70, w: 150, h: 110 };
+    const imported = await page.request.post('/api/boards/import', { data: { name: 'Informations natives', objects: [text, shape] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    await grantByApi(page, board.id, email, 'viewer');
+    const base = '/?board=' + board.id + '#object=';
+    const requests = [];
+    const attribution = '/api/boards/' + board.id + '/note-last-editors';
+    reader.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith(attribution)) requests.push({ path: url.pathname, native: url.searchParams.get('objects') });
+    });
+    await Promise.all([page.goto(base + text.id), reader.goto(base + text.id)]);
+    await Promise.all([live(page), live(reader)]);
+    const canvas = reader.getByTestId('board-canvas');
+    const label = 'Informations de l’objet';
+    const dialog = reader.getByRole('dialog', { name: label, exact: true });
+    async function inspect() {
+      await canvas.press('Shift+F10');
+      await reader.getByRole('menuitem', { name: label, exact: true }).press('Enter');
+      await expect(dialog).toBeVisible();
+    }
+    await inspect();
+    await expect(dialog).toContainText('Type Texte');
+    await expect(dialog).toContainText('Libellé Intitulé importé');
+    await expect(dialog.getByRole('status')).toContainText('Attribution indisponible');
+    expect(requests).toEqual([{ path: attribution + '/' + text.id, native: '1' }]);
+
+    const ownerCanvas = page.getByTestId('board-canvas');
+    await ownerCanvas.press('Enter');
+    const input = page.getByTestId('canvas-text-editor');
+    await expect(input).toBeFocused();
+    await input.fill('Texte confirmé');
+    await input.press('Control+Enter');
+    await expect(dialog).toContainText('Libellé Texte confirmé');
+    await expect(dialog.getByRole('status')).toContainText('Anne Texte');
+    expect(requests.every(entry => entry.path === attribution + '/' + text.id && entry.native === '1')).toBe(true);
+    await reader.keyboard.press('Escape');
+    await expect(canvas).toBeFocused();
+    await reader.goto(base + shape.id);
+    await live(reader);
+    await inspect();
+    await expect(dialog).toContainText('Libellé Forme importée');
+    await expect(dialog.getByRole('status')).toContainText('Attribution indisponible');
+    expect(requests.at(-1)).toEqual({ path: attribution + '/' + shape.id, native: '1' });
+    await page.goto(base + shape.id);
+    await live(page);
+    await ownerCanvas.press('Delete');
+    await expect(dialog).toBeHidden();
+    await expect(canvas).toBeFocused();
+  } finally { await readerContext.close(); }
+});
+
+
+test('native information is absent on a predecessor snapshot while the sticky command remains', async ({ page }) => {
+  await registerByApi(page, 'Compatibilité informations');
+  const text = { id: randomUUID(), type: 'text', text: 'Texte', x: -180, y: -70, w: 165, h: 110 };
+  const sticky = { id: randomUUID(), type: 'sticky', text: 'Note', x: 90, y: -70, w: 150, h: 110 };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Compatibilité informations', objects: [text, sticky] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  let removed = false;
+  await page.routeWebSocket(url => url.pathname === `/api/boards/${board.id}/live`, route => {
+    route.connectToServer().onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.type === 'snapshot') {
+        removed = message.nativeObjectInformation === true;
+        delete message.nativeObjectInformation;
+        route.send(JSON.stringify(message));
+      } else route.send(raw);
+    });
+  });
+  const base = '/?board=' + board.id + '#object=';
+  const canvas = page.getByTestId('board-canvas');
+  await page.goto(base + text.id);
+  await live(page);
+  await canvas.press('Shift+F10');
+  await expect(page.getByRole('menu', { name: 'Actions de la sélection' })).toBeVisible();
+  expect(removed).toBe(true);
+  await expect(page.getByRole('menuitem', { name: 'Informations de l’objet', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.goto(base + sticky.id);
+  await live(page);
+  await canvas.press('Shift+F10');
+  await expect(page.getByRole('menuitem', { name: label, exact: true })).toBeVisible();
+});
