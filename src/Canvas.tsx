@@ -4,7 +4,7 @@ import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as
   PointerEvent as ReactPointerEvent } from 'react';
 import { MessageCircle } from 'lucide-react';
 import type { BoardObject, BoardOperation, CanvasCommentPin, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
-  ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
+  ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview, Tool } from './model';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
@@ -6380,9 +6380,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   /** Réaction peinte sous ce point, si aucun objet ne la recouvre. */
-  function paintedReactionAt(screen: Vector) {
+  function paintedReactionAt(screen: Vector, tool: Tool = 'select') {
     const painted = paintedReactions.current;
-    if (!painted || current.current.tool !== 'select' || space.current
+    if (!painted || current.current.tool !== tool || space.current
       || current.current.notePlacement || current.current.prototypeLink || editing.current) return;
     const point = toWorld(screen, painted.camera);
     let target: PaintedReaction | undefined;
@@ -6415,7 +6415,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function hintAt(screen: Vector): Hint | undefined {
     const { tool, tagColors, notePlacement, prototypeLink, stickySketchMode } = current.current;
     if (tool !== 'select' && tool !== 'hand' || activePointer.current !== null || editing.current || notePlacement || prototypeLink || stickySketchMode
-      || paintedReactionAt(screen)) return;
+      || paintedReactionAt(screen, tool)) return;
     const camera = viewport.current;
     const point = toWorld(screen, camera);
     const object = hitTest(point, false, false, true);
@@ -8509,7 +8509,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         position: 'absolute', top: 0, left: 0, width: ERASER_RADIUS * 2, height: ERASER_RADIUS * 2, pointerEvents: 'none',
         border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#2f66e81b',
       }}/>}
-      {props.showMinimap && (props.navigationFrame || props.cameraCommand?.action !== 'focus') && <Minimap ref={minimap} objects={props.objects} onNavigate={navigateMinimap}/>}
+      {props.showMinimap && (props.navigationFrame || props.cameraCommand?.action !== 'focus') && <Minimap ref={minimap} objects={props.objects} background={props.background} limits={props.canvasBounds} onNavigate={navigateMinimap}/>}
       {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>

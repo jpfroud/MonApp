@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { contextCommand, createBoardByApi, expectBoardFocused, grantByApi, openBoardMenu, openBoardSearch, presentationOutlinePanel, registerByApi, showObjectProperties } from './support.mjs';
+import { connectBoard } from '../product/support.mjs';
+import { contextCommand, createBoardByApi, expectBoardFocused, grantByApi, openBoardMenu, openBoardSearch, presentationOutlinePanel, registerByApi, searchChoice, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const plan = page => page.getByRole('complementary', { name: 'Rechercher', exact: true });
@@ -116,7 +117,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 350, height: 640 
     expect(rectangles.every(box => box.x >= closeToEdge.x && box.x + box.width <= viewport.width)).toBe(true);
 
     await overflow.press('Enter');
-    await expect(menu.getByRole('menuitem', { name: compact ? 'Animer' : 'Raccourcis clavier', exact: true })).toBeFocused();
+    await expect(menu.getByRole('menuitem', { name: compact ? 'Animer' : 'Guide de démarrage', exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await expect(overflow).toBeFocused();
@@ -183,9 +184,8 @@ test('selecting a sticky opens no panel and keeps an explicitly opened search', 
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect(page.getByRole('complementary')).toHaveCount(0);
   await openBoardSearch(page);
-  await button(plan(page), 'Filtres').click();
   await canvas.click();
-  await expect(plan(page).getByRole('combobox', { name: 'Type d’objet' })).toBeVisible();
+  await expect(searchChoice(plan(page), 'Type', 'Post-it')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Mise en forme de la sélection' })).toBeVisible();
 });
 
@@ -229,8 +229,9 @@ test('Find emphasizes results on the canvas and clears the local preview without
   await expect.poll(async () => Number(await canvas.getAttribute('data-other-alpha'))).toBeLessThan(0.55);
   await page.screenshot({ path: testInfo.outputPath('recherche-canevas.png') });
 
-  await search.press('Enter');
   const results = plan(page).getByRole('navigation', { name: 'Résultats de recherche' });
+  await expect(results).toContainText('2 résultats');
+  await search.press('Enter');
   await expect(results).toContainText('Résultat 1 sur 2');
   await search.press('Shift+Enter');
   await expect(results).toContainText('Résultat 2 sur 2');
@@ -276,9 +277,8 @@ test('compact search returns to the targeted canvas and remembers filters when t
   await openBoardSearch(page);
   await expect(boardSearch(page)).toBeFocused();
   await boardSearch(page).fill('etape');
-  await button(plan(page), 'Filtres').click();
-  const type = plan(page).getByRole('combobox', { name: 'Type d’objet' });
-  await type.selectOption('sticky');
+  const notes = searchChoice(plan(page), 'Type', 'Post-it');
+  await notes.click();
   await expect(plan(page).locator('.outline-list > li')).toHaveCount(1);
 
   await boardSearch(page).press('Enter');
@@ -293,7 +293,7 @@ test('compact search returns to the targeted canvas and remembers filters when t
 
   await openBoardSearch(page);
   await expect(boardSearch(page)).toHaveValue('etape');
-  await expect(type).toHaveValue('sticky');
+  await expect(notes).toHaveAttribute('aria-pressed', 'true');
   await expect(plan(page).locator('.outline-list > li')).toHaveCount(1);
   await button(plan(page), `Afficher ${marker.text} sur le canevas`).click();
   await expectBoardFocused(page);
@@ -301,28 +301,29 @@ test('compact search returns to the targeted canvas and remembers filters when t
   await canvas.press('Control+f');
   await expect(boardSearch(page)).toBeFocused();
   await expect(boardSearch(page)).toHaveValue('etape');
-  await expect(type).toHaveValue('sticky');
+  await expect(notes).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => view()?.x).toBeCloseTo(marker.x + marker.w / 2 - offset.x, 1);
   const response = await page.request.get(`/api/boards/${id}`);
   expect(response.ok()).toBe(true);
   expect((await response.json()).revision).toBe(0);
 });
 
-test('desktop search keeps Properties and its focus when a unique result is activated', async ({ page }) => {
+test('desktop search shows a unique result and keeps its field ready for the next word', async ({ page }) => {
   const { marker, view } = await openSearchBoard(page, 840);
   await page.getByTestId('board-canvas').press('Control+f');
   await expect(boardSearch(page)).toBeFocused();
   await boardSearch(page).fill('etape distante');
   await expect(button(plan(page), `Afficher ${marker.text} sur le canevas`)).toHaveCount(0);
   await boardSearch(page).press('Enter');
-  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-  await expect(properties.getByRole('heading', { name: 'Propriétés' })).toBeFocused();
-  await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(marker.text);
+  await expect(plan(page).getByRole('navigation', { name: 'Résultats de recherche' })).toContainText('Résultat 1 sur 1');
+  await expect(boardSearch(page)).toBeFocused();
   const offset = await freeCentreOffset(page);
   await expect.poll(() => view()?.x).toBeCloseTo(marker.x + marker.w / 2 - offset.x, 1);
+  const properties = await showObjectProperties(page);
+  await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(marker.text);
 });
 
-test('a reader can explain and clear hidden filters with the keyboard', async ({ browser, page, baseURL }) => {
+test('a reader sees which filters hide everything and clears them with the keyboard', async ({ browser, page, baseURL }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const owner = await browser.newPage({ baseURL });
@@ -356,29 +357,29 @@ test('a reader can explain and clear hidden filters with the keyboard', async ({
   await page.getByTestId('board-canvas').press('Control+f');
   await search.fill('Livraison');
   await search.press('Enter');
-  await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })).toBeVisible();
+  await expect(plan(page).getByRole('navigation', { name: 'Résultats de recherche' })).toContainText('Résultat 1 sur 1');
   const offset = await freeCentreOffset(page);
   await expect.poll(() => views.at(-1)?.x).toBeCloseTo(460 - offset.x, 1);
   const selectedView = views.at(-1);
-  await page.getByTestId('board-canvas').press('Control+f');
 
-  const filters = button(plan(page), 'Filtres');
-  await filters.press('Enter');
-  const type = plan(page).getByRole('combobox', { name: 'Type d’objet' });
-  await type.selectOption('sticky');
-  await plan(page).getByRole('checkbox', { name: 'Respecter la casse' }).check();
-  await filters.press('Enter');
-  await expect(type).toBeHidden();
+  const notes = searchChoice(plan(page), 'Type', 'Post-it');
+  const matchCase = button(plan(page), 'Respecter la casse');
+  await notes.press('Enter');
+  await matchCase.press('Enter');
   await expect(plan(page).getByText('Aucun objet correspondant.')).toBeVisible();
-  await expect(plan(page).getByRole('list', { name: 'Filtres actifs' }).getByRole('listitem')).toHaveText(['Note', 'Respecter la casse']);
+  await expect(notes).toHaveAttribute('aria-pressed', 'true');
+  await expect(matchCase).toHaveAttribute('aria-pressed', 'true');
   await search.focus();
-  await page.keyboard.press('Tab');
-  await expect(button(plan(page), 'Effacer les filtres')).toBeFocused();
+  for (const name of ['Respecter la casse', 'Mot entier', 'Effacer la recherche', 'Tout sélectionner', 'Effacer les filtres']) {
+    await page.keyboard.press('Tab');
+    await expect(button(plan(page), name)).toBeFocused();
+  }
   await page.keyboard.press('Enter');
 
   await expect(search).toHaveValue('Livraison');
   await expect(search).toBeFocused();
-  await expect(filters).toHaveAttribute('aria-pressed', 'false');
+  await expect(notes).toHaveAttribute('aria-pressed', 'false');
+  await expect(matchCase).toHaveAttribute('aria-pressed', 'false');
   await expect(plan(page).locator('.outline-list .is-selected')).toContainText('Livraison');
   await expect(button(plan(page), 'Remplacer du texte')).toHaveCount(0);
   expect(views.at(-1)).toEqual(selectedView);
@@ -406,10 +407,10 @@ test.describe('touch', () => {
     await expect(hand).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('clearing filters by touch keeps the replacement draft and returns to page one', async ({ page }, testInfo) => {
+  test('clearing filters by touch keeps the replacement draft and returns to page one', async ({ page, baseURL }, testInfo) => {
     await registerByApi(page, 'Malo Recherche');
     const tag = 'atelier-de-livraison-sans-espace';
-    const notes = Array.from({ length: 49 }, (_, index) => ({
+    const notes = Array.from({ length: 50 }, (_, index) => ({
       id: randomUUID(), type: 'sticky', text: `Livraison ${index + 1}`, tags: [tag], fill: '#fff1a5',
       x: (index % 7) * 160, y: Math.floor(index / 7) * 120, w: 140, h: 110,
     }));
@@ -420,6 +421,16 @@ test.describe('touch', () => {
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();
     const path = `/api/boards/${board.id}`;
+    // Une note modifiée donne un auteur à choisir ; les 49 autres restent sans attribution.
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const live = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
+    try {
+      await live.open;
+      const { draftScope } = await live.next(frame => frame.type === 'snapshot');
+      const op = { id: randomUUID(), kind: 'update', objectId: notes[49].id, patch: { text: 'Livraison révisée' } };
+      live.send({ type: 'op', draftScope, op });
+      expect((await live.next(frame => frame.op?.id === op.id || frame.opId === op.id)).type).toBe('op');
+    } finally { await live.close(); }
     const before = await (await page.request.get(path)).json();
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
@@ -431,48 +442,31 @@ test.describe('touch', () => {
     await replace.tap();
     const replacement = panel.getByRole('textbox', { name: 'Remplacer par' });
     await replacement.fill('Livraison finale');
-    const filters = button(panel, 'Filtres');
-    await filters.tap();
-    const type = panel.getByRole('combobox', { name: 'Type d’objet' });
-    const color = panel.getByRole('combobox', { name: 'Couleur du post-it' });
-    const editor = panel.getByRole('combobox', { name: 'Dernier éditeur' });
-    const wholeWord = panel.getByRole('checkbox', { name: 'Mot entier' });
-    const tagFilter = panel.getByRole('textbox', { name: 'Étiquette exacte' });
-    await type.selectOption('sticky');
-    await panel.getByRole('combobox', { name: 'Étiquette', exact: true }).selectOption('manual');
-    await tagFilter.fill(tag);
-    await color.selectOption('#fff1a5');
-    await editor.selectOption({ label: 'Attribution indisponible · 49' });
-    await wholeWord.check();
-    await filters.tap();
+    const editor = searchChoice(panel, 'Dernière modification par', 'Attribution indisponible');
+    const filters = [searchChoice(panel, 'Type', 'Post-it'), searchChoice(panel, 'Étiquettes', tag), searchChoice(panel, 'Couleur', 'Jaune'), editor,
+      button(panel, 'Mot entier')];
+    for (const filter of filters) await filter.tap();
+    await expect(editor).toHaveAccessibleName('Attribution indisponible, 49 objets');
     const paging = panel.getByRole('navigation', { name: 'Pages des objets' });
     await button(paging, 'Page suivante').tap();
     await expect(paging).toContainText('Page 2 / 2');
 
-    const activeFilters = panel.getByRole('list', { name: 'Filtres actifs' });
-    await expect(activeFilters.getByRole('listitem')).toHaveText([
-      'Note', `Étiquette «${tag}»`, 'Couleur Jaune', 'Dernier éditeur · Attribution indisponible', 'Mot entier',
-    ]);
+    for (const filter of filters) await expect(filter).toHaveAttribute('aria-pressed', 'true');
     const clear = button(panel, 'Effacer les filtres');
+    await clear.scrollIntoViewIfNeeded();
     const bounds = await clear.boundingBox();
     expect(bounds.height).toBeGreaterThanOrEqual(40);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
     if (testInfo.project.name === 'chromium') await panel.screenshot({ path: testInfo.outputPath('filtres-actifs-etroit.png') });
     await clear.tap();
-    await expect(activeFilters).toHaveCount(0);
+    for (const filter of filters) await expect(filter).toHaveAttribute('aria-pressed', 'false');
+    await expect(clear).toHaveCount(0);
     await expect(search).toHaveValue('Livraison');
     await expect(search).toBeFocused();
-    await expect(replace).toHaveAttribute('aria-pressed', 'true');
+    await expect(replace).toHaveAttribute('aria-expanded', 'true');
     await expect(replacement).toHaveValue('Livraison finale');
     await expect(paging).toContainText('Page 1 / 2');
     await expect(panel.locator('.outline-list')).toContainText(shape.text);
-    await filters.tap();
-    await expect(type).toHaveValue('all');
-    await expect(tagFilter).toHaveCount(0);
-    await expect(panel.getByRole('combobox', { name: 'Étiquette', exact: true })).toHaveValue('');
-    await expect(panel.getByRole('combobox', { name: 'Couleur de remplissage', exact: true })).toHaveValue('');
-    await expect(editor).toHaveValue('');
-    await expect(wholeWord).not.toBeChecked();
     const after = await (await page.request.get(path)).json();
     expect(after.revision).toBe(before.revision);
     expect(after.objects).toEqual(before.objects);
@@ -486,29 +480,22 @@ test('Plan search actions stay distinct on one row and announce their state on d
     await page.setViewportSize({ width, height: 720 });
     await page.getByTestId('board-canvas').press('Control+f');
     await expect(boardSearch(page)).toBeFocused();
-    const filters = button(plan(page), 'Filtres');
+    const all = button(plan(page), 'Tout sélectionner');
     const replace = button(plan(page), 'Remplacer du texte');
-    const audit = button(plan(page), 'Vérifier l’accessibilité');
-    await expect(audit).toBeVisible();
+    await expect(all).toBeDisabled();
     if (testInfo.project.name === 'chromium') await plan(page).screenshot({ path: testInfo.outputPath('plan-' + width + '.png') });
-    const boxes = await Promise.all([filters, replace, audit].map(item => item.boundingBox()));
+    const boxes = await Promise.all([all, replace].map(item => item.boundingBox()));
     for (const [index, box] of boxes.entries()) {
       expect(box.height).toBeGreaterThanOrEqual(width === 350 ? 40 : 32);
       expect(Math.abs(box.y - boxes[0].y)).toBeLessThan(2);
       if (index) expect(box.x - boxes[index - 1].x - boxes[index - 1].width).toBeGreaterThanOrEqual(4);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
     }
-    await filters.press('Enter');
-    await expect(filters).toHaveAttribute('aria-pressed', 'true');
-    await expect(plan(page).getByRole('group', { name: 'Filtres de recherche' })).toBeVisible();
-    await filters.press('Enter');
     await replace.press('Enter');
-    await expect(replace).toHaveAttribute('aria-pressed', 'true');
+    await expect(replace).toHaveAttribute('aria-expanded', 'true');
+    await expect(plan(page).getByRole('textbox', { name: 'Remplacer par', exact: true })).toBeVisible();
     await replace.press('Enter');
-    await audit.press('Enter');
-    await expect(page.getByRole('dialog', { name: 'Accessibilité du tableau' })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(audit).toBeFocused();
+    await expect(replace).toHaveAttribute('aria-expanded', 'false');
     await button(plan(page), 'Fermer le volet').click();
   }
 });
