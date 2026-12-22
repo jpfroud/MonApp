@@ -70,6 +70,8 @@ function expectPainted(page, text, family) {
 async function selectFragment(field, value, fragment) {
   await expect(field).toBeFocused();
   await field.fill(value);
+  // Le double-clic a pu choisir déjà ce passage : le curseur bouge d’abord, sinon le navigateur ne signale aucun changement.
+  await field.press('ArrowLeft');
   const start = value.indexOf(fragment);
   expect(start).toBeGreaterThanOrEqual(0);
   const end = start + fragment.length;

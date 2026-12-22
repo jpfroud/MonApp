@@ -21,7 +21,26 @@
 - Les objets qui ne sont pas des post-it restent sous la grille. Écarté : les sortir, ou refuser comme aujourd’hui. L’aide dit que tout peut changer de disposition, mais ne décrit que les post-it.
 - Titre intérieur pour les zones neuves seulement. Écarté : le déplacer partout, il recouvrirait un contenu déjà placé.
 - Une zone agrandie prend les objets verrouillés. Écarté : les laisser dehors, comme l’a livré le lot 01. [Note du 14/10/2025](https://www.mural.co/blog/product-release-notes-2025), plus récente.
+- **Le serveur range la grille.** Supprimer ou rétablir un post-it de grille est une opération ordinaire ; le serveur resserre la grille dans la même transaction. Écarté : un `delete` dans le plan `grid-areas`, comparé à toute la grille, qui aurait refusé dès que deux personnes agissent ensemble. Retour en arrière : retirer le drapeau `gridNoteEdits` du message `snapshot`, l’ancienne consigne revient.
+- Un post-it verrouillé ne se supprime pas, une grille verrouillée ne perd aucun post-it, mais un voisin verrouillé suit le rangement. Écarté : le laisser en place, ce qui ferait un trou.
+- Un post-it que sa grille ne peut plus reprendre (disparue, verrouillée, pleine) revient sur le tableau, à côté d’elle, et la page le dit. Écarté : refuser, ce qui bloquait aussi toutes les annulations précédentes.
+- Récupéré depuis le volet Historique, un post-it revient en fin de grille : sa place n’est connue que de la page qui l’a supprimé.
+- Les déplacements ajoutés par le serveur n’apparaissent pas dans l’historique : ils en chasseraient les cent lignes utiles. L’auteur affiché reste celui du geste.
+- Une commande déplace au plus 1 200 post-it, et ces écritures comptent dans le débit de la connexion. Au-delà, elle est refusée avec sa raison.
+- Une grille qu’une copie, une archive ou une version ne sait pas décrire y devient une zone libre. Écarté : refuser toute la copie, comme avant.
+- Sans connexion, supprimer ou rétablir un post-it de grille attend la reconnexion et le dit. Écarté : le garder dans les brouillons, qu’une page plus ancienne ne saurait pas relire.
+- Le visiteur ne supprime toujours pas un post-it de grille (lot 11). Il reçoit désormais un refus clair ; avant, le serveur répondait par une erreur interne.
+- Deux gestes au même moment sur une grille restent tous les deux, à l’envoi comme à l’annulation : le geste est reporté sur la grille à jour, après le même voisin. Écarté : garder le refus « La zone ou un post-it a changé », fréquent maintenant qu’un post-it peut disparaître à tout moment. Seuls deux déplacements de la même grille ou du même post-it se refusent encore. Retour en arrière : `src/grid-area-carry.ts`, appelé par `applyGridArea` dans `src/App.tsx`.
 
 **Vérifier.** Grille de 1, 2, 12 et 60 post-it : supprimer le premier, un du milieu, le dernier, cinq d’un coup ; annuler, rétablir, recharger ; post-it verrouillé, privé, commenté, voté. L’une supprime pendant que l’autre déplace. Dupliquer : tableau seul, avec post-it, zone avec tableau, zone dans une zone ; types de colonnes et cellules mises en forme gardés. Titre : Entrée, Maj+Entrée, Échap, clic dehors, exports. Page ancienne ouverte. 1440 et 390 px. Relecture par `enterprise-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** En cours. Livré le 22 décembre 2026 : le point 1 pour les post-it.
+
+| Point | Ce qu’on voit |
+|---|---|
+| Supprimer ou couper un post-it d’une grille | `Suppr`, `Retour arrière`, `Ctrl+X` et le menu marchent, pour un ou plusieurs post-it, seuls ou avec d’autres objets. La grille se resserre aussitôt. |
+| Annuler, rétablir | Le post-it revient à sa place, avec son style, ses votes et ses commentaires comme un post-it libre. Si sa grille ne peut plus le reprendre, il revient à côté et un message le dit. |
+| À plusieurs | L’une supprime pendant que l’autre déplace la grille ou un post-it : les deux gestes restent, et le post-it tenu ne quitte pas la souris. |
+| Copier, archiver, restaurer une version | Une grille aux positions décimales passe désormais dans une copie ; avant, tout le tableau était refusé. |
+
+Reste : supprimer une grille entière avec le choix « Zone seule » ou « Zone et son contenu » (serveur prêt, page à écrire), puis les points 2 à 8.
