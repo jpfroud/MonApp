@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, registerByApi, undoReady } from './support.mjs';
 
 const fragmentType = 'application/x-canevif-rich-text+json';
 
@@ -184,6 +184,7 @@ test('classification protects selected text and clears a copied style held by th
     const canvas = member.getByTestId('board-canvas');
     await canvas.press('Delete');
     await expect.poll(async () => (await readArchive()).objects.some(object => object.id === note.id)).toBe(false);
+    await undoReady(page);
     await canvas.press('ControlOrMeta+z');
     await expect.poll(async () => (await readArchive()).textFormats.find(entry => entry.objectId === note.id)).toEqual(savedFormat);
   } finally { await memberContext.close(); }

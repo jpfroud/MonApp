@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { openAtStartView, redoReady, registerByApiWithLegacyCanvasLayout as registerByApi, undoReady } from './support.mjs';
 
 const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
 const grid = [['Nom', 'Statut', 'Responsable'], ['Accueil', 'En cours', ''], ['Paiement', '', '']];
@@ -11,10 +11,7 @@ async function start(page, fields = {}) {
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Tableaux', objects: [object] } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
-  expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
-  await page.goto(`/?board=${board.id}`);
-  await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.waitForTimeout(500);
+  await openAtStartView(page, board.id);
   const read = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(entry => entry.type === 'table');
   return {
     id: object.id, read,
@@ -44,8 +41,10 @@ test('un clic écrit dans la cellule, Tab et les flèches passent à la suivante
   await expect(field(page)).toHaveCount(0);
   await expect.poll(table.rows).toEqual([grid[0], ['Accueil', 'En cours depuis lundi', 'Zoé'], ['Paiement', '', 'Malik']]);
   // Échap rend la main au tableau : Ctrl+Z annule la dernière cellule écrite.
+  await undoReady(page);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await table.rows())[2][2]).toBe('');
+  await redoReady(page);
   await page.keyboard.press('Control+y');
   await expect.poll(async () => (await table.rows())[2][2]).toBe('Malik');
   // Suppr dans une cellule n’efface jamais le tableau.
@@ -80,9 +79,11 @@ test('Maj étend le choix : fond, fusion, défusion et retour en arrière', asyn
   await expect.poll(async () => (await table.read()).points).toEqual([{ x: 100, y: -102 }]);
   // La toute première fusion s’annule entière : les textes et les cellules reviennent ensemble.
   await page.keyboard.press('Escape');
+  await undoReady(page);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await table.read()).points).toEqual([]);
   await expect.poll(async () => (await table.rows())[1]).toEqual(['Accueil', 'En cours', '']);
+  await redoReady(page);
   await page.keyboard.press('Control+y');
   await expect.poll(async () => (await table.read()).points).toEqual([{ x: 100, y: -102 }]);
   await page.mouse.click(...await table.at(1, 0));
@@ -93,6 +94,7 @@ test('Maj étend le choix : fond, fusion, défusion et retour en arrière', asyn
   await page.getByRole('button', { name: 'Défusionner les cellules' }).click();
   await expect.poll(async () => (await table.read()).points.filter(point => point.y < 0).length).toBe(0);
   await page.keyboard.press('Escape');
+  await undoReady(page);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await table.read()).points.filter(point => point.y < 0).length).toBe(1);
 });
@@ -194,9 +196,7 @@ test('un texte refusé suit sa ligne quand une autre personne en insère une au-
   const table = await start(page, { text: text([['Nom', 'Échéance', 'Note'], ['Accueil', '2026-12-24', ''], ['Paiement', '2026-12-31', '']]) });
   await typeDates(page, table.id);
   const peer = await context.newPage();
-  await peer.goto(page.url());
-  await expect(peer.locator('#connection-status')).toContainText('En direct');
-  await peer.waitForTimeout(500);
+  await openAtStartView(peer, new URL(page.url()).searchParams.get('board'));
   // Le refus vient du serveur : la réponse attend que la ligne soit arrivée.
   let release;
   const open = new Promise(resolve => { release = resolve; });

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { armTool, contextCommand, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { armTool, contextCommand, createBoardByApi, grantByApi, openAtStartView, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
@@ -283,4 +283,46 @@ test('un libellé de plusieurs lignes sous un symbole se clique, se cadre, s’a
   }, await readFile(await file.path(), 'utf8'));
   expect(exported.text).toBe(label);
   expect(Math.max(...exported.baselines) + 6).toBeLessThan(exported.bottom);
+});
+
+test('sous un symbole, une liaison atteint la forme posée au-dessous et le fond reste libre autour du libellé', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Noé Liaison');
+  const task = { id: randomUUID(), type: 'rect', shape: 'bpmn-task', text: 'Contrôler', x: -80, y: 40, w: 160, h: 96 };
+  const neighbour = { id: randomUUID(), type: 'rect', text: '', x: 260, y: -70, w: 90, h: 100 };
+  const start = { id: randomUUID(), type: 'rect', shape: 'bpmn-start', text: 'Demande document commande paiement', x: -44, y: -108, w: 88, h: 88 };
+  const end = { id: randomUUID(), type: 'rect', shape: 'bpmn-end', text: 'Début', fontSize: 36, x: 140, y: -150, w: 88, h: 88 };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Sous le symbole', objects: [task, neighbour, start, end] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const links = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.filter(object => object.type === 'connector');
+  await openAtStartView(page, board.id);
+  const canvas = page.getByTestId('board-canvas');
+  const box = await canvas.boundingBox();
+  const at = (x, y) => ({ x: box.x + box.width / 2 + x, y: box.y + box.height / 2 + y });
+  const bar = name => button(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true }), name);
+  const click = (x, y) => page.mouse.click(...Object.values(at(x, y)));
+
+  // Le libellé, sur quatre lignes, descend devant le bord haut de la tâche : la liaison vise la tâche.
+  await click(0, -70);
+  await expect(bar('Changer de type')).toBeVisible();
+  const [from, to] = [at(0, -8), at(0, 40)];
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(links).toHaveLength(1);
+  expect((await links())[0]).toMatchObject({ fromId: start.id, toId: task.id });
+
+  // « Début » n’occupe que le milieu de sa place : à côté, un clic touche ce qui est peint, la forme voisine ou le fond.
+  await page.keyboard.press('Escape');
+  await click(300, -45);
+  await expect(page.getByRole('button', { name: 'Verrouiller la forme', exact: true })).toBeVisible();
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.map(object => object.id)).not.toContain(neighbour.id);
+  await click(270, -45);
+  await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })).toHaveCount(0);
+  await click(184, -45);
+  await expect(bar('Changer de type')).toBeVisible();
 });

@@ -19,7 +19,11 @@ async function convertTo(page, name, input) {
   else await typeChoice(page, name).click();
 }
 
+// L’application affiche le nouveau type quelques images après la réponse du serveur ; un menu ouvert avant se refermerait avec l’ancien.
+const shownAs = (page, type) => expect(button(objectBar(page), `Verrouiller ${type}`)).toBeVisible();
+
 async function expectTypes(page, names) {
+  await shownAs(page, !names.includes('Rectangle') ? 'la forme' : names.includes('Post-it') ? 'le texte' : 'la note');
   await openTypes(page, 'keyboard');
   for (const name of ['Post-it', 'Paragraphe', 'Rectangle', 'Ellipse']) {
     await expect(typeChoice(page, name)).toHaveCount(names.includes(name) ? 1 : 0);
@@ -89,6 +93,7 @@ test('a paragraph becomes a sticky in place with its styling and conversation in
     await expect.poll(async () => (await scene()).objects).toEqual([sticky]);
     await undo.click();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+    await shownAs(member, 'le texte');
     await convertTo(member, 'Post-it', 'keyboard');
     await expect.poll(async () => (await scene()).objects).toEqual([sticky]);
     expect((await readArchive()).textFormats).toEqual([{ objectId: object.id, format }]);
@@ -181,6 +186,7 @@ for (const [type, target] of [['rect', 'sticky'], ['ellipse', 'sticky'], ['rect'
     await expect.poll(async () => (await scene()).objects).toEqual([converted]);
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+    await shownAs(page, 'la forme');
     await canvas.focus();
     await page.keyboard.press('Control+d');
     await expect.poll(async () => (await scene()).objects.map(({ type }) => type)).toEqual([type, type]);

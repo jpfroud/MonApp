@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, contextCommand, grantByApi, openCommandPalette, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, openCommandPalette, registerByApi, showObjectProperties, undoReady } from './support.mjs';
 
 const copiedStyle = { textColor: '#492177', fontSize: 29, fontWeight: 'bold', fontStyle: 'italic', textAlign: 'right', opacity: 0.46,
   fill: '#b565ce', stroke: '#613883', strokeWidth: 4 };
@@ -301,6 +301,7 @@ test('native shape style is available from the context menu with familiar keyboa
     await apply.click();
     const read = async () => (await (await reader.request.get(path)).json()).objects.find(object => object.id === target.id);
     await expect.poll(read).toEqual({ ...target, ...copiedStyle });
+    await undoReady(page);
     await canvas(page).press('ControlOrMeta+z');
     await expect.poll(read).toEqual(target);
   } finally { await context.close(); }

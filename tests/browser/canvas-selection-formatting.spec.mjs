@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { contextCommand, grantByApi, openBoardSearch, registerByApi } from './support.mjs';
+import { contextCommand, grantByApi, openBoardSearch, registerByApi, undoReady } from './support.mjs';
 
 const initialNote = { type: 'sticky', text: 'Préparer l’atelier', x: -118, y: -56, w: 192, h: 140, fill: '#f9e1a9' };
 const formatting = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
@@ -119,6 +119,7 @@ for (const width of [390, 1280]) {
     await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: '#bde9e1' });
     await toolbar.getByRole('button', { name: 'Gras', exact: true }).press('Enter');
     await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: '#bde9e1', fontWeight: 'bold' });
+    await undoReady(page);
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await persistedObject(page, boardId, note.id)).fontWeight).not.toBe('bold');
     await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();

@@ -15625,7 +15625,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
   const barControls = selectionToolbarEnabled && (!boardContext || boardContext.anchor) ? selectionControls() : undefined;
   const selectionToolbar = barControls && <ObjectBar focusCanvas={focusBoardSurface} request={barRequest}
-    onDrop={() => setNotice('Commande non appliquée : l’enregistrement précédent n’est pas terminé. Réessayez ensuite.')}
+    writing={() => Boolean(sync.richTextWrite || sync.richCellWrite) || selectedIds.some(id => sync.pendingByObject.has(id))}
+    onDrop={() => setNotice('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.')}
     label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection'
       : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
     owner={JSON.stringify([board.id, sync.draftScope, selectedIds, selected?.type, allLocked, mindMapBranchFormatting?.request])}>{barControls}</ObjectBar>;

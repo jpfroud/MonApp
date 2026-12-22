@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showObjectProperties, undoReady } from './support.mjs';
 
 const startView = { x: 360, y: 240, zoom: 1 };
 const horizontal = page => page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
@@ -285,6 +285,7 @@ test('a sticky joins a frame on drop, travels with it, then detaches and can be 
     await expect.poll(async () => (await scene(reader, board)).objects.get(note.id)).toEqual(detached);
     await expect(horizontal(reader)).toHaveValue(String(Math.round(detached.x * 10) / 10));
 
+    await undoReady(page);
     await canvas.press('Control+z');
     await expect.poll(async () => (await scene(reader, board)).objects.get(note.id)).toEqual(carried);
     await drag(page, canvas, centre(carried), centre(note), 'Control');

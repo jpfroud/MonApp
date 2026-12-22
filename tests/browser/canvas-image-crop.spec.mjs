@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseContextCommand, grantByApi, redoReady, registerByApi, showBoardOptionsGroup, undoReady } from './support.mjs';
 
 const cropTitle = 'Recadrer l’image';
 
@@ -140,8 +140,10 @@ test('crops a native image with local pixels, exact history, and a visible-only 
       expect(inks.green).toBeGreaterThan(100);
     }
 
+    await undoReady(page);
     await editorBoard.canvas.press('Control+z');
     await expect.poll(() => liveObject()).toEqual(before);
+    await redoReady(page);
     await editorBoard.canvas.press('Control+Shift+z');
     await expect.poll(() => liveObject()).toEqual(cropped);
     await editorBoard.canvas.click({ position: await editorBoard.point(cropped) });

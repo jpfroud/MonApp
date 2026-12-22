@@ -154,6 +154,7 @@ test('a Shift-selected pair of mind-map nodes receives complete scalar styling w
     await page.keyboard.press('Escape');
     await expect(format).toBeFocused();
     await expect(size).toHaveAttribute('placeholder', '–');
+    await expect(size).toHaveAccessibleDescription('Plusieurs tailles sont sélectionnées.');
     const history = [before.objects];
     let revision = before.revision;
     async function changed(patch) {
@@ -197,6 +198,7 @@ test('a Shift-selected pair of mind-map nodes receives complete scalar styling w
       await expect.poll(board.read).toEqual({ revision, objects });
     }
     await expect(size).toHaveAttribute('placeholder', '–');
+    await expect(size).toHaveAccessibleDescription('Plusieurs tailles sont sélectionnées.');
     for (const objects of history.slice(1)) {
       await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
       revision += 2;

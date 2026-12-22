@@ -7,8 +7,11 @@ import { boardRichTextFontFamily, loadBoardRichTextFont, type BoardRichTextFontF
 import { boardRichTextLinks } from './board-rich-text-links.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList,
   type BoardRichTextLine, type BoardRichTextListParagraph, type BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
+import { graphemes, plainCanvasLines, visibleLines } from './plain-text-lines.ts';
 import { fitStickyTextSize, stickyTextBox, stickyTextFont, stickyTextLayout, stickyTextLeading,
   wrapsBetweenCharacters } from './sticky-text-layout.ts';
+
+export { plainCanvasLines };
 
 type Box = { x: number; y: number; width: number; height: number };
 type Range = { start: number; end: number };
@@ -25,7 +28,6 @@ type Layout = {
 export type RichCanvasTextLayout = Readonly<Layout>;
 
 const boardFont = 'Inter, Segoe UI, sans-serif';
-const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
 const layouts = new Map<string, { format: BoardLabelTextFormat; key: string; layout: Layout }>();
 let measureContext: CanvasRenderingContext2D | null | undefined;
 
@@ -106,47 +108,11 @@ function wrapRichLines(source: string, paragraphs: Paragraph[], availableWidth: 
   return { lines, complete, breaksWord };
 }
 
-/** Une ligne est peinte dès que sa ligne de base tient dans la zone. */
-function visibleLines(height: number, leading: number) {
-  return Math.max(1, Math.ceil(height / leading - 0.77));
-}
-
 let plainFormat: BoardLabelTextFormat | undefined;
 /** Format neutre qui confie un libellé simple au même moteur que le texte enrichi. */
 export function plainLabelFormat(text: string): BoardLabelTextFormat {
   if (plainFormat?.label.basis !== text) plainFormat = { version: 1, label: { basis: text } };
   return plainFormat!;
-}
-
-/** Lignes d’un libellé simple, coupées comme celles du texte enrichi : rien ne bouge à la fin de la saisie. */
-export function plainCanvasLines(text: string, box: Pick<Box, 'width' | 'height'>, leading: number, measure: (value: string) => number) {
-  const lines: string[] = [];
-  const limit = visibleLines(box.height, leading);
-  const fits = (value: string) => measure(value.replaceAll('\t', '    ')) <= box.width;
-  for (const paragraph of normalizeBoardRichTextLines(text).split('\n')) {
-    let line = '';
-    for (const token of paragraph.match(/[ \t]+|[^ \t]+/gu) ?? []) {
-      if (fits(line + token)) { line += token; continue; }
-      if (line.trimEnd()) {
-        lines.push(line.trimEnd());
-        if (lines.length === limit) return lines;
-      }
-      line = '';
-      if (/^[ \t]/u.test(token)) continue;
-      if (fits(token)) { line = token; continue; }
-      for (const { segment } of graphemes.segment(token)) {
-        if (line && !fits(line + segment)) {
-          lines.push(line);
-          if (lines.length === limit) return lines;
-          line = '';
-        }
-        line += segment;
-      }
-    }
-    lines.push(line.trimEnd());
-    if (lines.length === limit) return lines;
-  }
-  return lines;
 }
 
 export function plainCanvasBaseline(size: number, leading: number, bounds?: Pick<TextMetrics, 'fontBoundingBoxAscent' | 'fontBoundingBoxDescent'>) {

@@ -307,6 +307,33 @@ export async function share(page, email, role) {
   await dialog.getByRole('button', { name: 'Terminé', exact: true }).click();
 }
 
+/** Fixe la vue de départ, ouvre le tableau et attend que le canevas l’ait prise : les positions calculées ensuite sont justes. */
+export async function openAtStartView(page, boardId, view = { x: 0, y: 0, zoom: 1 }) {
+  const path = '/api/boards/' + boardId;
+  expect((await page.request.put(path + '/start-view', { data: view })).status()).toBe(200);
+  const views = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== path + '/live') return;
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'view') views.push(message.view);
+    });
+  });
+  await page.goto('/?board=' + boardId);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect.poll(() => views.at(-1)).toMatchObject(view);
+  return views;
+}
+
+/** Une frappe d’annulation est ignorée tant qu’un enregistrement est en cours : attendre que la commande soit offerte. */
+export async function undoReady(view) {
+  await expect(view.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
+}
+
+export async function redoReady(view) {
+  await expect(view.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true })).toBeEnabled();
+}
+
 export async function openBoardHistory(page) {
   await (await openBoardMenu(page)).getByRole('button', { name: 'Historique', exact: true }).click();
 }

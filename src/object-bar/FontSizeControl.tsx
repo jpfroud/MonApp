@@ -12,8 +12,9 @@ export const maximumFontSize = 128;
  */
 export function steppedFontSize(size: number, direction: 1 | -1, maximum = maximumFontSize) {
   if (direction > 0 ? size >= maximum : size <= minimumFontSize) return undefined;
-  return direction > 0 ? Math.min(maximum, fontSizes.find(step => step > size + 0.5) ?? maximum)
-    : [...fontSizes].reverse().find(step => step < size - 0.5) ?? minimumFontSize;
+  // Le champ montre un dixième : 23,97 s’y lit 24 et passe au palier suivant, 23,7 s’arrête d’abord à 24.
+  return direction > 0 ? Math.min(maximum, fontSizes.find(step => step > size + 0.05) ?? maximum)
+    : [...fontSizes].reverse().find(step => step < size - 0.05) ?? minimumFontSize;
 }
 
 const autoLabel = 'Ajuster automatiquement la taille du texte';
@@ -76,6 +77,7 @@ export default function FontSizeControl({ id = 'font-size', label, value, shown,
       disabled={!step && (size === undefined || size <= minimumFontSize)} run={() => advance(-1)}/>
     <input ref={field} type="number" className="object-bar__size-field" min={minimumFontSize} max={maximum} step={1} inputMode="numeric"
       aria-label={label} title="Choisir une taille ou en saisir une, puis Entrée"
+      aria-description={mixed ? 'Plusieurs tailles sont sélectionnées.' : undefined}
       aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} value={draft ?? (value === undefined ? '' : Math.round(value * 10) / 10)}
       placeholder={mixed ? '–' : automatic ? 'Auto' : shown === undefined ? '' : `${Math.round(shown)}`}
       onChange={event => setDraft(event.currentTarget.value)}

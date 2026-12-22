@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, registerByApi } from './support.mjs';
+import { chooseContextCommand, registerByApi, undoReady } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const selectionMenu = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -103,6 +103,7 @@ test('packing is available from the selection toolbar by keyboard and pointer wi
     revision: before.revision + 1,
     objects: [expect.objectContaining({ id: first.id, x: -180, y: -70 }), expect.objectContaining({ id: second.id, x: -56, y: -70 })],
   });
+  await undoReady(page);
   await canvas.press('Control+z');
   await expect.poll(() => snapshot(page, board)).toMatchObject({ objects: before.objects });
 });
@@ -127,6 +128,7 @@ test('alignment and spacing are accessible on the canvas and undo as a single ac
   await expect.poll(() => snapshot(page, board)).toMatchObject({
     revision: before.revision + 2, objects: before.objects.map(object => ({ ...object, y: -70 })),
   });
+  await undoReady(page);
   await canvas.press('Control+z');
   await expect.poll(() => snapshot(page, board)).toMatchObject({ objects: before.objects });
   await trigger.click();
@@ -135,6 +137,7 @@ test('alignment and spacing are accessible on the canvas and undo as a single ac
   await expect.poll(() => snapshot(page, board)).toMatchObject({
     objects: before.objects.map(object => object.id === second.id ? { ...object, x: -15 } : object),
   });
+  await undoReady(page);
   await canvas.press('Control+z');
   await expect.poll(() => snapshot(page, board)).toMatchObject({ objects: before.objects });
 });
