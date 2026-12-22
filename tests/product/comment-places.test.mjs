@@ -131,6 +131,51 @@ test('a thread starts at a free point and its replies, live messages and inbox k
   assert.equal(JSON.stringify([listed, inbox]).includes('canvas-point'), false);
 });
 
+test('a comment sent again after a lost answer is written, announced and notified once', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const { live } = await f.open(f.viewer);
+  const announced = [];
+  live.socket.on('message', raw => {
+    const { type, comment } = JSON.parse(String(raw));
+    if (type === 'comment') announced.push(comment.text);
+  });
+  const note = await f.note('Idée à commenter');
+  const requestId = randomUUID();
+  const sent = { objectId: note.id, mentions: [f.owner.id], requestId };
+  const [first, again] = [await f.post(f.author, 'Une seule fois', sent), await f.post(f.author, 'Une seule fois', sent)];
+  assert.deepEqual([first.status, again.status, again.data], [201, 200, first.data]);
+  const root = first.data.comment;
+  assert.equal(JSON.stringify(root).includes(requestId), false);
+
+  // Un identifiant ne vaut que pour la personne et le texte qui l’ont porté.
+  assert.notEqual((await f.post(f.commenter, 'Une seule fois', sent)).data.comment.id, root.id);
+  const reused = await f.post(f.author, 'Un autre texte', sent);
+  assert.deepEqual([reused.status, reused.data.code], [409, 'comment_request_reused']);
+  assert.equal((await f.post(f.author, 'Une seule fois', { parentId: root.id, requestId })).status, 409);
+  assert.equal((await f.post(f.viewer, 'Une seule fois', sent)).status, 403);
+  for (const invalid of ['', 'avec espace', 12, {}]) assert.equal((await f.post(f.author, 'Refusé', { requestId: invalid })).status, 400);
+
+  // Le même envoi rend le commentaire tel qu’il est devenu, même si son objet ou son texte n’est plus là.
+  const reply = { parentId: root.id, requestId: randomUUID() };
+  assert.equal((await f.post(f.owner, 'Entendu', reply)).status, 201);
+  assert.equal((await f.post(f.owner, 'Entendu', reply)).status, 200);
+  const edited = await f.change(f.author, root.id, { text: 'Corrigé depuis', expectedVersion: root.version });
+  assert.equal(edited.status, 200);
+  await f.removeObject(note.id);
+  const current = (await f.comments()).find(({ id }) => id === root.id);
+  assert.deepEqual([current.text, current.objectId], ['Corrigé depuis', null]);
+  const late = await f.post(f.author, 'Une seule fois', sent);
+  assert.deepEqual([late.status, late.data.comment], [200, current]);
+
+  await f.post(f.editor, 'Repère de fin');
+  await live.next(({ comment }) => comment?.text === 'Repère de fin');
+  assert.deepEqual(announced.filter(text => text === 'Entendu'), ['Entendu', 'Entendu']);
+  assert.equal(announced.filter(text => text === 'Une seule fois').length, 3);
+  assert.equal(f.stored().size, 4);
+  const inbox = (await f.call(f.owner, '/api/notifications')).data.notifications;
+  assert.equal(inbox.filter(({ commentId }) => commentId === root.id).length, 1);
+});
+
 test('invalid places and readers never write', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const note = await f.note('Repère');

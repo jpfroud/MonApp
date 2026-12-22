@@ -19,6 +19,11 @@ export function decodeCommentPoint(place) {
   return Math.abs(x) <= pointLimit && Math.abs(y) <= pointLimit ? { x, y } : null;
 }
 
+/** Une réponse peut rappeler la place de son fil, telle que l’API l’a donnée. */
+export function sameCommentPlace(given, stored) {
+  return given === stored || Boolean(decodeCommentPoint(given) && stored?.startsWith(`${given}:`));
+}
+
 /** Où un fil reste quand son objet disparaît : sous la pointe de sa pastille à 100 %, ou au milieu d’une ligne entre les objets qu’elle relie. */
 export function departurePoint(object, linkedObject) {
   if (!['line', 'arrow', 'connector'].includes(object.type)) {
@@ -41,7 +46,10 @@ export function departurePoint(object, linkedObject) {
 export function createObjectThreads(db, { objectById, move, publish }) {
   const commentPlaces = db.prepare('SELECT id, object_id AS place FROM comments WHERE board_id = ? AND object_id IS NOT NULL');
   const boards = new Map();
-  const moved = new Map();
+  const moved = [];
+  /** Objets supprimés par la transaction en cours : une ligne qui part avec eux se dessinait encore entre leurs places. */
+  const gone = new Map();
+  const inside = value => Math.max(-pointLimit, Math.min(pointLimit, value));
 
   /** Une lecture par tableau et par transaction, quel que soit le nombre d’objets supprimés ou rétablis. */
   function threadsOf(boardId) {
@@ -64,21 +72,31 @@ export function createObjectThreads(db, { objectById, move, publish }) {
     if (!ids) return;
     from.delete(objectId);
     to.set(objectId, ids);
-    for (const id of ids) move(boardId, id, place);
-    if (!moved.has(boardId)) moved.set(boardId, new Set());
-    for (const id of ids) moved.get(boardId).add(id);
+    for (const id of ids) {
+      move(boardId, id, place);
+      moved.push([boardId, id]);
+    }
   }
 
   return {
     begin() {
       boards.clear();
-      moved.clear();
+      gone.clear();
+      moved.length = 0;
+    },
+    /** `mark` et `rewind` suivent un point de retour de la base : un lot refusé n’a déplacé aucun fil. */
+    mark: () => moved.length,
+    rewind(count) {
+      boards.clear();
+      gone.clear();
+      moved.length = count;
     },
     leave(boardId, object) {
       const { attached, left } = threadsOf(boardId);
+      gone.set(`${boardId}/${object.id}`, object);
       if (!attached.has(object.id)) return;
-      const point = departurePoint(object, id => objectById(boardId, id));
-      transfer(boardId, object.id, attached, left, `${encodeCommentPoint(point)}:${object.id}`);
+      const { x, y } = departurePoint(object, id => objectById(boardId, id) ?? gone.get(`${boardId}/${id}`));
+      transfer(boardId, object.id, attached, left, `${encodeCommentPoint({ x: inside(x), y: inside(y) })}:${object.id}`);
     },
     rejoin(boardId, objectId) {
       const { attached, left } = threadsOf(boardId);
@@ -86,9 +104,9 @@ export function createObjectThreads(db, { objectById, move, publish }) {
     },
     commit() {
       boards.clear();
-      const changes = [...moved];
-      moved.clear();
-      for (const [boardId, ids] of changes) publish(boardId, [...ids]);
+      gone.clear();
+      const changes = Map.groupBy(moved.splice(0), ([boardId]) => boardId);
+      for (const [boardId, entries] of changes) publish(boardId, [...new Set(entries.map(([, id]) => id))]);
     },
   };
 }

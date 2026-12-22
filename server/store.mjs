@@ -99,7 +99,7 @@ import { cardDependencyRejection, cardDependencySchema, createCardDependencies, 
 import { cardMirrorRejection, cardMirrorSchema, createCardMirrors, isCardMirrorRejection, validateCardMirrorArchive } from './card-mirrors.mjs';
 import { commentFollowSchema, createCommentFollows } from './comment-follows.mjs';
 import { changedComment, commentRevisionSchema, deletedComment } from './comment-revisions.mjs';
-import { commentPlaceSummary, createObjectThreads, decodeCommentPoint } from './comment-places.mjs';
+import { commentPlaceSummary, createObjectThreads, decodeCommentPoint, sameCommentPlace } from './comment-places.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
@@ -5558,6 +5558,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const rejected = !frameDropBatch && statement.batchRejection.get(scope, id);
     if (rejected) throw previousRejection(rejected.code);
     let fresh = false;
+    const threadsBefore = objectThreads.mark();
     db.exec('SAVEPOINT arrangement');
     try {
       const frameDropBatchHash = frameDropBatch && createHash('sha256').update(signature([id, operations])).digest('hex');
@@ -5750,6 +5751,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         ? richTextChanged() : error;
       if (!isTerminalFailure(failure)) throw failure;
       db.exec('ROLLBACK TO arrangement; RELEASE arrangement;');
+      objectThreads.rewind(threadsBefore);
       if (!frameDropBatch && ((!richCopy && !stickyClearBatch && !mindMapRichFontBatch && !stickyRichFontBatch && !objectRichFontBatch) || fresh)) statement.rememberRejection.run(scope, 'batch', id, failure.code);
       if (fresh) for (const { id: operationId } of operations) statement.rememberRejection.run(scope, 'op', operationId, failure.code);
       return { rejection: failure };
@@ -8008,7 +8010,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (stickyReactionCompensationAvailable()) createStickyReactionCompensation(db, { now: archiveNow }).prune();
       });
     },
-    createComment(boardId, userId, { text, objectId, parentId, mentions = [], mentionBoard = false }, principal, presentation) {
+    createComment(boardId, userId, { text, objectId, parentId, mentions = [], mentionBoard = false, requestId }, principal, presentation) {
       return transaction(() => {
         if (presentation) requireCurrentSession(userId, presentation.sessionHash, Date.now());
         const board = requireBoardWithSso(boardId, userId, canComment, principal);
@@ -8042,13 +8044,23 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             }
             return { comment: commentSummary(previous), duplicate: true };
           }
+        } else if (requestId) {
+          // Un envoi dont la réponse s’est perdue revient avec le même identifiant : son commentaire est déjà écrit.
+          id = 'comment-' + createHash('sha256').update(JSON.stringify([boardId, userId, requestId])).digest('hex').slice(0, 32);
+          const previous = statement.commentById.get(id, boardId);
+          if (previous) {
+            if (previous.parent_id !== parentId || previous.comment_version === 0 && previous.body !== text) {
+              throw new RequestError(409, 'comment_request_reused', 'Cet envoi porte déjà un autre commentaire.');
+            }
+            return { comment: commentSummary(previous), duplicate: true };
+          }
         }
         let parent;
         if (parentId) {
           parent = statement.commentById.get(parentId, boardId);
           if (!parent) throw new RequestError(404, 'comment_not_found', 'Commentaire introuvable.');
           if (parent.deleted_at && !statement.commentHasReplies.get(boardId, parentId)) throw deletedComment();
-          if (objectId !== null && objectId !== parent.object_id) {
+          if (objectId !== null && !sameCommentPlace(objectId, parent.object_id)) {
             throw invalid('Une réponse garde la place de son fil.');
           }
           objectId = parent.object_id;

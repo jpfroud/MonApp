@@ -1901,11 +1901,12 @@ export function createMonAppServer({
           const input = await readJson(request);
           requirePrincipalSession(request, principal);
           const { text, parentId } = input;
-          const { comment, notificationRecipients } = store.createComment(boardId, user.id, {
+          const { comment, duplicate, notificationRecipients } = store.createComment(boardId, user.id, {
             text: requiredText(text, 'Le commentaire', 4000), objectId: commentPlaceInput(input),
-            parentId: parentId == null ? null : identifier(parentId),
+            parentId: parentId == null ? null : identifier(parentId), requestId: input.requestId == null ? undefined : identifier(input.requestId),
             ...commentMentions(input),
           }, principal);
+          if (duplicate) return json(response, 200, { comment });
           live.broadcastContribution(boardId, { type: 'comment', comment });
           live.publishNotifications(notificationRecipients, boardId);
           return json(response, 201, { comment });

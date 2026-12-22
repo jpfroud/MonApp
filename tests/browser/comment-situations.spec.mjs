@@ -60,6 +60,30 @@ test('une présentation commune retire les pastilles de chacun, puis les rend av
   } finally { await context.close(); }
 });
 
+test('supprimer deux notes avec leur lien laisse le commentaire au milieu du trait, et annuler rend le tout', async ({ page }) => {
+  const notes = [-260, 100].map((x, index) => ({ id: randomUUID(), type: 'sticky', text: `Étape ${index + 1}`, x, y: 60, w: 120, h: 120 }));
+  // Le trait suit ses notes : la place enregistrée avec lui est ancienne, et ne doit pas servir.
+  const link = { id: randomUUID(), type: 'connector', x: 300, y: -200, w: 10, h: 10, fromId: notes[0].id, toId: notes[1].id };
+  const { path, comments, post, open } = await workshop(page, [], [...notes, link]);
+  const thread = await post(page, { text: 'À confirmer', objectId: link.id });
+  await open(page);
+  const scene = async () => (await (await page.request.get(path)).json()).objects.map(({ id }) => id);
+  const before = (await scene()).sort();
+  const place = async () => (await comments()).map(({ objectId, position }) => ({ objectId, position }));
+
+  await expect(pin(page, thread)).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  await expect.poll(scene).toEqual([]);
+  await expect.poll(place).toEqual([{ objectId: null, position: { x: -20, y: 120 } }]);
+  await expectTip(page, thread, { x: -20, y: 120 });
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(place).toEqual([{ objectId: link.id, position: undefined }]);
+  await expect.poll(async () => (await scene()).sort()).toEqual(before);
+  await expect(pin(page, thread)).toBeVisible();
+});
+
 test('une pastille suit son post-it quand une autre personne range la zone en grille', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
   try {
