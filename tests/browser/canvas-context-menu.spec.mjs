@@ -1,11 +1,40 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { contextCommand, createBoardByApi, expectedDownloadFilename, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { contextCommand, createBoardByApi, expectedDownloadFilename, grantByApi, openBoardHistory, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const boardActions = page => page.getByRole('menu', { name: 'Actions du tableau', exact: true });
 const objectActions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
 const action = (menu, name) => menu.getByRole('menuitem', { name, exact: true });
+
+async function closeMenu(menu) {
+  await menu.page().keyboard.press('Escape');
+  // Un sous-menu ouvert se referme avant le menu.
+  if (await menu.isVisible()) await menu.page().keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+}
+
+async function openShortcuts(page) {
+  await page.getByRole('button', { name: 'Aide', exact: true }).click();
+  await action(page.getByRole('menu', { name: 'Aide', exact: true }), 'Raccourcis clavier').click();
+}
+
+/** Vue qui place un point au milieu de la surface laissée libre par les barres et le volet. */
+async function freeCenter(canvas, point, zoom = 1) {
+  const shift = await canvas.evaluate(element => {
+    const surface = element.getBoundingClientRect();
+    const box = selector => {
+      const bounds = document.querySelector(selector)?.getBoundingClientRect();
+      return bounds?.width && bounds.height ? bounds : undefined;
+    };
+    const left = Math.ceil((box('.board-toolbar')?.right ?? surface.left) - surface.left);
+    const right = Math.ceil(surface.right - (box('.side-panel-column')?.left ?? surface.right));
+    const top = (box('.board-header')?.bottom ?? surface.top) - surface.top;
+    const bottom = surface.bottom - (box('.board-bottom')?.top ?? surface.bottom);
+    return { x: (left - right) / 2, y: (top - bottom) / 2 };
+  });
+  return { x: point.x - shift.x / zoom, y: point.y - shift.y / zoom };
+}
 
 test('revoking editing restores focus to an action still available in the open menu', async ({ page, browser, baseURL }) => {
   const editorContext = await browser.newContext({ baseURL });
@@ -23,9 +52,9 @@ test('revoking editing restores focus to an action still available in the open m
     await expect(action(menu, 'Dupliquer')).toBeFocused();
     await grantByApi(page, boardId, email, 'viewer');
     await expect(action(menu, 'Dupliquer')).toHaveCount(0);
-    await expect(action(menu, 'Propriétés')).toBeFocused();
-    await editor.keyboard.press('Escape');
-    await expect(menu).toHaveCount(0);
+    await expect(action(menu, 'Informations')).toBeFocused();
+    await expect(await contextCommand(menu, 'Propriétés')).toBeEnabled();
+    await closeMenu(menu);
     await expect(canvas).toBeFocused();
   } finally { await editorContext.close(); }
 });
@@ -43,18 +72,19 @@ test('object actions put editing first and group or ungroup in one reversible st
     await grantByApi(page, boardId, email, 'editor');
     const { canvas, view } = await openBoard(editor, boardId);
     const menu = objectActions(editor);
-    const quick = menu.getByRole('group', { name: 'Actions courantes', exact: true });
-    const quickActions = quick.getByRole('menuitem');
+    const items = menu.getByRole('menuitem');
+    const organization = menu.getByRole('menu', { name: 'Organiser', exact: true }).getByRole('menuitem');
     const notePoint = { x: -145, y: -7 };
     function groupIds() {
       return snapshot(page, boardId).then(({ objects }) => objects.map(object => object.groupId ?? null));
     }
     const before = await snapshot(page, boardId);
     await rightAt(canvas, view(), notePoint);
-    await expect(quickActions).toHaveText(['Couper', 'Copier', 'Coller ici', 'Dupliquer', 'Copier le style', 'Commenter la note', 'Déplacer la note', 'Verrouiller la note']);
-    await expect(quickActions.first()).toBeFocused();
+    await expect(items).toHaveText(['Informations', 'Copier le lien', 'Ajouter du contenu', 'Organiser', 'Verrouiller', 'Modifier le texte',
+      'Passer au croquis', 'Dupliquer', 'Copier', 'Télécharger', 'Ajouter à', 'Vider le contenu', 'Supprimer']);
+    await expect(items.first()).toBeFocused();
     await editor.keyboard.press('ArrowDown');
-    await expect(action(quick, 'Copier')).toBeFocused();
+    await expect(action(menu, 'Copier le lien')).toBeFocused();
     await editor.keyboard.press('End');
     await expect(action(menu, 'Supprimer')).toBeFocused();
     await expect(action(menu, 'Supprimer')).toHaveClass('board-context-menu__danger');
@@ -63,8 +93,10 @@ test('object actions put editing first and group or ungroup in one reversible st
 
     await canvas.press('Control+a');
     await rightAt(canvas, view(), notePoint);
-    await expect(quickActions).toHaveText(['Copier', 'Coller ici', 'Dupliquer', 'Grouper']);
-    await action(quick, 'Grouper').press('Enter');
+    await expect(action(menu, 'Dupliquer')).toBeVisible();
+    await contextCommand(menu, 'Grouper');
+    await expect(organization).toHaveText(['Mettre au premier plan', 'Mettre à l’arrière-plan', 'Grouper', 'Zoomer sur la sélection']);
+    await action(menu, 'Grouper').press('Enter');
     await expect(menu).toHaveCount(0);
     await expect(canvas).toBeFocused();
     await expect.poll(groupIds).toEqual([expect.any(String), expect.any(String)]);
@@ -73,8 +105,9 @@ test('object actions put editing first and group or ungroup in one reversible st
     expect((await snapshot(page, boardId)).revision).toBe(before.revision + 2);
 
     await rightAt(canvas, view(), notePoint);
-    await expect(quickActions).toHaveText(['Copier', 'Coller ici', 'Dupliquer', 'Dissocier']);
-    await action(quick, 'Dissocier').click();
+    await contextCommand(menu, 'Dissocier');
+    await expect(organization).toHaveText(['Mettre au premier plan', 'Mettre à l’arrière-plan', 'Dissocier', 'Entrer dans le groupe', 'Zoomer sur la sélection']);
+    await action(menu, 'Dissocier').click();
     await expect.poll(groupIds).toEqual([null, null]);
     const undo = editor.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
     await undo.click();
@@ -84,13 +117,15 @@ test('object actions put editing first and group or ungroup in one reversible st
 
     // A live permission change removes both commands from the already open menu.
     await rightAt(canvas, view(), notePoint);
-    await expect(action(quick, 'Grouper')).toBeVisible();
-    await action(quick, 'Grouper').focus();
+    await expect(await contextCommand(menu, 'Grouper')).toBeVisible();
+    await action(menu, 'Grouper').focus();
     const confirmed = await snapshot(page, boardId);
     await grantByApi(page, boardId, email, 'viewer');
     await expect(action(menu, 'Grouper')).toHaveCount(0);
     await expect(action(menu, 'Dissocier')).toHaveCount(0);
-    await expect(action(menu, 'Propriétés')).toBeFocused();
+    await expect(menu.locator('[role="menuitem"]:focus')).toHaveCount(1);
+    await expect(organization).toHaveText(['Zoomer sur la sélection']);
+    await expect(await contextCommand(menu, 'Propriétés')).toBeEnabled();
     await expect(action(menu, 'Dupliquer')).toHaveCount(0);
     expect(await snapshot(page, boardId)).toEqual(confirmed);
   } finally { await editorContext.close(); }
@@ -114,20 +149,19 @@ for (const command of ['Grouper', 'Dissocier']) {
       const menu = objectActions(page);
       const ownerPoint = { x: -145, y: -7 };
       const before = await snapshot(page, boardId);
-      await page.getByRole('button', { name: 'Autres vues', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'Historique', exact: true }).click();
+      await openBoardHistory(page);
       const observedRevision = revision => page.getByRole('heading', { name: 'Activité · Révision ' + revision, exact: true });
       await expect(observedRevision(before.revision)).toBeVisible();
       await ownerBoard.canvas.press('Control+a');
       await rightAt(ownerBoard.canvas, ownerBoard.view(), ownerPoint);
-      await expect(action(menu, command)).toBeVisible();
+      await expect(await contextCommand(menu, command)).toBeVisible();
 
       await editorBoard.canvas.click({ position: await positionAt(editorBoard.canvas, editorBoard.view(), { x: 82, y: -7 }) });
       await editorBoard.canvas.press('Delete');
       await expect(observedRevision(before.revision + 1)).toBeVisible();
       await expect(menu).toBeVisible();
-      await expect(action(menu, 'Grouper')).toHaveCount(0);
-      await expect(action(menu, 'Dissocier')).toHaveCount(0);
+      await expect(await contextCommand(menu, 'Grouper')).toHaveCount(0);
+      await expect(await contextCommand(menu, 'Dissocier')).toHaveCount(0);
       expect(ownerBoard.writes).toEqual([]);
       const deleted = await snapshot(page, boardId);
       expect(deleted).toEqual({ revision: before.revision + 1, objects: before.objects.filter(object => object.id !== removed.id) });
@@ -135,17 +169,17 @@ for (const command of ['Grouper', 'Dissocier']) {
       await editor.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
       await expect(observedRevision(deleted.revision + 1)).toBeVisible();
       await expect(menu).toBeVisible();
-      await expect(action(menu, 'Grouper')).toHaveCount(0);
-      await expect(action(menu, 'Dissocier')).toHaveCount(0);
+      await expect(await contextCommand(menu, 'Grouper')).toHaveCount(0);
+      await expect(await contextCommand(menu, 'Dissocier')).toHaveCount(0);
       expect(ownerBoard.writes).toEqual([]);
       const restored = await snapshot(page, boardId);
       expect(restored.revision).toBe(deleted.revision + 1);
       expect(restored.objects).toEqual(expect.arrayContaining(before.objects));
 
-      await page.keyboard.press('Escape');
+      await closeMenu(menu);
       await ownerBoard.canvas.press('Control+a');
       await rightAt(ownerBoard.canvas, ownerBoard.view(), ownerPoint);
-      await action(menu, command).click();
+      await (await contextCommand(menu, command)).click();
       await expect(observedRevision(restored.revision + (command === 'Grouper' ? 3 : 2))).toBeVisible();
       const after = await snapshot(page, boardId);
       const groupIds = new Set(after.objects.map(object => object.groupId ?? null));
@@ -165,7 +199,7 @@ test('object actions omit grouping for locked, rotated and grid-managed selectio
   await action(boardActions(page), 'Ajouter une zone en grille').click();
   await expect.poll(async () => (await snapshot(page, boardId)).objects.some(object => object.gridArea)).toBe(true);
   const grid = (await snapshot(page, boardId)).objects.find(object => object.gridArea);
-  await expect.poll(view).toMatchObject({ x: grid.x + grid.w / 2, y: grid.y + grid.h / 2 });
+  await expect.poll(view).toMatchObject(await freeCenter(canvas, { x: grid.x + grid.w / 2, y: grid.y + grid.h / 2 }));
   const menu = objectActions(page);
   const initial = await snapshot(page, boardId);
   const initialWrites = writes.length;
@@ -175,10 +209,11 @@ test('object actions omit grouping for locked, rotated and grid-managed selectio
     await canvas.click({ modifiers: ['Shift'], position: await positionAt(canvas, view(), point) });
     await rightAt(canvas, view(), firstPoint);
     await expect(action(menu, 'Dupliquer')).toBeVisible();
-    await expect(action(menu, 'Commenter l’objet')).toHaveCount(0);
+    await expect(await contextCommand(menu, 'Commentaire')).toHaveCount(0);
+    await expect(await contextCommand(menu, 'Zoomer sur la sélection')).toBeVisible();
     await expect(action(menu, 'Grouper')).toHaveCount(0);
     await expect(action(menu, 'Dissocier')).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    await closeMenu(menu);
   }
   expect(writes).toHaveLength(initialWrites);
   expect(await snapshot(page, boardId)).toEqual(initial);
@@ -218,7 +253,7 @@ test('a clipboard read started on the canvas is discarded after leaving that edi
   });
 
   await rightAt(canvas, view(), { x: 0, y: 20 });
-  await action(boardActions(page), 'Ajouter une note').click();
+  await action(boardActions(page), 'Ajouter un post-it').click();
   const editor = page.getByTestId('canvas-text-editor');
   await editor.fill('Note créée après le retour au tableau');
   await editor.press('Control+Enter');
@@ -238,7 +273,7 @@ test('adds free and grid areas at the canvas context point while keeping the rea
     const [editorBoard, readerBoard] = await Promise.all([openBoard(page, boardId), openBoard(reader, boardId)]);
     const baseline = await snapshot(page, boardId);
     const points = [{ x: -380, y: -210 }, { x: 180, y: 170 }];
-    const labels = ['Ajouter une zone libre', 'Ajouter une zone en grille'];
+    const labels = ['Ajouter une zone', 'Ajouter une zone en grille'];
     async function frameAt(title) {
       return (await snapshot(reader, boardId)).objects.find(object => object.type === 'frame' && object.text === title);
     }
@@ -268,7 +303,7 @@ test('adds free and grid areas at the canvas context point while keeping the rea
 });
 
 test('background area commands require the entire rectangle inside a fixed canvas', async ({ page }) => {
-  await page.setViewportSize({ width: 1500, height: 850 });
+  await page.setViewportSize({ width: 1500, height: 738 });
   await registerByApi(page, 'Anne Zones bornées');
   const boardId = await makeBoard(page, 'Zones et limites');
   const path = '/api/boards/' + boardId;
@@ -282,7 +317,7 @@ test('background area commands require the entire rectangle inside a fixed canva
   const { canvas, view } = await openBoard(page, boardId);
   const before = await snapshot(page, boardId);
   const options = [
-    { label: 'Ajouter une zone libre', title: 'Cadre', x: -440, y: -260, w: 560, h: 340,
+    { label: 'Ajouter une zone', title: 'Cadre', x: -440, y: -260, w: 560, h: 340,
       error: 'Choisissez un point dans la zone visible pour ajouter la zone libre.' },
     { label: 'Ajouter une zone en grille', title: 'Zone en grille', x: 75, y: 140, w: 420, h: 80,
       error: 'Choisissez un emplacement où toute la zone en grille tient dans le canevas.' },
@@ -446,7 +481,7 @@ test('a layer step between adjacent numeric ranks preserves locked neighbors and
   const after = initial.objects.map(object => object.locked ? object : { ...object, layer: upper });
   const scene = () => snapshot(page, boardId);
   await rightAt(canvas, view(), { x: -285, y: 0 });
-  await action(objectActions(page), 'Avancer d’un niveau').click();
+  await (await contextCommand(objectActions(page), 'Avancer d’un niveau')).click();
   await expect.poll(scene).toEqual({ revision: initial.revision + 2, objects: after });
   await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
   await expect.poll(scene).toEqual({ revision: initial.revision + 4, objects: initial.objects });
@@ -478,7 +513,7 @@ test('a pending layer step keeps the properties buttons in place when only the n
   });
   const { canvas, view } = await openBoard(page, boardId);
   await rightAt(canvas, view(), { x: -285, y: 0 });
-  await action(objectActions(page), 'Propriétés').click();
+  await (await contextCommand(objectActions(page), 'Propriétés')).click();
   const properties = await showObjectProperties(page, 'Disposition');
   const order = properties.getByRole('group', { name: 'Ordre des calques' });
   const advance = order.getByRole('button', { name: 'Avancer d’un niveau' });
@@ -519,7 +554,7 @@ test('a single layer step preserves ties through properties, undo, redo and a co
     const button = name => page.getByRole('button', { name, exact: true });
     const undo = button('Annuler (Ctrl+Z)');
     await rightAt(canvas, view(), point);
-    await action(objectActions(page), 'Avancer d’un niveau').click();
+    await (await contextCommand(objectActions(page), 'Avancer d’un niveau')).click();
     await expect.poll(order).toBe('ACBD');
     const moved = await snapshot(page, boardId);
     expect(moved.revision).toBe(initial.revision + 2);
@@ -528,7 +563,7 @@ test('a single layer step preserves ties through properties, undo, redo and a co
     await button('Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(async () => (await snapshot(page, boardId)).objects).toEqual(moved.objects);
     await rightAt(canvas, view(), point);
-    await action(objectActions(page), 'Propriétés').click();
+    await (await contextCommand(objectActions(page), 'Propriétés')).click();
     await showObjectProperties(page, 'Disposition');
     await button('Reculer d’un niveau').click();
     await expect.poll(order).toBe('ABCD');
@@ -567,9 +602,9 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
     await focusSelection(readerBoard);
     await readerBoard.canvas.press('Shift+F10');
     await expect(objectActions(reader)).toBeVisible();
-    await expect(action(objectActions(reader), 'Avancer d’un niveau')).toHaveCount(0);
-    await expect(action(objectActions(reader), 'Reculer d’un niveau')).toHaveCount(0);
-    await reader.keyboard.press('Escape');
+    await expect(await contextCommand(objectActions(reader), 'Avancer d’un niveau')).toHaveCount(0);
+    await expect(await contextCommand(objectActions(reader), 'Reculer d’un niveau')).toHaveCount(0);
+    await closeMenu(objectActions(reader));
     await readerBoard.canvas.press('Control+]');
     await readerBoard.canvas.press('Control+[');
     expect(await snapshot(page, boardId)).toEqual(initial);
@@ -612,25 +647,26 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
   } finally { await context.close(); }
 });
 
-test('changes an existing shape from the context menu or the selection without creating a new object', async ({ page }) => {
+test('changes an existing shape from the selection bar by keyboard or pointer without creating a new object', async ({ page }) => {
   await registerByApi(page, 'Anne Géométrie');
   const object = { ...rectangle('Point de décision', -80), fill: '#f9e1a9', linkUrl: 'https://links.example.test/decision' };
   const id = await makeBoard(page, 'Contours de la sélection', [object]);
   const { canvas, view } = await openBoard(page, id);
   const before = await snapshot(page, id);
   const center = { x: object.x + object.w / 2, y: object.y + object.h / 2 };
-  const chooser = page.getByRole('dialog', { name: 'Changer la forme', exact: true });
+  const chooser = page.getByRole('group', { name: 'Changer la forme', exact: true });
 
-  await rightAt(canvas, view(), center);
-  await action(objectActions(page), 'Changer la forme').press('Enter');
+  await canvas.click({ position: await positionAt(canvas, view(), center) });
+  const change = page.getByRole('button', { name: 'Changer de type', exact: true });
+  await change.press('Enter');
   const current = chooser.getByRole('button', { name: 'Rectangle', exact: true });
   await expect(current).toHaveAttribute('aria-pressed', 'true');
   await expect(current).toBeFocused();
   await chooser.getByRole('button', { name: 'Ellipse', exact: true }).press('Enter');
   await expect.poll(() => snapshot(page, id)).toEqual({ revision: before.revision + 1, objects: [{ ...before.objects[0], shape: 'ellipse' }] });
   await expect(chooser).toHaveCount(0);
-  await expect(canvas).toBeFocused();
-  await page.getByRole('button', { name: 'Changer la forme', exact: true }).click();
+  await expect(change).toBeFocused();
+  await change.click();
   await expect(chooser.getByRole('button', { name: 'Ellipse', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   expect((await snapshot(page, id)).revision).toBe(before.revision + 1);
@@ -675,9 +711,9 @@ test('a short right-click adds and edits a note at the pointer, then duplicates 
   await rightAt(canvas, view(), point);
   const boardMenu = boardActions(page);
   await expect(boardMenu).toBeVisible();
-  await expect(action(boardMenu, 'Ajuster au contenu')).toBeVisible();
-  await expect(action(boardMenu, 'Navigation du canevas')).toBeVisible();
-  await action(boardMenu, 'Ajouter une note').click();
+  await expect(action(boardMenu, 'Tout afficher')).toBeVisible();
+  await expect(boardMenu.getByRole('menuitemcheckbox', { name: 'Afficher la grille', exact: true })).toBeVisible();
+  await action(boardMenu, 'Ajouter un post-it').click();
   await expect(boardMenu).toHaveCount(0);
   const editor = page.getByTestId('canvas-text-editor');
   await expect(editor).toBeFocused();
@@ -686,13 +722,13 @@ test('a short right-click adds and edits a note at the pointer, then duplicates 
   await expect.poll(async () => (await snapshot(page, boardId)).objects)
     .toMatchObject([{ type: 'sticky', text: 'Note ouverte depuis le menu' }]);
   const original = (await snapshot(page, boardId)).objects[0];
-  expect(Math.abs(original.x - point.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(original.y - point.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(original.x + original.w / 2 - point.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(original.y + original.h / 2 - point.y)).toBeLessThanOrEqual(1);
   expect(view()).toMatchObject({ x: 0, y: 0, zoom: 1 });
 
   await rightAt(canvas, view(), { x: original.x + original.w * .65, y: original.y + original.h * .65 });
   const selectionMenu = objectActions(page);
-  await expect(action(selectionMenu, 'Propriétés')).toBeVisible();
+  await expect(await contextCommand(selectionMenu, 'Propriétés')).toBeVisible();
   await expect(action(selectionMenu, 'Copier le lien')).toBeVisible();
   await expect(action(selectionMenu, 'Supprimer')).toBeVisible();
   await action(selectionMenu, 'Dupliquer').click();
@@ -724,14 +760,15 @@ test('the context menu downloads only the selected post-its, including their app
     const before = await snapshot(page, boardId);
     const selectNote = async (target, position, note) => rightAt(target, position, { x: note.x + 30, y: note.y + 35 });
     await selectNote(ownerBoard.canvas, ownerBoard.view(), locked);
-    await expect(action(objectActions(page), 'Exporter les post-it en CSV')).toBeVisible();
-    await expect(action(objectActions(page), 'Croquis du post-it')).toHaveCount(0);
+    await expect(await contextCommand(objectActions(page), 'Post-it en CSV')).toBeVisible();
+    for (const name of ['Croquis du post-it', 'Passer au croquis']) await expect(action(objectActions(page), name)).toHaveCount(0);
 
     await selectNote(canvas, view(), first);
     const menu = objectActions(viewer);
-    await expect(action(menu, 'Croquis du post-it')).toHaveCount(0);
+    for (const name of ['Croquis du post-it', 'Passer au croquis']) await expect(action(menu, name)).toHaveCount(0);
+    const csvAction = await contextCommand(menu, 'Post-it en CSV');
     const [download] = await Promise.all([
-      viewer.waitForEvent('download'), action(menu, 'Exporter les post-it en CSV').click(),
+      viewer.waitForEvent('download'), csvAction.click(),
     ]);
     expect(download.suggestedFilename()).toBe(expectedDownloadFilename('Post-it au menu-post-it.csv', browserName));
     const csv = await readFile(await download.path(), 'utf8');
@@ -742,7 +779,8 @@ test('the context menu downloads only the selected post-its, including their app
     expect(csv).not.toContain('Forme hors export');
     expect(await snapshot(page, boardId)).toEqual(before);
     await selectNote(canvas, view(), shape);
-    await expect(action(menu, 'Exporter les post-it en CSV')).toHaveCount(0);
+    await expect(await contextCommand(menu, 'Image PNG')).toBeVisible();
+    await expect(await contextCommand(menu, 'Post-it en CSV')).toHaveCount(0);
   } finally { await context.close(); }
 });
 
@@ -767,12 +805,17 @@ test('adding a heading from the background menu opens native text at the pointer
     expect(Math.abs(title.x - point.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(title.y - point.y)).toBeLessThanOrEqual(1);
 
+    const boundsReceived = [];
+    page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'board-canvas-bounds') boundsReceived.push(message.canvasBounds.bounds);
+    }));
     await page.reload();
     await expect(page.locator('#connection-status')).toContainText('En direct');
     expect((await snapshot(page, boardId)).objects).toEqual([title]);
     const readBoard = await openBoard(reader, boardId);
     await readBoard.canvas.press('Shift+F10');
-    await expect(action(boardActions(reader), 'Ajuster au contenu')).toBeVisible();
+    await expect(action(boardActions(reader), 'Tout afficher')).toBeVisible();
     await expect(action(boardActions(reader), 'Ajouter un titre')).toHaveCount(0);
     await reader.keyboard.press('Escape');
     await readBoard.canvas.press('Control+Alt+KeyH');
@@ -783,13 +826,14 @@ test('adding a heading from the background menu opens native text at the pointer
     await rightAt(canvas, view(), { x: 365, y: 0 });
     const menu = boardActions(page);
     await expect(action(menu, 'Ajouter un titre')).toBeVisible();
+    await expect.poll(() => boundsReceived).toEqual([]);
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const { draftScope, revision } = await (await page.request.get(`/api/boards/${boardId}`)).json();
     const bounded = await page.request.patch(`/api/boards/${boardId}/appearance/canvas-bounds`, {
       headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 420, height: 360 }, draftScope },
     });
     expect(bounded.status()).toBe(200);
-    await expect(page.getByText('420 × 360', { exact: true })).toBeVisible();
+    await expect.poll(() => boundsReceived).toEqual([{ width: 420, height: 360 }]);
     await action(menu, 'Ajouter un titre').click();
     await expect(page.getByText('Choisissez un point dans la zone visible pour ajouter le titre.', { exact: true })).toBeVisible();
     expect(await snapshot(page, boardId)).toEqual({ revision, objects: [title] });
@@ -810,7 +854,7 @@ test('the title shortcut opens native text at the center without interrupting an
   await expect(boardActions(page)).toHaveCount(0);
   await expect(objectActions(page)).toHaveCount(0);
   await expect.poll(async () => (await snapshot(page, boardId)).objects)
-    .toMatchObject([{ type: 'text', x: 0, y: 0, text: 'Ordre du jour', fontSize: 30, fontWeight: 'bold' }]);
+    .toMatchObject([{ type: 'text', x: -130, y: -22.5, w: 260, h: 45, text: 'Ordre du jour', fontSize: 30, fontWeight: 'bold' }]);
   await expect(editor).toHaveCount(0);
 
   await canvas.press('Control+Alt+KeyT');
@@ -820,7 +864,7 @@ test('the title shortcut opens native text at the center without interrupting an
   await expect.poll(async () => (await snapshot(page, boardId)).objects.map(object => object.text))
     .toEqual(['Ordre du jour', 'Préparer les notes']);
   const paragraph = (await snapshot(page, boardId)).objects.find(object => object.text === 'Préparer les notes');
-  expect(paragraph).toMatchObject({ type: 'text', x: 0, y: 0 });
+  expect(paragraph).toMatchObject({ type: 'text', x: -130, y: -18, w: 260, h: 36 });
   expect(paragraph.fontWeight).toBeUndefined();
 });
 
@@ -899,6 +943,7 @@ test('C respecte la saisie, Échap, la perte du focus et le retrait du droit', a
     await grantByApi(page, boardId, email, 'editor');
     const { canvas, view, writes } = await openBoard(editor, boardId);
     const connector = editor.getByRole('button', { name: 'Formes et connecteurs', exact: true });
+    const armedConnector = editor.getByRole('button', { name: 'Formes et connecteurs', exact: true, pressed: true });
     const text = editor.getByTestId('canvas-text-editor');
     await canvas.dblclick({ position: await positionAt(canvas, view(), { x: -160, y: 0 }) });
     await expect(text).toBeFocused();
@@ -907,10 +952,13 @@ test('C respecte la saisie, Échap, la perte du focus et le retrait du droit', a
     await expect(text).toHaveValue('c');
     await text.press('Escape');
     await expect(text).toHaveCount(0);
+    await expect.poll(async () => (await snapshot(page, boardId)).objects.map(object => object.text)).toEqual(['c', 'Cible']);
     const original = await snapshot(page, boardId);
+    const saved = writes.length;
     await canvas.focus();
     await canvas.dispatchEvent('keydown', { key: 'c', code: 'KeyC', isComposing: true });
-    await expect(connector).toHaveAttribute('aria-pressed', 'false');
+    await expect(connector).toBeVisible();
+    await expect(armedConnector).toHaveCount(0);
     const box = await canvas.boundingBox();
     const start = await positionAt(canvas, view(), { x: -160, y: 0 });
     const end = await positionAt(canvas, view(), { x: 160, y: 0 });
@@ -928,23 +976,25 @@ test('C respecte la saisie, Échap, la perte du focus et le retrait du droit', a
       if (cancel === 'blur') await editor.evaluate(() => window.dispatchEvent(new Event('blur')));
       if (cancel === 'viewer') {
         await grantByApi(page, boardId, email, 'viewer');
-        await expect(connector).toBeDisabled();
+        await expect(connector).toHaveCount(0);
       }
-      await expect(connector).toHaveAttribute('aria-pressed', 'false');
+      await expect(armedConnector).toHaveCount(0);
       await expect(hand).toHaveAttribute('aria-pressed', 'true');
       await editor.mouse.up();
       await canvas.focus();
       await editor.keyboard.down('c');
-      await expect(connector).toHaveAttribute('aria-pressed', 'false');
+      await expect(armedConnector).toHaveCount(0);
+      await expect(hand).toHaveAttribute('aria-pressed', 'true');
       await editor.keyboard.up('c');
     }
     await editor.keyboard.down('c');
-    await expect(connector).toHaveAttribute('aria-pressed', 'false');
+    await expect(armedConnector).toHaveCount(0);
+    await expect(hand).toHaveAttribute('aria-pressed', 'true');
     await editor.keyboard.up('c');
     await canvas.press('?');
     await expect(editor.getByRole('dialog', { name: 'Raccourcis clavier' })).toBeVisible();
     await expect(editor.getByText('Maintenir C et glisser', { exact: true })).toHaveCount(0);
-    expect(writes).toEqual([]);
+    expect(writes).toHaveLength(saved);
     expect(await snapshot(page, boardId)).toEqual(original);
   } finally { await context.close(); }
 });
@@ -999,10 +1049,11 @@ test('line connector and image shortcuts reuse the native canvas tools', async (
   await expect(button('Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
 
   await canvas.click({ position: await positionAt(canvas, view(), { x: first.x + first.w / 2, y: first.y + first.h / 4 }) });
-  await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(first.text);
+  await expect((await showObjectProperties(page)).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(first.text);
   await canvas.press('Control+Alt+KeyC');
   await expect(page.getByText('Style copié.', { exact: true })).toBeVisible();
-  await expect(button('Formes et connecteurs')).toHaveAttribute('aria-pressed', 'false');
+  await expect(button('Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Formes et connecteurs', exact: true, pressed: true })).toHaveCount(0);
   await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(4);
 
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), canvas.press('Control+Alt+KeyU')]);
@@ -1038,15 +1089,16 @@ test('a reader fits the selection from its menu and Alt+2 without changing the b
     await canvas.click({ position: await positionAt(canvas, view(), firstCenter) });
     await canvas.click({ position: await positionAt(canvas, view(), secondCenter), modifiers: ['Shift'] });
     await rightAt(canvas, view(), firstCenter);
-    await action(objectActions(reader), 'Ajuster à la sélection').click();
-    const center = (firstCenter.x + secondCenter.x) / 2;
-    await expect.poll(() => Math.abs(view().x - center)).toBeLessThan(3);
+    await (await contextCommand(objectActions(reader), 'Zoomer sur la sélection')).click();
+    const center = { x: (firstCenter.x + secondCenter.x) / 2, y: 0 };
+    const offset = async () => Math.abs(view().x - (await freeCenter(canvas, center, view().zoom)).x);
+    await expect.poll(offset).toBeLessThan(3);
     await expect.poll(() => view().zoom).toBeGreaterThan(1.2);
 
     await canvas.press('Alt+Digit1');
     await expect.poll(() => view().zoom).toBeLessThan(0.5);
     await canvas.press('Alt+Digit2');
-    await expect.poll(() => Math.abs(view().x - center)).toBeLessThan(3);
+    await expect.poll(offset).toBeLessThan(3);
     await expect.poll(() => view().zoom).toBeGreaterThan(1.2);
     await canvas.press('Control+Alt+Digit0');
     await expect.poll(() => view().zoom).toBeCloseTo(1, 3);
@@ -1080,7 +1132,7 @@ test('a reader exports only the selected scene in PNG and SVG from the context m
     expect(bounds.status()).toBe(200);
     await grantByApi(page, id, email, 'viewer');
     const { canvas, view, writes } = await openBoard(reader, id);
-    await reader.getByRole('button', { name: 'Fermer le volet', exact: true }).click();
+    await expect(reader.getByRole('button', { name: 'Fermer le volet', exact: true })).toHaveCount(0);
     const before = await snapshot(reader, id);
     const first = { x: -190, y: -15 };
     await canvas.click({ position: await positionAt(canvas, view(), first) });
@@ -1088,10 +1140,9 @@ test('a reader exports only the selected scene in PNG and SVG from the context m
 
     async function download(format) {
       await rightAt(canvas, view(), first);
-      await action(objectActions(reader), 'Exporter la sélection en image').click();
-      const formats = reader.getByRole('menu', { name: 'Exporter la sélection en image' });
-      await expect(action(formats, 'Télécharger en PNG')).toBeFocused();
-      const [file] = await Promise.all([reader.waitForEvent('download'), action(formats, `Télécharger en ${format}`).press('Enter')]);
+      await expect(await contextCommand(objectActions(reader), 'Image PNG')).toBeFocused();
+      const image = await contextCommand(objectActions(reader), `Image ${format}`);
+      const [file] = await Promise.all([reader.waitForEvent('download'), image.press('Enter')]);
       expect(file.suggestedFilename()).toBe(expectedDownloadFilename(`Essai de sélection-selection.${format.toLowerCase()}`, browserName));
       return readFile(await file.path());
     }
@@ -1145,7 +1196,7 @@ test('Control and Command plus Alt restore canvas zoom without accepting AltGr',
       expect(view().zoom).toBeGreaterThan(1.1);
       expect(writes).toEqual([]);
     }
-    await reader.getByRole('button', { name: 'Raccourcis clavier', exact: true }).click();
+    await openShortcuts(reader);
     await expect(reader.getByRole('dialog', { name: 'Raccourcis clavier' }).getByText('Ctrl / ⌘ + Alt + 0', { exact: true })).toBeVisible();
     expect(await snapshot(page, boardId)).toEqual(before);
   } finally { await context.close(); }
@@ -1227,7 +1278,7 @@ test('zoom clicks keep the pointer anchored and canceled drags leave the selecti
   await expect(objectActions(page)).toHaveCount(0);
   await expect(boardActions(page)).toHaveCount(0);
   await canvas.press('Alt+Digit2');
-  await expect.poll(() => view().x).toBeCloseTo(object.x + object.w / 2, 0);
+  await expect.poll(async () => view().x - (await freeCenter(canvas, { x: object.x + object.w / 2, y: 0 }, view().zoom)).x).toBeCloseTo(0, 0);
   await canvas.press('Control+Alt+Digit0');
   await expect.poll(() => view().zoom).toBeCloseTo(1, 3);
 
@@ -1334,7 +1385,7 @@ test('duplicating a free frame alone keeps its appearance and leaves its child i
   const { canvas, view } = await openBoard(page, boardId);
   const before = await snapshot(page, boardId);
   await rightAt(canvas, view(), { x: frame.x + 1, y: frame.y + 105 });
-  await action(objectActions(page), 'Dupliquer le cadre seul').click({ timeout: 5000 });
+  await (await contextCommand(objectActions(page), 'Dupliquer la zone sans son contenu')).click({ timeout: 5000 });
   await expect.poll(async () => (await snapshot(page, boardId)).objects.length).toBe(3);
   const copied = (await snapshot(page, boardId)).objects;
   expect(copied.filter(object => object.id === frame.id || object.id === child.id)).toEqual(before.objects);
@@ -1565,7 +1616,7 @@ test('Alt drag keeps the entire selection inside a fixed canvas with its outside
   });
   expect(bounded.status()).toBe(200);
   const { canvas, view, writes } = await openBoard(page, boardId);
-  await page.getByRole('button', { name: 'Fermer le volet', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Fermer le volet', exact: true })).toHaveCount(0);
   const before = await snapshot(page, boardId);
   const first = await positionAt(canvas, view(), { x: -180, y: -30 });
   const second = await positionAt(canvas, view(), { x: 0, y: -30 });
@@ -1600,7 +1651,7 @@ test('the keyboard opens the background or selected object menu and Escape resto
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(1)).toBeFocused();
   await page.keyboard.press('End');
-  await expect(boardMenu.getByRole('menuitemcheckbox', { name: 'Aligner les gestes sur la grille', exact: true })).toBeFocused();
+  await expect(boardMenu.getByRole('menuitemcheckbox', { name: 'Aligner sur la grille', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(boardMenu).toHaveCount(0);
   await expect(canvas).toBeFocused();
@@ -1646,7 +1697,7 @@ test('accessible canvas objects are navigable in layer order with focus retained
     await grantByApi(page, boardId, email, 'viewer');
     const before = await snapshot(page, boardId);
     const { canvas, view, writes } = await openBoard(reader, boardId);
-    const plan = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
+    const plan = await openBoardSearch(reader);
     const row = object => plan.getByRole('button', { name: object.text + ' Rectangle', exact: true });
     await canvas.press('Control+Enter');
     await expect(boardActions(reader)).toBeVisible();
@@ -1656,7 +1707,7 @@ test('accessible canvas objects are navigable in layer order with focus retained
       ['Alt+ArrowRight', back], ['Alt+ArrowLeft', front]]) {
       await canvas.press(shortcut);
       await expect(row(expected)).toHaveClass('is-selected');
-      await expect.poll(() => view().x).toBeCloseTo(expected.x + expected.w / 2, 0);
+      await expect.poll(async () => view().x - (await freeCenter(canvas, { x: expected.x + expected.w / 2, y: 0 })).x).toBeCloseTo(0, 0);
       await expect(canvas).toBeFocused();
     }
     await canvas.press('Meta+Enter');
@@ -1692,7 +1743,7 @@ test('a reader browses visible object types and can announce the focused selecti
     const before = await snapshot(page, boardId);
     const { canvas, view, writes } = await openBoard(reader, boardId);
     const live = reader.getByTestId('canvas-object-announcement');
-    const plan = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
+    const plan = await openBoardSearch(reader);
     const row = (object, type) => plan.getByRole('button', { name: object.text + ' ' + type, exact: true });
 
     await canvas.press('Alt+KeyD');
@@ -1704,7 +1755,7 @@ test('a reader browses visible object types and can announce the focused selecti
     for (const [shortcut, expected, type] of steps) {
       await canvas.press(shortcut);
       await expect(row(expected, type)).toHaveClass('is-selected');
-      await expect.poll(() => view().x).toBeCloseTo(expected.x + expected.w / 2, 0);
+      await expect.poll(async () => view().x - (await freeCenter(canvas, { x: expected.x + expected.w / 2, y: 0 })).x).toBeCloseTo(0, 0);
       await expect(canvas).toBeFocused();
     }
 
@@ -1733,8 +1784,9 @@ test('a reader browses visible object types and can announce the focused selecti
     await expect(canvas).toBeFocused();
     await canvas.click({ button: 'right' });
     await expect(objectActions(reader)).toBeVisible();
+    await expect(await contextCommand(objectActions(reader), 'Activité de l’objet')).toBeVisible();
     await expect(menuAnnouncement).toHaveCount(0);
-    await reader.keyboard.press('Escape');
+    await closeMenu(objectActions(reader));
     const query = plan.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
     await query.focus();
     expect(await query.evaluate(input => ['d', 'ArrowDown'].every(key => input.dispatchEvent(new KeyboardEvent('keydown', {
@@ -1767,8 +1819,7 @@ test('a reader returns to the canvas from the outline and pans without writing',
     await filters.focus();
     await filters.press('Alt+Equal');
     await expect(canvas).toBeFocused();
-    const shortcuts = reader.getByRole('button', { name: 'Raccourcis clavier', exact: true });
-    await shortcuts.click();
+    await openShortcuts(reader);
     const shortcutsDialog = reader.getByRole('dialog', { name: 'Raccourcis clavier', exact: true });
     const closeShortcuts = shortcutsDialog.getByRole('button', { name: 'Fermer', exact: true });
     await closeShortcuts.press('Alt+Equal');
@@ -1807,7 +1858,7 @@ test('the owner keeps the object keyboard step after navigating with arrows', as
   expect(writes).toEqual([]);
 
   await canvas.click({ position: await positionAt(canvas, view(), { x: movable.x + 60, y: movable.y + 60 }) });
-  const bold = page.getByRole('button', { name: 'Mettre la sélection en gras', exact: true });
+  const bold = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true }).getByRole('button', { name: 'Gras', exact: true });
   await bold.focus();
   await expect(bold).toBeFocused();
   await page.keyboard.press('Alt+Equal');
@@ -1918,9 +1969,9 @@ test('a reader can open the contextual actions without acquiring any board mutat
     await rightAt(canvas, view(), { x: -250, y: -125 });
     const boardMenu = boardActions(reader);
     await expect(boardMenu).toBeVisible();
-    await expect(action(boardMenu, 'Ajouter une note')).toHaveCount(0);
+    await expect(action(boardMenu, 'Ajouter un post-it')).toHaveCount(0);
     await expect(action(boardMenu, 'Coller ici')).toHaveCount(0);
-    await expect(action(boardMenu, 'Ajuster au contenu')).toBeEnabled();
+    await expect(action(boardMenu, 'Tout afficher')).toBeEnabled();
     await reader.keyboard.press('Escape');
     await expect(reader.getByTestId('canvas-text-editor')).toHaveCount(0);
     expect(await snapshot(reader, boardId)).toEqual(before);
@@ -1940,7 +1991,7 @@ test('the native clipboard pastes a copied sticky and a PNG at the contextual po
   const loaded = (await snapshot(page, boardId)).objects[0];
 
   await rightAt(canvas, view(), { x: loaded.x + loaded.w / 2, y: loaded.y + loaded.h / 2 });
-  await action(objectActions(page), 'Copier').click();
+  await (await contextCommand(objectActions(page), 'Copier')).click();
   await expect(page.getByText('Sélection copiée.', { exact: true })).toBeVisible();
 
   const notePoint = { x: 168, y: -106 };
