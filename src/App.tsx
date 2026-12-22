@@ -12143,6 +12143,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const arrangementPending = !!pendingStep || arrangementSelection.some(object => sync.pendingByObject.has(object.id));
   const packingLayout = arrangementSelection.some(object => object.type === 'frame')
     ? frameMoveSelection(objects, arrangementSelection.map(object => object.id)) : undefined;
+  // Déclarée en fonction : des commandes calculées plus haut dans le composant s’en servent aussi.
+  function inGridArea(object: BoardObject) {
+    return Boolean(object.frameParentId && isGridArea(sync.objects.get(object.frameParentId)));
+  }
   const canClusterNotes = canEdit && status === 'live' && !presenting && !navigationFrame && !noteClusterBusy &&
     selectedIds.length >= 2 && selectedIds.length <= maximumClusterNotes && selectedIds.every(id => {
       const object = getProjectedObject(sync, id);
@@ -12859,7 +12863,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       layerStep: { guard, draftScope: sync.draftScope, pair: [pair[0], pair[1]] },
     });
   }
-  const inGridArea = (object: BoardObject) => Boolean(object.frameParentId && isGridArea(sync.objects.get(object.frameParentId)));
   const arrangementUnits = arrangementUnitCount(arrangementSelection);
   const eligibleArrangementSelection = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
     && !privateRoundActive && !navigationFrame
@@ -13739,7 +13742,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function supportsConversion(object: BoardObject | undefined): object is ConversionObject {
     return canEdit && sync.objectTypeConversions && sync.ready && sync.writeAllowed && !privateRoundActive && !navigationFrame
-      && isConvertibleBoardObject(object) && !linkedCopyIds.has(object.id) && !isGridArea(sync.objects.get(object.frameParentId ?? ''))
+      && isConvertibleBoardObject(object) && !linkedCopyIds.has(object.id) && !inGridArea(object)
       && (!isConversionShapeType(object.type) || (sync.objectShapeConversions && sync.richTextLists && sync.richTextLinks && workshopShapesAllowed));
   }
 
