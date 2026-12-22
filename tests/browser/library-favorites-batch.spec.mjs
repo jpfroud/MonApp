@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, registerByApi } from './support.mjs';
+import { showHome } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -27,6 +28,7 @@ test('marks visible selected boards as favorites and retries only the failed mem
     return (await response.json()).boards.filter(board => board.favorite).map(board => board.id).sort();
   };
   await page.goto('/');
+  await showHome(page, 'Tableaux');
   const select = page.getByRole('button', { name: 'Sélectionner des tableaux', exact: true });
   await expect(select).toBeVisible();
   await select.press('Enter');

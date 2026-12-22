@@ -49,9 +49,13 @@ export function labelTextTarget({ object, text, format, ink, lists, links, unava
     apply(patch) {
       if (unavailable) return;
       const controls = Object.keys(patch) as FormatControl[];
-      // L’encre d’origine s’écrit en clair : le serveur ne sait pas effacer celle de l’objet.
-      if (patch.color === null && object.textColor) update({ textColor: canvasInk });
-      if (patch.color === null && controls.length === 1 && !marked('color')) return;
+      if (patch.color === null) {
+        // L’encre d’origine s’écrit en clair : le serveur ne sait pas effacer celle de l’objet.
+        // Avec des passages colorés, elle s’écrit sur le texte entier : une seule écriture, donc une seule annulation.
+        if (object.textColor && marked('color')) patch = { ...patch, color: canvasInk };
+        else if (object.textColor) update({ textColor: canvasInk });
+        if (controls.length === 1 && !marked('color')) return;
+      }
       if (controls.every(control => control in styleFields && !marked(control))) { update(labelStylePatch(patch)); return; }
       void edit((current, currentFormat) => {
         const result = applyBoardRichTextSelectionStyle(current, currentFormat, { start: 0, end: current.length }, patch);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, openBoardHistory, openBoardSearch, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApi, selectFromSearch, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const combo = (scope, name) => scope.getByRole('combobox', { name, exact: true });
@@ -19,6 +19,8 @@ async function getJson(page, path) {
 async function openGrid(page, boardId, objectId) {
   await page.goto('/?board=' + boardId + '#object=' + objectId);
   await expect(liveStatus(page)).toContainText('En direct');
+  // Un lien vers un objet le sélectionne sans ouvrir ses propriétés.
+  await showObjectProperties(page);
   const panel = page.getByRole('region', { name: 'Données du tableau', exact: true });
   await expect(table(panel)).toBeVisible();
   return panel;
@@ -71,8 +73,7 @@ test('a named version shows its saved column types and restores the old cells to
     const openPreview = button(page, 'Aperçu de la version ' + versionName);
     await expect(openPreview).toBeVisible();
 
-    await openBoardSearch(page);
-    await page.locator('.outline-list').getByRole('button', { name: /^Grille(?:\s+Grille)?$/u }).click();
+    await selectFromSearch(page, /^Grille(?:\s+Grille)?$/u, { properties: true });
     await grid.getByText('Modifier les colonnes du tableau', { exact: true }).click();
     await combo(grid, 'Colonne à modifier dans le tableau').selectOption('1');
     const typeB = combo(grid, 'Type de la colonne B');
