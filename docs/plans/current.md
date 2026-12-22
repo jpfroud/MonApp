@@ -1,4 +1,14 @@
 # Plan actif et passage de relais
+## 22 décembre 2026, 16 h 10 UTC · Lots 02 et 07 en clôture
+
+**Effort.** `max` pour toutes les sous-sessions, jusqu’à nouvel ordre du propriétaire.
+
+**Lot 07 (`d277985a`).** Mode privé écrit, relu une fois. Deuxième sous-session en cours : résultats d’un vote dès un votant, clics de vote perdus, suites et voisins à rejouer, contre-lecture.
+
+**Lot 02.** Sixième sous-session en cours. Sa passe complète finale attend le signal de la session parente, une fois le lot 07 stable. Ensuite : lot 04, première préversion.
+
+**Demandes du propriétaire ajoutées aujourd’hui.** [Lot 15](../../specs/018-experience-mural/lots/15-administration.md), administration et miniatures des tableaux chargés ; [lot 16](../../specs/018-experience-mural/lots/16-collage.md), collage, espacement à la souris et taille du texte, en premier après la préversion.
+
 ## 22 décembre 2026 · Lot 06 livré, lots 02 et 07 en cours
 
 **Lot 06 (`725150a`).** Vote anonyme sur les objets, sans changement de schéma ([ADR-0003](../adr/0003-votes-sur-les-objets.md)). Session parente : réglage, barre et résultats regardés à 1440 px, clics rapprochés essayés ; `voting` et `facilitator-lock` rejoués, 23 scénarios réussis.
