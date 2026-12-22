@@ -500,3 +500,90 @@ test('réserver puis libérer un seul objet n’empêche pas d’annuler le verr
   await undo(page).click();
   await expect.poll(async () => [await mode(0), await mode(1)]).toEqual(['open', 'open']);
 });
+
+const modesOf = async (page, board) => Promise.all(board.objects.map(async object =>
+  (await (await page.request.get(board.path + '/object-lock/' + object.id, { headers: board.headers })).json()).mode));
+
+test('après deux rétablissements, annuler reprend d’abord le dernier changement de verrou', async ({ page }) => {
+  const board = await fixture(page);
+  const canvas = await selectAll(page, board);
+  const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
+  const expectModes = mode => expect.poll(() => modesOf(page, board)).toEqual([mode, mode]);
+  const click = async (control, mode) => {
+    await expect(control).toBeEnabled();
+    await control.click();
+    await expectModes(mode);
+  };
+  await canvas.press('Control+Shift+l');
+  await expectModes('ordinary');
+  await canvas.press('Control+Shift+s');
+  await expectModes('facilitator');
+  await click(undo(page), 'ordinary');
+  await click(undo(page), 'open');
+  await click(redo, 'ordinary');
+  await click(redo, 'facilitator');
+  await expect(redo).toBeDisabled();
+  await click(undo(page), 'ordinary');
+  await click(undo(page), 'open');
+  await expect(undo(page)).toBeDisabled();
+});
+
+test('un objet supprimé entre-temps retire l’étape de verrou sans bloquer la précédente', async ({ page }) => {
+  const board = await fixture(page, ['sticky', 'text', 'sticky']);
+  const canvas = await selectAll(page, board);
+  await canvas.press('Escape');
+  await clickFirst(canvas, board);
+  await levels(page).click();
+  await level(page).click();
+  await expect.poll(() => modesOf(page, board)).toEqual(['facilitator', 'open', 'open']);
+  await canvas.press('Control+Shift+a');
+  await canvas.press('Control+Shift+s');
+  await expect.poll(() => modesOf(page, board)).toEqual(['facilitator', 'facilitator', 'facilitator']);
+
+  const lost = board.objects[1];
+  const lockPath = board.path + '/object-lock/' + lost.id;
+  const { generation, token } = await (await page.request.get(lockPath, { headers: board.headers })).json();
+  const { draftScope } = await board.read();
+  expect((await page.request.put(lockPath, { headers: board.headers, data: {
+    operationId: randomUUID(), draftScope, expectedGeneration: generation, expectedToken: token, mode: 'open' } })).status()).toBe(200);
+  const other = await page.context().newPage();
+  await other.goto('/?board=' + board.id);
+  await expect(other.locator('#connection-status')).toContainText('En direct');
+  const surface = other.getByTestId('board-canvas');
+  await clickFirst(surface, { objects: [lost] });
+  await surface.press('Delete');
+  await expect.poll(async () => (await board.read()).objects.some(({ id }) => id === lost.id)).toBe(false);
+  await other.close();
+
+  const { revision } = await board.read();
+  await undo(page).click();
+  await expect(undo(page)).toBeEnabled();
+  expect((await board.read()).revision).toBe(revision);
+  await undo(page).click();
+  const first = board.path + '/object-lock/' + board.objects[0].id;
+  await expect.poll(async () => (await (await page.request.get(first, { headers: board.headers })).json()).mode).toBe('open');
+  await expect(undo(page)).toBeDisabled();
+});
+
+test('une annulation coupée au milieu garde son étape et reprend là où elle s’est arrêtée', async ({ page }) => {
+  const board = await fixture(page, ['sticky', 'text', 'sticky'], 2);
+  const canvas = await selectAll(page, board);
+  await canvas.press('Control+Shift+s');
+  await expect.poll(() => modesOf(page, board)).toEqual(['facilitator', 'facilitator', 'facilitator']);
+  // Les protections sont levées, puis la remise du verrou ordinaire n’atteint pas le serveur.
+  const ordinary = url => url.pathname === board.path + '/object-lock' && !url.search;
+  let attempts = 0;
+  await page.route(ordinary, route => { attempts++; return route.abort('failed'); });
+  await expect(undo(page)).toBeEnabled();
+  await undo(page).click();
+  await expect(page.getByText('Les verrous n’ont été repris qu’en partie. Vous pouvez réessayer.', { exact: true })).toBeVisible();
+  expect(attempts).toBe(2);
+  expect(await modesOf(page, board)).toEqual(['open', 'open', 'open']);
+  await page.unroute(ordinary);
+  await expect(undo(page)).toBeEnabled();
+  await undo(page).click();
+  await expect.poll(() => modesOf(page, board)).toEqual(['open', 'open', 'ordinary']);
+  await expect(undo(page)).toBeDisabled();
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(() => modesOf(page, board)).toEqual(['facilitator', 'facilitator', 'facilitator']);
+});

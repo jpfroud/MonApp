@@ -127,9 +127,11 @@ test('a private version shows and compares confirmed cell styles, then restores 
   expect(copy.id).not.toBe(board.id);
   await page.goto(`/?board=${copy.id}#object=${table.id}`);
   await expect(liveStatus(page)).toContainText('En direct');
+  await showObjectProperties(page);
   await expect(liveGrid.getByText(cellName, { exact: true })).toHaveCSS('color', savedColor);
   await page.goto(`/?board=${board.id}#object=${table.id}`);
   await expect(liveStatus(page)).toContainText('En direct');
+  await showObjectProperties(page);
   await expect(liveGrid.getByText(cellName, { exact: true })).toHaveCSS('color', currentColor);
 
   const replays = `${boardPath}/replays`;

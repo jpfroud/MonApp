@@ -279,7 +279,7 @@ test('an image corner shows the resize cursor, keeps its proportions and Shift f
   expect(freed.h).toBeCloseTo(image.h + 12, 0);
 });
 
-test('Shift resizes a freeform frame without moving or detaching its note', async ({ page }) => {
+test('Shift resizes a freeform frame without moving its note, which leaves the zone once it sticks out, in one undo step', async ({ page }) => {
   await registerByApi(page, 'Lou Bordure et contenu');
   const frame = { id: randomUUID(), type: 'frame', text: 'Zone témoin', x: -200, y: -120, w: 320, h: 160 };
   const note = { id: randomUUID(), type: 'sticky', text: 'Note attachée', x: -180, y: -105, w: 90, h: 50, frameParentId: frame.id };
@@ -327,16 +327,17 @@ test('Shift resizes a freeform frame without moving or detaching its note', asyn
   await page.mouse.up();
   await page.keyboard.up('Shift');
 
-  await expect.poll(async () => (await snapshot()).revision).toBe(original.revision + 1);
+  // Une révision pour la zone, une pour la note qui la quitte.
+  await expect.poll(async () => (await snapshot()).revision).toBe(original.revision + 2);
   const resized = await snapshot();
   expect(resized.zone.w).toBeCloseTo(256, 0);
   expect(resized.zone.w / resized.zone.h).toBeCloseTo(frame.w / frame.h, 8);
   expect(resized.zone.x + resized.zone.w).toBeCloseTo(frame.x + frame.w, 8);
   expect(resized.zone.y + resized.zone.h).toBeCloseTo(frame.y + frame.h, 8);
   expect(resized.zone.x).toBeGreaterThan(note.x);
-  expect(resized.member).toEqual(original.member);
+  expect(resized.member).toEqual({ ...original.member, frameParentId: null });
   await undo.click();
-  await expect.poll(snapshot).toEqual({ ...original, revision: original.revision + 2 });
+  await expect.poll(snapshot).toEqual({ ...original, revision: original.revision + 4 });
   await redo.click();
-  await expect.poll(snapshot).toEqual({ ...resized, revision: original.revision + 3 });
+  await expect.poll(snapshot).toEqual({ ...resized, revision: original.revision + 6 });
 });

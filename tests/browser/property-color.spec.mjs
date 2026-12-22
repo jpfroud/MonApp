@@ -56,8 +56,10 @@ test('Properties shows the default yellow, returns keyboard focus and undoes one
     const before = await snapshot();
 
     await trigger.press('Enter');
+    const yellow = button(swatches(page), 'Appliquer la couleur Jaune');
     const mint = button(swatches(page), 'Appliquer la couleur Menthe');
-    await expect(mint).toBeFocused();
+    await expect(yellow).toBeFocused();
+    await expect(yellow).toHaveAttribute('aria-pressed', 'true');
     await expect(mint).toHaveAttribute('aria-pressed', 'false');
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();
@@ -65,7 +67,7 @@ test('Properties shows the default yellow, returns keyboard focus and undoes one
     expect((await snapshot()).revision).toBe(before.revision);
 
     await trigger.press('Enter');
-    await page.keyboard.press('Enter');
+    await mint.press('Enter');
     await expect(trigger).toBeFocused();
     await expect(trigger).toHaveAccessibleDescription('Couleur actuelle menthe.');
     await expect(swatches(page)).toHaveCount(0);
@@ -142,7 +144,7 @@ test('the shape toolbar shows the true fill and keeps the outline through custom
   const readShape = async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects.find(object => object.id === shape.id);
   const before = await readShape();
   await expect(trigger).toHaveAccessibleDescription('Couleur actuelle blanc.');
-  await expect(trigger.locator('.sticky-color-chip')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(trigger.locator('.color-chip')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await trigger.press('Enter');
   await expect(button(palette, 'Appliquer la couleur Blanc')).toBeFocused();
   await page.keyboard.press('Escape');
@@ -265,32 +267,27 @@ test('expanded member colors are named consistently, keep the desktop row compac
   await selectFromSearch(page, note);
   const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
   const trigger = button(toolbar, 'Couleur du post-it');
-  const extra = toolbar.getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
-  const more = button(toolbar, 'Plus de couleurs');
   const custom = button(toolbar, 'Couleur personnalisée');
-  const yellow = button(extra, 'Appliquer la couleur Jaune');
+  const yellow = button(toolbar, 'Appliquer la couleur Jaune');
   const readNote = async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects[0];
   await expect(trigger).toHaveAccessibleDescription('Couleur actuelle jaune.');
   const closedWidth = (await toolbar.boundingBox()).width;
   await trigger.press('Enter');
-  await expect(toolbar.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(8);
-  await expect(extra).toHaveCount(0);
+  await expect(toolbar.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(48);
+  // Les 48 teintes sont visibles d’emblée : aucun second volet à ouvrir.
+  await expect(button(toolbar, 'Plus de couleurs')).toHaveCount(0);
   const personalGroup = toolbar.getByRole('group', { name: 'Mes couleurs', exact: true });
   await expect(personalGroup).toBeVisible();
   expect((await personalGroup.boundingBox()).width).toBeLessThanOrEqual(331);
   await expect(custom).toBeVisible();
-  await expect.poll(() => more.evaluate(element => Math.abs(element.getBoundingClientRect().y - element.nextElementSibling.getBoundingClientRect().y))).toBeLessThan(8);
   await page.screenshot({ path: test.info().outputPath('palette-compacte.png') });
-  await more.press('Enter');
-  await expect(extra.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(16);
   await expect(yellow).toHaveAttribute('aria-pressed', 'true');
   await expect(yellow).toBeFocused();
-  await page.screenshot({ path: test.info().outputPath('palette-etendue.png') });
   await yellow.press('Escape');
-  await expect(more).toBeFocused();
-  await expect(extra).toHaveCount(0);
-  await more.press('Enter');
-  await button(extra, 'Appliquer la couleur Glacier').press('Enter');
+  await expect(trigger).toBeFocused();
+  await expect(yellow).toHaveCount(0);
+  await trigger.press('Enter');
+  await button(toolbar, 'Appliquer la couleur Glacier').press('Enter');
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAccessibleDescription('Couleur actuelle glacier.');
   await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle glacier.');
@@ -303,10 +300,8 @@ test('expanded member colors are named consistently, keep the desktop row compac
   await selectFromSearch(page, note);
   await color(page).press('Enter');
   const propertyPalette = swatches(page);
-  await button(propertyPalette, 'Plus de couleurs').press('Enter');
-  const propertyExtra = propertyPalette.getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
-  await expect(button(propertyExtra, 'Appliquer la couleur Glacier')).toBeFocused();
-  await button(propertyExtra, 'Appliquer la couleur Jaune').click();
+  await expect(button(propertyPalette, 'Appliquer la couleur Glacier')).toBeFocused();
+  await button(propertyPalette, 'Appliquer la couleur Jaune').click();
   await expect.poll(async () => (await readNote()).fill).toBe('#fff1a5');
   await expect(color(page)).toHaveAccessibleDescription('Couleur actuelle jaune.');
   await button(page, 'Annuler (Ctrl+Z)').click();
@@ -333,17 +328,19 @@ test.describe('touch', () => {
     const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
     const trigger = button(toolbar, 'Couleur de remplissage');
     await trigger.tap();
-    await button(toolbar, 'Plus de couleurs').tap();
-    const extra = toolbar.getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
-    const boundsExtra = await extra.boundingBox();
+    const palette = toolbar.getByRole('group', { name: 'Palette', exact: true });
+    const boundsExtra = await palette.boundingBox();
     expect(boundsExtra.x).toBeGreaterThanOrEqual(0);
     expect(boundsExtra.x + boundsExtra.width).toBeLessThanOrEqual(390);
-    expect(boundsExtra.height).toBeLessThan(140);
-    const lin = button(extra, 'Appliquer la couleur Lin');
-    await lin.tap();
-    await expect(trigger).toBeFocused();
+    expect(boundsExtra.y + boundsExtra.height).toBeLessThanOrEqual(844);
+    for (const swatch of await palette.getByRole('button').all()) expect((await swatch.boundingBox()).height).toBeGreaterThanOrEqual(40);
+    const mist = button(palette, 'Appliquer la couleur Brume');
+    await mist.tap();
+    // Ouvert au doigt, le panneau laisse le clavier au tableau.
+    await expect(canvas).toBeFocused();
+    await expect(palette).toHaveCount(0);
     await expect.poll(async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects[0])
-      .toMatchObject({ fill: '#efe8d6', stroke: '#186957' });
+      .toMatchObject({ fill: '#eef1f4', stroke: '#186957' });
   });
 
   test('the shape toolbar palette stays within the touch canvas', async ({ page }) => {
@@ -373,7 +370,7 @@ test.describe('touch', () => {
     const hex = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
     await expect(hex).toHaveValue('#99ccff');
     await hex.fill('#112233');
-    const apply = button(palette, 'Appliquer');
+    const apply = button(palette, 'Ajouter');
     const applyBounds = await apply.boundingBox();
     expect(applyBounds.x).toBeGreaterThanOrEqual(0);
     expect(applyBounds.x + applyBounds.width).toBeLessThanOrEqual(390);
@@ -401,6 +398,12 @@ test.describe('touch', () => {
       const bounds = await rose.boundingBox();
       expect(bounds.height).toBeGreaterThanOrEqual(40);
       expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+      const grid = await swatches(page).getByRole('group', { name: 'Palette', exact: true }).evaluate(element => {
+        const body = element.closest('.panel-body');
+        return { right: element.getBoundingClientRect().right, limit: body.getBoundingClientRect().right, scroll: body.scrollWidth - body.clientWidth };
+      });
+      expect(grid.right).toBeLessThanOrEqual(grid.limit);
+      expect(grid.scroll).toBeLessThanOrEqual(0);
       await rose.tap();
       await expect(trigger).toBeFocused();
       await expect(swatches(page)).toHaveCount(0);
@@ -414,10 +417,11 @@ test.describe('touch', () => {
     await button(swatches(page), 'Couleur personnalisée').tap();
     const hex = swatches(page).getByRole('textbox', { name: 'Hexadécimal', exact: true });
     await expect(hex).toHaveValue('#335577');
-    await swatches(page).getByLabel('Sélecteur de couleur', { exact: true }).fill('#224466');
-    await expect(hex).toHaveValue('#224466');
-    await button(swatches(page), 'Appliquer').tap();
+    // Le curseur de teinte garde la saturation et la luminosité.
+    await swatches(page).getByRole('slider', { name: 'Teinte', exact: true }).fill('120');
+    await expect(hex).toHaveValue('#337733');
+    await button(swatches(page), 'Ajouter').tap();
     await expect(color(page)).toBeFocused();
-    await expect(properties(page).getByLabel('Remplissage', { exact: true })).toHaveValue('#224466');
+    await expect(properties(page).getByLabel('Remplissage', { exact: true })).toHaveValue('#337733');
   });
 });

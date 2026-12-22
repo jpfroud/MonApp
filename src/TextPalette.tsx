@@ -46,7 +46,7 @@ export default function TextPalette({ controls, place, close, suspended }: {
     </ToolPanel>, controls)}
     {preview && <div className="placement-preview text-palette-preview" data-variant={preview.choice} aria-hidden="true" style={{
       left: preview.x, top: preview.y, width: preview.width, height: preview.height,
-      fontSize: (preview.choice === 'heading' ? 30 : 23) * preview.height / 74,
+      fontSize: (preview.choice === 'heading' ? 30 : 23) * preview.width / 260,
     }}>{preview.choice === 'heading' ? 'Titre' : 'Paragraphe'}</div>}
   </>;
 }

@@ -36,7 +36,7 @@ test('the text tool creates a centered heading then a paragraph from its keyboar
   await editor(page).fill('Notre programme');
   await editor(page).press('Control+Enter');
   await expect.poll(async () => (await scene()).objects).toMatchObject([
-    { type: 'text', text: 'Notre programme', fontSize: 30, fontWeight: 'bold', x: -10, y: -107 },
+    { type: 'text', text: 'Notre programme', fontSize: 30, fontWeight: 'bold', x: -10, y: -92.5 },
   ]);
   await button(page, 'Texte (T)').press('Enter');
   await expect(heading).toBeFocused();
@@ -66,10 +66,11 @@ test('dragging a text choice previews the zoomed box, commits once and supports 
   await expect(async () => {
     const rect = await preview.boundingBox();
     expect(rect.width).toBeCloseTo(390, 0);
-    expect(rect.height).toBeCloseTo(111, 0);
+    expect(rect.height).toBeCloseTo(67.5, 0);
     expect(Math.abs(rect.x + rect.width / 2 - drop.x)).toBeLessThan(1);
     expect(Math.abs(rect.y + rect.height / 2 - drop.y)).toBeLessThan(1);
   }).toPass({ timeout: 5000 });
+  await expect(preview).toHaveCSS('font-size', '45px');
   await page.screenshot({ path: test.info().outputPath('texte-depot.png') });
   await page.mouse.up();
   await expect(preview).toHaveCount(0);
@@ -81,9 +82,9 @@ test('dragging a text choice previews the zoomed box, commits once and supports 
   ]);
   const [created] = (await scene()).objects;
   expect(created.x).toBeCloseTo(view.x + (drop.x - bounds.x - bounds.width / 2) / view.zoom - 130, 0);
-  expect(created.y).toBeCloseTo(view.y + (drop.y - bounds.y - bounds.height / 2) / view.zoom - 37, 0);
-  await button(page, 'Texte (T)').click();
-  await canvas.click({ position: { x: 98, y: 180 } });
+  expect(created.y).toBeCloseTo(view.y + (drop.y - bounds.y - bounds.height / 2) / view.zoom - 22.5, 0);
+  await canvas.press('t');
+  await canvas.click({ position: { x: 980, y: 480 } });
   await expect(editor(page)).toBeFocused();
   await editor(page).fill('Saisie libre');
   await editor(page).press('Control+Enter');
@@ -105,8 +106,12 @@ test('escaping, dropping outside or becoming a reader cancels a text palette ges
     const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
     await button(other, 'Texte (T)').click();
     await expect(palette(other)).toBeVisible();
-    await startDrag(other, 'Paragraphe', { x: 4, y: 5 });
-    await other.mouse.up();
+    // Hors de la fenêtre, puis sur la barre du haut.
+    for (const outside of [{ x: -20, y: 5 }, { x: 100, y: 36 }]) {
+      await startDrag(other, 'Paragraphe', outside);
+      await other.mouse.up();
+      await expect(other.locator('.text-palette-preview')).toHaveCount(0);
+    }
     await expect(palette(other)).toBeVisible();
     await startDrag(other, 'Titre', point);
     await expect(other.locator('.text-palette-preview')).toBeVisible();
@@ -119,13 +124,13 @@ test('escaping, dropping outside or becoming a reader cancels a text palette ges
     await expect(other.locator('.text-palette-preview')).toBeVisible();
     await other.keyboard.press('Escape');
     await other.mouse.up();
-    await expect(remoteCanvas).toBeFocused();
+    await expect(button(other, 'Texte (T)')).toBeFocused();
     await expect(palette(other)).toHaveCount(0);
     await button(other, 'Texte (T)').click();
     await startDrag(other, 'Paragraphe', point);
     await expect(other.locator('.text-palette-preview')).toBeVisible();
     await grantByApi(page, id, email, 'viewer');
-    await expect(button(other, 'Texte (T)')).toBeDisabled();
+    await expect(button(other, 'Texte (T)')).toHaveCount(0);
     await expect(palette(other)).toHaveCount(0);
     await other.mouse.up();
     await expect(editor(other)).toHaveCount(0);
@@ -180,7 +185,7 @@ test('phone tap places a paragraph and a second contact cancels a heading drag',
     await editor(page).fill('Essai au doigt');
     await editor(page).press('Control+Enter');
     await expect.poll(async () => (await scene()).objects).toMatchObject([
-      { type: 'text', text: 'Essai au doigt', x: -10, y: -107 },
+      { type: 'text', text: 'Essai au doigt', x: -10, y: -88 },
     ]);
   } finally { await context.close(); }
 });

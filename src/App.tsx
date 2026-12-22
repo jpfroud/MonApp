@@ -8972,16 +8972,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         confirm: (receipt, items) => sync.lockHistory.confirm(receipt, items),
       });
       from(entries => entries.filter(item => item !== entry));
+      // L’étape rejouée retrouve ses deux bouts, même après une reprise.
+      const replayed = { ...entry, protection: { ...protection, reached: undefined }, afterRevision };
       if (direction === 'redo') {
         const order = ++sync.historyOrder;
-        onto(entries => [...entries, { ...entry, order, afterRevision }].sort((a, b) => a.order - b.order).slice(-50));
-      } else if (sync.historyOrder === historyOrder) onto(entries => [...entries, { ...entry, afterRevision }]);
+        onto(entries => [...entries, { ...replayed, order }].sort((a, b) => a.order - b.order).slice(-50));
+      } else if (sync.historyOrder === historyOrder) onto(entries => [...entries, replayed]);
     } catch (failure) {
       if (controller.signal.aborted) return;
       const code = failure instanceof ApiRequestError && failure.details && typeof failure.details === 'object' && 'code' in failure.details
         ? String(failure.details.code) : '';
       if (failure instanceof LockProtectionStale && failure.reached) {
-        const resumed = { ...protection, [direction === 'undo' ? 'after' : 'before']: failure.reached };
+        const resumed = { ...protection, reached: failure.reached };
         from(entries => entries.map(item => item === entry ? { ...entry, protection: resumed } : item));
       } else if (failure instanceof LockProtectionStale || obsoleteLockCodes.has(code)) {
         // Un refus passager (atelier, sous-groupes, droits) garde l’étape.
@@ -15892,7 +15894,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const drawingTool = tool === 'pen' || tool === 'highlight' || tool === 'eraser';
   const shapeTool = tool === 'rect' || tool === 'ellipse' || tool === 'connector' || tool === 'line' || tool === 'arrow';
   const panelTool = (id: ToolPanelId, label: string, icon: ReactNode, extra?: Partial<BoardTool>): BoardTool => ({ id, label, icon,
-    expanded: toolPanel === id, disabled: !toolPanelsAvailable, run: (trigger, keyboard) => toggleToolPanel(id, trigger, keyboard), ...extra });
+    expanded: toolPanel === id && !(temporaryConnector && (id === 'sticky' || id === 'text')), disabled: !toolPanelsAvailable, run: (trigger, keyboard) => toggleToolPanel(id, trigger, keyboard), ...extra });
   const pickTool = (next: Tool) => {
     setToolPanel(null);
     setTool(next);
@@ -15905,7 +15907,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const creationTools: BoardTool[] = canEdit ? [
     panelTool('sticky', 'Post-it', <StickyNote size={20}/>, { shortcut: 'N' }),
     panelTool('text', 'Texte', <Type size={20}/>, { shortcut: 'T' }),
-    ...(workshopShapesAllowed ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && !toolPanel || undefined })] : []),
+    ...(workshopShapesAllowed ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && (temporaryConnector || !toolPanel) || undefined })] : []),
     ...(workshopImagesAllowed ? [
       panelTool('icons', 'Icônes', <Smile size={20}/>),
       panelTool('images', 'Images', <ImageIcon size={20}/>),

@@ -9,5 +9,9 @@
 .sticky-palette-colors[data-format='round'] span { border-radius: 50%; }
 .sticky-palette-colors[data-format='round'] span::after { display: none; }
 .sticky-palette-colors--small { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; padding-block: 6px; }
+@media (pointer: coarse) {
+  .sticky-palette-colors--small { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sticky-palette-colors--small button { min-height: 44px; }
+}
 .sticky-palette-personal { padding-block-start: 14px; font-size: 13px; }
 .sticky-palette-preview { border: 1px solid #26344052; box-shadow: 0 8px 18px #26344024; }

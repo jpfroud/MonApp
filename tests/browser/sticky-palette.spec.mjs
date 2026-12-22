@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, openBoardSearch, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const palette = page => page.getByRole('group', { name: 'Créer un post-it', exact: true });
@@ -57,6 +57,8 @@ test('le connecteur temporaire rend le format du post-it et le focus du canevas'
   await page.mouse.up();
   await expect(round).toHaveAttribute('aria-pressed', 'true');
   await expect(surface(page)).toBeFocused();
+  await page.keyboard.press('n');
+  await expect(round).toHaveAttribute('aria-pressed', 'true');
   await surface(page).click();
   await expect(editor(page)).toBeFocused();
   await editor(page).fill('Rond');
@@ -70,7 +72,7 @@ test('drop a colored note at the pointer using the saved size and current camera
   const target = { x: Math.round(canvas.x + canvas.width / 2 + 150), y: Math.round(canvas.y + canvas.height / 2 - 90) };
   await note(page).click();
   await expect(palette(page)).toBeVisible();
-  await expect(palette(page).getByRole('button', { name: /^Post-it / })).toHaveCount(8);
+  await expect(palette(page).getByRole('button', { name: /^Post-it / })).toHaveCount(12);
   await page.screenshot({ path: test.info().outputPath('palette.png') });
   await startDrag(page, 'Post-it Lilas', target);
   const preview = page.locator('.sticky-palette-preview');
@@ -100,21 +102,26 @@ test('extended note colors support keyboard creation, pointer drag and undo', as
   await note(page).press('Enter');
   const more = button(palette(page), 'Plus de couleurs');
   const extra = palette(page).getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
-  await expect(palette(page).getByRole('button', { name: /^Post-it /u })).toHaveCount(8);
+  await expect(palette(page).getByRole('button', { name: /^Post-it /u })).toHaveCount(12);
   await more.press('Enter');
-  await expect(extra.getByRole('button', { name: /^Post-it /u })).toHaveCount(16);
-  const yellow = button(extra, 'Post-it Jaune');
-  await expect(yellow).toBeFocused();
-  await yellow.press('ArrowDown');
-  await expect(button(extra, 'Post-it Glacier')).toBeFocused();
+  await expect(extra.getByRole('button', { name: /^Post-it /u })).toHaveCount(13);
+  const mint = button(extra, 'Post-it Menthe');
+  await expect(mint).toBeFocused();
+  // La flèche passe à la ligne suivante, quel que soit le nombre de colonnes.
+  const below = await extra.evaluate(group => {
+    const [first, ...others] = [...group.querySelectorAll('button')];
+    return others.find(item => item.getBoundingClientRect().top > first.getBoundingClientRect().top).getAttribute('aria-label');
+  });
+  await mint.press('ArrowDown');
+  await expect(button(extra, below)).toBeFocused();
   await button(extra, 'Post-it Glacier').press('Escape');
   await expect(more).toBeFocused();
   await expect(extra).toHaveCount(0);
   await more.press('Enter');
-  await yellow.press('Enter');
+  await mint.press('Enter');
   await expect(editor(page)).toBeFocused();
   await editor(page).press('Escape');
-  await expect.poll(async () => (await scene()).objects).toMatchObject([{ type: 'sticky', color: '#fff1a5' }]);
+  await expect.poll(async () => (await scene()).objects).toMatchObject([{ type: 'sticky', color: '#bde9e1' }]);
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(async () => (await scene()).objects).toEqual([]);
   await note(page).click();
@@ -142,12 +149,12 @@ test('expanded creation palette stays within a phone and creates an additional c
     const box = await palette(page).boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
-    const swatch = button(extra, 'Post-it Turquoise');
+    const swatch = button(extra, 'Post-it Framboise');
     expect((await swatch.boundingBox()).height).toBeGreaterThanOrEqual(40);
     await swatch.tap();
     await expect(editor(page)).toBeFocused();
     await editor(page).press('Escape');
-    await expect.poll(async () => (await scene()).objects).toMatchObject([{ type: 'sticky', color: '#9eddd7' }]);
+    await expect.poll(async () => (await scene()).objects).toMatchObject([{ type: 'sticky', color: '#efa9c4' }]);
   } finally { await context.close(); }
 });
 
@@ -157,7 +164,7 @@ test('keyboard and tap create at the center on a phone, preserving the existing 
     const page = await context.newPage();
     const { scene } = await open(page);
     await note(page).press('Enter');
-    await expect(button(palette(page), 'Post-it Menthe')).toBeFocused();
+    await expect(button(palette(page), 'Post-it Jaune')).toBeFocused();
     const box = await palette(page).boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
@@ -174,14 +181,16 @@ test('keyboard and tap create at the center on a phone, preserving the existing 
     await expect(editor(page)).toBeFocused();
     await editor(page).press('Escape');
     await expect.poll(async () => (await scene()).objects[1]).toMatchObject({ color: '#cbdcfa', w: 212, h: 128 });
-    await note(page).tap();
+    // N arme l’outil : le toucher suivant pose la note à cet endroit.
+    await surface(page).press('n');
     await button(palette(page), 'Carré').tap();
     await surface(page).tap({ position: { x: 56, y: 170 } });
     await expect(editor(page)).toBeFocused();
     await editor(page).press('Escape');
     await expect.poll(async () => (await scene()).objects[2]).toMatchObject({ w: 160, h: 160 });
     if (browserName === 'chromium') await verifyTouchDrag(page, scene);
-    await button(page, 'Ajouter des notes en série').click();
+    await note(page).tap();
+    await button(palette(page), 'Ajouter des post-it en série').tap();
     await expect(page.getByRole('dialog', { name: 'Ajouter des notes en série' })).toBeVisible();
   } finally { await context.close(); }
 });
@@ -191,15 +200,16 @@ async function verifyTouchDrag(page, scene) {
   await note(page).tap();
   const cdp = await page.context().newCDPSession(page);
   const send = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  await button(palette(page), 'Post-it Lilas').scrollIntoViewIfNeeded();
   const box = await button(palette(page), 'Post-it Lilas').boundingBox();
   const source = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 };
-  const target = { x: 176, y: 430, id: 1 };
+  const target = { x: 176, y: 250, id: 1 };
   const before = await scene();
   for (const secondContact of [false, true]) {
     await send('touchStart', source);
     await send('touchMove', target);
     await expect(page.locator('.sticky-palette-preview')).toBeVisible();
-    if (secondContact) await send('touchStart', target, { x: 215, y: 371, id: 2 });
+    if (secondContact) await send('touchStart', target, { x: 215, y: 191, id: 2 });
     await send(secondContact ? 'touchEnd' : 'touchCancel');
     await expect(page.locator('.sticky-palette-preview')).toHaveCount(0);
     await expect(editor(page)).toHaveCount(0);
@@ -215,12 +225,12 @@ async function verifyTouchDrag(page, scene) {
 }
 
 async function createGrid(page, scene) {
-  await button(page, 'Ajouter').click();
-  await page.getByRole('menuitem', { name: 'Zone en grille', exact: true }).click();
+  await button(page, 'Tableaux et zones').click();
+  await button(page.locator('#tables-panel'), 'Zone en grille').click();
   const grid = async () => (await scene()).objects.find(item => item.gridArea);
   await expect.poll(grid).toMatchObject({ gridArea: { noteIds: [] } });
   const area = await grid();
-  await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
+  expect(area.w).toBe(420);
   const center = async () => {
     const box = await surface(page).boundingBox();
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -229,18 +239,27 @@ async function createGrid(page, scene) {
 }
 
 test('a snap near the grid edge preserves the pointed area and a drawn round sticky stays round', async ({ page }) => {
-  const { scene } = await open(page, true);
+  const { id, scene } = await open(page);
   const { area, grid, center } = await createGrid(page, scene);
+  expect(area.x).toBe(-90);
+  // La zone est posée hors de la grille, puis l’aimantation est activée ; le bord gauche sort de sous le panneau.
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  await page.evaluate(userId => localStorage.setItem(`monapp.grid-preferences.v1:${userId}`, JSON.stringify({ style: 'dots', snap: true })), user.id);
+  const near = { ...view, x: 72 };
+  expect((await page.request.put(`/api/boards/${id}/start-view`, { data: near })).ok()).toBe(true);
+  await page.reload();
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(page.locator('.zoom-percent')).toHaveText('150%');
   const point = await center();
-  await note(page).click();
+  await surface(page).press('n');
   // The left edge is at -90. The point -88 is inside, but its nearest grid line is at -96.
-  await page.mouse.click(point.x + (area.x + 2 - view.x) * view.zoom, point.y);
+  await page.mouse.click(point.x + (area.x + 2 - near.x) * near.zoom, point.y);
   await expect(editor(page)).toBeFocused();
   await editor(page).press('Escape');
   await expect.poll(async () => (await scene()).objects.find(item => item.type === 'sticky')).toMatchObject({ frameParentId: area.id });
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(grid).toMatchObject({ gridArea: { noteIds: [] } });
-  await note(page).click();
+  await surface(page).press('n');
   await button(palette(page), 'Rond').click();
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
@@ -255,7 +274,7 @@ test('a snap near the grid edge preserves the pointed area and a drawn round sti
 async function lockGrid(page, grid) {
   await openBoardSearch(page);
   await page.locator('.outline-list').getByRole('button', { name: /^Zone en grille/ }).click();
-  await page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
+  await (await showObjectProperties(page)).getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
   await expect.poll(grid).toMatchObject({ locked: true });
 }
 
@@ -265,7 +284,7 @@ test('switching from Note to selection mid-draw cancels a stroke in a locked gri
   await lockGrid(page, grid);
   const before = await scene();
   const point = await center();
-  await note(page).click();
+  await surface(page).press('n');
   await button(palette(page), 'Rond').click();
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
@@ -277,7 +296,7 @@ test('switching from Note to selection mid-draw cancels a stroke in a locked gri
   await expect(editor(page)).toHaveCount(0);
 
   // Returning to Note before release must not revive the abandoned gesture on free space either.
-  await note(page).click();
+  await surface(page).press('n');
   await page.mouse.move(point.x, point.y - 140);
   await page.mouse.down();
   await page.mouse.move(point.x + 54, point.y - 119);
@@ -297,30 +316,31 @@ test('drag into a grid, undo and reject another drop after locking the grid', as
   const { area, grid, center } = await createGrid(page, scene);
   await note(page).click();
   await button(palette(page), 'Rond').click();
-  await startDrag(page, 'Post-it Citron', await center());
+  await startDrag(page, 'Post-it Pistache', await center());
   await page.mouse.up();
   await expect(editor(page)).toBeFocused();
   await editor(page).press('Escape');
   expect((await scene()).objects.find(item => item.type === 'sticky')).toMatchObject({
-    color: '#e1ecb3', shape: 'ellipse', frameParentId: area.id, x: area.x + 20, y: area.y + 20,
+    color: '#bde4ae', shape: 'ellipse', frameParentId: area.id, x: area.x + 20, y: area.y + 20,
   });
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(grid).toMatchObject({ gridArea: { noteIds: [] } });
   await lockGrid(page, grid);
   const before = await scene();
   await note(page).click();
-  await startDrag(page, 'Post-it Sable', await center());
+  await startDrag(page, 'Post-it Abricot', await center());
   await page.mouse.up();
   await expect(page.getByText('Cette zone en grille est verrouillée.', { exact: true })).toBeVisible();
+  await surface(page).press('n');
   await button(palette(page), 'Rond').click();
   const point = await center();
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
   await page.mouse.move(point.x + 8, point.y + 5);
   await page.mouse.up();
-  await expect(note(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(note(page)).toHaveAttribute('aria-expanded', 'true');
   await page.mouse.click(point.x + (area.x + 2 - view.x) * view.zoom, point.y);
-  await expect(note(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(note(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(editor(page)).toHaveCount(0);
   expect((await scene()).revision).toBe(before.revision);
 });
@@ -332,13 +352,13 @@ test('off-canvas release, Escape and a viewer leave the board unchanged', async 
     await grantByApi(page, id, await registerByApi(reader, 'Camille Lecture'), 'viewer');
     await reader.goto(`/?board=${id}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await expect(note(reader)).toBeDisabled();
+    await expect(note(reader)).toHaveCount(0);
     await surface(reader).press('n');
     await expect(palette(reader)).toHaveCount(0);
     const before = await scene();
     await note(page).click();
     const point = { x: 450, y: 240 };
-    await startDrag(page, 'Post-it Sable', point);
+    await startDrag(page, 'Post-it Abricot', point);
     await page.mouse.move(80, 20);
     await page.mouse.up();
     await expect(editor(page)).toHaveCount(0);
@@ -349,9 +369,9 @@ test('off-canvas release, Escape and a viewer leave the board unchanged', async 
     await expect(palette(page)).toHaveCount(0);
     await expect(editor(page)).toHaveCount(0);
     await surface(page).press('n');
-    await expect(button(palette(page), 'Post-it Menthe')).toBeFocused();
-    await page.keyboard.press('ArrowLeft');
-    await expect(button(palette(page), 'Post-it Gris')).toBeFocused();
+    await expect(button(palette(page), 'Post-it Jaune')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(button(palette(page), 'Post-it Abricot')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(surface(page)).toBeFocused();
     expect((await scene()).revision).toBe(before.revision);

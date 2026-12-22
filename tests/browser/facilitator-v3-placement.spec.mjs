@@ -223,3 +223,42 @@ test('an unconfirmed V3 batch survives reconnection through a release-only bridg
     expect((await f.read()).revision).toBe(before.revision + 2);
   } finally { try { await context.close(); } finally { await app.close(); } }
 });
+
+for (const withNote of [false, true]) {
+  test(`annuler rend son verrou ordinaire à un rectangle ${withNote ? 'choisi avec un post-it' : 'seul'}, rétablir le réserve de nouveau`, async ({ browser }) => {
+    const app = await service();
+    const context = await browser.newContext({ baseURL: app.url, viewport: { width: 1280, height: 820 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+    try {
+      const page = await context.newPage();
+      const shape = rect({ text: 'Consigne', locked: true });
+      const note = { id: randomUUID(), type: 'sticky', text: 'Libre', x: shape.x + shape.w + 40, y: shape.y, w: 138, h: 105 };
+      const f = await prepare(page, withNote ? [shape, note] : [shape]);
+      const { user } = await (await page.request.get('/api/auth/me')).json();
+      const modes = async () => {
+        const { objects, draftScope } = await f.read();
+        return Promise.all(objects.map(async ({ id, type, locked }) => {
+          const response = await page.request.get(`${f.path}/object-lock/${id}${type === 'rect' ? locked ? '?v3-release=1' : '?v3=1' : ''}`,
+            { headers: { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': draftScope } });
+          expect(response.status()).toBe(200);
+          return (await response.json()).mode;
+        }));
+      };
+      await open(page, f.board.id);
+      const canvas = page.getByTestId('board-canvas');
+      if (withNote) await canvas.press('Control+Shift+a');
+      else await chooseAt(page, shape);
+      const before = withNote ? ['ordinary', 'open'] : ['ordinary'];
+      const reserved = before.map(() => 'facilitator');
+      expect(await modes()).toEqual(before);
+      await canvas.press('Control+Shift+s');
+      await expect.poll(modes).toEqual(reserved);
+      const undo = button(page, 'Annuler (Ctrl+Z)');
+      await expect(undo).toBeEnabled();
+      await undo.click();
+      await expect.poll(modes).toEqual(before);
+      await expect(undo).toBeDisabled();
+      await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+      await expect.poll(modes).toEqual(reserved);
+    } finally { try { await context.close(); } finally { await app.close(); } }
+  });
+}

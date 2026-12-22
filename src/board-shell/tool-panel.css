@@ -106,4 +106,5 @@
 @keyframes tool-panel-up { from { opacity: 0; translate: 0 8px; } }
 @media (pointer: coarse) {
   .tool-panel__header .icon-button { width: 44px; height: 44px; }
+  .tool-panel__action { min-height: 44px; }
 }
