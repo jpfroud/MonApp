@@ -126,7 +126,16 @@
 .text-format__font--sans { font-family: inherit; }
 .text-format__font--serif { font-family: 'MonApp Serif', 'Noto Serif', Georgia, serif; }
 .text-format__font--mono { font-family: 'MonApp Mono', 'Noto Sans Mono', ui-monospace, monospace; }
+.text-format__more > [role='group'] { margin-block-start: 7px; }
 .text-format__marks { display: flex; gap: 2px; }
+@media (max-width: 599px) {
+  .text-format__fonts { grid-template-columns: repeat(3, auto); }
+  .text-format__font { min-width: 0; }
+  /* Style et listes sur une ligne : les encres restent visibles au-dessus de la note. */
+  .text-format { display: flex; width: 300px; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: space-between; }
+  .text-format > :not(.text-format__marks) { flex: 1 0 100%; }
+  .text-format > .text-format__marks { flex: 0 0 auto; }
+}
 .text-link { display: grid; width: 280px; gap: 10px; padding: 12px; }
 .text-link label { display: grid; gap: 5px; font-size: 12px; font-weight: 620; }
 .text-link input { height: 36px; padding-inline: 10px; border: 1px solid #cdd8e1; border-radius: 8px; background: #fff; color: inherit; font: inherit; font-size: 14px; font-weight: 500; }

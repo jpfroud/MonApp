@@ -3105,6 +3105,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const y = clamp(preferBelow ? below : above, minTop, maxTop);
     selectionToolbarBounds.current = { x: Math.round(x), y: Math.round(y), width: size.width, height: size.height };
     const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    for (const [name, value] of [['--object-top', anchor.y], ['--object-bottom', anchorBottom]] as const) {
+      const edgeValue = `${Math.round(value)}px`;
+      if (toolbar.style.getPropertyValue(name) !== edgeValue) toolbar.style.setProperty(name, edgeValue);
+    }
     if (toolbar.style.transform !== transform) toolbar.style.transform = transform;
     if (!toolbar.hasAttribute('data-positioned')) toolbar.setAttribute('data-positioned', '');
     const { current: gesture } = interaction;
@@ -7684,7 +7688,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const cellSelection = props.tableCells?.selection;
   useLayoutEffect(() => { requestDraw(); }, [cellSelection, Boolean(cellTable)]);
   const barEditsText = Boolean(edit && objectBar && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id);
-  const baseMarks = { bold: editedObject?.fontWeight === 'bold', italic: editedObject?.fontStyle === 'italic' };
+  const baseMarks = { bold: editedObject?.fontWeight === 'bold', italic: editedObject?.fontStyle === 'italic', color: editedObject?.textColor?.toLowerCase() };
   const textInk = editedObject && !props.notePermissions && !richTextReadOnly
     ? labelInkAppearance(editedObject, boardBackgrounds[props.background ?? defaultBoardBackground], editTextBackground) : undefined;
   const toggleTextList = (kind: 'bullet' | 'ordered') => {

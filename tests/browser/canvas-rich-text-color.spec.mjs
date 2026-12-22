@@ -338,3 +338,73 @@ for (const { name, fill, blueInk, slateInk } of stickyPalettes) {
     } finally { await readerContext.close(); }
   });
 }
+
+for (const mode of ['passage', 'libellé']) {
+  test(`a sticky ${mode} takes personal and free colors, then returns to its original ink`, async ({ page, browser, baseURL }, testInfo) => {
+    const readerContext = await browser.newContext({ baseURL });
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await registerByApi(page, 'Encres du post-it');
+      const reader = await readerContext.newPage();
+      const email = await registerByApi(reader, 'Lecture des encres');
+      const { user } = await (await page.request.get('/api/auth/me')).json();
+      const headers = { 'X-MonApp-Account': user.id };
+      expect((await page.request.put('/api/account/color-palette', { headers, data: { colors: ['#345678'], revision: 0 } })).ok()).toBe(true);
+      const label = 'Lire le guide';
+      const note = { id: randomUUID(), type: 'sticky', text: label, x: -110, y: -70, w: 220, h: 140, fill: '#fff3a5' };
+      const created = await page.request.post('/api/boards/import', { data: { name: 'Encres du post-it', objects: [note] } });
+      expect(created.status()).toBe(201);
+      const { board } = await created.json();
+      await grantByApi(page, board.id, email, 'viewer');
+      const formats = await observeFormatting(reader, board.id, note.id);
+      await Promise.all([page.goto(`/?board=${board.id}#object=${note.id}`), reader.goto(`/?board=${board.id}`)]);
+      await Promise.all([live(page), live(reader)]);
+      const field = editor(page);
+      const partial = mode === 'passage';
+      const painted = (partial ? 'guide' : label).replace(/\s/gu, '');
+      if (partial) {
+        await editFromMenu(page);
+        await selectPassage(field, label, 'guide');
+      }
+      const saved = async color => {
+        // Le lecteur ne voit un passage qu’une fois la saisie terminée.
+        if (partial) await finishEditing(page);
+        await expect.poll(() => readPaintedInk(reader, color)).toBe(painted);
+        if (partial) {
+          await editFromMenu(page);
+          await selectPassage(field, label, 'guide');
+        }
+      };
+      const more = await textFormat(page, 'Plus de couleurs');
+      const palette = formatPanel(page).getByRole('group', { name: 'Toutes les couleurs du texte', exact: true });
+      await more.click();
+      await expect(button(palette, 'Couleur d’origine')).toHaveAttribute('aria-pressed', 'true');
+      if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath(`encres-post-it-${mode}.png`) });
+      await button(palette, 'Appliquer ma couleur #345678').click();
+      await expect(palette).toHaveCount(0);
+      if (partial) await expect(field).toBeFocused();
+      await saved('#345678');
+
+      await (await textFormat(page, 'Plus de couleurs')).click();
+      await expect(button(palette, 'Appliquer ma couleur #345678')).toHaveAttribute('aria-pressed', 'true');
+      await button(palette, 'Couleur personnalisée').click();
+      await palette.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#abcdef');
+      await button(palette, 'Ajouter').click();
+      await expect(palette).toHaveCount(0);
+      if (partial) await selectPassage(field, label, 'guide');
+      await saved('#abcdef');
+      expect((await (await page.request.get('/api/account/color-palette', { headers })).json()).colors).toEqual(['#345678', '#abcdef']);
+
+      await (await textFormat(page, 'Plus de couleurs')).press('Enter');
+      await button(palette, 'Couleur d’origine').press('Enter');
+      await expect(palette).toHaveCount(0);
+      await expect(button(formatPanel(page), 'Plus de couleurs')).toBeFocused();
+      if (partial) await finishEditing(page);
+      await expect.poll(() => readPaintedInk(reader, '#abcdef')).toBe('');
+      const [stored] = (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects;
+      if (partial) expect(stored).not.toHaveProperty('textColor');
+      else expect(stored.textColor).toBe('#29263d');
+      expect(formats.at(-1)?.label.runs?.some(run => run.color) ?? false).toBe(false);
+    } finally { await readerContext.close(); }
+  });
+}

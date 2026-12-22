@@ -49,11 +49,13 @@ async function expectUnobstructed(page, element) {
   }
 }
 
-/** Le panneau s’ouvre juste sous la barre, qui garde exactement sa place. */
-async function expectAnchored(toolbar, panel, before) {
+/** Le panneau s’ouvre contre la barre, du côté attendu ; elle garde exactement sa place. */
+async function expectAnchored(toolbar, panel, before, side = 'dessous') {
   await expect.poll(async () => {
     const [bar, box] = await Promise.all([toolbar.boundingBox(), panel.boundingBox()]);
-    return !!bar && !!box && box.y >= bar.y + bar.height && box.y - bar.y - bar.height <= 12;
+    if (!bar || !box) return false;
+    const space = side === 'dessous' ? box.y - bar.y - bar.height : bar.y - box.y - box.height;
+    return space >= 0 && space <= 12;
   }).toBe(true);
   expect(await toolbar.boundingBox()).toEqual(before);
 }
@@ -136,8 +138,12 @@ test.describe('format du texte en portrait tactile', () => {
       for (const name of ['Italique', 'Barrer', 'Liste à puces']) await expect(button(panel, name)).toBeInViewport({ ratio: 1 });
       await expectUnobstructed(page, toolbar);
       await expectUnobstructed(page, panel);
-      await expectAnchored(toolbar, panel, collapsed);
-      expect(collapsed.y + collapsed.height <= textTop || collapsed.y >= textBottom).toBe(true);
+      await expectAnchored(toolbar, panel, collapsed, 'dessus');
+      // Ni la barre ni le panneau ne cachent le texte de la note.
+      for (const part of [toolbar, panel]) {
+        const box = await part.boundingBox();
+        expect(box.y + box.height <= textTop || box.y >= textBottom).toBe(true);
+      }
       await font.press('Escape');
       await expect(panel).toHaveCount(0);
       await expect(format).toBeFocused();

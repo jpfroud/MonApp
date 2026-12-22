@@ -238,7 +238,7 @@ export function MoveHandle({ objectId, label, disabled, run }: { objectId: strin
 
 type Placement = 'center' | 'start';
 
-function placePanel(panel: HTMLElement, trigger: HTMLElement, align: Placement) {
+function placePanel(panel: HTMLElement, trigger: HTMLElement, align: Placement, keepsObject: boolean) {
   const bar = trigger.closest<HTMLElement>('.object-bar');
   const canvas = bar?.closest<HTMLElement>('.monapp-canvas');
   if (!bar) return;
@@ -256,7 +256,13 @@ function placePanel(panel: HTMLElement, trigger: HTMLElement, align: Placement) 
   const { width, height } = panel.getBoundingClientRect();
   const below = free.bottom - frame.bottom - gap;
   const above = frame.top - gap - free.top;
-  const onTop = height > below && above > below;
+  let onTop = height > below && above > below;
+  // Fenêtre étroite : le panneau passe du côté opposé à l’objet plutôt que de cacher le texte en cours de saisie.
+  if (keepsObject && outer.width < 600) {
+    const objectEdge = (name: string) => outer.top + Number.parseFloat(getComputedStyle(bar).getPropertyValue(name));
+    if (frame.bottom <= objectEdge('--object-top') && above >= 120) onTop = true;
+    else if (frame.top >= objectEdge('--object-bottom') && below >= 120) onTop = false;
+  }
   const room = Math.max(120, onTop ? above : below);
   if (height > room) panel.style.maxHeight = `${Math.floor(room)}px`;
   const shown = Math.min(height, room);
@@ -268,13 +274,15 @@ function placePanel(panel: HTMLElement, trigger: HTMLElement, align: Placement) 
 }
 
 /** Panneau ancré à son bouton ; il reste dans le tableau quel que soit le déplacement de la barre. */
-export function PanelSurface({ trigger, role = 'group', label, id, className = '', align = 'center', focusSelector, onKeyDown, children }: {
+export function PanelSurface({ trigger, role = 'group', label, id, className = '', align = 'center', keepsObject = false, focusSelector, onKeyDown, children }: {
   trigger: RefObject<HTMLElement | null>;
   role?: 'group' | 'menu';
   label: string;
   id?: string;
   className?: string;
   align?: Placement;
+  /** Sur une fenêtre étroite, laisse l’objet visible quitte à défiler. */
+  keepsObject?: boolean;
   /** Première commande recevant le clavier ; à défaut, le choix actif ou la première commande. */
   focusSelector?: string;
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
@@ -288,7 +296,7 @@ export function PanelSurface({ trigger, role = 'group', label, id, className = '
     const panel = surface.current;
     const button = trigger.current;
     if (!panel || !button) return;
-    const place = () => placePanel(panel, button, align);
+    const place = () => placePanel(panel, button, align, keepsObject);
     place();
     const resize = new ResizeObserver(place);
     resize.observe(panel);
@@ -304,7 +312,7 @@ export function PanelSurface({ trigger, role = 'group', label, id, className = '
       moves.disconnect();
       window.removeEventListener('resize', place);
     };
-  }, [align, host, trigger]);
+  }, [align, host, keepsObject, trigger]);
 
   useLayoutEffect(() => {
     const panel = surface.current;
@@ -338,11 +346,12 @@ export function PanelSurface({ trigger, role = 'group', label, id, className = '
 }
 
 /** Bouton ouvrant un panneau de réglages. */
-export function BarPanel({ id, label, hint, icon, text, pressed, disabled, description, className = '', shortcut, endsText, panelLabel, panelClass, align, focusSelector, children }: ButtonProps & {
+export function BarPanel({ id, label, hint, icon, text, pressed, disabled, description, className = '', shortcut, endsText, panelLabel, panelClass, align, keepsObject, focusSelector, children }: ButtonProps & {
   id: string;
   panelLabel?: string;
   panelClass?: string;
   align?: Placement;
+  keepsObject?: boolean;
   focusSelector?: string;
   children: ReactNode | ((close: (restoreFocus?: boolean) => void) => ReactNode);
 }) {
@@ -360,7 +369,7 @@ export function BarPanel({ id, label, hint, icon, text, pressed, disabled, descr
         if (expanded) bar.close(true);
         else show(event.detail === 0);
       }}>{icon}{text && <span>{text}</span>}</button>
-    {expanded && <PanelSurface id={panelId} trigger={trigger} label={panelLabel ?? label} className={panelClass} align={align} focusSelector={focusSelector}>
+    {expanded && <PanelSurface id={panelId} trigger={trigger} label={panelLabel ?? label} className={panelClass} align={align} keepsObject={keepsObject} focusSelector={focusSelector}>
       {typeof children === 'function' ? children(bar.close) : children}
     </PanelSurface>}
   </>;
