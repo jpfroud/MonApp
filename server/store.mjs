@@ -98,6 +98,7 @@ import { cardMirrorRejection, cardMirrorSchema, createCardMirrors, isCardMirrorR
 import { commentFollowSchema, createCommentFollows } from './comment-follows.mjs';
 import { changedComment, commentRevisionSchema, deletedComment } from './comment-revisions.mjs';
 import { createContentLibrary } from './content-library.mjs';
+import { createScenePlacements } from './scene-placement.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
@@ -5758,6 +5759,33 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
     spaceRoster: spaceGroupGrants.roster, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
   });
+  const scenePlacements = createScenePlacements({
+    transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText,
+    privateRound: boardId => privateWorkshop.isActive(boardId),
+    withGridPermits: (boardId, ids, write) => gridAreas.withPermits(boardId, ids, write),
+    requireBoard: (boardId, userId, principal) => requireBoardWithSso(boardId, userId, canEdit, principal),
+    requireWriteBoard(boardId, userId, scope, principal) {
+      requireCurrentSession(userId, principal.sessionHash, Date.now());
+      return requireWriteBoardWithSso(boardId, userId, scope, principal);
+    },
+    requireUnreferenced(boardId, targets) {
+      const objects = targets.map(({ object }) => object);
+      const ids = JSON.stringify(objects.map(({ id }) => id));
+      requireIndependentCopyGroups(boardId, objects);
+      if (gridCutProtectedMetadata.get({ boardId, targets: ids, protectReactions: 0 }) || clusterComment.get(boardId, ids)
+        || externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 1 })
+        || targets.some(({ object, generation }) => linkedStep.get(boardId, object.id, generation)
+          || visitorComments.has(boardId, object.id, generation))) throw richCopyReferenced();
+    },
+    tables: {
+      read: (boardId, { id, text }, generation) => ({ ...tableFields.read(boardId, id, generation, text), format: boardRichCells.read(boardId, id, generation) }),
+      write: (boardId, object, generation, { format, ...layout }) => writeTableCellSidecars(boardId, object, generation, layout, format),
+      remove(boardId, objectId, generation) {
+        boardRichCells.write(boardId, objectId, generation, null);
+        tableFields.write(boardId, objectId, generation, '', null);
+      },
+    },
+  });
 
   return {
     isDatabaseReady() {
@@ -5780,6 +5808,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
     contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso }),
+    scenePlacements,
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {
       return transaction(() => {

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { contentLibraryLimits } from '../../server/content-library.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from '../../server/organization-sso-proof.mjs';
+import { scenePlacementInput } from '../../server/scene-placement.mjs';
 import { createStore } from '../../server/store.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { backupMonApp } from '../../scripts/backup.mjs';
@@ -249,6 +250,7 @@ test('un contenu venu d’une organisation demande toujours sa preuve d’identi
   const shared = bootstrap.importBoard(owner.id, 'Protégé', [note()], {
     placement: { organizationId: organization.id, spaceId: space.id }, auditType: 'board.created' });
   const personal = bootstrap.importBoard(owner.id, 'Personnel', [note()]);
+  const bootstrapScope = bootstrap.snapshot(shared.id, owner.id);
   bootstrap.replaceSession(null, 'password-session', owner.id, created, expires, 'password');
   bootstrap.close();
   const db = new DatabaseSync(database.path);
@@ -283,6 +285,10 @@ test('un contenu venu d’une organisation demande toujours sa preuve d’identi
   assert.throws(() => library.rename(owner.id, hash, protectedId, { name: 'Vu' }, principal), refusal);
   assert.throws(() => library.save(owner.id, hash, randomUUID(), input(shared.id, 'Nouveau'), principal), refusal);
   assert.match(library.read(owner.id, hash, personalId, principal).scene, /Personnel/u);
+  const { draftScope } = bootstrapScope;
+  const place = { action: 'place', id: randomUUID(), draftScope, scene: { objects: [note('Posé')] } };
+  assert.throws(() => store.scenePlacements.change(shared.id, owner.id, scenePlacementInput(place), principal), refusal);
+  assert.throws(() => store.scenePlacements.authorize(shared.id, owner.id, principal), refusal);
   // Retirer une copie ne montre rien : aucune preuve n’est demandée.
   assert.deepEqual(library.remove(owner.id, hash, protectedId), { removed: true });
 });

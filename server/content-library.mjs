@@ -1,13 +1,6 @@
 import { createHash } from 'node:crypto';
-import { normalizeImportedObjects } from './board-batch-import-plan.mjs';
-import { normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
-import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from './board-native-rich-text.mjs';
-import { validateCardDependencyArchive } from './card-dependencies.mjs';
-import { validateCardMirrorArchive } from './card-mirrors.mjs';
-import { validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
-import { normalizeMindMapArchive } from './mind-map.mjs';
-import { validatePrototypeArchive } from './prototype-targets.mjs';
-import { normalizeTableFieldArchive, portableTableFields } from './table-field-data.mjs';
+import { portableScene, portableSceneLimits } from './portable-scene.mjs';
+import { portableTableFields } from './table-field-data.mjs';
 import { identifier, invalid, RequestError, requiredText, requireRecord } from './validation.mjs';
 
 // Bibliothèque de contenu : ce qu’un compte garde pour le reposer dans ses tableaux.
@@ -16,44 +9,22 @@ import { identifier, invalid, RequestError, requiredText, requireRecord } from '
 // le gardent. Son identifiant contient celui du compte : celui d’un autre compte ou d’un vrai tableau ne désigne rien ici.
 const libraryState = 3;
 export const contentLibraryLimits = Object.freeze({
-  items: 100, bytes: 100 * 1024 * 1024, objects: 200, itemBytes: 8 * 1024 * 1024, name: 80,
+  items: 100, bytes: 100 * 1024 * 1024, objects: portableSceneLimits.objects, itemBytes: portableSceneLimits.bytes, name: 80,
 });
 /** Place pour la scène, le nom et le tableau d’origine. */
 export const contentLibraryBodyLimit = contentLibraryLimits.itemBytes + 16 * 1024;
 const sceneVersion = 1;
-const sceneFields = new Set(['objects', 'textFormats', 'gridAreas', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats']);
 
 const missing = () => new RequestError(404, 'library_item_not_found', 'Ce contenu n’est plus dans votre bibliothèque.');
 const megabytes = bytes => Math.round(bytes / (1024 * 1024));
 
-/** Vérifie une scène comme une archive de tableau et la rend sous sa forme enregistrée. */
-export function contentLibraryScene(input) {
-  const scene = requireRecord(input);
-  if (Object.keys(scene).some(field => !sceneFields.has(field))) throw invalid('Le contenu à enregistrer est invalide.');
-  if (!Array.isArray(scene.objects) || !scene.objects.length) throw invalid('Sélectionnez au moins un objet à enregistrer.');
-  if (scene.objects.length > contentLibraryLimits.objects) {
-    throw new RequestError(413, 'library_item_too_large', `Un contenu réunit jusqu’à ${contentLibraryLimits.objects} objets.`);
-  }
-  const portable = normalizeImportedObjects(scene.objects);
-  if (portable.some(object => object.type === 'video' || object.gridArea !== undefined)) {
-    throw invalid('Ce contenu dépend de son tableau et ne peut pas être enregistré.');
-  }
-  const objects = normalizeMindMapArchive(portable);
-  validateCardDependencyArchive(objects);
-  validateCardMirrorArchive(objects);
-  validateFrameHierarchyArchive(objects);
-  validatePrototypeArchive(objects, { allowMissingBranches: false });
-  let fields;
-  try { fields = normalizeTableFieldArchive(scene.tableFields, objects, scene.tableFormulas, scene.tableRowLayouts); }
-  catch (error) { throw invalid(error.message); }
-  const textFormats = normalizeNativeRichTextFormats(scene.textFormats ?? [], objects, { shapeLabels: true });
-  const tableTextFormats = normalizeNativeTableTextFormats(scene.tableTextFormats ?? [], objects, fields);
-  const gridAreas = scene.gridAreas === undefined ? [] : normalizeNativeGridAreas(scene.gridAreas, objects);
+function storedScene(input) {
+  const { objects, textFormats, gridAreas, tableFields, tableTextFormats } = portableScene(input);
   return {
     version: sceneVersion, objects,
     ...(textFormats.length && { textFormats }),
     ...(gridAreas.length && { gridAreas }),
-    ...(fields?.length && portableTableFields(fields)),
+    ...(tableFields.length && portableTableFields(tableFields)),
     ...(tableTextFormats.length && { tableTextFormats }),
   };
 }
@@ -145,7 +116,7 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
       const name = contentLibraryName(requestedName);
       const source = identifier(boardId);
       const target = key(userId, id);
-      const scene = contentLibraryScene(requestedScene);
+      const scene = storedScene(requestedScene);
       const payload = JSON.stringify(scene);
       const bytes = Buffer.byteLength(payload);
       if (bytes > contentLibraryLimits.itemBytes) {

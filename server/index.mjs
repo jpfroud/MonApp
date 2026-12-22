@@ -41,6 +41,7 @@ import { resolveSyncedCellLink, syncedCellLinkInput, syncedCopyInput, syncedCopy
 import { createBoardVersionCaptureExecutor } from './board-version-capture.mjs';
 import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { answerContentLibrary, isContentLibraryPath } from './content-library-http.mjs';
+import { scenePlacementBodyLimit, scenePlacementInput } from './scene-placement.mjs';
 import { deletedObjectRestoreInput, historyFilter } from './deleted-objects.mjs';
 import { createObjectActivityRateLimit, objectActivityQuery } from './object-activity.mjs';
 import { documentSuggestionBodyLimit, documentSuggestionInput } from './document-suggestions.mjs';
@@ -1409,7 +1410,7 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|ownership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|ownership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -2497,6 +2498,19 @@ export function createMonAppServer({
           return json(response, 200, { favorite: store.setFavorite(boardId, user.id, method === 'PUT', principal) });
         }
         break;
+      case 'scene-placements': {
+        if (itemId || url.search || method !== 'POST') break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'scene_placement_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        }
+        store.scenePlacements.authorize(boardId, user.id, principal);
+        const command = scenePlacementInput(await readJson(request, false, scenePlacementBodyLimit));
+        requirePrincipalSession(request, principal);
+        const { receipt, commits } = store.scenePlacements.change(boardId, user.id, command, principal);
+        if (commits.length) live.publishScenePlacement(boardId, commits);
+        return json(response, commits.length ? 201 : 200, { receipt });
+      }
       case 'workshop': {
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if ((itemId === 'duplicate-shape' || itemId === 'duplicate-shapes') && !url.search && method === 'POST') {

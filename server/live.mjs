@@ -18,6 +18,7 @@ import { richCopyBatchInput } from './board-rich-copy.mjs';
 import { noteDragBatchType } from './note-drag.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
+import { scenePlacementRuns } from './scene-placement.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
 import { stickyReactionCountsInput, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
 import { canComment, canEdit, maximumTableCopies } from './store.mjs';
@@ -944,9 +945,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
             const format = byId.get(entry.op.object?.id ?? entry.op.objectId);
             return format === undefined ? entry : { ...entry, textFormat: projectEditableLabelFormat(format, features) };
           });
-          payloads = grouped
-            ? [JSON.stringify({ type: 'ops', operations: entries })]
-            : entries.map(entry => JSON.stringify({ type: 'op', ...entry }));
+          // Encodé une fois pour tous : un contenu de plusieurs images ne se recopie pas pour chaque participant.
+          payloads = (grouped ? [{ type: 'ops', operations: entries }] : entries.map(entry => ({ type: 'op', ...entry })))
+            .map(message => Buffer.from(JSON.stringify(message)));
           byCapability.set(key, payloads);
         }
         for (const payload of payloads) send(client, payload);
@@ -1965,6 +1966,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     publishWorkshopShapeBatch(boardId, operations, formats) {
       broadcastRichBatch(rooms.get(boardId), operations, formats);
+    },
+    publishScenePlacement(boardId, placed) {
+      const room = rooms.get(boardId);
+      if (!room) return;
+      for (const { commits, formats, tableTextFormat } of scenePlacementRuns(placed)) {
+        if (tableTextFormat) commitOperation(room, commits[0], undefined, false, { format: tableTextFormat });
+        else broadcastRichBatch(room, commits, formats);
+      }
     },
     publishOperations(boardId, operations) { broadcastOperationBatch(rooms.get(boardId), operations); },
     publishContributionOperations(boardId, operations) {

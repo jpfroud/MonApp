@@ -1,0 +1,286 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { copiedContent, fullContent, picture } from './portable-content.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+
+const note = (text = 'Idée', more = {}) => ({ id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 160, h: 160, text, fill: '#fff2a8', ...more });
+const everything = [['richText', '1'], ['richTextLists', '1'], ['richTextLinks', '1'], ['richTextShapeLabels', '1'], ['richTextCells', '1'],
+  ['richCopy', '1'], ['tableRowLayouts', '1'], ['prototypeBranches', '1']];
+
+async function launch(t) {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path);
+  const sockets = [];
+  t.after(async () => {
+    await Promise.all(sockets.map(socket => socket.close()));
+    await app.close();
+    await database.close();
+  });
+  const owner = await account(app.url, 'Camille');
+  const create = async (body = {}) => {
+    const { status, data } = await request(app.url, '/api/boards', { cookie: owner.cookie, method: 'POST', body: { name: 'Atelier', ...body } });
+    assert.equal(status, 201);
+    return data.board.id;
+  };
+  const ask = (actor, path, method = 'GET', body, headers = {}) =>
+    request(app.url, path, { cookie: actor?.cookie, method, body, headers: { ...(actor && { 'X-MonApp-Account': actor.id }), ...headers } });
+  async function open(boardId, actor = owner, query = everything) {
+    const live = connectBoard(app.url, boardId, actor.cookie, [['account', actor.id], ...query]);
+    sockets.push(live);
+    await live.open;
+    return { live, snapshot: await live.next(message => message.type === 'snapshot') };
+  }
+  return { url: app.url, database, owner, create, ask, open, board: await create(),
+    share: async (boardId, actor, role) => assert.equal((await ask(owner, `/api/boards/${boardId}/share`, 'POST', { email: actor.email, role })).status, 200),
+    archive: async (boardId, actor = owner) => (await ask(actor, `/api/boards/${boardId}/native-archive`, 'GET', undefined, {
+      'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1', 'X-MonApp-Native-Archive-Shape-Labels': '1',
+      'X-MonApp-Native-Archive-Cell-Formats': '1' })).data };
+}
+const placing = (f, boardId, body, actor = f.owner, headers) => f.ask(actor, `/api/boards/${boardId}/scene-placements`, 'POST', body, headers);
+const byId = list => [...list].sort((a, b) => (a.id ?? a.objectId).localeCompare(b.id ?? b.objectId));
+/** Le contenu d’un tableau sans son numéro de révision ni l’ordre de ses objets. */
+function content({ objects, textFormats, gridAreas, tableFields, tableFormulas, tableRowLayouts, tableTextFormats }) {
+  return Object.fromEntries(Object.entries({ objects, textFormats, gridAreas, tableFields, tableFormulas, tableRowLayouts, tableTextFormats })
+    .flatMap(([field, value]) => value?.length ? [[field, byId(value)]] : []));
+}
+function denied(response, status, code) {
+  assert.equal(response.status, status, JSON.stringify(response.data));
+  assert.equal(response.data.code, code);
+}
+
+test('un contenu complet arrive en une fois, se retire en une fois et se repose sous les mêmes identifiants', async t => {
+  const f = await launch(t);
+  const source = fullContent();
+  const { status, data } = await f.ask(f.owner, '/api/boards/import', 'POST', { format: 'canevif-board', version: 3, name: 'Source', scene: source },
+    { 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Cell-Formats': '1' });
+  assert.equal(status, 201, JSON.stringify(data));
+  const reference = await f.archive(data.board.id);
+  assert.equal(reference.objects.length, source.objects.length);
+
+  const { live, snapshot } = await f.open(f.board);
+  const kept = note('Déjà là');
+  live.send({ type: 'op', op: { id: randomUUID(), kind: 'create', object: kept } });
+  await live.next(message => message.type === 'op');
+  const { revision: exported, archiveVersion, ...exact } = reference;
+  const { scene, ids } = copiedContent(exact, 1000, -250);
+  const id = randomUUID();
+  const { draftScope } = snapshot;
+  const placed = await placing(f, f.board, { action: 'place', id, draftScope, scene });
+  assert.equal(placed.status, 201, JSON.stringify(placed.data));
+  assert.deepEqual(placed.data.receipt, { id, action: 'place', revision: 1 + scene.objects.length });
+
+  const after = await f.archive(f.board);
+  assert.deepEqual(content({ ...after, objects: after.objects.filter(object => object.id !== kept.id) }), content(scene));
+  const frame = after.objects.find(object => object.id === ids.get(source.objects[0].id));
+  assert.deepEqual([frame.x, frame.y], [1000, -250]);
+
+  const undone = await placing(f, f.board, { action: 'undo', id: randomUUID(), draftScope, previousId: id });
+  assert.equal(undone.status, 201, JSON.stringify(undone.data));
+  assert.equal(undone.data.receipt.revision, 1 + 2 * scene.objects.length);
+  assert.deepEqual((await f.archive(f.board)).objects.map(object => object.text), ['Déjà là']);
+  const leftovers = new DatabaseSync(f.database.path);
+  try {
+    for (const table of ['board_rich_text', 'board_rich_table_cells', 'board_table_fields', 'board_table_formula_layouts', 'board_table_row_layouts', 'board_object_preimages']) {
+      assert.equal(leftovers.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE board_id = ?`).get(f.board).count, 0, table);
+    }
+  } finally { leftovers.close(); }
+
+  // Sans dépendance ni double de carte, rétablir garde les identifiants : les gestes suivants de l’historique restent rejouables.
+  const linked = new Set(scene.objects.filter(object => object.cardDependency || object.cardMirrorOf).map(object => object.id));
+  const again = { ...scene, objects: scene.objects.filter(object => !linked.has(object.id)) };
+  const restored = await placing(f, f.board, { action: 'place', id: randomUUID(), draftScope, scene: again });
+  assert.equal(restored.status, 201, JSON.stringify(restored.data));
+  const back = await f.archive(f.board);
+  assert.deepEqual(content({ ...back, objects: back.objects.filter(object => object.id !== kept.id) }), content(again));
+});
+
+const texts = async (f, boardId = f.board) => (await f.ask(f.owner, `/api/boards/${boardId}`)).data.objects.map(object => object.text).toSorted();
+async function placed(f, objects, { boardId = f.board, actor = f.owner, ...scene } = {}) {
+  const { live, snapshot } = await f.open(boardId, actor);
+  const { draftScope } = snapshot;
+  const id = randomUUID();
+  const response = await placing(f, boardId, { action: 'place', id, draftScope, scene: { objects, ...scene } }, actor);
+  assert.equal(response.status, 201, JSON.stringify(response.data));
+  await live.next(message => message.type === 'op' && message.revision === response.data.receipt.revision);
+  const change = async operation => {
+    const op = { id: randomUUID(), ...operation };
+    live.send({ type: 'op', op });
+    return live.next(message => message.op?.id === op.id || message.opId === op.id);
+  };
+  return { id, live, draftScope, change, revision: response.data.receipt.revision,
+    undo: (previousId = id, undoId = randomUUID()) => placing(f, boardId, { action: 'undo', id: undoId, draftScope, previousId }, actor) };
+}
+
+test('un envoi répété ne pose et ne retire qu’une fois', async t => {
+  const f = await launch(t);
+  const { draftScope } = (await f.open(f.board)).snapshot;
+  const body = { action: 'place', id: randomUUID(), draftScope, scene: { objects: [note('A'), note('B', { x: 200 })] } };
+  const responses = await Promise.all([1, 2, 3, 4].map(() => placing(f, f.board, body)));
+  assert.deepEqual(responses.map(({ status }) => status).toSorted(), [200, 200, 200, 201]);
+  assert.ok(responses.every(({ data }) => data.receipt.revision === 2));
+  denied(await placing(f, f.board, { ...body, scene: { objects: [note('C')] } }), 409, 'scene_placement_conflict');
+  const back = { action: 'undo', id: randomUUID(), draftScope, previousId: body.id };
+  assert.deepEqual((await Promise.all([1, 2, 3].map(() => placing(f, f.board, back)))).map(({ status }) => status).toSorted(), [200, 200, 201]);
+  assert.deepEqual(await texts(f), []);
+  denied(await placing(f, f.board, { ...back, previousId: randomUUID() }), 409, 'scene_placement_conflict');
+  denied(await placing(f, f.board, { ...back, id: randomUUID(), previousId: back.id }), 409, 'scene_placement_conflict');
+  // L’envoi d’origine revient bien après : il confirme sa pose passée sans rien remettre.
+  assert.equal((await placing(f, f.board, body)).status, 200);
+  assert.deepEqual(await texts(f), []);
+});
+
+test('chaque participant reçoit la pose et le retrait, avec les formats que sa page comprend', async t => {
+  const f = await launch(t);
+  const [reader, old] = await Promise.all([account(f.url, 'Robin'), account(f.url, 'Noa')]);
+  await f.share(f.board, reader, 'viewer');
+  await f.share(f.board, old, 'editor');
+  const watching = await f.open(f.board, reader);
+  const previous = await f.open(f.board, old, []);
+  const { scene, ids } = copiedContent(fullContent());
+  const own = await placed(f, scene.objects, Object.fromEntries(Object.entries(scene).filter(([field]) => field !== 'objects')));
+  const total = scene.objects.length;
+  const creations = [];
+  for (let revision = 1; revision <= total; revision++) creations.push(await watching.live.next(message => message.type === 'op' && message.revision === revision));
+  assert.ok(creations.every(({ op, userId }) => op.kind === 'create' && userId === f.owner.id && op.scenePlacement === undefined));
+  assert.deepEqual(new Set(creations.map(({ op }) => op.object.id)), new Set(ids.values()));
+  const formatted = creations.filter(({ textFormat }) => textFormat).map(({ op }) => op.object.id).toSorted();
+  assert.deepEqual(formatted, scene.textFormats.map(({ objectId }) => objectId).toSorted());
+  const table = creations.find(({ tableTextFormat }) => tableTextFormat);
+  assert.equal(table.op.object.id, scene.tableFields[0].objectId);
+  assert.deepEqual(table.tableTextFormat, scene.tableTextFormats[0].format);
+  assert.equal(table.tableFields.fields.length, 4);
+  const plain = await previous.live.next(message => message.type === 'op' && message.revision === total);
+  assert.equal(plain.tableTextFormat, undefined);
+  assert.equal((await own.undo()).status, 201);
+  const last = await watching.live.next(message => message.type === 'op' && message.revision === 2 * total);
+  assert.deepEqual([last.op.kind, last.op.expectedCreatedRevision, last.op.scenePlacement], ['delete', 1, undefined]);
+});
+
+test('un contenu de plusieurs photos passe en plusieurs envois et s’annule sans les renvoyer', async t => {
+  const f = await launch(t);
+  const viewer = await account(f.url, 'Robin');
+  await f.share(f.board, viewer, 'viewer');
+  const { live } = await f.open(f.board, viewer);
+  const sizes = [];
+  live.socket.on('message', raw => sizes.push(raw.length));
+  const photos = Array.from({ length: 10 }, (_, index) => ({ id: randomUUID(), type: 'image', x: index * 120, y: 0, w: 100, h: 100, url: picture(740_000) }));
+  const own = await placed(f, photos);
+  await live.next(message => message.type === 'op' && message.revision === 10);
+  assert.equal(sizes.filter(size => size > 700_000).length, 10);
+  assert.ok(Math.max(...sizes) < 1024 * 1024);
+  sizes.length = 0;
+  assert.equal((await own.undo()).status, 201);
+  await live.next(message => message.type === 'op' && message.revision === 20);
+  assert.ok(sizes.reduce((sum, size) => sum + size, 0) < 10_000);
+  assert.deepEqual(await texts(f), []);
+});
+
+test('l’annulation retire un contenu inchangé, même après des gestes eux-mêmes annulés', async t => {
+  const f = await launch(t);
+  const [first, second, third] = [note('Un'), note('Deux', { x: 200 }), note('Trois', { x: 400 })];
+  const own = await placed(f, [first, second, third]);
+  assert.equal((await own.change({ kind: 'update', objectId: first.id, patch: { x: 900, tags: ['Vu'] }, expectedTags: [] })).type, 'op');
+  denied(await own.undo(), 409, 'scene_placement_changed');
+  assert.deepEqual(await texts(f), ['Deux', 'Trois', 'Un']);
+  assert.equal((await own.change({ kind: 'update', objectId: first.id, patch: { x: 0, tags: [] }, expectedTags: ['Vu'] })).type, 'op');
+  // Un objet déjà supprimé à la main ne bloque pas le reste ; un objet étranger reste en place.
+  assert.equal((await own.change({ kind: 'delete', objectId: second.id })).type, 'op');
+  assert.equal((await own.change({ kind: 'create', object: note('Étranger') })).type, 'op');
+  assert.equal((await own.undo()).status, 201);
+  assert.deepEqual(await texts(f), ['Étranger']);
+});
+
+test('l’annulation garde un contenu verrouillé, commenté ou relié à un autre objet', async t => {
+  const f = await launch(t);
+  const comments = `/api/boards/${f.board}/comments`;
+  for (const [attach, status, code] of [
+    [(own, object) => own.change({ kind: 'update', objectId: object.id, patch: { locked: true } }), 409, 'object_locked'],
+    [(own, object) => f.ask(f.owner, comments, 'POST', { text: 'À garder', objectId: object.id }), 409, 'rich_copy_referenced'],
+    [(own, object) => own.change({ kind: 'create', object: { id: randomUUID(), type: 'connector', x: 0, y: 0, w: 50, h: 0, fromId: object.id } }), 409, 'rich_copy_referenced'],
+  ]) {
+    const object = note(randomUUID());
+    const own = await placed(f, [object, note('Voisin', { x: 300 })]);
+    const attached = await attach(own, object);
+    assert.notEqual(attached.type, 'error', JSON.stringify(attached));
+    denied(await own.undo(), status, code);
+    assert.ok((await texts(f)).includes(object.text));
+  }
+});
+
+test('poser et retirer demandent le droit de modifier ce tableau', async t => {
+  const f = await launch(t);
+  const [editor, commenter, viewer, stranger] = await Promise.all(['Robin', 'Alix', 'Noa', 'Sacha'].map(name => account(f.url, name)));
+  await Promise.all([[editor, 'editor'], [commenter, 'commenter'], [viewer, 'viewer']].map(([actor, role]) => f.share(f.board, actor, role)));
+  const own = await placed(f, [note('Au propriétaire')]);
+  const { draftScope } = own;
+  const body = { action: 'place', id: randomUUID(), draftScope, scene: { objects: [note('Refusé')] } };
+  for (const [actor, status, code] of [[commenter, 403, 'forbidden'], [viewer, 403, 'forbidden'], [stranger, 404, 'board_not_found'], [null, 401, 'unauthorized'],
+    [editor, 403, 'write_scope_changed']]) denied(await placing(f, f.board, body, actor), status, code);
+  denied(await placing(f, f.board, body, f.owner, { 'X-MonApp-Account': editor.id }), 403, 'scene_placement_account_changed');
+  denied(await placing(f, f.board, { ...body, draftScope: randomUUID() }), 403, 'write_scope_changed');
+  // L’annulation d’une autre personne ne désigne rien.
+  const other = await f.open(f.board, editor);
+  denied(await placing(f, f.board, { action: 'undo', id: randomUUID(), draftScope: other.snapshot.draftScope, previousId: own.id }, editor), 409, 'scene_placement_conflict');
+  assert.equal((await f.ask(f.owner, `/api/boards/${f.board}/share?email=${encodeURIComponent(editor.email)}`, 'DELETE')).status, 200);
+  denied(await placing(f, f.board, { ...body, draftScope: other.snapshot.draftScope }, editor), 404, 'board_not_found');
+  assert.deepEqual(await texts(f), ['Au propriétaire']);
+  assert.equal((await f.ask(f.owner, `/api/boards/${f.board}/archive`, 'POST', {})).status, 200);
+  assert.ok([403, 404, 409].includes((await placing(f, f.board, body)).status));
+});
+
+test('les outils retirés et la manche privée s’appliquent à la pose entière', async t => {
+  const f = await launch(t);
+  const editor = await account(f.url, 'Robin');
+  await f.share(f.board, editor, 'editor');
+  const { snapshot: { draftScope: ownerScope } } = await f.open(f.board);
+  const { snapshot: { draftScope } } = await f.open(f.board, editor);
+  const tools = `/api/boards/${f.board}/workshop/tools`;
+  assert.equal((await f.ask(f.owner, tools, 'PATCH', { expectedVersion: 0, draftScope: ownerScope, active: true, images: false, drawing: true })).status, 200);
+  const body = objects => ({ action: 'place', id: randomUUID(), draftScope, scene: { objects } });
+  const photo = { id: randomUUID(), type: 'image', x: 300, y: 0, w: 100, h: 100, url: picture(400) };
+  denied(await placing(f, f.board, body([note('Avant la photo'), photo]), editor), 403, 'workshop_tool_restricted');
+  assert.deepEqual(await texts(f), []);
+  assert.equal((await placing(f, f.board, body([note('Seul')]), editor)).status, 201);
+  assert.equal((await placing(f, f.board, { ...body([{ ...photo, id: randomUUID(), text: 'Photo' }]), draftScope: ownerScope })).status, 201);
+  const round = await f.ask(f.owner, `/api/boards/${f.board}/private-workshop`, 'POST', { action: 'start', anonymous: false, allowOthersToClose: false });
+  assert.ok(round.status < 300, JSON.stringify(round.data));
+  denied(await placing(f, f.board, body([note('Pendant la manche')]), editor), 409, 'scene_placement_private_round');
+  assert.deepEqual(await texts(f), ['Photo', 'Seul']);
+});
+
+test('un contenu déposé dans une zone y entre ; sans elle, il reste où il est tombé', async t => {
+  const f = await launch(t);
+  const zone = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 800, h: 600, text: 'Zone' };
+  const locked = { ...zone, id: randomUUID(), x: 1000, locked: true, text: 'Verrouillée' };
+  const own = await placed(f, [zone]);
+  await own.change({ kind: 'create', object: locked });
+  const inside = note('Dedans', { x: 40, y: 40, frameParentId: zone.id });
+  const outside = note('Dehors', { x: 900, y: 40, frameParentId: zone.id });
+  const refused = note('Zone fermée', { x: 1040, y: 40, frameParentId: locked.id });
+  const gone = note('Zone absente', { x: 60, y: 260, frameParentId: randomUUID() });
+  await placed(f, [inside, outside, refused, gone]);
+  const objects = new Map((await f.ask(f.owner, `/api/boards/${f.board}`)).data.objects.map(object => [object.id, object]));
+  assert.deepEqual([inside, outside, refused, gone].map(({ id }) => objects.get(id).frameParentId ?? null), [zone.id, null, null, null]);
+  assert.deepEqual([objects.get(outside.id).x, objects.get(gone.id).y], [900, 260]);
+  // La zone garde ce que d’autres y ont posé : son propre retrait attend.
+  denied(await own.undo(), 409, 'rich_copy_referenced');
+});
+
+test('une demande de pose mal formée ne change rien', async t => {
+  const f = await launch(t);
+  const { draftScope } = (await f.open(f.board)).snapshot;
+  const object = note();
+  const good = { action: 'place', id: randomUUID(), draftScope, scene: { objects: [object] } };
+  for (const body of [{ ...good, action: 'poser' }, { ...good, id: 'é' }, { ...good, scene: undefined }, { ...good, scene: { objects: [] } }, { ...good, extra: true },
+    { ...good, previousId: randomUUID() }, { ...good, scene: { objects: [object, object] } }, { ...good, scene: { objects: [object], comments: [] } },
+    { ...good, scene: { objects: [{ ...object, type: 'video', attachmentId: null }] } }, { action: 'undo', id: randomUUID(), draftScope },
+    { ...good, scene: { objects: [{ id: randomUUID(), type: 'connector', x: 0, y: 0, w: 10, h: 0, fromId: randomUUID() }] } }]) {
+    assert.equal((await placing(f, f.board, body)).status, 400, JSON.stringify(body).slice(0, 200));
+  }
+  denied(await placing(f, f.board, { ...good, scene: { objects: Array.from({ length: 201 }, () => note()) } }), 413, 'library_item_too_large');
+  assert.equal((await f.ask(f.owner, `/api/boards/${f.board}/scene-placements`)).status, 404);
+  const { data } = await f.ask(f.owner, `/api/boards/${f.board}`);
+  assert.deepEqual([data.revision, data.objects], [0, []]);
+});
