@@ -44,10 +44,12 @@ Règle à appeler au serveur, pour ce lot et les suivants : `facilitation.canFac
 | Mode privé : terminer la manche | non | non | si le réglage le permet = | **oui** | oui |
 | Mode privé : lire le texte des autres avant la fin | non | non | non | **non** | non |
 | Groupes d’atelier : ouvrir, répartir, fermer | non | non | non | **oui**, un seul meneur à la fois | oui ; il peut aussi fermer ceux d’un animateur |
-| Rassembler tout le monde sur sa vue | non | non | **non, retiré** | oui | oui |
-| Proposer sa vue à une seule personne | non | non | oui = | oui | oui |
+| Rassembler : amener sur sa vue tout le monde, ou une personne | non | non | **non, retiré** | oui | oui |
+| Prendre la main : retenir la vue du groupe (lot 08) | non | non | non | **oui** | oui |
+| Masquer les curseurs des participants (lot 08) | non | non | non | **oui** | oui |
+| Proposer sa vue, à tous ou à une personne | non | non | oui = | oui | oui |
 | Pointeur laser | non | non | **non, retiré** | oui | oui |
-| Plan de présentation : ajouter, retirer, déplacer, renommer, consignes | non | non | **non, retiré** | oui | oui |
+| Plan de présentation : ajouter, retirer, déplacer, renommer, consignes, ordre des zones présentées | non | non | **non, retiré** | oui | oui |
 | Présenter, présentation commune, activités, enregistrer l’écran | selon la commande = | = | oui = | oui | oui |
 | Suivre quelqu’un, réagir, voter, lire les résultats publiés et le plan | selon son lien | oui = | oui = | oui | oui |
 | Menu « Animer » | non | **non, retiré** | **non, retiré** | oui | oui |
@@ -87,7 +89,7 @@ Les déclencheurs `board_workshop_tools_guard` et `board_workshop_shape_tools_gu
 | Nouvelle mise en service ensuite | les animateurs restés éditeurs retrouvent leur rôle |
 | Dupliquer, modèle, archive exportée, version | rien n’est repris, comme les membres et les outils aujourd’hui |
 | Archiver, restaurer | les désignations sont effacées avec les accès |
-| Transmettre la propriété | la nouvelle personne sort de la liste ; l’ancienne redevient simple éditrice |
+| Transmettre la propriété | la nouvelle personne sort de la liste ; l’ancienne redevient simple éditrice ; les autres animateurs le restent |
 | Sauvegarde de la base | la fiche y est comprise |
 
 ### 1. Quitter un tableau
@@ -128,7 +130,7 @@ Action `timer-sound` de `POST /workshop`. Le choix part avec l’état du minute
 |---|---|
 | Remettre un objet supprimé permettait de créer n’importe quoi sous son identifiant | l’objet d’origine est relu ; même outil, même fichier |
 | Un visiteur échappait aux limites, sauf pour le stylo | contrôle sur ses créations et ses liens |
-| La recherche d’une copie parcourait tout le tableau | l’objet copié est nommé ; 200 copies sur 10 000 objets restent sous une seconde |
+| La recherche d’une copie parcourait tout le tableau | l’objet copié est nommé ; sur un tableau de 10 000 objets, une copie coûte autant qu’une création ordinaire |
 | Le rôle survivait à un retrait direct (droit maintenu par un groupe) ou à deux transmissions faites par la version précédente | rôle effacé avec l’accès direct ; désignation liée à son propriétaire |
 | Un animateur en retard arrêtait le minuteur ou la question d’un autre | jeton du minuteur et identifiant de la question, facultatifs pour une page ancienne |
 | La version précédente rouvrait les images quand seules les icônes étaient masquées | colonne fermée dès qu’un outil du groupe est masqué |
@@ -157,6 +159,8 @@ Mêmes relecteurs, 22 décembre 2026, en lecture seule. Aucun point bloquant ; o
 | Le réglage des outils et les commandes refusées échappaient à la cadence | 60 par dix secondes, refus compris |
 | Des commandes restaient proposées sans leur outil : croquis, liaison prolongée, regroupements, cartes du Kanban, maquettes | elles disparaissent avec lui |
 
+Seconde passe de sécurité après ces corrections : aucun point bloquant ni important, huit points mineurs. Six sont corrigés ou couverts par un nouvel essai : conduite des groupes relue en base, rassemblement après un retrait, dessin copié avec un autre tracé, regroupement refusé sans le plan, fenêtre « Quitter » face à un serveur ancien ou à un accès retiré, ordre de présentation ouvert aux éditeurs. Un tenait à la rédaction de l’ADR sur la transmission du tableau. Le dernier est accepté et écrit dans l’ADR : une manche privée ouverte avant la mise à jour par un simple éditeur.
+
 ### Décisions prises en autonomie
 
 | Choix | Autres options | Raison | Revenir en arrière |
@@ -166,7 +170,8 @@ Mêmes relecteurs, 22 décembre 2026, en lecture seule. Aucun point bloquant ; o
 | Lancer et régler le mode privé, rassembler, laser et modifier le plan sont réservés aux animateurs (décision A-007 de la session parente) | les laisser à tout éditeur, comme avant ce lot | règle de l’aide de Mural ; le propriétaire demande la même fonction avec le même résultat. Un éditeur perd ces commandes tant que le propriétaire ne l’a pas désigné | annuler le commit `7e0a3db0`, ou un seul contrôle par commande |
 | Le menu « Animer » disparaît pour qui n’anime pas ; « Atelier », dans le menu du titre, garde résultats, question, activités, groupes et présentation commune | tout laisser dans « Animer », avec des commandes grisées | comme Mural, sans fermer ce qui reste ouvert à tous | rendre « Animer » visible à tous dans `src/App.tsx` |
 | Qui a lancé une manche privée ne la conduit plus s’il n’anime pas ; une manche ouverte avant la mise à jour par un simple éditeur se termine par le propriétaire ou un animateur | lui laisser sa manche | un rôle retiré doit s’arrêter à la commande suivante | rétablir l’auteur de la manche dans `moderator`, `server/private-workshop.mjs` |
-| Le propriétaire et l’animateur peuvent toujours inviter une seule personne sur leur vue ; un éditeur aussi | réserver aussi cette invitation | l’aide de Mural ne limite que le rassemblement de tous | un contrôle dans `requestFocus`, `server/live.mjs` |
+| Un éditeur propose sa vue, à tous ou à une personne ; seul un animateur amène, retient la vue ou masque les curseurs. Le lot 08 a écrit ces commandes pour le propriétaire ; ce lot les ouvre à l’animateur | les garder au propriétaire | règle de l’aide de Mural | `requireAnimator` dans `server/follow-control.mjs` |
+| L’ordre des zones présentées suit la règle du plan | le laisser aux éditeurs | écarter une zone change ce que la prochaine présentation montre ; un éditeur pouvait même la vider | contrôle dans `server/presentation-sequence.mjs`, `facilitating` de la fenêtre « Ordre de présentation » dans `src/App.tsx` |
 | Un croquis dans un post-it suit la case « Dessiner » ; les composants de maquette suivent « Formes et connecteurs » | les rattacher à « Post-it » et « Autres contenus » | c’est le même geste et le même objet que l’outil retiré | `creationTools` dans `server/participant-tools.mjs`, `wireframeChoices` dans `src/App.tsx` |
 | Annuler une conversion et doubler une grille restent permis quand leur outil est retiré | les refuser comme une création | le serveur vérifie lui-même la preuve de l’opération d’origine ; rien de nouveau n’entre | retirer `verifiedRepeat` dans `server/store.mjs` |
 | Copie à l’identique permise pour un outil masqué | tout refuser | c’est ce que fait Mural ; la copie n’ajoute aucun contenu nouveau | retirer l’exception dans `server/workshop-tools.mjs` |
@@ -179,7 +184,7 @@ Mêmes relecteurs, 22 décembre 2026, en lecture seule. Aucun point bloquant ; o
 | Régler les outils ne laisse pas de trace au journal ; désigner, retirer, partir et supprimer un vote en laissent une, dans une organisation seulement | tout tracer | un réglage d’atelier change souvent ; un tableau personnel n’a pas de journal | ajouter un type dans `server/organization-audit.mjs` |
 | Accès mixte (direct et salon) : départ refusé en entier | retirer la seule part directe | la personne croirait être partie et garderait l’accès | accepter le retrait partiel dans `membership` |
 | Le texte d’un objet refusé revient dans une fenêtre, à copier | le perdre ; garder l’objet en local | un outil retiré pendant la saisie ne doit rien faire perdre | retirer `RefusedText` : le message seul reste |
-| Le rôle se donne à trois endroits : avatar, liste des personnes, « Partager » | un seul endroit | Mural le propose dans la liste des personnes ; les personnes hors ligne ne sont que dans « Partager » | retirer `MemberRole` de l’une des listes |
+| Le rôle se donne à trois endroits : avatar, volet « Personnes », « Partager » | un seul endroit | Mural le propose dans la liste des personnes ; les personnes hors ligne ne sont que dans « Partager » | retirer « Peut animer » de `PeoplePanel` ou du menu de l’avatar |
 | Une forme copiée d’un autre tableau reste refusée quand « Formes et connecteurs » est retiré | la laisser entrer | elle n’est pas déjà sur ce tableau ; ce serait un outil de création | élargir le contrôle dans `server/workshop-tools.mjs` |
 
 ### Preuve de la bascule et du retour

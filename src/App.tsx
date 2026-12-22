@@ -17367,7 +17367,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {noteFrame && <Dialog title="Notes du présentateur" icon="note" restoreFocus={presenterNotesTrigger.current} onClose={() => setDialog(null)}>{renderPresenterNotes(noteFrame)}</Dialog>}
     {dialog === 'presentation-sequence' && <Dialog title="Ordre de présentation" icon="layers" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {sequenceError && <p className="form-error" role="alert">{sequenceError} <button type="button" className="text-button" onClick={() => setSequenceRefresh(value => value + 1)}>Réessayer</button></p>}
-      {presentationSequence && PresentationSequenceEditor ? <PresentationSequenceEditor frames={presentationFrames} sequence={presentationSequence} canEdit={canEdit && status === 'live'} save={savePresentationSequence}/>
+      {presentationSequence && PresentationSequenceEditor ? <PresentationSequenceEditor frames={presentationFrames} sequence={presentationSequence} canEdit={canEdit && facilitating && status === 'live'} save={savePresentationSequence}/>
         : sequenceEditorLoadError ? <p className="form-error" role="alert">L’éditeur de présentation n’a pas pu être chargé.</p>
           : !sequenceError && <p className="muted" role="status">Chargement de l’ordre de présentation…</p>}
     </Dialog>}

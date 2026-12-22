@@ -258,7 +258,7 @@ test('putting back a deleted object never opens a hidden tool', async t => {
   await f.refuses(f.live.editor, copyOf(note), 'délai écoulé, journal pas encore vidé');
 });
 
-test('two hundred copies stay cheap on a crowded board', async t => {
+test('copying stays cheap on a crowded board', async t => {
   const f = await limited(t);
   const insert = f.db.prepare('INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, 0)');
   f.db.exec('BEGIN');
@@ -268,11 +268,22 @@ test('two hundred copies stay cheap on a crowded board', async t => {
   }
   f.db.exec('COMMIT');
   await f.hide(['sticky']);
-  const copies = source => Array.from({ length: 200 }, () => creation(boardObject('sticky', { text: '' }), copyOperationId(source, randomUUID())));
-  const started = performance.now();
-  const reply = await f.batch(copies('n9999'));
-  assert.equal(reply.type, 'op', reply.code);
-  assert.ok(performance.now() - started < 2_500, 'une lecture par copie, pas un parcours du tableau');
+  // Le plus rapide de trois lots, face à des créations ordinaires de la même personne : la mesure ne dépend pas de la machine.
+  const fastest = async next => {
+    const durations = [];
+    for (let round = 0; round < 3; round += 1) {
+      const operations = Array.from({ length: 50 }, next);
+      const started = performance.now();
+      const reply = await f.batch(operations);
+      durations.push(performance.now() - started);
+      assert.equal(reply.type, 'op', reply.code);
+    }
+    return Math.min(...durations);
+  };
+  const ordinary = await fastest(() => creation(boardObject('text', { text: 'Titre' })));
+  const copies = await fastest(() => creation(boardObject('sticky', { text: '' }), copyOperationId('n9999', randomUUID())));
+  assert.ok(copies < 6 * ordinary, `une lecture par copie, pas un parcours du tableau : ${copies.toFixed(0)} ms contre ${ordinary.toFixed(0)} ms`);
+  t.diagnostic(`copies ${copies.toFixed(0)} ms, créations ordinaires ${ordinary.toFixed(0)} ms`);
 });
 
 test('older pages keep their three boxes without reopening a tool', async t => {

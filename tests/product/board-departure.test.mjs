@@ -6,7 +6,8 @@ import { request } from './support.mjs';
 import { boardObject, boardWithRoles, creation } from '../support/board-roles.mjs';
 
 const leave = (f, person, headers) => f.call(person, '/membership', 'DELETE', undefined, headers);
-const boards = async (f, person) => (await request(f.url, '/api/boards', { cookie: person.cookie })).data.boards.map(({ id }) => id);
+const library = async (f, person) => (await request(f.url, '/api/boards', { cookie: person.cookie })).data;
+const boards = async (f, person) => (await library(f, person)).boards.map(({ id }) => id);
 
 test('each member leaves alone, the owner stays, and a stranger learns nothing', async t => {
   const f = await boardWithRoles(t);
@@ -14,6 +15,7 @@ test('each member leaves alone, the owner stays, and a stranger learns nothing',
   const { reason, ...state } = (await f.call(f.owner, '/membership')).data;
   assert.deepEqual(state, { role: 'owner', canLeave: false });
   assert.match(reason, /Transmettez-le ou archivez-le/, 'la page dit quoi faire à la place');
+  assert.equal((await library(f, f.viewer)).boardDeparture, true, 'l’accueil sait que ce serveur accepte un départ');
   const refused = await leave(f, f.owner);
   assert.equal(refused.status, 409);
   assert.equal(refused.data.code, 'board_owner_departure');

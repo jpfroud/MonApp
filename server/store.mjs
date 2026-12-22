@@ -4857,7 +4857,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const startViews = createStartViews(db, { requireBoard: requireBoardWithSso, transaction, recordBoardEvent });
   const presenterNotes = createPresenterNotes(db, { requireBoard: requireBoardWithSso, transaction, now: deletedObjects.now });
-  const presentationSequences = createPresentationSequences(db, { requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, transaction });
+  const presentationSequences = createPresentationSequences(db, { requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso,
+    canFacilitate: facilitation.canFacilitate, transaction });
   const presentationOutline = createPresentationOutline(db, {
     transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, replicationRestricted,
     canFacilitate: facilitation.canFacilitate,
