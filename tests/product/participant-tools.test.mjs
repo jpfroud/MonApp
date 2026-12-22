@@ -4,21 +4,21 @@ import { test } from 'node:test';
 import { blankBoardChart, encodeBoardChart } from '../../server/board-chart.mjs';
 import { blankBoardDocument, encodeBoardDocument } from '../../server/board-document.mjs';
 import { copyOperationId, copySourceId, creationTool, participantTools, repeatsObject } from '../../server/participant-tools.mjs';
-import { decodePictogram } from '../../server/pictogram-png.mjs';
-import { pictogramById, pictogramUrl } from '../../src/pictograms.ts';
+import { isPictogram } from '../../server/pictogram-png.mjs';
 import { boardObject, boardWithRoles, creation } from '../support/board-roles.mjs';
+import { firstIcon, libraryIcon } from '../support/icons.mjs';
 import { gridBoard, ids, place, sticky } from './grid-board-support.mjs';
 import { request } from './support.mjs';
 
 const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const otherPicture = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-const icon = pictogramUrl(pictogramById('lightbulb') ?? pictogramById('lamp'), '#243e52');
+const icon = firstIcon('lightbulb', '#243e52');
 const pen = { points: [{ x: 0, y: 0 }, { x: 200, y: 140 }], strokeWidth: 4 };
 const samples = {
   sticky: [['sticky', { text: 'Idée' }]],
   text: [['text', { text: 'Titre' }]],
   shapes: [['rect'], ['ellipse'], ['line'], ['arrow'], ['connector']],
-  icons: [['image', { url: icon }]],
+  icons: [['image', { url: icon }], ['image', { url: libraryIcon('rocket', '#243e52') }]],
   images: [['image', { url: picture }]],
   mindMaps: [['rect', { text: 'Idée centrale', mindMapParentId: null }]],
   tables: [['frame', { text: 'Zone' }], ['table', { text: 'A\tB\n1\t2' }]],
@@ -70,13 +70,13 @@ test('every object of the bar belongs to one tool', () => {
   assert.deepEqual(Object.keys(samples), [...participantTools]);
   for (const [tool, objects] of Object.entries(samples)) {
     for (const [type, fields] of objects) {
-      assert.equal(creationTool(boardObject(type, fields), decodePictogram), tool, type);
+      assert.equal(creationTool(boardObject(type, fields), isPictogram), tool, type);
       assert.equal(creationTool(boardObject(type, fields)), tool, `${type}, sans relire le dessin`);
     }
   }
   // L’en-tête d’une icône ne suffit pas au serveur.
   const forged = boardObject('image', { url: `${icon.slice(0, 120)}${'A'.repeat(200)}` });
-  assert.deepEqual([creationTool(forged), creationTool(forged, decodePictogram)], ['icons', 'images']);
+  assert.deepEqual([creationTool(forged), creationTool(forged, isPictogram)], ['icons', 'images']);
   const id = randomUUID();
   assert.equal(copySourceId(copyOperationId('note-1', id)), 'note-1');
   assert.equal(copySourceId(id), undefined);

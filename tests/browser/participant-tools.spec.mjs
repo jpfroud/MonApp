@@ -147,6 +147,7 @@ test('the saved contents leave the bar with their own box, and what is already p
     await hide('library');
     await expect(entry).toHaveCount(0);
     await expect(panel).toHaveCount(0);
+    await expect(guest.getByText(retired, { exact: true })).toBeVisible();
 
     await hide();
     await entry.click();
@@ -160,7 +161,6 @@ test('the saved contents leave the bar with their own box, and what is already p
     await redoReady(guest);
     await button(guest, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(texts).toEqual(['Bonjour']);
-    await expect(guest.getByText(retired, { exact: true })).toHaveCount(0);
   });
 });
 

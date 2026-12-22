@@ -342,8 +342,9 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
      */
     requireOperation(boardId, userId, operation, { verifiedRepeat = false, revealed = false, usedTools } = {}) {
       const created = createdObject(boardId, operation);
-      const tool = created && toolOf(created);
-      if (!tool || !limitedMember.get(boardId, userId)) return false;
+      // Relire le dessin d’une icône a un coût : seulement pour une personne que les outils limitent.
+      const tool = created && limitedMember.get(boardId, userId) && toolOf(created);
+      if (!tool) return false;
       const state = read(boardId);
       const tools = usedTools ?? creationTools(created, tool);
       if (tools.some(id => state.hidden.includes(id)) && !verifiedRepeat && !revealed && !facilitation.isDesignated(boardId, userId)

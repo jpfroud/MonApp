@@ -1,4 +1,4 @@
-import { pictogramPrefix } from './pictogram-prefix.mjs';
+import { pictogramPrefix } from './icons/color.mjs';
 
 /** Outils que l’animation peut retirer aux participants, dans l’ordre de la barre. */
 export const participantTools = Object.freeze(

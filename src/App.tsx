@@ -33,6 +33,7 @@ import BoardToolbar, { type BoardTool } from './board-shell/BoardToolbar';
 import DrawBar from './board-shell/DrawBar';
 import { emojiImage } from './board-shell/emojis';
 import IconsPanel, { PictogramColors, type PictogramChoice } from './board-shell/IconsPanel';
+import { namesItsIcon, pictogramPrefix } from '../server/icons/color.mjs';
 import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
 import NavigationBar from './board-shell/NavigationBar';
 import ActionsPanel, { type PanelAction } from './board-shell/PanelActions';
@@ -2322,6 +2323,7 @@ interface SyncState {
   facilitation: boolean;
   imageSizeBatches: boolean;
   pictogramColors: boolean;
+  iconLibrary: boolean;
   pictogramSeries: Map<string, PictogramSeries>;
   layerStepBatches: boolean;
   stickyClearBatches: boolean;
@@ -4263,7 +4265,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     presentationOutlineParagraphFocus: false, presentationOutlineFrameFocus: false, presentationOutlineFrameVeil: false,
     stickySketches: false, stickySketchClipboard: false, contentLibrary: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false, selectionLockBatches: false, facilitatorLockBatches: false, parentAreas: false, parentAreaOutline: false,
-    pictogramColors: false, pictogramSeries: new Map(),
+    pictogramColors: false, iconLibrary: false, pictogramSeries: new Map(),
     stickyUnlockAll: false, facilitation: Boolean(initialSnapshot.facilitation), imageSizeBatches: false, layerStepBatches: false, stickyClearBatches: false, stickyStyleBatches: false, tableIndependentCopies: false, tableIndependentCopyBatches: false,
     objectTypeConversions: false,
     objectShapeConversions: false,
@@ -6048,10 +6050,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.facilitation = data.facilitation === true;
             state.imageSizeBatches = data.imageSizeBatches === true;
             state.pictogramColors = data.pictogramColors === true;
+            state.iconLibrary = data.iconLibrary === true;
             state.pictogramSeries.clear();
-            if (!state.pictogramColors) {
-              setUndoHistory(entries => entries.filter(entry => !entry.pictogramSeries));
-              setRedoHistory(entries => entries.filter(entry => !entry.pictogramSeries));
+            if (!state.pictogramColors || !state.iconLibrary) {
+              // Un serveur plus ancien ne recolore que les 81 premières icônes, ou aucune.
+              const supported = ({ pictogramSeries, undo: [step] }: HistoryEntry) => !pictogramSeries
+                || data.pictogramColors === true && step.kind === 'update' && !namesItsIcon(step.patch.url ?? '');
+              setUndoHistory(entries => entries.filter(supported));
+              setRedoHistory(entries => entries.filter(supported));
             }
             state.layerStepBatches = data.layerStepBatches === true;
             state.tableIndependentCopies = data.tableIndependentCopies === true;
@@ -12047,7 +12053,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!canvasToolAllowed(hiddenFromMe, chosenTool)) setTool('select');
   }, [canEdit, canLaser, chosenTool, dialog, hiddenFromMe]);
   useEffect(() => {
-    if (chosenToolPanel && chosenToolPanel !== 'more' && hiddenFromMe.includes(chosenToolPanel)) setToolPanel(null);
+    if (chosenToolPanel && chosenToolPanel !== 'more' && hiddenFromMe.includes(chosenToolPanel)) {
+      setToolPanel(null);
+      setNotice(workshopToolUnavailable);
+    }
     if (dialog === 'excel-grid' && (hiddenFromMe.includes('import') || hiddenFromMe.includes('tables'))) setDialog(null);
   }, [chosenToolPanel, dialog, hiddenFromMe]);
 
@@ -14646,8 +14655,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!toolPanel || !focusToolPanel.current) return;
     focusToolPanel.current = false;
     // Le contenu d’abord : le bouton de fermeture le précède dans le document.
+    // Au doigt, la recherche est laissée de côté : le clavier de l’écran s’ouvrirait par-dessus le contenu.
     const host = toolPanelHost.current;
-    (host?.querySelector<HTMLElement>('.tool-panel__body button:enabled') ?? host?.querySelector<HTMLElement>('.tool-panel button:enabled'))?.focus({ preventScroll: true });
+    const search = matchMedia('(pointer: coarse)').matches ? null : host?.querySelector<HTMLElement>('.tool-panel__search input');
+    (host?.querySelector<HTMLElement>('.tool-panel__body button:enabled') ?? search
+      ?? host?.querySelector<HTMLElement>('.tool-panel button:enabled'))?.focus({ preventScroll: true });
   }, [toolPanel]);
 
   const closeToolPanel = useCallback((restoreFocus = false) => {
@@ -15927,7 +15939,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const toolbarReactionSource = confirmedProjectedObject(sync, toolbarReactionNote);
   const cropToolbarImage = canCropImage(selected) ? selected : undefined;
   const pictogramTarget = cropToolbarImage && canRecolorPictogram(cropToolbarImage)
-    && cropToolbarImage.url.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0') ? cropToolbarImage : undefined;
+    && cropToolbarImage.url.startsWith(pictogramPrefix) ? cropToolbarImage : undefined;
   const labelEditingAvailable = status === 'live' && sync.ready && sync.writeAllowed && socket.current?.readyState === WebSocket.OPEN;
 
   /** Recalcule un libellé entier depuis son dernier état confirmé ; les demandes successives s’exécutent dans l’ordre. */
@@ -16117,7 +16129,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function imageControls(image: BoardObject) {
     return <BarGroup>
-      {pictogramTarget && <PictogramColors key={pictogramTarget.id} target={pictogramTarget} apply={next => recolorPictogram(pictogramTarget, next)}/>}
+      {pictogramTarget && <PictogramColors key={pictogramTarget.id} target={pictogramTarget} library={sync.iconLibrary} apply={next => recolorPictogram(pictogramTarget, next)}/>}
       {cropToolbarImage && <BarAction ref={cropButton} label="Recadrer l’image" icon={<Crop size={17} aria-hidden="true"/>} expanded={dialog === 'image-crop'}
         run={() => void openImageCrop(cropToolbarImage, cropButton.current ?? undefined)}/>}
       {quickDestinationTarget?.id === image.id && <BarAction label={image.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'} expanded={false}
@@ -18112,6 +18124,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setPlacingNote(null);
         setTool('select');
         toolPanelTrigger.current = null;
+        focusToolPanel.current = toolPanelsAvailable && toolPanel !== 'icons';
         setToolPanel('icons');
       } }] : []),
       ...(canEdit && workshopImagesAllowed ? [{ icon: 'rectangle' as const, label: 'Importer une image', action: () => chooseLocalImage() }] : []),
