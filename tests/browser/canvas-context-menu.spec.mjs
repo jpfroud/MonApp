@@ -804,6 +804,8 @@ test('adding a heading from the background menu opens native text at the pointer
     await editor.press('Control+Enter');
     await expect.poll(async () => (await snapshot(page, boardId)).objects)
       .toMatchObject([{ type: 'text', text: 'Préparer la revue', fontSize: 30, fontWeight: 'bold' }]);
+    // La hauteur suit le texte dans une seconde écriture.
+    await expect(page.locator('#connection-status')).toHaveText('En direct');
     const [title] = (await snapshot(page, boardId)).objects;
     expect(Math.abs(title.x - point.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(title.y - point.y)).toBeLessThanOrEqual(1);
