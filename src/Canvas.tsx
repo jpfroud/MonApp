@@ -4696,7 +4696,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       stopCameraMotion();
       return { ...toScreen(corner, camera), width: w * camera.zoom, height: h * camera.zoom };
     }
+    // Un premier objet ne doit pas recentrer la vue sous le pointeur qui vient de le déposer.
+    const viewed = initialViewEstablished.current;
+    initialViewEstablished.current = true;
     if (create(corner)) manualNavigation();
+    else initialViewEstablished.current = viewed;
   }
 
   function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean) {
@@ -7046,6 +7050,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       moveLineEnd(action, point, event.shiftKey);
       if (pointInCanvas(action.end)) {
         current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: line.id, patch: lineEndPatch(line, action) });
+        current.current.onMoveFinished?.();
       }
       return;
     }

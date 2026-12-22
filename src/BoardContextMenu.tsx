@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { usePressAction } from './use-press-action';
 import './board-context-menu.css';
@@ -7,6 +7,8 @@ type MenuItem = {
   label: string;
   icon: ReactNode;
   captureOnPress?: boolean;
+  /** La commande a disparu pendant l’appui : le geste est abandonné, il faut le dire. */
+  interrupted?: () => void;
   danger?: boolean;
   group?: string;
   checked?: boolean;
@@ -20,6 +22,7 @@ type BoardContextMenuPosition = { x: number; y: number; anchor?: undefined }
   | { anchor: HTMLButtonElement; x?: undefined; y?: undefined };
 
 const margin = 8;
+const PressContext = createContext<RefObject<{ button: HTMLButtonElement; interrupted: () => void } | null> | null>(null);
 const menuInitial = (label: string) => label.trimStart().normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase('fr').at(0);
 const clamp = (value: number, size: number, limit: number) => Math.max(margin, Math.min(value, limit - size - margin));
 
@@ -83,6 +86,7 @@ function groupActions(actions: BoardContextAction[]) {
 
 function MenuItems({ actions, finish }: { actions: BoardContextAction[]; finish: () => void }) {
   const bindPress = usePressAction();
+  const pressed = useContext(PressContext);
   const [open, setOpen] = useState<{ label: string; focus: boolean }>();
   const hover = useRef(0);
   const triggers = useRef(new Map<string, HTMLButtonElement>());
@@ -129,10 +133,15 @@ function MenuItems({ actions, finish }: { actions: BoardContextAction[]; finish:
           hold={() => window.clearTimeout(hover.current)} back={() => closeSubmenu(action.label)} finish={finish}/>}
       </Fragment>;
       const run = () => { finish(); action.run(); };
+      const press: ReturnType<typeof bindPress> = action.captureOnPress ? bindPress(run) : { onClick: run };
+      const { interrupted } = action;
       return <button key={action.label} {...common}
         role={action.checked === undefined ? 'menuitem' : action.checkType === 'checkbox' ? 'menuitemcheckbox' : 'menuitemradio'}
         aria-keyshortcuts={action.shortcut} data-shortcut={action.shortcut ? shortcutLabel(action.shortcut) : undefined}
-        aria-checked={action.checked} {...(action.captureOnPress ? bindPress(run) : { onClick: run })}>{content}</button>;
+        aria-checked={action.checked} {...press} onPointerDown={event => {
+          press.onPointerDown?.(event);
+          if (pressed) pressed.current = interrupted && event.isPrimary && event.button === 0 ? { button: event.currentTarget, interrupted } : null;
+        }}>{content}</button>;
     });
     // An unrelated section may disappear while an action is capturing the pointer. Keep its DOM identity.
     const sectionKey = JSON.stringify([group ?? null, occurrence]);
@@ -202,6 +211,7 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', label
   close: (restoreFocus: boolean) => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
+  const pressed = useRef<{ button: HTMLButtonElement; interrupted: () => void } | null>(null);
   const previewId = useId();
   const actionLabels = actions.map(action => `${action.group ?? ''}|${action.label}`).join('\n');
 
@@ -232,6 +242,20 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', label
       (checkedItem ?? element.querySelector<HTMLButtonElement>('button:enabled'))?.focus({ preventScroll: true });
     }
   }, [x, y, anchor, align, label, preview, actionLabels, focusChecked]);
+
+  useEffect(() => {
+    const release = (event: PointerEvent) => {
+      const press = pressed.current;
+      pressed.current = null;
+      if (event.type === 'pointerup' && press && !press.button.isConnected) press.interrupted();
+    };
+    document.addEventListener('pointerup', release);
+    document.addEventListener('pointercancel', release);
+    return () => {
+      document.removeEventListener('pointerup', release);
+      document.removeEventListener('pointercancel', release);
+    };
+  }, []);
 
   useEffect(() => {
     const dismissOutside = (event: PointerEvent) => {
@@ -273,6 +297,6 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', label
     }} onContextMenu={event => event.preventDefault()}>
     {preview && <div id={previewId} className="board-context-menu__preview">{preview}</div>}
     {header}
-    <MenuItems actions={actions} finish={() => close(true)}/>
+    <PressContext value={pressed}><MenuItems actions={actions} finish={() => close(true)}/></PressContext>
   </div>, container);
 }

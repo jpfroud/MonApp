@@ -63,10 +63,12 @@ export function IconButton({ icon, label, onClick, active, disabled, ref, classN
   return <button ref={ref} type="button" className={`icon-button ${active ? 'is-active' : ''} ${className}`} title={label} aria-label={label} aria-pressed={active} disabled={disabled} onClick={onClick}><Icon name={icon}/></button>;
 }
 
+/** `decorative` : le nom est annoncé à côté ; les initiales sont alors peintes, pas ajoutées au texte. */
 export function Avatar({ name, color, small = false, decorative = false }: { name: string; color?: string; small?: boolean; decorative?: boolean }) {
   const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]?.toLocaleUpperCase()).join('') || '?';
   return <span className={`avatar${small ? ' avatar-small' : ''}`} style={color ? { '--avatar-color': color } as CSSProperties : undefined}
-    title={decorative ? undefined : name} aria-label={decorative ? undefined : name} aria-hidden={decorative || undefined}>{initials}</span>;
+    title={decorative ? undefined : name} aria-label={decorative ? undefined : name} aria-hidden={decorative || undefined}
+    data-initials={decorative ? initials : undefined}>{!decorative && initials}</span>;
 }
 
 export function Dialog({ title, icon, onClose, dismissible = true, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
