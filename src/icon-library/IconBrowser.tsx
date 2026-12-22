@@ -9,7 +9,6 @@ import { commonIcons, iconCategories, type LibraryIcon } from './catalog';
 import { iconPath, loadedPaths, loadPaths, onPathsLoaded } from './paths';
 import { prepareSearch, searchIcons } from './search';
 import { useIconDrag } from './use-icon-drag';
-import './icon-browser.css';
 
 export type PictogramChoice = { url: string; label: string };
 /** Ce que le champ de recherche commande à la liste. */
@@ -110,7 +109,7 @@ export default function IconBrowser({ query, color, place, surface, ref }: {
           {open.includes(id) && <IconGrid label={label} icons={icons} held={held} handlers={handlers}/>}
         </details>)}
       </>}
-      {incomplete && <p className="tool-panel__empty" role="status">Des icônes n’ont pas pu être chargées. Rouvrez le panneau.</p>}
+      {incomplete && <p className="tool-panel__empty" role="status">Des icônes n’ont pas pu être chargées. Rouvrez le panneau ou rechargez la page.</p>}
     </div>
     <span className="sr-only" role="status">{!found?.icons.length ? ''
       : `${found.near ? 'Aucune icône ne réunit tous ces mots. ' : ''}${found.icons.length === 1 ? '1 résultat' : found.icons.length + ' résultats'}`}</span>

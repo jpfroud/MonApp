@@ -1,5 +1,7 @@
 # Chercher, déposer et colorer des pictogrammes
 
+> Le [lot 21](../018-experience-mural/lots/21-icones.md) a remplacé la liste de 81 icônes (PI1) par une bibliothèque classée par catégories. PI2 à PI5 restent vrais.
+
 ## Parcours et critères
 
 La [référence Mural](https://support.mural.co/s/article/add-icons) décrit la recherche, le clic ou le dépôt d’une icône et le choix de sa couleur. Un membre éditeur veut signaler une idée ou un risque sur le tableau sans choisir de fichier externe.

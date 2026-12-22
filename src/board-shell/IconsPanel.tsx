@@ -77,6 +77,6 @@ export default function IconsPanel({ place, surface, close }: {
     <Swatches color={color} change={setColor}/>
     {IconBrowser ? <IconBrowser ref={list} query={query} color={color} place={place} surface={surface}/>
       : <div className="tool-panel__body"><p className="tool-panel__empty" role="status">
-        {IconBrowser === null ? 'Catalogue indisponible. Rouvrez les icônes.' : 'Chargement…'}</p></div>}
+        {IconBrowser === null ? 'Catalogue indisponible. Rouvrez les icônes ou rechargez la page.' : 'Chargement…'}</p></div>}
   </ToolPanel>;
 }

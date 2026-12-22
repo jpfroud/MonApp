@@ -140,6 +140,21 @@ test('un tableau de quatre-vingt-dix icônes différentes charge chaque image un
   expect(await loaded()).toEqual([90, 90]);
 });
 
+test('sans réseau, le panneau et une catégorie disent ce qui manque', async ({ page, context }) => {
+  await open(page);
+  await context.setOffline(true);
+  await button(page, 'Icônes').click();
+  await expect(panel(page)).toContainText('Catalogue indisponible.');
+  await context.setOffline(false);
+  await page.reload();
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await show(page);
+  await context.setOffline(true);
+  await category(page, 'Transports').click();
+  await expect(panel(page)).toContainText('Des icônes n’ont pas pu être chargées.');
+  await context.setOffline(false);
+});
+
 test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet de glisser', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 390, height: 844 } });
   try {
