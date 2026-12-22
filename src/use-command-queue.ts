@@ -1,0 +1,41 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react';
+import { CommandQueue, type CommandEnvironment, type DropReason, type QueuedCommand } from './command-queue';
+
+export const dropNotices: Record<DropReason, string> = {
+  late: 'Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.',
+  selection: 'Commande non appliquée : la sélection a changé entre-temps.',
+  context: 'Commande non appliquée : l’accès ou le mode du tableau a changé entre-temps.',
+  object: 'Commande non appliquée : une autre personne a modifié cet objet entre-temps.',
+  refused: 'Annulation sans effet : l’action visée n’a pas été enregistrée.',
+};
+
+/** Une file par tableau ouvert. Elle lit l’environnement du dernier rendu affiché, et avance après chacun. */
+export function useCommandQueue(environment: CommandEnvironment) {
+  const [queue] = useState(() => new CommandQueue(environment));
+  useLayoutEffect(() => { queue.environment = environment; });
+  useSyncExternalStore(queue.subscribe, () => queue.version);
+  useEffect(() => { queue.advance(); });
+  useEffect(() => () => queue.dispose(), [queue]);
+  return queue;
+}
+
+/** Commande qui passe par la file, et part avec la fonction du dernier rendu affiché. */
+export function useQueued<Args extends unknown[]>(queue: CommandQueue, run: (...args: Args) => unknown,
+  rule: (...args: Args) => Omit<QueuedCommand, 'run'>) {
+  const latest = useRef({ run, rule });
+  useLayoutEffect(() => { latest.current = { run, rule }; });
+  return useCallback((...args: Args) => {
+    queue.request({ ...latest.current.rule(...args), run: () => { latest.current.run(...args); } });
+  }, [queue]);
+}
+
+/** État dont on sait s’il est déjà affiché : entre un changement et son rendu, une commande partirait de l’ancienne valeur. */
+export function useShownState<T>(initial: T) {
+  const [{ value, change }, set] = useState({ value: initial, change: 0 });
+  const last = useRef(0);
+  const update = useCallback((next: SetStateAction<T>) => {
+    const change = ++last.current;
+    set(current => ({ value: next instanceof Function ? next(current.value) : next, change }));
+  }, []);
+  return [value, update, () => last.current === change] as const;
+}

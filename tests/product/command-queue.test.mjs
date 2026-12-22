@@ -258,6 +258,48 @@ test('ce qui naît pendant un changement en plusieurs écritures garde sa place,
   }
 });
 
+test('une action suivie qui en lance une autre, suivie aussi, ne compte que pour une', () => {
+  const { queue, state, move, undo } = board();
+  move('a', 1);
+  pass(300);
+  // Un réglage de texte attend, puis passe par l’écriture commune du texte, qui attend encore.
+  const outer = queue.begin();
+  undo();
+  undo();
+  let inner;
+  setTimeout(() => {
+    outer.write(() => { inner = queue.begin(); });
+    outer.done();
+    setTimeout(() => {
+      inner.write(() => { state.places.b += 7; state.undo = [...state.undo, { order: ++state.order, id: 'b', step: 7, action: 7 }]; });
+      inner.done();
+      inner.done();
+    }, 100);
+  }, 100);
+  pass(150);
+  assert.equal(queue.open, true);
+  assert.equal(queue.size, 2);
+  pass(1000);
+  assert.deepEqual(state.places, { a: 0, b: 0, c: 0 });
+  assert.deepEqual(state.reports, []);
+});
+
+test('une action suivie qui n’avait rien à changer ne prend pas la place de la précédente', async () => {
+  const { queue, state, move, undo } = board();
+  move('a', 1);
+  pass(300);
+  let finish;
+  const validate = queue.track(async action => { await new Promise(resolve => { finish = resolve; }); action.done(true); });
+  const validated = validate();
+  undo();
+  assert.equal(queue.size, 1);
+  finish();
+  await validated;
+  pass(1000);
+  assert.equal(state.places.a, 0);
+  assert.deepEqual(state.reports, []);
+});
+
 test('un rétablissement privé de sa pile par une création ne touche à rien, et le dit', () => {
   const { create, move, redo, state, undo } = board();
   move('a', 1);

@@ -30,8 +30,8 @@ export type QueuedCommand = {
 export type OpenAction = {
   /** Les numéros pris pendant cet appel sont ceux de l’action. */
   write: <T>(write: () => T) => T;
-  /** Terminée, réussie ou non. */
-  done: () => void;
+  /** Terminée, réussie ou non. `nothing` : il n’y avait rien à changer, elle ne compte donc pas. */
+  done: (nothing?: boolean) => void;
 };
 
 export type CommandEnvironment = {
@@ -88,16 +88,20 @@ export class CommandQueue {
   #rank = 0;
   /** Numéros déjà rattachés à une action. */
   #seen = 0;
-  /** Actions suivies par `begin`, pas encore terminées. */
-  #open = new Set<Action>();
+  /** Actions suivies par `begin` et pas encore terminées, avec le nombre de suivis ouverts. */
+  #open = new Map<Action, number>();
   /** Commande en train de partir. */
   #running?: Held;
+  /** Action suivie en train d’écrire. */
+  #writing?: Action;
   #expiry?: ReturnType<typeof setTimeout>;
   #poll?: ReturnType<typeof setInterval>;
   #listeners = new Set<() => void>();
-  readonly #environment: CommandEnvironment;
+  /** Change à chaque commande retenue, partie ou abandonnée. */
+  version = 0;
+  environment: CommandEnvironment;
 
-  constructor(environment: CommandEnvironment) { this.#environment = environment; }
+  constructor(environment: CommandEnvironment) { this.environment = environment; }
 
   /** Nombre de commandes retenues ; l’ouverture d’un panneau n’en est pas une. */
   get size() { return this.#held.length; }
@@ -120,15 +124,15 @@ export class CommandQueue {
   /** Agit tout de suite si l’état le permet et que rien n’attend ; sinon prend rang. */
   request(command: QueuedCommand) {
     // Une commande lancée par une autre en fait partie.
-    if (this.#running) { command.run(this.#top()); return; }
+    if (this.#running || this.#writing) { command.run(this.#top()); return; }
     this.#observe();
     const last = this.#held.at(-1);
     if (last && command.joins?.(last)) return;
-    const held: Held = { ...command, at: ++this.#rank, orders: [], context: this.#environment.context(), later: new Set() };
+    const held: Held = { ...command, at: ++this.#rank, orders: [], context: this.environment.context(), later: new Set() };
     const view = command.kind === 'view';
     if (!view) this.#actions.push(held);
     const step = command.kind === 'undo' ? this.#top() : 0;
-    if ((view || !last) && this.#environment.fresh() && command.ready(step)) {
+    if ((view || !last) && this.environment.fresh() && command.ready(step)) {
       this.#start(held, step);
       return;
     }
@@ -144,22 +148,44 @@ export class CommandQueue {
     if (action) action.failedAt ??= ++this.#rank;
   }
 
-  /** Suit une action qui prendra son numéro plus tard : la commande en train de partir, sinon une action qui n’attend pas la file. */
+  /**
+   * Suit une action qui prendra son numéro plus tard : celle qui est en train de partir ou d’écrire, sinon une action qui n’attend pas
+   * la file. À appeler dès la demande, avant toute attente.
+   */
   begin(): OpenAction {
     this.#observe();
-    const action = this.#running ?? this.#add();
-    this.#open.add(action);
+    const action = this.#writing ?? this.#running ?? this.#add();
+    this.#open.set(action, (this.#open.get(action) ?? 0) + 1);
+    let open = true;
     return {
       write: write => {
-        if (this.#running) return write();
+        if (this.#running || this.#writing) return write();
         this.#observe();
-        const result = write();
-        this.#number(action);
-        return result;
+        this.#writing = action;
+        try { return write(); }
+        finally {
+          this.#writing = undefined;
+          this.#number(action);
+        }
       },
-      done: () => {
-        if (this.#open.delete(action) && !action.orders.length) action.failedAt ??= ++this.#rank;
+      done: nothing => {
+        const others = (this.#open.get(action) ?? 0) - 1;
+        if (!open || others < 0) return;
+        open = false;
+        if (others) { this.#open.set(action, others); return; }
+        this.#open.delete(action);
+        if (action.kind === 'undo' || action.orders.length) return;
+        if (nothing) action.idle = true;
+        else action.failedAt ??= ++this.#rank;
       },
+    };
+  }
+
+  /** Suit une action asynchrone de bout en bout. */
+  track<Args extends unknown[], Result>(run: (action: OpenAction, ...args: Args) => Promise<Result>) {
+    return async (...args: Args) => {
+      const action = this.begin();
+      try { return await run(action, ...args); } finally { action.done(); }
     };
   }
 
@@ -173,15 +199,15 @@ export class CommandQueue {
     if (this.#running) return;
     this.#observe();
     for (const view of [...this.#views]) {
-      if (view.context === this.#environment.context() && !view.lost?.()) {
-        if (!this.#environment.fresh() || !view.ready(0)) continue;
+      if (view.context === this.environment.context() && !view.lost?.()) {
+        if (!this.environment.fresh() || !view.ready(0)) continue;
         this.#start(view, 0);
       }
       this.#views = this.#views.filter(held => held !== view);
       this.#changed();
     }
     for (let held = this.#held[0]; held; held = this.#held[0]) {
-      const { context, fresh, online, selection } = this.#environment;
+      const { context, fresh, online, selection } = this.environment;
       const reason = held.context !== context() ? 'context' : held.lost?.();
       if (reason) { this.#drop([held], reason); continue; }
       if (!fresh()) return;
@@ -220,7 +246,7 @@ export class CommandQueue {
   }
 
   /** Rattache à cette action les numéros apparus depuis le dernier passage. */
-  #number(action: Action, last = this.#environment.lastOrder()) {
+  #number(action: Action, last = this.environment.lastOrder()) {
     while (this.#seen < last) {
       action.orders.push(++this.#seen);
       for (const held of this.#held) if (held.at < action.at) held.later.add(this.#seen);
@@ -229,14 +255,14 @@ export class CommandQueue {
 
   /** Un numéro inconnu vient d’une action qui n’est pas passée par la file. */
   #observe() {
-    while (this.#seen < this.#environment.lastOrder()) this.#number(this.#add(), this.#seen + 1);
-    if (!this.#running && !this.#open.size && !this.#held.length && this.#environment.calm()) this.#actions = [];
+    while (this.#seen < this.environment.lastOrder()) this.#number(this.#add(), this.#seen + 1);
+    if (!this.#running && !this.#open.size && !this.#held.length && this.environment.calm()) this.#actions = [];
   }
 
-  #steps({ orders }: Action) { return this.#environment.steps().filter(order => orders.includes(order)); }
+  #steps({ orders }: Action) { return this.environment.steps().filter(order => orders.includes(order)); }
 
   /** Dernière étape, hors celles nées après la demande. */
-  #top(later?: ReadonlySet<number>) { return this.#environment.steps().filter(order => !later?.has(order)).at(-1) ?? 0; }
+  #top(later?: ReadonlySet<number>) { return this.environment.steps().filter(order => !later?.has(order)).at(-1) ?? 0; }
 
   /**
    * À son tour, une annulation défait la dernière action demandée avant elle et que rien n’a encore défaite ; un rétablissement reprend
@@ -252,12 +278,12 @@ export class CommandQueue {
     if (!aimed) return { step: 1 };
     // Une action demandée entre les deux a vidé la pile : il n’y a plus rien à rétablir.
     held.idle = before.some(action => !action.kind && action.at > aimed.at && action.failedAt === undefined);
-    const top = this.#environment.undone();
+    const top = this.environment.undone();
     return { aimed, step: held.idle || aimed.failedAt === undefined && top !== undefined && top !== aimed.undone ? 1 : 0 };
   }
 
   #start(held: Held, step: number) {
-    held.undone = this.#environment.undone();
+    held.undone = this.environment.undone();
     this.#running = held;
     try { held.run(step); } finally { this.#running = undefined; }
     this.#number(held);
@@ -267,14 +293,14 @@ export class CommandQueue {
   #drop(dropped: Held[], reason: DropReason) {
     for (const held of dropped) held.failedAt = ++this.#rank;
     this.#held = this.#held.filter(held => !dropped.includes(held));
-    this.#environment.report(reason);
+    this.environment.report(reason);
     this.#changed();
   }
 
   #watch() {
     this.#rest();
     this.#expiry = setTimeout(() => {
-      if (this.#environment.hidden?.()) { this.#watch(); return; }
+      if (this.environment.hidden?.()) { this.#watch(); return; }
       this.#rest();
       this.#views = [];
       if (this.#held.length) this.#drop(this.#held, 'late');
@@ -290,5 +316,8 @@ export class CommandQueue {
     this.#poll = undefined;
   }
 
-  #changed() { for (const listener of [...this.#listeners]) listener(); }
+  #changed() {
+    this.version++;
+    for (const listener of [...this.#listeners]) listener();
+  }
 }
