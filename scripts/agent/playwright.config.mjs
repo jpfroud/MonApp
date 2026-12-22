@@ -3,6 +3,8 @@
 import { existsSync } from 'node:fs';
 import base from '../../playwright.config.mjs';
 
+// Sans langue UTF-8, Chromium remplace un nom de fichier accentué par « download ».
+if (!process.env.LC_ALL) process.env.LC_ALL = 'C.UTF-8';
 const installed = '/opt/pw-browsers/chromium';
 const launchOptions = existsSync(installed) ? { executablePath: installed } : {};
 
