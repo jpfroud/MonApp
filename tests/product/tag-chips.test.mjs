@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { test } from 'node:test';
+import { stickyTagLimit } from '../../server/sticky-tags.mjs';
+import { boardTagChoices, boardTagLimit, editsTag, leadWithBoardTags, needsBoardTags, projectBoardTags, readBoardTags, readTagColors, registersTag,
+  tagColorsOf } from '../../src/board-tags.ts';
+import { colorContrast } from '../../src/canvas-object-style.ts';
+import { stickyTagBadge, stickyTagChips, tagChipStyle } from '../../src/sticky-tag-badge.ts';
+
+// Le rendu SVG et la palette gardent les imports sans extension de Vite.
+const hook = registerHooks({
+  resolve: (specifier, context, nextResolve) => nextResolve(/\/src\/[^/]+\.ts$/u.test(context.parentURL ?? '') && /^\.\/[\w-]+$/u.test(specifier)
+    ? `${specifier}.ts` : specifier, context),
+});
+const { renderBoardSvg } = await import('../../src/board-svg.ts');
+const { colorGrid } = await import('../../src/color-grid.ts');
+hook.deregister();
+
+const red = '#d9413b';
+const blue = '#2f66e8';
+const sticky = (tags, settings = {}) => ({ id: 'note', type: 'sticky', text: 'Idée', x: 40, y: 20, w: 180, h: 140, tags, ...settings });
+const update = (id, settings) => ({ id, kind: 'update', objectId: 'note', patch: { tags: [] }, expectedTags: [], ...settings });
+
+test('every palette colour keeps its label readable', () => {
+  for (const { value, label } of [...colorGrid, { value: '#767676', label: 'gris moyen' }, { value: '#777777', label: 'gris voisin' }]) {
+    const { fill, ink } = tagChipStyle(value);
+    assert.equal(fill, value);
+    assert.ok(colorContrast(ink, fill) >= 4.5, `${label} : ${colorContrast(ink, fill)}`);
+  }
+  const { fill, ink } = tagChipStyle();
+  assert.ok(colorContrast(ink, fill) >= 4.5);
+});
+
+test('coloured labels share the ordinary strip, whole or counted', () => {
+  const colors = tagColorsOf([{ label: 'Urgent', color: red }, { label: 'Idée', color: '#ffd166' }]);
+  assert.equal(stickyTagChips(sticky(['Client']), colors), undefined, 'a note without a coloured label keeps its strip');
+  assert.equal(stickyTagChips(sticky(['Urgent'])), undefined);
+  assert.equal(stickyTagChips(sticky(['Urgent'], { h: 50 }), colors), undefined, 'too small to show labels');
+  assert.equal(stickyTagChips({ ...sticky(['Urgent']), type: 'rect' }, colors), undefined);
+
+  const mixed = stickyTagChips(sticky(['urgent', 'Client']), colors);
+  assert.deepEqual(mixed.map(({ label, fill }) => [label, fill]), [['urgent', red], ['Client', tagChipStyle().fill]]);
+  const crowded = Array.from({ length: stickyTagLimit }, (_, index) => index ? `Étiquette ${index}` : 'Urgent');
+  for (const settings of [{}, { w: 72, h: 64 }, { w: 90, h: 90 }, { w: 600 }, { shape: 'ellipse' }, { shape: 'ellipse', w: 80, h: 80 }]) {
+    for (const tags of [['Urgent'], ['Urgent', 'Idée', 'Client'], ['Urgent'.repeat(5), 'Idée'], crowded, ['Un nom de trente-deux signes, là', 'Urgent']]) {
+      const object = sticky(tags, settings);
+      const strip = stickyTagBadge(object);
+      const chips = stickyTagChips(object, colors);
+      if (!tags.some(tag => ['Urgent', 'Idée'].includes(tag))) { assert.equal(chips, undefined); continue; }
+      const place = JSON.stringify({ settings, tags: tags.length, chips });
+      for (const [index, chip] of chips.entries()) {
+        assert.ok(chip.w > 0 && chip.x >= strip.x - 0.01 && chip.x + chip.w <= strip.x + strip.w + 0.01, place);
+        assert.ok(!index || chip.x >= chips[index - 1].x + chips[index - 1].w, place);
+        assert.deepEqual([chip.y, chip.h], [strip.y, strip.h]);
+      }
+      const counter = /^\+(\d+)$/u.exec(chips.at(-1).label);
+      const shown = chips.length - Number(Boolean(counter));
+      assert.ok(shown >= 1, place);
+      if (counter) assert.equal(shown + Number(counter[1]), tags.length, place);
+    }
+  }
+  const once = sticky(['Urgent']);
+  assert.equal(stickyTagChips(once, colors), stickyTagChips(once, colors), 'panning reuses the layout');
+  assert.notEqual(stickyTagChips(once, colors), stickyTagChips(once, tagColorsOf([{ label: 'Urgent', color: blue }])));
+});
+
+test('the SVG export draws the same colours and leaves uncoloured notes untouched', async () => {
+  const colors = tagColorsOf([{ label: 'Urgent', color: red }]);
+  const [plain, coloured] = [sticky(['Client', 'Terrain']), sticky(['Urgent', 'Client <b>'], { id: 'other', x: 400 })];
+  assert.equal(await renderBoardSvg([plain], { tagColors: colors }).text(), await renderBoardSvg([plain]).text());
+  const svg = await renderBoardSvg([plain, coloured], { tagColors: colors }).text();
+  assert.match(svg, new RegExp(`fill="${red}"`, 'u'));
+  assert.match(svg, />Client &lt;b&gt;<\/text>/u);
+});
+
+test('a damaged or missing list is ignored rather than guessed', () => {
+  for (const value of [undefined, null, 'x', [], {}, { version: 1 }, { version: '1', tags: [] }, { version: 1, tags: [{ label: '' }] }, { version: 1, tags: [{ label: 'A', color: 'red' }] }]) {
+    assert.equal(readBoardTags(value), undefined, JSON.stringify(value));
+  }
+  assert.deepEqual(readBoardTags({ version: 3, tags: [{ label: 'Urgent', color: red }] }), { version: 3, tags: [{ label: 'Urgent', color: red }] });
+  assert.equal(readTagColors(undefined).size, 0);
+  assert.equal(readTagColors('x').size, 0);
+  assert.equal(readTagColors([{ label: 'Urgent', color: red }]).get('urgent'), red);
+});
+
+test('pending changes show at once, and the picker offers labels only found on notes', () => {
+  const registry = { version: 2, tags: [{ label: 'Urgent', color: red }] };
+  assert.equal(projectBoardTags(registry, [], () => []), registry.tags);
+  assert.deepEqual(projectBoardTags(undefined, [update('a', { boardTags: { expected: [], next: [{ label: 'Idée' }] } })], () => []), []);
+  const pending = [update('a', { boardTags: { expected: [{ label: 'Urgent', color: red }], next: [{ label: 'Urgent', color: blue }] } }), update('b')];
+  assert.deepEqual(projectBoardTags(registry, pending, () => []), [{ label: 'Urgent', color: blue }]);
+  const stale = [update('a', { boardTags: { expected: [{ label: 'Urgent' }], next: [{ label: 'Priorité' }] } })];
+  assert.equal(projectBoardTags(registry, stale, () => []), registry.tags, 'a change the server will refuse is not shown');
+  assert.deepEqual(boardTagChoices(registry.tags, [sticky(['urgent', 'Client']), sticky(undefined)]), [{ label: 'Client' }, { label: 'Urgent', color: red }]);
+});
+
+test('the list change follows the author’s gesture', () => {
+  const urgent = { label: 'Urgent', color: red };
+  const team = { label: 'Équipe', color: blue };
+  assert.equal(registersTag([urgent], { label: 'URGENT', color: blue }, true), undefined, 'already listed');
+  assert.deepEqual(registersTag([urgent], team, true), { expected: [], next: [team] });
+  const full = Array.from({ length: boardTagLimit }, (_, index) => ({ label: `Étiquette ${index}` }));
+  assert.equal(registersTag(full, { label: 'Ancienne' }, false), undefined, 'a legacy label still applies when the list is full');
+  assert.deepEqual(registersTag(full, { label: 'Nouvelle' }, true), { expected: [], next: [{ label: 'Nouvelle' }] }, 'the server answers with its limit');
+
+  assert.deepEqual(editsTag([urgent, team], urgent, null), { expected: [urgent], next: [] });
+  assert.deepEqual(editsTag([urgent, team], urgent, { label: 'urgent', color: red }), { expected: [urgent], next: [{ label: 'urgent', color: red }] });
+  assert.deepEqual(editsTag([urgent, team], urgent, { label: 'équipe', color: red }), { expected: [urgent, team], next: [team] }, 'the label that stays keeps its colour');
+  assert.deepEqual(editsTag([urgent, team], urgent, { label: 'équipe', color: '#2f9e5b' }), { expected: [urgent, team], next: [{ label: 'Équipe', color: '#2f9e5b' }] });
+
+  const change = { expected: [], next: [urgent] };
+  const batch = [update('a'), update('b'), update('c', { boardTags: change })];
+  const led = leadWithBoardTags(batch);
+  assert.deepEqual(led.map(({ id, boardTags }) => [id, boardTags]), [['a', change], ['b', undefined], ['c', undefined]]);
+  assert.equal(leadWithBoardTags(led), led);
+  assert.equal('boardTags' in led[2], false);
+});
+
+test('only what an earlier version can read enters the shared drafts', () => {
+  const nine = Array.from({ length: 9 }, (_, index) => `Étiquette ${index}`);
+  assert.equal(needsBoardTags(update('a')), false);
+  assert.equal(needsBoardTags(update('a', { patch: { x: 4 }, expectedTags: undefined })), false);
+  assert.equal(needsBoardTags(update('a', { patch: { tags: null } })), false);
+  assert.equal(needsBoardTags(update('a', { patch: { tags: nine.slice(1) } })), false);
+  assert.equal(needsBoardTags(update('a', { patch: { tags: nine } })), true);
+  assert.equal(needsBoardTags(update('a', { patch: { tags: nine.slice(1) }, expectedTags: nine })), true);
+  assert.equal(needsBoardTags(update('a', { boardTags: { expected: [], next: [{ label: 'Urgent' }] } })), true);
+  assert.equal(needsBoardTags({ id: 'a', kind: 'create', object: sticky(nine) }), true);
+  assert.equal(needsBoardTags({ id: 'a', kind: 'create', object: sticky(nine.slice(1)) }), false);
+  assert.equal(needsBoardTags({ id: 'a', kind: 'delete', objectId: 'note' }), false);
+});

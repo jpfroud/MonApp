@@ -227,7 +227,8 @@ function requirePrototypeBranchVersion(operation, ...branches) {
   }
 }
 
-function operationSignature(operation) {
+function operationSignature(input) {
+  const operation = withoutBoardTags(input);
   if (operation.expectedText === undefined && operation.expectedImageAlt === undefined && operation.expectedTags === undefined
     && operation.expectedCardDates === undefined && operation.expectedCardDetails === undefined
     && operation.expectedFrameLayout === undefined && operation.expectedConnectionStyle === undefined && operation.expectedPrototypeTargetId === undefined
@@ -236,7 +237,7 @@ function operationSignature(operation) {
     && operation.prototypeBranchVersion === undefined) return signature(operation);
   const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedConnectionStyle, expectedPrototypeTargetId,
     expectedPrototypeBranch, expectedPrototypeRevision, expectedTableFields, expectedDiagramMove, expectedDocumentRevision,
-    prototypeBranchVersion, ...applied } = withoutBoardTags(operation);
+    prototypeBranchVersion, ...applied } = operation;
   const guardHash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   return signature({ ...applied,
     ...(expectedText !== undefined ? { expectedTextHash: guardHash(expectedText) } : {}),

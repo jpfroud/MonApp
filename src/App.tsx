@@ -2660,9 +2660,9 @@ function projectObjects(state: SyncState) {
   return Array.from(projection.values());
 }
 
-/** Une écriture qui attend sa confirmation pour changer les post-it n’avance pas non plus les couleurs. */
 const noBoardTags: readonly BoardTag[] = [];
 
+/** Une écriture qui attend sa confirmation pour changer les post-it n’avance pas non plus les couleurs. */
 function projectedBoardTags(state: SyncState) {
   const shown = Array.from(state.pending.values()).filter(operation => !state.awaitingCommit.has(operation.id));
   return projectBoardTags(state.boardTags, shown, () => projectObjects(state));

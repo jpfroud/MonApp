@@ -1157,7 +1157,7 @@ function linkedFrameLayout(placed: BoardObject, preview: SyncedFramePreview) {
   return { scale, width, height, x, y, drawing };
 }
 
-function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: BoardObject, preview: SyncedFramePreview, zoom: number, tagColors?: ReadonlyMap<string, string>) {
+function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: BoardObject, preview: SyncedFramePreview, zoom: number) {
   const layout = linkedFrameLayout(placed, preview);
   if (!layout) return;
   const { scale, width, height, x, y, drawing } = layout;
@@ -1170,7 +1170,7 @@ function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: Board
   for (const child of drawing.objects) {
     const formats = drawing.tableFormats?.get(child.id);
     drawObject(context, child, drawing.byId, false, noPreviewImage, zoom * scale, undefined, drawing.formats?.get(child.id),
-      undefined, formats && { scope: placed.id, formats }, undefined, tagColors);
+      undefined, formats && { scope: placed.id, formats });
   }
   context.restore();
 }
@@ -2498,7 +2498,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           drawObject(context, labelDraft ? labelDraft.object : object, objects, editingId === object.id && !labelDraft, makeImage, camera.zoom, surfaceInk,
             labelDraft ? labelDraft.format : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id),
             copy ? undefined : current.current.textBackgrounds?.get(placed.id), current.current.tagColors);
-          if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom, current.current.tagColors);
+          if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
         }
         const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);
         if (reactions) drawStickyReactionCounts(context, placed, reactions, camera.zoom, reactionTargets && ((kind, box) => {
