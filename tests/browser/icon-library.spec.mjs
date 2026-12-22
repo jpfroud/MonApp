@@ -8,7 +8,7 @@ import { iconPaths } from '../../server/icons/library.mjs';
 import { iconCategories } from '../../src/icon-library/catalog.ts';
 import { temporaryDatabase } from '../product/support.mjs';
 import { firstIcon, libraryIcon } from '../support/icons.mjs';
-import { createBoardByApi, openAtStartView, registerByApi } from './support.mjs';
+import { createBoardByApi, openAtStartView, registerByApi, showBoardOptionsGroup } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -81,6 +81,16 @@ test('une icône posée depuis une catégorie ou la recherche a exactement les o
     await expect(panel(page)).toHaveCount(0);
     await expect.poll(async () => (await scene())[index]).toMatchObject({ type: 'image', imageAlt: label, w: 72, h: 72, url: libraryIcon(id, color) });
   }
+});
+
+test('une couleur très claire se voit dans le panneau, sur des boutons foncés', async ({ page }) => {
+  await open(page);
+  await show(page);
+  const tile = button(grid(page, 'Courantes'), 'Ampoule');
+  await expect(tile).toHaveCSS('background-color', 'rgb(244, 247, 250)');
+  await panel(page).getByLabel('Couleur personnalisée du pictogramme').fill('#fdf6b2');
+  await expect(tile).toHaveCSS('background-color', 'rgb(82, 106, 122)');
+  await expect(tile).toHaveCSS('color', 'rgb(253, 246, 178)');
 });
 
 test('la recherche classe, prolonge à la demande, propose les plus proches et pose la première icône avec Entrée', async ({ page }) => {
@@ -226,6 +236,40 @@ test('une bibliothèque ou une catégorie qui ne se charge pas le dit', async ({
     await expect(panel(page)).toContainText('Des icônes n’ont pas pu être chargées.');
     await expect(button(grid(page, 'Courantes'), 'Ampoule')).toBeEnabled();
   } finally { await context.close(); }
+});
+
+test('une icône s’exporte en PNG, en PDF et en archive, comme une des 81 premières', async ({ page }) => {
+  const objects = [image('nouvelle', libraryIcon('rocket', '#d03a54'), -200), image('ancienne', firstIcon('star', '#7742c8'), 80)];
+  await open(page, objects);
+  const download = async name => {
+    await button(page, 'Options du tableau').click();
+    const action = button(await showBoardOptionsGroup(page, 'Exporter'), name);
+    const [file] = await Promise.all([page.waitForEvent('download'), action.click()]);
+    return readFile(await file.path());
+  };
+  /** Points de la couleur de chaque icône. Le JPEG d’un PDF s’en écarte un peu. */
+  const inks = (bytes, type) => page.evaluate(async source => {
+    const picture = new Image();
+    picture.src = source;
+    await picture.decode();
+    const surface = document.createElement('canvas');
+    surface.width = picture.naturalWidth;
+    surface.height = picture.naturalHeight;
+    const context = surface.getContext('2d');
+    context.drawImage(picture, 0, 0);
+    const { data } = context.getImageData(0, 0, surface.width, surface.height);
+    return [[208, 58, 84], [119, 66, 200]].map(ink => {
+      let count = 0;
+      for (let at = 0; at < data.length; at += 4) if (ink.every((value, index) => Math.abs(value - data[at + index]) < 12)) count++;
+      return count;
+    });
+  }, `data:${type};base64,${bytes.toString('base64')}`);
+  expect(Math.min(...await inks(await download('Exporter en PNG'), 'image/png'))).toBeGreaterThan(500);
+  const pdf = await download('Exporter en PDF');
+  const jpeg = pdf.subarray(pdf.indexOf(Buffer.from('ffd8ff', 'hex')), pdf.lastIndexOf(Buffer.from('ffd9', 'hex')) + 2);
+  expect(Math.min(...await inks(jpeg, 'image/jpeg'))).toBeGreaterThan(500);
+  const archive = JSON.parse(await download('Exporter le tableau (JSON)'));
+  expect(archive.objects.map(object => object.url).sort()).toEqual(objects.map(object => object.url).sort());
 });
 
 // Playwright ne donne de vrais contacts que par le protocole DevTools de Chromium.
