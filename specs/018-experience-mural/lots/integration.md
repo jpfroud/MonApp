@@ -21,6 +21,8 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 | `6f90e49d` | 1 274 · 0 | 1 236 · 14 | 1 227 · 23 |
 | `f71e6d64` | 1 274 · 0 | 1 242 · 8 | 1 231 · 19 |
 | `fdab2022` | 1 273 · 1 | 1 239 · 11 | 1 233 · 17 |
+| `b864f213` | 1 274 · 0 | 1 239 · 11 | 1 231 · 19 |
+| `e076df06` | 1 299 · 0 | 1 265 · 10 | 1 259 · 16 |
 
 ## Causes établies
 
@@ -39,10 +41,12 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 - **`actions-dialog:6`, Firefox, défaut de l’outil de test** : la page s’arrête (signal 11) quand Playwright lit d’un coup le texte de plusieurs éléments du dialogue Actions (`allTextContents`). Elle tient quand on tape au clavier, vite ou lentement, quand on remplit le champ, quand on lit les textes et les styles sans Playwright, et avec l’accessibilité de Firefox forcée. Corrigé dans le test par le lot 04.
 - **`canvas-context-menu:1116`, Firefox et WebKit, défaut du test** : aucun texte ne manque à l’export. La forme de 135 px est trop étroite pour la police de la CI, et le mot s’écrit sur deux lignes, comme à l’écran. Corrigé par le lot 04.
 - **`visitor-contribution:1864`, Chromium, intermittent, défaut de Canevif** : à chaque modification d’une autre personne, « Annuler » et « Rétablir » du visiteur se grisaient le temps de relire le tableau. Un clic ou un `Ctrl+Z` tombé dans cet intervalle était perdu. Avec 100 ms de réseau et 5 modifications par seconde, « Annuler » était grisé 27 % du temps ; 0 % après correction. Présent depuis `192888ba` (4 décembre). L’attente ne protégeait rien : le serveur exige que la cible soit la dernière action de cette visite et n’écrase pas une modification concurrente. Un parcours de régression retient la relecture et échoue sur l’ancien code sous les trois moteurs.
+- **`canvas-context-menu:790`, Firefox et WebKit, défaut du test** : Canevif enregistre le titre, puis corrige sa hauteur dans une seconde écriture, une fois la première confirmée. Le test lisait le titre entre les deux (hauteur 45, puis 85). Avec une confirmation retardée de 300 ms, l’ancien test échoue 4 fois sur 4 et le nouveau passe. Sous Chromium, le titre tient sur une ligne et rien n’est corrigé.
+- **`breakout-frame-copies:141`, Firefox, défaut du test** : il comptait les messages envoyés avant que Firefox ne les signale. Même cause que `table-independent-duplicate:299`.
 - **`private-workshop:508`, Chromium, vu une fois ici** sous une charge de 22 sur 4 cœurs, jamais en CI. Non repris.
 - **`table-independent-duplicate:299`, Firefox, vu une fois** : la trace montre que le test compte les messages envoyés 8 ms après le relâchement, avant que Firefox ne les signale. Correction essayée et transmise au lot 04. 133 autres lignes des parcours comptent ainsi ; seules celles qui échouent sont à reprendre.
 
-`fdab2022` ne change que la documentation : sa passe rejoue le code de `f71e6d64`, et ses 29 échecs sont tous dans la liste ci-dessus ou corrigés par le lot 04. `f6971f29`, de même, rejoue le code de `42681b1f`. `eraser:16`, `facilitator-lock-batches:507` et `sticky-tag-manager:7` y passent sous Chromium : ils sont donc intermittents.
+`e076df06` est la première passe avec les lots 08 (première partie) et 15 et les exports. Ses 19 échecs distincts sont tous connus et corrigés, ici ou au lot 04. `fdab2022` et `b864f213` ne changent que la documentation : leurs passes rejouent le code de `f71e6d64`, et leurs échecs sont tous dans la liste ci-dessus ou corrigés par le lot 04. `f6971f29`, de même, rejoue le code de `42681b1f`. `eraser:16`, `facilitator-lock-batches:507` et `sticky-tag-manager:7` y passent sous Chromium : ils sont donc intermittents.
 
 **Pour le lot « latence »** (commande refusée ou ignorée tant que la réponse précédente n’est pas traitée) :
 

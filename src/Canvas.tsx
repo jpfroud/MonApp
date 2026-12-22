@@ -40,7 +40,10 @@ import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bo
 import { isLocalImageType, localImageDropBatchLimit } from './board-files';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
-import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
+import { readsTagNames, showsTagColors, stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, tagChipOutline } from './sticky-tag-badge';
+import { stickyTagKey } from './sticky-tags';
+import CanvasHint, { type CanvasHintHandle, type Hint } from './CanvasHint';
+import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { wheelGesture, type WheelGesture } from './wheel-device';
@@ -71,6 +74,7 @@ import { serializeTableText } from './table';
 import { layoutTable, type TableCell } from './table-style';
 import TableCellLayer from './table-cells/TableCellLayer';
 import { restingField } from './typing/typed-keys';
+import { clickedText } from './typing/clicked-text';
 import { useCloseUp } from './typing/use-close-up';
 import { useTypingField } from './typing/use-typing-field';
 import type { TableCellsControl, TableCellSelection } from './table-cells/table-cells-model';
@@ -948,6 +952,7 @@ function drawObject(
   noteEditor?: string,
   tableCellFormats?: TableCellTextFormats,
   textBackground?: string,
+  tagColors?: ReadonlyMap<string, string>,
 ) {
   const object = item.type === 'card' ? resolveCardMirror(item, objects) : item;
   const box = bounds(object);
@@ -1079,7 +1084,7 @@ function drawObject(
     }
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
     const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.type === 'image' ? imageLabel : object.text || imageLabel;
-    const tag = !editing && isSticky && stickyTagBadgeStyle.size * zoom >= 7 ? stickyTagBadge(object) : null;
+    const tag = !editing && isSticky && readsTagNames(zoom) ? stickyTagBadge(object) : null;
     const hasRichList = Boolean(richTextFormat?.label.list?.length);
     if (!editing && (text || hasRichList) && isSticky) drawStickyLabel(context, object, text, zoom, richTextFormat);
     else if (!editing && (text || hasRichList)) {
@@ -1102,7 +1107,28 @@ function drawObject(
         context.fillRect(x, box.y + fontSize / 4, width, fontSize / 3);
       }
     }
-    if (tag) {
+    const chips = !editing && isSticky && showsTagColors(zoom) ? stickyTagChips(object, tagColors) : undefined;
+    if (chips) {
+      const opacity = context.globalAlpha;
+      context.font = `650 ${stickyTagBadgeStyle.size}px ${BOARD_FONT}`;
+      context.textAlign = 'left';
+      context.textBaseline = 'middle';
+      context.lineWidth = 1;
+      for (const chip of chips) {
+        if (!tag && chip.fill === stickyTagBadgeStyle.fill) continue;
+        roundedRect(context, { x: chip.x, y: chip.y, width: chip.w, height: chip.h }, 5);
+        context.fillStyle = chip.fill;
+        context.fill();
+        if (!tag) continue;
+        roundedRect(context, { x: chip.x + 0.5, y: chip.y + 0.5, width: chip.w - 1, height: chip.h - 1 }, 4.5);
+        context.strokeStyle = chip.ink;
+        context.globalAlpha = opacity * tagChipOutline;
+        context.stroke();
+        context.globalAlpha = opacity;
+        context.fillStyle = chip.ink;
+        context.fillText(chip.label, chip.x + 7, chip.y + chip.h / 2, chip.labelWidth);
+      }
+    } else if (tag) {
       const style = stickyTagBadgeStyle;
       roundedRect(context, { x: tag.x, y: tag.y, width: tag.w, height: tag.h }, 5);
       context.fillStyle = style.fill;
@@ -1616,25 +1642,13 @@ type Edit = {
   connectorLabel?: { target: VisitorConnectorStyleTarget; preserve: (text: string) => void };
   /** Ouverte par une touche : la frappe s’ajoute à la fin du texte. */
   typed?: true;
+  /** Ouverte par un clic : curseur, mot ou texte visé. Sinon tout le texte est choisi. */
+  passage?: TextSelection;
 };
 type RichComposition = { draft: Edit; before: TextSelection; saveOnEnd: boolean; timer?: number };
 
 function textSelection(editor: HTMLTextAreaElement): TextSelection {
   return { start: editor.selectionStart, end: editor.selectionEnd };
-}
-
-const words = new Intl.Segmenter(undefined, { granularity: 'word' });
-
-/** Passage visé par un clic simple, double ou triple. */
-function clickedText(text: string, offset: number, clicks: number): TextSelection {
-  if (clicks < 2 || !text) return { start: offset, end: offset };
-  if (clicks > 2) {
-    const start = offset ? text.lastIndexOf('\n', offset - 1) + 1 : 0;
-    const end = text.indexOf('\n', offset);
-    return { start, end: end < 0 ? text.length : end };
-  }
-  const word = words.segment(text).containing(Math.min(offset, text.length - 1));
-  return word ? { start: word.index, end: word.index + word.segment.length } : { start: offset, end: offset };
 }
 
 /** Applique à la frappe le style choisi juste avant, sans passage sélectionné. */
@@ -1971,7 +1985,7 @@ export function sameBoardPageRaster(before: readonly BoardObject[], after: reado
 
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
   referenceScene: readonly BoardObject[] = objects, formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>) {
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>) {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error('La zone d’export doit avoir une largeur et une hauteur positives.');
   }
@@ -2008,7 +2022,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   }
   for (const object of orderObjects(visible)) {
     drawObject(context, object, indexed, false, (url) => images.get(url), 1, undefined, formats?.get(object.id),
-      undefined, undefined, textBackgrounds?.get(object.id));
+      undefined, undefined, textBackgrounds?.get(object.id), tagColors);
   }
   const image = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -2021,14 +2035,15 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
 }
 
 export async function renderBoardImage(objects: BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  referenceScene: readonly BoardObject[] = objects, area?: FrameBounds, textBackgrounds?: ReadonlyMap<string, string>): Promise<Blob> {
-  return (await renderBoardRaster(objects, 'image/png', 4_096, area, referenceScene, formats, textBackgrounds)).image;
+  referenceScene: readonly BoardObject[] = objects, area?: FrameBounds, textBackgrounds?: ReadonlyMap<string, string>,
+  tagColors?: ReadonlyMap<string, string>): Promise<Blob> {
+  return (await renderBoardRaster(objects, 'image/png', 4_096, area, referenceScene, formats, textBackgrounds, tagColors)).image;
 }
 
 export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
   referenceScene?: readonly BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>, maxSide = 2_048): Promise<{ image: Blob; width: number; height: number }> {
-  return renderBoardRaster(objects, 'image/jpeg', maxSide, area, referenceScene, formats, textBackgrounds);
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, maxSide = 2_048): Promise<{ image: Blob; width: number; height: number }> {
+  return renderBoardRaster(objects, 'image/jpeg', maxSide, area, referenceScene, formats, textBackgrounds, tagColors);
 }
 
 /** Tout ce que le tableau contient, titres de zones et marge compris. */
@@ -2138,6 +2153,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const surface = useRef<HTMLCanvasElement>(null);
   const cursorSurface = useRef<HTMLCanvasElement>(null);
   const [textLinkPreview, setTextLinkPreview] = useState<{ link: CanvasTextLink; object: BoardObject; point: Vector } | null>(null);
+  /** Appui sur l’objet déjà seul choisi : relâché sur place, il met le curseur dans le texte. */
+  const caretPress = useRef<{ id: string; screen: Vector } | null>(null);
   const textLinkPress = useRef<{ link: CanvasTextLink; screen: Vector; at: number; object: BoardObject; chooseObject: boolean } | null>(null);
   const paintedReactions = useRef<{ camera: Viewport; observedRevision: number; targets: PaintedReaction[] } | null>(null);
   const reactionHovered = useRef(false);
@@ -2175,6 +2192,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const selectionToolbar = useRef<HTMLDivElement>(null);
   const commentPinLayer = useRef<HTMLDivElement>(null);
   const voteMarkLayer = useRef<HTMLDivElement>(null);
+  const hint = useRef<CanvasHintHandle>(null);
   const selectionCorner = useRef<HTMLDivElement>(null);
   const worldLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
@@ -2306,7 +2324,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     canvas: surface, field: editor, target: () => typingTarget()?.id, editing: () => Boolean(editing.current),
     open: () => {
       const object = typingTarget();
-      if (object) beginEditing(object, true);
+      if (object) beginEditing(object, { typed: true });
       return Boolean(editing.current);
     },
     abandon: abandonTyping,
@@ -2530,7 +2548,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const format = copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
           drawObject(context, labelDraft ? labelDraft.object : object, objects, editingId === object.id && !labelDraft, makeImage, camera.zoom, surfaceInk,
             labelDraft ? labelDraft.format : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id),
-            copy ? undefined : current.current.textBackgrounds?.get(placed.id));
+            copy ? undefined : current.current.textBackgrounds?.get(placed.id), current.current.tagColors);
           if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
         }
         const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);
@@ -2574,7 +2592,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         for (const source of action.sources) {
           const preview = { ...source, x: source.x + translation.x, y: source.y + translation.y };
           if (objectIsVisible(preview, view, objects, camera.zoom)) {
-            drawObject(context, preview, objects, false, noPreviewImage, camera.zoom, surfaceInk, richTextFormats?.get(source.id));
+            drawObject(context, preview, objects, false, noPreviewImage, camera.zoom, surfaceInk, richTextFormats?.get(source.id),
+              undefined, undefined, undefined, current.current.tagColors);
           }
         }
       }
@@ -2990,7 +3009,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const format = copy && copy.type !== 'frame' ? copy.textFormat : richTextFormats?.get(object.id);
     drawObject(context, object, objectsById.current, false, makeImage, scale,
       'ink' in appearance ? appearance.ink : undefined, format, undefined, undefined,
-      copy ? undefined : current.current.textBackgrounds?.get(object.id));
+      copy ? undefined : current.current.textBackgrounds?.get(object.id), current.current.tagColors);
     preview.hidden = false;
   }
 
@@ -3037,6 +3056,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     positionVoteMarks(camera);
+    hint.current?.refresh();
     placeWorld(camera);
     if (repaintScene || commentPinsNeedPosition.current) {
       commentPinsNeedPosition.current = false;
@@ -3737,7 +3757,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.shape,
-    props.richTextFormats, props.textBackgrounds, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
+    props.richTextFormats, props.textBackgrounds, props.tagColors, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, props.connectionPoints,
     props.lineEndDrag, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy]);
 
@@ -4228,7 +4248,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     editorChanged.current = Boolean(edit.typed);
     textarea.focus();
     const end = textarea.value.length;
-    if (!edit.typed) textarea.select();
+    if (edit.passage) textarea.setSelectionRange(edit.passage.start, edit.passage.end);
+    else if (!edit.typed) textarea.select();
     // Replacer un curseur déjà en place interromprait une saisie composée.
     else if (textarea.selectionStart !== end || textarea.selectionEnd !== end) textarea.setSelectionRange(end, end);
     if (edit.rich) updateRichEdit({ selection: textSelection(textarea) });
@@ -5416,10 +5437,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       : { id: object.id, anchor: cell, focus: cell });
   }
 
-  /** Un tableau neuf s’ouvre par sa première cellule ; la frappe y remplace le texte de départ. */
+  /** Un tableau neuf s’ouvre par sa première cellule, avant même que l’outil soit revenu à la sélection. */
   function openNewTable({ id }: BoardObject) {
     const cell = { row: 0, column: 0 };
-    current.current.tableCells?.change({ id, anchor: cell, focus: cell, selectText: true });
+    current.current.tableCells?.change({ id, anchor: cell, focus: cell });
   }
 
   /** Objet où la première touche écrit : seul sélectionné, visible, sans geste en cours. */
@@ -5445,7 +5466,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return true;
   }
 
-  function beginEditing(object: BoardObject, typed = false) {
+  function beginEditing(object: BoardObject, { typed, passage }: Pick<Edit, 'typed' | 'passage'> = {}) {
     if (object.type === 'table') {
       if (canWriteCells(object)) openTableCell(object, { row: 0, column: 0 });
       return;
@@ -5506,7 +5527,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       rich = { session: { scope: richScope, submit, expectedFormat: format, ...(noteRichPermission === false && { textReadOnly: true }) }, format };
     }
     const stickyGridId = rich && object.type === 'sticky' ? gridAreaParent(object)?.id : undefined;
-    updateEdit({ object, value: object.text ?? '', rich, stickyGridId, ...(typed && { typed }), ...(generation !== undefined && { noteObservation: { generation } }) });
+    updateEdit({ object, value: object.text ?? '', rich, stickyGridId, ...(typed && { typed }), ...(passage && { passage }), ...(generation !== undefined && { noteObservation: { generation } }) });
   }
 
   function hasEditableTextTarget(original: BoardObject) {
@@ -5527,8 +5548,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function draftLabel(zoom: number) {
     const active = editing.current;
     const rich = active?.rich;
-    const { richTextScope, background, textBackgrounds } = current.current;
-    if (!active || !rich || rich.conflicted || rich.session.scope !== richTextScope || !hasEditableTextTarget(active.object)) return;
+    if (!active || !rich || rich.conflicted || rich.session.scope !== current.current.richTextScope || !hasEditableTextTarget(active.object)) return;
     const text = normalizeBoardRichTextLines(active.value);
     let { format } = rich;
     const composition = richComposition.current;
@@ -5541,10 +5561,32 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     format ??= plainLabelFormat(text);
     let object: BoardObject = { ...(objectsById.current.get(active.object.id) ?? active.object), text };
     if (object.type === 'text') object = { ...object, ...growText(object, fittedTextHeight(object, format)) };
+    return paintedLabel(object, text, format, zoom);
+  }
+
+  function paintedLabel(object: BoardObject, text: string, format: BoardLabelTextFormat, zoom: number) {
+    const { background, textBackgrounds } = current.current;
     const { box, ink, fontSize } = richLabelArea(object, background, textBackgrounds?.get(object.id));
     if (fontSize !== undefined && fontSize * zoom < 7) return;
     const layout = readRichCanvasTextLayout(object, text, format, box, ink);
     return layout?.lines.length && (fontSize !== undefined || layout.size * zoom >= 4) ? { object, format, layout, box, ink } : undefined;
+  }
+
+  /** Passage visé dans le texte peint. À côté des lignes : rien pour un clic, la fin du texte pour un double-clic. */
+  function clickedLabel(object: BoardObject, point: Vector, clicks: number): TextSelection | undefined {
+    if (!isEditableRichTextLabelType(object.type, true)) return;
+    const text = normalizeBoardRichTextLines(object.text ?? '');
+    const label = paintedLabel(object, text, current.current.richTextFormats?.get(object.id) ?? plainLabelFormat(text), viewport.current.zoom);
+    const pressed = rotateShapePoint(object, point, true);
+    const line = label ? (pressed.y - label.box.y - label.layout.offset) / label.layout.leading : -1;
+    if (label && line >= 0 && line < label.layout.lines.length) return clickedText(text, richCanvasOffsetAt(label.layout, label.box, pressed), clicks);
+    return clicks > 1 ? { start: text.length, end: text.length } : undefined;
+  }
+
+  function placeCaretAtPress({ id, screen }: { id: string; screen: Vector }) {
+    const object = typingTarget();
+    const passage = object?.id === id ? clickedLabel(object, toWorld(screen, viewport.current), 1) : undefined;
+    if (object && passage) beginEditing(object, { passage });
   }
 
   function placeTextCaret(camera: Viewport) {
@@ -6366,6 +6408,23 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     } });
   }
 
+  /** Noms entiers des étiquettes peintes sous la souris, si aucun autre objet ni aucune réaction ne les recouvre. */
+  function hintAt(screen: Vector): Hint | undefined {
+    const { tool, tagColors, notePlacement, prototypeLink, stickySketchMode } = current.current;
+    if (tool !== 'select' && tool !== 'hand' || activePointer.current !== null || editing.current || notePlacement || prototypeLink || stickySketchMode
+      || paintedReactionAt(screen)) return;
+    const camera = viewport.current;
+    const point = toWorld(screen, camera);
+    const object = hitTest(point, false, false, true);
+    if (object?.type !== 'sticky' || distantFill(object, camera.zoom)) return;
+    const painted = stickyTagsAt(object, tagColors, camera.zoom, rotateShapePoint(object, point, true));
+    if (!painted) return;
+    const box = rotatedShapeBounds(object, painted);
+    return { key: JSON.stringify([object.id, painted.names, painted.names.map(name => tagColors?.get(stickyTagKey(name)))]),
+      box: { ...toScreen(box, camera), w: box.w * camera.zoom, h: box.h * camera.zoom },
+      content: painted.names.map(label => <TagChip key={label} tag={{ label, color: tagColors?.get(stickyTagKey(label)) }}/>) };
+  }
+
   function refreshResizeCursor(canvas: HTMLCanvasElement) {
     if (activePointer.current !== null || touchGesture.current.navigating) { reportReactionHover(canvas); return; }
     if (current.current.stickySketchMode) {
@@ -6739,6 +6798,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     mindMapBranchPress.current = null;
+    caretPress.current = null;
     if (pendingSuggestion.current) {
       // The dismissing click must not start another connector or place the previous tool's object.
       event.preventDefault();
@@ -7052,10 +7112,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const pressTextLink = (object: BoardObject, ids: string[]) => {
       const painted = object.opacity === 0 ? hitTest(start, false, false, true) : object;
       const link = painted && textLinkAt(painted, start);
-      if (!painted || !link) return;
+      if (!painted || !link) return false;
       textLinkPress.current = { link, screen, at: performance.now(), object: painted,
         chooseObject: ids.length !== 1 || ids[0] !== painted.id };
       if (touching) event.preventDefault();
+      return true;
     };
     if (target) {
       const lockMoveAxis = !touching && !current.current.notePermissions && !isGridArea(target) && !gridAreaParent(target);
@@ -7073,7 +7134,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const deferToggle = !touching && canEdit && canMove(target)
         && (extend || (lockMoveAxis && event.shiftKey && !event.altKey && !clickedIds.includes(target.id)));
       const ids = deferToggle ? selectTarget(target, selectedIds, false) : clickedIds;
-      if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) pressTextLink(target, ids);
+      if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !pressTextLink(target, ids)
+        && !touching && selectedIds.length === 1 && selectedIds[0] === target.id) caretPress.current = { id: target.id, screen };
       if (touching) touch.selection = ids;
       else if (!deferToggle) onSelection(ids);
       if (canEdit && ids.includes(target.id) && canMove(target)) {
@@ -7221,6 +7283,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (textLinkPress.current && distance(textLinkPress.current.screen, screen) > linkPressTravel) textLinkPress.current = null;
+    if (caretPress.current && distance(caretPress.current.screen, screen) > linkPressTravel) caretPress.current = null;
     let action = interaction.current;
     if (isSecondaryGesture(action) && event.type !== 'pointerup' && !(event.buttons & 2)) {
       finishPointer(event, false);
@@ -8275,7 +8338,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             doubleClickStartedOnBackground.current = backgroundClick.current;
             doubleClickStartedOnReaction.current = reactionClick.current;
             doubleClickStartedOnZoom.current = zoomClick.current;
+            if (caretPress.current) placeCaretAtPress(caretPress.current);
           }
+          caretPress.current = null;
         }}
         onDoubleClick={(event) => {
           if (current.current.voting) return;
@@ -8306,7 +8371,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               if (cell) openTableCell(object, cell);
               return;
             }
-            beginEditing(object);
+            beginEditing(object, { passage: clickedLabel(object, point, 2) });
             return;
           }
           if (!clickedBackgroundTwice || !canEdit || editing.current?.rich || tool !== 'select' || space.current || event.button !== 0
@@ -8385,6 +8450,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             current.current.onOpenCommentPin?.(pin, source, trigger);
           }}/>)}
       </div>}
+      <CanvasHint surface={surface} read={hintAt} handle={hint}/>
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">
         {[...props.voteMarks].map(([id, count]) => <span key={id} className="canvas-vote-mark" data-testid="canvas-vote-mark" data-object-id={id} hidden>{count}</span>)}
@@ -8435,7 +8501,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>
         {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un nœud frère ou valide le nœud racine. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
-        {stickySequence && <span className="sr-only" id="sticky-editor-keys">En fin de note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab change le niveau. Maj et Tab permettent de sortir du champ.</span>}
+        {stickySequence && <span className="sr-only" id="sticky-editor-keys">Dans une note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab change le niveau. Maj et Tab permettent de sortir du champ.</span>}
         <textarea
           key={field.object.id}
           {...(!edit && { [restingField]: true, tabIndex: -1 })}
@@ -8560,9 +8626,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             }
             if (key === 'Tab' && !shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
               if (stickyContinuation.current) { event.preventDefault(); return; }
-              const { selectionStart, selectionEnd, readOnly } = event.currentTarget;
-              if (stickySequence && !readOnly && active?.value.trim()
-                && selectionStart === active.value.length && selectionEnd === selectionStart) {
+              if (stickySequence && !event.currentTarget.readOnly && active?.value.trim()) {
                 event.preventDefault();
                 if (!event.repeat) void saveAndContinueSticky();
                 return;
