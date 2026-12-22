@@ -357,11 +357,15 @@ export async function freeAreaCenter(page) {
 }
 
 /** Réseau lent, du serveur vers la page : après `hold`, les messages du direct attendent `confirm`. À poser avant d’ouvrir la page. */
-export async function slowReceipts(page) {
+export async function slowReceipts(page, sent) {
   const late = [];
   let slow = false;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
     const server = socket.connectToServer();
+    if (sent) socket.onMessage(wire => {
+      sent(JSON.parse(String(wire)));
+      server.send(wire);
+    });
     server.onMessage(wire => {
       if (slow) late.push(() => socket.send(wire));
       else socket.send(wire);

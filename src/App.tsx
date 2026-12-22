@@ -14485,23 +14485,24 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setDialog('wireframe');
   }
 
-  function canCopySelectionText(selection: readonly BoardObject[]) {
+  function canCopySelectionText(sources: MenuSources) {
     const { local, shared, offerId } = diagramPresentation.current;
-    // The text seen when the menu opened is the one copied: a remote edit refuses it, a write in flight on another field does not.
+    const { objects: selection } = sources;
+    // The text seen when the menu opened is the one copied: an edit by someone else refuses it, a write in flight on another field does not.
     return canExportCanvasSelection && status === 'live' && sync.ready && !sync.terminal && !logoutPending.current
       && socket.current?.readyState === WebSocket.OPEN && !richTextDraftDirty.current
       && !cursorChatPrivate.current && !liveBreakoutSession.current && !breakoutNavigation.current && !local && !shared && !offerId
-      && selection.length === selectedIds.length && canCopyPlainText(selection)
-      && selection.every((object, index) => {
-        const current = selectedIds[index] === object.id ? getProjectedObject(sync, object.id) : undefined;
+      && menuSourcesCurrent(sync, selectedIds, sources) && canCopyPlainText(selection)
+      && selection.every(object => {
+        const current = getProjectedObject(sync, object.id);
         return current !== undefined && current.type === object.type && current.text === object.text && current.opacity === object.opacity
           && !mindMapView.hidden.has(object.id) && !linkedCopyIds.has(object.id) && sync.richTextAttempt?.op.objectId !== object.id;
       });
   }
 
-  async function copySelectionText(selection: readonly BoardObject[]) {
+  async function copySelectionText(sources: MenuSources) {
     if (!authorizeTextClipboardCopy()) return;
-    if (!canCopySelectionText(selection)) {
+    if (!canCopySelectionText(sources)) {
       setNotice('La sélection a changé. Rouvrez le menu pour copier le texte.');
       return;
     }
@@ -14509,7 +14510,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     let epoch: number;
     try {
       epoch = requireExportAccess();
-      text = selectionPlainText(selection);
+      text = selectionPlainText(sources.objects);
     } catch (error) { setNotice(errorText(error)); return; }
     const previous = workshopClipboard.current;
     try {
@@ -15184,7 +15185,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (gridCut || writable && !single.groupId && canReplicateContent && (sticky || richTextLabel(single) && sync.richTextFormats.has(single.id))) {
       copies.push(menuItem('Copie', 'Couper', 'edit', () => void copyBoardContext(true), { shortcut: 'Control+X Meta+X' }));
     }
-    if (textSources && canCopySelectionText(textSources)) copies.push(menuItem('Copie', 'Copier le texte', 'text', () => void copySelectionText(textSources)));
+    if (menuSources && canCopySelectionText(menuSources)) copies.push(menuItem('Copie', 'Copier le texte', 'text', () => void copySelectionText(menuSources)));
     if (canEdit) copies.push(menuItem('Copie', 'Coller ici', 'paste', () => void pasteBoardContext(context)));
     if (canReplicateSelection && selectedIds.length === 1 && styleObject(single)) {
       copies.push(menuItem('Style', 'Copier le style', 'copy', copySelectionStyle, { shortcut: 'Control+Alt+C Meta+Alt+C' }));

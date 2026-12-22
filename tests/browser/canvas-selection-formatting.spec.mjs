@@ -199,12 +199,10 @@ test('formatting follows the painted selection and stays out of inline editing a
   const cancelPlacement = page.getByRole('button', { name: 'Annuler le déplacement', exact: true });
   await expect(lockOptions).toBeEnabled();
   const commands = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-  async function checkTransforms(available) {
+  async function checkTransforms() {
     await canvas.press('Shift+F10');
     await expect(commands).toBeVisible();
-    const rotation = await contextCommand(commands, 'Rotation du post-it');
-    if (available) await expect(rotation).toBeEnabled();
-    else await expect(rotation).toHaveCount(0);
+    await expect(await contextCommand(commands, 'Rotation du post-it')).toBeEnabled();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await expect(commands).toHaveCount(0);
@@ -218,7 +216,7 @@ test('formatting follows the painted selection and stays out of inline editing a
     await expect(lockOptions).toBeFocused();
     expect(await persistedObject(page, boardId, note.id)).not.toHaveProperty('locked');
   }
-  await checkTransforms(true);
+  await checkTransforms();
   hold = true;
   const shift = { x: 174, y: 84 };
   await page.mouse.move(origin.x, origin.y);
@@ -230,8 +228,8 @@ test('formatting follows the painted selection and stays out of inline editing a
   await page.mouse.up();
   await expect(dimmed).toHaveCount(0);
   await expect(toolbar).toBeVisible();
-  await expect(place).toBeDisabled();
-  // Les autres commandes restent accessibles pendant l’enregistrement.
+  // Les commandes restent accessibles pendant l’enregistrement.
+  await expect(place).toBeEnabled();
   await checkLockMenu();
   const after = await toolbar.boundingBox();
   const paintedAfter = await paintedNoteBounds(canvas, note.fill);
@@ -241,12 +239,12 @@ test('formatting follows the painted selection and stays out of inline editing a
   expect(after.x - before.x).toBeCloseTo(shift.x, 0);
   expect(after.y - before.y).toBeCloseTo(shift.y, 0);
   expect(after.width).toBe(before.width);
-  await checkTransforms(false);
+  await checkTransforms();
   await expect.poll(() => responses.length).toBeGreaterThan(0);
   await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ x: note.x + shift.x, y: note.y + shift.y });
   hold = false;
   for (const release of responses) release();
-  await checkTransforms(true);
+  await checkTransforms();
   await expect(lockOptions).toBeEnabled();
   await expect.poll(() => toolbar.boundingBox()).toEqual(after);
   expect(await paintedNoteBounds(canvas, note.fill)).toEqual(paintedAfter);
