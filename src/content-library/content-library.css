@@ -1,4 +1,4 @@
-.library-panel__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; margin: 0; padding: 0; list-style: none; }
+.library-panel__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px 10px; margin: 0; padding: 0; list-style: none; }
 .library-panel__grid[hidden] { display: none; }
 .library-tile { position: relative; min-width: 0; }
 /* Un geste vertical fait défiler la liste ; un geste vers le tableau emporte le contenu. */

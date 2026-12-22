@@ -208,7 +208,7 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
         <LibraryBig size={30} aria-hidden="true"/>
         <p><strong>Retrouvez ici ce que vous réutilisez.</strong></p>
         <p>Dans le menu d’un objet du tableau, choisissez <strong>Ajouter à</strong>, puis <strong>Bibliothèque de contenu</strong>.</p>
-        <p>Vous seul y aurez accès, dans tous vos tableaux.</p>
+        <p>Votre bibliothèque est personnelle et vous suit dans tous vos tableaux.</p>
       </div>}
       {Boolean(items?.length) && !found.length && <p className="tool-panel__empty">Aucun contenu ne porte ce nom.</p>}
       <ul ref={grid} className="library-panel__grid" aria-label="Contenus enregistrés" hidden={!found.length}

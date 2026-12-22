@@ -14380,6 +14380,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canPlaceFromPanel = canPlaceNote && Boolean(sync.draftScope) && !breakoutSession?.lockNavigation;
   useLayoutEffect(() => {
     if (chosenToolPanel && !toolPanelsAvailable) setToolPanel(null);
+    if (chosenToolPanel === 'library') setLibrarySaved('');
   }, [chosenToolPanel, toolPanelsAvailable]);
   useLayoutEffect(() => {
     if (!toolPanel || !focusToolPanel.current) return;

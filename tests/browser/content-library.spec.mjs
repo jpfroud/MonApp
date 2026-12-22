@@ -158,6 +158,11 @@ test('une zone emporte son contenu, une branche repliée ses nœuds masqués', a
   await page.keyboard.press('Enter');
   await expect(naming(page)).toHaveCount(0);
   expect(await kept(page)).toMatchObject([{ name: 'Entretien', objects: 2 }, { name: 'Branche', objects: 2 }]);
+  // La barre ouvre aussi la bibliothèque : le message qui la propose n’a plus de raison d’être.
+  const saved = page.getByText('« Entretien » est dans votre bibliothèque.', { exact: true });
+  await expect(saved).toBeVisible();
+  await openLibrary(page);
+  await expect(saved).toHaveCount(0);
 });
 
 test('un clic pose le contenu au centre, sélectionné ; il se retire et revient en un geste', async ({ page }) => {

@@ -54,7 +54,7 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, omitted,
     <form className="stack-form" onSubmit={save}>
       <label>Nom du contenu<input ref={field} name="name" required maxLength={librarySceneLimits.name} defaultValue={suggestion} placeholder="Fiche persona"
         autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
-      <p className="field-hint">Vous seul le retrouverez dans la bibliothèque de contenu de vos tableaux. Commentaires, votes et réactions n’en font pas partie.</p>
+      <p className="field-hint">Votre bibliothèque est personnelle : vous y retrouverez ce contenu depuis tous vos tableaux. Commentaires, votes et réactions n’en font pas partie.</p>
       <p className="field-hint">{librarySceneLimits.objects} objets et {librarySceneLimits.bytes / 1024 / 1024} Mo au plus par contenu, 100 contenus et 100 Mo en tout.</p>
       {omitted > 0 && <p className="field-hint" role="note">{omitted === 1 ? 'Une vidéo ou une copie liée de la sélection reste sur ce tableau.'
         : `${omitted} vidéos ou copies liées de la sélection restent sur ce tableau.`}</p>}
