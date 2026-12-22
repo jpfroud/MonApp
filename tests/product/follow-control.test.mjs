@@ -233,11 +233,11 @@ test('qui revient juste après une libération n’est pas retenu', { timeout: 1
   await released;
   viewer.send({ type: 'follow', userId: f.owner.id });
   await listed;
-  const states = received(viewer, 'follow-hold').map(({ active }) => active);
-  assert.equal(states.at(-1) ?? false, false, 'la dernière nouvelle reçue rend la navigation');
   const beat = viewer.wait(of('presence'));
   host.send({ type: 'presence', x: 2, y: 2 });
   await beat;
+  const since = viewer.seen.slice(viewer.seen.findIndex(of('follow-ended'))).filter(of('follow-hold'));
+  assert.equal(since.at(-1)?.active ?? false, false, 'la dernière nouvelle reçue rend la navigation');
   assert.equal(host.seen.filter(({ type }) => type === 'followers').at(-1).hold, false);
 });
 
@@ -271,21 +271,21 @@ test('pendant une retenue, seule la vue de l’onglet qui guide compte, et guide
   await f.follow(twin, f.editor.id, guest);
   const [left, called] = [twin.wait(of('follow-ended')), guest.wait(of('focus-request'))];
   host.send({ type: 'focus-request', mode: 'gather' });
-  assert.deepEqual(await left, { type: 'follow-ended', userId: f.editor.id, reason: 'left' });
+  assert.deepEqual(await left, { type: 'follow-ended', userId: f.editor.id, reason: 'replaced' });
   await called;
   await f.follow(guest, f.owner.id, host);
+  const refused = twin.wait(of('follow-ended'));
+  twin.send({ type: 'follow', userId: f.editor.id });
+  assert.deepEqual(await refused, { type: 'follow-ended', userId: f.editor.id, reason: 'cycle' }, 'on ne suit pas quelqu’un qui nous suit');
   await f.follow(viewer, f.owner.id, host);
   host.send({ type: 'view', view: { x: 1, y: 1, zoom: 1 } });
   await viewer.wait(of('follow-view'));
   const held = viewer.wait(of('follow-hold'));
   host.send({ type: 'follow-hold', active: true });
   await held;
-  const mark = viewer.seen.length;
+  const next = viewer.wait(of('follow-view'));
   twin.send({ type: 'view', view: { x: 900, y: 900, zoom: 2 } });
-  const guided = viewer.wait(of('follow-view', ({ view }) => view.x === 2));
-  host.send({ type: 'view', view: { x: 2, y: 2, zoom: 1 } });
-  await guided;
-  assert.equal(viewer.seen.slice(mark).some(({ type, view }) => type === 'follow-view' && view.x === 900), false);
+  assert.deepEqual((await next).view, { x: 1, y: 1, zoom: 1 }, 'la vue plus récente de l’autre onglet ne passe pas');
 });
 
 test('le serveur n’envoie plus les curseurs masqués et oublie leur dernière place', { timeout: 15_000 }, async t => {

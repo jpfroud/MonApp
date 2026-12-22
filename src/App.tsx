@@ -42,6 +42,7 @@ import { foldSearch } from './board-panels/fold-search';
 import { noFollowControls, updateFollowControls, type FollowControlRequest } from './board-panels/follow-state';
 import FollowBar, { FollowFrame } from './board-panels/FollowBar';
 import PeoplePanel, { type PanelPerson } from './board-panels/PeoplePanel';
+import { useFollowedView } from './board-panels/use-followed-view';
 import PresenceBar, { type PresencePerson } from './board-shell/PresenceBar';
 import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from './board-shell/ShapesPanel';
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
@@ -3499,6 +3500,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [focusOffer, setFocusOffer] = useState<BoardParticipant | null>(null);
   const [followControls, setFollowControls] = useState(noFollowControls);
   const viewHeld = useRef(false);
+  const showFollowedView = useCallback((view: BoardView) => {
+    setCameraCommand(current => ({ action: 'follow', view, token: (current?.token ?? 0) + 1 }));
+  }, []);
+  const followedView = useFollowedView(Boolean(following), showFollowedView);
   const [reactions, setReactions] = useState<TimedReaction[]>([]);
   const [reactionError, setReactionError] = useState('');
   const [privateRoundActive, setPrivateRoundActive] = useState(Boolean(initialSnapshot.privateRoundActive));
@@ -3945,6 +3950,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [roomChatUnread, setRoomChatUnread] = useState(false);
   const roomChatActive = useRef(false);
   const roomChatHeading = useRef<HTMLHeadingElement>(null);
+  const peopleHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => { if (panel === 'people') peopleHeading.current?.focus({ preventScroll: true }); }, [panel]);
   const roomChatDraft = useRef<RoomChatDraft>({ text: '', id: null });
   const readRoomChat = useCallback(() => setRoomChatUnread(false), []);
   useLayoutEffect(() => {
@@ -4909,6 +4916,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const connection = socket.current;
     if (participant && (!sync.ready || connection?.readyState !== WebSocket.OPEN)) return;
     followingRef.current = participant;
+    followedView.current = null;
     setFollowing(participant);
     // Le serveur redit au prochain suivi si cette vue est encore retenue.
     setFollowControls(current => ({ ...current, heldBy: null }));
@@ -4922,6 +4930,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (viewHeld.current) return;
     localNavigationAt.current = performance.now();
     if (followingRef.current) changeFollowing(null);
+  }, [changeFollowing]);
+
+  const receiveFocusRequest = useCallback(({ userId, name, mode }: { userId: string; name: string; mode?: 'ask' | 'gather' }) => {
+    if (activeDiagram.current || breakoutNavigation.current || coverPickingRef.current || followingRef.current?.userId === userId) return;
+    const participant = { userId, name };
+    const editing = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
+    if (mode === 'ask' || editing || document.querySelector('dialog[open], .board-app.is-presenting') || performance.now() - localNavigationAt.current < 800) {
+      setFocusOffer(participant);
+    } else changeFollowing(participant);
   }, [changeFollowing]);
 
   function toggleParticipantFollowing(participant: BoardPeer) {
@@ -5173,12 +5190,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (alive && socket.current === connection && !receivedSnapshot) connection.close();
       }, 5000);
 
+      let awaitedFocus: Extract<ServerMessage, { type: 'focus-request' }> | undefined;
       function activate() {
         if (!proofCurrent()) return;
         state.ready = true;
         publishView();
         dispatchPending();
         refresh();
+        if (awaitedFocus) receiveFocusRequest(awaitedFocus);
+        awaitedFocus = undefined;
       }
 
       function applyPresentationCommentRole(role: Role | undefined) {
@@ -6091,15 +6111,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
           case 'follow-view':
             if (followingRef.current?.userId === data.userId) {
-              setCameraCommand(current => ({ action: 'follow', view: data.view, token: (current?.token ?? 0) + 1 }));
+              followedView.current = data.view;
+              showFollowedView(data.view);
             }
             break;
           case 'follow-ended':
             if (followingRef.current?.userId === data.userId) {
               const { name } = followingRef.current;
               changeFollowing(null);
-              setNotice(data.reason === 'released' ? `${name} vous a rendu votre navigation.`
-                : data.reason === 'paused' ? 'Le suivi s’arrête pour cette activité. Vous retrouvez votre navigation.' : 'Cette vue n’est plus disponible.');
+              // Une demande faite dans un autre onglet arrête le suivi sans rien annoncer ici.
+              if (data.reason !== 'replaced') setNotice(data.reason === 'released' ? `${name} vous a rendu votre navigation.`
+                : data.reason === 'cycle' ? `${name} suit déjà votre vue.`
+                  : data.reason === 'paused' ? 'Le suivi s’arrête pour cette activité. Vous retrouvez votre navigation.' : 'Cette vue n’est plus disponible.');
             }
             break;
           case 'followers':
@@ -6109,16 +6132,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             if (data.type === 'follow-hold' && followingRef.current?.userId !== data.userId) break;
             setFollowControls(current => updateFollowControls(current, data));
             break;
-          case 'focus-request': {
-            if (activeDiagram.current || breakoutNavigation.current || coverPickingRef.current) return;
-            const participant = { userId: data.userId, name: data.name };
-            if (followingRef.current?.userId === data.userId) return;
-            const editing = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
-            if (data.mode === 'ask' || editing || document.querySelector('dialog[open], .board-app.is-presenting') || performance.now() - localNavigationAt.current < 800) {
-              setFocusOffer(participant);
-            } else changeFollowing(participant);
+          case 'focus-request':
+            // Un éditeur récupère d’abord ses brouillons : la demande reçue entre-temps attend.
+            if (state.ready) receiveFocusRequest(data);
+            else awaitedFocus = data;
             break;
-          }
           case 'reactions': {
             const now = performance.now();
             setReactions(previous => [...previous.filter(reaction => reaction.expiresAt > now),
@@ -7231,7 +7249,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     focusRequestedAt.current = now;
-    if (mode === 'gather') changeFollowing(null);
+    changeFollowing(null);
     publishView(true);
     connection.send(JSON.stringify({ type: 'focus-request', userId: participant?.userId, mode }));
     setNotice(mode === 'gather' ? participant ? `Vue partagée avec ${participant.name}.` : 'Vue partagée avec les participants présents.'
@@ -7263,6 +7281,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const enterPresentation = useCallback((sessionId: string | null, inCanvas = false) => {
     if (breakoutNavigation.current || coverPickingRef.current) return;
     resumeNavigation();
+    // Une présentation remplace aussi une vue que quelqu’un guide.
+    changeFollowing(null);
     previousPanel.current = panel === 'presentation-outline' ? null : panel;
     setMenu(false);
     if (!inCanvas) {
@@ -7274,7 +7294,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setSharedMode(sessionId);
     diagramPresentation.current.local = true;
     setPresenting(true);
-  }, [panel, resumeNavigation]);
+  }, [changeFollowing, panel, resumeNavigation]);
   // Un mouvement peut encore arriver avant l’affichage : le curseur se retire une fois la présentation montrée.
   useLayoutEffect(() => { if (presenting) handlePresence(null); }, [handlePresence, presenting]);
 
@@ -7283,6 +7303,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice('Quittez votre groupe pour présenter d’autres zones.');
       return;
     }
+    if (viewIsHeld) { setNotice(followBlocked!); return; }
     if (!hasFrames) return;
     try {
       const current = status === 'live' ? await refreshSequence(AbortSignal.timeout(5000)) : presentationSequence;
@@ -7784,11 +7805,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const viewIsHeld = Boolean(following && followControls.heldBy === following.userId
     && !voting.joined && !presenting && !navigationFrame && !privateRoundActive);
   viewHeld.current = viewIsHeld;
-  const releaseHold = followControls.holding && voting.joined;
-  useEffect(() => {
-    // Pendant un vote, ma vue n’est plus partagée : la retenir laisserait les autres sur place.
-    if (releaseHold) sendFollowControl({ type: 'follow-hold', active: false });
-  }, [releaseHold]);
   const showBoardPanel = Boolean(panel && !canvasOnlyActive && !(sharedMode && presenting && panel === 'comments')
     && (panel !== 'presentation-outline' || desktopOutlineOpen));
   const leaveCanvasOnly = useCallback(() => {
@@ -12790,7 +12806,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     properties: 'Propriétés', people: 'Personnes', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', 'object-history': 'Activité de l’objet', workshop: workshopTitles[workshopSection] };
   const panelHeadingRef = desktopOutlineOpen ? presentationOutlineHeading : panel === 'outline' ? outlineHeading
     : panel === 'properties' ? propertyHeading : panel === 'discussion' ? roomChatHeading : panel === 'object-history' ? objectActivityHeading
-      : panel === 'history' ? boardHistoryHeading : undefined;
+      : panel === 'history' ? boardHistoryHeading : panel === 'people' ? peopleHeading : undefined;
   const panelIcons: Record<Panel, IconName> = { outline: 'search', 'presentation-outline': 'layers',
     properties: 'settings', people: 'people', comments: 'comment', discussion: 'discussion', history: 'history', 'object-history': 'history', workshop: 'people' };
   function changeGrid(preferences: GridPreferences) {
@@ -13091,9 +13107,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function openDiagram(frameId: string) {
     const connection = diagramConnection();
     if (!connection || sync.objects.get(frameId)?.type !== 'frame') return;
+    if (viewIsHeld) { setNotice(followBlocked!); return; }
     resumeNavigation();
     window.clearTimeout(viewTimer.current);
     viewTimer.current = 0;
+    // Le diagramme n’annonce plus le pointeur : les autres verraient sinon le curseur arrêté à sa dernière place.
+    handlePresence(null);
     const current = { frameId, connection, role: board.role, draftScope: sync.draftScope, view: viewCenter.current };
     activeDiagram.current = current;
     setDiagramSession(current);
@@ -15694,6 +15713,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const followBlocked = viewIsHeld ? `${following?.name} guide votre vue.` : privateRoundActive ? 'Le suivi reprend à la fin du mode privé.'
     : voting.round && followControls.available ? 'Le suivi reprend à la fin du vote.' : navigationFrame ? 'La navigation est limitée à la zone du groupe.'
       : canFollowParticipant ? undefined : 'Le suivi reprend avec la connexion au tableau.';
+  // Une proposition ne survit ni au départ de la personne, ni à une activité qui arrête le suivi.
+  if (focusOffer && followBlocked) setFocusOffer(null);
+  const followOffer = focusOffer && !followBlocked && peers.some(peer => peer.userId === focusOffer.userId) ? focusOffer : null;
   const canRejoinPresentation = !sharedMode && sharedPresentation && dismissedPresentation === sharedPresentation.id;
   const unreadLabel = inbox.unread ? ` (${inbox.unread} ${inbox.unread === 1 ? 'notification non lue' : 'notifications non lues'})` : '';
 
@@ -16391,8 +16413,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             <button type="button" className="button button-secondary" disabled={!canEdit || status !== 'live'}
               onClick={() => sendBreakout({ type: 'breakout-leave', id: breakoutSession.id })}>Quitter mon groupe</button>
           </div>}
-          {!presenting && !navigationFrame && <FollowBar offer={viewIsHeld ? null : focusOffer} dismiss={() => { setFocusOffer(null); focusBoardSurface(); }}
-            accept={() => { changeFollowing(focusOffer); focusBoardSurface(); }}
+          {!presenting && !navigationFrame && <FollowBar offer={followOffer} dismiss={() => { setFocusOffer(null); focusBoardSurface(); }}
+            accept={() => { changeFollowing(followOffer); focusBoardSurface(); }}
             followed={following ? { name: following.name, color: peers.find(peer => peer.userId === following.userId)?.color, held: viewIsHeld } : undefined}
             stop={() => { resumeNavigation(); focusBoardSurface(); }}
             followers={followControls.followers} count={followControls.followerCount} holding={followControls.holding}
@@ -16485,9 +16507,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <div className="side-panel-column" ref={sidePanelColumn}>
       {showBoardPanel && panel && <BoardPanel title={panelTitles[panel]} icon={panelIcons[panel]} heading={panelHeadingRef}
         closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
-        blockShortcuts={desktopOutlineOpen || panel === 'comments' && !!commentPinFocus}
+        blockShortcuts={desktopOutlineOpen || panel === 'people' || panel === 'comments' && !!commentPinFocus}
         closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus || panel === 'outline' ? 'always' : panel === 'comments' || panel === 'people' ? 'idle' : undefined}>
-        {panel === 'people' && <PeoplePanel people={panelPeople()} blocked={followBlocked} follow={followFromPanel}
+        {panel === 'people' && <PeoplePanel people={panelPeople()} blocked={followBlocked} held={viewIsHeld} follow={followFromPanel}
           ask={canAskFocus && followControls.available ? person => requestFocusFromPanel('ask', person) : undefined}
           gather={canGather ? person => requestFocusFromPanel('gather', person) : undefined}
           invite={() => setDialog('share')} manageAccess={boardOwner ? () => setDialog('share') : undefined}/>}

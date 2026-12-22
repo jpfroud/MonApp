@@ -267,14 +267,23 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
     const dismissOutside = (event: PointerEvent) => {
       if (event.target instanceof Node && !menu.current?.contains(event.target) && !anchor?.contains(event.target)) close(false);
     };
-    const dismissOnResize = () => close(true);
+    const dismissOnResize = () => close(!passive);
+    // Ouvert au survol, il n’a pas le clavier : Échap le ferme d’où que vienne la touche, et seulement lui.
+    const dismissPassive = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close(false);
+    };
     document.addEventListener('pointerdown', dismissOutside, true);
     window.addEventListener('resize', dismissOnResize);
+    if (passive) document.addEventListener('keydown', dismissPassive, true);
     return () => {
       document.removeEventListener('pointerdown', dismissOutside, true);
       window.removeEventListener('resize', dismissOnResize);
+      document.removeEventListener('keydown', dismissPassive, true);
     };
-  }, [anchor, close]);
+  }, [anchor, close, passive]);
 
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     event.stopPropagation();
