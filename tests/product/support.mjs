@@ -53,6 +53,13 @@ export async function account(url, name, { headers } = {}) {
   return { ...response.data.user, cookie: response.cookie };
 }
 
+/** Le propriétaire donne le rôle d’animateur à une personne qui modifie déjà le tableau, ou le lui retire. */
+export async function designate(url, boardId, owner, person, facilitator = true) {
+  const { status, data } = await request(url, `/api/boards/${encodeURIComponent(boardId)}/facilitators/${encodeURIComponent(person.id)}`, {
+    cookie: owner.cookie, method: 'PUT', headers: { 'X-MonApp-Account': owner.id }, body: { facilitator } });
+  if (status !== 200) throw new Error(`Rôle d’animateur non enregistré : ${status} ${data?.code}`);
+}
+
 export function connectBoard(url, boardId, cookie, query = [], headers = {}) {
   const endpoint = new URL(`${url.replace(/^http/, 'ws')}/api/boards/${boardId}/live`);
   for (const [name, value] of query) endpoint.searchParams.append(name, value);

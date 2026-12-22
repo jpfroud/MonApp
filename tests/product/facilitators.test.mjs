@@ -18,6 +18,11 @@ const commands = {
   'supprimer ce vote': (f, person) => f.call(person, '/voting', 'POST', { action: 'delete', id: f.votingId }),
   'régler les outils': (f, person) => f.call(person, '/workshop/tools?participantTools=1', 'PATCH', { expectedVersion: f.toolsVersion,
     draftScope: f.scopeOf(person) ?? 'aucune', active: false, hidden: ['sticky'] }),
+  'lancer le mode privé': (f, person) => f.call(person, '/private-workshop', 'POST', { action: 'start', anonymous: true, allowOthersToClose: false }),
+  'ouvrir les post-it privés à leurs auteurs': (f, person) => f.call(person, '/private-workshop', 'POST', { action: 'settings', roundId: f.roundId ?? 'aucune', allowSelfReveal: true }),
+  'terminer le mode privé': (f, person) => f.call(person, '/private-workshop', 'POST', { action: 'close', roundId: f.roundId ?? 'aucune' }),
+  'ajouter au plan': (f, person) => f.outline(person, 'add'),
+  'retirer du plan': (f, person) => f.outline(person, 'remove'),
   'poser un verrou': async (f, person) => {
     const { data: state } = await f.call(f.owner, `/object-lock/${f.note.id}`);
     return f.call(person, `/object-lock/${f.note.id}`, 'PUT', { operationId: randomUUID(), draftScope: f.scopeOf(person) ?? 'aucune',
@@ -30,7 +35,13 @@ async function animated(t) {
   const owner = await f.open(f.owner);
   f.note = boardObject('sticky', { text: 'Consigne' });
   assert.equal((await owner.write(creation(f.note))).type, 'op');
-  return Object.assign(f, { live: owner, votingId: randomUUID(), toolsVersion: 0 });
+  const outline = async (person, action) => {
+    const { data: { outline: { version } } } = await f.call(f.owner, '/presentation-outline');
+    const { data: { revision } } = await f.call(f.owner);
+    return f.call(person, '/presentation-outline', 'PATCH', { action, objectId: f.note.id, expectedVersion: version, observedRevision: revision,
+      draftScope: f.scopeOf(person) ?? 'aucune' });
+  };
+  return Object.assign(f, { live: owner, outline, votingId: randomUUID(), toolsVersion: 0 });
 }
 
 test('only the owner designates, and only among the people who can edit', async t => {
@@ -72,6 +83,7 @@ test('each command follows the rights table, on the server', async t => {
     const result = await run(f, f.facilitator);
     assert.equal(result.status, 200, `${name} : ${result.data?.code}`);
     if (name === 'régler les outils') f.toolsVersion = result.data.workshopTools.version;
+    if (name === 'lancer le mode privé') f.roundId = result.data.round.id;
   }
   // Les commandes de propriété restent fermées.
   const kept = [['', 'PATCH', { name: 'Autre nom' }], ['', 'DELETE'], ['/share', 'POST', { email: f.outsider.email, role: 'editor' }],
@@ -84,6 +96,7 @@ test('each command follows the rights table, on the server', async t => {
 test('a facilitator settles another person’s private round without reading its notes', async t => {
   const f = await animated(t);
   await f.designate(f.facilitator);
+  await f.designate(f.second);
   const change = (person, body) => f.call(person, '/private-workshop', 'POST', body);
   const started = await change(f.second, { action: 'start', anonymous: false, allowOthersToClose: false, allowSelfReveal: false });
   assert.equal(started.status, 200);
@@ -99,6 +112,67 @@ test('a facilitator settles another person’s private round without reading its
   await f.designate(f.facilitator);
   assert.equal((await change(f.facilitator, { action: 'close', roundId })).status, 200);
   assert.ok((await f.objects()).some(({ text }) => text === 'Texte réservé à Luc'));
+});
+
+test('the laser and the gathering follow the role live, for every tab', async t => {
+  const f = await animated(t);
+  await f.designate(f.facilitator);
+  const reader = await f.open(f.viewer);
+  const seen = [];
+  reader.socket.on('message', raw => seen.push(JSON.parse(raw.toString())));
+  const laser = x => ({ type: 'laser', points: [{ x, y: 0 }, { x: x + 4, y: 6 }] });
+  const trailAt = x => reader.next(frame => frame.type === 'laser' && frame.trails.some(({ points }) => points[0].x === x));
+  const gathered = by => reader.next(frame => frame.type === 'focus-request' && frame.userId === by.id);
+  const refuses = async (live, message, name) => {
+    live.send(message);
+    assert.equal((await live.next(frame => frame.type === 'error')).code, 'forbidden', name);
+  };
+  for (const [name, person] of Object.entries({ éditeur: f.editor, commentateur: f.commenter, lecteur: f.viewer })) {
+    // Un onglet resté ouvert depuis la version précédente n’annonce rien de plus.
+    for (const live of [await f.open(person), await f.open(person, [])]) {
+      await refuses(live, laser(-50), `${name} : laser`);
+      await refuses(live, { type: 'focus-request' }, `${name} : rassembler`);
+    }
+  }
+  const leader = await f.open(f.facilitator);
+  leader.send(laser(10));
+  assert.equal((await trailAt(10)).trails.some(({ userId }) => userId === f.facilitator.id), true);
+  leader.send({ type: 'focus-request' });
+  await gathered(f.facilitator);
+
+  // Demander à une seule personne de suivre sa vue reste ouvert aux éditeurs.
+  const editor = await f.open(f.editor);
+  editor.send({ type: 'focus-request', userId: f.viewer.id });
+  await gathered(f.editor);
+
+  await f.designate(f.facilitator, false);
+  await refuses(leader, laser(20), 'laser après retrait');
+  await refuses(leader, { type: 'focus-request' }, 'rassembler après retrait');
+  f.live.send(laser(30));
+  await trailAt(30);
+  assert.deepEqual(seen.filter(({ type }) => type === 'laser').flatMap(({ trails }) => trails.map(({ points }) => points[0].x)).filter(x => ![10, 30].includes(x)), []);
+  assert.deepEqual(seen.filter(({ type }) => type === 'focus-request').map(({ userId }) => userId), [f.facilitator.id, f.editor.id]);
+});
+
+test('the plan stays readable by everyone, and its lines and speaker notes belong to the facilitators', async t => {
+  const f = await animated(t);
+  await f.designate(f.facilitator);
+  const pinned = await f.outline(f.facilitator, 'add');
+  assert.equal(pinned.status, 200, pinned.data?.code);
+  const { version, steps: [step] } = pinned.data.outline;
+  for (const person of [f.owner, f.editor, f.commenter, f.viewer]) {
+    assert.deepEqual((await f.call(person, '/presentation-outline')).data.outline.steps.map(({ id }) => id), [f.note.id]);
+  }
+  const { data: { revision } } = await f.call(f.owner);
+  const consigne = person => f.call(person, '/presentation-outline/instructions', 'PATCH', { objectId: step.id, generation: step.generation, text: 'Accueillir le groupe',
+    expectedVersion: null, expectedOutlineVersion: version, observedRevision: revision, draftScope: f.scopeOf(person) ?? 'aucune' });
+  for (const person of [f.editor, f.commenter, f.viewer]) assert.equal((await consigne(person)).status, 403);
+  const refused = await f.outline(f.editor, 'remove');
+  assert.deepEqual([refused.status, refused.data.code], [403, 'presentation_outline_facilitator_required']);
+  assert.equal((await consigne(f.facilitator)).status, 200);
+  await f.designate(f.facilitator, false);
+  assert.equal((await f.outline(f.facilitator, 'remove')).status, 403, 'le retrait vaut dès la commande suivante');
+  assert.equal((await f.call(f.viewer, '/presentation-outline')).data.outline.steps.length, 1);
 });
 
 test('a facilitator leads the breakout groups until the role is withdrawn', async t => {

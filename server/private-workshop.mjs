@@ -132,9 +132,9 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
   function permissions(board, round, userId) {
     const editor = canEdit(board.role);
     const contributor = editor && Boolean(round);
-    const moderator = contributor && (round.initiator_id === userId || canFacilitate(board, userId));
+    const moderator = contributor && canFacilitate(board, userId);
     return {
-      canStart: editor && !round, canSubmit: contributor, canConfigure: moderator,
+      canStart: !round && canFacilitate(board, userId), canSubmit: contributor, canConfigure: moderator,
       canRevealOwn: moderator || (contributor && Boolean(round.allow_self_reveal)),
       canClose: moderator || (contributor && Boolean(round.allow_others_to_close)),
     };
@@ -225,7 +225,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     const allowed = permissions(board, round, userId);
     const time = new Date().toISOString();
     if (input.action === 'start') {
-      requireStart(board.id, round);
+      requireStart(board, userId, round);
       statement.start.run(randomUUID(), board.id, userId, Number(input.anonymous), Number(input.allowOthersToClose),
         Number(input.allowSelfReveal), time);
       return { notify: 'all', commits: [] };
@@ -257,9 +257,10 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     }
   }
 
-  function requireStart(boardId, round) {
+  function requireStart(board, userId, round) {
+    if (!canFacilitate(board, userId)) throw new RequestError(403, 'forbidden', 'Seules les personnes qui animent le tableau lancent le mode privé.');
     if (round) throw new RequestError(409, 'private_round_active', 'Un tour privé est déjà en cours.');
-    if (votingOpen(boardId)) throw new RequestError(409, 'private_voting_open', 'Terminez le vote avant de lancer le mode privé.');
+    if (votingOpen(board.id)) throw new RequestError(409, 'private_voting_open', 'Terminez le vote avant de lancer le mode privé.');
   }
 
   /** Une page restée ouverte sous un autre compte enverrait un texte privé au nom de la personne connectée depuis. */
@@ -279,9 +280,9 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     },
     checkStart(boardId, userId, principal) {
       return transaction(() => {
-        requireOwnPage(boardId, userId, canEdit, principal);
+        const board = requireOwnPage(boardId, userId, canEdit, principal);
         rateLimit(userId, false);
-        requireStart(boardId, statement.hasRound.get(boardId));
+        requireStart(board, userId, statement.hasRound.get(boardId));
       }, 'DEFERRED');
     },
     change(boardId, userId, input, principal) {

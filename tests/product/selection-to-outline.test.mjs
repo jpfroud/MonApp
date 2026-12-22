@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { noteClusterInput } from '../../server/note-clusters.mjs';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
 const capabilities = ['parentAreas', 'presentationOutline', 'presentationOutlineParagraphs', 'presentationOutlineFrames', 'parentAreaOutline'];
 const outlineHeaders = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1',
@@ -38,6 +38,7 @@ async function fixture(t) {
   for (const [user, role] of [[editor, 'editor'], [reader, 'viewer']]) {
     await status(call(owner, path + '/share', 'POST', { email: user.email, role }), 200);
   }
+  await designate(app.url, board.id, owner, editor);
   async function open(user, features = capabilities, pin = true) {
     const query = features.map(name => [name, '1']);
     if (pin) query.push(['account', user.id]);
@@ -333,6 +334,7 @@ test('a classification change between preview and apply reserves the operation t
   const { boards } = await status(call(owner, '/api/boards/import-batch', 'POST',
     { spaceId: space.id, importId: randomUUID(), boards: [{ name: 'Plan', objects }] }), 201);
   const path = `/api/boards/${boards[0].id}`;
+  await status(call(owner, `${path}/facilitators/${editor.id}`, 'PUT', { facilitator: true }), 200);
   const command = (user, body, action = '/preview') => call(user, path + '/note-clusters' + action, 'POST', body);
   const input = intent((await status(call(editor, path), 200)).draftScope);
   const { preview } = await status(command(editor, input), 200);

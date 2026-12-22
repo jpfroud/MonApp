@@ -4177,6 +4177,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (facilitatedBefore.current === facilitating) return;
     facilitatedBefore.current = facilitating;
     setPrivateWorkshopRevision(value => value + 1);
+    if (facilitating) return;
+    setBarMenu(current => current?.id === 'facilitate' ? undefined : current);
+    setFacilitation(current => current?.live ? current : undefined);
   }, [facilitating]);
   const organizationBoard = Boolean(initialBoard.organizationId);
   const canReadBoardFiles = board.role === 'owner' || !board.classification?.restrictReplication;
@@ -4440,7 +4443,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canRecord = Boolean(initialSnapshot.recordingAvailable) && canEdit && canReplicateContent && status === 'live';
   useEffect(() => { if (!canRecord) setRecordingOpen(false); }, [canRecord]);
   const canComment = !accessLost && !loggingOut && contentReady && board.role !== 'viewer';
-  const canLaser = !voting.joined && !accessLost && !loggingOut && contentReady && editorRole && status === 'live'
+  const canLaser = !voting.joined && !accessLost && !loggingOut && contentReady && facilitating && status === 'live'
     && (!sharedMode || sharedCanvas || (sharedPresentation?.id === sharedMode && Boolean(sharedPresentation.canControl)));
   const canChat = cursorChatAllowed && canEdit && status === 'live' && !privateRoundActive && !presenting && !ownCursorHidden;
   const sequencePath = `/boards/${encodeURIComponent(initialBoard.id)}/presentation-sequence`;
@@ -4461,7 +4464,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     : undefined;
   outlineScope.current = activeOutlineScope;
   const scopedOutline = loadedOutlineScope.current === activeOutlineScope ? presentationOutline : undefined;
-  const canEditOutline = outlineAvailable && !remoteOutline && canEdit && canReplicateContent && sync.writeAllowed && !!sync.draftScope;
+  const canEditOutline = outlineAvailable && !remoteOutline && canEdit && facilitating && canReplicateContent && sync.writeAllowed && !!sync.draftScope;
   const outlineHeaders = useMemo<Record<string, string>>(() => ({ 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Titles': '1',
     ...(outlineParagraphs && { 'X-MonApp-Outline-Paragraphs': '1' }),
     ...(outlineFrames && { 'X-MonApp-Outline-Frames': '1' }),
@@ -7283,7 +7286,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function requestFocus(participant?: BoardParticipant) {
     const connection = socket.current;
-    if (!canEdit || !sync.ready || connection?.readyState !== WebSocket.OPEN) return;
+    if (!canEdit || !participant && !facilitating || !sync.ready || connection?.readyState !== WebSocket.OPEN) return;
     setDialog(null);
     const now = performance.now();
     if (now - focusRequestedAt.current < 5000) {
@@ -15867,7 +15870,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const canFollowParticipant = contentReady && !accessLost && !loggingOut && !renewingSession && !navigationFrame
     && !activeDiagram.current && status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
-  const canGather = canEdit && status === 'live';
+  const canInvite = canEdit && status === 'live';
+  const canGather = canInvite && facilitating;
   const boardOwner = board.role === 'owner';
   const canRejoinPresentation = !sharedMode && sharedPresentation && dismissedPresentation === sharedPresentation.id;
   const unreadLabel = inbox.unread ? ` (${inbox.unread} ${inbox.unread === 1 ? 'notification non lue' : 'notifications non lues'})` : '';
@@ -15934,6 +15938,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setReplicationAllowed(false);
     void logout(() => discardPresentationCommentAttempt(true)).catch(error => setNotice(errorText(error)));
   }
+
+  const canPresentTogether = hasFrames && canEdit && status === 'live' && !privateRoundActive && !sharedPresentation && !breakoutSession;
 
   /** Menu du titre : les actions courantes d’abord, le reste rangé dans des sous-menus. */
   function boardMenuSections(): BoardMenuSection[] {
@@ -16046,6 +16052,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           allowBoardNoteGrants && boardOwner && status === 'live'
             && { label: 'Jetons de création de notes', opensDialog: true, run: () => setDialog('note-grants') },
         ]] },
+        !facilitating && { label: 'Atelier', icon: <Vote size={16}/>, items: [
+          [
+            voting.available && { label: votingTitles.results, run: () => setVotingResults({}) },
+            { label: workshopTitles.vote, run: () => openWorkshop('vote') },
+            { label: workshopTitles.activities, run: () => openWorkshop('activities') },
+          ],
+          [
+            editorRole && breakoutSession && origin && { label: 'Groupes d’atelier', opensDialog: true, run: () => openBreakoutFrames(origin) },
+            canPresentTogether && { label: 'Lancer une présentation commune', run: startSharedPresentation },
+            canRecord && { label: 'Enregistrer l’écran', run: () => setRecordingOpen(true) },
+          ],
+        ] },
         { label: 'Discussion du tableau', icon: <MessageSquareText size={16}/>, run: () => setPanel('discussion'),
           badge: roomChatUnread && <span className="board-menu__unread">Nouveaux messages</span> },
         { label: 'Historique', icon: <History size={16}/>, run: () => {
@@ -16064,29 +16082,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     ];
   }
 
-  /** Outils d’animation : chacun ouvre sa propre carte, jamais un volet fourre-tout. */
+  /** Outils d’animation, réservés à qui anime : chacun ouvre sa propre carte, jamais un volet fourre-tout. */
   function facilitateActions(trigger: HTMLButtonElement): BoardContextAction[] {
     return [
       { label: 'Minuteur', icon: <Timer size={16}/>, run: () => openFacilitationTool('timer', trigger) },
       { label: facilitationTitles.private, icon: <VenetianMask size={16}/>, run: () => openFacilitationTool('private', trigger) },
       { label: 'Vote', icon: <Vote size={16}/>, ...(voting.available ? { submenu: [
-        ...(facilitating ? [{ label: votingTitles.setup, icon: <Vote size={16}/>, run: () => openFacilitationTool('voting', trigger) }] : []),
+        { label: votingTitles.setup, icon: <Vote size={16}/>, run: () => openFacilitationTool('voting', trigger) },
         { label: votingTitles.results, icon: <ChartColumn size={16}/>, run: () => setVotingResults({}) },
         { label: workshopTitles.vote, icon: <MessageCircle size={16}/>, run: () => openWorkshop('vote') },
       ] } : { run: () => openWorkshop('vote') }) },
       { label: 'Activités', icon: <ChartColumn size={16}/>, run: () => openWorkshop('activities') },
       ...(canLaser ? [{ label: 'Pointeur laser', icon: <Crosshair size={16}/>, shortcut: 'H', run: () => { setTool('laser'); focusBoardSurface(); } }] : []),
-      ...(facilitating ? [
-        { label: 'Outils des participants', icon: <Wrench size={16}/>, run: () => openFacilitationTool('tools', trigger) },
-        { label: 'Verrouillage', icon: <Lock size={16}/>, submenu: [
-          { label: facilitationTitles.lock, icon: <Lock size={16}/>, run: () => openFacilitationTool('lock', trigger) },
-          { label: facilitationTitles.unlock, icon: <LockOpen size={16}/>, run: () => openFacilitationTool('unlock', trigger) },
-        ] },
-      ] : []),
-      ...(editorRole && (facilitating || breakoutSession)
-        ? [{ label: 'Groupes d’atelier', icon: <Boxes size={16}/>, run: () => openBreakoutFrames(trigger) }] : []),
+      { label: 'Outils des participants', icon: <Wrench size={16}/>, run: () => openFacilitationTool('tools', trigger) },
+      { label: 'Verrouillage', icon: <Lock size={16}/>, submenu: [
+        { label: facilitationTitles.lock, icon: <Lock size={16}/>, run: () => openFacilitationTool('lock', trigger) },
+        { label: facilitationTitles.unlock, icon: <LockOpen size={16}/>, run: () => openFacilitationTool('unlock', trigger) },
+      ] },
+      { label: 'Groupes d’atelier', icon: <Boxes size={16}/>, run: () => openBreakoutFrames(trigger) },
       ...(canGather && peers.length ? [{ label: 'Rassembler les participants ici', icon: <Megaphone size={16}/>, run: () => requestFocus() }] : []),
-      ...(hasFrames && canEdit && status === 'live' && !privateRoundActive && !sharedPresentation && !breakoutSession
+      ...(canPresentTogether
         ? [{ label: 'Lancer une présentation commune', icon: <Radio size={16}/>, run: startSharedPresentation }] : []),
       ...(canRecord ? [{ label: 'Enregistrer l’écran', icon: <Video size={16}/>, run: () => setRecordingOpen(true) }] : []),
     ];
@@ -16106,7 +16121,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function overflowActions(trigger: HTMLButtonElement): BoardContextAction[] {
     return [
-      { label: 'Animer', icon: <Star size={16}/>, submenu: facilitateActions(trigger) },
+      ...(facilitating ? [{ label: 'Animer', icon: <Star size={16}/>, submenu: facilitateActions(trigger) }] : []),
       ...(outlineAvailable && !remoteOutline ? [{ label: 'Plan de présentation', icon: <ListOrdered size={16}/>, run: () => openPresentationOutline(trigger) }] : []),
       ...(!sharedMode && !navigationFrame ? [{ label: 'Présenter', icon: <PresentationIcon size={16}/>, run: () => presentBoard(trigger) }] : []),
       { label: 'Commentaires', icon: <MessageCircle size={16}/>, run: () => setPanel('comments') },
@@ -16129,7 +16144,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return { id: peer.userId, name: peer.name, color: peer.color, role: !member ? '' : member.role !== 'owner' && animator ? 'Animateur' : roles[member.role], animator, following: followed, actions: [
       { label: followed ? `Arrêter de suivre ${peer.name}` : `Suivre la vue de ${peer.name}`, icon: followed ? <EyeOff size={16}/> : <UserRound size={16}/>,
         disabled: !followed && !canFollowParticipant, run: () => toggleParticipantFollowing(peer) },
-      ...(canGather ? [{ label: `Inviter ${peer.name} à me suivre`, icon: <Megaphone size={16}/>, run: () => requestFocus(peer) }] : []),
+      ...(canInvite ? [{ label: `Inviter ${peer.name} à me suivre`, icon: <Megaphone size={16}/>, run: () => requestFocus(peer) }] : []),
       ...(boardOwner && sync.facilitation && member?.role === 'editor' ? [{ label: 'Peut animer', icon: <Star size={16}/>, checked: animator, checkType: 'checkbox' as const,
         run: () => void designateFacilitator(board.id, user.id, peer.userId, !animator).then(setMembers, failure => setNotice(errorText(failure))) }] : []),
     ] };
@@ -16280,11 +16295,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       </div>
       <div className="board-bar board-actions" role="group" aria-label="Commandes du tableau">
         {!compactBoard && <>
-          <BarButton ref={facilitateButton} label="Animer" text="Animer" icon={<Star size={18} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'facilitate'}
-            describedBy={privateRoundActive ? 'private-round-active' : undefined}
-            badge={privateRoundActive && <><i className="bar-dot" aria-hidden="true"/><span className="sr-only" id="private-round-active">Mode privé en cours</span></>}
-            onClick={toggleBarMenu('facilitate')}/>
-          <span className="board-bar__divider"/>
+          {facilitating && <>
+            <BarButton ref={facilitateButton} label="Animer" text="Animer" icon={<Star size={18} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'facilitate'}
+              describedBy={privateRoundActive ? 'private-round-active' : undefined}
+              badge={privateRoundActive && <><i className="bar-dot" aria-hidden="true"/><span className="sr-only" id="private-round-active">Mode privé en cours</span></>}
+              onClick={toggleBarMenu('facilitate')}/>
+            <span className="board-bar__divider"/>
+          </>}
           {canRejoinPresentation && <BarButton label="Rejoindre la présentation" text="Rejoindre" icon={<Radio size={18} aria-hidden="true"/>}
             onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}/>}
           <BarButton ref={presentationOutlineNavTrigger} label="Plan de présentation" icon={<ListOrdered size={20} aria-hidden="true"/>} active={desktopOutlineOpen}
@@ -16303,7 +16320,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             expanded={barMenu?.id === 'account'} onClick={toggleBarMenu('account')}
             badge={inbox.unread > 0 && <span className="bar-badge" aria-hidden="true">{inbox.unread > 99 ? '99+' : inbox.unread}</span>}/>
         </>}
-        {facilitation && (facilitating || facilitation.tool === 'timer' || facilitation.tool === 'private') && !loggingOut && !accessLost && <FacilitationWindow key={facilitation.tool} anchor={facilitation.anchor} title={facilitationTitles[facilitation.tool]}
+        {facilitation && (facilitating || facilitation.live) && !loggingOut && !accessLost && <FacilitationWindow key={facilitation.tool} anchor={facilitation.anchor} title={facilitationTitles[facilitation.tool]}
           align={facilitation.live ? 'center' : compactBoard ? 'end' : 'start'} close={closeFacilitation}>
           {facilitation.tool === 'timer' ? <TimerCard facilitator={facilitating} shared={sync.facilitation} live={workshopTimer} boardId={board.id} accountId={user.id}
             close={() => {
@@ -17098,7 +17115,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return member && <MemberRole member={member} label={roles[member.role]} boardId={board.id} accountId={user.id} canDesignate={boardOwner && Boolean(sync.facilitation)}
           onMembers={setMembers} onError={setNotice}/>;
       }}
-      canGather={canEdit && status === 'live'} close={() => setDialog(null)} gather={requestFocus} restoreFocus={participantsButton.current}
+      canGather={canGather} canInvite={canInvite} close={() => setDialog(null)} gather={requestFocus} restoreFocus={participantsButton.current}
       follow={participant => { setDialog(null); toggleParticipantFollowing(participant); }}/>}
     {dialog === 'breakouts' && editorRole && !accessLost && !loggingOut && <Dialog title="Groupes d’atelier" icon="boards" wide restoreFocus={breakoutOrigin.current} onClose={() => setDialog(null)}>
       {BreakoutFrames ? <BreakoutFrames session={breakoutSession} canManage={facilitating} canStop={board.role === 'owner'} ready={canEdit && status === 'live'}
@@ -17598,7 +17615,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...commandGroup('Collaborer', [
       { icon: 'comment', label: 'Commentaires', action: () => setPanel('comments') },
       { icon: 'discussion', label: 'Discussion du tableau', action: () => setPanel('discussion') },
-      ...Object.entries(facilitationTitles).filter(([tool]) => (facilitating || tool === 'timer' || tool === 'private') && (tool !== 'voting' || voting.available))
+      ...Object.entries(facilitationTitles).filter(([tool]) => facilitating && (tool !== 'voting' || voting.available))
         .map(([tool, label]) => ({ icon: tool === 'lock' ? 'lock' as const : tool === 'unlock' ? 'unlock' as const : 'people' as const, label,
           action: () => openFacilitationTool(tool as FacilitationTool) })),
       ...Object.entries(workshopTitles)
@@ -17621,8 +17638,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   </div>;
 }
 
-function ParticipantsDialog({ peers, following, canFollow, canGather, close, gather, follow, roleOf, restoreFocus }: {
-  peers: readonly BoardPeer[]; following?: string; canFollow: boolean; canGather: boolean; close: () => void; roleOf: (person: BoardPeer) => ReactNode;
+function ParticipantsDialog({ peers, following, canFollow, canGather, canInvite, close, gather, follow, roleOf, restoreFocus }: {
+  peers: readonly BoardPeer[]; following?: string; canFollow: boolean; canGather: boolean; canInvite: boolean; close: () => void; roleOf: (person: BoardPeer) => ReactNode;
   gather: (person?: BoardParticipant) => void; follow: (person: BoardPeer) => void; restoreFocus: HTMLButtonElement | null;
 }) {
   const [query, setQuery] = useState('');
@@ -17640,7 +17657,7 @@ function ParticipantsDialog({ peers, following, canFollow, canGather, close, gat
         {(canFollow || following === peer.userId) && <button type="button" className="button button-secondary"
           aria-label={following === peer.userId ? `Arrêter de suivre ${peer.name}` : `Suivre ${peer.name}`}
           onClick={() => follow(peer)}>{following === peer.userId ? 'Arrêter' : 'Suivre'}</button>}
-        {canGather && <IconButton icon="arrow" label={`Rassembler ${peer.name} sur ma vue`} onClick={() => gather(peer)}/>}
+        {canInvite && <IconButton icon="arrow" label={`Rassembler ${peer.name} sur ma vue`} onClick={() => gather(peer)}/>}
       </li>)}</ul>
     </> : <p className="dialog-subtitle">Vous êtes seul sur ce tableau.</p>}
   </Dialog>;

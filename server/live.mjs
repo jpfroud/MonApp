@@ -676,7 +676,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function requestFocus(client, target, time) {
-    requireEditor(client);
+    if (target === undefined) requireFacilitator(client, 'Seules les personnes qui animent le tableau rassemblent tout le monde.');
+    else requireEditor(client);
     const { room, session: { user } } = client;
     if (room.privateRoundActive) throw new RequestError(409, 'focus_paused', 'Le suivi de vue reprend à la fin du mode privé.');
     const userId = target === undefined ? undefined : identifier(target);
@@ -743,7 +744,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function receiveLaser(client, input, byteLength, time) {
-    requireEditor(client);
+    requireFacilitator(client, 'Seules les personnes qui animent le tableau utilisent le pointeur laser.');
     const { points } = input;
     if (byteLength > laserMessageLimit || !Array.isArray(points) || points.length < 1 || points.length > laserPointLimit) {
       throw invalid('Traînée du pointeur invalide.');
@@ -1032,6 +1033,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   function requireEditor(client) {
     if (!canEdit(client.role)) throw new RequestError(403, 'forbidden', 'Ce tableau est en lecture seule pour ce compte.');
+  }
+
+  /** Relu à chaque commande : le rôle d’animateur se donne et se retire en direct, parfois depuis une autre instance. */
+  function requireFacilitator(client, message) {
+    requireEditor(client);
+    if (!store.canFacilitate(client.boardId, client.session.user.id)) throw new RequestError(403, 'forbidden', message);
   }
 
   function writeScope(client, supplied) {
@@ -2116,10 +2123,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           room.reactions.delete(userId);
           client.presentationCommentView = undefined;
         }
-        if (!isEditing) {
-          clearLaser(client);
-          room.cursorChat?.clear(client);
-        }
+        if (room.laser && !store.canFacilitate(boardId, userId)) clearLaser(client);
+        if (!isEditing) room.cursorChat?.clear(client);
         if (room.sharedPresentation) presentations.revalidate(client, isEditing);
         let members;
         if (roleChanged && (!sceneUnchanged || ownershipChanged)) {
