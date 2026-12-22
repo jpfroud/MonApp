@@ -90,6 +90,7 @@ a { color: inherit; }
 .brand-mark-large { width: 43px; height: 43px; border-radius: 12px; }
 .brand-mark-large svg { width: 34px; height: 34px; }
 .avatar { display: inline-grid; width: 31px; height: 31px; flex: 0 0 auto; place-items: center; overflow: hidden; border-radius: 50%; background: color-mix(in srgb, var(--avatar-color, #8fd8d4) 36%, #f1f5f9); color: #2b3b4b; font-size: 10px; font-weight: 750; }
+.avatar[data-initials]::before { content: attr(data-initials); }
 .avatar-small { width: 27px; height: 27px; font-size: 9px; }
 
 .loading-page { display: grid; min-height: 100dvh; align-content: center; justify-items: center; gap: 18px; padding: 30px; text-align: center; color: var(--muted); }

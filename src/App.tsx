@@ -14163,7 +14163,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [activeImageCrop, authorizeImageCrop, closeImageCrop, imageCropTarget]);
 
 
-  function menuItem(group: string, label: string, icon: IconName, run: () => void, options?: { danger?: boolean; shortcut?: string; captureOnPress?: boolean }): BoardContextAction {
+  function menuItem(group: string, label: string, icon: IconName, run: () => void, options?: { danger?: boolean; shortcut?: string; captureOnPress?: boolean; interrupted?: () => void }): BoardContextAction {
     return { group, label, icon: <Icon name={icon} size={16}/>, run, ...options };
   }
   function menuFolder(group: string, label: string, icon: IconName, entries: BoardContextAction[]): BoardContextAction[] {
@@ -14251,10 +14251,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const locks: BoardContextAction[] = [];
     if (canToggleLock && wholeSelection) {
       const locked = allLocked;
+      const interrupted = () => setNotice('La sélection a changé. Rouvrez le verrou d’animation.');
       const toggle = menuItem('Contenu', locked ? 'Déverrouiller' : 'Verrouiller', locked ? 'unlock' : 'lock', toggleSelectedLock, { captureOnPress: true });
       if (chooseLockLevel && !locked) locks.push(...menuFolder('Contenu', 'Verrouiller', 'lock', [
-        menuItem('Verrou', 'Seuls les animateurs peuvent déverrouiller', 'shield', () => chooseLockLevel('facilitator'), { shortcut: 'Control+Shift+S Meta+Shift+S', captureOnPress: true }),
-        menuItem('Verrou', 'Tout membre peut déverrouiller', 'lock', () => chooseLockLevel('member'), { shortcut: 'Control+Shift+L Meta+Shift+L', captureOnPress: true }),
+        menuItem('Verrou', 'Seuls les animateurs peuvent déverrouiller', 'shield', () => chooseLockLevel('facilitator'), { shortcut: 'Control+Shift+S Meta+Shift+S', captureOnPress: true, interrupted }),
+        menuItem('Verrou', 'Tout membre peut déverrouiller', 'lock', () => chooseLockLevel('member'), { shortcut: 'Control+Shift+L Meta+Shift+L', captureOnPress: true, interrupted }),
       ]));
       else locks.push(toggle);
     }

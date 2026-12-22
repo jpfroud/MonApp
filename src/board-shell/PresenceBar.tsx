@@ -1,5 +1,5 @@
 import { Phone, Plus, SmilePlus, Star } from 'lucide-react';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
 import { ReactionsPicker } from '../BoardReactions';
 import type { ReactionKind } from '../model';
@@ -32,6 +32,8 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
 }) {
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const [reacting, setReacting] = useState<HTMLButtonElement>();
+  const bar = useRef<HTMLDivElement>(null);
+  const focused = useRef<HTMLElement | null>(null);
   const shown = people.slice(0, limit);
   const more = total - shown.length;
   const person = shown.find(({ id }) => id === menu?.id);
@@ -45,7 +47,16 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
     setReacting(undefined);
   }, [reacting]);
 
-  return <div className="board-bar board-presence" role="group" data-block-canvas-shortcuts aria-label={total === 1 ? 'Présence : 1 personne' : `Présence : ${total} personnes`}>
+  // Une personne qui quitte le tableau emporte son avatar : le clavier passe au premier restant.
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return;
+    focused.current = null;
+    if (document.activeElement === document.body) bar.current?.querySelector<HTMLElement>('.presence-avatar')?.focus({ preventScroll: true });
+  });
+
+  return <div ref={bar} onFocus={event => { focused.current = event.target; }}
+    onBlur={event => { if (event.relatedTarget) focused.current = null; }}
+    className="board-bar board-presence" role="group" data-block-canvas-shortcuts aria-label={total === 1 ? 'Présence : 1 personne' : `Présence : ${total} personnes`}>
     {reactions && <BarButton label="Réagir" icon={<SmilePlus size={20} aria-hidden="true"/>} popup="dialog" expanded={Boolean(reacting)}
       disabled={reactions.disabled} onClick={event => setReacting(reacting ? undefined : event.currentTarget)}/>}
     {reacting && reactions && <Popover anchor={reacting} label="Réagir" className="reaction-popover" close={closeReactions}>
