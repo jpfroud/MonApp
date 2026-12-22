@@ -1914,7 +1914,7 @@ type ImageCropReceipt = { requestId: string; objectId: string; generation: numbe
   action: 'crop' | 'undo' | 'redo' };
 type OutlineFocus = 'heading' | 'search';
 type DialogMode = 'create' | 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
-type NoteTagsDialog = { ids: string[]; scope: string; connection: WebSocket; epoch: number; observedRevision: number; token: symbol; error?: string };
+type NoteTagsDialog = { ids: string[]; scope: string; connection: WebSocket; epoch: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
 type NoteClusterReceipt = { requestId: string; frameId: string; firstRevision: number; lastRevision: number };
@@ -14583,9 +14583,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const scope = sync.draftScope;
     if (!canEditQuickNoteTags || !connection || connection.readyState !== WebSocket.OPEN || !scope
       || selectedIds.length !== 1 || selected?.id !== note.id || linkedCopyIds.has(note.id)
-      || note.locked || note.opacity === 0 || !sync.objects.has(note.id) || !checkOrganizationProof.current()) return;
-    setQuickNoteTags({ ids: [note.id], scope, connection, epoch: privateRoundEpoch.current,
-      observedRevision: scene.observedRevision ?? sync.revision, token: Symbol() });
+      || note.locked || note.opacity === 0 || !checkOrganizationProof.current()) return;
+    setQuickNoteTags({ ids: [note.id], scope, connection, epoch: privateRoundEpoch.current, token: Symbol() });
   }
 
   function writeQuickNoteTags(tag: BoardTag, remove: boolean, refused?: () => void) {
@@ -14612,14 +14611,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const scope = sync.draftScope;
     if (!selectedTagNotes || !connection || connection.readyState !== WebSocket.OPEN || !scope
       || selectionContext.current.selectedIds !== selectedIds || !checkOrganizationProof.current()) return;
-    setQuickNoteTags({ ids: [...selectedIds], scope, connection, epoch: privateRoundEpoch.current,
-      observedRevision: scene.observedRevision ?? sync.revision, token: Symbol() });
+    setQuickNoteTags({ ids: [...selectedIds], scope, connection, epoch: privateRoundEpoch.current, token: Symbol() });
   }
 
   function changeSelectionTags(tag: BoardTag, remove: boolean, refused?: () => void) {
     const { label } = tag;
     if (!quickNoteTags || !quickTagsSelection || selectionTagsPending || !stickyTagLabel(label)) return false;
-    const { ids, scope, connection, epoch, token, observedRevision } = quickNoteTags;
+    const { ids, scope, connection, epoch, token } = quickNoteTags;
+    // Un post-it déplacé garde l’objet déjà peint : partir de celui que le serveur a confirmé.
+    const notes = quickTagsSelection.flatMap(note => confirmedProjectedObject(sync, note) ?? []);
     const role = replication.current.role;
     if (!sync.writeAllowed || sync.terminal || sync.draftScope !== scope || socket.current !== connection
       || connection.readyState !== WebSocket.OPEN || (role !== 'owner' && role !== 'editor')
@@ -14627,15 +14627,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || epoch !== privateRoundEpoch.current || cursorChatPrivate.current || breakoutNavigation.current
       || selectionContext.current.selectedIds.length !== ids.length
       || !ids.every((id, index) => id === selectionContext.current.selectedIds[index])
-      || quickTagsSelection.some(note => sync.objects.get(note.id) !== note || sync.pendingByObject.has(note.id))) return false;
+      || notes.length !== quickTagsSelection.length || notes.some(note => sync.pendingByObject.has(note.id))) return false;
     const key = stickyTagKey(label);
     const listed = listedTag(tag);
-    const operations = quickTagsSelection.map((note, index) => {
+    const operations = notes.map((note, index) => {
       const current = note.tags ?? [];
       const hasTag = current.some(tag => stickyTagKey(tag) === key);
       const tags = remove ? current.filter(tag => stickyTagKey(tag) !== key) : hasTag ? current : [...current, label];
       return newOperation({ kind: 'update', objectId: note.id, patch: { tags }, expectedTags: current, ...(!index && listed && { boardTags: listed }),
-        expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision } } });
+        expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision: sync.revision } } });
     });
     if (operations.some(op => op.kind !== 'update' || !op.patch.tags || op.patch.tags.length > noteTagLimit)
       || operations.every(op => op.kind === 'update' && op.expectedTags?.length === op.patch.tags?.length)) return false;
@@ -14655,7 +14655,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const key = stickyTagKey(tag.label);
     const notes = [...sync.objects.values()].filter(object => object.type === 'sticky'
       && object.tags?.some(value => stickyTagKey(value) === key && value !== label));
-    const refuse = (message: string) => { setError(message); return false; };
+    // Le panneau peut s’être fermé pendant l’attente.
+    const refuse = (message: string) => { setError(message); setNotice(message); return false; };
     const outcome: PendingCompletion = { accept: done, reject: error => { setError(error || 'L’étiquette n’a pas pu être modifiée.'); refused(); } };
     setError();
     if ([open, ...notes.map(({ id }) => id)].some(id => sync.pendingByObject.has(id))) return refuse('Attendez l’enregistrement en cours, puis réessayez.');
@@ -14677,9 +14678,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return { note, current, tags: [...tags.values()] };
     });
     if (changes.length === 1) return changeStickyTags(changes[0].note.id, changes[0].tags, changes[0].current, outcome, listed);
-    const observedRevision = scene.observedRevision ?? sync.revision;
     return enqueueOperations(changes.map(({ note, current, tags }, index) => newOperation({ kind: 'update', objectId: note.id, patch: { tags }, expectedTags: current,
-      ...(!index && listed && { boardTags: listed }), expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision } } })), true, outcome);
+      ...(!index && listed && { boardTags: listed }), expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision: sync.revision } } })), true, outcome);
   }
 
   function openCommentPin(pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) {
@@ -15520,7 +15520,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <ColorControl id="fill" label="Couleur du post-it" kind="fill" value={canonicalFillColor(objectBodyFill(note))} choose={fill => updateObject({ fill })}/>
       </BarGroup>
       <BarGroup>
-        {canEditQuickNoteTags && note.opacity !== 0 && <TagControl notes={[note]} tags={boardTags} objects={scene.objects} limit={noteTagLimit}
+        {canEditQuickNoteTags && note.opacity !== 0 && <TagControl notes={[note]} tags={boardTags} objects={scene.objects} limit={noteTagLimit} pending={!sync.objects.has(note.id)}
           error={quickNoteTags?.error} open={() => openQuickNoteTags(note)} change={writeQuickNoteTags} changeEverywhere={changeBoardTag}/>}
         {reactionControl()}
       </BarGroup>

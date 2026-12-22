@@ -191,8 +191,8 @@
 .tag-picker__confirm { display: flex; justify-content: flex-end; margin-block-start: 10px; gap: 8px; }
 .tag-picker__confirm [aria-disabled='true'] { opacity: .48; cursor: default; }
 .tag-picker__create { position: absolute; inset: 3px 3px auto auto; display: grid; width: 30px; height: 30px; place-items: center; border: 0; border-radius: 6px; background: transparent; color: inherit; }
-.tag-picker__create:enabled:hover { background: #edf2f6; }
-.tag-picker__create:disabled { color: #9aa9b5; }
+.tag-picker__create:enabled:not([aria-disabled='true']):hover { background: #edf2f6; }
+.tag-picker__create:is(:disabled, [aria-disabled='true']) { color: #9aa9b5; }
 .tag-picker__list { display: grid; max-height: 232px; gap: 2px; overflow: auto; overscroll-behavior: contain; }
 .tag-picker__option { display: flex; min-width: 0; min-height: 34px; align-items: center; gap: 8px; padding: 5px 9px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; font-weight: 560; text-align: start; }
 .tag-picker__option > :not(.tag-chip) { flex: none; }

@@ -151,6 +151,10 @@ test('each place of the strip names in full what it shortens or counts', () => {
   assert.match(counter.label, /^\+\d$/u);
   assert.deepEqual(chips.flatMap(chip => chip.names), tags, 'no label is left out');
   for (const chip of chips) assert.deepEqual(names(coloured, middle(chip)), chip.names);
+  for (const [index, chip] of chips.slice(1).entries()) {
+    const between = (chips[index].x + chips[index].w + chip.x) / 2;
+    for (const x of [between - 1, between + 1]) assert.ok(names(coloured, { x, y: chip.y + 4 }), 'no hole between two chips');
+  }
   assert.equal(names(coloured, { x: counter.x + counter.w + 6, y: counter.y + 4 }), undefined, 'beside the last chip');
   assert.equal(names(coloured, { x: chips[0].x + 4, y: chips[0].y - 4 }), undefined, 'above the strip');
 

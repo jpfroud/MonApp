@@ -101,10 +101,11 @@ export function stickyTagChips(object: BoardObject, colors?: TagColors) {
 
 /** Ce que peint cet endroit d’un post-it : une puce, ou le bandeau ordinaire avec toutes ses étiquettes. */
 export function stickyTagsAt(object: BoardObject, colors: TagColors | undefined, zoom: number, { x, y }: { x: number; y: number }): (Box & { names: readonly string[] }) | undefined {
-  const inside = (box: Box) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+  const inside = (box: Box, around = 0) => x >= box.x - around && x <= box.x + box.w + around && y >= box.y && y <= box.y + box.h;
   const named = readsTagNames(zoom);
   const chips = showsTagColors(zoom) ? stickyTagChips(object, colors) : undefined;
-  if (chips) return chips.find(chip => inside(chip) && (named || chip.fill !== stickyTagBadgeStyle.fill));
+  // L’espace entre deux puces appartient à ses voisines : la souris passe de l’une à l’autre sans trou.
+  if (chips) return chips.find(chip => inside(chip, gap / 2) && (named || chip.fill !== stickyTagBadgeStyle.fill));
   const band = named ? stickyTagBadge(object) : null;
   return band && inside(band) ? { ...band, names: object.tags ?? [] } : undefined;
 }

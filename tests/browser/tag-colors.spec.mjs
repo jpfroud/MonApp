@@ -226,8 +226,9 @@ test('survoler une étiquette montre son nom entier sans ouvrir le post-it', asy
   const long = note('Un', -400, ['Entretiens avec les clients']);
   const many = note('Deux', -200, ['Urgent', 'Client', 'Recherche utilisateur', 'Idée']);
   const plain = note('Trois', 0, ['Atelier', 'Mardi']);
+  const turned = { ...note('Quatre', 200, ['Client']), rotation: 180, rotationActive: true };
   await registerByApi(page, 'Camille');
-  const { board } = await importBoard(page, [long, many, plain],
+  const { board } = await importBoard(page, [long, many, plain, turned],
     [{ label: 'Urgent', color: red }, { label: 'Client', color: blue }, { label: 'Entretiens avec les clients', color: green }]);
   await openAtStartView(page, board.id);
   await live(page);
@@ -244,6 +245,11 @@ test('survoler une étiquette montre son nom entier sans ouvrir le post-it', asy
   await hoverTags(page, plain, 40);
   await expect(hovered(page)).toHaveText(['Atelier', 'Mardi']);
   await expect(button(page, 'Étiquettes du post-it')).toHaveCount(0);
+  // Tourné d’un demi-tour, le post-it porte sa puce en haut à droite ; rien ne s’ouvre là où elle serait sans rotation.
+  await hoverTags(page, turned, 30);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await hoverTags(page, { ...turned, y: turned.y - turned.h + 34 }, turned.w - 30);
+  await expect(hovered(page)).toHaveText(['Client']);
 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('tooltip')).toHaveCount(0);

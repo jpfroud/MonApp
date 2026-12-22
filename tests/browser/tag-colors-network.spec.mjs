@@ -205,6 +205,48 @@ test('le panneau d’une sélection ouvert pendant un enregistrement prend les d
   await expect(field(page, 'Nouvelle étiquette')).toHaveValue('');
 });
 
+test('des post-it qu’on vient de déplacer s’étiquettent aussitôt', async ({ page }) => {
+  const notes = [note('Un', -400), note('Deux', -200)];
+  const { link, scene } = await fixture(page, notes, [{ label: 'Urgent' }]);
+  await select(page, ...notes);
+  await page.keyboard.press('Escape');
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  const [x, y] = [box.x + box.width / 2 - 325, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y + 60, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => link.writes.length).toBeGreaterThan(0);
+  await undoReady(page);
+  await button(page, 'Étiquettes de la sélection').click();
+  await button(page, 'Urgent').click();
+  await field(page, 'Nouvelle étiquette').fill('Client');
+  await field(page, 'Nouvelle étiquette').press('Enter');
+  await expect.poll(async () => (await scene()).notes).toEqual({ Un: ['Urgent', 'Client'], Deux: ['Urgent', 'Client'] });
+});
+
+for (const count of [1, 2]) {
+  test(`${count > 1 ? 'des post-it dupliqués s’étiquettent' : 'un post-it dupliqué s’étiquette'} avant la réponse à leur création`, async ({ page }) => {
+    const notes = [note('Un', -400), note('Deux', -200)].slice(0, count);
+    const { board, link } = await fixture(page, notes, [{ label: 'Urgent' }]);
+    await select(page, ...notes);
+    await page.keyboard.press('Escape');
+    link.replies = 'held';
+    await page.keyboard.press('Control+d');
+    await expect.poll(() => link.writes.length).toBe(count);
+    await button(page, count > 1 ? 'Étiquettes de la sélection' : 'Étiquettes du post-it').click();
+    await button(page, 'Urgent').click();
+    await field(page, 'Nouvelle étiquette').fill('Client');
+    await field(page, 'Nouvelle étiquette').press('Enter');
+    link.release();
+    const originals = new Set(notes.map(({ id }) => id));
+    await expect.poll(async () => {
+      const { objects } = await (await page.request.get(`/api/boards/${board.id}`)).json();
+      return objects.map(object => [originals.has(object.id), object.tags ?? []]).sort();
+    }).toEqual([...notes.map(() => [false, ['Urgent', 'Client']]), ...notes.map(() => [true, []])]);
+  });
+}
+
 test('une demande restée trop longtemps en attente est annoncée et rend le nom saisi', async ({ page }) => {
   const notes = [note('Un', -400), note('Deux', -200)];
   const { link, scene } = await fixture(page, notes, [{ label: 'Urgent' }]);
@@ -212,16 +254,37 @@ test('une demande restée trop longtemps en attente est annoncée et rend le nom
   link.replies = 'held';
   await button(page, 'Urgent').click();
   await expect.poll(() => link.writes.length).toBe(1);
-  await field(page, 'Nouvelle étiquette').fill('Client');
-  await field(page, 'Nouvelle étiquette').press('Enter');
-  await expect(field(page, 'Nouvelle étiquette')).toHaveValue('');
-  // La barre abandonne au bout de huit secondes.
+  for (const label of ['Client', 'Idée']) {
+    await field(page, 'Nouvelle étiquette').fill(label);
+    await field(page, 'Nouvelle étiquette').press('Enter');
+    await expect(field(page, 'Nouvelle étiquette')).toHaveValue('');
+  }
+  // La barre abandonne au bout de huit secondes : le panneau nomme ce qui manque et rend le premier nom.
   await expect(droppedCommand(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('alert')).toHaveText('Non enregistré : Client, Idée. Réessayez.');
   await expect(field(page, 'Nouvelle étiquette')).toHaveValue('Client');
   link.release();
   await expect(page.getByRole('region', { name: 'Étiquettes de la sélection' })).not.toHaveAttribute('aria-busy');
   await field(page, 'Nouvelle étiquette').press('Enter');
   await expect.poll(scene).toEqual({ notes: { Un: ['Urgent', 'Client'], Deux: ['Urgent', 'Client'] }, tags: [{ label: 'Urgent' }, { label: 'Client' }] });
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('une suppression impossible à son tour se dit, même panneau fermé', async ({ page }) => {
+  const [tagged, locked] = [note('Un', -400, ['Urgent']), { ...note('Deux', -200, ['Urgent']), locked: true }];
+  const { link, scene } = await fixture(page, [tagged, locked], [{ label: 'Urgent', color: red }]);
+  await select(page, tagged);
+  link.replies = 'held';
+  await create(page, 'Client');
+  await expect.poll(() => link.writes.length).toBe(1);
+  await button(page, 'Modifier ou supprimer l’étiquette Urgent').click();
+  await button(page, 'Supprimer').click();
+  await button(page, 'Supprimer').click();
+  await button(page, 'Couleur du post-it').click();
+  await expect(button(page, 'Supprimer')).toHaveCount(0);
+  link.release();
+  await expect(page.getByText('Un post-it verrouillé ou lié porte cette étiquette. Déverrouillez-le ou détachez-le, puis réessayez.', { exact: true })).toBeVisible();
+  expect(await scene()).toEqual({ notes: { Un: ['Urgent', 'Client'], Deux: ['Urgent'] }, tags: [{ label: 'Urgent', color: red }, { label: 'Client' }] });
 });
 
 test('« Annuler » arrête une suppression qui attend son tour, un double-clic n’en envoie qu’une', async ({ page }) => {
@@ -251,6 +314,28 @@ test('« Annuler » arrête une suppression qui attend son tour, un double-clic 
   await expect(field(page, 'Nouvelle étiquette')).toBeFocused();
   expect(link.writes).toHaveLength(3);
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('Échap arrête aussi un « Enregistrer » qui attend son tour', async ({ page }) => {
+  // À l’écart du panneau, qui recouvrirait le second.
+  const [tagged, other] = [note('Un', -400, ['Urgent']), note('Deux', 350)];
+  const { link, scene } = await fixture(page, [tagged, other], [{ label: 'Urgent', color: red }]);
+  await select(page, tagged);
+  link.replies = 'held';
+  await create(page, 'Client');
+  await expect.poll(() => link.writes.length).toBe(1);
+  await button(page, 'Modifier ou supprimer l’étiquette Urgent').click();
+  await button(page, 'Modifier').click();
+  await field(page, 'Nom de l’étiquette').fill('Pressé');
+  await button(page, 'Enregistrer').click();
+  await page.keyboard.press('Escape');
+  await expect(field(page, 'Nouvelle étiquette')).toBeVisible();
+  // Une demande retirée n’est pas annoncée comme perdue.
+  await select(page, other);
+  link.release();
+  await button(page, 'Client').click();
+  await expect.poll(scene).toEqual({ notes: { Un: ['Urgent', 'Client'], Deux: ['Client'] }, tags: [{ label: 'Urgent', color: red }, { label: 'Client' }] });
+  await expect(droppedCommand(page)).toHaveCount(0);
 });
 
 test('la réponse d’une modification ne ferme pas celle qu’on vient d’ouvrir', async ({ page }) => {

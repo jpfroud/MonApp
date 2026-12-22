@@ -6122,10 +6122,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const point = toWorld(screen, camera);
     const object = hitTest(point, false, false, true);
     if (object?.type !== 'sticky' || distantFill(object, camera.zoom)) return;
-    const painted = stickyTagsAt(object, tagColors, camera.zoom, point);
+    const painted = stickyTagsAt(object, tagColors, camera.zoom, rotateShapePoint(object, point, true));
     if (!painted) return;
+    const box = rotatedShapeBounds(object, painted);
     return { key: JSON.stringify([object.id, painted.names, painted.names.map(name => tagColors?.get(stickyTagKey(name)))]),
-      box: { ...toScreen(painted, camera), w: painted.w * camera.zoom, h: painted.h * camera.zoom },
+      box: { ...toScreen(box, camera), w: box.w * camera.zoom, h: box.h * camera.zoom },
       content: painted.names.map(label => <TagChip key={label} tag={{ label, color: tagColors?.get(stickyTagKey(label)) }}/>) };
   }
 

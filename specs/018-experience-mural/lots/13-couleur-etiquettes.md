@@ -65,12 +65,12 @@ Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/b
 - Types et construction. Suite produit : 2 029 tests, 1 971 réussis, aucun échec, 58 ignorés faute d’anciens paquets.
 - Vraie version précédente (`42681b1f`), dans les deux sens : aller, retour, opération renvoyée, brouillon relu, archive ; et sa vraie page servie par le nouveau serveur, avec des post-it de 12 et 20 étiquettes, sans erreur. Ce test se lance à la main avec `MONAPP_BOARD_TAGS_PREVIOUS=<ancienne version>/server/index.mjs` ; la CI n’a pas cette version et l’ignore.
 - Navigateur, Chromium : 45 fichiers, 230 parcours réussis. Un échec, `prototype.spec.mjs:373`, réussi 24 fois sur 24 ensuite ; il échoue aussi une fois sur 24 dans le code d’avant ce lot. « Chargement de l’écran… » y reste affiché après « Recommencer » : à reprendre avec le prototype.
-- Nouveaux parcours, tous en échec avant leur correction : brouillon hors connexion, retour à la version précédente, refus d’un nom, clics rapides sur plusieurs post-it, même panneau fermé, panneau ouvert pendant un enregistrement, demande abandonnée après huit secondes, « Annuler » avant l’envoi, double-clic sur Enregistrer ou Supprimer, réponse reçue pendant qu’une autre étiquette est ouverte, couleurs du diagramme et du prototype.
+- Nouveaux parcours, tous en échec avant leur correction : brouillon hors connexion, retour à la version précédente, refus d’un nom, clics rapides sur plusieurs post-it, même panneau fermé, panneau ouvert pendant un enregistrement, post-it à peine déplacés ou dupliqués, demande abandonnée après huit secondes, « Annuler » ou Échap avant l’envoi, refus une fois le panneau fermé, double-clic sur Enregistrer ou Supprimer, réponse reçue pendant qu’une autre étiquette est ouverte, survol d’un post-it tourné, couleurs du diagramme et du prototype.
 - Guide d’exploitation : ses deux requêtes essayées sur une base réelle, avec des zones publiées de 8 et 12 étiquettes lues par l’ancienne version.
 - Écrans regardés à 1440 et 390 px. Dessin de 1 000 post-it à trois étiquettes en couleur : 1 à 2 ms de plus par image.
 - **Non rejoués ici : Firefox et WebKit.** Cet environnement n’autorise pas leur installation ; la CI les joue après le push.
 
-**Contre-lecture** (`enterprise-reviewer`). Le plan, avant le code : un point bloquant et six importants, tous traités. Le code : aucun point bloquant, trois importants et quatre mineurs, tous traités ; la relecture de ces corrections est en cours.
+**Contre-lecture** (`enterprise-reviewer`). Le plan, avant le code : un point bloquant et six importants, tous traités. Le code, en trois passages : aucun point bloquant ; trois importants et quatre mineurs, puis deux et six, puis cinq et quatre, tous traités. Les corrections du dernier passage ont chacune un test qui échouait avant elles ; elles n’ont pas été relues une quatrième fois.
 
 ## Décisions prises en autonomie
 
@@ -90,7 +90,7 @@ Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/b
 12. **Réunir deux étiquettes** : celle qui existait garde son nom et sa couleur, sauf si une autre couleur vient d’être choisie dans le formulaire.
 13. **Menu ⋮ « Modifier » ou « Supprimer »**, comme dans Mural ; le lot 03 ouvrait tout de suite le formulaire. Sous la souris, un « − » remplace la coche d’une étiquette posée.
 
-14. **Bulle de survol**, d’après la [note de Mural du 24 novembre 2026](https://www.mural.co/blog/product-release-notes) : « Hover over reactions, tags, and task statuses to view details ». Mural n’en montre pas l’aspect ; elle reprend ici les puces de la liste. Autre option : l’infobulle du navigateur, lente et sans couleur. Au clavier et au doigt, les noms entiers se lisent dans la liste de la barre ou dans les propriétés. Revenir en arrière : retirer `CanvasHint` de `src/Canvas.tsx`.
+14. **Bulle de survol**, d’après la [note de Mural du 24 novembre 2026](https://www.mural.co/blog/product-release-notes) : « Hover over reactions, tags, and task statuses to view details ». Mural n’en montre pas l’aspect ; elle reprend ici les puces de la liste. Autre option : l’infobulle du navigateur, lente et sans couleur. Au clavier et au doigt, les noms entiers se lisent dans la liste de la barre ou dans les propriétés, là où elles existent (voir les écarts). Revenir en arrière : retirer `CanvasHint` de `src/Canvas.tsx`.
 
 **Écarts qui restent**
 
@@ -99,7 +99,8 @@ Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/b
 - « Regrouper par étiquette » s’arrête à 8 étiquettes distinctes : un post-it qui en porte plus n’y entre pas.
 - Coller dans un autre tableau emporte les noms, pas les couleurs (zone du lot 16).
 - Une version d’avant un changement de nom montre l’ancien nom sans couleur.
-- Chez un visiteur contributeur, la liste à choisir reste en texte, sans couleur (zone du lot 11). Un visiteur en lecture seule ne lit un nom abrégé qu’à la souris : sa page n’a ni barre ni propriétés.
+- Chez un visiteur contributeur, la liste à choisir reste en texte, sans couleur (zone du lot 11). 
+- Un visiteur en lecture seule et l’aperçu d’une version ne montrent un nom abrégé en entier qu’à la souris : ils n’ont ni barre ni propriétés.
 - L’intégration d’un tableau en direct, désactivée par défaut, ne montre aucune étiquette, comme avant.
 - Dans la barre du post-it, le champ se vide dès Entrée et un refus rend le nom saisi. Dans ses propriétés, il attend encore la réponse, comme avant.
 - Le PowerPoint modifiable et les exports de texte n’ont pas de puces : le premier n’a jamais porté les étiquettes, les autres donnent leur nom.
