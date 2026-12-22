@@ -42,13 +42,17 @@ export function orderedTools(tools) {
   return participantTools.filter(tool => tools.includes(tool));
 }
 
+const sameValue = (first, second) => JSON.stringify(first ?? null) === JSON.stringify(second ?? null);
+
 /**
- * Vrai si `object` remet ou double `source` : même outil, aucun de plus, et même fichier pour une image ou une vidéo, que
- * rien ne permet de remplacer ensuite. Le texte et le style peuvent différer, puisqu’un participant peut les modifier après coup.
+ * Vrai si `object` remet ou double `source` : même outil, aucun de plus, et même tracé, croquis, image ou vidéo, que rien ne
+ * permet de changer ensuite sans leur outil. Le texte et le style peuvent différer : un participant peut les modifier après coup.
  */
 export function repeatsObject(object, source) {
   const shown = creationTools(source);
   return object.type === source.type && creationTool(object) === creationTool(source) && creationTools(object).every(tool => shown.includes(tool))
+    && (object.type !== 'pen' || sameValue(object.points, source.points))
+    && (!object.stickySketch?.length || sameValue(object.stickySketch, source.stickySketch))
     && (object.type !== 'image' || object.url === source.url)
     && (object.type !== 'video' || (object.attachmentId ?? null) === (source.attachmentId ?? null));
 }

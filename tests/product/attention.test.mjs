@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { EventEmitter, once } from 'node:events';
 import { WebSocket } from 'ws';
-import { account, connectBoard, designate, request, startServer } from './support.mjs';
+import { account, connectBoard, request, startServer } from './support.mjs';
 
 async function attentionBoard(t) {
   const app = await startServer(':memory:', { secureCookies: false });
@@ -28,8 +28,7 @@ async function attentionBoard(t) {
     await live.next(message => message.type === 'snapshot');
     return live;
   }
-  const animate = (person, facilitator) => designate(app.url, boardId, owner, person, facilitator);
-  return { owner, editor, reader, commenter, animate, open, grant };
+  return { owner, editor, reader, commenter, open, grant };
 }
 
 test('a reader follows only the selected participant across active tabs and leaves cleanly', { timeout: 15_000 }, async (t) => {
@@ -87,8 +86,8 @@ test('a reader follows only the selected participant across active tabs and leav
   assert.deepEqual(await follower.next(message => message.type === 'follow-ended'), { type: 'follow-ended', userId: owner.id });
 });
 
-test('editors invite one person, facilitators gather the room, with an account cooldown', { timeout: 15_000 }, async (t) => {
-  const { owner, editor, reader, commenter, animate, open, grant } = await attentionBoard(t);
+test('only editors request focus and requests are targeted or room-scoped with an account cooldown', { timeout: 15_000 }, async (t) => {
+  const { owner, editor, reader, commenter, open, grant } = await attentionBoard(t);
   const [first, duplicate, host, viewer, member] = await Promise.all([open(owner), open(owner), open(editor), open(reader), open(commenter)]);
   const viewerRequests = [];
   viewer.socket.on('message', (raw) => {
@@ -104,10 +103,6 @@ test('editors invite one person, facilitators gather the room, with an account c
   duplicate.send({ type: 'focus-request' });
   assert.equal((await duplicate.next(message => message.type === 'error')).code, 'focus_rate_limited');
 
-  // Sans le rôle d’animateur, personne n’est amené sur cette vue : ni par un onglet à jour, ni par un ancien.
-  host.send({ type: 'focus-request' });
-  assert.equal((await host.next(message => message.type === 'error')).code, 'forbidden');
-  await animate(editor);
   host.send({ type: 'focus-request' });
   const message = { type: 'focus-request', userId: editor.id, name: editor.name };
   for (const socket of [first, duplicate, viewer, member]) {

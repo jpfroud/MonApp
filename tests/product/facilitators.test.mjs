@@ -152,44 +152,80 @@ test('a facilitator settles another person’s private round without reading its
   assert.ok((await f.objects()).some(({ text }) => text === 'Texte réservé à Luc'));
 });
 
-test('the laser and the gathering follow the role live, for every tab', async t => {
+/** Une personne en direct, avec tout ce qu’elle a reçu. */
+async function present(f, person, capabilities) {
+  const live = await f.open(person, capabilities);
+  const seen = [];
+  live.socket.on('message', raw => seen.push(JSON.parse(raw.toString())));
+  return Object.assign(live, { seen, refuses: async (message, name) => assert.equal((await live.answer(message)).code, 'forbidden', name) });
+}
+
+test('the laser follows the role live, for every tab', async t => {
   const f = await animated(t);
   await f.designate(f.facilitator);
-  const reader = await f.open(f.viewer);
-  const seen = [];
-  reader.socket.on('message', raw => seen.push(JSON.parse(raw.toString())));
+  const reader = await present(f, f.viewer);
   const laser = x => ({ type: 'laser', points: [{ x, y: 0 }, { x: x + 4, y: 6 }] });
   const trailAt = x => reader.next(frame => frame.type === 'laser' && frame.trails.some(({ points }) => points[0].x === x));
-  const gathered = by => reader.next(frame => frame.type === 'focus-request' && frame.userId === by.id);
-  const refuses = async (live, message, name) => {
-    live.send(message);
-    assert.equal((await live.next(frame => frame.type === 'error')).code, 'forbidden', name);
-  };
   for (const [name, person] of Object.entries({ éditeur: f.editor, commentateur: f.commenter, lecteur: f.viewer })) {
     // Un onglet resté ouvert depuis la version précédente n’annonce rien de plus.
-    for (const live of [await f.open(person), await f.open(person, [])]) {
-      await refuses(live, laser(-50), `${name} : laser`);
-      await refuses(live, { type: 'focus-request' }, `${name} : rassembler`);
-    }
+    for (const live of [await present(f, person), await present(f, person, [])]) await live.refuses(laser(-50), name);
   }
-  const leader = await f.open(f.facilitator);
+  const leader = await present(f, f.facilitator);
   leader.send(laser(10));
   assert.equal((await trailAt(10)).trails.some(({ userId }) => userId === f.facilitator.id), true);
-  leader.send({ type: 'focus-request' });
-  await gathered(f.facilitator);
-
-  // Demander à une seule personne de suivre sa vue reste ouvert aux éditeurs.
-  const editor = await f.open(f.editor);
-  editor.send({ type: 'focus-request', userId: f.viewer.id });
-  await gathered(f.editor);
-
   await f.designate(f.facilitator, false);
-  await refuses(leader, laser(20), 'laser après retrait');
-  await refuses(leader, { type: 'focus-request' }, 'rassembler après retrait');
+  await leader.refuses(laser(20), 'après retrait');
   f.live.send(laser(30));
   await trailAt(30);
-  assert.deepEqual(seen.filter(({ type }) => type === 'laser').flatMap(({ trails }) => trails.map(({ points }) => points[0].x)).filter(x => ![10, 30].includes(x)), []);
-  assert.deepEqual(seen.filter(({ type }) => type === 'focus-request').map(({ userId }) => userId), [f.facilitator.id, f.editor.id]);
+  assert.deepEqual(reader.seen.filter(({ type }) => type === 'laser').flatMap(({ trails }) => trails.map(({ points }) => points[0].x)).filter(x => ![10, 30].includes(x)), []);
+});
+
+test('gathering, holding the view and hiding the pointers follow the role live', { timeout: 20_000 }, async t => {
+  const f = await animated(t);
+  const following = ['followControls'];
+  await f.designate(f.facilitator);
+  const [host, leader, editor, reader] = [await present(f, f.owner, following), await present(f, f.facilitator, following),
+    await present(f, f.editor, following), await present(f, f.viewer, following)];
+  const gather = { type: 'focus-request', mode: 'gather' };
+  const reserved = [gather, { ...gather, userId: f.owner.id }, { type: 'follow-hold', active: true }, { type: 'cursor-policy', animatorsOnly: true }];
+  for (const [name, person] of Object.entries({ éditeur: editor, lecteur: reader, commentateur: await present(f, f.commenter, following) })) {
+    for (const message of reserved) await person.refuses(message, `${name} : ${message.type}`);
+  }
+  assert.equal(host.seen.some(({ type }) => type === 'focus-request'), false);
+
+  leader.send(gather);
+  assert.equal((await reader.next(frame => frame.type === 'focus-request')).mode, 'gather');
+  reader.send({ type: 'follow', userId: f.facilitator.id });
+  await leader.next(frame => frame.type === 'followers' && frame.count === 1);
+  leader.send({ type: 'follow-hold', active: true });
+  await reader.next(frame => frame.type === 'follow-hold' && frame.active);
+  leader.send({ type: 'cursor-policy', animatorsOnly: true });
+  await reader.next(frame => frame.type === 'cursor-policy' && frame.animatorsOnly);
+  const placeOf = (person, x) => frame => frame.type === 'presence' && frame.peers.some(peer => peer.userId === person.id && peer.x === x && peer.active === (x !== 0));
+  leader.send({ type: 'presence', x: 41, y: 12 });
+  await reader.next(placeOf(f.facilitator, 41));
+
+  // Le retrait rend sa vue au groupe et cache aussitôt le curseur ; le réglage tient, une autre personne anime encore.
+  const mark = reader.seen.length;
+  const [freed, hidden] = [reader.fresh(frame => frame.type === 'follow-hold' && !frame.active), reader.fresh(placeOf(f.facilitator, 0))];
+  await f.designate(f.facilitator, false);
+  await Promise.all([freed, hidden]);
+  leader.send({ type: 'presence', x: 77, y: 12 });
+  for (const message of reserved) await leader.refuses(message, `après retrait : ${message.type}`);
+  host.send({ type: 'cursor-policy', animatorsOnly: false });
+  await reader.next(frame => frame.type === 'cursor-policy' && !frame.animatorsOnly);
+  leader.send({ type: 'presence', x: 9, y: 12 });
+  await reader.next(placeOf(f.facilitator, 9));
+  const places = reader.seen.slice(mark).filter(({ type }) => type === 'presence').map(({ peers }) => peers.find(({ userId }) => userId === f.facilitator.id)?.x);
+  assert.deepEqual([...new Set(places)].filter(x => ![0, 9, 41].includes(x)), [], 'une place cachée ne paraît jamais');
+
+  // Un ancien onglet ne sait que demander : la même demande rassemble avec le rôle, et propose sans lui.
+  await f.designate(f.second);
+  for (const [person, mode] of [[f.second, 'gather'], [f.editor, 'ask']]) {
+    const asked = reader.fresh(frame => frame.type === 'focus-request' && frame.userId === person.id);
+    (await present(f, person, [])).send({ type: 'focus-request' });
+    assert.equal((await asked).mode, mode);
+  }
 });
 
 test('the plan stays readable by everyone, and its lines and instructions belong to the facilitators', async t => {
@@ -220,29 +256,25 @@ test('a facilitator leads the breakout groups until the role is withdrawn', asyn
   for (const room of rooms) await f.live.write(creation(room));
   const [leader, member] = await Promise.all([f.open(f.facilitator), f.open(f.editor)]);
   const start = scope => ({ type: 'breakout-start', draftScope: scope, rooms: rooms.map(({ id, text }) => ({ frameId: id, name: text })), assignments: [] });
-  member.send(start(member.scope));
-  assert.equal((await member.next(frame => frame.type === 'error')).code, 'breakout_owner_required');
+  assert.equal((await member.answer(start(member.scope))).code, 'breakout_owner_required');
   leader.send(start(leader.scope));
   const { session } = await leader.next(frame => frame.type === 'breakout-state' && frame.session);
   assert.equal(session.canControl, true);
   assert.equal(session.host.id, f.facilitator.id);
   assert.equal((await member.next(frame => frame.type === 'breakout-state' && frame.session)).session.canControl, undefined);
-  f.live.send({ type: 'breakout-assign', draftScope: f.live.scope, id: session.id, userId: f.editor.id, frameId: rooms[0].id });
-  assert.equal((await f.live.next(frame => frame.type === 'error')).code, 'breakout_owner_required', 'une seule personne conduit la séance');
+  const assign = { type: 'breakout-assign', draftScope: f.live.scope, id: session.id, userId: f.editor.id, frameId: rooms[0].id };
+  assert.equal((await f.live.answer(assign)).code, 'breakout_owner_required', 'une seule personne conduit la séance');
   await f.designate(f.facilitator, false);
   assert.equal((await member.next(frame => frame.type === 'breakout-state' && !frame.session)).session, null, 'la séance ferme avec le rôle');
 
   await f.designate(f.facilitator);
   leader.send(start(leader.scope));
   const reopened = await leader.next(frame => frame.type === 'breakout-state' && frame.session && frame.session.id !== session.id);
-  f.live.send({ type: 'breakout-stop', draftScope: f.live.scope, id: reopened.session.id });
-  await leader.next(frame => frame.type === 'breakout-state' && !frame.session);
+  await f.live.answer({ type: 'breakout-stop', draftScope: f.live.scope, id: reopened.session.id }, frame => frame.type === 'breakout-state' && !frame.session);
 
   // Le tableau a changé de propriétaire ailleurs : la connexion ouverte avant ne garde pas la conduite des groupes.
   f.transferBefore(f.owner, f.second);
-  f.live.send(start(f.live.scope));
-  const known = [session.id, reopened.session.id];
-  const denied = await f.live.next(frame => frame.type === 'error' || frame.type === 'breakout-state' && frame.session && !known.includes(frame.session.id));
+  const denied = await f.live.answer(start(f.live.scope), frame => frame.type === 'error' || frame.type === 'breakout-state' && Boolean(frame.session));
   assert.equal(denied.code, 'breakout_owner_required');
 });
 

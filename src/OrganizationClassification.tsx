@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import SettingsBlock from './admin/shared';
 import { classificationColors, initialClassificationCatalog, type ClassificationCatalog, type ClassificationImpact,
   type ClassificationImpactChange, type ClassificationLabel, type ClassificationState } from './board-classification';
 import './organization-classification.css';
@@ -318,7 +319,7 @@ function ClassificationContents({ path, request, onPublished }: Props) {
             {catalog.labels.length >= levelLimit && <small className="workspace-help">Le catalogue a atteint 30 niveaux.</small>}
           </div>
           <div className="classification-level-editor" role="group" aria-labelledby={editorHeading}>
-            <h4 id={editorHeading}>Modifier le niveau</h4>
+            <h3 id={editorHeading}>Modifier le niveau</h3>
             <label>Nom du niveau<input ref={nameInput} required maxLength={48} value={selected.name} disabled={editingDisabled} onChange={event => editLabel({ name: event.target.value })}/></label>
             <label>Description du niveau<textarea rows={3} maxLength={240} value={selected.description} disabled={editingDisabled} onChange={event => editLabel({ description: event.target.value })}/></label>
             <label>Couleur du niveau<select value={selected.color} disabled={editingDisabled} onChange={event => editLabel({ color: event.target.value as ClassificationLabel['color'] })}>
@@ -377,11 +378,7 @@ function ClassificationContents({ path, request, onPublished }: Props) {
 }
 
 export default function OrganizationClassification(props: Props) {
-  const [visited, setVisited] = useState(false);
-  return <details className="workspace-details organization-classification" onToggle={event => {
-    if (event.currentTarget.open) setVisited(true);
-  }}>
-    <summary>Classification des tableaux</summary>
-    {visited && <ClassificationContents key={props.path} {...props}/>}
-  </details>;
+  return <SettingsBlock title="Classification des tableaux" className="organization-classification">
+    <ClassificationContents key={props.path} {...props}/>
+  </SettingsBlock>;
 }

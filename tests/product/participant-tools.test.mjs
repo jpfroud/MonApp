@@ -132,6 +132,20 @@ test('converting an object asks for the tool of its new type, and undoing it ask
   assert.equal((await f.convert(f.facilitator, note, 'rect')).answer, 'rect', 'la personne qui anime garde tout');
 });
 
+test('a copied stroke keeps its line, and nobody redraws it without the drawing tool', async t => {
+  const f = await limited(t);
+  const stroke = sample('drawing');
+  await f.accepts(f.live.editor, creation(stroke));
+  await f.hide(['drawing']);
+  const points = [{ x: 0, y: 140 }, { x: 90, y: 10 }, { x: 200, y: 140 }];
+  const copyOf = object => creation({ ...object, id: randomUUID() }, copyOperationId(stroke.id, randomUUID()));
+  await f.refuses(f.live.editor, copyOf({ ...stroke, points }), 'autre tracé sous le nom du premier');
+  await f.refuses(f.live.editor, update(stroke, { points }), 'tracé refait');
+  await f.accepts(f.live.editor, copyOf({ ...stroke, x: 640, color: '#b42318' }), 'doubler le trait');
+  await f.accepts(f.live.editor, update(stroke, { x: 12, w: 320, color: '#1f6f54' }), 'déplacer, agrandir et colorer le trait');
+  await f.accepts(f.live.facilitator, update(stroke, { points }), 'la personne qui anime');
+});
+
 test('a sketch needs the drawing tool, and a mind map node keeps its own shape', async t => {
   const f = await limited(t);
   const [first, second] = [[[[10, 10], [400, 600]]], [[[20, 20], [500, 100]]]];
@@ -144,6 +158,7 @@ test('a sketch needs the drawing tool, and a mind map node keeps its own shape',
   await f.refuses(f.live.editor, await sketch(plain, second, null), 'croquis ajouté');
   await f.refuses(f.live.editor, await sketch(drawn, second, first), 'croquis refait');
   await f.refuses(f.live.editor, creation({ ...drawn, id: randomUUID() }, copyOperationId(plain.id, randomUUID())), 'croquis tiré d’un post-it qui n’en a pas');
+  await f.refuses(f.live.editor, creation({ ...drawn, id: randomUUID(), stickySketch: second }, copyOperationId(drawn.id, randomUUID())), 'autre croquis sous le nom du premier');
   await f.accepts(f.live.editor, creation({ ...drawn, id: randomUUID() }, copyOperationId(drawn.id, randomUUID())), 'doubler le post-it et son croquis');
   await f.accepts(f.live.editor, await sketch(drawn, null, first), 'retirer un croquis');
   await f.accepts(f.live.facilitator, await sketch(plain, second, null), 'la personne qui anime');

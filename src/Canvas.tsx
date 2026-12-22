@@ -2002,6 +2002,11 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   if (!context) throw new Error('L’export d’image est indisponible dans ce navigateur.');
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, width, height);
+  // Safari n’avertit pas quand une surface dépasse sa mémoire : elle reste vide, et l’image aussi.
+  if (maxSide > 4_096 && context.getImageData(width - 1, height - 1, 1, 1).data[3] !== 255) {
+    canvas.width = canvas.height = 0;
+    throw new Error('Cette image est trop grande pour ce navigateur.');
+  }
   context.setTransform(scale, 0, 0, scale, -bounds.x * scale, -bounds.y * scale);
   if (area) {
     context.beginPath();
@@ -2029,8 +2034,14 @@ export async function renderBoardImage(objects: BoardObject[], formats?: Readonl
 
 export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
   referenceScene?: readonly BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>): Promise<{ image: Blob; width: number; height: number }> {
-  return renderBoardRaster(objects, 'image/jpeg', 2_048, area, referenceScene, formats, textBackgrounds);
+  textBackgrounds?: ReadonlyMap<string, string>, maxSide = 2_048): Promise<{ image: Blob; width: number; height: number }> {
+  return renderBoardRaster(objects, 'image/jpeg', maxSide, area, referenceScene, formats, textBackgrounds);
+}
+
+/** Tout ce que le tableau contient, titres de zones et marge compris. */
+export function boardExportArea(objects: BoardObject[]): FrameBounds {
+  const { x, y, width, height } = fullExportBounds(objects, new Map(objects.map(object => [object.id, object])));
+  return { x, y, w: width, h: height };
 }
 
 export type { CanvasNoteGeneration } from './model';
@@ -3230,7 +3241,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return current.current.canvasBounds && current.current.showOutsideCanvas ? MIN_FRAME_ZOOM : fallback;
   }
 
-  function setCamera(view: Viewport, kind?: CameraMotionKind) {
+  function setCamera(view: Viewport, kind?: CameraMotionKind, guided = false) {
+    if (current.current.viewLocked && !guided) return;
     if (pendingSuggestion.current) closeSuggestion();
     const next = limitNavigation(view);
     if (kind && (current.current.navigationFrame || activeBoardBounds())) {
@@ -3262,6 +3274,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function panWithKeyboard(direction: Vector, fast: boolean) {
+    if (current.current.viewLocked) return;
     manualNavigation();
     if (cameraMotion.current?.kind !== 'keyboard') stopCameraMotion();
     initialViewEstablished.current = true;
@@ -3336,13 +3349,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (current.current.navigationFrame) return false;
     const { width, height } = dimensions.current;
     const { x, y, zoom } = target;
-    if (!width || !height || activePointer.current !== null || touchGesture.current.navigating || !Number.isFinite(x) || !Number.isFinite(y)
+    if (!width || !height || activePointer.current !== null || touchGesture.current.navigating || stickySketchDraft.current?.gesture
+      || !Number.isFinite(x) || !Number.isFinite(y)
       || !Number.isFinite(zoom) || zoom < MIN_FRAME_ZOOM || zoom > MAX_ZOOM) return false;
     const camera = cameraTarget('follow');
     const next = { x: width / 2 - x * zoom, y: height / 2 - y * zoom, zoom };
     if (!Number.isFinite(next.x) || !Number.isFinite(next.y)) return false;
     if (camera.x !== next.x || camera.y !== next.y || camera.zoom !== next.zoom) {
-      setCamera(next, animate ? 'follow' : undefined);
+      setCamera(next, animate ? 'follow' : undefined, true);
     } else if (cameraMotion.current?.kind !== 'follow') stopCameraMotion();
     return true;
   }
@@ -3388,6 +3402,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function manualNavigation() {
+    if (current.current.viewLocked) return;
     if (cameraMotion.current?.kind === 'follow') {
       stopCameraMotion();
       requestDraw();
@@ -3565,7 +3580,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (previous.width && previous.height) setCamera({
           ...viewport.current, x: viewport.current.x + (keepHorizontalOrigin ? 0 : (width - previous.width) / 2),
           y: viewport.current.y + (height - previous.height) / 2,
-        });
+        }, undefined, true);
         else fit();
         resetCameraGesture(canvas);
         return;
@@ -4789,7 +4804,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (!commit) {
-      stopCameraMotion();
+      if (!current.current.viewLocked) stopCameraMotion();
       return { ...toScreen(corner, camera), width: w * camera.zoom, height: h * camera.zoom };
     }
     // Un premier objet ne doit pas recentrer la vue sous le pointeur qui vient de le déposer.
@@ -6341,7 +6356,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function updateTouchCamera(event: ReactPointerEvent<HTMLElement>, touch: TouchGesture, canvas: HTMLCanvasElement) {
     const anchor = touch.anchor;
-    if (!anchor?.ids.includes(event.pointerId)) return;
+    if (!anchor?.ids.includes(event.pointerId) || current.current.viewLocked) return;
     const first = touch.points.get(anchor.ids[0]);
     const second = touch.points.get(anchor.ids[1]);
     if (!first || !second) return;
@@ -6931,7 +6946,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (eraserCursor.current) placeEraserCursor(action?.kind === 'erase' || (action?.kind !== 'pan' && !space.current && !zoomKey.current) ? screen : undefined);
-    if (action?.kind === 'pan') {
+    if (action?.kind === 'pan' && !current.current.viewLocked) {
       viewport.current = limitNavigation({ ...action.origin, x: action.origin.x + screen.x - action.screen.x, y: action.origin.y + screen.y - action.screen.y });
     }
     if (event.pointerType === 'mouse') {

@@ -159,15 +159,18 @@ test('laser clears on explicit exit, role changes and disconnect without affecti
 
   assert.equal((await grant(editor, 'editor')).status, 200);
   await writer.next(message => message.type === 'snapshot' && message.board.role === 'editor');
+  const refused = () => writer.fresh(message => message.type === 'error');
+  let refusal = refused();
   trace(writer, 7050);
-  assert.equal((await writer.next(message => message.type === 'error')).code, 'forbidden', 'un droit rendu ne rend pas le rôle');
+  assert.equal((await refusal).code, 'forbidden', 'un droit rendu ne rend pas le rôle');
   await animate(editor);
   trace(writer, 7051);
   const withdrawn = await trailAt(viewer, 7051);
   await animate(editor, false);
   assert.deepEqual(await clear(viewer, withdrawn.id), { type: 'laser-clear', ids: [withdrawn.id] }, 'le trait s’efface au retrait du rôle');
+  refusal = refused();
   trace(writer, 7052);
-  assert.equal((await writer.next(message => message.type === 'error')).code, 'forbidden');
+  assert.equal((await refusal).code, 'forbidden');
   await animate(editor);
   trace(writer, 705);
   const third = await trailAt(viewer, 705);

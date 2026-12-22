@@ -26,6 +26,7 @@ import type { TableRowLayout } from '../server/table-row-layout.mjs';
 import type { TableFieldLayout, TableFieldState } from '../server/table-field-data.mjs';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
 import type { ImageSizeGuard } from '../server/image-sizing.mjs';
+import type { FollowControlMessage } from './board-panels/follow-state';
 
 export type ApiRequest = <T>(path: string, method?: string, body?: unknown, signal?: AbortSignal,
   headers?: Record<string, string>, inspectHeaders?: (headers: Headers) => void) => Promise<T>;
@@ -503,6 +504,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     stickyUnlockAll?: true;
     imageSizeBatches?: true;
     layerStepBatches?: true;
+    followControls?: true;
     stickyClearBatches?: true;
     stickyTagBatches?: true;
     stickyAppearanceBatches?: true;
@@ -533,8 +535,9 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | ({ type: 'shared-presentation-comment-result'; requestId: string } & ({ accepted: true } | { accepted: false; code: string }))
   | { type: 'members'; members: Member[]; draftScope?: string }
   | { type: 'follow-view'; userId: string; view: BoardView }
-  | { type: 'follow-ended'; userId: string }
-  | { type: 'focus-request'; userId: string; name: string }
+  | { type: 'follow-ended'; userId: string; reason?: 'left' | 'released' | 'paused' | 'replaced' | 'cycle' }
+  | { type: 'focus-request'; userId: string; name: string; mode?: 'ask' | 'gather' }
+  | FollowControlMessage
   | { type: 'reactions'; reactions: BoardReaction[] }
   | { type: 'private-workshop-changed'; active: boolean }
   | { type: 'workshop-timer'; timer: WorkshopTimerState }
@@ -764,6 +767,8 @@ export interface CanvasProps {
   onPresence: (point: Point | null) => void;
   onViewCenter?: (point: Point, zoom: number) => void;
   onManualNavigate?: () => void;
+  /** Une personne guide la vue : seules ses positions déplacent la caméra. */
+  viewLocked?: boolean;
   onZoomChange?: (zoom: number) => void;
   cameraCommand?: CameraCommand;
   wheelMode?: CanvasWheelMode;

@@ -86,6 +86,7 @@ import { parseTableText, serializeTableText, validateTableEditText } from './tab
 import { applyTableFormulas } from './table-formula.mjs';
 import { boardClassificationSchema, classificationWithFloor, createBoardClassification } from './board-classification.mjs';
 import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
+import { createBoardPreviews } from './board-preview.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
 import { boardSpaceMoveChanged, boardSpaceMoveImpact, boardSpaceMoveSchema, createBoardSpaceMoveReceipts } from './board-space-move.mjs';
 import { createSyncedTablePresentations, syncedTablePresentationSchema } from './board-synced-table-presentations.mjs';
@@ -125,7 +126,8 @@ import { createOrganizationDiscovery, organizationDiscoverySchema } from './orga
 import { createOrganizationDiscoveryReport } from './organization-discovery-report.mjs';
 import { createOrganizationDiscoverySchedule, organizationDiscoveryScheduleSchema } from './organization-discovery-schedule.mjs';
 import { createOrganizationDiscoveryExecutor } from './organization-discovery-worker.mjs';
-import { createOrganizations, organizationSchema } from './organizations.mjs';
+import { createOrganizations, organizationSchema, organizationLimits } from './organizations.mjs';
+import { createOrganizationOverview } from './organization-overview.mjs';
 import { createOrganizationSsoPreflight } from './organization-sso-preflight.mjs';
 import { createOrganizationSsoGate, organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
 import { openOrganizationSsoPolicyRegistry, organizationSsoPolicySchema } from './organization-sso-policy.mjs';
@@ -2954,6 +2956,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     facilitation, now: deletedObjects.now });
   const timelineMilestones = createTimelineMilestones(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardCovers = createBoardCovers(db);
+  const boardPreviews = createBoardPreviews(db);
   const organizationDiscovery = createOrganizationDiscovery(db);
   const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences });
   const boardReadGrants = createBoardReadGrants(db, {
@@ -5735,6 +5738,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     commentFollows.discardBoard(boardId);
     cardAssignees.clear(boardId);
     objectSnapshots.delete(boardId);
+    boardPreviews.forget(boardId);
     return notifications.discardBoard(boardId);
   }
 
@@ -5778,6 +5782,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const ssoPreflight = createOrganizationSsoPreflight(db, {
     transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
   });
+  const organizationOverview = createOrganizationOverview(db, {
+    transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
+    spaceRoster: spaceGroupGrants.roster, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
+  });
 
   return {
     isDatabaseReady() {
@@ -5799,7 +5807,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.close();
     },
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
-    scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight,
+    scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {
       return transaction(() => {
         requireOrganizationOwnerWithSso(organizationId, userId, principal);
@@ -7045,6 +7053,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (detailsChanged) recordBoardEvent(boardId, 'board.details_changed', userId, { createdAt: time });
         return { board: boardSummary({ ...board, name, description, status, updated_at: time }), changed: true };
       });
+    },
+    boardPreview(boardId, userId, principal) {
+      return transaction(() => boardPreviews.read(boardId, requireBoardWithSso(boardId, userId, undefined, principal).revision, userId), 'DEFERRED');
     },
     boardCover(boardId, userId, principal) {
       return transaction(() => {

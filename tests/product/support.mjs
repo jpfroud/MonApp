@@ -79,26 +79,32 @@ export function connectBoard(url, boardId, cookie, query = [], headers = {}) {
   });
   const open = once(socket, 'open');
   socket.on('error', () => {});
+  /** Prochain message reçu après cet appel. */
+  const fresh = (predicate, timeout = 4000) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      events.off('message', receive);
+      reject(new Error('WebSocket message timed out'));
+    }, timeout);
+    function receive(message) {
+      if (!predicate(message)) return;
+      clearTimeout(timer);
+      events.off('message', receive);
+      resolve(message);
+    }
+    events.on('message', receive);
+  });
   return {
     socket,
     open,
+    fresh,
     send(message) { socket.send(JSON.stringify(message)); },
-    async next(predicate, timeout = 4000) {
-      const existing = inbox.find(predicate);
-      if (existing) return existing;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          events.off('message', receive);
-          reject(new Error('WebSocket message timed out'));
-        }, timeout);
-        function receive(message) {
-          if (!predicate(message)) return;
-          clearTimeout(timer);
-          events.off('message', receive);
-          resolve(message);
-        }
-        events.on('message', receive);
-      });
+    /** Un message déjà reçu convient : deux refus de suite se distinguent avec `answer`. */
+    async next(predicate, timeout) { return inbox.find(predicate) ?? fresh(predicate, timeout); },
+    /** Envoie une commande et attend sa réponse, un refus par défaut. */
+    answer(message, predicate = ({ type }) => type === 'error') {
+      const reply = fresh(predicate);
+      socket.send(JSON.stringify(message));
+      return reply;
     },
     async close() {
       if (socket.readyState === WebSocket.CLOSED) return;

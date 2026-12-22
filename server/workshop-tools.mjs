@@ -220,8 +220,7 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
   const creationPayload = db.prepare(`SELECT json_extract(payload, '$.object') AS payload FROM board_operations
     WHERE board_id = ? AND revision = ? AND json_extract(payload, '$.object.id') = ?`);
   const setActive = db.prepare('UPDATE board_workshop_tools SET active = ? WHERE board_id = ?');
-  const isLiveImage = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0
-    AND json_extract(payload, '$.type') = 'image'`);
+  const liveType = db.prepare(`SELECT json_extract(payload, '$.type') AS type FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0`);
   const save = db.prepare(`INSERT INTO board_workshop_tools (board_id, version, active, images, drawing, shapes) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT (board_id) DO UPDATE SET version = excluded.version, active = excluded.active, images = excluded.images,
       drawing = excluded.drawing, shapes = excluded.shapes`);
@@ -273,13 +272,16 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
     return Boolean(source) && repeatsObject(object, source);
   }
 
-  /** Objet que l’opération fait naître : une création, un changement de type, un croquis dans un post-it ou une nouvelle image. */
+  /** Ce que l’opération fait naître : une création, un changement de type, un croquis dans un post-it, un nouveau tracé ou une nouvelle image. */
   function createdObject(boardId, { kind, objectId, object, patch }) {
     if (kind === 'create') return object;
     if (kind !== 'update') return undefined;
     if (Object.hasOwn(patch, 'type')) return patch;
     if (patch.stickySketch?.length) return { type: 'pen' };
-    return Object.hasOwn(patch, 'url') && isLiveImage.get(boardId, objectId) ? { type: 'image', url: patch.url } : undefined;
+    if (!Object.hasOwn(patch, 'points') && !Object.hasOwn(patch, 'url')) return undefined;
+    const { type } = liveType.get(boardId, objectId) ?? {};
+    if (type === 'pen' && Object.hasOwn(patch, 'points')) return { type };
+    return type === 'image' && Object.hasOwn(patch, 'url') ? { type, url: patch.url } : undefined;
   }
 
   return {
