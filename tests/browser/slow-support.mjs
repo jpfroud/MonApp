@@ -13,7 +13,12 @@ export async function openBoard(page, member, extra = []) {
   await page.setViewportSize(viewport);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const writes = [];
-  const receipts = await slowReceipts(page, message => { if (message.type.startsWith('op')) writes.push(message); });
+  // Vue annoncée par la page : créer une zone recentre légèrement le tableau.
+  let view = { x: 0, y: 0, zoom: 1 };
+  const receipts = await slowReceipts(page, message => {
+    if (message.type === 'view') view = message.view;
+    if (message.type.startsWith('op')) writes.push(message);
+  });
   await registerByApi(page, 'Anne Réseau lent');
   const groupId = randomUUID();
   const note = (text, x, more) => ({ id: randomUUID(), type: 'sticky', text, x, y: 0, w: 120, h: 120, ...more });
@@ -25,7 +30,7 @@ export async function openBoard(page, member, extra = []) {
   await openAtStartView(page, id);
   const canvas = page.getByTestId('board-canvas');
   const box = await canvas.boundingBox();
-  const at = (x, y) => [box.x + box.width / 2 + x, box.y + box.height / 2 + y];
+  const at = (x, y) => [box.x + box.width / 2 + (x - view.x) * view.zoom, box.y + box.height / 2 + (y - view.y) * view.zoom];
   const read = async () => {
     const response = await page.request.get('/api/boards/' + id);
     expect(response.status()).toBe(200);
@@ -62,7 +67,7 @@ export async function openBoard(page, member, extra = []) {
     await page.mouse.move(...at(...to), { steps: 6 });
     await page.mouse.up();
   };
-  return { id, apart, at, canvas, count, drag, each, left, moved, noted, pick, receipts, right, settle, step, writes };
+  return { id, apart, at, canvas, count, drag, each, left, moved, noted, pick, read, receipts, right, settle, step, writes };
 }
 
 /** Écriture d’un autre membre, depuis son compte mais sans passer par son écran, qui peut être en retard. */

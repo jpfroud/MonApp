@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openBoard, undoOf, writeFrom } from './slow-support.mjs';
+import { button, openBoard, undoOf, writeFrom } from './slow-support.mjs';
 import { registerByApi } from './support.mjs';
 
 const cell = page => page.getByTestId('table-cell-editor');
@@ -104,4 +104,27 @@ test('le titre d’une zone saisi pendant l’attente survit à la couleur chois
     expect((await zone()).text).toBe('Idées');
     await settle(async () => (await zone()).text, 'Décisions');
   } finally { await peer.close(); }
+});
+
+test('un post-it rangé à l’instant se reprend dans sa case, avant la confirmation de la grille', async ({ page }) => {
+  const free = (text, x) => ({ id: randomUUID(), type: 'sticky', text, x, y: -330, w: 100, h: 100 });
+  const [first, second] = [free('Un', -300), free('Deux', -170)];
+  const { drag, noted, read, receipts, settle } = await openBoard(page, undefined, [first, second]);
+  await button(page, 'Tableaux et zones').click();
+  await button(page.locator('#tables-panel'), 'Zone en grille').click();
+  const grid = async () => (await read()).find(object => object.gridArea);
+  const order = async () => (await grid())?.gridArea.noteIds;
+  await expect.poll(order).toEqual([]);
+  await expect(undoOf(page)).toBeEnabled();
+  const { x, y } = await grid();
+  await drag([first.x + 50, first.y + 50], [x + 60, y + 40]);
+  await expect.poll(order).toEqual([first.id]);
+  await expect(undoOf(page)).toBeEnabled();
+  receipts.hold();
+  await drag([second.x + 50, second.y + 50], [x + 300, y + 40]);
+  await expect.poll(order).toEqual([first.id, second.id]);
+  // La page montre déjà la case, sans avoir reçu la confirmation : c’est bien « Deux » qui est repris.
+  const placed = await noted('Deux');
+  await drag([placed.x + 50, placed.y + 50], [x + 25, placed.y + 50]);
+  await settle(order, [second.id, first.id]);
 });

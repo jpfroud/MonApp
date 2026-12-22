@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openBoard, redoOf, undoOf, viewport, writeFrom } from './slow-support.mjs';
 import { droppedCommand, registerByApi } from './support.mjs';
@@ -202,13 +203,13 @@ test('avec deux comptes, chacun n’annule que ses actions et un verrou retenu n
     await expect(undoOf(page)).toBeEnabled();
     expect((await noted('À part')).y).toBe(10);
 
+    // Bruno, puis Anne : son verrou attend une confirmation qui arrive après le changement de Bruno.
     receipts.hold();
-    await step('Shift+ArrowDown', [0, 20]);
-    await canvas.press('Control+Shift+l');
     await guest.mouse.click(...at(left.x + 60, left.y + 90));
     await theirs.press('Shift+ArrowRight');
     await expect.poll(async () => (await moved())[0]).toBe(10);
-    await expect.poll(() => receipts.waiting('ops')).toBe(2);
+    await step('Shift+ArrowDown', [0, 20]);
+    await canvas.press('Control+Shift+l');
     receipts.resume();
     await expect(page.getByText('Commande non appliquée : une autre personne a modifié cet objet entre-temps.', { exact: true })).toBeVisible();
     expect((await each('locked')).some(Boolean)).toBe(false);
@@ -236,4 +237,62 @@ test('« Annuler » garde son aspect pendant les enregistrements', async ({ page
   receipts.resume();
   await expect(undoOf(page)).toBeEnabled();
   expect(await page.evaluate(() => [...window.undoLooks])).toHaveLength(1);
+});
+
+test('couper puis coller pendant un enregistrement gardent leur ordre', async ({ page }) => {
+  const { canvas, count, left, noted, receipts, settle, step } = await openBoard(page);
+  receipts.hold();
+  await step('Shift+ArrowRight', [10, 0]);
+  await canvas.press('Control+x');
+  await canvas.press('Control+v');
+  const copy = async () => {
+    const { id } = await noted('Gauche') ?? {};
+    return id && id !== left.id ? await count() : undefined;
+  };
+  await settle(copy, 3);
+  // Deux étapes, dans cet ordre : le collage part d’abord, la coupe ensuite.
+  await canvas.press('Control+z');
+  await settle(count, 1);
+  await canvas.press('Control+z');
+  await settle(async () => (await noted('Gauche'))?.id, left.id);
+});
+
+test('annuler après une suppression qui attend encore un choix ne défait pas l’action d’avant', async ({ page }) => {
+  const area = { id: randomUUID(), type: 'frame', text: 'Idées', x: -320, y: -300, w: 500, h: 260, fill: '#ffffff' };
+  const inside = { id: randomUUID(), type: 'sticky', text: 'Dedans', x: -280, y: -260, w: 120, h: 120, frameParentId: area.id };
+  const { at, canvas, count, noted, receipts } = await openBoard(page, undefined, [area, inside]);
+  const place = async () => (await noted(undefined, area.id)).x;
+  await page.mouse.click(...at(area.x + 420, area.y + 60));
+  receipts.hold();
+  await canvas.press('Shift+ArrowRight');
+  await expect.poll(place).toBe(area.x + 10);
+  await canvas.press('Delete');
+  await canvas.press('Control+z');
+  receipts.resume();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByText('Annulation sans effet : l’action visée n’a pas été enregistrée.', { exact: true })).toBeVisible();
+  expect([await place(), await count()]).toEqual([area.x + 10, 5]);
+});
+
+test('une annulation retenue ne défait pas ce qu’une autre personne vient de changer', async ({ browser, page }) => {
+  const peer = await browser.newContext();
+  try {
+    const guest = await peer.newPage();
+    const member = await registerByApi(guest, 'Bruno Collègue');
+    const { apart, canvas, id, left, noted, pick, receipts, step } = await openBoard(page, member);
+    await guest.goto('/');
+    receipts.hold();
+    await step('Shift+ArrowDown', [0, 10]);
+    await writeFrom(guest, id, { kind: 'update', objectId: left.id, patch: { x: left.x, y: 200 } });
+    await pick(apart);
+    await canvas.press('Shift+ArrowRight');
+    await expect.poll(async () => (await noted('À part')).x).toBe(apart.x + 10);
+    // Anne défait ses deux actions sans savoir que Bruno a déplacé « Gauche » entre-temps.
+    await canvas.press('Control+z');
+    await canvas.press('Control+z');
+    receipts.resume();
+    await expect(page.getByText('Commande non appliquée : une autre personne a modifié cet objet entre-temps.', { exact: true })).toBeVisible();
+    expect((await noted('À part')).x).toBe(apart.x);
+    expect([(await noted('Gauche')).y, (await noted('Droite')).y]).toEqual([200, 10]);
+  } finally { await peer.close(); }
 });

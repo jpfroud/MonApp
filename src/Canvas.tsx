@@ -7324,8 +7324,16 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         ? action.sources.map(source => ({ ...source, x: source.x + translation.x, y: source.y + translation.y })) : [] };
   }
 
-  /** Repart des places reçues : celles affichées portent déjà l’effet des gestes retenus, celui qui part compris. */
+  /** Applique un geste depuis les places reçues, puis montre le résultat d’un coup. */
   function fromReceived(run: () => unknown) {
+    const { objects, onMoveFinished } = current.current;
+    const done = withReceived(run);
+    if (objects !== waiting.current.received.objects) onMoveFinished?.();
+    return done;
+  }
+
+  /** Lit les places reçues : celles affichées portent déjà l’effet des gestes retenus, celui qui part compris. */
+  function withReceived<Result>(run: () => Result): Result {
     const { objects, layoutObjects } = waiting.current.received;
     const shown = current.current;
     if (shown.objects === objects) return run();
@@ -7333,14 +7341,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const byId = new Map(index.byId);
     for (const object of objects) byId.set(object.id, object);
     reuseConnectionLanes(index.byId, byId);
-    // Le rendu immédiat attend que l’index affiché soit revenu.
+    // Pas de rendu immédiat avant le retour de l’index affiché.
     const start = { ...shown, objects, layoutObjects, onMoveFinished: undefined };
     current.current = start;
     objectsById.current = byId;
     orderedObjects.current = index.ordered.map(object => byId.get(object.id) ?? object);
     previousObjects.current = objects;
-    let done: unknown;
-    try { done = run(); }
+    try { return run(); }
     finally {
       // Un rendu survenu pendant l’envoi a déjà refait l’index.
       if (current.current === start) {
@@ -7350,8 +7357,6 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         previousObjects.current = index.previous;
       }
     }
-    shown.onMoveFinished?.();
-    return done;
   }
 
   /** Objets existants que modifie un geste terminé ; rien pour un clic, ni pour une création sans contenu. */
@@ -7948,7 +7953,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     lastNudge.current = nudge;
     const target = ids.length === 1 ? objectsById.current.get(ids[0]) : undefined;
     // Une flèche tenue s’ajoute au pas qui attend déjà ; un nouvel appui reste une étape à part.
-    nudge.held = whenWritable({ ids, grid: isGridArea(target), confirmed: () => movesTogether(ids, nudge.dx, nudge.dy), joins: last => {
+    nudge.held = whenWritable({ ids, grid: isGridArea(target), confirmed: () => withReceived(() => movesTogether(ids, nudge.dx, nudge.dy)), joins: last => {
       if (!repeated || !previous?.held || last.run !== previous.held.run || previous.key !== nudge.key) return false;
       previous.dx += dx;
       previous.dy += dy;
