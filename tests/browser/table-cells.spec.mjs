@@ -120,8 +120,8 @@ test('la barre ajoute et retire des lignes et des colonnes, les fonds suivent', 
   await expect.poll(async () => (await table.rows())[0]).toEqual(['Nom', 'Responsable']);
 });
 
-test('une colonne de dates garde sa règle pendant la saisie en place', async ({ page }) => {
-  const table = await start(page, { text: text([['Nom', 'Échéance', 'Note'], ['Accueil', '2026-12-24', ''], ['Paiement', '', '']]) });
+/** Colonnes texte, date et texte : une date invalide est refusée. */
+async function typeDates(page, id) {
   await page.evaluate(async id => {
     const board = new URL(location.href).searchParams.get('board');
     const state = await (await fetch(`/api/boards/${board}/table-fields/${id}`)).json();
@@ -138,7 +138,12 @@ test('une colonne de dates garde sa règle pendant la saisie en place', async ({
       });
     });
     socket.close();
-  }, table.id);
+  }, id);
+}
+
+test('une colonne de dates garde sa règle pendant la saisie en place', async ({ page }) => {
+  const table = await start(page, { text: text([['Nom', 'Échéance', 'Note'], ['Accueil', '2026-12-24', ''], ['Paiement', '', '']]) });
+  await typeDates(page, table.id);
   await page.mouse.click(...await table.at(2, 1));
   await page.keyboard.type('bientôt');
   await page.keyboard.press('Tab');
@@ -159,4 +164,23 @@ test('une colonne de dates garde sa règle pendant la saisie en place', async ({
   await page.keyboard.press('Escape');
   await expect(field(page)).toHaveCount(0);
   await expect.poll(async () => (await table.rows())[1][1]).toBe('2026-12-24');
+});
+
+test('un texte refusé tardivement revient, sans effacer ce qui s’écrit ailleurs', async ({ page }) => {
+  const table = await start(page, { text: text([['Nom', 'Échéance', 'Note'], ['Accueil', '2026-12-24', ''], ['Paiement', '', '']]) });
+  await typeDates(page, table.id);
+  // Les règles de colonnes arrivent après le changement de cellule : le refus croise un autre rendu.
+  let release;
+  const open = new Promise(resolve => { release = resolve; });
+  await page.route('**/table-fields/**', async route => { await open; await route.continue(); });
+  await page.mouse.click(...await table.at(2, 1));
+  await page.keyboard.type('bientôt');
+  await page.keyboard.press('Tab');
+  await expect(field(page)).toHaveAccessibleName('Cellule C3');
+  await page.keyboard.type('à confirmer');
+  release();
+  await expect(field(page)).toHaveAccessibleName('Cellule B3');
+  await expect(field(page)).toHaveValue('bientôt');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await table.rows())[2]).toEqual(['Paiement', '', 'à confirmer']);
 });

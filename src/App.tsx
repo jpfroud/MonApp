@@ -3191,6 +3191,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const richTextDraftDirty = useRef(false);
   const richCellDraftDirty = useRef(false);
   const cellDraftDirty = useRef(false);
+  const latestOpenedCells = useRef<TableCellSelection | null>(null);
   const richTextView = useRef<{ scope?: string; epoch: number }>({ epoch: 0 });
   const richCellHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string }>(null);
   const { objects } = scene;
@@ -3272,6 +3273,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [openedCells, setOpenedCells] = useState<TableCellSelection | null>(null);
   // Les cellules ouvertes appartiennent au tableau choisi, et à lui seul.
   const cellSelection = openedCells && selectedIds.length === 1 && selectedIds[0] === openedCells.id ? openedCells : null;
+  latestOpenedCells.current = cellSelection;
   const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
   const [textStyleClipboard, setTextStyleClipboard] = useState<{ style: BoardRichTextStyleSample; scope: string; epoch: number } | null>(null);
   const compactBoard = useCompactBoard();
@@ -9929,7 +9931,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const table = getProjectedObject(sync, id);
       const ids = selectionContext.current.selectedIds;
       // Le texte refusé revient dans sa cellule ; si elle n’est plus là, le message le rend.
-      if (edits.length === 1 && text && table?.type === 'table' && !table.locked && ids.length === 1 && ids[0] === id
+      // Un autre texte refusé, encore à corriger, garde sa cellule.
+      const waiting = latestOpenedCells.current;
+      const free = waiting?.refused === undefined || waiting.anchor.row === row && waiting.anchor.column === column;
+      if (edits.length === 1 && text && free && table?.type === 'table' && !table.locked && ids.length === 1 && ids[0] === id
         && layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).cells.some(cell => cell.row === row && cell.column === column)) {
         setOpenedCells({ id, anchor: { row, column }, focus: { row, column }, refused: text });
         setNotice(`${message} Corrigez le texte, ou appuyez sur Échap pour l’abandonner.`);

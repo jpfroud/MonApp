@@ -44,8 +44,9 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     }
   }
 
-  // Changer de cellule, de tableau ou d’écran enregistre ce qui vient d’être écrit.
-  useEffect(() => () => save(), [object.id, address]);
+  // Changer de cellule, de tableau ou d’écran enregistre ce qui vient d’être écrit. Ce départ doit précéder
+  // l’effet suivant, qui rend un texte refusé : un effet passif effacerait ce texte juste après.
+  useLayoutEffect(() => () => save(), [object.id, address]);
   // La barre garde le curseur dans le champ : le texte part avant la commande qu’elle lance.
   useEffect(() => {
     const press = (event: PointerEvent) => { if (event.target !== field.current) save(); };
@@ -54,6 +55,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   }, []);
   useLayoutEffect(() => {
     if (selection?.refused === undefined || !cell) return;
+    // La même cellule a été réécrite entre-temps : la nouvelle saisie remplace le texte refusé.
+    if (draft.current && draft.current.text !== draft.current.before) return;
     draft.current = { id: object.id, row: cell.row, column: cell.column, before: cell.text, text: selection.refused, base: object.text, refused: selection.refused };
     latestDraft.current?.(true);
     repaint(value => value + 1);
