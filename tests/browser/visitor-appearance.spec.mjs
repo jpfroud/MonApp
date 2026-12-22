@@ -22,7 +22,7 @@ async function visit(browser, options, run) {
 
 test('without the reserved option, an existing note offers neither border, nor tags, nor format', async ({ browser }) => {
   const [first, second] = [sticky('Une', -200, { tags: ['À revoir'] }), sticky('Deux', 40)];
-  await visit(browser, { objects: [first, second] }, async ({ guest, note, stage }) => {
+  await visit(browser, { objects: [first, second] }, async ({ board, guest, note, stage }) => {
     await stage.click(-120, 0);
     await expect(button(guest, 'Couleur du post-it')).toBeVisible();
     for (const name of reserved) await expect(button(guest, name)).toHaveCount(0);
@@ -40,8 +40,10 @@ test('without the reserved option, an existing note offers neither border, nor t
     await panel.getByRole('button', { name: /^Post-it Jaune/u }).click();
     await guest.keyboard.insertText('Rond');
     await guest.keyboard.press('Control+Enter');
-    await expect.poll(async () => (await note(second.id)).text).toBe('Deux');
+    await expect.poll(async () => (await board.scene()).objects.filter(({ id }) => id !== first.id && id !== second.id)
+      .map(({ type, shape, text }) => ({ type, shape, text }))).toEqual([{ type: 'sticky', shape: 'ellipse', text: 'Rond' }]);
     expect(await note(first.id)).toEqual(first);
+    expect(await note(second.id)).toEqual(second);
   });
 });
 
@@ -91,7 +93,7 @@ test('a lost reply on a reserved field is sent again unchanged, on a phone too',
     const lost = board.loseNextReply();
     await border.tap();
     await expect.poll(() => lost.status).toBe(200);
-    await button(guest, 'Réessayer l’enregistrement').tap();
+    await expect.poll(() => writes.length).toBeGreaterThan(1);
     await expect(button(guest, 'Réessayer l’enregistrement')).toHaveCount(0);
     expect(new Set(writes.map(command => JSON.stringify(command))).size).toBe(1);
     const { revision } = await board.scene();

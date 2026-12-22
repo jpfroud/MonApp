@@ -56,7 +56,6 @@ test('a guest formats a passage, a list and the whole note, then undoes one gest
     await guest.getByRole('menu', { name: 'Alignement du texte', exact: true }).getByRole('menuitemradio', { name: 'Aligner le texte à droite', exact: true }).click();
     await expect.poll(async () => (await read(note.id)).textAlign).toBe('right');
 
-    await expect(stage.canvas.or(button(guest, 'Alignement du texte')).first()).toBeVisible();
     await stage.canvas.press('Control+z');
     await expect.poll(() => read(note.id)).toEqual(listed);
     await stage.canvas.press('Control+z');
@@ -191,7 +190,6 @@ test('a formatted text survives a lost reply, and undoing inside the field never
     await guest.keyboard.press('Control+Enter');
     await expect.poll(() => lost.status).toBe(200);
     const retry = button(guest, 'Réessayer l’enregistrement');
-    await expect(retry.or(stage.canvas).first()).toBeVisible();
     await expect.poll(() => writes.length).toBeGreaterThan(1);
     await expect(editor(guest)).toHaveCount(0);
     await expect(retry).toHaveCount(0);
@@ -257,12 +255,33 @@ test('a member who links a passage during the edit keeps the link, and the guest
     await guest.keyboard.insertText(' complet');
     await (await board.member()).format(note.id, plain, label(note.text, [{ start: 0, end: 4, bold: true }, { start: 5, end: 15, link: destination }]));
     await editor(guest).press('Control+Enter');
-    await expect(guest.getByText('Voir le dossier complet', { exact: true }).or(guest.getByLabel('Texte non enregistré')).or(editor(guest)).first()).toBeVisible();
-    await expect.poll(async () => (await read(note.id)).text).toBe('Voir le dossier');
+    // Le champ reste ouvert avec les mots de l’invité et dit pourquoi ; rien n’est écrit par-dessus le lien.
+    await expect(guest.getByText('Ce texte contient un lien : seul son style peut changer pendant la visite.', { exact: true })).toBeVisible();
+    await expect(editor(guest)).toHaveValue('Voir le dossier complet');
+    expect((await read(note.id)).text).toBe('Voir le dossier');
     expect((await read(note.id)).label.runs).toContainEqual({ start: 5, end: 15, link: destination });
     expect(received.join('\n')).not.toContain('interne.example.test');
-    const words = await editor(guest).count() ? await editor(guest).inputValue() : await guest.getByLabel('Texte non enregistré').inputValue();
-    expect(words).toBe('Voir le dossier complet');
+  });
+});
+
+test('the style and the list a member gives a text show at once on the guest’s board', async ({ browser }) => {
+  const note = sticky('Trois idées fortes', -80);
+  await visit(browser, { objects: [note] }, async ({ board, guest, read, stage }) => {
+    const member = await board.member();
+    const drawn = () => stage.canvas.screenshot();
+    let shown = await drawn();
+    let format = null;
+    const runs = [{ start: 0, end: 18, color: '#b3261e', underline: true }];
+    for (const next of [label(note.text, runs), label(note.text, runs, { list: [{ start: 0, kind: 'bullet', depth: 1 }] })]) {
+      await member.format(note.id, format, next);
+      await expect.poll(async () => (await drawn()).equals(shown)).toBe(false);
+      shown = await drawn();
+      format = next;
+    }
+    await member.write(note.id, { fontSize: 40 });
+    await expect.poll(async () => (await drawn()).equals(shown)).toBe(false);
+    expect((await read(note.id)).label.list).toEqual([{ start: 0, kind: 'bullet', depth: 1 }]);
+    await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
   });
 });
 

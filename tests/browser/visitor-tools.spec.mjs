@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { expectBoardFocused } from './support.mjs';
-import { canvasStage, enterVisit, newId, visitorBoard, visitorCertificates, visitorTool } from './visitor-board.mjs';
+import { canvasStage, enterVisit, newId, visitorBoard, visitorCertificates, visitorNotesPath, visitorTool } from './visitor-board.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const editor = page => page.getByTestId('canvas-text-editor');
@@ -162,11 +162,11 @@ test('mind map, table and area: branches, cells and content stay together', asyn
     await guest.keyboard.press('Escape');
     await visitorTool(guest, 'tables').click();
     await button(panel, 'Zone libre').click();
-    // La zone posée autour du post-it l’adopte ; la supprimer demande ce que devient son contenu.
+    // Le post-it dépasse de la zone posée au centre : il reste au tableau.
     await expect.poll(async () => (await objects('frame')).length).toBe(1);
     const [area] = await objects('frame');
-    await expect.poll(async () => (await objects('sticky'))[0].frameParentId ?? null)
-      .toBe(inside.y + inside.h <= area.y + area.h ? area.id : null);
+    expect(inside.y + inside.h).toBeGreaterThan(area.y + area.h);
+    expect((await objects('sticky'))[0].frameParentId ?? null).toBeNull();
     await guest.keyboard.press('Control+z');
     await expect.poll(async () => (await objects('frame')).length).toBe(0);
     expect((await objects('sticky'))[0].frameParentId ?? null).toBeNull();
@@ -242,6 +242,29 @@ test('content copied from another application asks how to arrive, and a copied o
 
 const sticky = (text, x, y, extra) => ({ id: newId(), type: 'sticky', text, x, y, w: 160, h: 160, color: '#fff1a5', ...extra });
 
+test('a new area adopts the notes it covers, and undoing it leaves them where they were', async ({ browser }) => {
+  const [covered, apart] = [sticky('Au centre', -80, -80), sticky('Plus loin', 400, -80)];
+  await visit(browser, { objects: [covered, apart] }, async ({ guest, writes, objects, panel, stage }) => {
+    const parents = async () => (await objects('sticky')).map(({ id, frameParentId }) => [id, frameParentId ?? null]).sort();
+    await visitorTool(guest, 'tables').click();
+    await button(panel, 'Zone libre').click();
+    await expect.poll(async () => (await objects('frame')).length).toBe(1);
+    const [area] = await objects('frame');
+    expect(await parents()).toEqual([[covered.id, area.id], [apart.id, null]].sort());
+    expect(writes).toHaveLength(1);
+    await guest.keyboard.press('Escape');
+    // Déplacer la zone emporte ce qu’elle a adopté, et rien d’autre.
+    await stage.drag([-200, 120], [-200, 180]);
+    await expect.poll(async () => (await objects('sticky')).find(({ id }) => id === covered.id).y).toBe(-20);
+    expect((await objects('sticky')).find(({ id }) => id === apart.id).y).toBe(-80);
+    await stage.canvas.press('Control+z');
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await objects('frame')).length).toBe(0);
+    expect((await objects('sticky')).map(({ id, x, y, frameParentId }) => [id, x, y, frameParentId ?? null]).sort())
+      .toEqual([covered, apart].map(({ id, x, y }) => [id, x, y, null]).sort());
+  });
+});
+
 test('a note keeps the size the guest gave the last one, by the handles or from the bar, one saved step each', async ({ browser }) => {
   const first = sticky('Modèle', -300, -80);
   await visit(browser, { objects: [first] }, async ({ guest, writes, objects, panel, stage }) => {
@@ -250,9 +273,12 @@ test('a note keeps the size the guest gave the last one, by the handles or from 
     // Les poignées s’attrapent un peu au-delà du bord : à l’est seule la largeur change, au nord-ouest le coin suit.
     await stage.drag([-136, 0], [-96, 0]);
     await expect.poll(model).toMatchObject({ x: -300, y: -80, w: 200, h: 160 });
+    const answered = guest.waitForResponse(response => response.url().endsWith(visitorNotesPath));
     await stage.drag([-304, -84], [-344, -124]);
     await expect.poll(model).toMatchObject({ x: -340, y: -120, w: 240, h: 200 });
-    expect(writes).toHaveLength(2);
+    // La page ne retient une taille qu’une fois le geste accepté.
+    await (await answered).finished();
+    await expect.poll(() => writes.length).toBe(2);
     await stage.dblclick(300, 200);
     await expect(editor(guest)).toBeFocused();
     await guest.keyboard.press('Escape');

@@ -35,11 +35,18 @@ test('on a phone the guest finds the member bars, picks a colour and undoes with
   await visit(browser, { objects: [note] }, async ({ guest, objects, stage, tap }) => {
     const tools = guest.getByRole('toolbar', { name: 'Outils de tableau', exact: true });
     await expectOneRow(tools, 36);
-    expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await tap(0, -60);
     const bar = guest.locator('.object-bar');
-    await expect(bar).toBeVisible();
-    await expectOneRow(bar, 38);
+    // Du plus étroit au plus large des téléphones courants, les deux barres tiennent chacune sur une ligne.
+    for (const width of [360, 412, 390]) {
+      await guest.setViewportSize({ width, height: 844 });
+      await expect(bar).toBeVisible();
+      await expect(async () => {
+        await expectOneRow(tools, 36);
+        await expectOneRow(bar, 38);
+        expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }).toPass();
+    }
     for (const one of await bar.getByRole('button').all()) expect((await one.boundingBox()).height).toBeGreaterThanOrEqual(44);
     await button(bar, 'Couleur du post-it').tap();
     const palette = guest.getByRole('group', { name: 'Couleur du post-it', exact: true });

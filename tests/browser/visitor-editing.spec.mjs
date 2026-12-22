@@ -113,9 +113,9 @@ test('a lost reply is sent again with the same command and never duplicates the 
     // Ce qu’une autre personne change pendant l’attente se voit et reste.
     await member.write(model.id, { fill: '#bde9e1' });
     await expect.poll(() => stage.painted(model.x + 14, model.y + 14)).toBe('#bde9e1');
-    await button(guest, 'Réessayer l’enregistrement').click();
+    // La page renvoie la commande d’elle-même, sans attendre le bouton.
+    await expect.poll(() => writes.length).toBeGreaterThan(1);
     await expect(button(guest, 'Réessayer l’enregistrement')).toHaveCount(0);
-    expect(writes.length).toBeGreaterThan(1);
     expect(new Set(writes.map(command => JSON.stringify(command))).size).toBe(1);
     expect((await board.scene()).objects).toHaveLength(2);
     await stage.canvas.press('Control+z');
