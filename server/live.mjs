@@ -7,6 +7,7 @@ import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createFollowControl, createFollowRoom, focusRequestInterval } from './follow-control.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
+import { withoutBoardTags } from './board-tags.mjs';
 import { stickyClearBatchInput, stickyClearBatchType } from './sticky-clear.mjs';
 import { mindMapRichFontInput, mindMapRichFontBatchType, stickyRichFontInput, stickyRichFontBatchType,
   objectRichFontInput, objectRichFontBatchType } from './mind-map-rich-font.mjs';
@@ -78,6 +79,7 @@ function rejectUpgrade(socket, status, reason) {
 }
 
 export function publicOperation(operation) {
+  operation = withoutBoardTags(operation);
   if (operation.stickyClearReactionBatchHash !== undefined || operation.stickyClearReactionContentHash !== undefined) {
     const { stickyClearReactionBatchHash, stickyClearReactionContentHash, ...applied } = operation;
     operation = applied;
@@ -1228,6 +1230,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       flushOperations(client.room);
       operations.forEach((op, index) => send(client, JSON.stringify({ type: 'ack', opId: op.id, revision: revisions[index] })));
     } else {
+      broadcastBoardTags(client.room, result);
       const commits = operations.map((op, index) => ({
         op: publicOperation(op), revision: revisions[index], userId,
         ...(tableFields?.[index] && { tableFields: tableFields[index] }),
@@ -1254,7 +1257,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
+  // Les étiquettes du tableau précèdent les post-it qui les portent, pour que leur couleur soit déjà connue.
+  function broadcastBoardTags(room, { boardTags }) {
+    if (boardTags) broadcast(room, { type: 'board-tags', ...boardTags });
+  }
+
   function publishSingleOperation(client, operation, result) {
+    broadcastBoardTags(client.room, result);
     if (result.duplicate) {
       flushOperations(client.room);
       send(client, JSON.stringify({ type: 'ack', opId: operation.id, revision: result.revision,

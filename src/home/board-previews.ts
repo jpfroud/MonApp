@@ -1,4 +1,5 @@
 import { unpackPreview, type PackedPreview, type PreviewObject } from '../../server/board-preview-format.mjs';
+import { readTagColors, type TagColors } from '../board-tags.ts';
 import type { BoardObject, BoardSummary, Snapshot } from '../model';
 
 export type PreviewState = { url?: string; failed?: boolean };
@@ -26,17 +27,16 @@ function remember(key: string, state: PreviewState) {
   if (url) URL.revokeObjectURL(url);
 }
 
-async function takeTurn(signal: AbortSignal) {
-  if (running >= limits.simultaneous) await new Promise<void>(resolve => {
-    waiting.push(resolve);
-    signal.addEventListener('abort', () => {
-      if (!waiting.includes(resolve)) return;
-      waiting = waiting.filter(entry => entry !== resolve);
-      running++;
-      resolve();
-    }, { once: true });
+/** Attend une place de dessin ; `false` pour une tuile partie avant d’en avoir une, qui n’a donc rien à rendre. */
+async function takeTurn(signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return false;
+  if (running < limits.simultaneous) { running++; return true; }
+  return new Promise(resolve => {
+    const enter = () => { signal.removeEventListener('abort', leave); resolve(true); };
+    const leave = () => { waiting = waiting.filter(entry => entry !== enter); resolve(false); };
+    waiting.push(enter);
+    signal.addEventListener('abort', leave, { once: true });
   });
-  else running++;
 }
 
 function endTurn() {
@@ -64,9 +64,8 @@ async function paint(svg: Blob): Promise<Blob | null> {
   try {
     const image = new Image();
     image.src = source;
-    // Une image démesurée ne retient pas la place des suivantes : son tableau garde l’illustration.
-    const decoded = await Promise.race([image.decode().then(() => true), new Promise<false>(resolve => { setTimeout(resolve, limits.decoding, false); })]);
-    if (!decoded) return null;
+    // Une image démesurée ne retient pas la place des suivantes. L’échec n’est pas gardé : un onglet caché ne décode rien, et reprend au retour.
+    await Promise.race([image.decode(), new Promise((_, reject) => { setTimeout(reject, limits.decoding, new Error('decoding')); })]);
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -101,7 +100,7 @@ async function readLimited(response: Response): Promise<string | null> {
  * Lit ce qui se voit d’un tableau dans une tuile : le serveur l’allège et borne la réponse. Un serveur plus ancien ne connaît
  * pas cette lecture ; le tableau entier la remplace alors, jusqu’à une taille raisonnable. `null` signale un échec.
  */
-async function readObjects(accountId: string, boardId: string, signal: AbortSignal): Promise<PreviewObject[] | null> {
+async function readContent(accountId: string, boardId: string, signal: AbortSignal): Promise<{ objects: PreviewObject[]; tagColors?: TagColors } | null> {
   const path = `/api/boards/${encodeURIComponent(boardId)}`;
   const options: RequestInit = { credentials: 'same-origin', headers: { 'X-MonApp-Account': accountId },
     signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]) };
@@ -110,10 +109,13 @@ async function readObjects(accountId: string, boardId: string, signal: AbortSign
   if (unknown) response = await fetch(path, options);
   if (!response.ok) return null;
   const text = await readLimited(response);
-  if (text === null) return [];
-  if (!unknown) return unpackPreview(JSON.parse(text) as PackedPreview);
+  if (text === null) return { objects: [] };
+  if (!unknown) {
+    const preview = JSON.parse(text) as PackedPreview;
+    return { objects: unpackPreview(preview), tagColors: readTagColors(preview.tagColors) };
+  }
   const { objects } = JSON.parse(text) as Pick<Snapshot, 'objects'>;
-  return objects.length > limits.objects ? [] : objects;
+  return { objects: objects.length > limits.objects ? [] : objects };
 }
 
 /** Dessine le contenu d’un tableau ; sans adresse, il est vide ou trop lourd, et `failed` signale une lecture à reprendre. */
@@ -122,15 +124,15 @@ export async function readBoardPreview(accountId: string, board: Pick<BoardSumma
   const key = `${board.id} ${board.updatedAt}`;
   const known = kept.get(key);
   if (known) return known;
-  await takeTurn(signal);
+  if (!await takeTurn(signal)) return {};
   try {
-    signal.throwIfAborted();
-    const objects = await readObjects(accountId, board.id, signal);
-    if (!objects) return { failed: true };
+    const content = await readContent(accountId, board.id, signal);
+    if (!content) return { failed: true };
+    const { objects, tagColors } = content;
     let state: PreviewState = {};
     if (objects.length) {
       const { renderBoardSvg } = await import('../board-svg');
-      const svg = renderBoardSvg(objects.flatMap(({ lines, ...object }) => lines ? [object, ...scribbles(object, lines)] : [object]));
+      const svg = renderBoardSvg(objects.flatMap(({ lines, ...object }) => lines ? [object, ...scribbles(object, lines)] : [object]), { tagColors });
       const picture = svg.size <= limits.svgBytes ? await paint(svg) : null;
       if (picture) state = { url: URL.createObjectURL(picture) };
     }

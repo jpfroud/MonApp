@@ -17,7 +17,7 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
 import { deriveMindMapBranches } from './mind-map';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices } from './shape-geometry';
-import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
+import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, tagChipOutline } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderInk } from './sticky-appearance.ts';
 import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch.ts';
@@ -31,6 +31,7 @@ type Scene = {
   clip: (box: Box, outline?: number | 'ellipse') => string;
   measure: CanvasRenderingContext2D | null;
   hasShadow: boolean;
+  tagColors?: ReadonlyMap<string, string>;
 };
 
 const fontFamily = 'Inter, Segoe UI, sans-serif';
@@ -371,7 +372,13 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
     }
     content += type === 'table' ? table(scene, object, stroke, width)
       : source ? imageCaption(scene, object) : objectLabel(scene, object, type === 'image' ? 'Image non intégrée' : object.text ?? '', bpmn?.label, rich, textBackground);
-    if (tag) {
+    const chips = tag && stickyTagChips(object, scene.tagColors);
+    if (chips) for (const chip of chips) {
+      content += `<rect ${rect(chip, 5)} fill="${chip.fill}"/>`
+        + `<rect ${rect({ x: chip.x + 0.5, y: chip.y + 0.5, w: chip.w - 1, h: chip.h - 1 }, 4.5)} fill="none" stroke="${chip.ink}" stroke-opacity="${tagChipOutline}"/>`
+        + `<text x="${n(chip.x + 7)}" y="${n(chip.y + chip.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${stickyTagBadgeStyle.size}" font-weight="650" fill="${chip.ink}"`
+        + ` clip-path="${scene.clip({ x: chip.x + 6, y: chip.y, w: chip.w - 12, h: chip.h })}">${xml(chip.label)}</text>`;
+    } else if (tag) {
       const style = stickyTagBadgeStyle;
       const styleAttrs = `y="${n(tag.y + tag.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${style.size}" font-weight="650" fill="${style.ink}"`;
       content += `<rect ${rect(tag, 5)} fill="${style.fill}"/>`;
@@ -384,7 +391,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
 }
 
 type BoardSvgOptions = { area?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>; referenceScene?: readonly BoardObject[];
-  textBackgrounds?: ReadonlyMap<string, string> };
+  textBackgrounds?: ReadonlyMap<string, string>; tagColors?: ReadonlyMap<string, string> };
 
 const svgFontFiles = {
   sans: { normal: 'NotoSans-VF.woff2', italic: 'NotoSans-Italic-VF.woff2' },
@@ -430,7 +437,7 @@ export function renderBoardSvg(objects: BoardObject[], options: BoardSvgOptions 
   return serializeBoardSvg(objects, options);
 }
 
-function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = objects, textBackgrounds }: BoardSvgOptions,
+function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = objects, textBackgrounds, tagColors }: BoardSvgOptions,
   formats?: ReadonlyMap<string, BoardLabelTextFormat>, fonts = ''): Blob {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error('La zone à exporter en SVG est invalide.');
@@ -464,6 +471,7 @@ function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = obje
     },
     measure: typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d'),
     hasShadow: false,
+    tagColors,
   };
   const index = new Map(referenceScene.map(object => [object.id, object]));
   const branches = deriveMindMapBranches(objects).map(branch => ({ ...branch, layer: Number.MIN_SAFE_INTEGER }));
