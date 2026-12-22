@@ -105,7 +105,7 @@ import { createScenePlacements } from './scene-placement.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
-import { decodePictogram } from './pictogram-png.mjs';
+import { recolorsPictogram } from './pictogram-png.mjs';
 import { ImageCropError, inspectImageCropSource, validateCropBitmap } from './image-crop-codec.mjs';
 import { createDocumentSuggestions, documentSuggestionsSchema } from './document-suggestions.mjs';
 import { decodeBoardDocument } from './board-document.mjs';
@@ -4251,10 +4251,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || statement.storedImageCrop.get(board.id, object.id)
       || !imageSizeWithinCanvas(object, boardCanvasBounds.read(board.id).bounds)) throw pictogramChanged();
     // Only the palette may change. The known pixel data, dimensions and every checksum must match.
-    const source = decodePictogram(url);
-    if (!source || decodePictogram(operation.patch.url)?.id !== source.id) {
-      throw invalid('La couleur doit conserver le pictogramme d’origine.');
-    }
+    if (!recolorsPictogram(url, operation.patch.url)) throw invalid('La couleur doit conserver le pictogramme d’origine.');
   }
 
   function imageCropSourceState(board, objectId) {

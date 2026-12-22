@@ -5,8 +5,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
-import { pictogramById, pictogramUrl } from '../../src/pictograms.ts';
+import { iconPaths } from '../../server/icons/library.mjs';
+import { encodeIcon } from '../../server/icons/png.mjs';
 import { observePictogramCommit } from '../../src/pictogram-history.ts';
+import { firstIcon, libraryIcon } from '../support/icons.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 function png(red, size = 192) {
@@ -28,10 +30,9 @@ function png(red, size = 192) {
     chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]).toString('base64');
 }
 
-const lamp = pictogramById('lightbulb');
-const original = pictogramUrl(lamp, '#243e52');
-const blue = pictogramUrl(lamp, '#2664d7');
-const red = pictogramUrl(lamp, '#d03a54');
+const original = firstIcon('lightbulb', '#243e52');
+const blue = firstIcon('lightbulb', '#2664d7');
+const red = firstIcon('lightbulb', '#d03a54');
 const image = { id: 'repere', type: 'image', x: -72, y: 22, w: 60, h: 68, url: original,
   imageAlt: 'Repère', linkUrl: 'https://links.example.test/repere', layer: 5 };
 const update = patch => ({ kind: 'update', id: randomUUID(), objectId: image.id, patch });
@@ -104,7 +105,9 @@ test('la couleur applique seulement le PNG, confirme le rejeu et protège les de
   const author = await f.open();
   const reader = await f.open(f.viewer, []);
   assert.equal(author.snapshot.pictogramColors, true);
+  assert.equal(author.snapshot.iconLibrary, true);
   assert.equal(reader.snapshot.pictogramColors, undefined);
+  assert.equal(reader.snapshot.iconLibrary, undefined);
   const before = await f.scene();
   const change = color(before);
   const applied = await author.send(change);
@@ -138,9 +141,10 @@ test('la couleur rejette les opérations mal formées, les images corrompues et 
   for (const query of [[], [['pictogramColors', '1']], [['account', f.editor.id], ['pictogramColors', '1'], ['pictogramColors', '1']]]) {
     const legacy = await f.open(f.editor, query);
     assert.equal(legacy.snapshot.pictogramColors, undefined);
+    assert.equal(legacy.snapshot.iconLibrary, undefined);
     assert.equal((await legacy.send(color(before))).code, 'invalid_request');
   }
-  const invalid = [original, png(25), pictogramUrl(pictogramById('heart'), '#2664d7'), 'https://example.test/rouge.png', 'data:image/svg+xml;base64,PHN2Zy8+', png(25, 191),
+  const invalid = [original, png(25), firstIcon('heart', '#2664d7'), libraryIcon('lightbulb', '#2664d7'), 'https://example.test/rouge.png', 'data:image/svg+xml;base64,PHN2Zy8+', png(25, 191),
     blue.slice(0, -20) + 'AAAA' + blue.slice(-16), 'data:image/png;base64,' + 'A'.repeat(64000)];
   for (const url of invalid) assert.equal((await author.send(color(before, url))).code, 'invalid_request');
   for (const change of [op => { op.patch.x = 0; }, op => { op.expectedFrameLayout.pictogramColor.extra = 1; },
@@ -155,6 +159,34 @@ test('la couleur rejette les opérations mal formées, les images corrompues et 
   assert.equal((await author.socket.next(message => message.type === 'batch-error' && message.id === batch.id)).code, 'invalid_request');
   assert.equal((await author.send(color(before), undefined, before.draftScope)).code, 'write_scope_changed');
   assert.deepEqual(await f.scene(), before);
+});
+
+test('une icône de la bibliothèque change de couleur ; le serveur refuse un autre dessin ou un identifiant inconnu', async t => {
+  const f = await fixture(t);
+  const author = await f.open();
+  const rocket = libraryIcon('rocket', '#243e52');
+  assert.equal((await author.send(update({ url: rocket }))).type, 'op');
+  for (const next of ['#2664d7', '#ffffff', '#243e52']) {
+    const current = await f.scene();
+    const applied = await author.send(color(current, libraryIcon('rocket', next)));
+    assert.equal(applied.type, 'op', applied.message);
+    assert.deepEqual((await f.scene()).objects, [{ ...current.objects[0], url: libraryIcon('rocket', next) }]);
+  }
+  const before = await f.scene();
+  const green = libraryIcon('rocket', '#087b74');
+  const unknown = encodeIcon('fusee-maison', iconPaths.get('rocket'), '#087b74');
+  const redrawn = encodeIcon('rocket', iconPaths.get('heart'), '#087b74');
+  for (const url of [rocket, unknown, redrawn, libraryIcon('heart', '#087b74'), firstIcon('rocket', '#087b74'), green.slice(0, -8), green + 'AAAA']) {
+    assert.equal((await author.send(color(before, url))).code, 'invalid_request');
+  }
+  assert.deepEqual(await f.scene(), before);
+  // Une image qui imite une icône reste une image : elle s’affiche, mais ne se recolore pas.
+  assert.equal((await author.send(update({ url: unknown }))).type, 'op');
+  const forged = await f.scene();
+  for (const url of [green, encodeIcon('fusee-maison', iconPaths.get('rocket'), '#d03a54')]) {
+    assert.equal((await author.send(color(forged, url))).code, 'invalid_request');
+  }
+  assert.deepEqual(await f.scene(), forged);
 });
 
 test('la garde compare la boîte, les octets observés et la validité du PNG déjà enregistré', async t => {

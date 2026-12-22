@@ -37,6 +37,7 @@ import { isShapeRotationTarget, rotatedShapeBounds, rotateShapePoint, shapeRotat
 import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
+import { createCanvasImages } from './canvas-images';
 import { isLocalImageType, localImageDropBatchLimit } from './board-files';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
@@ -526,6 +527,8 @@ function distantFill(object: BoardObject, zoom: number) {
   if (object.type === 'code') return codeBlockColors.surface;
   if (object.type === 'document') return documentPreviewStyle.paper;
   if (object.type === 'chart') return chartStyle.paper;
+  // Sans fond, ce rectangle ne montrerait rien : une icône, un simple contour ou une forme importée gardent leur dessin.
+  if (object.fill === 'transparent' || object.fill?.length === 9 && object.fill.endsWith('00')) return null;
   if (object.type === 'sticky') return object.fill ?? object.color ?? '#fff1a5';
   return object.fill ?? (object.type === 'frame' ? '#ffffffc9' : object.color ?? '#e3e8f0');
 }
@@ -2265,7 +2268,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const temporaryToolClick = useRef(false);
   const doubleClickStartedOnTemporaryTool = useRef(false);
   const objectGroups = useRef(new Map<string, CanvasGroup>());
-  const images = useRef(new Map<string, HTMLImageElement>());
+  const [images] = useState(createCanvasImages);
   const remoteCursors = useRef(new Map<string, Vector>());
   const cursorSprites = useRef(new Map<string, CursorSprite>());
   const cursorStamps = useRef(new Map<string, CursorSprite>());
@@ -2331,18 +2334,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   });
 
   function makeImage(url: string) {
-    if (images.current.has(url)) return images.current.get(url);
-    if (!EMBEDDED_IMAGE.test(url)) return undefined;
-    if (images.current.size >= 64) {
-      const oldest = images.current.keys().next().value;
-      if (oldest !== undefined) images.current.delete(oldest);
-    }
-    const image = new Image();
-    image.referrerPolicy = 'no-referrer';
-    image.onload = () => requestDraw();
-    images.current.set(url, image);
-    image.src = url;
-    return image;
+    return EMBEDDED_IMAGE.test(url) ? images.get(url, () => requestDraw()) : undefined;
   }
 
   function mappedObjects(action: Interaction | null) {
@@ -2449,6 +2441,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function drawScene(context: CanvasRenderingContext2D, camera: Viewport, damage?: ReturnType<typeof overviewDamageClip>) {
+    images.startDrawing();
     const { width, height, ratio } = dimensions.current;
     const { shape, selectedIds, gridStyle = 'dots', background = defaultBoardBackground, canEdit, syncedCopies, richTextFormats,
       reportStickyReactionViewport, stickyReactionCounts, linkedCopyIds, stickyReactionAction, searchMatchIds } = current.current;
