@@ -165,7 +165,8 @@ test('restoring an imported object reuses its identity, preserves attachments, a
   const updated = (await call(viewer, path)).data;
   assert.equal(updated.revision, 3);
   assert.equal(updated.objects.find(object => object.id === nearby.id).x, 70);
-  assert.deepEqual(updated.comments, [attached]);
+  // Le fil a quitté l’image supprimée, puis l’a retrouvée : deux changements de place, rien d’autre.
+  assert.deepEqual(updated.comments, [{ ...attached, version: attached.version + 2 }]);
   const after = (await history(board, viewer)).data.history;
   assert.equal(after[0].restoredFromRevision, 1);
   assert.equal(after.find(entry => entry.revision === 1).restorable, undefined);
