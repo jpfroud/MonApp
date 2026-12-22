@@ -74,7 +74,7 @@ import CommentMentionField, { type CommentMention } from './CommentMentionField'
 import type { CommentFollowPreferences } from './CommentNotificationPreferences';
 import CommentRevisionActions from './CommentRevisionActions';
 import MemberVisitorNoteComments from './MemberVisitorNoteComments';
-import FacilitatorSelection, { applyProtection, type PendingProtection, type ProtectionIntent } from './FacilitatorSelection';
+import FacilitatorSelection, { applyProtection, type PendingProtection, type ProtectionIntent, type ProtectionReceipt } from './FacilitatorSelection';
 import FacilitatorLock, { EditorOrdinaryUnlock, parseLockState, type EditorUnlockTransport, type FacilitatorLockTransport } from './FacilitatorLock';
 import type { V3ReleaseTransport } from './FacilitatorV3ReleasePanel';
 import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
@@ -1738,6 +1738,9 @@ interface HistoryEntry {
   richSelection?: { kind: 'create' | 'delete'; scene: ClipboardScene; scope: string; cutGrid?: true; cutSketch?: true; localRecovery?: true };
 }
 type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionObject['type'] };
+/** Refus définitifs d’une étape de verrou : l’objet ou son verrou n’est plus celui de l’étape. */
+const obsoleteLockCodes = new Set(['facilitator_lock_changed', 'facilitator_lock_target_unavailable', 'facilitator_lock_v3_target_unavailable',
+  'sticky_lock_changed', 'object_locked']);
 /** Un changement de niveau passe par plusieurs écritures : `before` et `order` en font une seule étape d’historique. */
 type LockLevelChange = { ids: string[]; order: number; before?: LockMode[] };
 type SelectionLockAttempt = { input: StickyLockBatchInput; order: number; history?: HistoryEntry; direction?: 'undo' | 'redo'; change?: LockLevelChange };
@@ -3068,6 +3071,10 @@ function remainingRedoAfterCreation(history: HistoryEntry[], entry: HistoryEntry
       // Keep the original revision so changes to other targets still invalidate the whole lock batch.
       const items = batch.items.map(item => item.objectId === old.object.id ? { ...item, objectId: next.object.id } : item);
       return { ...candidate, stickyLockBatch: { ...batch, items } };
+    }
+    const { protection } = candidate;
+    if (protection && candidate.afterRevision !== undefined && candidate.afterRevision >= originalRevision && protection.ids.includes(old.object.id)) {
+      return { ...candidate, protection: { ...protection, ids: protection.ids.map(id => id === old.object.id ? next.object.id : id) } };
     }
     const guard = candidate.connectedShape;
     if (guard?.sourceId !== old.object.id || guard.sourceRevision < originalRevision) return candidate;
@@ -8660,6 +8667,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [breakoutSession, canEdit, navigationFrame, noteClusterPath, presenting, recordLockProtection, sync, user.id]);
 
+  /** Sans ce reçu, un lot de verrous plus ancien se croirait modifié par une autre session. */
+  const confirmSingleLock = useCallback((objectId: string, locked: boolean, revision: number) =>
+    sync.lockHistory.confirm({ requestId: '', firstRevision: revision, lastRevision: revision }, [{ objectId, locked, expectedLocked: !locked }]), [sync]);
+
   const changeLockProtectionHistory = useCallback(async (entry: HistoryEntry, direction: 'undo' | 'redo') => {
     const { protection } = entry;
     const scope = sync.draftScope;
@@ -8710,21 +8721,30 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         },
         writeSingle: (objectId, locked) => new Promise((resolve, reject) => {
           const queued = enqueueOperations([newOperation({ kind: 'update', objectId, patch: { locked } })], false, undefined,
-            { accept: resolve, reject: message => reject(new Error(message ?? 'Le changement de verrou n’a pas pu être confirmé.')), notifyScopeLoss: true });
+            { accept: revision => { confirmSingleLock(objectId, locked, revision); resolve(revision); }, reject: message => reject(new Error(message ?? 'Le changement de verrou n’a pas pu être confirmé.')), notifyScopeLoss: true });
           if (!queued) reject(new Error('Le changement de verrou n’a pas pu être envoyé.'));
         }),
         confirm: (receipt, items) => sync.lockHistory.confirm(receipt, items),
       });
       from(entries => entries.filter(item => item !== entry));
-      if (direction === 'redo' || sync.historyOrder === historyOrder) onto(entries => [...entries, { ...entry, afterRevision }].slice(-50));
+      if (direction === 'redo') {
+        const order = ++sync.historyOrder;
+        onto(entries => [...entries, { ...entry, order, afterRevision }].sort((a, b) => a.order - b.order).slice(-50));
+      } else if (sync.historyOrder === historyOrder) onto(entries => [...entries, { ...entry, afterRevision }]);
     } catch (failure) {
       if (controller.signal.aborted) return;
-      if (failure instanceof LockProtectionStale || failure instanceof ApiRequestError && failure.status === 409) {
+      const code = failure instanceof ApiRequestError && failure.details && typeof failure.details === 'object' && 'code' in failure.details
+        ? String(failure.details.code) : '';
+      if (failure instanceof LockProtectionStale && failure.reached) {
+        const resumed = { ...protection, [direction === 'undo' ? 'after' : 'before']: failure.reached };
+        from(entries => entries.map(item => item === entry ? { ...entry, protection: resumed } : item));
+      } else if (failure instanceof LockProtectionStale || obsoleteLockCodes.has(code)) {
+        // Un refus passager (atelier, sous-groupes, droits) garde l’étape.
         from(entries => entries.filter(item => item !== entry));
       }
       setNotice(errorText(failure));
     } finally { if (stickyLockFlight.current === controller) stickyLockFlight.current = undefined; }
-  }, [canEdit, enqueueOperations, noteClusterPath, sync, user.id]);
+  }, [canEdit, confirmSingleLock, enqueueOperations, noteClusterPath, sync, user.id]);
 
   const changeStickyLockHistory = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
     if (!entry.stickyLockBatch || entry.afterRevision === undefined) return;
@@ -9067,10 +9087,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     });
   }, [enqueueOperations, members, sync]);
 
+  /** Un changement de niveau de verrou enchaîne plusieurs écritures : ne rien annuler avant la dernière. */
+  const lockLevelChanging = useRef(false);
   const performUndo = useCallback(() => {
     const entry = undoHistory.at(-1);
     if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
-      || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
+      || lockLevelChanging.current || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
     const tableCopy = tableCopyAttempt.current;
     if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
@@ -9152,7 +9174,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const performRedo = useCallback(() => {
     const entry = redoHistory.at(-1);
     if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
-      || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
+      || lockLevelChanging.current || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
     const tableCopy = tableCopyAttempt.current;
     if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
@@ -12038,6 +12060,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           const receipt = await request<{ revision: number }>(objectPath, 'PUT', { ...change, draftScope: facilitatorScope },
             AbortSignal.any([signal, AbortSignal.timeout(7500)]), headers);
           if (!Number.isSafeInteger(receipt?.revision)) throw new Error('Reçu du verrou illisible.');
+          confirmSingleLock(targetId, change.mode !== 'open', receipt.revision);
         } catch (failure) {
           if (failure instanceof ApiRequestError) throw failure;
           throw new Error('La demande n’a pas été confirmée. L’état du verrou va être relu.');
@@ -13303,7 +13326,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setDialog(mode => mode ?? 'facilitator-batch');
   }
 
-  function protectionIntent(family?: (object: BoardObject) => boolean, resume?: PendingProtection): ProtectionIntent | undefined {
+  function protectionIntent(family?: (object: BoardObject) => boolean, resume?: PendingProtection,
+    record?: PendingProtection['record']): ProtectionIntent | undefined {
     if ((!protectionTargets && !resume) || !protectionScope || !facilitatorSocket) return;
     const authorityEpoch = replication.current.epoch;
     const privateEpoch = privateRoundEpoch.current;
@@ -13348,7 +13372,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       },
       async write(change, preview, signal) {
         requireAccess(signal);
-        setUnconfirmedProtection({ boardId: board.id, userId: user.id, v3, input, change, preview });
+        setUnconfirmedProtection({ boardId: board.id, userId: user.id, v3, input, change, preview, record: resume?.record ?? record });
         const result = await request<Awaited<ReturnType<ProtectionIntent['write']>>>(path, 'PUT', { ...input, ...change }, signal, headers);
         signal.throwIfAborted();
         if (!authorized() || !checkOrganizationProof.current()) throw new Error('Connexion interrompue après la demande.');
@@ -13367,7 +13391,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   /** Protège ou libère la sélection pour l’animation ; `otherwise` s’exécute si aucun de ses verrous n’est concerné. */
   async function changeSelectionProtection(mode: 'open' | 'facilitator', otherwise?: () => void, level?: LockLevelChange) {
-    const intent = applyingProtection ? undefined : protectionIntent();
+    const intent = applyingProtection ? undefined : protectionIntent(undefined, undefined, receipt => record(receipt));
     if (!intent) return;
     const change = level ?? { ids: lockSelection.map(object => object.id), order: sync.historyOrder };
     const read = async (preview: PendingProtection['preview'], signal: AbortSignal): Promise<LockMode[]> => {
@@ -13380,6 +13404,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': sync.draftScope ?? '' })).mode));
     };
     let modes: LockMode[] = [];
+    const record = (receipt: ProtectionReceipt) => {
+      const after = modes.map(current => current === (mode === 'open' ? 'facilitator' : 'open') ? mode : current);
+      sync.lockHistory.confirm(receipt, lockSelection.map((object, index) => ({ objectId: object.id,
+        expectedLocked: modes[index] !== 'open', locked: after[index] !== 'open' })));
+      change.before ??= modes;
+      recordLockProtection(change, after, receipt.lastRevision);
+    };
     let sent = false;
     setApplyingProtection(true);
     try {
@@ -13393,14 +13424,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         change.before ??= lockSelection.map(object => object.locked ? 'ordinary' : 'open');
         otherwise?.();
       } else {
-        const { message, receipt } = applied;
-        const after = modes.map(current => current === (mode === 'open' ? 'facilitator' : 'open') ? mode : current);
-        sync.lockHistory.confirm(receipt, lockSelection.map((object, index) => ({ objectId: object.id,
-          expectedLocked: modes[index] !== 'open', locked: after[index] !== 'open' })));
-        change.before ??= modes;
-        recordLockProtection(change, after, receipt.lastRevision);
+        record(applied.receipt);
         setUnconfirmedProtection(undefined);
-        setNotice(message);
+        setNotice(applied.message);
       }
     } catch (failure) {
       const refusal = intent.refused(failure);
@@ -14668,7 +14694,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const ownerLocks = board.role === 'owner' && facilitatorReady && Boolean(facilitatorScope && facilitatorSocket);
   const hasLockLevels = (object: BoardObject) => isSelectionLockTarget(object, canvasBounds?.bounds)
     && (isRootFacilitatorLockTarget(object, sync.facilitatorLockShapes) || isV3ReleaseTarget(object, sync.facilitatorLockV3Placement));
-  const lockLevel = useLockLevel({ id: lockTarget?.id, transport: facilitatorTransport, setLocked: locked => updateObject({ locked }), report: setNotice,
+  const lockLevel = useLockLevel({ id: lockTarget?.id, transport: facilitatorTransport, report: setNotice,
+    setLocked(locked) {
+      if (!lockTarget) return;
+      const objectId = lockTarget.id;
+      enqueueOperations([newOperation({ kind: 'update', objectId, patch: { locked } })], true, undefined,
+        { accept: revision => confirmSingleLock(objectId, locked, revision) });
+    },
     order: () => sync.historyOrder,
     settled: (id, order, before, after) => recordLockProtection({ ids: [id], order, before: [before] }, [after], sync.revision) });
   const groupLockLevels = ownerLocks && groupSelection && sync.facilitatorLockBatches && canLockTogether(groupSelection) && groupSelection.every(hasLockLevels);
@@ -14677,6 +14709,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (lockSelection.some(object => sync.objects.get(object.id) !== object)) setNotice('La sélection a changé. Rouvrez le verrou d’animation.');
       else setSelectionLevel({ ids: selectedIds, level, change: { ids: lockSelection.map(object => object.id), order: sync.historyOrder } });
     } : undefined;
+  const lockLevelBusy = applyingProtection || Boolean(selectionLevel) || lockLevel.pending;
+  useLayoutEffect(() => { lockLevelChanging.current = lockLevelBusy; });
   const canToggleLock = Boolean(lockTarget && !sync.pendingByObject.has(lockTarget.id) || groupSelection && !groupBusy);
   // Relevé à l’affichage : si un pair change la sélection pendant l’appui, le serveur refuse le geste et l’explique.
   const observedGroupLock = !lockTarget && groupSelection ? selectionLockAction(groupSelection, !allLocked) : undefined;
@@ -15592,8 +15626,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <div id="connection-status" className={`connection-status connection-${status}`} aria-live="polite"><span/>{statusLabel}</div>
         <span className="board-bar__divider"/>
         {canEdit && <>
-          <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} onClick={performUndo} disabled={historyBusy || !undoHistory.length}/>
-          <BarButton label="Rétablir (Ctrl+Maj+Z)" className="bar-narrow-hidden" icon={<Redo2 size={19} aria-hidden="true"/>} onClick={performRedo} disabled={historyBusy || !redoHistory.length}/>
+          <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} onClick={performUndo} disabled={historyBusy || lockLevelBusy || !undoHistory.length}/>
+          <BarButton label="Rétablir (Ctrl+Maj+Z)" className="bar-narrow-hidden" icon={<Redo2 size={19} aria-hidden="true"/>} onClick={performRedo} disabled={historyBusy || lockLevelBusy || !redoHistory.length}/>
         </>}
         <BarButton label="Actions (Ctrl+/)" className="bar-wide" icon={<Zap size={19} aria-hidden="true"/>} popup="dialog" onClick={() => setDialog('commands')}/>
       </div>
@@ -15870,7 +15904,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       </div>}
       {drawing && <DrawBar tool={tool as 'pen' | 'highlight' | 'eraser'} choose={setTool} pens={workshopDrawingAllowed} brush={brushPresets[brushTool]} change={updateBrush}
         assisted={workshopShapesAllowed ? { active: assistedDrawing, toggle: () => setAssistedDrawing(value => !value) } : undefined}
-        history={{ undo: performUndo, redo: performRedo, canUndo: !historyBusy && undoHistory.length > 0, canRedo: !historyBusy && redoHistory.length > 0 }}
+        history={{ undo: performUndo, redo: performRedo, canUndo: !historyBusy && !lockLevelBusy && undoHistory.length > 0, canRedo: !historyBusy && !lockLevelBusy && redoHistory.length > 0 }}
         done={() => { setTool('select'); focusBoardSurface(); }}/>}
       {!presenting && <div className="board-bottom" ref={bottomBars}>
         <PresenceBar people={presence} total={peers.length + 1} limit={compactBoard ? 2 : 6} showAll={openParticipants} invite={() => setDialog('share')}

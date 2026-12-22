@@ -6,10 +6,11 @@ const button = (where, name) => where.getByRole('button', { name, exact: true })
 const chooser = page => page.getByRole('group', { name: 'Objets à sélectionner', exact: true });
 const option = (page, name) => chooser(page).getByRole('checkbox', { name, exact: true });
 
-async function join(page, id) {
+async function join(page, id, { member = false } = {}) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/?board=' + id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  if (member) return;
   await openFacilitation(page, 'Verrouillage');
   await expect(page.getByRole('complementary', { name: 'Verrouillage', exact: true })).toBeVisible();
 }
@@ -43,7 +44,6 @@ async function start(page, types = ['sticky', 'text', 'rect', 'ellipse'], { lega
 test('préparer les consignes sans toucher aux notes puis verrouiller ou déverrouiller par type', async ({ page }) => {
   const { scene, commands } = await start(page);
   const flags = async () => (await scene()).objects.map(item => item.locked);
-  await page.getByText('Verrouillage par type', { exact: true }).click();
   await option(page, 'Post-it').uncheck();
   await button(page, 'Sélectionner 3 objets').press('Enter');
   await page.keyboard.press('Delete');
@@ -72,9 +72,11 @@ test('la préparation expire si un membre modifie un objet et seuls les proprié
     const other = await context.newPage();
     const email = await registerByApi(other, 'Participant à l’atelier');
     await grantByApi(page, id, email, 'editor');
-    await join(other, id);
-    await expect(other.getByText('Verrouillage par type', { exact: true })).toHaveCount(0);
-    await page.getByText('Verrouillage par type', { exact: true }).click();
+    await join(other, id, { member: true });
+    await button(other, 'Animer').click();
+    const tools = other.getByRole('menu', { name: 'Animer', exact: true });
+    await expect(tools.getByRole('menuitem', { name: 'Minuteur', exact: true })).toBeVisible();
+    await expect(tools.getByRole('menuitem', { name: 'Verrouillage', exact: true })).toHaveCount(0);
     await button(page, 'Sélectionner 4 objets').click();
     await button(page, 'Verrouiller 3 objets').focus();
     const board = other.getByTestId('board-canvas');
@@ -93,7 +95,6 @@ test('la préparation expire si un membre modifie un objet et seuls les proprié
 test('un lot trop grand reste entier et le filtre peut le réduire sur téléphone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { commands } = await start(page, [...Array(31).fill('sticky'), 'text', 'text']);
-  await page.getByText('Verrouillage par type', { exact: true }).click();
   await expect(button(page, 'Sélectionner 33 objets')).toBeDisabled();
   await expect(page.getByText(/32 objets maximum/)).toBeVisible();
   await option(page, 'Post-it').uncheck();
@@ -106,7 +107,7 @@ test('un lot trop grand reste entier et le filtre peut le réduire sur télépho
 
 test('un serveur sans la capacité de sélection conserve les outils habituels', async ({ page }) => {
   await start(page, ['text', 'rect'], { legacy: true });
-  await expect(page.getByText('Verrouillage par type', { exact: true })).toHaveCount(0);
+  await expect(button(page, /^(Sélectionner|Verrouiller|Déverrouiller) \d+ objets?$/u)).toHaveCount(0);
 });
 
 test('un verrou d’animation empêche de verrouiller les autres objets du lot', async ({ page }) => {
@@ -119,7 +120,6 @@ test('un verrou d’animation empêche de verrouiller les autres objets du lot',
   expect((await page.request.put(path, { headers, data: {
     operationId: randomUUID(), draftScope: before.draftScope, expectedGeneration: generation, expectedToken: token, mode: 'facilitator',
   } })).status()).toBe(200);
-  await page.getByText('Verrouillage par type', { exact: true }).click();
   await button(page, 'Sélectionner 3 objets').click();
   await button(page, 'Verrouiller 2 objets').click();
   await expect(page.getByText('Le propriétaire doit lever le verrou d’animation dans les propriétés de l’objet.', { exact: true })).toBeVisible();
@@ -135,8 +135,7 @@ test('un ajout pendant l’appui demande de sélectionner à nouveau le lot', as
     const other = await context.newPage();
     const email = await registerByApi(other, 'Ajout en parallèle');
     await grantByApi(page, id, email, 'editor');
-    await join(other, id);
-    await page.getByText('Verrouillage par type', { exact: true }).click();
+    await join(other, id, { member: true });
     const select = button(page, 'Sélectionner 4 objets');
     await select.scrollIntoViewIfNeeded();
     const box = await select.boundingBox();
@@ -161,8 +160,7 @@ test('la création reçue avant le prochain dessin empêche de verrouiller un lo
     const other = await peer.newPage();
     const email = await registerByApi(other, 'Ajout pendant la confirmation');
     await grantByApi(page, id, email, 'editor');
-    await join(other, id);
-    await page.getByText('Verrouillage par type', { exact: true }).click();
+    await join(other, id, { member: true });
     await button(page, 'Sélectionner 4 objets').click();
     const lock = button(page, 'Verrouiller 4 objets');
     await lock.scrollIntoViewIfNeeded();

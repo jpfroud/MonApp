@@ -81,12 +81,14 @@ test('real account palettes synchronize across sessions and boards without editi
     await expect(button(personal(partnerProperties), 'Appliquer ma couleur #334455')).toBeVisible();
 
     await button(personal(noteBar), 'Gérer mes couleurs').click();
+    await button(personal(noteBar), 'Sélectionner la couleur #334455').click();
     await button(personal(noteBar), 'Modifier la couleur #334455').click();
     await noteBar.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#112233');
     await button(noteBar, 'Enregistrer').click();
     await expect(button(personal(noteBar), 'Sélectionner la couleur #112233')).toBeVisible();
 
     await button(personal(partnerProperties), 'Gérer mes couleurs').click();
+    await button(personal(partnerProperties), 'Sélectionner la couleur #334455').click();
     await button(personal(partnerProperties), 'Modifier la couleur #334455').click();
     await partnerProperties.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#778899');
     const conflict = partner.waitForResponse(response => response.url().endsWith('/api/account/color-palette') && response.request().method() === 'PUT');
@@ -101,7 +103,8 @@ test('real account palettes synchronize across sessions and boards without editi
     await openSelection(other, first, note);
     expect(await readPalette(other)).toEqual({ colors: [], revision: 0 });
     await button(toolbar(other), 'Couleur du post-it').press('Enter');
-    await expect(personal(toolbar(other))).toHaveCount(0);
+    await expect(personal(toolbar(other))).toBeVisible();
+    await expect(personal(toolbar(other)).getByRole('button', { name: /ma couleur/u })).toHaveCount(0);
 
     await openSelection(partner, second, ellipse);
     await armTool(partner, 'n');
@@ -115,6 +118,7 @@ test('real account palettes synchronize across sessions and boards without editi
     await openSelection(page, second, ellipse);
     await button(toolbar(page), 'Couleur de remplissage').press('Enter');
     await button(personal(toolbar(page)), 'Gérer mes couleurs').click();
+    await button(personal(toolbar(page)), 'Sélectionner la couleur #112233').click();
     await button(personal(toolbar(page)), 'Retirer la couleur #112233').click();
     await expect(personal(toolbar(page))).toHaveCount(0);
     expect(await readPalette(page)).toEqual({ colors: [], revision: 3 });

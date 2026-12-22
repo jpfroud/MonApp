@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { contextCommand, grantByApi, registerByApi } from './support.mjs';
 
 test('a reader combines the latest confirmed editor and color filters without an author for imported notes', async ({ browser, page, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL });
@@ -93,9 +93,9 @@ test('a reader combines the latest confirmed editor and color filters without an
     await ownerRows.filter({ hasText: 'Idée révisée' }).getByRole('button').first().click();
     await canvas.press('Shift+F10');
     const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-    const setting = name => menu.getByRole('menuitem', { name, exact: true });
+    const setting = name => contextCommand(menu, name);
     const ownerRevision = (await (await page.request.get(`/api/boards/${board.id}`)).json()).revision;
-    await setting('Afficher le dernier éditeur').press('Enter');
+    await (await setting('Afficher le dernier éditeur')).press('Enter');
     const badge = rows.first().getByText('Dernier éditeur : Jules Propriétaire', { exact: true });
     await expect(badge).toBeVisible();
     await expect(reader.locator('html')).toHaveAttribute('data-fixture-note-editor-painted', '1');
@@ -107,7 +107,7 @@ test('a reader combines the latest confirmed editor and color filters without an
     await expect(reader.locator('html')).toHaveAttribute('data-fixture-note-editor-painted', '1');
     await page.bringToFront();
     await canvas.press('Shift+F10');
-    await setting('Masquer le dernier éditeur').press('Enter');
+    await (await setting('Masquer le dernier éditeur')).press('Enter');
     await expect(rows.filter({ hasText: 'Idée révisée' }).getByText('Dernier éditeur : Jules Propriétaire', { exact: true })).toHaveCount(0);
     expect((await (await page.request.get(`/api/boards/${board.id}`)).json()).revision).toBe(ownerRevision);
     const revoke = await page.request.delete(`/api/boards/${board.id}/share?email=${encodeURIComponent(readerEmail)}`);

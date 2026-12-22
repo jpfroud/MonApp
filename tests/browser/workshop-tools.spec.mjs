@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, grantByApi, openCommandPalette, openFacilitation, registerByApi } from './support.mjs';
+import { armTool, grantByApi, openBoardSearch, openCommandPalette, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const check = (where, name) => where.getByRole('checkbox', { name, exact: true });
@@ -65,7 +65,7 @@ test('the command palette stays clickable with the board outline open', async ({
   ] } });
   expect(imported.status()).toBe(201);
   await open(page, (await imported.json()).board.id);
-  await expect(page.getByRole('complementary', { name: 'Rechercher', exact: true })).toBeVisible();
+  await openBoardSearch(page);
   await openCommandPalette(page);
   await expect(page.getByRole('dialog', { name: 'Actions', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -383,7 +383,7 @@ test('workshop paste keeps the keyboard copy through a dialog and places a singl
     const prepared = editor.waitForResponse(response => response.url().endsWith('/workshop/duplicate-shapes'));
     await canvas.press('Control+c');
     expect((await prepared).status()).toBe(200);
-    await button(editor, 'Raccourcis clavier').click();
+    await editor.getByTestId('board-canvas').press('?');
     const shortcuts = editor.getByRole('dialog', { name: 'Raccourcis clavier' });
     await expect(shortcuts).toBeVisible();
     await editor.keyboard.press('Escape');

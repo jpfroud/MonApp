@@ -5,6 +5,8 @@ import { expect, test } from '@playwright/test';
 import { grantByApi, openFacilitation, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
+// La barre du haut garde le sien, désactivé pendant une présentation commune.
+const outlineButton = view => view.getByRole('button', { name: 'Plan de présentation', exact: true, disabled: false });
 const previousAssets = process.env.MONAPP_PARAGRAPH_FOCUS_PREVIOUS_DIST;
 
 async function useHistoricalClient(page, baseURL, kind) {
@@ -124,8 +126,8 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     await button(reader, 'Rejoindre la présentation').click();
     await button(owner, 'Ouvrir le canevas').click();
     await expect(button(reader, 'Quitter la présentation')).toBeVisible();
-    await expect(button(reader, 'Plan de présentation')).toHaveCount(0);
-    await button(owner, 'Plan de présentation').click();
+    await expect(outlineButton(reader)).toHaveCount(0);
+    await outlineButton(owner).click();
     const plan = owner.getByRole('dialog', { name: 'Plan de présentation', exact: true });
     const actions = outlineActionsTrigger(plan, note.text);
     if (kind === 'frame' && hosting.snapshot.presentationOutlineFrameVeil) await expect(actions).toBeVisible();
@@ -250,7 +252,7 @@ for (const variant of ['eye', 'tiles', 'unsupported']) {
       if (variant === 'eye') {
         await button(owner, 'Options du tableau').click();
         const views = await showBoardOptionsGroup(owner, 'Vues et présentation');
-        await button(views, 'Plan de présentation').click();
+        await outlineButton(views).click();
         const ordinaryPlan = presentationOutlinePanel(owner);
         await expect(button(ordinaryPlan, `Cadrer ${target.text}`)).toBeVisible();
         await expect(button(ordinaryPlan, `Présenter ${target.text} sous voile`)).toHaveCount(0);
@@ -260,7 +262,7 @@ for (const variant of ['eye', 'tiles', 'unsupported']) {
       await openFacilitation(owner, 'Lancer une présentation commune');
       await button(reader, 'Rejoindre la présentation').click();
       await button(owner, 'Ouvrir le canevas').click();
-      await button(owner, 'Plan de présentation').click();
+      await outlineButton(owner).click();
       const plan = owner.getByRole('dialog', { name: 'Plan de présentation', exact: true });
       await expect(button(plan, `Présenter ${target.text}`)).toBeVisible();
       const actions = outlineActionsTrigger(plan, target.text);

@@ -181,6 +181,7 @@ test('a folded branch is repainted in the common presentation and stays folded o
       }, [[58, 117, 104], [222, 28, 135]]);
     }
 
+    await openBoardSearch(reader);
     await expect(leafRow).toBeVisible();
     await expect.poll(visibleFills).toEqual({ branch: true, leaf: true });
     await branchRow.click();
@@ -659,8 +660,8 @@ test('a failed board sign-out leaves the same frame writable and discards the pr
     await committed;
     const seen = presentationChanges;
     await button(participant, 'Quitter la présentation').click();
-    await button(participant, 'Options du tableau').click();
-    await button(participant, 'Se déconnecter').click();
+    await participant.getByRole('button', { name: /^Mon compte/u }).click();
+    await participant.getByRole('menuitem', { name: 'Se déconnecter', exact: true }).click();
     await requestedLogout;
 
     await join.click();

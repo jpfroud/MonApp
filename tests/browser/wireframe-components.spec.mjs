@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openFacilitation, registerByApi } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 
 const paletteName = 'Composants de maquette';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -140,6 +140,7 @@ test('wireframe components are native and a grouped insertion undoes together be
 
     const objectUrl = url + '#object=' + control.id;
     await page.goto(objectUrl);
+    await showObjectProperties(page);
     const text = properties(page).getByRole('textbox', { name: 'Texte', exact: true });
     const caption = 'Confirmer la réservation';
     await expect(text).toHaveValue('Continuer');
@@ -164,6 +165,7 @@ test('wireframe components are native and a grouped insertion undoes together be
     await expect.poll(readControl).toMatchObject({ frameParentId: phone.id, prototypeTargetId: destination.id });
 
     await reader.goto(objectUrl);
+    await showObjectProperties(reader);
     const readText = properties(reader).getByRole('textbox', { name: 'Texte', exact: true });
     await expect(readText).toHaveValue(caption);
     await expect(readText).not.toBeEditable();

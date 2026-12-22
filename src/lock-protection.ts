@@ -24,7 +24,10 @@ const changed = 'Les verrous ont changé depuis. Cette étape ne peut plus être
 const locked = (mode: LockMode) => mode !== 'open';
 
 /** L’étape n’est plus rejouable telle quelle : un verrou ne correspond plus, ou une partie seulement a été rejouée. */
-export class LockProtectionStale extends Error {}
+export class LockProtectionStale extends Error {
+  /** Verrous atteints par un rejeu interrompu : de quoi reprendre l’étape de là. */
+  constructor(message: string, readonly reached?: LockMode[]) { super(message); }
+}
 
 /**
  * Rend une sélection aux verrous d’avant ou d’après une protection. Le serveur ne change qu’une famille
@@ -119,6 +122,6 @@ export async function replayLockProtection({ protection, direction, rectangles, 
     return known;
   } catch (failure) {
     if (!written) throw failure;
-    throw new LockProtectionStale('Les verrous n’ont été repris qu’en partie. Vérifiez la sélection.');
+    throw new LockProtectionStale('Les verrous n’ont été repris qu’en partie. Vous pouvez réessayer.', modes);
   }
 }

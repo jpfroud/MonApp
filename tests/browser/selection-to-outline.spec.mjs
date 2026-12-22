@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseOutlineAction, grantByApi, openOutlineActions, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, contextCommand, grantByApi, openOutlineActions, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const add = 'Ajouter au plan de présentation';
 const create = 'Créer une zone autour de la sélection';
 const title = 'Décisions du groupe';
 const instruction = 'Recueillir les avis avant le vote.';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
-const item = (page, name) => page.getByRole('menuitem', { name, exact: true });
+const zone = 'Nouvelle zone';
+const toOutline = 'Plan de présentation';
+const actions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+const item = (page, name) => contextCommand(actions(page), name);
 const canvas = page => page.getByTestId('board-canvas');
 const confirm = form => button(form, 'Créer la zone et ajouter au plan');
 
@@ -90,7 +93,7 @@ async function expectOrder(panel, objects) {
 async function keyboardMenu(page) {
   await canvas(page).press('Control+a');
   await canvas(page).press('Shift+F10');
-  await expect(item(page, 'Ajuster à la sélection')).toBeVisible();
+  await expect(await item(page, 'Zoomer sur la sélection')).toBeVisible();
 }
 
 async function preview(page) {
@@ -109,8 +112,8 @@ async function preview(page) {
 
 async function previewAll(page) {
   await keyboardMenu(page);
-  await expect(item(page, create)).toBeVisible();
-  await item(page, add).press('Enter');
+  await expect(await item(page, zone)).toBeVisible();
+  await (await item(page, toOutline)).press('Enter');
   return preview(page);
 }
 
@@ -136,8 +139,8 @@ test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et 
     await surface.click({ position: notePoint });
     await surface.click({ position: paragraphPoint, modifiers: ['Control'] });
     await surface.click({ position: paragraphPoint, button: 'right' });
-    await expect(item(page, create)).toBeVisible();
-    await item(page, add).click();
+    await expect(await item(page, zone)).toBeVisible();
+    await (await item(page, toOutline)).click();
     const form = await preview(page);
     await expect(form).toContainText('2 objets');
     await expect(form).toContainText('1 repère ne sera plus affiché séparément.');
@@ -164,7 +167,7 @@ test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et 
     await surface.press('Shift+F10');
     const [repeated] = await Promise.all([
       page.waitForResponse(r => r.request().method() === 'PATCH' && new URL(r.url()).pathname === outlinePath),
-      item(page, add).press('Enter'),
+      item(page, toOutline).then(command => command.press('Enter')),
     ]);
     expect(repeated.status()).toBe(200);
     expect(await plan()).toEqual(pinned);
@@ -238,16 +241,16 @@ test('une suppression pendant l’appui ne transforme pas le regroupement en ajo
     page.on('request', request => {
       if (request.method() === 'PATCH' && new URL(request.url()).pathname === outlinePath) writes.push(request.postDataJSON());
     });
-    await item(page, add).focus();
+    await (await item(page, toOutline)).focus();
     await page.keyboard.down('Space');
     await canvas(peer).click({ position: await point(peer, note) });
     await peer.keyboard.press('Delete');
     await expect.poll(async () => (await scene()).revision).toBe(before.revision + 1);
-    await expect(item(page, create)).toHaveCount(0);
+    await expect(await item(page, zone)).toHaveCount(0);
     const changed = await plan();
     await page.keyboard.up('Space');
     await page.keyboard.press('Escape');
-    await expect(item(page, add)).toHaveCount(0);
+    await expect(await item(page, toOutline)).toHaveCount(0);
     const panel = await openPlan(page);
     await expect(button(panel, 'Cadrer ' + paragraph.text)).toHaveCount(0);
     expect(writes).toEqual([]);
@@ -319,6 +322,6 @@ test('un serveur compatible avec la zone simple conserve ce geste seul sur une s
   });
   await fixture(page);
   await keyboardMenu(page);
-  await expect(item(page, create)).toBeVisible();
-  await expect(item(page, add)).toHaveCount(0);
+  await expect(await item(page, zone)).toBeVisible();
+  await expect(await item(page, toOutline)).toHaveCount(0);
 });

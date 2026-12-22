@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardMenu, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const headingName = 'Discussion du tableau';
 const composer = view => view.getByRole('textbox', { name: 'Message', exact: true });
@@ -21,7 +21,7 @@ async function openBoard(view, id) {
 
 async function openDiscussion(view) {
   const heading = view.getByRole('heading', { name: headingName, exact: true });
-  if (!(await heading.isVisible())) await view.getByRole('button', { name: headingName, exact: true }).click();
+  if (!(await heading.isVisible())) await (await openBoardMenu(view)).getByRole('button', { name: new RegExp('^' + headingName, 'u') }).click();
   await expect(heading).toBeVisible();
   const log = view.getByRole('log');
   await expect(log).toBeVisible();

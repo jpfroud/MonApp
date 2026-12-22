@@ -322,7 +322,7 @@ test('la confirmation refuse une cible modifiée puis rétablie après l’aper�
 
 for (const disconnect of [false, true]) {
   const loss = disconnect ? 'réponse et connexion perdues' : 'réponse perdue';
-  test(loss + ' · la reprise retrouve le reçu exact sans rejouer les opérations', async ({ page }) => {
+  test(loss + ' · la reprise retrouve le reçu exact sans rejouer les opérations, puis s’annule', async ({ page }) => {
     const board = await fixture(page);
     const snapshots = [];
     let firstSocket;
@@ -376,6 +376,10 @@ for (const disconnect of [false, true]) {
     expect(receipts).toEqual(Array(lost + 1).fill({ requestId: written.data.requestId, changed: 2,
       firstRevision: board.before.revision + 1, lastRevision: board.before.revision + 2 }));
     await board.check(2, ['facilitator', 'facilitator']);
+    await page.unroute(board.isBatch);
+    await undo(page).click();
+    await expect.poll(async () => (await board.read()).revision).toBe(board.before.revision + 4);
+    await board.check(4, ['open', 'open']);
     await expect(undo(page)).toBeDisabled();
   });
 }
@@ -434,4 +438,60 @@ test('annuler refuse de remplacer un verrou changé depuis par une autre session
   await expect(page.getByText('Les verrous ont changé depuis. Cette étape ne peut plus être reprise.', { exact: true })).toBeVisible();
   await expect(undo(page)).toBeDisabled();
   expect((await board.read()).revision).toBe(revision);
+});
+
+test('une réponse perdue après le retrait d’un verrou ordinaire laisse une seule étape à annuler', async ({ page }) => {
+  const board = await fixture(page, ['sticky', 'text'], 1);
+  const canvas = await selectAll(page, board);
+  await page.route(board.isBatch, async route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    await route.fetch();
+    await route.abort('failed');
+  });
+  await canvas.press('Control+Shift+s');
+  await expect(button(page, 'Reprendre la confirmation')).toBeEnabled();
+  await page.unroute(board.isBatch);
+  await button(page, 'Reprendre la confirmation').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await board.check(3, ['facilitator', 'facilitator']);
+  await undo(page).click();
+  await expect.poll(async () => (await board.read()).revision).toBe(board.before.revision + 6);
+  await board.check(6, ['open', 'ordinary']);
+  await expect(undo(page)).toBeDisabled();
+});
+
+test('annuler attend la fin d’un changement de niveau', async ({ page }) => {
+  const board = await fixture(page, ['sticky', 'text'], 1);
+  const canvas = await selectAll(page, board);
+  const held = Promise.withResolvers(), release = Promise.withResolvers();
+  await page.route(board.isBatch, async route => {
+    if (route.request().method() === 'PUT') { held.resolve(); await release.promise; }
+    await route.continue();
+  });
+  await canvas.press('Control+Shift+s');
+  await held.promise;
+  await expect(undo(page)).toBeDisabled();
+  await canvas.press('Control+z');
+  release.resolve();
+  await expect(undo(page)).toBeEnabled();
+  await board.check(3, ['facilitator', 'facilitator']);
+});
+
+test('réserver puis libérer un seul objet n’empêche pas d’annuler le verrou du lot précédent', async ({ page }) => {
+  const board = await fixture(page);
+  const canvas = await selectAll(page, board);
+  const mode = async index => (await (await page.request.get(board.path + '/object-lock/' + board.objects[index].id, { headers: board.headers })).json()).mode;
+  await canvas.press('Control+Shift+l');
+  await board.check(2, ['ordinary', 'ordinary']);
+  await canvas.press('Escape');
+  await clickFirst(canvas, board);
+  await levels(page).click();
+  await level(page).click();
+  await expect.poll(() => mode(0)).toBe('facilitator');
+  await expect(undo(page)).toBeEnabled();
+  await undo(page).click();
+  await expect.poll(() => mode(0)).toBe('ordinary');
+  await expect(undo(page)).toBeEnabled();
+  await undo(page).click();
+  await expect.poll(async () => [await mode(0), await mode(1)]).toEqual(['open', 'open']);
 });

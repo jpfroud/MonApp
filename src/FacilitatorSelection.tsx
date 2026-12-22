@@ -9,6 +9,8 @@ export type PendingProtection = {
   input: { draftScope: string; observedRevision: number; objectIds: string[] };
   preview: Preview;
   change: Change;
+  /** À exécuter quand le reçu arrive enfin, pour garder l’étape d’annulation. */
+  record?: (receipt: ProtectionReceipt) => void;
 };
 export type ProtectionReceipt = { requestId: string; changed: number; firstRevision: number; lastRevision: number };
 export type ProtectionIntent = {
@@ -99,8 +101,9 @@ export default function FacilitatorSelection({ intent, complete, close, render }
     flight.current = controller;
     setBusy(true);
     try {
-      const { message } = await confirmProtection(intent, input, preview, controller.signal);
+      const { message, receipt } = await confirmProtection(intent, input, preview, controller.signal);
       if (controller.signal.aborted) return;
+      intent.resume?.record?.(receipt);
       complete(message);
     } catch (failure) {
       if (controller.signal.aborted) return;

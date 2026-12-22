@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
@@ -123,6 +123,7 @@ test('fill search counts native notes and shapes by their visible fill and keeps
   await expect(rows.filter({ hasText: rectangle.text })).toHaveCount(1);
   await expect(rows.filter({ hasText: ellipse.text })).toHaveCount(1);
   await button(outline, 'Sélectionner les résultats').click();
+  await showObjectProperties(page);
   await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByText('2 objets', { exact: true })).toBeVisible();
   await canvas(page).press('ControlOrMeta+f');
   if (!await fill.isVisible()) await button(outline, 'Filtres').click();

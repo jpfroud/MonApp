@@ -110,11 +110,13 @@ test('personal colors are account scoped, independent of board edits and conflic
     await secondTrigger.press('Enter');
     // Both open palettes observed revision 1. Only one can replace it.
     await button(personal(toolbar(page)), 'Gérer mes couleurs').click();
+    await button(personal(toolbar(page)), 'Sélectionner la couleur #334455').click();
     await button(personal(toolbar(page)), 'Modifier la couleur #334455').click();
     await hex.fill('#112233');
     await button(toolbar(page), 'Enregistrer').click();
     await expect(button(personal(toolbar(page)), 'Sélectionner la couleur #112233')).toBeVisible();
     await button(personal(properties(second)), 'Gérer mes couleurs').click();
+    await button(personal(properties(second)), 'Sélectionner la couleur #334455').click();
     await button(personal(properties(second)), 'Modifier la couleur #334455').click();
     await properties(second).getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#778899');
     await button(properties(second), 'Enregistrer').click();
@@ -138,7 +140,7 @@ test('personal colors are account scoped, independent of board edits and conflic
     await page.mouse.move(swatchBox.x + swatchBox.width / 2, swatchBox.y + swatchBox.height / 2);
     await page.mouse.down();
     await page.mouse.move(canvasBox.x + canvasBox.width / 4, canvasBox.y + 180, { steps: 6 });
-    await expect(page.locator('.sticky-palette-preview')).toBeVisible();
+    await expect(page.locator('.placement-preview')).toBeVisible();
     await page.mouse.up();
     await page.getByTestId('canvas-text-editor').press('Escape');
     await expect.poll(fills).toEqual(['#112233', '#112233', '#112233']);
@@ -160,6 +162,7 @@ test('personal colors are account scoped, independent of board edits and conflic
     await button(personal(toolbar(page)), 'Gérer mes couleurs').click();
     const firstAfterApply = await snapshot(second, firstBoard);
     const secondAfterUndo = await snapshot(page, secondBoard);
+    await button(personal(toolbar(page)), 'Sélectionner la couleur #112233').click();
     await button(personal(toolbar(page)), 'Retirer la couleur #112233').click();
     await expect(personal(toolbar(page))).toHaveCount(0);
     expect(palettes.get(ownerId)).toEqual({ colors: [], revision: 3 });
@@ -296,6 +299,7 @@ for (const editing of [false, true]) {
       if (editing) {
         await button(personal(palette), 'Gérer mes couleurs').click();
         const modify = button(personal(palette), 'Modifier la couleur #123456');
+        await button(personal(palette), 'Sélectionner la couleur #123456').click();
         await modify.click();
         const initial = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
         await initial.press('Escape');

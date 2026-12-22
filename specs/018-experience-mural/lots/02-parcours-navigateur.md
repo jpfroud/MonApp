@@ -53,90 +53,53 @@ Rester dans `tests/` autant que possible : le lot 01 modifie `src/App.tsx` et `s
 
 ## Résultat
 
-### Deuxième sous-session, 22 décembre 2026 : lot non terminé
+**État au 22 décembre 2026 : lot non terminé.** T27 et T01 à T13 restent ouvertes. Chromium seul ; Firefox et WebKit n’ont pas été rejoués. Pas de passe complète par les sous-sessions : la session parente s’en charge.
 
-T27 et T01 à T13 restent ouvertes. **Pas de passe complète** : seulement les fichiers cités ici, Chromium seul.
+### Outils
 
-- **Tableaux et import** : 57 fichiers visés, 63 scénarios en échec au départ. Tous les fichiers en échec ont été adaptés, puis rejoués sans échec ; les 57 n’ont pas été rejoués ensemble à la fin.
-- **Autres fichiers** : 90 rejoués avant adaptation (`canvas-rich-text`, `personal-color-palette-real` à `zone-palette`, etc.) : 137 réussis, 242 en échec, 4 ignorés. Depuis, sans échec : `canvas-rich-text`, `canvas-rich-text-color`, `canvas-sticky-toolbar-placement`, `canvas-connector-attachments`, `board`, `area-content`, `organization-proof-live`, `version-comparison`, `version-presentation-replay`, `version-preview`, `version-replay-sharing`, `prototype-branch-author`, `prototype-portability`.
-- `area-content` n’a plus d’attente fixe.
+- `scripts/agent/browser-suite.sh nom1 nom2` : fichiers en parallèle (`JOBS`, `PORT_BASE` à 4400, `MONAPP_ACTION_TIMEOUT=5000`), une ligne par échec.
+- `scripts/agent/tls-certs.sh` : certificats jetables dans `.local/tls`, avec `openssl`. La suite les prépare seule, donc les parcours visiteurs, TLS et OIDC ne sont plus ignorés.
+- Aides dans `tests/browser/support.mjs` : `contextCommand`, `openBoardSearch`, `selectFromSearch`, `showObjectProperties`, `openCommandPalette`, `openFacilitation`, `openActivity`, `armTool`.
 
-**Défauts corrigés** : brouillon en conflit impossible à abandonner, et jamais effacé par la poignée ou les étiquettes ; focus du formulaire de lien ; Tab au niveau de liste maximal ; vue qui saute à la première pose ; ancien tracé au lâcher d’une extrémité ; verrou du menu interrompu sans message ; initiales des avatars et focus perdu quand une personne part ; menu de présence fantôme.
+### Encore rouges
 
-**Décisions.**
-- Encres du post-it : « Plus de couleurs », dans « Format du texte », rend la couleur libre, « Mes couleurs » et l’encre d’origine. Scénarios sur le post-it, passage et libellé entier. Sur un objet qui porte une couleur, l’origine s’écrit `#29263d`, car le serveur ne sait pas effacer ce champ.
-- 360 et 390 px : le panneau s’ouvre du côté opposé à la note ; l’ancienne vérification est rétablie.
-- `Ctrl+Maj+L` : tout verrouille, annulable, vérifié par `facilitator-lock` ; parité à jour. **Non fait : « Seuls les animateurs » n’entre pas dans l’historique**, donc Annuler ne rend pas les verrous remplacés. Le nouveau scénario de `facilitator-lock-batches` reste rouge exprès. Il faut une entrée d’historique qui rejoue l’API des verrous d’animation ; partir de `changeSelectionProtection` et `selectionLevel` dans `src/App.tsx`.
+Entre parenthèses, le nombre d’échecs du dernier passage.
 
-**À reprendre, dans l’ordre.**
-1. L’annulation ci-dessus.
-2. Fichiers encore rouges : `bpmn-shapes`, `canvas-shape-proportions`, `canvas-sticky-resize`, `facilitator-lock-batches`, `frame-appearance`, `mind-map-branch-style`, `mind-map-style-selection`, `object-destination`, `org-chart-export`, `organization-classification-automation`, `outline-ink-search`, `outline-navigation`, `paragraph-color`, `personal-color-palette`, `personal-color-palette-real`, `pictogram-picker`, `presentation-outline`, `presentation-quiz`, `private-workshop`, `property-color`, `protected-outbox-lifecycle`, `prototype`, `prototype-compound-branch`, `replication-exports`, `room-chat`, `selection-to-outline`, `shape-dimensions`, `shape-quick-style`, `shape-rotation`, `shape-rotation-pointer`, `shared-presentation`, `shared-presentation-mode`, `shared-presentation-outline-focus`, `start-view`, `sticky-batch`, `sticky-clear`, `sticky-information`, `sticky-palette`, `sticky-quick-actions`, `sticky-reactions`, `sticky-search-color`, `sticky-search-editor`, `sticky-selection-fill`, `sticky-selection-text-size`, `sticky-tags`, `sticky-tags-quick`, `sticky-tags-selection`, `synced-copy-sso-lease`, `text-palette`, `text-resize`, `touch-editor-qualification`, `touch-object-context-menu`, `version-rich-cells`, `wireframe-components`, `workshop-live-timer`, `workshop-lock-families`, `workshop-timer-pause`, `workshop-tools`, `workspace`, `zone-palette`. `sticky-search-editor` et `sticky-selection-fill` n’ont pas été joués : ils étaient tombés sur les ports 5060 et 5061, que Chromium refuse. Garder `PORT_BASE` à 4400.
-3. Familles : bouton « Atelier » → `openFacilitation` ; « Lancer une présentation commune » (37 échecs environ, nouvel emplacement à trouver) ; bouton « Ajouter » ; « Ajuster à la sélection » → `contextCommand` « Zoomer sur la sélection » ; « Rotation du texte » → `contextCommand` ; « Mémoriser dans mes couleurs » → « Couleur personnalisée » puis « Ajouter ». `Propriétés` ne s’ouvre plus seul : ajouter `showObjectProperties` après chaque `goto` ou `reload`.
-4. `bpmn-shapes` : le texte d’un symbole de 88 × 88 est toujours coupé. `canvas-shape-proportions`, `canvas-sticky-resize`, `frame-appearance` : cause non établie.
-5. Le message d’un verrou interrompu manque depuis la barre (le menu l’a). Remettre à l’origine une note qui porte à la fois une couleur d’objet et des passages colorés demande deux annulations.
-6. Visiteurs, TLS et OIDC : **non commencés**. Puis relecture finale et passe complète.
+- **Visiteurs, TLS et OIDC**, premier passage ici : `identity-invitation-oidc` (1), `organization-sso-runtime` (3), `organization-visitor-policy` (1), `version-embed-frame` (1), `version-embed` (2), `visitor-connectors` (1), `visitor-contribution` (5), `visitor-links` (1), `visitor-note-comments` (3), `visitor-note-removal` (1), `visitor-sticky-palette` (21), `visitor-tags-history` (5). Les échecs de `visitor-*` viennent surtout de la palette de création, qui ne présente plus « Post-it Menthe » en accès direct. Déjà sans échec : `activity-audience-ranking-tls`, `activity-audience-tls`, `board-group-grants-tls`, `identity-tls`, `oidc-automatic`, `visitor-connector-styles`, `visitor-sticky-tab`.
+- **Adaptés en partie** : `shared-presentation` (1), `pictogram-picker` (9), `prototype` (1), `shared-presentation-outline-focus` (2), `replication-exports` (1), `selection-to-outline` (4), `personal-color-palette` (1), `personal-color-palette-real` (1), `sticky-information` (2), `sticky-selection-text-size` (4), `sticky-clear` (4), `sticky-search-color` (1), `text-resize` (6), `sticky-batch` (2), `sticky-reactions` (1), `workshop-tools` (12).
+- **Pas encore adaptés** : `bpmn-shapes`, `mind-map-branch-style`, `mind-map-style-selection`, `object-destination`, `org-chart-export`, `organization-classification-automation`, `outline-ink-search`, `outline-navigation`, `paragraph-color`, `presentation-outline`, `property-color`, `protected-outbox-lifecycle`, `shape-dimensions` (2), `shape-quick-style` (2), `shape-rotation` (2), `shape-rotation-pointer` (1), `start-view` (1), `sticky-palette` (9), `sticky-quick-actions` (19), `sticky-selection-fill` (1), `sticky-tags-quick` (1), `sticky-tags-selection` (4), `text-palette` (4), `touch-editor-qualification` (4), `touch-object-context-menu` (5), `version-rich-cells` (1), `zone-palette` (7), `workspace` (non joué : réservé au lot 10 s’il est touché).
+- **Cause non établie** : `canvas-shape-proportions:330` (une révision de trop), `canvas-sticky-resize:160`, `frame-appearance:88`, `start-view:104` (centre peint à 0,523 au lieu de 0,5), `shared-presentation-outline-focus:152` (32,3 px pour 32), `replication-exports:102`.
 
-Suite produit après intégration : 1 913 réussis, 0 échec, 58 ignorés ; types sans erreur. Un passage précédent, lancé pendant des compilations et des parcours navigateur, avait échoué dans `private-workshop-group-calls` ; cause non cherchée.
+Familles utiles : `#object=` et `reload` n’ouvrent plus `Propriétés`, appeler `showObjectProperties` ; « 2 objets » ne se lit que dans ce volet ; pour une sélection multiple, la palette n’a pas « Propriétés de l’objet » : passer par le menu contextuel, Informations › Propriétés ; commandes de menu par `contextCommand` ; « Ajouter » dans la barre du bas → « Plus d’outils » ou « Icônes » ; un panneau d’outil s’ouvre sans prendre le focus.
 
-Une relecture par `enterprise-reviewer` a eu lieu sur les corrections ; ses cinq constats importants sont corrigés. Sans test dédié : lien appliqué après fermeture du panneau, menu de présence fantôme.
+### Défauts ouverts de l’application
 
-### Première sous-session
-
-**État à la fin de la première sous-session.** T27 reste ouverte, T01 à T13 aussi.
-
-Passe complète, Chromium seul, après l’intégration du lot 01 et avant le lot 03 : 348 fichiers, **743 scénarios réussis, 307 en échec, 108 non exécutés**. 242 fichiers sans échec, 106 avec. Le premier passage, noms déjà convertis, donnait 321 réussis et 672 en échec. Firefox et WebKit n’ont pas été rejoués. Suite produit : 1 890 réussis, 0 échec, 58 ignorés.
-
-**108 scénarios jamais joués ici** : ceux des visiteurs (`visitor-*`) et des parcours TLS ou OIDC demandent `MONAPP_OIDC_BROWSER_CERTS` et `NODE_EXTRA_CA_CERTS`, créés dans la CI par `tests/support/new-oidc-test-cert.ps1`. Un fichier compté « sans échec » peut donc n’avoir rien prouvé.
-
-### Décisions de la session parente
-
-Le propriétaire a demandé de trancher selon Mural ; il peut revenir dessus à sa recette.
-
-- **Encres du post-it.** Garder les cinq encres en accès direct, et rendre dans le même panneau la couleur libre, les couleurs personnelles et le retour à l’encre d’origine : une capacité existante ne se perd pas. Remettre les scénarios sur le post-it.
-- **`Ctrl+Maj+L` sur un lot mixte.** Tout verrouiller, en une étape annulable. Le choix « animateurs » s’applique sans aperçu, annulable aussi. Mettre `docs/project/parite-usage-mural.md` à jour et tester l’annulation des verrous ordinaires remplacés.
-- **360 et 390 px.** Le panneau ne doit pas cacher le texte en cours de saisie. Corriger l’application et rétablir l’ancienne vérification.
-
-**Contrôle après les premiers commits de la suite du lot 03 (`521e5fb`).** `table-cells`, `diagram-frame-move`, `diagram-frame-view`, `facilitator-lock`, `connector-drop` et `canvas-rich-text` : 63 réussis, 3 échecs, tous dans `canvas-rich-text`.
-
-### Reprendre
-
-`scripts/agent/browser-suite.sh nom1 nom2` lance des fichiers en parallèle (`JOBS`, `PORT_BASE`, `MONAPP_ACTION_TIMEOUT=8000`) et donne une ligne par échec ; `browser-summary.mjs` relit les journaux. Les aides sont dans `tests/browser/support.mjs` : `contextCommand`, `openBoardSearch`, `selectFromSearch`, `showObjectProperties`, `openCommandPalette`, `openFacilitation`, `openActivity`, `armTool`.
-
-1. **Jamais adaptés, 83 fichiers et 257 échecs** : tous ceux en échec de `personal-color-palette-real` à `zone-palette`, par ordre alphabétique, hors parcours de zones du lot 01.
-2. **Commencés, non traités, 12 fichiers et 36 échecs** : `mind-map-branch-style`, `mind-map-style-selection`, `object-destination`, `object-recovery`, `org-chart-csv`, `org-chart-export`, `organization-classification-automation`, `organization-proof-live`, `outline-ink-search`, `outline-navigation`, `paragraph-color`, `personal-color-palette`.
-3. **Défauts connus** ci-dessous, leurs parcours restent rouges exprès.
-4. **Apparus à la dernière passe, cause à établir** : `canvas-shape-proportions:330` (une révision de trop), `canvas-sticky-resize:160`, `frame-appearance:88`, revus à la relance. `canvas-text-background-exports` et `touch-navigation` ont échoué puis réussi ; dans le second, l’écart de 30 px peut venir de la nouvelle mesure des barres au chargement.
-5. Rejouer les visiteurs avec les certificats, puis une passe complète.
-
-Mettre en commun : propriétés d’une sélection multiple (`showSelectionProperties`), centre de l’espace libre, panneau « Format du texte ». Retirer les attentes fixes (`waitForTimeout`) de `area-content.spec.mjs`, venues du lot 01.
-
-### Défauts corrigés dans l’application
-
-- Suppr sur un avatar de présence supprimait l’objet sélectionné.
-- Visionneuse de diagramme recouverte par le canevas, commandes hors d’atteinte.
-- Premier centrage sans tenir compte de la barre d’outils ni de la barre du bas.
-- « Annuler le croquis » sous la barre du haut.
-- Verrou de groupe périmé abandonné sans message.
-- Sous-menu ouvert au clavier refermé par un survol en attente.
-- Focus : « Plus d’outils » allait sur « Fermer », l’historique perdait le focus ; l’infobulle s’ajoutait au nom du titre ; le menu du titre s’ouvrait par-dessus un panneau d’outils.
-- Barre d’un lecteur annoncée « Mise en forme de la sélection ».
-
-Seul le sous-menu a un nouveau test. Les autres sont couverts par des parcours existants, sauf la fermeture du panneau d’outils, à vérifier.
-
-### Défauts ouverts
-
-- **Le plus gênant, `canvas-rich-text`** : après une modification concurrente du texte brut, le brouillon enrichi ne peut plus être abandonné et le tableau ne peut plus être quitté. `src/App.tsx` rend `false` au lieu de `'conflict'` à l’enregistrement, donc `Canvas.tsx` ne pose jamais `conflicted`.
-- `canvas-rich-text` : « Appliquer » un lien perd le focus (`LinkForm`, `TextControls.tsx`) ; Tab au niveau de liste maximal ferme l’éditeur (`richToolbar.current` absent).
-- `bpmn-shapes` : le premier objet posé depuis un panneau sur un tableau vide fait sauter la vue (`placeFromPanel`) ; un symbole de 88 × 88 coupe son texte sans points de suspension.
-- `canvas-connector-attachments` : l’ancien tracé revient pendant une image au lâcher d’une extrémité (`onMoveFinished` non appelé).
-- `facilitator-lock-batches:268` : au menu, des verrous posés puis levés par un pair pendant l’appui annulent le geste sans message ; rien n’est modifié.
-- `board` (2) : avatar à 390 px dont les initiales manquent au nom annoncé ; focus perdu quand la personne quitte le tableau.
+- `bpmn-shapes` : un symbole de 88 × 88 coupe toujours son texte.
+- Message du verrou interrompu : absent depuis la barre, présent depuis le menu.
+- Remettre à l’origine une note qui porte à la fois une couleur d’objet et des passages colorés demande deux annulations.
+- `private-workshop-group-calls` a échoué une fois sous charge ; cause non cherchée.
 - Vocabulaire : « Cadre sans titre », « Dans le cadre », « Limiter la navigation au cadre du groupe ».
+- Sans test dédié : lien appliqué après fermeture du panneau, menu de présence fantôme, fermeture du panneau d’outils.
 
-### Attentes réécrites à faire valider par le propriétaire
+### Corrigé dans l’application
 
-- Un post-it n’a plus que cinq encres : ni couleur personnelle, ni couleur libre, ni retour à l’encre d’origine. Ces scénarios portent maintenant sur un rectangle, ils ne montreraient donc plus la perte.
-- `Ctrl+Maj+L` sur un lot mixte verrouille tout au lieu de déverrouiller ; le choix « Seuls les animateurs » s’applique sans aperçu, verrous ordinaires compris. `docs/project/parite-usage-mural.md` décrit encore l’ancien raccourci.
-- À 360 et 390 px, « Format du texte » recouvre une partie du texte de la note. L’ancien test l’interdisait, le nouveau ne le vérifie plus.
-- Au toucher, plus de commande pour copier le style d’un passage ni pour enchaîner le post-it suivant ; le croquis au clavier n’est plus accessible en usage courant.
+- Annuler et Rétablir « Seuls les animateurs » rendent ou reprennent les verrous remplacés, en une étape, pour un objet ou une sélection. Si un verrou a changé entre-temps, rien n’est écrit et un message l’explique. Le serveur ne sait pas tout changer d’un coup : une coupure au milieu laisse une partie des verrous repris, avec un message.
+- Couleur personnelle : un enregistrement tardif ne s’applique plus après « Annuler » ou une nouvelle saisie ; le focus revient au bouton « Modifier ».
+- Sessions précédentes : brouillon en conflit impossible à abandonner, focus du formulaire de lien, Tab au niveau de liste maximal, vue qui saute à la première pose, ancien tracé au lâcher d’une extrémité, verrou du menu interrompu sans message, avatars et menu de présence, Suppr sur un avatar, visionneuse de diagramme recouverte, premier centrage, « Annuler le croquis », verrou de groupe périmé, sous-menu au clavier, focus des panneaux, barre d’un lecteur.
+
+### Décisions à faire valider par le propriétaire à sa recette
+
+- **Encres du post-it** : cinq encres directes ; « Plus de couleurs », dans « Format du texte », donne la couleur libre, « Mes couleurs » et l’encre d’origine. Sur un objet déjà coloré, l’origine s’écrit `#29263d`, car le serveur ne sait pas effacer ce champ.
+- **`Ctrl+Maj+L`** sur un lot mixte verrouille tout, annulable. « Seuls les animateurs » s’applique sans aperçu, annulable.
+- **« Ajouter » une couleur personnelle** l’enregistre et l’applique ; avant, « Mémoriser » n’appliquait rien.
+- À 360 et 390 px, le panneau s’ouvre du côté opposé à la note.
+- Au toucher, plus de commande pour copier le style d’un passage ni enchaîner le post-it suivant ; le croquis au clavier n’est plus accessible en usage courant.
 - Une personne en lecture ne voit plus les outils de création, au lieu de les voir désactivés.
+
+### Contrôles
+
+- Suite produit : 1 913 réussis, 0 échec, 58 ignorés. Types et construction sans erreur.
+- Verrous : `facilitator-lock`, `facilitator-lock-batches`, `facilitator-v3-placement`, `facilitator-v3-release` et `workshop-lock-families`, 49 réussis, 0 échec.
+- `enterprise-reviewer` a relu les corrections de l’application, pas chaque test adapté. Ses six constats importants sont corrigés ; ces corrections n’ont pas été relues à leur tour. Trois ont un test : réponse perdue, annulation pendant le changement, objet seul après un lot. Sans test : ordre après rétablissement, étape bloquée par un objet disparu, reprise après une coupure, annulation sur un rectangle.
+- Reste admis : si un pair retire puis repose un verrou entre-temps, Annuler ne le détecte pas quand l’état final est le même.
+
