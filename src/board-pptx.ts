@@ -1,3 +1,4 @@
+import { boardImageSides } from './board-export/largest-image.ts';
 import { normalizeObjectLink } from '../server/object-link.mjs';
 import { editablePresentationLimits } from '../server/presentation-limits.mjs';
 import type { BoardRichTextListParagraph, BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
@@ -38,7 +39,7 @@ export const boardPresentationPptxLimits = Object.freeze({
   slides: editablePresentationLimits.slides,
   imageBytes: 24 * 1024 ** 2,
   fileBytes: 25 * 1024 ** 2,
-  maxImageSide: 2048,
+  maxImageSide: boardImageSides[0],
 });
 
 export const editableBoardPresentationPptxLimits = Object.freeze({

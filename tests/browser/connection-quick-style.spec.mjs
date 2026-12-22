@@ -118,6 +118,8 @@ test('a connector property palette does not commit an older color draft over a r
     await openCustom();
     await hex.press('Enter');
     await expect.poll(async () => (await read()).objects.find(object => object.id === line.id)).toMatchObject({ stroke: '#334455', color: '#334455' });
+    // La palette se compare à la couleur affichée quand on l’ouvre.
+    await expect(stroke).toContainText('#334455');
     await page.getByTestId('board-canvas').press('h');
     await expect(button(page, 'Déplacer la vue (H)')).toHaveAttribute('aria-pressed', 'true');
     await expect(stroke).toBeVisible();

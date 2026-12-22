@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
 import { registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
-import { chooseOrganization, manageOrganization } from './home-support.mjs';
+import { chooseOrganization, expectNoAdministration, manageOrganization } from './home-support.mjs';
 
 const spaceName = 'Espace de classement';
 const policyTitle = 'Classification automatique';
@@ -18,8 +18,9 @@ async function json(response, status = 200) {
 
 async function openOrganization(page, organizationId) {
   await page.goto('/');
-  await manageOrganization(page, organizationId);
+  await chooseOrganization(page, organizationId);
   await expect(button(page.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
+  await manageOrganization(page, undefined, 'Données et classification');
 }
 
 test('a reviewed automation policy promotes the live board without removing the editor’s replication restriction', async ({ page, browser, baseURL }) => {
@@ -81,7 +82,7 @@ test('a reviewed automation policy promotes the live board without removing the 
     await editorPage.goto('/');
     await chooseOrganization(editorPage, organization.id);
     await expect(button(editorPage.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
-    await expect(button(editorPage, 'Gérer l’organisation')).toHaveCount(0);
+    await expectNoAdministration(editorPage);
     await expect(editorPage.getByText(policyTitle, { exact: true })).toHaveCount(0);
     await editorPage.goto(`/?board=${board.id}#object=${note.id}`);
     await expect(editorPage.locator('#connection-status')).toContainText('En direct');
@@ -90,8 +91,7 @@ test('a reviewed automation policy promotes the live board without removing the 
     const options = button(editorPage, 'Options du tableau');
 
     await openOrganization(page, organization.id);
-    const panel = page.locator('details.organization-classification-automation');
-    await panel.getByText(policyTitle, { exact: true }).click();
+    const panel = page.getByRole('region', { name: policyTitle, exact: true });
     await expect(panel.getByText('Politique publiée désactivée.', { exact: true })).toBeVisible();
     const choice = panel.getByRole('combobox', { name: 'Politique à préparer', exact: true });
     const examine = button(panel, 'Examiner l’impact de la publication');

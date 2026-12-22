@@ -134,7 +134,7 @@ test('a PowerPoint imports editable frames, preserves its slide order and retrie
     await button(page, 'Options du tableau').click();
     await showBoardOptionsGroup(page, 'Exporter');
     const [roundtrip] = await Promise.all([
-      page.waitForEvent('download'), button(page, 'Exporter en PowerPoint').click(),
+      page.waitForEvent('download'), button(page, 'Exporter les zones en PowerPoint').click(),
     ]);
     const exported = await readFile(await roundtrip.path());
     await page.goto('/');

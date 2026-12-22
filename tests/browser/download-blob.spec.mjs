@@ -74,7 +74,7 @@ test('export blobs survive delayed browser consumption and are released separate
   const svg = await deferredExport('Exporter en SVG', 'svg', 0);
   expect(svg.toString('utf8')).toContain('Décisions');
   const deck = await deferredExport('Exporter en PowerPoint', 'pptx', 1);
-  expect(strFromU8(unzipSync(deck)['ppt/slides/slide1.xml'])).toContain('Atelier');
+  expect(strFromU8(unzipSync(deck)['ppt/slides/slide1.xml'])).toContain('Export différé');
 
   await page.evaluate(() => { window.rejectNextDownload = true; });
   await button(page, 'Options du tableau').click();
