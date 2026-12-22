@@ -776,8 +776,9 @@ for (const privateRound of [false, true]) test(privateRound
     await expect(conversion).toBeEnabled();
     await conversion.click();
     await expect(conversion).toHaveCount(0);
+    // Le bouton s’efface dès l’envoi : la réponse du serveur peut arriver après.
+    await expect.poll(() => statuses[2]).toBe(200);
     expect(inputs[2]).toEqual(inputs[0]);
-    expect(statuses[2]).toBe(200);
     expect((await scene()).revision).toBe(before.revision + (privateRound ? 1 : 2));
     const undo = button(editor, 'Annuler (Ctrl+Z)');
     if (!privateRound) {

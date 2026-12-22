@@ -121,6 +121,9 @@ test('the owner designates a facilitator who runs the workshop until the role is
 
     await openFacilitation(guide, 'Outils des participants');
     const limits = card(guide, 'Outils des participants');
+    // Une case par outil, dans l’ordre de la barre.
+    await expect(limits.getByRole('group', { name: 'Outils proposés', exact: true }).locator('label')).toHaveText(['Post-it', 'Texte', 'Formes et connecteurs',
+      'Icônes', 'Images', 'Carte mentale', 'Tableaux et zones', 'Dessiner', 'Cartes, documents, code et graphiques', 'Bibliothèque de contenu', 'Importer']);
     await limits.getByRole('switch', { name: 'Limiter les outils', exact: true }).check();
     await check(limits, 'Post-it').uncheck();
     await expect.poll(tools).toMatchObject({ active: true, hidden: ['sticky'] });

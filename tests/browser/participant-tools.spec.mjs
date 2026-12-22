@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, contextCommand, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { armTool, contextCommand, grantByApi, redoReady, registerByApi, showBoardOptionsGroup, undoReady } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const card = (view, name) => view.getByRole('dialog', { name, exact: true });
@@ -128,6 +128,39 @@ test('a pasted text keeps the shapes whose tool remains, and says why the others
     await paste('Accueil\nRepas');
     await expect(guest.getByText(retired, { exact: true })).toBeVisible();
     await expect(shapes).toHaveCount(0);
+  });
+});
+
+test('the saved contents leave the bar with their own box, and what is already placed can still be undone', async ({ browser, baseURL, page }) => {
+  await limited({ browser, baseURL, page }, [], async ({ guest, hide, read }) => {
+    const { user } = await (await guest.request.get('/api/auth/me')).json();
+    const saved = await guest.request.put(`/api/content-library/${randomUUID()}`, { headers: { 'X-MonApp-Account': user.id },
+      data: { name: 'Rituel', boardId: new URL(guest.url()).searchParams.get('board'),
+        scene: { objects: [{ id: randomUUID(), type: 'sticky', text: 'Bonjour', x: 0, y: 0, w: 160, h: 160 }] } } });
+    expect(saved.status(), await saved.text()).toBe(201);
+    const entry = button(guest.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Bibliothèque de contenu');
+    const panel = guest.getByRole('group', { name: 'Bibliothèque de contenu', exact: true });
+    const content = panel.locator('[data-library-item]').filter({ hasText: 'Rituel' });
+    const texts = async () => (await read('sticky')).map(({ text }) => text);
+    await entry.click();
+    await expect(content).toBeVisible();
+    await hide('library');
+    await expect(entry).toHaveCount(0);
+    await expect(panel).toHaveCount(0);
+
+    await hide();
+    await entry.click();
+    await content.click();
+    await expect.poll(texts).toEqual(['Bonjour']);
+    await hide('library');
+    await expect(entry).toHaveCount(0);
+    await undoReady(guest);
+    await button(guest, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(texts).toEqual([]);
+    await redoReady(guest);
+    await button(guest, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(texts).toEqual(['Bonjour']);
+    await expect(guest.getByText(retired, { exact: true })).toHaveCount(0);
   });
 });
 

@@ -25,8 +25,11 @@ const samples = {
   drawing: [['pen', pen]],
   content: [['card', { text: 'Tâche' }], ['document', { text: encodeBoardDocument(blankBoardDocument()) }], ['code', { text: 'let a = 1' }],
     ['chart', { text: encodeBoardChart({ ...blankBoardChart(), kind: 'bar', title: 'Avis', rows: [{ label: 'Oui', value: 2 }] }) }]],
+  // La bibliothèque pose des objets d’autres outils : son essai est plus bas.
+  library: [],
   import: [['video', { text: 'Extrait', attachmentId: null }]],
 };
+const creators = participantTools.filter(tool => samples[tool].length);
 const sample = tool => boardObject(...samples[tool][0]);
 const refusal = 'workshop_tool_restricted';
 
@@ -84,7 +87,7 @@ test('every object of the bar belongs to one tool', () => {
 
 test('each hidden tool is refused by the server, one by one', async t => {
   const f = await limited(t);
-  for (const tool of participantTools) {
+  for (const tool of creators) {
     const state = await f.hide([tool]);
     assert.deepEqual(state.hidden, [tool]);
     assert.deepEqual((await f.call(f.viewer, '/workshop/tools?participantTools=1')).data.workshopTools, state, 'même réglage pour tous');
@@ -96,9 +99,9 @@ test('each hidden tool is refused by the server, one by one', async t => {
     assert.equal(f.db.prepare('SELECT active FROM board_workshop_tools WHERE board_id = ?').get(f.boardId).active, 1);
   }
   await f.hide(participantTools);
-  for (const tool of participantTools) await f.refuses(f.live.editor, creation(sample(tool)), tool);
+  for (const tool of creators) await f.refuses(f.live.editor, creation(sample(tool)), tool);
   await f.hide(participantTools, false);
-  for (const tool of participantTools) await f.accepts(f.live.editor, creation(sample(tool)), `${tool}, limites arrêtées`);
+  for (const tool of creators) await f.accepts(f.live.editor, creation(sample(tool)), `${tool}, limites arrêtées`);
 });
 
 test('losing the role puts the limits back at once', async t => {
@@ -229,7 +232,7 @@ test('a note taken out of a grid finds its place again without the sticky tool',
 
 test('duplicating an object needs no tool, and gives no other one', async t => {
   const f = await limited(t);
-  const originals = Object.fromEntries(participantTools.map(tool => [tool, sample(tool)]));
+  const originals = Object.fromEntries(creators.map(tool => [tool, sample(tool)]));
   for (const object of Object.values(originals)) await f.accepts(f.live.editor, creation(object));
   await f.hide(participantTools);
   const copy = (source, fields = {}, name = source.id) => creation({ ...source, id: randomUUID(), x: 700, ...fields }, copyOperationId(name, randomUUID()));
@@ -373,6 +376,41 @@ test('a linked copy follows the tool of its original', async t => {
   await f.hide(['drawing']);
   assert.equal((await link(f.editor, f.live.editor, note)).status, 201);
   assert.equal((await link(f.editor, f.live.editor, sketched)).data.code, refusal, 'le croquis d’un post-it demande aussi « Dessiner »');
+});
+
+test('placing a saved content follows the library box and the tool of each object', async t => {
+  const f = await limited(t);
+  const change = (person, body) => f.call(f[person], '/scene-placements', 'POST', { id: randomUUID(), draftScope: f.live[person].scope, ...body });
+  const place = (person, objects, more) => change(person, { action: 'place', scene: { objects }, ...more });
+  const undo = (person, previousId) => change(person, { action: 'undo', previousId, restored: [] });
+  const shown = async () => (await f.objects()).map(({ text }) => text).sort();
+  const refused = async (answer, message) => {
+    const { status, data } = await answer;
+    assert.deepEqual([status, data.code], [403, refusal], message);
+  };
+  const [note, title, outline] = [boardObject('sticky', { text: 'Rituel' }), boardObject('text', { text: 'Titre' }), boardObject('rect', { text: 'Cadre' })];
+  const id = randomUUID();
+  const first = await place('editor', [note, title], { id });
+  assert.equal(first.status, 201, first.data.code);
+
+  await f.hide(['library']);
+  await refused(place('editor', [boardObject('text', { text: 'Refusé' })]), 'outil retiré');
+  assert.deepEqual((await place('editor', [note, title], { id })).data, first.data, 'une demande déjà faite garde sa réponse');
+  for (const person of ['facilitator', 'owner']) assert.equal((await place(person, [boardObject('text', { text: person })])).status, 201, person);
+  assert.equal((await undo('editor', id)).status, 201, 'retirer ne demande aucun outil');
+  assert.deepEqual(await shown(), ['facilitator', 'owner']);
+  await f.hide(['library', 'sticky', 'text']);
+  await refused(place('editor', [note, title, outline]), 'un objet nouveau parmi ceux que l’on remet');
+  await refused(place('editor', [note, { ...title, type: 'sticky' }]), 'post-it sous l’identifiant d’un texte supprimé');
+  assert.equal((await place('editor', [note, title])).status, 201, 'rétablir remet les mêmes objets');
+  assert.deepEqual(await shown(), ['Rituel', 'Titre', 'facilitator', 'owner']);
+
+  await f.hide(['sticky']);
+  await refused(place('editor', [outline, boardObject('sticky', { text: 'Refusé' })]), 'l’outil d’un seul objet suffit');
+  assert.equal((await shown()).length, 4, 'un refus ne pose rien');
+  assert.equal((await place('editor', [outline])).status, 201);
+  await f.hide(['library', 'sticky'], false);
+  assert.equal((await place('editor', [boardObject('sticky', { text: 'Limites arrêtées' })])).status, 201);
 });
 
 test('importing a file follows its own box', async t => {

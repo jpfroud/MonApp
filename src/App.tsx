@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Archive, Bell, Boxes, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
   MousePointer2, Network, Palette, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
-  LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, ListCollapse, ListPlus, ListTree } from 'lucide-react';
+  LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, LibraryBig, ListCollapse, ListPlus, ListTree } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
 import ColorControl from './object-bar/ColorControl';
@@ -182,11 +182,16 @@ import { isBpmnShape } from './bpmn-shape';
 import { withOutsideLabel } from './shape-geometry';
 import { buildBreakoutFrameCopies } from './breakout-frame-copies';
 import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status';
-import { adminFromUrl, adminSections, forgetAdminAddress, useAdminAddress, type AdminSection } from './admin/admin-place';
+import { addressHeld, adminFromUrl, adminSections, forgetAdminAddress, useAdminAddress, type AdminSection } from './admin/admin-place';
 import AdminSidebar from './admin/AdminSidebar';
 import InviteDialog from './admin/InviteDialog';
 import BoardTile from './home/BoardTile';
 import { clearBoardPreviews } from './home/board-previews';
+import { clearContentLibrary, libraryMessage, readLibraryScene } from './content-library/library-data';
+import LibraryPanel, { type LibraryChoice } from './content-library/LibraryPanel';
+import { captureScene, copyLibraryScene, librarySelection, restoredDefaults, suggestedName } from './content-library/library-scene';
+import SaveToLibrary from './content-library/SaveToLibrary';
+import { useScenePlacement, type PlacedScene } from './content-library/use-scene-placement';
 import ContentResults, { type SearchResult } from './home/ContentResults';
 import StandaloneCreateBoard, { CreateBoardDialog, CreateOrganizationDialog, CreateRoomDialog } from './home/CreateDialogs';
 import { countBoards, filterRooms, homeSections, matchesBoard, openedBoards, readOpenings, rememberOpening, type HomeView, type Organization, type Room, type RoomFilter } from './home/home-data';
@@ -744,7 +749,7 @@ export default function App() {
   }, []);
 
   const identityUserId = user?.id;
-  useEffect(() => () => clearBoardPreviews(), [identityUserId]);
+  useEffect(() => () => { clearBoardPreviews(); clearContentLibrary(); }, [identityUserId]);
   const identity = identityConfig?.userId === identityUserId ? identityConfig?.config : undefined;
   useEffect(() => {
     if (checking || participation === null || (inParticipation && identityUserId)) return;
@@ -777,6 +782,7 @@ export default function App() {
 
   useEffect(() => {
     const navigate = () => {
+      if (addressHeld()) return;
       setAutomaticLogin(undefined);
       setAssociation(undefined);
       const nextParticipation = participationBoard();
@@ -1158,8 +1164,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const loadFailed = useRef(false);
   const { organizations, rooms: allRooms, roomsOf, roomError, refreshRooms, addRoom } = useWorkspaces(user.id);
   const organization = organizations.items?.find(item => item.id === place.organizationId);
-  const rooms = roomsOf(organization?.id);
-  const roomFailure = roomError(organization?.id);
+  const rooms = allRooms?.filter(room => !organization || room.organizationId === organization.id) ?? null;
+  const roomFailure = roomError(place.view === 'organization' ? place.organizationId : '');
   const selectedSpace = place.roomId ? allRooms?.find(room => room.id === place.roomId) : undefined;
   const ownsOrganization = organizations.items?.some(item => item.role === 'owner') === true;
   const [roomSettingsOpen, setRoomSettingsOpen] = useState(false);
@@ -1698,7 +1704,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         ? <RoomAdministration key={selectedSpace.id} room={selectedSpace} accountId={user.id} refreshRooms={refreshRooms}/> : settingsFallback)}
       {place.view === 'organization' && !organizations.items && !organizations.error && <p className="muted" role="status">Chargement de l’espace…</p>}
       {place.view === 'organization' && organization?.role === 'owner' && (AdminPage
-        ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={rooms} roomError={roomFailure} refreshRooms={refreshRooms} openRooms={() => go('rooms')}
+        ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={roomsOf(organization.id)} roomError={roomFailure} refreshRooms={refreshRooms} openRooms={() => go('rooms')}
           onClassificationPublished={() => setLoadAttempt(value => value + 1)} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
       {filtered && inSpace.length > 0 && <div className="library-filters">
         <label className="library-select"><span>Filtrer par statut</span><select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
@@ -2049,6 +2055,7 @@ interface HistoryEntry {
   protection?: LockProtection;
   stickyUnlockAll?: { draftScope: string; requestId: string };
   tableIndependentCopy?: { draftScope: string; requestId: string; objectIds: string[] };
+  scenePlacement?: PlacedScene;
   pictogramSeries?: PictogramSeries;
   imageCrop?: { draftScope: string; requestId: string; objectId: string };
   workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number; mixed?: true; paste?: true };
@@ -2300,6 +2307,7 @@ interface SyncState {
   presentationOutlineFrameVeil: boolean;
   stickySketches: boolean;
   stickySketchClipboard: boolean;
+  contentLibrary: boolean;
   workshopShapeCopy: boolean;
   workshopShapeBatch: boolean;
   workshopShapeBatchMixed: boolean;
@@ -2514,7 +2522,7 @@ const commandTools: Array<{ id: Tool; icon: IconName; label: string; shortcut?: 
   { id: 'laser', icon: 'laser', label: 'Pointeur laser' },
 ];
 const isDrawingTool = (tool: Tool | 'video') => tool === 'pen' || tool === 'highlight';
-type ToolPanelId = 'sticky' | 'text' | 'shapes' | 'icons' | 'images' | 'tables' | 'import' | 'more';
+type ToolPanelId = 'sticky' | 'text' | 'shapes' | 'icons' | 'images' | 'tables' | 'library' | 'import' | 'more';
 
 const objectLabels: Record<BoardObject['type'], string> = {
   sticky: 'Note', rect: 'Rectangle', ellipse: 'Ellipse', text: 'Texte', pen: 'Tracé', line: 'Ligne', arrow: 'Flèche', frame: 'Zone', image: 'Image', connector: 'Connecteur', card: 'Carte', table: 'Grille', code: 'Bloc de code', document: 'Document', chart: 'Graphique', video: 'Vidéo',
@@ -3740,7 +3748,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const tableCopyReply = useRef<(result: TableIndependentCopyReceipt | TableIndependentCopyGroupReceipt | { code: string; message: string }) => void>(() => {});
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
   const [areaRemoval, setAreaRemoval] = useState({ title: '', count: 1, mixed: false });
-  const [dialog, setDialog] = useState<DialogMode | 'area-removal' | 'sticky-unlock-all' | 'facilitator-batch' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
+  const [librarySave, setLibrarySave] = useState<{ ids: string[]; suggestion: string; omitted: number }>();
+  const [librarySaved, setLibrarySaved] = useState('');
+  const [dialog, setDialog] = useState<DialogMode | 'area-removal' | 'library-save' | 'sticky-unlock-all' | 'facilitator-batch' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
   const [canvasStickySketch, setCanvasStickySketch] = useState<{
     note: BoardObject; scope: string; observedRevision: number; connection: WebSocket;
@@ -3880,6 +3890,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const noteClusterPreviewBinding = useRef<{ requestId: string; draftScope: string; endpoint: NoteClusterEndpoint }>(undefined);
   const noteClusterWriting = useRef(false);
   const gridAreaWriting = useRef(false);
+  const scenePlacementWriting = useRef(false);
   const gridCutWriting = useRef(false);
   const [gridAreaBusy, setGridAreaBusy] = useState(false);
   const [gridAreaPreview, setGridAreaPreview] = useState<{ draftScope: string; changes: GridAreaPreview; revision?: number }>();
@@ -4250,7 +4261,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
     presentationOutlineParagraphs: false, presentationOutlineFrames: false, presentationOutlineFocus: false,
     presentationOutlineParagraphFocus: false, presentationOutlineFrameFocus: false, presentationOutlineFrameVeil: false,
-    stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
+    stickySketches: false, stickySketchClipboard: false, contentLibrary: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false, selectionLockBatches: false, facilitatorLockBatches: false, parentAreas: false, parentAreaOutline: false,
     pictogramColors: false, pictogramSeries: new Map(),
     stickyUnlockAll: false, facilitation: Boolean(initialSnapshot.facilitation), imageSizeBatches: false, layerStepBatches: false, stickyClearBatches: false, stickyStyleBatches: false, tableIndependentCopies: false, tableIndependentCopyBatches: false,
@@ -4719,7 +4730,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const hasRichTextWork = useCallback(() => cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
     || Boolean(sync.richTextWrite || sync.richCellWrite), [sync]);
   const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || fileJobs.current > 0 ||
-    noteClusterWriting.current || gridAreaWriting.current || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
+    noteClusterWriting.current || gridAreaWriting.current || scenePlacementWriting.current || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
     [hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, sync]);
   /** Travail que la page perdrait en s’en allant, dit à la personne ; rien si tout est enregistré. */
   const [leaveSent, setLeaveSent] = useState(false);
@@ -4747,7 +4758,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => {
     const unregister = registerLeaveGuard(canLeave);
     function beforeUnload(event: BeforeUnloadEvent) {
-      if (sync.terminal || (!hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !gridAreaWriting.current
+      if (sync.terminal || (!hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !gridAreaWriting.current && !scenePlacementWriting.current
         && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
       event.returnValue = true;
@@ -5302,6 +5313,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.gridAreaCopyBatches = false;
       state.gridAreaCutBatches = false;
       state.stickySketchClipboard = false;
+      state.contentLibrary = false;
       state.workshopShapeCopy = false;
       state.workshopShapeBatch = false;
       state.workshopShapeBatchMixed = false;
@@ -5676,6 +5688,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.presentationOutlineFrameVeil = false;
         state.stickySketches = false;
         state.stickySketchClipboard = false;
+        state.contentLibrary = false;
         state.workshopShapeCopy = false;
         state.workshopShapeBatch = false;
         state.workshopShapeBatchMixed = false;
@@ -6005,6 +6018,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             window.clearTimeout(renewalSnapshotTimer);
             setWorkshopTimer(workshopLiveDeadline(data.workshopTimer));
             receiveWorkshopTools(data.workshopTools, true);
+            state.contentLibrary = data.contentLibrary === true;
+            if (!state.contentLibrary) {
+              setUndoHistory(entries => entries.filter(entry => !entry.scenePlacement));
+              setRedoHistory(entries => entries.filter(entry => !entry.scenePlacement));
+            }
             state.workshopShapeCopy = data.workshopShapeCopy === true;
             state.workshopShapeBatch = data.workshopShapeBatch === true;
             state.workshopShapeBatchMixed = data.workshopShapeBatchMixed === true;
@@ -6793,6 +6811,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const timer = window.setTimeout(() => setNotice(''), 4600);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  useEffect(() => {
+    if (!librarySaved) return;
+    const timer = window.setTimeout(() => setLibrarySaved(''), 9000);
+    return () => window.clearTimeout(timer);
+  }, [librarySaved]);
 
   useEffect(() => {
     if (!reactions.length) return;
@@ -8958,6 +8982,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }, [onSelection, placedShapeCopy, revision, sync]);
 
+  const scenePlacementScope = () => canEdit && sync.ready && sync.writeAllowed && !sync.terminal && !replication.current.revoked
+    && !replication.current.renewingSession && checkOrganizationProof.current() && !logoutPending.current && !cursorChatPrivate.current
+    && !breakoutNavigation.current ? sync.draftScope ?? null : null;
+  const { progress: scenePlacementProgress, resume: resumeScenePlacement, abandon: abandonScenePlacement, place: placeScene, undo: undoScenePlacement, redo: redoScenePlacement } = useScenePlacement({
+    boardId: initialBoard.id, accountId: user.id, scope: scenePlacementScope, writing: scenePlacementWriting, clock: sync, setUndoHistory, setRedoHistory, notify: setNotice,
+    access: accessLost || !editorRole ? 'revoked' : privateRoundActive ? 'private' : status === 'live' && canEdit ? 'ready' : 'offline',
+    settled: ids => Promise.all(ids.map(id => objectSettled(sync, id))),
+    restored: objects => restoredDefaults(objects, id => getProjectedObject(sync, id), (object, field) => undoneValue(object, field, background)),
+    record: (scenePlacement, order, afterRevision): HistoryEntry => ({ order, afterRevision, undo: [], redo: [], atomic: false, scenePlacement }),
+    selection: () => selectionContext.current,
+    placed: ({ scene, draftScope }, revision, selection) => setPlacedShapeCopy({ objectIds: scene.objects.map(({ id }) => id), revision,
+      scope: draftScope, epoch: replication.current.epoch, selection }),
+  });
+
   const tableCopyScope = useCallback(() => {
     const access = replication.current;
     const presentation = diagramPresentation.current;
@@ -9932,7 +9970,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
     const tableCopy = tableCopyAttempt.current;
     if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
-    if (tableCopyLookup.current) return;
+    if (tableCopyLookup.current || resumeScenePlacement()) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('L’annulation du style exige un accès courant à la copie du tableau.');
       return;
@@ -9953,6 +9991,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.protection) { void changeLockProtectionHistory(entry, 'undo'); return; }
     if (entry.stickyUnlockAll) { void changeStickyUnlockAll('undo', entry); return; }
     if (entry.tableIndependentCopy) { void changeTableIndependentCopy('undo', entry.tableIndependentCopy.objectIds, entry); return; }
+    if (entry.scenePlacement) { undoScenePlacement(entry); return; }
     if (entry.imageCrop) { void changeImageCropHistory(entry, 'undo'); return; }
     if (undoGridNoteCreation(entry)) return;
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
@@ -10018,7 +10057,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [undoPrivateNote, canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
-    enqueueOperations, members, sync, undoGridNoteCreation, undoHistory]);
+    resumeScenePlacement, undoScenePlacement, enqueueOperations, members, sync, undoGridNoteCreation, undoHistory]);
 
   const performRedo = useCallback(() => {
     if (cursorChatPrivate.current && redoPrivateNote()) return;
@@ -10028,7 +10067,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
     const tableCopy = tableCopyAttempt.current;
     if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
-    if (tableCopyLookup.current) return;
+    if (tableCopyLookup.current || resumeScenePlacement()) return;
     if (entry.copiedStyle && (!replication.current.allowed || !sync.ready || breakoutNavigation.current)) {
       setNotice('Le rétablissement du style exige un accès courant à la copie du tableau.');
       return;
@@ -10053,6 +10092,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (entry.tableIndependentCopy) { void changeTableIndependentCopy('redo', entry.tableIndependentCopy.objectIds, entry); return; }
+    if (entry.scenePlacement) { if ((entry.afterRevision ?? 0) <= sync.revision) redoScenePlacement(entry); return; }
     if (entry.imageCrop) { void changeImageCropHistory(entry, 'redo'); return; }
     if (entry.gridArea) {
       if ((entry.afterRevision ?? 0) <= sync.revision) void changeGridAreaHistory(entry, 'redo');
@@ -10156,7 +10196,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [redoPrivateNote, canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
-    changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
+    resumeScenePlacement, redoScenePlacement, changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
     canReplicateContent, presenting, privateRoundActive, redoHistory, sync]);
 
   async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
@@ -12014,6 +12054,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => {
     if ((dialog === 'sticky-batch' || dialog === 'note-cluster') && (!editorRole || accessLost || loggingOut || presenting)) setDialog(null);
     if (dialog === 'wireframe' && (!canEdit || presenting || !wireframeChoices.length)) setDialog(null);
+    if (dialog === 'library-save' && (accessLost || loggingOut || presenting || privateRoundActive)) setDialog(null);
     // La source collée n’existe que dans cette fenêtre : une coupure ou un outil retiré n’empêche que l’insertion.
     if (boardDiagramDialog && (!canEdit || presenting || privateRoundActive)) setDialog(null);
     if (dialog === 'word-document' && !canInsertWordDocument) {
@@ -14599,6 +14640,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const canPlaceFromPanel = canPlaceNote && Boolean(sync.draftScope) && !breakoutSession?.lockNavigation;
   useLayoutEffect(() => {
     if (chosenToolPanel && !toolPanelsAvailable) setToolPanel(null);
+    if (chosenToolPanel === 'library') setLibrarySaved('');
   }, [chosenToolPanel, toolPanelsAvailable]);
   useLayoutEffect(() => {
     if (!toolPanel || !focusToolPanel.current) return;
@@ -14705,6 +14747,30 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return created;
       } }, position, commit);
   };
+
+  /** Un contenu de la bibliothèque arrive au-dessus du tableau et entre dans la zone où il tombe. */
+  const placeLibraryChoice: PlaceChoice<LibraryChoice> = (choice, position, commit) => canvasPlacement.current?.place({ w: choice.w, h: choice.h,
+    refusal: 'Déposez le contenu à l’intérieur du canevas.',
+    create: ({ x, y }) => {
+      if (!canPlaceFromPanel || sync.terminal || !checkOrganizationProof.current() || cursorChatPrivate.current) return false;
+      if (hasRichTextWork()) {
+        setNotice('Terminez la saisie en cours avant d’ajouter un contenu.');
+        return false;
+      }
+      void readLibraryScene(user.id, choice).then(content => {
+        if (!workshopToolAllowed('library') || content.objects.some(object => !creationAllowed(workshopHidden(), object))) {
+          setNotice(workshopToolUnavailable);
+          return;
+        }
+        const copy = copyLibraryScene(content, { x: x + choice.w / 2, y: y + choice.h / 2 }, { above: projectObjects(sync) });
+        // Une zone en grille n’entre dans aucune autre zone.
+        const grids = new Set(copy.gridAreas?.map(({ objectId }) => objectId));
+        placeScene({ ...copy, objects: placeInAreas(copy.objects).map((object, index) => grids.has(object.id) ? copy.objects[index] : object) });
+      }).catch(error => setNotice(libraryMessage(error)));
+      setToolPanel(null);
+      focusBoardSurface();
+      return true;
+    } }, position, commit);
 
   const stickyChoice = () => lastChoices.sticky ?? { color: defaultStickyColor, ...(getStickySizeForDoubleClick() ?? defaultStickyDimensions) };
   /** Glisser un outil de la barre pose le dernier objet choisi avec lui, ou son premier choix. */
@@ -15392,6 +15458,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return entries.length ? [{ group, label, icon: <Icon name={icon} size={16}/>, submenu: entries }] : [];
   }
 
+  const canSaveToLibrary = sync.contentLibrary && canReplicateContent && contentReady && status === 'live' && !presenting && !privateRoundActive;
+  /** Une vidéo garde son fichier et une copie liée sa source : toutes deux restent sur ce tableau. */
+  function libraryContent(ids: readonly string[]) {
+    const chosen = librarySelection(projectObjects(sync), ids, mindMapView.hidden);
+    const saved = chosen.filter(object => object.type !== 'video' && !linkedCopyIds.has(object.id));
+    return { saved, omitted: chosen.length - saved.length };
+  }
+
   /** Quelques entrées directes ; le reste est rangé par intention, comme dans la barre de l’objet. */
   function contextActions(context: BoardContext): BoardContextAction[] {
     if (!context.objectId) return canvasContextActions(context);
@@ -15528,6 +15602,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } else if (canEditOutline && settledSingle && presentationOutlineSource(settledSingle.id)) {
       destinations.push(menuItem('Destination', 'Plan de présentation', 'layers', () => changePresentationOutline('add', settledSingle.id), { captureOnPress: true }));
     }
+    const { saved: librarySources, omitted } = canSaveToLibrary ? libraryContent(selection.map(({ id }) => id)) : { saved: [], omitted: 0 };
+    if (librarySources.length) destinations.push({ group: 'Destination', label: 'Bibliothèque de contenu', icon: <LibraryBig size={16}/>, run: () => {
+      setLibrarySave({ ids: selection.map(({ id }) => id), suggestion: suggestedName(librarySources), omitted });
+      setDialog('library-save');
+    } });
 
     return [
       ...menuFolder('Repères', 'Informations', 'document', information),
@@ -16726,6 +16805,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } }] : []),
     ...(offered('tables') ? [panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>, { active: (tool === 'frame' || tool === 'table') && !toolPanel || undefined })] : []),
     ...(compactBoard ? [] : drawTools),
+    ...(sync.contentLibrary && offered('library') ? [panelTool('library', 'Bibliothèque de contenu', <LibraryBig size={20}/>)] : []),
     ...(offered('import') ? [panelTool('import', 'Importer', <Upload size={20}/>)] : []),
   ] : [];
 
@@ -16740,6 +16820,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     { id: 'tables', label: 'Tableaux et zones', icon: <Table2 size={18}/> },
     { id: 'drawing', label: 'Dessiner', icon: <PencilLine size={18}/> },
     { id: 'content', label: 'Cartes, documents, code et graphiques', icon: <FileText size={18}/> },
+    ...(sync.contentLibrary ? [{ id: 'library' as const, label: 'Bibliothèque de contenu', icon: <LibraryBig size={18}/> }] : []),
     { id: 'import', label: 'Importer', icon: <Upload size={18}/> },
   ];
 
@@ -17169,6 +17250,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           {toolPanel === 'images' && <ImagesPanel objects={objects} choose={() => { setToolPanel(null); chooseLocalImage(); }}
             drop={files => { setToolPanel(null); void dropLocalImages(files, getViewCenter()); }} place={placeImage} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'tables' && <TablesPanel available={tableChoiceAvailable} place={placeTable} surface={canvasArea.current} close={leaveToolPanel}/>}
+          {toolPanel === 'library' && <LibraryPanel accountId={user.id} place={placeLibraryChoice} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'import' && <ActionsPanel id="import-panel" title="Importer" hint="Récupérez vos fichiers sur le tableau." groups={[{ actions: importActions() }]} close={leaveToolPanel}/>}
           {toolPanel === 'more' && <ActionsPanel id="more-tools-panel" title="Plus d’outils" groups={moreToolGroups()} close={leaveToolPanel}/>}
         </div>
@@ -17485,6 +17567,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         onClick={() => {
           if (shapeCopyAttempt.current === confirmCopy && selectionReplicationAccess()) void sendWorkshopCopy(confirmCopy);
         }}>{'items' in confirmCopy.input && confirmCopy.input.paste ? 'Confirmer le collage' : 'Confirmer la duplication'}</button>}
+    </div> : scenePlacementProgress ? <div className="toast">
+      <span role="status">{scenePlacementProgress.message}{notice && ` ${notice}`}</span>
+      {scenePlacementProgress.retry && <button type="button" className="button button-secondary" onClick={resumeScenePlacement}>Réessayer</button>}
+      {scenePlacementProgress.waiting && <button type="button" className="button button-secondary" onClick={abandonScenePlacement}>Abandonner</button>}
+    </div> : librarySaved && !notice ? <div className="toast">
+      <span role="status">« {librarySaved} » est dans votre bibliothèque.</span>
+      {toolPanelsAvailable && offered('library') && <button type="button" className="button button-secondary" onClick={() => {
+        setLibrarySaved('');
+        setTool('select');
+        setToolPanel('library');
+      }}>Ouvrir la bibliothèque</button>}
     </div> : (notice || exportingPptx || linkedFormatsOmitted) && <div className="toast" role="status">{notice || (exportingPptx
       ? 'Préparation de la présentation PowerPoint…' : 'Certaines copies liées s’affichent sans toute leur mise en forme.')}</div>}
     {dialog === 'share' && <ShareDialog board={board} accountId={user.id} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} canDesignate={boardOwner && sync.facilitation} allowVisitorLinks={allowVisitorLinks}
@@ -17664,6 +17757,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       close={closeProtection} complete={message => { setNotice(message); closeProtection(); }}
       render={(content, busy) => <Dialog title="Verrou d’animation" icon="shield" onClose={closeProtection} dismissible={!busy}
         restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}>{content}</Dialog>}/>}
+    {dialog === 'library-save' && librarySave && !accessLost && !loggingOut && <SaveToLibrary accountId={user.id} boardId={board.id} suggestion={librarySave.suggestion}
+      omitted={librarySave.omitted} capture={() => captureScene(() => libraryContent(librarySave.ids).saved, {
+        settled: id => objectSettled(sync, id), object: id => getProjectedObject(sync, id), tableFields: currentTableFields,
+        formats: () => ({ texts: sync.richTextFormats, cells: sync.tableTextFormats, tags: sync.boardTags?.tags ?? [], backgrounds: sync.textBackgrounds }) })}
+      close={() => { setDialog(null); focusBoardSurface(); }} saved={({ name }) => { setDialog(null); focusBoardSurface(); setNotice(''); setLibrarySaved(name); }}/>}
     {dialog === 'area-removal' && <AreaRemovalDialog {...areaRemoval} onClose={() => { setDialog(null); focusBoardSurface(); }}
       onRemove={content => { setDialog(null); removeSelected(content); focusBoardSurface(); }}/>}
     {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <PasteOptions plan={offeredPaste(hiddenFromMe, externalPaste.plan)} error={externalPaste.error}

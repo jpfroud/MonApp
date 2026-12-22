@@ -2,7 +2,7 @@ import { pictogramPrefix } from './pictogram-prefix.mjs';
 
 /** Outils que l’animation peut retirer aux participants, dans l’ordre de la barre. */
 export const participantTools = Object.freeze(
-  ['sticky', 'text', 'shapes', 'icons', 'images', 'mindMaps', 'tables', 'drawing', 'content', 'import']);
+  ['sticky', 'text', 'shapes', 'icons', 'images', 'mindMaps', 'tables', 'drawing', 'content', 'library', 'import']);
 
 const toolsByType = new Map([
   ['sticky', 'sticky'], ['text', 'text'], ['pen', 'drawing'], ['table', 'tables'], ['frame', 'tables'], ['video', 'import'],
