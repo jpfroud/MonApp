@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { syncedCopyContent } from '../../server/board-synced-copies.mjs';
+import { frameTitleText } from '../../server/frame-appearance.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const frame = { id: 'zone', type: 'frame', text: 'Atelier', x: 100, y: 80, w: 360, h: 220 };
@@ -91,4 +92,11 @@ test('a zone protects its observed style fields while preserving its branch and 
   const restoredDefault = defaults.data.objects.find(object => object.id === frame.id);
   assert.equal(Object.hasOwn(restoredDefault, 'frameTitleHidden'), false);
   assert.equal(Object.hasOwn(restoredDefault, 'linePattern'), false);
+});
+
+test('a frame title stays on one line, without the breaks typed, pasted or already saved', () => {
+  for (const [saved, shown] of [[undefined, ''], ['', ''], ['Nouveau', 'Nouveau'], [' Nouveau ', ' Nouveau '], ['Nouveau\n', 'Nouveau'], ['Nouveau \r\n\n', 'Nouveau'],
+    ['\nNouveau', 'Nouveau'], ['Phase 1\nDécouvrir', 'Phase 1 Découvrir'], ['Phase 1 \n\n  Découvrir\n', 'Phase 1 Découvrir'], ['\n \n', '']]) {
+    assert.equal(frameTitleText(saved), shown, JSON.stringify(saved));
+  }
 });

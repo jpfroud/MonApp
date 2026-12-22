@@ -32,7 +32,7 @@ import { areaMemberLimit, areaUpdates, createArea, frameDropParent, frameLayoutG
 import { boardAreaScene, placedBoardMembers } from './board-areas';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
-import { frameAppearance, frameOutlineDash, frameTitleBox, newFrameTitle } from '../server/frame-appearance.mjs';
+import { frameAppearance, frameOutlineDash, frameTitleBox, frameTitleText, newFrameTitle } from '../server/frame-appearance.mjs';
 import { isShapeRotationTarget, rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
@@ -1658,6 +1658,11 @@ function typedFormat(text: string, format: BoardLabelTextFormat | null, range: T
   if (!typing || range.start >= range.end) return format;
   const styled = applyBoardRichTextSelectionStyle(text, format, range, typing);
   return styled.ok ? styled.format : format;
+}
+
+/** Le texte d’un objet, ou une saisie, tel que son champ le montre. */
+function fieldText(object: BoardObject, text = object.text ?? '') {
+  return object.type === 'frame' ? frameTitleText(text) : text;
 }
 
 function richDraftChanged(edit: Edit, rich: RichEdit) {
@@ -5459,7 +5464,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   /** Une lettre maintenue est un geste : ce qu’elle vient d’écrire disparaît, et rien d’autre. */
   function abandonTyping(letter: string) {
     const active = editing.current;
-    const before = active?.object.text ?? '';
+    const before = active ? fieldText(active.object) : '';
     if (!active?.typed || !active.value.startsWith(before) || active.value.slice(before.length).replaceAll(letter, '')) return false;
     stopEditing(false);
     return true;
@@ -5526,7 +5531,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       rich = { session: { scope: richScope, submit, expectedFormat: format, ...(noteRichPermission === false && { textReadOnly: true }) }, format };
     }
     const stickyGridId = rich && object.type === 'sticky' ? gridAreaParent(object)?.id : undefined;
-    updateEdit({ object, value: object.text ?? '', rich, stickyGridId, ...(typed && { typed }), ...(passage && { passage }), ...(generation !== undefined && { noteObservation: { generation } }) });
+    updateEdit({ object, value: fieldText(object), rich, stickyGridId, ...(typed && { typed }), ...(passage && { passage }), ...(generation !== undefined && { noteObservation: { generation } }) });
   }
 
   function hasEditableTextTarget(original: BoardObject) {
@@ -5992,7 +5997,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     updateEdit(null);
     requestDraw();
     if (!sameScope || !save) return;
-    if ((object.text ?? '') === value) { afterSave?.(); return; }
+    if (fieldText(object) === value) { afterSave?.(); return; }
     const { canEdit, notePermissions } = current.current;
     if (!canEdit) { notePermissions?.preserveDraft(value); return; }
     const guarded = lineObject(object) || object.type === 'card' || isRichShapeEdit(active);
@@ -8106,7 +8111,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         && (!event.shiftKey || current.current.selectAllIncludesLocked)) {
         onSelection(selectableCanvasObjects(current.current.objects, event.shiftKey, true).map(object => object.id));
       }
-    } else if (event.key === 'Enter' && selectedIds.length === 1) {
+    } else if (event.key === 'Enter' && !event.repeat && selectedIds.length === 1) {
       const object = objectsById.current.get(selectedIds[0]);
       if (object && (canEdit || object.type === 'code' || object.type === 'document' || object.type === 'chart' || object.type === 'video')) {
         event.preventDefault();
@@ -8517,6 +8522,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           aria-label={!edit ? 'Écrire dans l’objet sélectionné' : lineObject(edit.object) ? 'Libellé de la ligne' : 'Texte de l’objet'}
           aria-describedby={edit && isMindMapNode(edit.object) ? 'mind-map-editor-keys' : stickySequence ? 'sticky-editor-keys' : undefined}
           className="monapp-canvas__editor"
+          enterKeyHint={field.object.type === 'frame' ? 'done' : undefined}
           data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'}
           maxLength={8192}
           ref={editor}
@@ -8589,7 +8595,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               updateEdit({ ...active, value, rich: { ...active.rich, selection, error: undefined, typing: typed ? undefined : typing,
                 format: typed ? typedFormat(value, rebased.format, typed, typing) : rebased.format } });
               requestDraw();
-            } else updateEdit({ ...active, value });
+            } else updateEdit({ ...active, value: fieldText(active.object, value) });
           }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || richComposition.current) return;
@@ -8658,7 +8664,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               else { stopEditing(true); addBranch(); }
               return;
             }
-            if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey || (lineObject(field.object) && !event.shiftKey)))) {
+            if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey || field.object.type === 'frame'
+              || (lineObject(field.object) && !event.shiftKey)))) {
               event.preventDefault();
               leaveEditing();
               surface.current?.focus({ preventScroll: true });
