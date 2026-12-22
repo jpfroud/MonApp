@@ -7930,7 +7930,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw new RequestError(409, 'grid_area_managed', 'Rétablissez le post-it depuis l’historique de la zone en grille.');
         }
         const recovered = detachUnavailablePrototypeBranch(JSON.parse(saved.payload), id => prototypeTarget(boardId, id));
-        const object = stripCardAssignee(boardObjectInput(recovered));
+        const object = stripCardAssignee(boardObjectInput(withoutGridArea(recovered)));
+        // Une grille revient en grille ; le rangement retire de son ordre les post-it qu’elle n’a plus.
+        if (recovered.gridArea) object.gridArea = recovered.gridArea;
         if (object.id !== saved.object_id) throw new Error('Deleted object preimage has an inconsistent id');
         if (object.frameParentId) {
           const parent = statement.objectById.get(boardId, object.frameParentId);
