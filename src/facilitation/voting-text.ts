@@ -7,6 +7,9 @@ export const voteKindLabels: Record<VotableKind, string> = {
 };
 export const voteCount = (count: number) => `${count} vote${count > 1 ? 's' : ''}`;
 export const voterCount = (count: number) => `${count} votant${count > 1 ? 's' : ''}`;
+/** À un ou deux votants, un total désigne un choix : celui d’une personne seule, ou celui de l’autre par soustraction. */
+export const fewVoters = (voters: number) => voters < 3;
+export const fewVotersWarning = 'À un ou deux votants, le résultat peut révéler le choix de chacun.';
 
 /** Rang partagé en cas d’égalité de votes : 1, 2, 2, 4. */
 export function ranked<T extends { count: number }>(entries: readonly T[]) {

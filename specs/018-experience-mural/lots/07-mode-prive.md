@@ -28,7 +28,7 @@ Relectures indépendantes du code et de la sécurité faites ; constats corrigé
 
 1. Rejouer la suite produit et les 12 parcours ci-dessus sur le code fusionné, puis des voisins jamais joués avec ce lot : `laser`, `canvas-sticky-*`, `sticky-batch`, `sticky-frame-drop`, `visitor-*`, `home`, `activity-history`, `touch-editor-qualification`, `board-shell-guards`.
 2. Contre-lecture des corrections, commencée puis arrêtée sans résultat. À regarder surtout : file d’envoi et notes refusées (`use-private-mode.ts`), reprise d’un post-it refusé (`reclaim`), départ du tableau retenu par une note non enregistrée, refus `sticky_private_workshop` dans `server/store.mjs`.
-3. Vote, premier point transmis par la session parente : montrer les totaux dès un votant, avec un avertissement avant de voter et avant de terminer. Non commencé ; `votersToReveal` dans `server/voting.mjs`, puis tests à 0, 1, 2 et 3 votants, ADR-0003, TM-047, contrôles, carte du code et fiche 06.
+3. ~~Vote, totaux dès un votant avec un avertissement~~ : fait le 22 décembre 2026, décrit dans la [fiche 06](06-vote.md) et l’[ADR-0003](../../../docs/adr/0003-votes-sur-les-objets.md). 14 tests produit du vote et les 4 parcours de `voting` réussis.
 4. Vote, second point : clics parfois perdus juste après le lancement. Non étudié, cause non établie. Piste reçue : `press()` de `src/facilitation/use-voting.ts` sort sans rien dire si l’état n’est pas à jour. L’échec de `voting` décrit plus haut est un autre problème.
 5. Cocher T16 et passer le lot à « livré ».
 

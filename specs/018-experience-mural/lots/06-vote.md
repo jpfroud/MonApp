@@ -14,7 +14,7 @@
 - **Voter** : invitation dans une barre noire en haut, puis un clic par vote ; `Maj`+clic ou appui long pour retirer. Une bulle montre ses propres votes. Un glisser déplace la vue. « Voter depuis une liste » sert au clavier et au lecteur d’écran.
 - **Terminer** : confirmation, puis résultats en plein écran : sessions, objets classés, votes, votants, « Afficher sur le tableau », export CSV, suppression.
 - **Visiteurs** : ils votent par un lien de contribution, sans lancer ni terminer.
-- **Anonymat** : seul le nombre de votants est montré. Curseur, laser et vue d’une personne qui vote ne partent plus. Les bulletins sont effacés à la clôture. Sous trois votants, aucun total n’est gardé.
+- **Anonymat** : seul le nombre de votants est montré. Curseur, laser et vue d’une personne qui vote ne partent plus. Les bulletins sont effacés à la clôture. Dès un votant, les totaux sont montrés, sur le tableau et dans le CSV compris ; un avertissement le dit avant de voter et avant de terminer.
 - L’ancien vote à options reste dans « Animer › Vote › Question à choix ».
 
 **Contrôles sur le code final** : types et construction ; suite produit, 1 990 tests, 1 932 réussis, 0 échec, 58 ignorés par la suite ; essai avec 120 votants simultanés, aucun vote perdu ; `voting`, 4 parcours réussis (1440 px, 390 px, sélection, coupure et zone verrouillée) ; 8 autres fichiers, 97 réussis. Avant les dernières corrections de la barre et de l’envoi, 36 fichiers voisins ont été joués : les échecs restants sont `touch-object-context-menu` (4, déjà dans la fiche du lot 02), `board-tools:33` (échoue aussi avant ce lot) et `touch-navigation:67` (intermittent, même écart avant ce lot, réussi au dernier passage). Les autres parcours n’ont pas été rejoués. Écrans regardés à 1440 px et 390 px, avec un membre et un visiteur qui votent.
@@ -23,7 +23,7 @@ Relectures indépendantes : code, sécurité, puis contre-lecture des correction
 
 **Écarts qui restent**
 
-- **Trois votants au moins** pour un classement : Mural n’a pas ce minimum. À deux, chacun déduirait le vote de l’autre. Seuil confirmé le 22 décembre 2026 en réponse à la question de la sous-session (`votersToReveal`).
+- **Un ou deux votants** : le résultat peut révéler le choix de chacun, comme dans Mural. Le propriétaire a demandé le 22 décembre 2026 de le montrer avec un avertissement, à la place d’un minimum de trois votants. Changement fait dans le lot 07. Une session déjà close sans totaux garde son message.
 - **Qui vote encore** : Mural le montre ; Canevif donne seulement un nombre, pour ne pas suivre une personne.
 - **Base et sauvegardes** : pendant la session, un bulletin y est lié au compte. Le délier demanderait un changement de schéma.
 - **Déduction** : un vote unanime, une entente entre votants ou des bulletins de visiteur ajoutés par le propriétaire peuvent encore révéler un choix.

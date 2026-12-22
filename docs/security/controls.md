@@ -32,7 +32,7 @@ Les exceptions expirées bloquent la promotion jusqu'à réexamen. Un mécanisme
 
 ## Vote sur les objets
 
-TM-047. Exécuté localement le 2026-12-22. [Tests du vote](../../tests/product/voting.test.mjs), [visiteurs](../../tests/product/voting-visitors.test.mjs), [export](../../tests/product/voting-csv.test.mjs) et [parcours](../../tests/browser/voting.spec.mjs) : droits par rôle, accès retiré, seuil de trois votants, bulletins effacés à la clôture, aucun votant ni choix dans l’API, l’archive, les versions, le canal en direct et le journal, panne provoquée comprise. Pendant le vote, les bulletins restent liés au compte dans la base et ses sauvegardes : à couvrir par la politique d’exploitation ([ADR-0003](../adr/0003-votes-sur-les-objets.md)).
+TM-047. Exécuté localement le 2026-12-22. [Tests du vote](../../tests/product/voting.test.mjs), [visiteurs](../../tests/product/voting-visitors.test.mjs), [export](../../tests/product/voting-csv.test.mjs) et [parcours](../../tests/browser/voting.spec.mjs) : droits par rôle, accès retiré, totaux et avertissement à 0, 1, 2 et 3 votants, bulletins effacés à la clôture, aucun votant ni choix dans l’API, l’archive, les versions, le canal en direct et le journal, panne provoquée comprise. Pendant le vote, les bulletins restent liés au compte dans la base et ses sauvegardes : à couvrir par la politique d’exploitation ([ADR-0003](../adr/0003-votes-sur-les-objets.md)).
 
 ## Mode privé d’un tableau
 

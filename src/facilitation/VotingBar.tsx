@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { ListChecks, Minus, Plus, Vote as VoteIcon, X } from 'lucide-react';
-import { acceptsVote, votableKind, voteText, votersToReveal } from '../../server/voting-objects.mjs';
+import { acceptsVote, votableKind, voteText } from '../../server/voting-objects.mjs';
 import type { BoardObject } from '../model';
 import FacilitationWindow from './FacilitationWindow';
 import type { Voting } from './use-voting';
-import { voteCount, voteKindLabels, voterCount } from './voting-text';
+import { fewVoters, fewVotersWarning, voteCount, voteKindLabels, voterCount } from './voting-text';
 import './voting.css';
 
 const listLimit = 200;
@@ -59,7 +59,7 @@ export default function VotingBar({ voting, objects, touch, shown, openResults, 
   const left = round ? round.votes - mine.length : 0;
   const closing = closeAnchor && round && <FacilitationWindow anchor={closeAnchor} title="Terminer le vote ?" align="center" close={restore => { setCloseAnchor(null); if (restore) closeAnchor.focus(); }}>
     <p className="field-hint">{round.voters ? `${voterCount(round.voters)} jusqu’ici.` : 'Personne n’a encore voté.'} Il ne sera plus possible de voter ensuite.</p>
-    {round.voters > 0 && round.voters < votersToReveal && <p className="field-hint"><strong>Le classement s’affiche à partir de {votersToReveal} votants : en dessous, il révélerait un choix.</strong></p>}
+    {round.voters > 0 && fewVoters(round.voters) && <p className="field-hint"><strong>{fewVotersWarning}</strong></p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="facilitation-actions">
       <button type="button" className="button button-secondary" data-initial-focus onClick={() => { setCloseAnchor(null); closeAnchor.focus(); }}>Continuer</button>
@@ -75,7 +75,8 @@ export default function VotingBar({ voting, objects, touch, shown, openResults, 
   if (round && !joined) return <section key="invitation" ref={bar} tabIndex={-1} className="voting-bar" data-wide={round.canClose || undefined} aria-label="Vote en cours">
     <VoteIcon size={20} aria-hidden="true"/>
     <p role="status"><strong>{round.name}</strong><span>{voteCount(round.votes)} par personne</span></p>
-    <div>{closeButton}<button type="button" className="voting-bar__main" onClick={() => { moveFocus.current = true; hideResults(); voting.join(); }}>{mine.length ? 'Reprendre' : 'Participer'}</button></div>
+    <div>{closeButton}<button type="button" className="voting-bar__main" aria-describedby="voting-bar-warning" onClick={() => { moveFocus.current = true; hideResults(); voting.join(); }}>{mine.length ? 'Reprendre' : 'Participer'}</button></div>
+    <p id="voting-bar-warning" className="voting-bar__hint">Vote anonyme. {fewVotersWarning}</p>
     {closing}
   </section>;
   if (round) return <section key="session" ref={bar} tabIndex={-1} className="voting-bar" data-joined data-wide aria-label="Vote en cours">
@@ -88,7 +89,8 @@ export default function VotingBar({ voting, objects, touch, shown, openResults, 
       <button type="button" className="voting-bar__main" onClick={() => { moveFocus.current = true; voting.leave(); }}>Revenir au tableau</button>
     </div>
     {error && !closeAnchor ? <p className="voting-bar__hint" role="alert">{error}</p>
-      : <p className="voting-bar__hint">{touch ? 'Touchez un objet pour voter, appuyez longuement pour retirer un vote.' : 'Cliquez un objet pour voter, Maj+clic pour retirer un vote.'}</p>}
+      : <p className="voting-bar__hint">{touch ? 'Touchez un objet pour voter, appuyez longuement pour retirer un vote.' : 'Cliquez un objet pour voter, Maj+clic pour retirer un vote.'}
+        {fewVoters(round.voters) && ` ${fewVotersWarning}`}</p>}
     {closing}
     {listAnchor && <FacilitationWindow anchor={listAnchor} title="Mes votes" align="center" close={restore => { setListAnchor(null); if (restore) listAnchor.focus(); }}><VotingList objects={objects} voting={voting}/></FacilitationWindow>}
   </section>;

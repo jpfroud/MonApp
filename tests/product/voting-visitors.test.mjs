@@ -122,12 +122,23 @@ test('a contributing visitor votes without running the session and nobody can tr
   assert.deepEqual(closed, { id: session.id, name: 'Priorités', voters: 3, voteCount: 4, withheld: false,
     entries: [{ objectId: 'beta', count: 2, voters: 2 }, { objectId: 'alpha', count: 2, voters: 1 }] });
 
-  const small = opening();
-  await voting(small);
-  for (const [visitor, choice] of [[first, 'alpha'], [second, 'beta']]) await visit(visitor, ballot(small.id, [choice]));
-  await voting({ action: 'close', id: small.id });
-  assert.deepEqual((await f.call(`${visitorPath}?session=${small.id}`, first)).data.closed,
-    { id: small.id, name: 'Priorités', voters: 2, voteCount: null, withheld: true, entries: [] }, 'deux votants ne se déduisent pas l’un l’autre');
+  const alone = [{ objectId: 'alpha', count: 1, voters: 1 }];
+  for (const [voters, entries] of [[[], []], [[[first, 'alpha']], alone], [[[first, 'alpha'], [second, 'beta']], [...alone, { objectId: 'beta', count: 1, voters: 1 }]]]) {
+    const small = opening();
+    await voting(small);
+    for (const [visitor, choice] of voters) await visit(visitor, ballot(small.id, [choice]));
+    await voting({ action: 'close', id: small.id });
+    const result = { id: small.id, name: 'Priorités', voters: voters.length, voteCount: voters.length, withheld: false, entries };
+    for (const visitor of [first, second]) assert.deepEqual((await f.call(`${visitorPath}?session=${small.id}`, visitor)).data.closed, result);
+    assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_activity_guest_responses').get().total, 0);
+  }
+
+  // Close quand les totaux de moins de trois votants n’étaient pas gardés.
+  const earlier = opening();
+  await voting(earlier);
+  f.db.prepare('UPDATE board_activities SET closed_at = opened_at, results = ? WHERE id = ?').run(JSON.stringify({ responseCount: 2, withheld: true, entries: [] }), earlier.id);
+  assert.deepEqual((await f.call(`${visitorPath}?session=${earlier.id}`, first)).data.closed,
+    { id: earlier.id, name: 'Priorités', voters: 2, voteCount: null, withheld: true, entries: [] });
 
   const foreign = await f.visitor(await f.link(other, elsewhere, 'contribute'));
   assert.deepEqual((await f.call(`${visitorPath}?session=${session.id}`, foreign)).data, { active: null, closed: null }, 'un autre tableau n’en voit rien');

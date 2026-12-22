@@ -5,7 +5,6 @@ export type VotingScope = { kinds: readonly VotableKind[]; objectIds: readonly s
 export const votesPerPersonLimit: 20;
 export const votingSelectionLimit: 200;
 export const votingNameLimit: 80;
-export const votersToReveal: 3;
 export const votableKinds: readonly VotableKind[];
 export function votableKind(object: { type: string }): VotableKind | null;
 export function acceptsVote(scope: VotingScope, object: VotableObject): boolean;
