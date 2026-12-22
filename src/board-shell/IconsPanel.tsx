@@ -1,30 +1,19 @@
 import { Pipette } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { namesItsIcon, pictogramColor, recolorPictogram } from '../../server/icons/color.mjs';
+import type Browser from '../icon-library/IconBrowser';
+import type { IconList, PictogramChoice } from '../icon-library/IconBrowser';
 import ColorControl from '../object-bar/ColorControl';
-import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
-import { navigateChoiceGrid } from './grid-navigation';
+import type { PlaceChoice } from '../use-placement-drag';
 import PanelSearch from './PanelSearch';
-import PlacementPreview from './PlacementPreview';
 import ToolPanel from './ToolPanel';
 import './icons-panel.css';
 
-type Catalog = typeof import('../pictograms');
-export type PictogramChoice = { url: string; label: string };
+export type { PictogramChoice };
 const swatches = [
   ['Encre', '#243e52'], ['Sarcelle', '#087b74'], ['Bleu', '#2664d7'], ['Violet', '#7742c8'],
   ['Corail', '#d03a54'], ['Ambre', '#b9600a'], ['Blanc', '#ffffff'],
 ];
-
-/** Catalogue chargé à la demande : `undefined` pendant le chargement, `null` en cas d’échec. */
-export function usePictogramCatalog() {
-  const [catalog, setCatalog] = useState<Catalog | null>();
-  useEffect(() => {
-    let active = true;
-    void import('../pictograms').then(module => { if (active) setCatalog(module); }, () => { if (active) setCatalog(null); });
-    return () => { active = false; };
-  }, []);
-  return catalog;
-}
 
 function Swatches({ color, change }: { color: string; change: (value: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
@@ -47,13 +36,16 @@ function Swatches({ color, change }: { color: string; change: (value: string) =>
   </div>;
 }
 
-export function PictogramColors({ target, apply }: { target: { url: string }; apply: (next: string) => void }) {
-  const { url } = target;
-  const catalog = usePictogramCatalog();
-  const match = useMemo(() => catalog?.identifyPictogram(url), [catalog, url]);
-  if (!catalog || !match) return null;
-  return <ColorControl id="icon-color" label="Couleur du pictogramme" kind="fill" value={match.color}
-    choose={color => apply(catalog.pictogramUrl(match.pictogram, color))}/>;
+/** Couleur d’une icône posée. `library` : le serveur connaît toute la bibliothèque, et pas seulement les 81 premières icônes. */
+export function PictogramColors({ target: { url }, library, apply }: {
+  target: { url: string };
+  library: boolean;
+  apply: (next: string) => void;
+}) {
+  const color = useMemo(() => pictogramColor(url), [url]);
+  if (!color || !library && namesItsIcon(url)) return null;
+  return <ColorControl id="icon-color" label="Couleur du pictogramme" kind="fill" value={color}
+    choose={next => apply(recolorPictogram(url, next))}/>;
 }
 
 export default function IconsPanel({ place, surface, close }: {
@@ -61,39 +53,30 @@ export default function IconsPanel({ place, surface, close }: {
   surface: HTMLElement | null;
   close: () => void;
 }) {
-  const grid = useRef<HTMLDivElement>(null);
+  const list = useRef<IconList>(null);
   const [query, setQuery] = useState('');
   const [color, setColor] = useState(swatches[0][1]);
-  const catalog = usePictogramCatalog();
-  const choices = useMemo(() => catalog?.searchPictograms(query)
-    .map(icon => ({ label: icon.label, url: catalog.pictogramUrl(icon, color) })) ?? [], [catalog, query, color]);
-  const { preview, handlers } = usePlacementDrag(place);
+  /** La bibliothèque se charge à l’ouverture : `undefined` pendant ce temps, `null` en cas d’échec. */
+  const [IconBrowser, setIconBrowser] = useState<typeof Browser | null>();
+  useEffect(() => {
+    let active = true;
+    void import('../icon-library/IconBrowser').then(module => { if (active) setIconBrowser(() => module.default); },
+      () => { if (active) setIconBrowser(null); });
+    return () => { active = false; };
+  }, []);
 
   return <ToolPanel id="icons-panel" title="Icônes" label="Pictogrammes" className="icons-panel" closeLabel="Fermer les pictogrammes" close={close}
-    hint="Cherchez une icône, puis glissez-la ou cliquez dessus.">
+    hint={<><span className="icons-panel__mouse">Cherchez une icône, puis glissez-la ou cliquez dessus.</span>
+      <span className="icons-panel__touch">Touchez une icône pour l’ajouter. Maintenez-la pour la glisser.</span></>}>
     <PanelSearch label="Rechercher un pictogramme" placeholder="Idée, équipe, risque…" value={query} change={setQuery} onKeyDown={event => {
-      if (!choices.length) return;
-      if (event.key === 'Enter' && !event.repeat) {
-        event.preventDefault();
-        place(choices[0], undefined, true);
-      } else if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        grid.current?.querySelector('button')?.focus();
-      }
+      if (event.key !== 'Enter' && event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      if (event.key === 'ArrowDown') list.current?.focusFirst();
+      else if (!event.repeat) list.current?.placeFirst();
     }}/>
     <Swatches color={color} change={setColor}/>
-    <div className="tool-panel__body">
-      <div ref={grid} className="icons-panel__grid" data-light={color === '#ffffff' || undefined} onKeyDown={navigateChoiceGrid}>
-        {choices.map(choice => <button type="button" key={choice.label} aria-label={choice.label} title={choice.label} {...handlers(choice)}>
-          <img alt="" src={choice.url} width={34} height={34} draggable={false}/>
-        </button>)}
-      </div>
-      {!choices.length && <p className="tool-panel__empty" role="status">{catalog === null ? 'Catalogue indisponible. Rouvrez les icônes.'
-        : catalog ? 'Aucune icône trouvée.' : 'Chargement…'}</p>}
-    </div>
-    <span className="sr-only" role="status">{catalog && query ? choices.length === 1 ? '1 résultat' : `${choices.length} résultats` : ''}</span>
-    <PlacementPreview surface={surface} box={preview} className="placement-preview--icon">
-      {preview && <img alt="" src={preview.choice.url}/>}
-    </PlacementPreview>
+    {IconBrowser ? <IconBrowser ref={list} query={query} color={color} place={place} surface={surface}/>
+      : <div className="tool-panel__body"><p className="tool-panel__empty" role="status">
+        {IconBrowser === null ? 'Catalogue indisponible. Rouvrez les icônes.' : 'Chargement…'}</p></div>}
   </ToolPanel>;
 }

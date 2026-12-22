@@ -1,0 +1,94 @@
+import { commonIcons, iconCategories, type LibraryIcon } from './catalog.ts';
+
+type Entry = { icon: LibraryIcon; rank: number };
+
+// Poids d’un mot selon l’endroit où il se trouve.
+const weights = { label: 10, synonym: 7, id: 4, family: 3, category: 2 };
+const small = new Set('a à au aux avec d dans de des du en et l la le les ou par pour sans sur un une'.split(' '));
+
+/** Sans casse, accent, ligature ni ponctuation : « Cœur brisé » devient « coeur brise ». */
+function plain(text: string) {
+  return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('œ', 'oe').replaceAll('æ', 'ae')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+/** Mots utiles d’un texte, accents compris : « dé » compte, « de » non. */
+const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word && !small.has(word));
+
+/** Même clé au singulier et au pluriel : bulle et bulles, bureau et bureaux, cheval et chevaux, travail et travaux. */
+function singular(word: string) {
+  const bare = word.length > 3 ? word.replace(/[sx]$/u, '') : word;
+  return bare.length > 3 ? bare.replace(/a(?:il|l|u)$/u, 'a') : bare;
+}
+
+function buildIndex() {
+  const index = new Map<string, [Entry, number][]>();
+  const icons = iconCategories.flatMap(category => category.icons);
+  const synonyms = new Map(icons.map(icon => [icon.id, icon.synonyms.split(',').map(wordsOf)]));
+  const categories = new Map(iconCategories.map(category => [category.id, wordsOf(category.label)]));
+  /** Les synonymes d’une icône valent aussi pour ses variantes : ceux de « calendar » pour « calendar-check ». */
+  const inherited = (id: string) => {
+    for (let end = id.lastIndexOf('-'); end > 0; end = id.lastIndexOf('-', end - 1)) {
+      const found = synonyms.get(id.slice(0, end));
+      if (found) return found.flat();
+    }
+    return [];
+  };
+  for (const icon of icons) {
+    const label = wordsOf(icon.label);
+    // Une icône courante passe devant ses variantes. À score égal, le nom le plus court d’abord.
+    const entry = { icon, rank: (commonIcons.includes(icon) ? 5 : 0) - label.length / 4 };
+    const add = (words: readonly string[], weight: number) => {
+      for (const word of words) {
+        const owners = index.get(word);
+        if (owners) owners.push([entry, weight]);
+        else index.set(word, [[entry, weight]]);
+      }
+    };
+    add(label, weights.label);
+    synonyms.get(icon.id)!.forEach((words, position) => {
+      add(words, weights.synonym - (words.length > 1 ? 1.5 : 0) - Math.min(position, 10) / 10);
+    });
+    add(icon.id.replace(/^tb-/u, '').split('-'), weights.id);
+    add(inherited(icon.id), weights.family);
+    add(categories.get(icon.category)!, weights.category);
+  }
+  return Array.from(index, ([accented, owners]) => {
+    const word = plain(accented);
+    return { word, key: singular(word), accented: singular(accented), owners };
+  });
+}
+
+let index: ReturnType<typeof buildIndex> | undefined;
+
+/**
+ * Icônes qui répondent à tous les mots, les meilleures d’abord. Si aucune ne les réunit, `near` est vrai
+ * et la liste donne celles qui en réunissent le plus.
+ */
+export function searchIcons(query: string): { icons: readonly LibraryIcon[]; near: boolean } {
+  const words = index ??= buildIndex();
+  const phrase = plain(query);
+  const useful = wordsOf(query.normalize('NFC'));
+  const terms = new Set(useful.length ? useful : phrase.split(' ').filter(Boolean));
+  const found = new Map<Entry, { terms: number; score: number }>();
+  for (const typed of terms) {
+    const term = plain(typed), key = singular(term);
+    const accented = typed === term ? undefined : singular(typed);
+    const best = new Map<Entry, number>();
+    for (const row of words) {
+      // Des accents tapés départagent « marché » et « marche ». Sans accent, les deux conviennent.
+      const quality = row.key === key ? !accented || row.accented === accented ? 1 : 0.5 : row.word.startsWith(term) ? 0.6 : 0;
+      if (quality) for (const [entry, weight] of row.owners) best.set(entry, Math.max(quality * weight, best.get(entry) ?? 0));
+    }
+    for (const [entry, score] of best) {
+      const sum = found.get(entry);
+      found.set(entry, { terms: (sum?.terms ?? 0) + 1, score: (sum?.score ?? 0) + score });
+    }
+  }
+  const most = Math.max(0, ...Array.from(found.values(), match => match.terms));
+  const icons = Array.from(found).filter(([, match]) => match.terms === most).map(([{ icon, rank }, { score }]) => {
+    const label = plain(icon.label);
+    return { icon, score: score + rank + (label === phrase ? 12 : label.startsWith(phrase + ' ') ? 1.5 : 0) };
+  }).sort((a, b) => b.score - a.score).map(match => match.icon);
+  return { icons, near: most < terms.size };
+}

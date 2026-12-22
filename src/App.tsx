@@ -2205,6 +2205,7 @@ interface SyncState {
   stickyUnlockAll: boolean;
   imageSizeBatches: boolean;
   pictogramColors: boolean;
+  iconLibrary: boolean;
   pictogramSeries: Map<string, PictogramSeries>;
   layerStepBatches: boolean;
   stickyClearBatches: boolean;
@@ -4087,7 +4088,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     presentationOutlineParagraphFocus: false, presentationOutlineFrameFocus: false, presentationOutlineFrameVeil: false,
     stickySketches: false, stickySketchClipboard: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false, selectionLockBatches: false, facilitatorLockBatches: false, parentAreas: false, parentAreaOutline: false,
-    pictogramColors: false, pictogramSeries: new Map(),
+    pictogramColors: false, iconLibrary: false, pictogramSeries: new Map(),
     stickyUnlockAll: false, imageSizeBatches: false, layerStepBatches: false, stickyClearBatches: false, stickyStyleBatches: false, tableIndependentCopies: false, tableIndependentCopyBatches: false,
     objectTypeConversions: false,
     objectShapeConversions: false,
@@ -5754,6 +5755,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.stickyUnlockAll = data.stickyUnlockAll === true;
             state.imageSizeBatches = data.imageSizeBatches === true;
             state.pictogramColors = data.pictogramColors === true;
+            state.iconLibrary = data.iconLibrary === true;
             state.pictogramSeries.clear();
             if (!state.pictogramColors) {
               setUndoHistory(entries => entries.filter(entry => !entry.pictogramSeries));
@@ -15487,7 +15489,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function imageControls(image: BoardObject) {
     return <BarGroup>
-      {pictogramTarget && <PictogramColors key={pictogramTarget.id} target={pictogramTarget} apply={next => recolorPictogram(pictogramTarget, next)}/>}
+      {pictogramTarget && <PictogramColors key={pictogramTarget.id} target={pictogramTarget} library={sync.iconLibrary} apply={next => recolorPictogram(pictogramTarget, next)}/>}
       {cropToolbarImage && <BarAction ref={cropButton} label="Recadrer l’image" icon={<Crop size={17} aria-hidden="true"/>} expanded={dialog === 'image-crop'}
         run={() => void openImageCrop(cropToolbarImage, cropButton.current ?? undefined)}/>}
       {quickDestinationTarget?.id === image.id && <BarAction label={image.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'} expanded={false}

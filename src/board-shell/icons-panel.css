@@ -18,9 +18,8 @@
 .pictogram-colors input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .pictogram-colors label:focus-within { outline: 2px solid #14877e; }
 .pictogram-colors label[data-custom] { border-bottom: 4px solid var(--pigment); }
-.icons-panel__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.icons-panel__grid button { display: grid; aspect-ratio: 1; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 9px; background: #f4f7fa; cursor: grab; touch-action: none; }
-.icons-panel__grid button:is(:hover, :focus-visible) { border-color: var(--selection); background: #edf3fb; }
-.icons-panel__grid button:active { cursor: grabbing; }
-.icons-panel__grid img { pointer-events: none; }
-.icons-panel__grid[data-light] button { background: #526a7a; }
+.icons-panel__touch { display: none; }
+@media (pointer: coarse) {
+  .icons-panel__mouse { display: none; }
+  .icons-panel__touch { display: inline; }
+}

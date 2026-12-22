@@ -11,9 +11,10 @@ const script = fileURLToPath(new URL('../../scripts/build-record.mjs', import.me
 const noticeName = 'licenses/bufbuild-protobuf-1.10.1.txt';
 const packagedNotice = `dist/${noticeName}`;
 const upstreamNotice = new URL(`../../public/${noticeName}`, import.meta.url);
+const iconNotice = await readFile(new URL('../../public/licenses/tabler-icons-3.52.0.txt', import.meta.url), 'utf8');
 const expression = '(Apache-2.0 AND BSD-3-Clause)';
 
-async function buildRecord(t, { name = '@bufbuild/protobuf', version = '1.10.1', license = expression, notice, container = true } = {}) {
+async function buildRecord(t, { name = '@bufbuild/protobuf', version = '1.10.1', license = expression, notice, icons = iconNotice, container = true } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'monapp-build-record-'));
   assert.match(relative(tmpdir(), directory), /^monapp-build-record-[a-zA-Z0-9]+$/u);
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -27,10 +28,9 @@ async function buildRecord(t, { name = '@bufbuild/protobuf', version = '1.10.1',
     await mkdir(dirname(join(directory, file)), { recursive: true });
     await writeFile(join(directory, file), 'fixture\n');
   }
-  if (notice !== undefined) {
-    await mkdir(dirname(join(directory, packagedNotice)), { recursive: true });
-    await writeFile(join(directory, packagedNotice), notice);
-  }
+  await mkdir(join(directory, 'dist/licenses'));
+  if (notice !== undefined) await writeFile(join(directory, packagedNotice), notice);
+  if (icons !== null) await writeFile(join(directory, 'dist/licenses/tabler-icons-3.52.0.txt'), icons);
   const path = join(directory, 'dependency');
   await mkdir(path);
   await writeFile(join(path, 'package.json'), JSON.stringify({ name, version, license }));
@@ -59,6 +59,21 @@ test('build record refuses an absent or altered notice for the reviewed Buf rele
   }
 });
 
+test('build record lists the vendored icon drawings and requires their notice', async (t) => {
+  const { directory, result } = await buildRecord(t, { name: 'exemple', version: '1.0.0', license: 'MIT', icons: iconNotice.replaceAll('\n', '\r\n') });
+  assert.equal(result.status, 0, result.stderr);
+  const bom = JSON.parse(await readFile(join(directory, '.local/build-record/sbom.json'), 'utf8'));
+  assert.deepEqual(bom.components.map(({ purl, licenses }) => [purl, licenses]), [
+    ['pkg:npm/%40tabler/icons@3.52.0', [{ license: { id: 'MIT' } }]],
+    ['pkg:npm/exemple@1.0.0', [{ license: { id: 'MIT' } }]],
+  ]);
+  for (const icons of [null, iconNotice.replace('MIT', 'Autre')]) {
+    const refused = await buildRecord(t, { name: 'exemple', version: '1.0.0', license: 'MIT', icons });
+    assert.equal(refused.result.status, 1);
+    assert.match(refused.result.stderr, /Notice de licence absente ou différente : @tabler\/icons@3\.52\.0/u);
+  }
+});
+
 test('build record leaves other versions, packages and expressions subject to review', async (t) => {
   for (const change of [{ version: '1.10.2' }, { name: '@example/protobuf' }, { license: '(Apache-2.0 OR BSD-3-Clause)' }, { license: 'MIT' }]) {
     const { result } = await buildRecord(t, change);
@@ -72,8 +87,9 @@ test('build record keeps the prior Apache selection for the reviewed DOMPurify a
   const { directory, result } = await buildRecord(t, { name: 'dompurify', version: '3.5.0', license: declared });
   assert.equal(result.status, 0, result.stderr);
   const bom = JSON.parse(await readFile(join(directory, '.local/build-record/sbom.json'), 'utf8'));
-  assert.deepEqual(bom.components[0].licenses, [{ license: { id: 'Apache-2.0' } }]);
-  assert.deepEqual(bom.components[0].properties, [{ name: 'monapp:license:declared', value: declared }]);
+  const component = bom.components.find(({ name }) => name === 'dompurify');
+  assert.deepEqual(component.licenses, [{ license: { id: 'Apache-2.0' } }]);
+  assert.deepEqual(component.properties, [{ name: 'monapp:license:declared', value: declared }]);
 });
 
 test('the hosted build ships and checks every file of the release inventory', async t => {

@@ -1,0 +1,21 @@
+.icons-panel .tool-panel__body { color: var(--pigment); }
+.icons-panel__grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding-block-end: 12px; }
+/* « pan-y » : au doigt, la liste défile même quand le geste commence sur une icône. */
+.icons-panel__grid button { display: grid; aspect-ratio: 1; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 9px; background: #f4f7fa; color: inherit; cursor: grab; touch-action: pan-y; -webkit-touch-callout: none; }
+.icons-panel__grid button:is(:hover, :focus-visible, [data-held]) { border-color: var(--selection); background: #edf3fb; }
+.icons-panel__grid button:active { cursor: grabbing; }
+.icons-panel__grid button[data-held] { scale: 1.12; }
+[data-light] .icons-panel__grid button { background: #526a7a; }
+.icons-panel__grid svg { width: 58%; pointer-events: none; }
+.icons-panel summary small { margin-inline: auto 8px; color: #617688; font-size: 12px; font-weight: 450; }
+.icons-panel__near { padding-block-end: 10px; color: #566a7b; font-size: 13px; line-height: 1.4; }
+.icons-panel__more { width: 100%; min-height: 44px; border: 1px solid #ccd7e0; border-radius: 9px; background: transparent; color: #33475a; font-size: 13px; font-weight: 600; cursor: pointer; }
+.icons-panel__more:hover { background: #edf3fb; }
+.placement-preview--icon svg { display: block; width: 100%; height: 100%; }
+
+@media (max-width: 839px) {
+  .icons-panel__grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@media (pointer: coarse) {
+  .icons-panel summary { min-height: 44px; }
+}
