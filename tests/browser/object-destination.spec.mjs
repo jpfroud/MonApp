@@ -209,7 +209,7 @@ test('native text and shape offer their associated link directly with concurrent
     await dialog(page).getByRole('button', { name: 'Relire le lien' }).click();
     await expect(input(page)).toHaveValue(remote);
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('board-canvas')).toBeFocused();
+    await expectBoardFocused(page);
 
     await Promise.all([view(page, shape), view(editor, shape), view(reader, shape)]);
     await offers(reader, add, 0);
