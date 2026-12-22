@@ -1,6 +1,7 @@
 import type { BoardObject, Point } from './model';
 import { gridNoteAppearance, type GridNoteAppearance } from '../server/grid-area-command.mjs';
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
+import { carriedOrder } from './grid-area-order.ts';
 
 export type GridAreaMarker = { version: 1; noteIds: string[] };
 type AreaPlacement = Point & { w: number; text: string; noteIds: string[] };
@@ -23,10 +24,10 @@ export type GridAreaNoteChange = { id: string; kind: 'create' | 'delete'; create
 export type GridAreaReceipt<Plan = GridAreaPlan> = { id: string; firstRevision: number; lastRevision: number; inverse: Plan; noteChange?: GridAreaNoteChange };
 export type GridAreaEdit =
   | { kind: 'create'; id: string; placement: AreaPlacement }
-  | { kind: 'create-note'; source: GridAreaObject; note: BoardObject; index: number; observedRevision: number }
-  | { kind: 'geometry'; source: BoardObject; geometry: Pick<AreaPlacement, 'x' | 'y' | 'w'>; observedRevision: number }
+  | { kind: 'create-note'; source: GridAreaObject; note: BoardObject; index: number }
+  | { kind: 'geometry'; source: BoardObject; geometry: Pick<AreaPlacement, 'x' | 'y' | 'w'> }
   | { kind: 'remove'; source: BoardObject }
-  | { kind: 'note'; source: BoardObject; destination: { areaId: string; index: number; expectedArea?: AreaSnapshot } | { outside: OutsidePlacement }; observedRevision: number };
+  | { kind: 'note'; source: BoardObject; destination: { areaId: string; index: number; expectedArea?: AreaSnapshot } | { outside: OutsidePlacement } };
 export type GridAreaPreview = ReadonlyMap<string, Partial<Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>>;
 
 export type GridAreaObject = BoardObject & { type: 'frame'; gridArea: GridAreaMarker };
@@ -45,7 +46,7 @@ export function canOrganizeGridNote(object: BoardObject) {
   return object.type === 'sticky' && !object.groupId && !object.locked && !object.rotation;
 }
 
-function expectNote({ x, y, w, h, frameParentId }: BoardObject): NoteSnapshot {
+export function expectNote({ x, y, w, h, frameParentId }: BoardObject): NoteSnapshot {
   return { x, y, w, h, parentId: frameParentId ?? null };
 }
 
@@ -79,10 +80,9 @@ function currentSource(objects: ReadonlyMap<string, BoardObject>, before: BoardO
   return source;
 }
 
-export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, sceneRevision: number, edit: GridAreaEdit): GridAreaPlan | undefined {
+export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, observedRevision: number, edit: GridAreaEdit): GridAreaPlan | undefined {
   const areas: GridAreaPlan['areas'] = [];
   const leaving = new Map<string, OutsidePlacement>();
-  const observedRevision = 'observedRevision' in edit ? edit.observedRevision : sceneRevision;
   if (edit.kind === 'create') {
     if (edit.placement.noteIds.length > gridAreaLimit) throw new Error(`Une zone peut contenir jusqu’à ${gridAreaLimit} post-it.`);
     for (const id of edit.placement.noteIds) {
@@ -92,13 +92,12 @@ export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, sceneRev
   } else {
     const source = currentSource(objects, edit.source);
     if (edit.kind === 'create-note') {
-      if (!isGridArea(source) || !sameIds(source.gridArea.noteIds, edit.source.gridArea.noteIds)) {
-        throw new Error('La zone a changé. Double-cliquez à nouveau pour ajouter le post-it.');
-      }
+      if (!isGridArea(source)) throw new Error('La zone en grille n’est plus disponible.');
       const expected = gridAreaSnapshot(source);
       if (expected.noteIds.length >= gridAreaLimit) throw new Error('Cette zone en grille est pleine.');
-      const noteIds = [...expected.noteIds];
-      noteIds.splice(edit.index, 0, edit.note.id);
+      const wanted = [...edit.source.gridArea.noteIds];
+      wanted.splice(edit.index, 0, edit.note.id);
+      const noteIds = carriedOrder(edit.source.gridArea.noteIds, wanted, expected.noteIds, new Set([edit.note.id]));
       areas.push({ id: source.id, expected, next: nextArea(source, noteIds) });
     } else if (edit.kind === 'geometry' || edit.kind === 'remove') {
       if (!isGridArea(source)) throw new Error('La zone en grille n’est plus disponible.');
@@ -128,11 +127,14 @@ export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, sceneRev
         if (!isGridArea(target) || target.locked) throw new Error('La zone de destination est indisponible ou verrouillée.');
         const expected = gridAreaSnapshot(target);
         const preview = destination.expectedArea;
-        if (preview && (expected.x !== preview.x || expected.y !== preview.y || expected.w !== preview.w || expected.h !== preview.h
-          || !sameIds(expected.noteIds, preview.noteIds))) throw new Error('La zone de destination a changé. Faites glisser le post-it de nouveau.');
-        const noteIds = target.gridArea.noteIds.filter(id => id !== source.id);
-        if (noteIds.length >= gridAreaLimit) throw new Error('Cette zone en grille est pleine.');
-        noteIds.splice(destination.index, 0, source.id);
+        if (preview && (expected.x !== preview.x || expected.y !== preview.y || expected.w !== preview.w)) {
+          throw new Error('La zone de destination a changé. Faites glisser le post-it de nouveau.');
+        }
+        if (expected.noteIds.filter(id => id !== source.id).length >= gridAreaLimit) throw new Error('Cette zone en grille est pleine.');
+        const seen = (preview ?? expected).noteIds;
+        const wanted = seen.filter(id => id !== source.id);
+        wanted.splice(destination.index, 0, source.id);
+        const noteIds = carriedOrder(seen, wanted, expected.noteIds, new Set([source.id]));
         if (target.id === previousArea?.id && sameIds(noteIds, target.gridArea.noteIds)) return undefined;
         if (isGridArea(previousArea) && previousArea.id !== target.id) {
           areas.push({ id: previousArea.id, expected: gridAreaSnapshot(previousArea),

@@ -9,6 +9,8 @@ export const names = ['Un', 'Deux', 'Trois', 'Quatre', 'Cinq', 'Six', 'Sept'];
 export async function gridBoard(page, { x, y, w, size, fills = {} }) {
   await registerByApi(page, 'Camille');
   const { user } = await (await page.request.get('/api/auth/me')).json();
+  const messages = [];
+  page.on('websocket', socket => socket.on('framereceived', ({ payload }) => messages.push(String(payload))));
   const notes = names.map((text, index) => ({ id: randomUUID(), type: 'sticky', text, x: index * 200 - 700, y: 0, w: size, h: size,
     ...(fills[text] && { fill: fills[text] }) }));
   const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Grille de recette', objects: notes } })).json();
@@ -46,7 +48,9 @@ export async function gridBoard(page, { x, y, w, size, fills = {} }) {
     const note = current.find(object => object.text === text);
     return [box.x + box.width / 2 + note.x + size / 2, box.y + box.height / 2 + note.y + size / 2];
   };
+  /** Échap d’abord : dans une note déjà sélectionnée, le clic placerait le curseur dans son texte. */
   const select = async (...texts) => {
+    await page.keyboard.press('Escape');
     for (const [index, text] of texts.entries()) {
       if (index) await page.keyboard.down('Shift');
       await page.mouse.click(...await point(text));
@@ -68,11 +72,19 @@ export async function gridBoard(page, { x, y, w, size, fills = {} }) {
     const live = connectBoard(baseURL, board.id, cookie);
     await live.open;
     const { draftScope: scope } = await live.next(message => message.type === 'snapshot');
-    return { close: () => live.close(), operate(operation) {
+    const operate = operation => {
       const id = randomUUID();
       live.send({ type: 'op', draftScope: scope, op: { id, ...operation } });
       return live.next(message => message.op?.id === id || message.opId === id);
-    } };
+    };
+    /** Supprime un post-it et attend que la page le sache. */
+    const remove = async text => {
+      const answer = await operate({ kind: 'delete', objectId: (await find(text)).id });
+      expect(answer.type).toBe('op');
+      await expect.poll(() => messages.some(message => message.includes(answer.op.id))).toBe(true);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    };
+    return { close: () => live.close(), operate, remove };
   };
   const find = async text => (await read()).objects.find(object => object.text === text);
   return { id: board.id, path, user, read, find, expectOrder, point, select, openMenu, undo, redo, guest };

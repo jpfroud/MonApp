@@ -219,6 +219,7 @@ import PasteChange from './board-shell/PasteChange';
 import { areaLayoutPlan, type AreaLayoutPlan } from './area-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
+import { carriedGridPlan, nextGridPlan } from './grid-area-carry';
 import { followRecreatedNotes, gridOfNote, gridPlaces, orderGridReturns, pendingGridLayout, removesLooseObjects } from './grid-note-history';
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 import { orderGridCutObjects } from '../server/board-grid-cut-order.mjs';
@@ -355,6 +356,11 @@ async function request<T>(path: string, method = 'GET', body?: unknown, signal?:
 
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'Une erreur est survenue.';
+}
+
+function errorCode(error: unknown) {
+  const details = error instanceof ApiRequestError ? error.details : undefined;
+  return details && typeof details === 'object' && 'code' in details ? String(details.code) : undefined;
 }
 
 function AuthPreview() {
@@ -3828,7 +3834,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [createdGridNote, setCreatedGridNote] = useState<{
     id: string; areaId: string; revision: number; draftScope: string; selection: typeof selectionContext.current;
   }>();
-  const gridHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string } | undefined>(undefined);
+  const gridHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string; plan?: GridAreaPlan } | undefined>(undefined);
   const [noteClusterBusy, setNoteClusterBusy] = useState(false);
   const conversionAttempt = useRef<ConversionAttempt>(undefined);
   const conversionFlight = useRef<AbortController>(undefined);
@@ -8130,6 +8136,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [gridAreaScope, noteClusterPath, sync, user.id]);
 
+  /** Quelqu’un a changé la grille au même moment : le geste repart de la grille à jour, tant qu’il garde un sens. */
+  const applyGridArea = useCallback(async (plan: GridAreaPlan, draftScope: string, id: string,
+    resend?: (plan: GridAreaPlan, id: string) => void, canRetry?: () => boolean) => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await writeGridArea(plan, draftScope, id, canRetry);
+      } catch (error) {
+        const next = attempt < 3 && errorCode(error) === 'grid_area_changed' ? await nextGridPlan(plan, () => sync) : undefined;
+        if (!next || gridAreaScope() !== draftScope || gridAreaWriting.current || canRetry?.() === false) throw error;
+        plan = next;
+        id = crypto.randomUUID();
+        resend?.(plan, id);
+      }
+    }
+  }, [gridAreaScope, sync, writeGridArea]);
+
   const writeAreaLayout = useCallback(async (plan: AreaLayoutPlan, draftScope: string, id: string) => {
     gridAreaWriting.current = true;
     setGridAreaBusy(true);
@@ -8171,7 +8193,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       const order = ++sync.historyOrder;
       const selection = selectionContext.current;
-      void writeGridArea(plan, draftScope, crypto.randomUUID()).then(receipt => {
+      void applyGridArea(plan, draftScope, crypto.randomUUID()).then(receipt => {
         if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) return;
         recordGridAreaHistory(receipt, draftScope, order);
         if (edit.kind === 'create') setCreatedGridArea({ id: edit.id, revision: receipt.lastRevision });
@@ -8184,7 +8206,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice(errorText(error));
       return false;
     }
-  }, [gridAreaScope, recordGridAreaHistory, sync, writeGridArea]);
+  }, [applyGridArea, gridAreaScope, recordGridAreaHistory, sync]);
 
   const changeAreaLayout = useCallback((areaId: string) => {
     const draftScope = gridAreaScope();
@@ -8215,13 +8237,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     const previous = gridHistoryRetry.current;
-    const id = previous?.entry === entry && previous.direction === direction ? previous.id : crypto.randomUUID();
-    gridHistoryRetry.current = { entry, direction, id };
+    const resumed = previous?.entry === entry && previous.direction === direction ? previous : undefined;
+    const id = resumed?.id ?? crypto.randomUUID();
+    const sending = (plan?: GridAreaPlan, attempt = id) => { gridHistoryRetry.current = { entry, direction, id: attempt, plan }; };
     const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
     try {
       const { plan } = entry.gridArea;
-      const receipt = 'areaId' in plan ? await writeAreaLayout(plan, draftScope, id)
-        : await writeGridArea(followRecreatedNotes(plan, sync.createdRevisions), draftScope, id);
+      let receipt: GridAreaReceipt<GridAreaPlan | AreaLayoutPlan>;
+      if ('areaId' in plan) {
+        sending();
+        receipt = await writeAreaLayout(plan, draftScope, id);
+      } else {
+        const current = resumed?.plan ?? carriedGridPlan(plan, sync.objects, sync.revision) ?? followRecreatedNotes(plan, sync.createdRevisions);
+        sending(current);
+        receipt = await applyGridArea(current, draftScope, id, sending);
+      }
       gridHistoryRetry.current = undefined;
       if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) return;
       const removed = entry.gridArea.noteChange;
@@ -8258,14 +8288,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
     } catch (error) {
       if (error instanceof ApiRequestError && error.status < 500) gridHistoryRetry.current = undefined;
-      const details = error instanceof ApiRequestError ? error.details : undefined;
-      if (details && typeof details === 'object' && 'code' in details && refusedLayoutCodes.has(String(details.code))) {
+      if (refusedLayoutCodes.has(errorCode(error) ?? '')) {
         const from = direction === 'undo' ? setUndoHistory : setRedoHistory;
         from(history => history.filter(candidate => candidate !== entry));
       }
       setNotice(errorText(error));
     }
-  }, [gridAreaScope, sync, writeAreaLayout, writeGridArea]);
+  }, [applyGridArea, gridAreaScope, sync, writeAreaLayout]);
 
   useEffect(() => {
     if (!createdGridArea || revision < createdGridArea.revision) return;
@@ -10594,7 +10623,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const appearance = nextNoteAppearance(source);
       const note = { ...canvasModule.createCanvasSticky(source, appearance.color), ...appearance, w: source.w, h: source.h };
       try {
-        const plan = gridAreaPlan(sync.objects, observedRevision, { kind: 'create-note', source: area, note, index: index + 1, observedRevision });
+        const plan = gridAreaPlan(sync.objects, observedRevision, { kind: 'create-note', source: area, note, index: index + 1 });
         if (!plan) return unavailable('La zone a changé.');
         follower = { scope, areaId, requestId: crypto.randomUUID(), noteId: note.id, plan };
       } catch (error) {
@@ -10626,10 +10655,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         pending.set(sourceId, follower);
         let receipt: GridAreaReceipt;
         try {
-          receipt = await writeGridArea(follower.plan, scope, follower.requestId, stillCurrent);
+          receipt = await applyGridArea(follower.plan, scope, follower.requestId, (plan, requestId) => Object.assign(follower, { plan, requestId }), stillCurrent);
         } catch (error) {
-          const code = error instanceof ApiRequestError && error.details && typeof error.details === 'object' && 'code' in error.details
-            ? error.details.code : undefined;
+          const code = errorCode(error);
           if (gridAreaScope() === scope && (code === 'grid_area_changed' || code === 'object_locked')) release();
           if (error instanceof Error && error.message === gridNoteAppearanceUnavailable) throw error;
           if (!(error instanceof ApiRequestError) || error.status >= 500) {
@@ -10682,7 +10710,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return valid;
       } };
     };
-  }, [canvasModule, gridAreaScope, linkedCopyIds, recordGridAreaHistory, sync, writeGridArea]);
+  }, [applyGridArea, canvasModule, gridAreaScope, linkedCopyIds, recordGridAreaHistory, sync]);
 
   function updateKanbanCard(id: string, patch: CardUpdate) {
     const card = getProjectedObject(sync, id);
@@ -13363,7 +13391,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ? { outside: { x: selectedGridParent.x + selectedGridParent.w + 24, y: selected.y, parentId: null } }
       : { areaId: selectedGridParent.id, index: currentIndex + direction };
     if ('index' in destination && (destination.index < 0 || destination.index >= selectedGridParent.gridArea.noteIds.length)) return;
-    editGridArea({ kind: 'note', source: selected, destination, observedRevision: sync.revision });
+    editGridArea({ kind: 'note', source: selected, destination });
   }
 
   /** Déplace ou redimensionne une zone par ses valeurs, avec les mêmes effets qu’à la souris. */
@@ -13395,7 +13423,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!selected) return false;
     if (patch.x !== undefined || patch.y !== undefined || patch.w !== undefined || patch.h !== undefined) {
       if (isGridArea(selected)) {
-        return editGridArea({ kind: 'geometry', source: selected, observedRevision: sync.revision,
+        return editGridArea({ kind: 'geometry', source: selected,
           geometry: { x: patch.x ?? selected.x, y: patch.y ?? selected.y, w: patch.w ?? selected.w } });
       }
       if (selectedGridParent) return false;
