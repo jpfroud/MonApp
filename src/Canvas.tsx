@@ -6082,7 +6082,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       for (const [member, parent] of drop.parents) parents.set(member, parent);
       crowded ||= drop.crowded;
     }
-    if (areas && parents.size) {
+    if (areas && (parents.size || crowded)) {
       if (!sendAreaChange(areas, { parents, crowded }, moved)) return;
     } else sendSeparately([...positions].map(([objectId, position]) => ({ id: crypto.randomUUID(), kind: 'update', objectId, patch: { [axis]: position } })));
     current.current.onMoveFinished?.();
@@ -7553,7 +7553,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (objects.some(({ id, w, h }) => boxes.get(id)!.w === w && boxes.get(id)!.h === h)) return;
     const areas = areaGesturesActive() ? currentAreas() : undefined;
     const drop = areas && resizeMembers(areas, boxes);
-    if (areas && drop?.parents.size) {
+    if (areas && drop && (drop.parents.size || drop.crowded)) {
       if (!sendAreaChange(areas, drop, boxes)) return;
     } else current.current.onOperations?.(objects.map((object): BoardOperation => {
       const box = boxes.get(object.id)!;
