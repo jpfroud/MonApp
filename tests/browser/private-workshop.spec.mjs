@@ -320,8 +320,15 @@ test('typing, copying, pasting and revealing its own notes never lose or double 
     await page.keyboard.press('Escape');
     await expect.poll(saved).toEqual(['Bonjour monde\nentier']);
 
+    // Une copie refusée par le navigateur se dit : la personne collerait sinon un ancien texte.
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new DOMException('Refus', 'NotAllowedError')); });
+    await page.keyboard.press('ControlOrMeta+c');
+    const refusedCopy = bar(page).getByText('Le navigateur a refusé la copie. Ouvrez le post-it, puis copiez son texte.', { exact: true });
+    await expect(refusedCopy).toBeVisible();
+
     // La copie prend le clavier : la retirer laisse l’original.
     await page.keyboard.press('Control+d');
+    await expect(refusedCopy).toHaveCount(0);
     await expect(mine(page)).toHaveCount(2);
     await expect(mine(page).nth(1)).toBeFocused();
     await page.keyboard.press('Delete');
