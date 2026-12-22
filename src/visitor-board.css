@@ -180,5 +180,7 @@
 @media (max-width: 980px) {
   .visitor-contribution-tools > .tool-panel { top: calc(100% + 10px); bottom: auto; }
   .visitor-controls:has(.tool-panel) ~ .visitor-error { top: auto; bottom: 64px; }
+  /* La barre d’un vote ou du mode privé occupe le haut : le message passe en bas. */
+  .voting-bar ~ .visitor-controls ~ .visitor-error { top: auto; bottom: 64px; }
   .visitor-controls:has(~ .visitor-error) .visitor-contribution-tools > .tool-panel { max-height: min(calc(100dvh - 340px), 520px); }
 }

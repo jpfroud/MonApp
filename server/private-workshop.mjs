@@ -272,21 +272,31 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     if (votingOpen(boardId)) throw new RequestError(409, 'private_voting_open', 'Terminez le vote avant de lancer le mode privé.');
   }
 
+  /** Une page restée ouverte sous un autre compte enverrait un texte privé au nom de la personne connectée depuis. */
+  function requireOwnPage(boardId, userId, allowed, principal) {
+    const board = requireBoard(boardId, userId, allowed, principal);
+    const pins = principal?.accountPins ?? [];
+    if (pins.length && (pins.length !== 1 || pins[0] !== userId)) {
+      throw new RequestError(403, 'private_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour continuer.');
+    }
+    return board;
+  }
+
   return {
     isActive: (boardId) => Boolean(statement.hasRound.get(boardId)),
     read(boardId, userId, principal) {
-      return transaction(() => state(requireBoard(boardId, userId, undefined, principal), userId), 'DEFERRED');
+      return transaction(() => state(requireOwnPage(boardId, userId, undefined, principal), userId), 'DEFERRED');
     },
     checkStart(boardId, userId, principal) {
       return transaction(() => {
-        requireBoard(boardId, userId, canEdit, principal);
+        requireOwnPage(boardId, userId, canEdit, principal);
         rateLimit(userId, false);
         requireStart(boardId, statement.hasRound.get(boardId));
       }, 'DEFERRED');
     },
     change(boardId, userId, input, principal) {
       return transaction(() => {
-        const board = requireBoard(boardId, userId, canEdit, principal);
+        const board = requireOwnPage(boardId, userId, canEdit, principal);
         rateLimit(userId);
         const result = apply(board, statement.round.get(boardId), userId, input);
         return { ...result, state: state(board, userId) };

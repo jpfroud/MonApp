@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { openFacilitation, registerByApi } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -202,7 +202,18 @@ for (const size of Object.keys(sizes)) {
       await expect(mark(owner, home)).toHaveCount(0);
 
       await expect(mark(visitor, home)).toHaveText('3');
-      await expect(visitor.getByRole('region', { name: 'Résultat du vote', exact: true })).toContainText('Vote terminé · 3 votants');
+      const outcome = visitor.getByRole('region', { name: 'Résultat du vote', exact: true });
+      await expect(outcome).toContainText('Vote terminé · 3 votants');
+
+      // Le mode privé prend la place de la barre du vote terminé, puis la rend.
+      await openFacilitation(owner, 'Mode privé');
+      await button(owner, 'Lancer le mode privé').click();
+      for (const view of [member, visitor]) await expect(view.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
+      await expect(button(member, 'Voir les résultats')).toHaveCount(0);
+      await expect(outcome).toHaveCount(0);
+      await button(owner, 'Tout révéler').click();
+      await button(owner.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+      await expect(outcome).toBeVisible();
       await button(member, 'Voir les résultats').click();
       const reading = member.getByRole('dialog', { name: 'Résultats des votes', exact: true });
       await expect(reading.getByRole('row')).toHaveCount(4);

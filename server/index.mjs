@@ -2741,10 +2741,6 @@ export function createMonAppServer({
       }
       case 'private-workshop': {
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
-        // Une page restée ouverte sous un autre compte enverrait un texte privé au nom de la personne connectée depuis.
-        if (principal.accountPins.length && (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id)) {
-          throw new RequestError(403, 'private_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour continuer.');
-        }
         if (method === 'GET' && !itemId) return json(response, 200, store.privateWorkshop.read(boardId, user.id, principal));
         if (method === 'POST' && !itemId) {
           const action = privateWorkshopAction(await readJson(request, false, 8 * 1024));

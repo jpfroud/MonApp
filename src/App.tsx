@@ -16385,7 +16385,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {!loggingOut && workshopTimer && <LiveTimer timer={workshopTimer} open={facilitation?.tool === 'timer' && Boolean(facilitation.live)}
           toggle={anchor => setFacilitation(current => current?.live ? undefined : { tool: 'timer', anchor, live: true })}
           onHide={() => setFacilitation(current => current?.live ? undefined : current)}/>}
-        {!loggingOut && !accessLost && !coverPicking && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
+        {/* Une seule barre à cette place : celle du mode privé, puis celle du dernier vote quand il a fini. */}
+        {!loggingOut && !accessLost && !coverPicking && !privateRoundActive && !privateMode.unsaved.texts.length && !privateMode.unsaved.removals && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
           objects={objects} touch={canvasTouchInput || compactBoard} shown={shownVotes}
           openResults={id => setVotingResults({ id })} hideResults={() => { setShownVotes(undefined); voting.dismissEnded(); }}/>}
         {!loggingOut && !presenting && <PrivateBar mode={privateMode} active={privateRoundActive && !accessLost} getCenter={getViewCenter}/>}
