@@ -83,7 +83,7 @@ Restent à essayer sur de vrais appareils : le glisser au doigt et au stylet, et
 
 ## Résultat
 
-**Livré.** 2 605 icônes (2 132 de Lucide, 473 de Tabler) en 25 catégories. Sur 591 recherches d’atelier en français, 586 donnent une icône ; il manque un dessin pour abeille, nez, rouge, pantalon et robe.
+**Livré** le 22 décembre 2026, `811bba7e`. 2 605 icônes (2 132 de Lucide, 473 de Tabler) en 25 catégories. Sur 591 recherches d’atelier en français, 586 donnent une icône ; il manque un dessin pour abeille, nez, rouge, pantalon et robe.
 
 **Poids**, en octets, tels que le serveur les envoie (sans compression). « Avant » est la branche commune `769d47d3`, « après » la même avec le lot.
 
@@ -111,8 +111,9 @@ Sur le serveur, la liste fermée ajoute 16 ms au démarrage et 7 Mo de mémoire.
 | Huit parcours voisins sous les trois moteurs, sur `4773e25a` | Chromium 79 sur 79, WebKit 78 sur 78, Firefox 77 sur 78 |
 | Couleur d’une icône, avec un serveur d’avant cette fonction | 12 sur 12 |
 | Types, construction, contenu du paquet livré et inventaire des licences, comme la CI | conformes |
-| Semgrep, avec les règles de la CI, sur 71 fichiers du lot, `App.tsx` non compris | aucune alerte |
-| Écrans à 1440 et 390 px, sur `61a5f3ed` | regardés : rien ne déborde, aucune erreur dans la console |
+| Semgrep, comme la CI, sur `server` et `src`, version `9fb40d77` | 693 fichiers, aucune alerte |
+| Avant le push : icônes et parcours touchés par les dernières fusions, sous Chromium, version `9fb40d77` | 85 sur 85 |
+| Écrans à 1440 et 390 px, version poussée | regardés : rien ne déborde, aucune erreur dans la console |
 
 L’échec sous Firefox, `canvas-context-menu` « Alt drag places copies », ne vient pas du lot : répété vingt fois sur la branche commune seule, il échoue aussi, une fois. Le scénario lit les messages envoyés une seule fois, parfois avant que Playwright ne les ait signalés. L’intégration a déjà corrigé la même course dans le scénario suivant (`133be189`).
 
