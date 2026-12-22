@@ -25,7 +25,7 @@
 
 ## Où dans le code
 
-- Cause du point 1 : `shortcuts` (`src/App.tsx`, vers 11 464) cherche la lettre dans `commandTools` même quand un objet est sélectionné. Le retour anticipé se place là, et avant `c`, `d`, `n` dans `handleKeyDown` (`src/Canvas.tsx`, vers 7 443).
+- Cause du point 1 : `shortcuts` (`src/App.tsx`, vers 11 464) cherche la lettre dans `commandTools` même quand un objet est sélectionné. Le retour anticipé se place là, et avant `c`, `d`, `n` dans `onKeyboard` (`src/Canvas.tsx`, vers 7 443).
 - Ouvrir la saisie : `beginEditing` (`src/Canvas.tsx`, 5 280) sur `keydown`, éditeur monté et focalisé dans le même appel, sans annuler l’événement : le navigateur écrit alors lui-même le caractère, touches mortes et saisie composée comprises. À prouver par un essai avant de généraliser ; sinon passer le caractère à l’éditeur.
 - Curseur : l’ouverture appelle toujours `textarea.select()` (4 141). `clickedText` (1 607) sait déjà traduire un, deux ou trois clics en passage ; il ne sert qu’une fois la saisie ouverte.
 - Enregistrer : aujourd’hui `stopEditing` (5 721) envoie tout à la fin. Il faut envoyer sans fermer, mettre à jour la version attendue après chaque accusé, et réunir les envois en une annulation.

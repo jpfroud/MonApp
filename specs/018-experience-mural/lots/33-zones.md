@@ -23,7 +23,7 @@
 4. **Dupliquer ou coller un post-it dans une grille** le range juste après l’original, ou à la fin.
 5. **Passer en grille une zone mêlée** : les post-it se rangent, les autres objets restent dans la zone, sous la grille, et un message le dit. Un texte ou une forme lâchés dans une grille y entrent de la même façon et suivent la zone.
 6. **La vue ne bouge pas** après la pose d’une grille ni après « Ajouter à › Zone ». Ce dernier crée la zone autour de la sélection sans fenêtre.
-7. **Titre** à l’intérieur de la zone, en haut, taille 36 pour les zones neuves. Les zones existantes gardent le leur.
+7. **Titre** à l’intérieur de la zone, en haut, taille 36 pour les zones neuves, sur fond blanc plein. Les zones existantes gardent les leurs.
 8. **Objets verrouillés.** Une zone qu’on agrandit prend aussi ceux qu’elle recouvre. Ils gardent leur place dans la zone quand elle bouge.
 9. **Canevas borné.** Avant de fixer une taille, dire combien d’objets resteraient dehors. Un objet sorti du cadre reste sélectionnable, pour le ramener.
 

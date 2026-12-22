@@ -17,14 +17,14 @@
 ## À livrer
 
 1. **Le salon n’est jamais perdu.**
-   - Dupliquer ouvre une fenêtre : nom, espace, salon. Le salon d’origine est proposé si on peut y créer.
+   - Dupliquer ouvre une fenêtre : nom, espace, salon. Le salon d’origine est proposé si on peut y créer. Un lien vers un endroit du tableau mène, dans la copie, au même endroit de la copie.
    - Restaurer remet le tableau dans son salon s’il existe encore et qu’on y a toujours accès ; sinon, le message dit où il va. Les personnes invitées une par une restent retirées, comme annoncé aujourd’hui.
    - « Déplacer » marche aussi pour un tableau d’espace sans salon, et pour un tableau personnel. La fenêtre montre qui gagne et qui perd l’accès, comme entre deux salons.
 2. **Créer sans nom.** Champ facultatif ; « Tableau sans titre » sinon. Dans le tableau, un clic sur ce titre le remplace.
 3. **Première arrivée** : un seul écran, « Votre espace de travail », avec un nom proposé, « Rejoindre avec un lien » et « Plus tard ». Puis l’accueil, avec « Créer un tableau » bien visible. « Tous les espaces » ne s’affiche que s’il y en a plusieurs.
 4. **Premier salon** : une seule fenêtre. Sans espace de travail, elle demande aussi son nom et crée les deux.
 5. **Régler un salon** : le renommer ; le quitter ; le supprimer s’il est vide, sinon choisir où vont ses tableaux.
-6. **Recherche par mots**, dans n’importe quel ordre, mots incomplets acceptés, pour les tableaux et les salons.
+6. **Recherche par mots**, dans n’importe quel ordre, mots incomplets acceptés, pour les tableaux et les salons. Les tableaux ouverts récemment viennent en premier.
 7. **Favori** dans le menu du titre du tableau.
 8. **Dupliquer le tableau d’un autre** quand on peut le modifier : la copie appartient à qui la fait, dans un lieu où il peut créer. Refusé si la classification réserve la copie au propriétaire.
 9. **Tableau archivé** : s’ouvre en lecture pour son propriétaire, bandeau « Archivé » et « Restaurer ». La liste dit de quel salon il vient.

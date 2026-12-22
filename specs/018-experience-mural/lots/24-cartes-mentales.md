@@ -31,7 +31,7 @@
 ## Où dans le code
 
 - `createMindMapBranch` (`src/mind-map.ts`) ne regarde que les enfants du même parent : d’où la superposition. `mermaidMindmapObjects` (`src/mermaid-mindmap.ts`) range déjà un arbre sans recouvrement et `mermaidNodeDimensions` (`src/mermaid-layout.ts`, 36) mesure un nœud : en tirer une fonction commune.
-- Ajout : `addMindMapBranch` (`src/App.tsx`, 7 014). Touches : `handleKeyDown` (`src/Canvas.tsx`, 7 443). Déplacement : `prepareMove` (6 358). Suppression : `removeSelected` (`src/App.tsx`, 10 815).
+- Ajout : `addMindMapBranch` (`src/App.tsx`, 7 014). Touches : `onKeyboard` (`src/Canvas.tsx`, 7 443). Déplacement : `prepareMove` (6 358). Suppression : `removeSelected` (`src/App.tsx`, 10 815).
 - Repli : `collapsedMindMapBranches` (`src/App.tsx`, 3 473) vit dans la page.
 - Points 1 à 9 : aucune donnée nouvelle, chaque geste part en un seul envoi d’opérations.
 - Rattacher : `server/validation.mjs` (156) refuse de changer `mindMapParentId`. L’ouvrir par une commande qui refuse les boucles, annoncée par un drapeau de `snapshot`.

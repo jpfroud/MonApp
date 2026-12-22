@@ -26,8 +26,9 @@
 6. **Vider et changer de type.** Vider remet la taille et le style d’origine ; les réactions relèvent du lot 12. Changer de type est toujours possible : les réactions et les étiquettes que le nouveau type ne porte pas s’en vont, avec un message, et une annulation les rend.
 7. **Groupe.** « Dissocier » est toujours présent sur un groupe.
 8. **Texte.** Tailles jusqu’à 256. Un texte qui dépasse d’une note se signale par un dégradé en bas, et la barre propose « Taille automatique ».
-9. **Barre du post-it.** Deux icônes de plus : zoomer sur la note, montrer ou masquer le dernier éditeur. L’export CSV gagne la colonne du dernier éditeur. L’icône de réaction paraît aussi au survol d’une note, sans la choisir.
-10. **Couleur.** Opacité dans le panneau des couleurs, pour les remplissages et les contours. Titres et citations Markdown collés mis en forme.
+9. **Survol.** Une étiquette ou un état survolé montre son texte entier.
+10. **Barre du post-it.** Deux icônes de plus : zoomer sur la note, montrer ou masquer le dernier éditeur. L’export CSV gagne la colonne du dernier éditeur. L’icône de réaction paraît aussi au survol d’une note, sans la choisir.
+11. **Couleur.** Opacité dans le panneau des couleurs, pour les remplissages et les contours. Titres et citations Markdown collés mis en forme.
 
 ## Où dans le code
 

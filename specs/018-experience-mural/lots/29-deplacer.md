@@ -23,6 +23,7 @@
 4. **Alt+glisser copie tout ce que Ctrl+D copie**, dans une zone ou non, seul, en groupe ou en sélection multiple, liaisons comprises. Si la copie est refusée, l’original ne bouge pas et un message le dit.
 5. **« + » et « − » zooment autour de la sélection**, au clavier comme par les boutons ; autour du centre de la vue s’il n’y en a pas.
 6. **Maj sur une poignée** garde les proportions pour tous les objets, qu’on l’appuie avant ou pendant le geste.
+7. **Défiler au bord.** Un objet, une liaison ou un cadre de sélection tiré à moins de 40 px du bord : la vue suit, plus vite à mesure qu’on s’approche. Aujourd’hui elle ne bouge pas.
 
 ## Où dans le code
 
@@ -41,6 +42,7 @@ Aucune donnée nouvelle.
 | Les repères reviennent aussi chez ceux dont le réglage enregistré dit « non » | Garder leur réglage | Il vaut « non » sans que personne l’ait choisi, dès qu’un autre réglage de grille a été touché. Un nouveau nom de réglage règle le cas. |
 | Le clic sans mouvement dans le vide désélectionne | Garder la sélection | Comportement actuel, et moyen habituel de sortir d’une sélection. |
 | Premier choix de chaque bouton fixé ci-dessus | Ouvrir le panneau tant que rien n’a été choisi | Un geste qui marche dès la première fois. |
+| Défiler au bord, sans page de Mural qui le dise | Attendre une preuve | Geste habituel de tout tableau blanc ; l’aide de Mural n’en parle pas. |
 | Alt+glisser reprend la voie de Ctrl+D | Étendre la règle du serveur | Une seule règle de copie, déjà complète et testée. |
 
 ## Vérifier

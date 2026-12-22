@@ -25,6 +25,7 @@
 7. **Double-clic sur une image** : l’ouvre en grand. Si elle porte un lien, il ouvre le lien. **Crayon au survol de la légende** pour la modifier.
 8. **Plusieurs images** dans le presse-papiers ou choisies ensemble : toutes posées, côte à côte. Deux collages de suite se décalent de 28 px.
 9. **Coller comme image**, au clic droit, quand le presse-papiers porte aussi une image. Texte collé : 256 Ko, avertissement dès 100 Ko, refus expliqué au-delà.
+10. **Texte mis en forme.** Collé depuis Word ou Google Docs, il garde titres, gras, italique, listes et liens. Du Markdown collé sur le tableau aussi, comme déjà dans un texte ouvert ; titres et citations compris.
 
 ## En attente d’accord
 
@@ -42,6 +43,7 @@ Chacun de ces points ferait entrer un site extérieur dans le tableau. Politique
 - Fichiers : `onLocalFileDragOver` et `onLocalFileDrop` (`src/Canvas.tsx`, 4 198 et 4 213), `supportedTypes` (`src/board-files.ts`, 3), `accept` (`src/App.tsx`, 16 893). Tout est converti en WebP. Le serveur accepte déjà le GIF, 750 000 caractères au plus (`server/validation.mjs`, 1 147).
 - SVG : le dessiner par une balise image, qui ne lance aucun script et ne charge rien, puis enregistrer l’image obtenue. Ne jamais placer le code dans la page.
 - Double-clic : `onDoubleClick` (`src/Canvas.tsx`, 7 929). Limites : `src/external-board-paste.ts` (66 et 94).
+- Mise en forme : `src/board-rich-text-markdown.ts` lit déjà le Markdown. Du HTML collé, ne garder qu’une liste fermée de balises, sans style ni adresse d’image.
 
 Aucune donnée nouvelle, sauf garder le tracé d’un SVG, écarté ici.
 
