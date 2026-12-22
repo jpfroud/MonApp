@@ -33,11 +33,20 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 
 **Causes des échecs Firefox et WebKit.** Deux sont des défauts de Canevif, sous WebKit : un menu ouvert juste après l’enregistrement d’un lien se referme (`object-destination:145`), et deux réglages de chronologie donnés d’affilée empêchent d’enregistrer la vue (`table-saved-views:168`). Les autres viennent des parcours (presse-papiers et appui long propres à Chromium, police de la machine, lecture trop tôt, réponses servies par le service worker) ou de la machine d’essai, sans carte graphique ni carte son.
 
+### Corrigé après `f71e6d64`
+
+- **Chronologie d’un tableau de cellules** : deux réglages donnés d’affilée n’empêchent plus d’enregistrer la vue. Test ajouté.
+- **Raccourci donné juste après une action** : il part du dernier état confirmé, même pas encore affiché, au lieu d’être refusé. Si un autre membre vient de changer quelque chose, la touche attend l’affichage. Deux tests ajoutés.
+- **Fermeture d’une fenêtre** : le focus revient au tableau dans le même geste, sans refermer un menu ouvert entre-temps. Même méthode que l’intégration, étendue à trois autres fenêtres.
+- **Barre d’objet** : une commande choisie pendant une annulation attend la réponse au lieu d’être refusée.
+- **Parcours Firefox et WebKit** : corrigés sans retirer de vérification. Presse-papiers par le clavier réel, appui long par un pointeur simulé, attente de l’état affiché.
+
 ### Écarts
 
 - Pas essayé : un vrai cluster OpenShift, un vrai Safari, un vrai téléphone, 120 personnes à la fois sur ce commit.
 - Plusieurs objets déplacés avec les flèches : une annulation par objet, comme dans `856a63a`.
 - Le guide a été écrit après `f71e6d64` : il est dans le paquet, pas dans les fichiers de ce commit.
+- Un cas du raccourci n’a pas de test, car il demande une touche entre un refus du serveur et l’image suivante : la modification refusée cachait celle d’un autre membre. Trouvé à la relecture, corrigé par prudence.
 
 ### Décisions prises en autonomie
 
@@ -46,8 +55,15 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 | Pas de branche `codex/canevif-essai-f71e6d6` | La créer, comme pour les préversions précédentes | Cette session n’a le droit de pousser que sur `codex/canevif-suite-v3`, qui contient déjà le commit | Créer la branche sur ce commit, à tout moment |
 | Remettre les fichiers au propriétaire dans l’application | Attendre la mise en ligne | GitHub refuse la publication ici, et le guide part des fichiers | Sans objet |
 | Ajouter au guide quatre défauts trouvés dans ce lot, après les dix de l’audit | N’écrire que les dix | Un `Ctrl+Z` ignoré ou une vue bloquée se remarque pendant l’essai | Retirer ces lignes de « Défauts connus » |
+| Un seul rattrapage de l’affichage au clavier (`catchUp`, `src/App.tsx`) | Corriger chaque commande | Toutes les commandes au clavier avaient le même défaut ; le lot 24 reprend le sujet entier | Retirer l’effet `catchUp` |
+| Mesure de fluidité de 600 objets à l’échelle 1 | Garder l’écran double de WebKit | Sans carte graphique, une page vide de cette taille dépasse déjà le seuil. Le seuil reste à 100 ms | Retirer `deviceScaleFactor: 1` dans `area-content` |
+| Son du minuteur simulé sous Firefox | Ne pas jouer ce parcours | Firefox n’ouvre jamais le son sur une machine sans carte son | Retirer la simulation dans `workshop-live-timer` |
 
 ### Reste à faire
 
-- Mettre la préversion en ligne : étiquette `recette-canevif-f71e6d6` sur `f71e6d64`, les quatre fichiers, case « pre-release ».
-- Pousser les corrections Firefox et WebKit déjà prêtes, puis obtenir une passe verte sur les trois moteurs.
+- **Mettre la préversion en ligne** : par le propriétaire, avec le lien prérempli de la session du lot. Étiquette `recette-canevif-f71e6d6` sur `f71e6d64`, quatre fichiers, case « pre-release ».
+- **« Vider le contenu » refusé après un déplacement** (trouvé à la relecture, reproduit le 22 décembre) : déplacer un post-it, puis `Ctrl+Retour arrière` ; le message dit que la sélection a changé. Un déplacement seul ne publie pas de nouvelle scène : `scene.observedRevision` reste en retard, et le serveur refuse. À corriger sans perdre la protection contre le changement d’un autre membre, que `peerDirty` permet de reconnaître. Les autres commandes qui envoient `scene.observedRevision`, une trentaine d’endroits dans `src/App.tsx`, sont à vérifier en même temps.
+- **Focus rendu à l’image suivante**, encore à deux endroits : sélecteur de réactions et `FrameParentControl`. Un menu ouvert entre-temps peut se refermer.
+- Passe verte sur les trois moteurs : reprise par l’intégration.
+
+**Refaire une préversion** : `scripts/agent/preversion.sh <commit> <dossier neuf> <contrôles.md>` construit l’image, le SBOM, le guide et les empreintes. Il ne publie rien ; son en-tête dit quoi préparer.
