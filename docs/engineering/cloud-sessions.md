@@ -50,7 +50,7 @@ Une préversion sert à la recette du propriétaire : la publier souvent, avec s
 
 Consigne du propriétaire, 22 décembre 2026 : à 95 % du quota de la semaine, mettre le travail en pause proprement, sans rien perdre. Il fait lui-même la réinitialisation.
 
-1. La session parente lit le pourcentage (`list_events` sur elle-même, `kinds: ["rate_limit_event"]`, champ `unifiedWindows.seven_day.utilization`) et envoie « PAUSE » à 93 %.
+1. La session parente lit le pourcentage (`list_events` sur elle-même, `kinds: ["rate_limit_event"]`, champ `unifiedWindows.seven_day.utilization`) et envoie « PAUSE » à 93 %. Ce message est le seul signal : l’avertissement automatique affiché au-dessus de 75 % n’arrête rien.
 2. Chaque sous-session, en dix minutes au plus : arrête tests, tâches de fond, sous-agents et rappels ; pousse ce qui compile et passe ses tests ; range le reste, fichiers nouveaux compris, dans `docs/plans/pause/lot-NN.patch`, vérifié par `git apply --check` ; écrit une section « Reprise » dans sa fiche ; envoie une ligne avec le commit et termine.
 3. La session parente vérifie sur GitHub que tout est arrivé et que plus rien ne tourne, puis prévient le propriétaire.
 4. À « REPRISE » : repartir de la branche à jour, appliquer le correctif, le supprimer dans le même commit, continuer. Sept sessions au plus, les plus proches de la fin d’abord.
