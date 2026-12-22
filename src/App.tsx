@@ -82,6 +82,7 @@ import BoardOwnership from './BoardOwnership';
 import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from './BoardContextMenu';
 import BoardReactions, { reactionChoices, ReactionsPicker } from './BoardReactions';
 import StickyNoteReactions, { StickyReactionPicker } from './StickyNoteReactions';
+import StickyReactionNames, { type StickyReactionNamesHandle } from './StickyReactionNames';
 import { growText } from './text-resize';
 import { useStickyReactionCounts } from './use-sticky-reaction-counts';
 import { SyncedCopyForm, supportsSyncedCopy, syncedCopyClipboardText, syncedCopyLinkFromClipboard, useSyncedBoardCopies, type SyncedCopyAttempt } from './BoardSyncedCopies';
@@ -200,7 +201,7 @@ import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroup
 import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, detachExternalLinks, recreateObjects, matchesClipboardScene,
   readClipboardScene, selectionPlainText, writeClipboardScene, type ClipboardScene } from './clipboard';
 import { largestImage } from './board-export/largest-image';
-import { objectsOutsidePages, outsidePagesText } from './export-coverage';
+import { laidOverText, linkedCopiesText, objectsLaidOver, objectsOutsideBranches, objectsOutsidePages, outsidePagesText } from './export-coverage';
 import { connectionEndpoints, connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { lineEndPatch, type LineEdge } from './line-end';
 import { sideMiddle } from './connector-route';
@@ -240,7 +241,7 @@ import { isSelectionLockTarget, stickyLockBatchLimit, type StickyLockBatchInput,
 import type { StickyUnlockAllInput, StickyUnlockAllPreview, StickyUnlockAllReceipt } from '../server/sticky-unlock-all.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
-import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, CanvasPlacementSurface, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyTypographyField, Tool, User } from './model';
+import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, CanvasPlacementSurface, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyReactionHover, StickyTypographyField, Tool, User } from './model';
 import { applyBoardObjectPatch, connectionStyleFields, stickyStyleFields, type ConnectionStyleWitness, type StickyStyleWitness } from './model';
 import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCommentPin, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasSelectionFocusRequest, CanvasTextLinkRange, FrameDropGuard,
   TableIndependentCopyCommand, TableIndependentCopyReceipt, TableIndependentCopyGroupCommand, TableIndependentCopyGroupReceipt } from './model';
@@ -3820,6 +3821,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [allowVisitorContribution, setAllowVisitorContribution] = useState(initialSnapshot.visitorContribution === true);
   const [allowVisitorNoteComments, setAllowVisitorNoteComments] = useState(initialSnapshot.visitorNoteComments === true);
   const [stickyReactionsAvailable, setStickyReactionsAvailable] = useState(false);
+  const [stickyReactionNamesAvailable, setStickyReactionNamesAvailable] = useState(false);
   const [stickyReactionCountsAvailable, setStickyReactionCountsAvailable] = useState(false);
   const [stickyReactionToggleAvailable, setStickyReactionToggleAvailable] = useState(false);
   const [stickyReactionTarget, setStickyReactionTarget] = useState<{ id: string; observedRevision: number; origin?: HTMLButtonElement }>();
@@ -5254,7 +5256,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         presentationOutlineParagraphs: '1', presentationOutlineFrames: '1',
         presentationOutlineFocus: '1',
         presentationOutlineParagraphFocus: '1', presentationOutlineFrameFocus: '1', presentationOutlineFrameVeil: '1',
-        stickyReactions: '1', stickyReactionCounts: '1', noteEditors: '1', nativeObjectEditors: '1', nativeObjectInformation: '1', objectActivity: '1',
+        stickyReactions: '1', stickyReactionNames: '1', stickyReactionCounts: '1', noteEditors: '1', nativeObjectEditors: '1', nativeObjectInformation: '1', objectActivity: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
       const connection = new WebSocket(`${protocol}//${window.location.host}/api/boards/${encodeURIComponent(initialBoard.id)}/live?${liveQuery}`);
@@ -6088,6 +6090,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setAllowVisitorContribution(data.visitorContribution === true);
             setAllowVisitorNoteComments(data.visitorNoteComments === true);
             setStickyReactionsAvailable(data.stickyReactions === true);
+            setStickyReactionNamesAvailable(data.stickyReactionNames === true);
             setStickyReactionCountsAvailable(data.stickyReactionCounts === true);
             setStickyReactionToggleAvailable(data.stickyReactionToggle === true);
             setAllowLiveBoardEmbeds(Boolean(data.liveBoardEmbeds));
@@ -11977,6 +11980,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     try {
       const output = captureVisualExport();
       output.download(await renderBoardImage(objects, scene.richTextFormats, objects, undefined, output.textBackgroundsFor(objects)), `${board.name}.png`);
+      reportExport();
     }
     catch (error) { setNotice(errorText(error)); }
   }
@@ -12035,6 +12039,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const output = captureVisualExport();
       const { renderRichBoardSvg } = await import('./board-svg');
       output.download(await renderRichBoardSvg(objects, { textBackgrounds: output.textBackgroundsFor(objects) }, scene.richTextFormats), `${board.name}.svg`);
+      reportExport();
     } catch (error) { setNotice(errorText(error)); }
   }
 
@@ -12145,22 +12150,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const [module, sequence] = await Promise.all([
         import('./board-pdf'), byFrame && status === 'live' ? refreshSequence(AbortSignal.timeout(5000)) : presentationSequence,
       ]);
-      const renderPage: typeof canvasModule.renderBoardPage = (page, area, referenceScene) =>
-        canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area));
+      const renderPage: Parameters<typeof module.renderBoardPdf>[2] = (page, area, referenceScene, side) =>
+        canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area), side);
       if (!byFrame) {
         output.download(await module.renderBoardPdf(objects, canvasModule.boardExportArea(objects), renderPage), `${board.name}.pdf`);
+        reportExport();
         return;
       }
       const order = sequence ? orderedPresentationFrames(presentationFrames, sequence) : undefined;
       output.download(await module.renderFramesPdf(objects, renderPage, order), `${board.name}-zones.pdf`);
-      reportOutsideFrames(module.framePages(objects, order));
+      reportExport(objectsOutsidePages(objects, module.framePages(objects, order)).length);
     } catch (error) { setNotice(errorText(error)); }
     finally { setExportingPdf(false); }
   }
 
-  function reportOutsideFrames(pages: readonly BoardObject[]) {
-    const missing = objectsOutsidePages(objects, pages).length;
-    if (missing) setNotice(`Zones exportées : ${outsidePagesText(missing)} L’export du tableau entier contient tout.`);
+  /** Dit ce qu’un fichier ne contient pas : objets hors des zones, contenu des copies liées. */
+  function reportExport(missing = 0) {
+    const linked = objects.filter(object => linkedCopyIds.has(object.id)).length;
+    const parts = [missing > 0 && `Zones exportées : ${outsidePagesText(missing)} L’export du tableau entier contient tout.`,
+      linked > 0 && linkedCopiesText(linked)].filter(Boolean);
+    if (parts.length) setNotice(parts.join(' '));
   }
 
   async function exportSelectedFrames(frames: BoardObject[]) {
@@ -12169,10 +12178,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     try {
       const output = captureVisualExport();
       const { renderSelectedFramesPdf } = await import('./board-pdf');
-      const pdf = await renderSelectedFramesPdf(objects, frames, (page, area, referenceScene) => {
-        return canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area));
+      const pdf = await renderSelectedFramesPdf(objects, frames, (page, area, referenceScene, side) => {
+        return canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area), side);
       });
       output.download(pdf, `${board.name}-zones.pdf`);
+      const laidOver = objectsLaidOver(objects, frames).length;
+      if (laidOver) setNotice(laidOverText(laidOver));
     } catch (error) { setNotice(errorText(error)); }
     finally { setExportingPdf(false); }
   }
@@ -12240,7 +12251,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         assertEditableAccess();
         requireConfirmedFormats();
         downloadBoardContent(epoch, file, board.name + '-modifiable.pptx');
-        reportOutsideFrames(orderedPresentationFrames(snapshot.objects, snapshot.sequence));
+        reportExport(objectsOutsideBranches(objects, orderedPresentationFrames(snapshot.objects, snapshot.sequence)).length);
         return;
       }
       const output = captureVisualExport();
@@ -12267,7 +12278,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const file = await module.renderBoardPresentationPptx(slides, controller.signal);
       controller.signal.throwIfAborted();
       output.download(file, `${board.name}${byFrame ? '-zones' : ''}.pptx`);
-      if (byFrame) reportOutsideFrames(frames);
+      reportExport(byFrame ? objectsOutsidePages(objects, frames).length : 0);
     } catch (error) { if (!controller.signal.aborted) setNotice(errorText(error)); }
     finally {
       if (pptxExport.current === controller) {
@@ -13610,7 +13621,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         `/boards/${encodeURIComponent(board.id)}/sticky-reactions/${encodeURIComponent(objectId)}`, 'PATCH', { kind, observedRevision },
         AbortSignal.any([requestScope.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': user.id });
       if (!requestScope.signal.aborted && socket.current === directReactionConnection && checkOrganizationProof.current()) {
-        setNotice(present ? 'Votre réaction a été ajoutée.' : 'Votre réaction a été retirée.');
+        setNotice(!present ? 'Votre réaction a été retirée.' : stickyReactionNamesAvailable
+          ? 'Votre réaction a été ajoutée. Les membres du tableau peuvent voir qui a réagi.' : 'Votre réaction a été ajoutée.');
       }
     } catch (error) {
       if (!requestScope.signal.aborted && socket.current === directReactionConnection && checkOrganizationProof.current()) {
@@ -13620,10 +13632,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } finally {
       if (reactionToggle.current?.controller === requestScope) reactionToggle.current = null;
     }
-  }, [board.id, directReactionConnection, linkedCopyIds, logoutPending, sync, user.id]);
+  }, [board.id, directReactionConnection, linkedCopyIds, logoutPending, stickyReactionNamesAvailable, sync, user.id]);
   const stickyReactionAction = useMemo(() => directReactionConnection && scene.observedRevision !== undefined
     ? { activate: toggleStickyReaction, observedRevision: scene.observedRevision } : undefined,
   [directReactionConnection, scene.observedRevision, toggleStickyReaction]);
+  const reactionNamesBubble = useRef<StickyReactionNamesHandle>(null);
+  const reactionNamesReadable = stickyReactionNamesAvailable && stickyReactionConnection && contextMenuEnabled && !activeStickyReactions;
+  const stickyReactionNames = useMemo(() => reactionNamesReadable && scene.observedRevision !== undefined
+    ? { show: (target: StickyReactionHover | null) => reactionNamesBubble.current?.show(target), observedRevision: scene.observedRevision } : undefined,
+  [reactionNamesReadable, scene.observedRevision]);
   useLayoutEffect(() => { stickyReactionPanelId.current = activeStickyReactions?.id; }, [activeStickyReactions]);
   useEffect(() => {
     if (stickyReactionTarget && !activeStickyReactions) setStickyReactionTarget(undefined);
@@ -16145,13 +16162,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const origin = boardOptionsButton.current;
     const exportBusy = exportingPdf || exportingPptx;
     const outsideFrames = canReplicateContent && hasFrames ? objectsOutsidePages(objects, slideFrames).length : 0;
+    const outsideEditable = canExportEditablePowerPoint ? objectsOutsideBranches(objects, slideFrames).length : 0;
+    const linkedCopies = objects.filter(object => linkedCopyIds.has(object.id)).length;
+    const exportNote = [outsideFrames > 0 && `Par zone : ${outsidePagesText(outsideFrames)}`,
+      outsideEditable > outsideFrames && `Version modifiable : ${outsidePagesText(outsideEditable)}`,
+      linkedCopies > 0 && linkedCopiesText(linkedCopies)].filter(Boolean).join(' ');
     return [
       [{ label: 'Rechercher dans le tableau', icon: <Search size={16}/>, shortcut: 'Ctrl+F', run: () => openOutline('search') }],
       [
         { label: 'Nouveau tableau', icon: <SquarePlus size={16}/>, opensDialog: true, run: () => setDialog('create') },
         boardOwner && { label: 'Dupliquer', icon: <CopyPlus size={16}/>, run: () => void duplicateBoard() },
         (canReplicateContent || organizationBoard) && { label: 'Exporter', icon: <Download size={16}/>,
-          note: canReplicateContent ? outsideFrames > 0 && `Par zone : ${outsidePagesText(outsideFrames)}` : status === 'live' ? 'Exports réservés au propriétaire du tableau.'
+          note: canReplicateContent ? exportNote : status === 'live' ? 'Exports réservés au propriétaire du tableau.'
             : 'Reconnectez-vous pour vérifier vos droits d’export.',
           items: canReplicateContent ? [
             [
@@ -16604,6 +16626,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onExitCanvasOnly={canvasOnlyActive ? leaveCanvasOnly : undefined}
           stickyReactionCounts={stickyReactionCounts}
           stickyReactionAction={stickyReactionAction}
+          stickyReactionNames={stickyReactionNames}
           voting={voting.joined && voting.round ? { press: voting.press, accepts: object => acceptsVote(voting.round!, object) } : undefined}
           voteMarks={voteMarks}
           world={privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit}/>}
@@ -17656,10 +17679,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <MemberVisitorNoteComments key={visitorCommentObjectId} boardId={board.id} accountId={user.id} objectId={visitorCommentObjectId}
         connection={status === 'live' && sync.ready && socket.current?.readyState === WebSocket.OPEN ? socket.current : null}/>
     </Dialog>}
+    {reactionNamesReadable && <StickyReactionNames key={`${board.id}/${user.id}/${board.role}`} ref={reactionNamesBubble} boardId={board.id} accountId={user.id}
+      counts={stickyReactionCounts} request={request}/>}
     {activeStickyReactions && stickyReactionConnection && (activeStickyReactions.origin
       ? <StickyReactionPicker key={`${board.id}/${user.id}/${board.role}/${activeStickyReactions.id}`} boardId={board.id} accountId={user.id}
           objectId={activeStickyReactions.id} observedRevision={activeStickyReactions.observedRevision} request={request} connection={stickyReactionConnection}
-          toggleCurrent={stickyReactionToggleAvailable} anchor={activeStickyReactions.origin} close={restoreFocus => {
+          toggleCurrent={stickyReactionToggleAvailable} named={stickyReactionNamesAvailable} anchor={activeStickyReactions.origin} close={restoreFocus => {
             setStickyReactionTarget(undefined);
             if (restoreFocus) requestAnimationFrame(() => {
               const origin = activeStickyReactions.origin;
@@ -17673,7 +17698,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }}>
           <StickyNoteReactions key={`${board.id}/${user.id}/${board.role}/${activeStickyReactions.id}`} boardId={board.id} accountId={user.id}
             objectId={activeStickyReactions.id} observedRevision={activeStickyReactions.observedRevision} request={request} connection={stickyReactionConnection}
-            toggleCurrent={stickyReactionToggleAvailable}/>
+            toggleCurrent={stickyReactionToggleAvailable} named={stickyReactionNamesAvailable}/>
         </Dialog>)}
     {dialog === 'comment-preferences' && !loggingOut && <Dialog title="Notifications du tableau" icon="bell" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {CommentPreferences ? <CommentPreferences key={`${board.id}/${user.id}`} boardId={board.id} accountId={user.id} revision={commentFollowsRevision} request={request}/>
