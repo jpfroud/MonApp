@@ -5,7 +5,7 @@
 
 **Lot 02.** Passe complète Chromium lancée par sa sous-session sur `347a366`. **Lot 04.** Commencé ; la publication attend ce résultat.
 
-**Question ouverte au propriétaire.** Effacer ou publier, à la révélation, les notes privées d’un compte suspendu par l’annuaire pendant la manche (publiées aujourd’hui).
+**Décision du propriétaire, 22 décembre.** Les notes privées d’un compte suspendu par l’annuaire pendant la manche ne sont pas effacées : elles restent publiées à la révélation, comme aujourd’hui.
 
 ## 22 décembre 2026, 16 h 10 UTC · Lots 02 et 07 en clôture
 
