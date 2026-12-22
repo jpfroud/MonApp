@@ -2,10 +2,13 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { reactionChoices } from './BoardReactions';
 import type { ApiRequest, ReactionKind } from './model';
-import { reactionNames, type StickyReaction } from './sticky-reaction-names';
+import { ReactionPeople } from './StickyReactionNames';
+import type { StickyReaction } from './sticky-reaction-names';
 import './sticky-note-reactions.css';
 
-type State = { createdRevision: number; writable: boolean; reactions: StickyReaction[] };
+type State = { createdRevision: number; writable: boolean; reactions: StickyReaction[];
+  /** Post-it révélé sans auteur : les nombres seulement. */
+  namesHidden?: boolean };
 type Props = {
   boardId: string;
   accountId: string;
@@ -85,7 +88,7 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
 
   const people = reactionChoices.flatMap(({ kind, emoji }) => {
     const reaction = named && state?.reactions.find(item => item.kind === kind);
-    return reaction && reaction.names ? [{ kind, emoji, id: `${id}-${kind}`, names: reactionNames(reaction, compact ? 4 : undefined) }] : [];
+    return reaction && reaction.names ? [{ kind, emoji, id: `${id}-${kind}`, names: <ReactionPeople reaction={reaction} shown={compact ? 4 : undefined}/> }] : [];
   });
   const count = state?.reactions.reduce((total, item) => total + item.count, 0) ?? 0;
   return <>
@@ -112,7 +115,8 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
       </ul>
       {compact && people.length > 0 ? <div className="sticky-note-reactions__people">
         {people.map(({ kind, emoji, id: rowId, names }) => <p key={kind}><span aria-hidden="true">{emoji}</span> <span id={rowId}>{names}</span></p>)}
-      </div> : named && state.writable && <p className="sticky-note-reactions__names">Les membres du tableau voient qui a réagi.</p>}
+      </div> : named && state.writable && !state.namesHidden && <p className="sticky-note-reactions__names">Les membres du tableau voient qui a réagi.</p>}
+      {state.namesHidden && <p className="sticky-note-reactions__names">Post-it sans auteur : les noms restent cachés.</p>}
     </>}
   </>;
 }

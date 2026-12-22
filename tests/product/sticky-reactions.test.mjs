@@ -155,24 +155,31 @@ test('members read who reacted on demand, in a bounded list, and never during a 
   assert.equal((await read(f.outsider)).status, 404);
   assert.equal((await read(null)).status, 401);
   assert.equal((await read(f.owner, '&names=1', { 'X-MonApp-Account': f.viewer.id })).status, 403);
-  for (const query of ['&names=0', '&names=1&names=1', '&names=1&all=1']) assert.equal((await read(f.owner, query)).status, 400, query);
+  for (const query of ['&names=0', '&names=Jo', '&names=1&names=1', '&names=1&all=1']) assert.equal((await read(f.owner, query)).status, 400, query);
 
+  assert.deepEqual((await read(f.viewer, '&names=approve')).data.reactions, [{ kind: 'approve', count: 2, mine: false, names: ['Jo', 'Lou'] }]);
+  assert.deepEqual((await read(f.viewer, '&names=love')).data.reactions, []);
+
+  const boardId = f.board.split('/').at(-1);
   const db = new DatabaseSync(f.db.path);
   try {
-    const boardId = f.board.split('/').at(-1);
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(f.owner.id);
     const columns = Object.keys(user);
     const add = db.prepare(`INSERT INTO users (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`);
+    const join = db.prepare('INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, ?)');
     const react = db.prepare(`INSERT INTO board_sticky_reactions (board_id, object_id, created_revision, user_id, kind) VALUES (?, ?, ?, ?, 'love')`);
     for (let index = 10; index < 35; index++) {
       const id = randomUUID();
       add.run(...columns.map(key => key === 'id' ? id : key === 'name' ? `Membre ${index}` : key === 'email' ? `membre-${index}@example.test` : user[key]));
+      // La première personne a quitté le tableau, la deuxième ne peut plus réagir : comptées, plus nommées.
+      if (index !== 10) join.run(boardId, id, index === 11 ? 'viewer' : 'commenter');
       react.run(boardId, f.note.id, createdRevision, id);
     }
   } finally { db.close(); }
   const love = (await read(f.owner)).data.reactions.find(({ kind }) => kind === 'love');
   assert.equal(love.count, 25);
-  assert.deepEqual(love.names, Array.from({ length: 20 }, (_, index) => `Membre ${index + 10}`));
+  assert.deepEqual(love.names, Array.from({ length: 20 }, (_, index) => `Membre ${index + 12}`));
+  assert.deepEqual((await read(f.owner, '&names=love')).data.reactions, [love]);
 
   assert.equal((await f.open(f.viewer, true, false, true)).snapshot.stickyReactionNames, true);
   assert.equal((await f.open(f.viewer)).snapshot.stickyReactionNames, undefined);

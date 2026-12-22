@@ -742,6 +742,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
   organizationSsoProfile, organizationSsoNow, allowOrganizationSsoPolicySlice = false,
   discoveryScanExecutor, organizationSsoRuntime = false, rolling = false, mindMapBranchStyles = false, stickyClearReactionBatchesEnabled = false,
+  stickyReactionNames = true,
 } = {}) {
   if (allowOrganizationSsoPolicySlice && process.env.NODE_ENV !== 'test') throw new Error('SSO policy slice requires an isolated test');
   if (organizationSsoRuntime && (dbPath === ':memory:' || !existsSync(dbPath))) {
@@ -4713,7 +4714,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
-  const stickyReactions = createStickyReactions(db);
+  const stickyReactions = createStickyReactions(db, { namesAvailable: stickyReactionNames });
   const objectActivity = createObjectActivityReader(db);
 
   function canReceiveStickyReactions(board) {
@@ -5918,6 +5919,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     visitorLinks,
     canReceiveStickyReactions,
     stickyReactions: {
+      namesAvailable: stickyReactions.namesAvailable,
       readView(boardId, userId, principal, objectIds, observedRevision) {
         return transaction(() => {
           requireCurrentSession(userId, principal.sessionHash, Date.now());

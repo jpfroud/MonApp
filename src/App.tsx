@@ -13459,7 +13459,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         `/boards/${encodeURIComponent(board.id)}/sticky-reactions/${encodeURIComponent(objectId)}`, 'PATCH', { kind, observedRevision },
         AbortSignal.any([requestScope.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': user.id });
       if (!requestScope.signal.aborted && socket.current === directReactionConnection && checkOrganizationProof.current()) {
-        setNotice(present ? 'Votre réaction a été ajoutée.' : 'Votre réaction a été retirée.');
+        setNotice(!present ? 'Votre réaction a été retirée.' : stickyReactionNamesAvailable
+          ? 'Votre réaction a été ajoutée. Les membres du tableau peuvent voir qui a réagi.' : 'Votre réaction a été ajoutée.');
       }
     } catch (error) {
       if (!requestScope.signal.aborted && socket.current === directReactionConnection && checkOrganizationProof.current()) {
@@ -13469,7 +13470,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } finally {
       if (reactionToggle.current?.controller === requestScope) reactionToggle.current = null;
     }
-  }, [board.id, directReactionConnection, linkedCopyIds, logoutPending, sync, user.id]);
+  }, [board.id, directReactionConnection, linkedCopyIds, logoutPending, stickyReactionNamesAvailable, sync, user.id]);
   const stickyReactionAction = useMemo(() => directReactionConnection && scene.observedRevision !== undefined
     ? { activate: toggleStickyReaction, observedRevision: scene.observedRevision } : undefined,
   [directReactionConnection, scene.observedRevision, toggleStickyReaction]);
@@ -17435,7 +17436,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <MemberVisitorNoteComments key={visitorCommentObjectId} boardId={board.id} accountId={user.id} objectId={visitorCommentObjectId}
         connection={status === 'live' && sync.ready && socket.current?.readyState === WebSocket.OPEN ? socket.current : null}/>
     </Dialog>}
-    {reactionNamesReadable && <StickyReactionNames key={`${board.id}/${user.id}/${board.role}`} ref={reactionNamesBubble} boardId={board.id} accountId={user.id} request={request}/>}
+    {reactionNamesReadable && <StickyReactionNames key={`${board.id}/${user.id}/${board.role}`} ref={reactionNamesBubble} boardId={board.id} accountId={user.id}
+      counts={stickyReactionCounts} request={request}/>}
     {activeStickyReactions && stickyReactionConnection && (activeStickyReactions.origin
       ? <StickyReactionPicker key={`${board.id}/${user.id}/${board.role}/${activeStickyReactions.id}`} boardId={board.id} accountId={user.id}
           objectId={activeStickyReactions.id} observedRevision={activeStickyReactions.observedRevision} request={request} connection={stickyReactionConnection}
