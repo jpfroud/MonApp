@@ -13,6 +13,9 @@ export function noteEditorName(editor: NoteEditor | undefined) {
 /** Attente avant de relire après des échecs : 2 s, puis le double, jusqu’à 30 s. */
 const retryPause = (failures: number) => Math.min(1_000 * 2 ** failures, 30_000);
 
+/** Une longue lecture se paie d’une longue attente : sur un grand tableau qui change sans cesse, relire prend au plus un cinquième du temps. */
+const restAfter = (duration: number) => Math.min(4 * duration, 5_000);
+
 /** `pause` : attente avant de relire après une modification, en millisecondes. */
 export function useNoteLastEditors(scope: string | undefined,
   load: (signal: AbortSignal) => Promise<NoteEditorSnapshot>, authorized: () => boolean, pause = 140) {
@@ -36,9 +39,10 @@ export function useNoteLastEditors(scope: string | undefined,
     let requested = 0;
     let completed = -1;
     let failures = 0;
+    let duration = 0;
     function schedule() {
       if ((required <= confirmed && requested === completed) || active || timer !== undefined || lifetime.signal.aborted) return;
-      timer = setTimeout(() => void read(), failures ? retryPause(failures) : requested === completed ? latestPause.current : 0);
+      timer = setTimeout(() => void read(), failures ? retryPause(failures) : requested === completed ? Math.max(latestPause.current, restAfter(duration)) : 0);
     }
     function unschedule() {
       clearTimeout(timer);
@@ -51,7 +55,9 @@ export function useNoteLastEditors(scope: string | undefined,
       const request = requested;
       try {
         if (!authorized()) throw new Error('Attribution suspendue.');
+        const started = performance.now();
         const result = await load(AbortSignal.any([lifetime.signal, AbortSignal.timeout(8_000)]));
+        duration = performance.now() - started;
         if (lifetime.signal.aborted) return;
         if (!authorized() || !Number.isSafeInteger(result.revision) || !Array.isArray(result.editors) || result.revision < attempted) {
           throw new Error('Attribution inutilisable.');
