@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const map = page => page.getByRole('group', { name: 'Mini-carte du tableau', exact: true });
 const toggle = page => page.getByRole('button', { name: 'Vue d’ensemble', exact: true });
@@ -32,6 +32,16 @@ async function openBoard(page, objects, viewport = { width: 1440, height: 900 })
   await toggle(page).click();
   await expect(map(page)).toBeVisible();
   return board.id;
+}
+
+/** Bords du tableau, posés par une autre page de la même personne. */
+async function bound(page, id, bounds) {
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
+  const bounded = await page.request.patch(`/api/boards/${id}/appearance/canvas-bounds`, {
+    headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds, draftScope },
+  });
+  expect(bounded.status()).toBe(200);
 }
 
 test.use({ reducedMotion: 'reduce', locale: 'fr-FR' });
@@ -96,11 +106,19 @@ test('an empty board, a lone note and a very distant one stay readable on the ma
   expect(near.x).toBeLessThan(0.2);
   expect(far.x).toBeGreaterThan(0.8);
 
-  await page.getByTestId('board-canvas').focus();
-  await page.keyboard.press('Control+a');
-  await page.keyboard.press('Delete');
+  const canvas = page.getByTestId('board-canvas');
+  await canvas.press('Alt+End');
+  await canvas.press('Delete');
   await expect.poll(async () => (await spot(page, pink, 30)).count).toBe(0);
-  expect((await spot(page, yellow, 30)).count).toBe(0);
+  // Seule, la note reprend toute la place : Origine y ramène la vue.
+  await map(page).press('Home');
+  await expect.poll(async () => (await spot(page, yellow, 30)).count).toBeGreaterThan(10 * near.count);
+  const alone = await spot(page, yellow, 30);
+  expect([alone.x, alone.y].map(at => Math.round(at * 10))).toEqual([5, 5]);
+
+  await canvas.press('Control+a');
+  await canvas.press('Delete');
+  await expect.poll(async () => (await spot(page, yellow, 30)).count).toBe(0);
   // Le cadre de la vue reste là, seul.
   expect((await spot(page, frame, 40)).count).toBeGreaterThan(40);
 });
@@ -110,11 +128,58 @@ test('the map shows the edges of a bounded board', async ({ page }) => {
   const corner = () => map(page).locator('canvas').evaluate(canvas => [...canvas.getContext('2d').getImageData(canvas.width / 2, 2, 1, 1).data].join());
   await expect.poll(async () => (await spot(page, yellow)).count).toBeGreaterThan(20);
   const open = await corner();
-  const { user } = await (await page.request.get('/api/auth/me')).json();
-  const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
-  const bounded = await page.request.patch(`/api/boards/${id}/appearance/canvas-bounds`, {
-    headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 12000, height: 3000 }, draftScope },
-  });
-  expect(bounded.status()).toBe(200);
+  await bound(page, id, { width: 12000, height: 3000 });
   await expect.poll(corner).not.toBe(open);
+});
+
+test('the map shows what the view can reach: neither a transparent object, nor one out of bounds', async ({ page }) => {
+  const id = await openBoard(page, [note(-400, 0, yellow), note(5000, 0, pink), { ...note(200, 0, green), opacity: 0 }]);
+  await expect.poll(async () => (await spot(page, pink, 30)).count).toBeGreaterThan(8);
+  expect((await spot(page, green, 30)).count).toBe(0);
+  await bound(page, id, { width: 3000, height: 2000 });
+  await expect.poll(async () => (await spot(page, pink, 30)).count).toBe(0);
+  expect((await spot(page, yellow, 30)).count).toBeGreaterThan(20);
+
+  const view = await showBoardOptionsGroup(page, 'Affichage');
+  await view.getByRole('button', { name: 'Voir hors limites', exact: true }).click();
+  await expect.poll(async () => (await spot(page, pink, 30)).count).toBeGreaterThan(8);
+  expect((await spot(page, green, 30)).count).toBe(0);
+});
+
+test('a linked copy takes the colour of its original, and a new diagram joins the open map', async ({ page }) => {
+  const id = await openBoard(page, [note(-500, 0, yellow)]);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const original = note(0, 0, pink);
+  const { board: source } = await (await page.request.post('/api/boards/import', { data: { name: 'Origine de la copie', objects: [original] } })).json();
+  const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
+  const copied = await page.request.post(`/api/boards/${id}/synced-copies`, { headers: { 'X-MonApp-Account': user.id }, data: {
+    id: randomUUID(), draftScope, sourceBoardId: source.id, sourceObjectId: original.id, x: 500, y: 0,
+  } });
+  expect(copied.status(), await copied.text()).toBe(201);
+  // Hors de la vue, un voile assombrit un peu les couleurs.
+  await expect.poll(async () => (await spot(page, pink, 30)).count, { timeout: 16_000 }).toBeGreaterThan(20);
+  expect((await spot(page, pink, 30)).x).toBeGreaterThan((await spot(page, yellow, 30)).x);
+
+  const title = 'Insérer un diagramme Mermaid';
+  const insertion = page.getByRole('dialog', { name: title, exact: true });
+  await (await showBoardOptionsGroup(page, 'Insérer et importer')).getByRole('button', { name: title, exact: true }).click();
+  await insertion.getByRole('textbox', { name: 'Source Mermaid', exact: true }).fill('flowchart LR\nA[Demande] --> B[Livraison]');
+  await insertion.getByRole('button', { name: 'Prévisualiser', exact: true }).click();
+  await insertion.getByRole('button', { name: 'Insérer le diagramme', exact: true }).click();
+  await expect(insertion).toHaveCount(0);
+  await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.length).toBe(5);
+  await expect(map(page)).toBeVisible();
+  await expect.poll(async () => (await spot(page, pink, 30)).count).toBeGreaterThan(8);
+});
+
+for (const count of [24, 2000]) test(`${count} objects are all drawn, and the map still leads the view`, async ({ page }) => {
+  const columns = count === 24 ? 6 : 50;
+  await openBoard(page, Array.from({ length: count }, (_, index) => note((index % columns) * 200, Math.floor(index / columns) * 200, index % columns < columns / 2 ? yellow : pink)));
+  await expect.poll(async () => (await spot(page, pink, 40)).count).toBeGreaterThan(300);
+  const [left, right] = [await spot(page, yellow, 40), await spot(page, pink, 40)];
+  expect(left.x).toBeLessThan(right.x);
+  expect(Math.min(left.count, right.count) / Math.max(left.count, right.count)).toBeGreaterThan(0.8);
+  const before = await spot(page, frame, 40);
+  await map(page).press('Shift+ArrowRight');
+  await expect.poll(async () => (await spot(page, frame, 40)).x).not.toBe(before.x);
 });
