@@ -5877,7 +5877,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (!supported) {
               const label = frame.text?.trim().slice(0, 160) || 'sans titre';
               throw new RequestError(409, 'editable_presentation_object', 'La zone « ' + label
-                + ' » ne peut pas être exporté en PowerPoint modifiable : un objet rattaché est incompatible.');
+                + ' » ne peut pas être exportée en PowerPoint modifiable : elle contient ' + (member.type === 'image' ? 'une image' : 'un objet')
+                + ' que ce format ne reprend pas. Choisissez « Exporter en PowerPoint ».');
             }
             add(statement.objectById.get(boardId, member.id));
           }

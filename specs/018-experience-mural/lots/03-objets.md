@@ -14,7 +14,7 @@
 
 ## Résultat
 
-**Lot livré, sauf la fin du point 7** (dernière section).
+**Lot livré.** La fin du point 7 a été faite avec le [lot 04](04-preversion.md) (dernière section).
 
 **Fait, point 1.** Fonctions pures dans `src/table-style.ts`, saisie dans `src/table-cells/`, barre dans `src/object-bar/TableControls.tsx`, dessin commun au tableau et au SVG (`layoutTable`).
 
@@ -72,8 +72,16 @@ Les 68 fichiers touchés par « zone », joués avant les points 3 à 7 : 238 r�
 
 **Relecture indépendante de la suite.** Quatre constats importants et trois conseils, tous corrigés. Le parcours écrit pour le premier a révélé un autre cas de texte perdu, corrigé aussi. Ces corrections n’ont pas été relues.
 
-**Reste à faire.**
+**Fin du point 7, avec le lot 04.** Regardés au navigateur : « Raccorder une extrémité », angle pendant la rotation, forme pivotée et sa saisie, double appui au doigt sur tablette et sur téléphone, points de connexion désactivés, image sans cadre, légende visible ou masquée, étiquettes de plusieurs notes, nœud de carte mentale, poignée de plusieurs objets, droit de commentaire, export SVG et export PowerPoint. Corrigés :
 
-1. Point 7, à regarder : « Raccorder une extrémité », angle pendant la rotation, forme pivotée, saisie au toucher, points de connexion désactivés, image sans cadre, rendu SVG, étiquettes de plusieurs notes, nœud de carte mentale, poignée de plusieurs objets, droit de commentaire.
-2. Parcours à adapter par le lot 02 : `sticky-batch` vise une commande disparue ; `sticky-tags-quick` aussi, d’après sa lecture (non rejoué) ; `property-color` vise l’ancienne palette. Les tests disent désormais « zone » et « Actions (Ctrl+/) ».
-3. `synced-table-projection`, `synced-table-edit` et un scénario de `board-synced-copies-rich` échouent sur « Lire la grille synchronisée », non comparés à la version précédente.
+- L’ancienne barre de texte n’apparaît plus pendant une ou deux images à chaque création de texte ou de post-it.
+- Carte mentale : ajouter un enfant ou un voisin, masquer ou afficher les enfants depuis la barre du nœud, sans ouvrir les propriétés.
+- « Format du texte » n’est plus marqué pour plusieurs post-it sans mise en forme. Une infobulle longue passe à la ligne.
+- PowerPoint modifiable : ce format ne reprend aucune image, avec ou sans légende. L’export est refusé, et le message le dit et propose « Exporter en PowerPoint », qui garde la légende visible.
+
+Parcours : `object-bar-creation` (3). Écarts gardés : pas de « + » autour d’un nœud ; `Tab` et `Entrée` créent un nœud pendant la saisie seulement, `Tab` mène à la barre quand le nœud est seulement choisi ; pas de disposition horizontale ou verticale.
+
+**Reste à faire, par le lot 02.**
+
+1. `sticky-batch` vise une commande disparue ; `sticky-tags-quick` aussi, d’après sa lecture (non rejoué) ; `property-color` vise l’ancienne palette. Les tests disent désormais « zone » et « Actions (Ctrl+/) ».
+2. `synced-table-projection`, `synced-table-edit` et un scénario de `board-synced-copies-rich` échouent sur « Lire la grille synchronisée », non comparés à la version précédente.

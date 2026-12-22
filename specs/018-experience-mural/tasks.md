@@ -8,8 +8,8 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 |---|---|---|---|---|
 | [01 Zones](lots/01-zones.md) | T25 | | – | livré, écarts dans la fiche |
 | [02 Parcours navigateur](lots/02-parcours-navigateur.md) | T27, T01 à T13 | | `high` | en cours |
-| [03 Objets](lots/03-objets.md) | T26 | 01 | – | livré, fin du point 7 reportée au lot 04 |
-| [04 Préversion](lots/04-preversion.md) | T24 | 01, 02, 03 | `high` | à faire |
+| [03 Objets](lots/03-objets.md) | T26 | 01 | – | livré, écarts dans la fiche |
+| [04 Préversion](lots/04-preversion.md) | T24 | 01, 02, 03 | `high` | en cours |
 | [05 Animation](lots/05-animation.md) | T14 | 01 | – | livré, écarts dans la fiche |
 | [06 Vote](lots/06-vote.md) | T15 | 05 | – | livré, écarts dans la fiche |
 | [07 Mode privé](lots/07-mode-prive.md) | T16 | 06 | – | livré, écarts dans la fiche |
@@ -42,7 +42,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T12 Sélection multiple : filtre, ranger, aligner, réglages communs
 - [ ] T13 Menus contextuels courts avec sous-menus
 - [x] T25 Zones : prendre, emporter, montrer, supprimer avec ou sans contenu
-- [ ] T26 Tableaux saisis en place, légendes d’image, étiquettes, bascule libre ou grille
+- [x] T26 Tableaux saisis en place, légendes d’image, étiquettes, bascule libre ou grille
 - [ ] T31 Fenêtre de collage illustrée, changer le collage, espacement à la souris, poignées de l’ensemble, taille automatique plafonnée
 - [ ] T28 Une couleur par étiquette, commune au tableau
 - [ ] T29 Quitter un tableau, plusieurs animateurs, une case par outil, son commun

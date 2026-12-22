@@ -107,7 +107,7 @@
   font-weight: 600;
   line-height: 1.25;
   letter-spacing: 0;
-  white-space: nowrap;
+  text-wrap: balance;
   pointer-events: none;
 }
 .board-actions > :nth-last-child(-n + 3) [data-tooltip]::after,
