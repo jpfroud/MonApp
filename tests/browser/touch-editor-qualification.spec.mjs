@@ -286,11 +286,12 @@ test('a phone tap keeps the inline text editor ready until the user leaves it', 
     await button(page.getByRole('group', { name: 'Ajouter du texte', exact: true }), 'Paragraphe').tap();
     const text = page.getByRole('textbox', { name: 'Texte de l’objet' });
     await expect(text).toBeFocused();
-    await text.fill('Bloc de texte tactile');
+    // Une seule ligne quelle que soit la police : deux lignes ajusteraient la hauteur dans une troisième écriture.
+    await text.fill('Bloc');
     await surface.tap({ position: { x: Math.round(box.width * 0.25), y: Math.round(box.height * 0.65) } });
     await expect(text).toHaveCount(0);
     await expect.poll(async () => (await fixture.snapshot()).objects.map(object => [object.type, object.text]))
-      .toEqual([['text', 'Bloc de texte tactile']]);
+      .toEqual([['text', 'Bloc']]);
     expect((await fixture.snapshot()).revision).toBe(2);
   } finally { await context.close(); }
 });
