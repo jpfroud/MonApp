@@ -105,6 +105,10 @@ test('texts stay with their board while the tab lives, for their account only; s
   assert.deepEqual([other.get('new'), unloadHeld()], [undefined, false], 'the next account finds nothing');
   forgetCommentDrafts('camille');
   assert.equal(keptCommentDrafts('noa', 'board-1'), other, 'a late cleanup only concerns its own account');
+  const second = keptCommentDrafts('noa', 'board-2');
+  other.set('edit:one', { text: 'Corrigé', original: '', mentions: [] });
+  forgetCommentDrafts('noa', 'board-1');
+  assert.deepEqual([unloadHeld(), keptCommentDrafts('noa', 'board-2')], [false, second], 'a board left for good only takes its own texts');
   forgetCommentDrafts('noa');
   assert.equal(guards.size, 0);
   assert.notEqual(keptCommentDrafts('noa', 'board-1'), other);

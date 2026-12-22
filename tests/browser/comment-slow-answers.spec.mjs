@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { answer, boardActions, bubble, button, card, field, message, panel, pin, pins, screenPoint, viewport, workshop } from './comment-support.mjs';
+import { answer, boardActions, bubble, button, card, field, message, panel, pin, pins, screenPoint, unloadHeld, viewport, workshop } from './comment-support.mjs';
 import { chooseAccountCommand } from './home-support.mjs';
 import { chooseContextCommand, commentOption, openBoardHistory } from './support.mjs';
 
@@ -15,9 +15,9 @@ async function slowAnswers(page) {
     window.fetch = async (input, init) => {
       if (!/\/comments(?:[/?]|$)/u.test(String(input)) || !init?.method || init.method === 'GET') return fetch(input, init);
       const wait = () => new Promise((deliver, lose) => network.late.push({ deliver, lose }));
+      if (network.mode === 'stalled') await wait();
       if (network.mode === 'offline') throw new TypeError('Réseau coupé');
       if (network.mode === 'refused') return Response.json({}, { status: 403 });
-      if (network.mode === 'stalled') await wait();
       if (init.method === 'POST') network.sent.push(JSON.parse(init.body));
       const response = await fetch(input, init);
       if (network.mode === 'held') await wait();
@@ -26,15 +26,16 @@ async function slowAnswers(page) {
     };
   });
   const set = mode => page.evaluate(value => { window.commentNetwork.mode = value; }, mode);
-  const end = way => page.evaluate(name => {
-    window.commentNetwork.mode = 'open';
+  const end = (way, mode = 'open') => page.evaluate(([name, next]) => {
+    window.commentNetwork.mode = next;
     for (const answer of window.commentNetwork.late.splice(0)) answer[name](new TypeError('Réponse perdue'));
-  }, way);
+  }, [way, mode]);
   return {
     hold: () => set('held'), stall: () => set('stalled'), cut: () => set('cut'), unplug: () => set('offline'), refuse: () => set('refused'), mend: () => set('open'),
     /** Attend autant d’écritures en suspens : avec `hold`, le serveur a déjà répondu ; avec `stall`, il n’a rien reçu. */
     held: count => expect.poll(() => page.evaluate(() => window.commentNetwork.late.length)).toBe(count),
-    deliver: () => end('deliver'), lose: () => end('lose'),
+    /** Laisse partir les écritures en suspens, avec le sort que ce mode leur réserve. */
+    deliver: mode => end('deliver', mode), lose: () => end('lose'),
     sent: () => page.evaluate(() => window.commentNetwork.sent),
   };
 }
@@ -60,9 +61,6 @@ async function liveLink(page) {
     },
   };
 }
-
-/** Vrai quand le navigateur demanderait de confirmer la fermeture de la page. */
-const unloadHeld = page => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 
 async function compose(page, at) {
   const point = await screenPoint(page, at);
@@ -258,6 +256,23 @@ test('fermer la carte pendant l’enregistrement d’une modification ne l’int
   await expect(message(card(page), 'Réserver les deux salles')).toBeVisible();
   await expect.poll(() => unloadHeld(page)).toBe(false);
   expect((await comments()).map(({ text }) => text)).toEqual(['Réserver les deux salles']);
+
+  // Enregistré, mais la réponse se perd : le texte arrive en direct, il ne reste rien à confirmer.
+  await (await commentOption(card(page), 'Modifier')).click();
+  await saveAndClose('Réserver tout l’étage');
+  await network.deliver('cut');
+  await expect.poll(async () => (await comments())[0].text).toBe('Réserver tout l’étage');
+  await expect.poll(() => unloadHeld(page)).toBe(false);
+
+  // Supprimer le message emporte la modification commencée.
+  await network.mend();
+  await revise();
+  await revision.fill('Réserver le jardin');
+  expect(await unloadHeld(page)).toBe(true);
+  await (await commentOption(card(page), 'Supprimer')).click();
+  await button(card(page), 'Confirmer la suppression').click();
+  await expect(pins(page)).toHaveCount(0);
+  expect(await unloadHeld(page)).toBe(false);
 });
 
 test('changer de tableau rend les textes au retour ; fermer la page ou se déconnecter prévient d’abord', async ({ page }) => {
@@ -269,19 +284,21 @@ test('changer de tableau rend les textes au retour ; fermer la page ou se décon
   await pin(page, thread).click();
   await answer(card(page)).fill('Je m’en occupe.');
   expect(await unloadHeld(page)).toBe(false);
-  await network.unplug();
+  await network.stall();
   await page.keyboard.press('Enter');
-  await expect(card(page).getByRole('alert')).toHaveText(unsure);
+  await network.held(1);
 
-  // L’accueil, puis le même tableau : la réponse attend dans son fil, avec son message.
+  // Refusée après le départ, la réponse attend dans son fil, avec son message.
   await button(page, 'Mes tableaux').click();
   await expect(page).toHaveURL(url => !url.searchParams.has('board'));
   await expect(page.getByTestId('board-canvas')).toHaveCount(0);
   expect(await unloadHeld(page)).toBe(true);
+  await network.deliver('refused');
   await page.locator('.board-card').filter({ hasText: 'Atelier produit' }).click();
   await pin(page, thread).click();
   await expect(answer(card(page))).toHaveValue('Je m’en occupe.');
   await expect(card(page).getByRole('alert')).toHaveText(unsure);
+  expect(await unloadHeld(page)).toBe(true);
   await network.mend();
   await button(card(page), 'Envoyer').click();
   await expect(message(card(page), 'Je m’en occupe.')).toBeVisible();

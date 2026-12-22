@@ -5334,8 +5334,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.objects.clear();
       presenterDrafts.current.clear();
       clearPending(state);
-      if (revoked) discardDrafts();
-      else {
+      if (revoked) {
+        discardDrafts();
+        forgetCommentDrafts(user.id, initialBoard.id);
+      } else {
         invalidateRichTextScope();
         discardConversion();
         discardConnectorStep();

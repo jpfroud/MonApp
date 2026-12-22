@@ -15,6 +15,8 @@ export const message = (scope, text) => scope.locator('.comment-message').filter
 export const boardActions = view => view.getByRole('menu', { name: 'Actions du tableau', exact: true });
 export const objectActions = view => view.getByRole('menu', { name: 'Actions de la sélection', exact: true });
 export const viewport = { width: 1280, height: 800 };
+/** Vrai quand le navigateur demanderait de confirmer la fermeture de la page. */
+export const unloadHeld = view => view.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 
 /** Un tableau avec un post-it et une zone vide, une personne qui l’anime, et les autres avec leur rôle. */
 export async function workshop(page, others = [], extra = []) {

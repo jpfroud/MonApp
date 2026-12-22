@@ -70,6 +70,13 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
   shownCard.current = card;
   // Tableau quitté : une réponse tardive ne prend plus le clavier.
   useEffect(() => () => { shownCard.current = null; }, []);
+  // Un message supprimé, ou qui porte déjà ce texte, n’a plus de modification à rendre.
+  useEffect(() => {
+    for (const { id, text, deletedAt } of comments) {
+      const draft = drafts.get(`edit:${id}`);
+      if (draft && (deletedAt || draft.text.trim() === text)) drafts.set(`edit:${id}`);
+    }
+  }, [comments, drafts]);
   const openings = useRef(0);
   const [cardElement, setCardElement] = useState<HTMLElement | null>(null);
   const [active, setActive] = useState<{ id: string; focus: boolean }>();
@@ -213,10 +220,8 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
       drafts.settle(name);
       return comment;
     } catch (failure) {
-      const refused = refusal(failure);
-      // Un renvoi refusé ne dit rien du premier envoi, resté sans réponse : le texte garde son identifiant.
-      drafts.restore(name, { text: written, mentions, ...((!refused || attempt === last) && { attempt }) });
-      throw new Error(refused ?? unconfirmed);
+      drafts.restore(name, { text: written, mentions, attempt });
+      throw new Error(refusal(failure) ?? unconfirmed);
     }
   }
 

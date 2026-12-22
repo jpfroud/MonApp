@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { button, card, message, panel, pin, pins, viewport, workshop } from './comment-support.mjs';
+import { button, card, message, panel, pin, pins, unloadHeld, viewport, workshop } from './comment-support.mjs';
 import { commentOption, openFacilitation } from './support.mjs';
 
 test.use({ viewport, reducedMotion: 'reduce' });
@@ -128,6 +128,14 @@ test('une fenêtre ou le mode privé ferment la carte sans perdre la modificatio
     await revise(card(other));
     await expect(revision(card(other))).toHaveValue('Deux idées par personne, au plus');
     await expect(card(other).locator('[data-unsaved]')).toHaveCount(0);
+
+    // Un accès perdu emporte le texte : plus rien ne pourrait l’enregistrer.
+    await revision(card(other)).fill('Une seule idée');
+    expect(await unloadHeld(other)).toBe(true);
+    const { user } = await (await other.request.get('/api/auth/me')).json();
+    expect((await other.request.delete(`${path}/membership`, { headers: { 'X-MonApp-Account': user.id } })).ok()).toBe(true);
+    await expect(other.getByText('Vous n’avez plus accès à ce tableau.', { exact: true })).toBeVisible();
+    expect(await unloadHeld(other)).toBe(false);
   } finally { await context.close(); }
 });
 

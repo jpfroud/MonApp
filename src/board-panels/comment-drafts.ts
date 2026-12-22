@@ -3,7 +3,7 @@ import type { CommentMention } from '../CommentMentionField';
 export interface CommentDraft {
   text: string;
   mentions: CommentMention[];
-  /** Envoi resté sans réponse : le même texte garde son identifiant, et le serveur ne l’écrit pas deux fois. */
+  /** Envoi qui n’a pas abouti : le même texte garde son identifiant, et le serveur ne l’écrit pas deux fois. */
   attempt?: { id: string; text: string };
   /** Texte d’avant, quand le brouillon modifie un message. */
   original?: string;
@@ -85,9 +85,10 @@ export function keptCommentDrafts(accountId: string, boardId: string) {
   return drafts;
 }
 
-/** Une session finie ne laisse rien à la personne suivante. */
-export function forgetCommentDrafts(accountId: string | undefined) {
+/** Une session finie ne laisse rien à la personne suivante, ni un tableau que l’on ne peut plus ouvrir. */
+export function forgetCommentDrafts(accountId: string | undefined, boardId?: string) {
   if (accountId !== owner) return;
+  if (boardId) { kept.delete(boardId); return; }
   owner = undefined;
   warned = false;
   kept.clear();
@@ -113,7 +114,7 @@ export function holdsRevision(within = '.comment-card') {
 /** Sans réponse claire, le texte revient avec ce message ; le renvoyer tel quel n’écrit pas un second commentaire. */
 export const unconfirmed = 'Envoi à confirmer. Réessayez pour vérifier le même commentaire.';
 
-/** Message d’un refus : le serveur n’a rien écrit. Sans réponse claire, on ne sait pas, et il n’y a pas de message. */
+/** Message d’un refus. Sans réponse claire, on ne sait pas si le serveur a écrit, et il n’y a pas de message. */
 export function refusal(failure: unknown) {
   return failure instanceof Error && 'status' in failure && Number(failure.status) < 500 ? failure.message : undefined;
 }
