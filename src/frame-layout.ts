@@ -311,6 +311,8 @@ export type AreaSceneOptions = {
   box?: (object: BoardObject) => Placement;
   /** Objets qui gardent leur place, comme les copies liées. */
   fixed?: (object: BoardObject) => boolean;
+  /** Une zone en grille posée dans une zone libre la suit, sans lui être rattachée ; dépend du serveur. */
+  carryGrids?: boolean;
   limit?: number;
 };
 
@@ -327,7 +329,7 @@ type AreaUnit = {
   eligible: boolean;
 };
 
-export type AreaScene = FrameIndex & { units: AreaUnit[]; unitOf: Map<string, AreaUnit>; frames: BoardObject[]; limit: number };
+export type AreaScene = FrameIndex & { units: AreaUnit[]; unitOf: Map<string, AreaUnit>; frames: BoardObject[]; grids: BoardObject[]; limit: number };
 export type AreaDrag = {
   scene: AreaScene;
   /** Tout ce qui se déplace, dans l’ordre du tableau. */
@@ -357,7 +359,7 @@ function united(boxes: readonly Placement[]): Placement | undefined {
 const surfaceOf = (box: Placement) => box.w * box.h;
 
 /** Relevé du tableau au début d’un geste de zone. */
-export function areaScene(objects: readonly BoardObject[], { box = rotatedShapeBounds, fixed = () => false, limit = areaMemberLimit }: AreaSceneOptions = {}): AreaScene {
+export function areaScene(objects: readonly BoardObject[], { box = rotatedShapeBounds, fixed = () => false, carryGrids = false, limit = areaMemberLimit }: AreaSceneOptions = {}): AreaScene {
   const index = frameIndex(objects);
   const groups = new Map<string, BoardObject[]>();
   const sources: BoardObject[][] = [];
@@ -388,7 +390,9 @@ export function areaScene(objects: readonly BoardObject[], { box = rotatedShapeB
   });
   const frames = objects.filter(object => object.type === 'frame' && !object.gridArea && !object.locked)
     .sort((a, b) => surfaceOf(a) - surfaceOf(b));
-  return { ...index, units, unitOf, frames, limit };
+  const settled = (object: BoardObject) => !object.locked && !fixed(object);
+  const grids = carryGrids ? objects.filter(object => object.gridArea && settled(object) && (index.children.get(object.id) ?? []).every(settled)) : [];
+  return { ...index, units, unitOf, frames, grids, limit };
 }
 
 /** Rattachements en cours d’essai, par-dessus ceux du tableau. */
@@ -549,6 +553,12 @@ export function prepareAreaDrag(scene: AreaScene, ids: readonly string[]): Frame
       layout.attach(unit, id);
       for (const member of unit.members) picked.set(member.id, id);
       add(unit);
+      populated = true;
+    }
+    for (const grid of scene.grids) {
+      if (moving.has(grid.id) || scene.frames.find(area => containsPlacement(area, grid)) !== frame) continue;
+      // La grille reste d’un seul tenant : ses post-it entrent avec elle, puis le parcours continue sur elle.
+      for (const object of [grid, ...scene.children.get(grid.id) ?? []]) add(scene.unitOf.get(object.id)!);
       populated = true;
     }
   }

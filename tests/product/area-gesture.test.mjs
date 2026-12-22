@@ -29,6 +29,20 @@ test('an area carries its content, nested areas and the free objects already on 
   assert.deepEqual(parents(resolveAreaDrag(gesture, 5000, 0, true)), {}, 'Ctrl keeps every current area');
 });
 
+test('a grid area resting on a moved area follows it with its notes, and never gets a parent', () => {
+  const grid = area('grid', 100, 100, 300, 300, { gridArea: { noteIds: ['n1'] } });
+  const child = (fields = {}) => note('n1', 120, 120, { frameParentId: 'grid', ...fields });
+  const objects = [area('zone', 0, 0, 1000, 800), grid, child(), note('over', 220, 220)];
+  const carried = (scene, ids = ['zone'], options = { carryGrids: true }) => moved(drag(scene, ids, options));
+  assert.deepEqual(carried(objects), ['grid', 'n1', 'over', 'zone']);
+  assert.deepEqual(parents(resolveAreaDrag(drag(objects, ['zone'], { carryGrids: true }), 5000, 0)), { over: 'zone' });
+  assert.deepEqual(carried(objects, ['zone'], {}), ['over', 'zone'], 'an older server moves the area alone');
+  assert.deepEqual(carried([...objects.slice(0, 2), child({ locked: true })]), ['zone'], 'a locked note keeps its grid in place');
+  assert.deepEqual(carried([area('zone', 0, 0, 350, 350), grid, child()]), ['zone'], 'a grid that sticks out stays');
+  assert.deepEqual(carried([area('outer', -100, -100, 2000, 2000), area('zone', 0, 0, 1000, 800, { frameParentId: 'outer' }), grid, child()], ['outer']),
+    ['grid', 'n1', 'outer', 'zone']);
+});
+
 test('a dropped selection enters the smallest open area and leaves it when it comes out', () => {
   const objects = [area('zone', 0, 0, 1000, 1000), area('small', 100, 100, 400, 400, { frameParentId: 'zone' }), area('locked', 600, 600, 300, 300, { locked: true }),
     area('grid', 600, 0, 300, 300, { gridArea: { noteIds: [] } }), note('a', 2000, 120), note('turned', 2200, 120, { rotation: 45, rotationActive: true })];

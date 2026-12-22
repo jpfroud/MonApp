@@ -1925,6 +1925,7 @@ interface SyncState {
   lineEndRelease: boolean;
   areaBatches: boolean;
   areaRemovals: boolean;
+  areaGrids: boolean;
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
   stickyFillBatches: boolean;
@@ -3809,7 +3810,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     objectShapeParagraphs: false,
     frameAppearance: false,
     mindMapBranchStyles: false,
-    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
+    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
     richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false, richDeleteBatches: false,
@@ -5100,6 +5101,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.frameObjectDropBatches = false;
         state.areaBatches = false;
         state.areaRemovals = false;
+        state.areaGrids = false;
         state.gridAreas = false;
         state.gridAreaNoteCreation = false;
         state.gridAreaRoundNotes = false;
@@ -5449,6 +5451,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.lineEndRelease = data.lineEndRelease === true;
             state.areaBatches = data.areaBatches === true;
             state.areaRemovals = data.areaRemovals === true;
+            state.areaGrids = data.areaGrids === true;
             state.connectorStepActions = data.connectorStepActions === true;
             state.stickyResizeBatches = data.stickyResizeBatches === true;
             state.stickyFillBatches = data.stickyFillBatches === true;
@@ -6148,7 +6151,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [sync]);
 
   const currentAreaScene = useCallback((objects: readonly BoardObject[] = projectObjects(sync)) =>
-    boardAreaScene(objects, object => linkedCopyIds.has(object.id)), [linkedCopyIds, sync]);
+    boardAreaScene(objects, object => linkedCopyIds.has(object.id), sync.areaGrids), [linkedCopyIds, sync]);
   /** Un objet nouveau appartient à la zone où il est posé. */
   const placeInAreas = useCallback((created: BoardObject[]) => areaGestures.current
     ? joinAreas(currentAreaScene([...projectObjects(sync), ...created]), created) : created, [currentAreaScene, sync]);
@@ -15442,6 +15445,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             && !presenting && !presentationOffer ? scene.observedRevision : undefined}
           frameDropBatches={sync.frameObjectDropBatches}
           areaBatches={areaGesturesAvailable}
+          areaGrids={sync.areaGrids}
           gridAreaControls={gridAreaAvailable && scene.observedRevision !== undefined
             ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling,
               createNote: sync.gridAreaNoteCreation, roundNotes: sync.gridAreaRoundNotes, noteAppearance: sync.gridAreaNoteAppearance } : undefined}
