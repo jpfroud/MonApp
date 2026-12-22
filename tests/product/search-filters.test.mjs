@@ -14,7 +14,7 @@ const hook = registerHooks({
   },
 });
 const { catalogueChoices, catalogueLimit, colorChoices, colorName, editorChoices, emptySearch, findObjects, hasFilter, isSearching, kindChoices, leadingChoices,
-  nextReplaceable, readObjectEditors, replaceableObjects, searchScene, tagChoices, textQuery, withKind } = await import('../../src/board-panels/search-filters.ts');
+  nextReplaceable, readObjectEditors, replaceableObjects, searchScene, tagChoices, textQuery, withKind, withoutFilters } = await import('../../src/board-panels/search-filters.ts');
 const { replaceObjectText } = await import('../../src/board-find.ts');
 hook.deregister();
 
@@ -82,11 +82,13 @@ test('a tag written with other capitals is the same tag, counted once per note',
 test('changing the type keeps the filters it can carry and drops the others', () => {
   const editor = { key: 'e1', name: 'Malo', person: true };
   const search = { ...emptySearch, text: 'bilan', colorPart: 'fill', color: '#fff1a5', tag: 'Lot 9', editor };
-  assert.deepEqual(withKind(search, 'shape'), { ...search, kind: 'shape' });
-  assert.deepEqual(withKind(search, 'text'), { ...search, kind: 'text', color: undefined, colorPart: 'fill' });
-  assert.deepEqual(withKind({ ...search, colorPart: 'stroke' }, 'pen'), { ...search, kind: 'pen', colorPart: 'stroke', editor: undefined });
-  assert.deepEqual(withKind(search, 'image'), { ...search, kind: 'image', color: undefined, colorPart: 'fill', editor: undefined });
-  assert.deepEqual(withKind({ ...search, kind: 'shape' }), { ...search, kind: undefined });
+  // Seul ce qui change est rendu : un auteur choisi que le volet ne peut pas montrer reste choisi.
+  assert.deepEqual(withKind(search, 'shape'), { kind: 'shape' });
+  assert.deepEqual(withKind(search, 'text'), { kind: 'text', color: undefined, colorPart: 'fill' });
+  assert.deepEqual(withKind({ ...search, colorPart: 'stroke' }, 'pen'), { kind: 'pen', editor: undefined });
+  assert.deepEqual(withKind(search, 'image'), { kind: 'image', color: undefined, colorPart: 'fill', editor: undefined });
+  assert.deepEqual(withKind({ ...search, kind: 'shape' }), { kind: undefined });
+  assert.deepEqual({ ...search, kind: 'shape', matchCase: true, wholeWord: true, ...withoutFilters }, { ...emptySearch, text: 'bilan' });
   // Respecter la casse sans rien chercher n’écarte aucun objet, mais reste un réglage à effacer.
   assert.deepEqual([isSearching(emptySearch), isSearching({ ...emptySearch, matchCase: true }), hasFilter({ ...emptySearch, matchCase: true })], [false, false, true]);
   assert.deepEqual([isSearching({ ...emptySearch, text: '  ' }), hasFilter({ ...emptySearch, text: 'bilan' })], [false, false]);
@@ -116,13 +118,15 @@ test('the last editor filter counts only the rows it shows and never names a hid
   assert.deepEqual(texts(found(shown, { editor: { key: 'anonymous', name: 'Anonyme', person: false } }, editors)), [notes.hidden.text]);
   assert.ok(!JSON.stringify([...editors.values()]).includes('Auteur de l’original'));
 
-  // Sans lecture du serveur (mode privé, accès retiré) il n’y a ni choix, ni nombre, ni objet montré par un auteur retenu.
+  // Sans lecture du serveur (mode privé, accès retiré, échec) il n’y a ni choix ni nombre, et un auteur retenu n’écarte rien.
   assert.deepEqual(editorChoices(shown, new Map(), {}), []);
-  assert.deepEqual(found(shown, { editor: { key: 'm1', name: 'Malo Édition', person: true } }, undefined), []);
+  const malo = { key: 'm1', name: 'Malo Édition', person: true };
+  assert.deepEqual(found(shown, { editor: malo }, undefined), shown.objects);
+  assert.deepEqual(texts(found(shown, { kind: 'text', editor: malo }, undefined)), [natives.text.text]);
   // Un tableau sans auteur connu ne propose pas « Attribution indisponible » toute seule.
   const nobody = readObjectEditors({ revision: 1, nativeObjects: true, editors: [] }, objects, { linkedCopyIds });
   assert.deepEqual(editorChoices(shown, nobody, {}), []);
-  assert.deepEqual(editorChoices(shown, nobody, { editor: { key: 'm1', name: 'Malo Édition', person: true } }).map(({ label, count }) => [label, count]),
+  assert.deepEqual(editorChoices(shown, nobody, { editor: malo }).map(({ label, count }) => [label, count]),
     [['Malo Édition', 0], ['Attribution indisponible', 6]]);
   // Une réponse qui ne porte que sur les notes ne dit rien des autres objets.
   assert.deepEqual([...readObjectEditors({ revision: 1, editors: [named(natives.text)] }, objects, { linkedCopyIds }).keys()], Object.values(notes).map(({ id }) => id));

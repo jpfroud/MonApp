@@ -144,7 +144,7 @@ import { forgetParticipationIntent, participationBoard, participationLink, remem
 import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, takeReplayIntent } from './version-replay-link';
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import { replaceObjectText } from './board-find';
-import { noteEditorName, useNoteLastEditors, useSettled, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
+import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
 import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste } from './external-board-paste';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
@@ -4331,28 +4331,32 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (privateRoundActive && tool !== 'sticky' && tool !== 'hand') setTool('select');
   }, [privateRoundActive, tool]);
   const nativeEditorSearch = nativeObjectEditors && !breakoutSession && !sharedPresentation;
-  const noteEditorFiltersActive = panel === 'outline';
-  const readNativeEditors = noteEditorFiltersActive && nativeEditorSearch;
   const noteEditorSurface = !accessLost && !loggingOut && !renewingSession && contentReady && status === 'live' && !presenting
     && !privateRoundActive && noteEditorBadges !== undefined;
-  const noteEditorScope = noteEditorSurface && (noteEditorBadges || noteEditorFiltersActive)
-    ? `${board.id}/${user.id}/${board.role}/${readNativeEditors ? 'objects' : noteEditorFiltersActive ? 'all' : 'badges'}` : undefined;
-  const loadNoteEditors = useCallback(async (signal: AbortSignal) => {
-    const path = `/boards/${encodeURIComponent(board.id)}/note-last-editors`;
-    const headers = { 'X-MonApp-Account': user.id };
-    if (readNativeEditors) {
-      try { return await request<NoteEditorSnapshot>(`${path}?objects=1`, 'GET', undefined, signal, headers); }
+  const noteEditorScope = noteEditorSurface ? `${board.id}/${user.id}/${board.role}` : undefined;
+  const readNoteEditors = useCallback((query: string, signal: AbortSignal) => request<NoteEditorSnapshot>(
+    `/boards/${encodeURIComponent(board.id)}/note-last-editors${query}`, 'GET', undefined, signal, { 'X-MonApp-Account': user.id }), [board.id, user.id]);
+  const loadBadgeEditors = useCallback((signal: AbortSignal) => readNoteEditors('?badges=1', signal), [readNoteEditors]);
+  const loadSearchEditors = useCallback(async (signal: AbortSignal) => {
+    if (nativeEditorSearch) {
+      try { return await readNoteEditors('?objects=1', signal); }
       catch (error) {
         // During a rolling upgrade the socket and the HTTP request can reach different versions.
         if (!(error instanceof ApiRequestError) || error.status !== 404 || signal.aborted) throw error;
       }
     }
-    return request<NoteEditorSnapshot>(`${path}${noteEditorFiltersActive ? '' : '?badges=1'}`, 'GET', undefined, signal, headers);
-  }, [board.id, noteEditorFiltersActive, readNativeEditors, user.id]);
+    return readNoteEditors('', signal);
+  }, [nativeEditorSearch, readNoteEditors]);
   const authorizeNoteEditor = useCallback(() => !logoutPending.current && checkOrganizationProof.current(), [logoutPending]);
-  // Un volet simplement ouvert n’a pas besoin d’un nombre exact à chaque lettre écrite sur le tableau.
-  const { editors: latestNoteEditors, renewing: noteEditorsRenewing, invalidate: noteEditorChange } = useNoteLastEditors(noteEditorScope, loadNoteEditors,
-    authorizeNoteEditor, noteEditorBadges || boardSearch.editor ? 140 : 1_000);
+  const { editors: latestNoteEditors, invalidate: noteEditorBadgeChange } = useNoteLastEditors(noteEditorScope && noteEditorBadges
+    ? `${noteEditorScope}/badges` : undefined, loadBadgeEditors, authorizeNoteEditor);
+  // Les auteurs d’un grand tableau coûtent cher à lire : tant qu’aucun n’est choisi, leurs nombres peuvent attendre.
+  const { latest: searchEditors, invalidate: searchEditorChange } = useNoteLastEditors(noteEditorScope && panel === 'outline'
+    ? `${noteEditorScope}/${nativeEditorSearch ? 'objects' : 'all'}` : undefined, loadSearchEditors, authorizeNoteEditor, boardSearch.editor ? 140 : 5_000);
+  const noteEditorChange = useCallback((changed?: number) => {
+    noteEditorBadgeChange.current?.(changed);
+    searchEditorChange.current?.(changed);
+  }, [noteEditorBadgeChange, searchEditorChange]);
   const noteEditorSnapshot = latestNoteEditors && latestNoteEditors.revision <= revision ? latestNoteEditors : undefined;
   const noteEditorLabels = useMemo(() => {
     if (noteEditorBadges && noteEditorSnapshot) {
@@ -5589,7 +5593,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               'textAlign', 'opacity', 'tags', 'shape', 'stickySketch'].includes(field));
           if (changesEditorContent && (editorObjectType === 'sticky' || editorObjectType && ['text', 'rect', 'ellipse'].includes(editorObjectType)
             || operation.kind === 'update' && operation.patch.type === 'sticky')) {
-            noteEditorChange.current?.(revision);
+            noteEditorChange(revision);
             if (operation.kind === 'update') {
               setStickyInformation(current => current?.id === objectId && current.type === editorObjectType
                 && (operation.patch.type === undefined || operation.patch.type === current.type) ? { ...current } : current);
@@ -6006,7 +6010,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setObjectActivityTarget(undefined);
             setImageCropSupported(data.imageCropActions === true);
             setStickyInformation(undefined);
-            noteEditorChange.current?.(data.revision);
+            noteEditorChange(data.revision);
             backgroundChanges.current++;
             setCanvasBounds(isBoardCanvasBoundsState(data.canvasBounds) ? data.canvasBounds : undefined);
             if (data.board.organizationId) {
@@ -6241,7 +6245,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             return;
           case 'members': {
-            noteEditorChange.current?.();
+            noteEditorChange();
             setStickyInformation(current => current ? { ...current } : current);
             const currentMember = data.members.find(member => member.userId === user.id);
             applyPresentationCommentRole(currentMember?.role);
@@ -6300,7 +6304,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           case 'board-visitor-links-changed': setVisitorAccessRevision(value => value + 1); return;
           case 'note-editor-badges-changed':
             setNoteEditorBadges(data.hasBadges);
-            noteEditorChange.current?.();
+            noteEditorBadgeChange.current?.();
             return;
           case 'presentation-sequence-changed': setSequenceRefresh(value => value + 1); return;
           case 'presentation-outline-changed':
@@ -12775,19 +12779,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const searchedScene = useMemo(() => panel === 'outline' ? searchScene({ objects: mindMapView.objects, linkedCopyIds, syncedCopies,
     textFormats: scene.richTextFormats, textBackgrounds: scene.textBackgrounds, background }) : undefined,
     [background, linkedCopyIds, mindMapView.objects, panel, scene.richTextFormats, scene.textBackgrounds, syncedCopies]);
-  const objectEditors = useSettled(useMemo(() => panel === 'outline' && noteEditorSnapshot
-    ? readObjectEditors(noteEditorSnapshot, mindMapView.objects, { linkedCopyIds, bounds: declaredCanvasBounds }) : undefined,
-    [declaredCanvasBounds, linkedCopyIds, mindMapView.objects, noteEditorSnapshot, panel]), noteEditorsRenewing);
-  // Tant que les auteurs ne peuvent pas être lus, leur filtre n’écarte rien.
-  const activeSearch = useMemo(() => noteEditorScope || !boardSearch.editor ? boardSearch : { ...boardSearch, editor: undefined }, [boardSearch, noteEditorScope]);
+  const objectEditors = useMemo(() => searchEditors && readObjectEditors(searchEditors, mindMapView.objects, { linkedCopyIds, bounds: declaredCanvasBounds }),
+    [declaredCanvasBounds, linkedCopyIds, mindMapView.objects, searchEditors]);
+  // Tant que les auteurs ne sont pas lus, leur filtre n’écarte rien ; le choix reste, et reprend avec eux.
+  const activeSearch = useMemo(() => objectEditors || !boardSearch.editor ? boardSearch : { ...boardSearch, editor: undefined }, [boardSearch, objectEditors]);
   const searchedEditors = activeSearch.editor && objectEditors;
   const searchedText = useMemo(() => textQuery(activeSearch, replacing), [activeSearch, replacing]);
   const outlineObjects = useMemo(() => searchedScene ? findObjects(searchedScene, activeSearch, searchedText, searchedEditors, objectLabel) : [],
     [activeSearch, searchedEditors, searchedScene, searchedText]);
   const replaceable = useMemo(() => replacing && searchedText.pattern ? replaceableObjects(outlineObjects, linkedCopyIds, scene.richTextFormats) : [],
     [linkedCopyIds, outlineObjects, replacing, scene.richTextFormats, searchedText]);
-  function changeBoardSearch(next: BoardSearch) {
-    setBoardSearch(next);
+  function changeBoardSearch(patch: Partial<BoardSearch>) {
+    setBoardSearch(current => ({ ...current, ...patch }));
     setOutlinePage(1);
   }
   const outlinePageCount = Math.max(1, Math.ceil(outlineObjects.length / outlinePageSize));

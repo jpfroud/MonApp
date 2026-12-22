@@ -6,7 +6,7 @@ import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import type { ObjectKind } from '../object-kinds';
 import { stickyTagKey } from '../sticky-tags';
 import { Avatar, IconButton } from '../ui';
-import { catalogueChoices, catalogueLimit, colorChoices, editorChoices, emptySearch, hasFilter, isSearching, kindChoices, leadingChoices, tagChoices, withKind,
+import { catalogueChoices, catalogueLimit, colorChoices, editorChoices, emptySearch, hasFilter, isSearching, kindChoices, leadingChoices, tagChoices, withKind, withoutFilters,
   type BoardSearch, type Choice, type ObjectEditor, type SearchScene } from './search-filters';
 import './search-panel.css';
 
@@ -96,7 +96,8 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
   field: RefObject<HTMLInputElement | null>;
   ready: boolean;
   search: BoardSearch;
-  change: (search: BoardSearch) => void;
+  /** Seuls les champs donnés changent : un auteur choisi reste choisi pendant qu’il ne peut pas être lu. */
+  change: (patch: Partial<BoardSearch>) => void;
   scene: SearchScene;
   /** Auteurs que le serveur accepte de nommer. Absent pendant un mode privé ou avant la première lecture. */
   editors?: ReadonlyMap<string, ObjectEditor>;
@@ -122,13 +123,13 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
     if (holdsFocus.current && document.activeElement === document.body) field.current?.focus({ preventScroll: true });
   });
 
-  function clear(next: BoardSearch) {
-    change(next);
+  function clear(patch: Partial<BoardSearch>) {
+    change(patch);
     field.current?.focus();
   }
 
   function showColorPart(part: SearchColorMode) {
-    if (part !== colors.part) change({ ...search, colorPart: part, color: undefined });
+    if (part !== colors.part) change({ colorPart: part, color: undefined });
   }
 
   function stepWithArrows(event: KeyboardEvent) {
@@ -149,7 +150,7 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
       <div className="search-field">
         <Search size={16} aria-hidden="true"/>
         <input ref={field} type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet" maxLength={160} value={search.text}
-          onChange={event => change({ ...search, text: event.target.value })} onKeyDown={event => {
+          onChange={event => change({ text: event.target.value })} onKeyDown={event => {
             if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
             if (event.key === 'Enter') {
               event.preventDefault();
@@ -157,11 +158,11 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
             } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') stepWithArrows(event);
           }}/>
         {(search.text || search.matchCase) && <FieldToggle label="Respecter la casse" icon={CaseSensitive} pressed={search.matchCase}
-          toggle={() => change({ ...search, matchCase: !search.matchCase })}/>}
+          toggle={() => change({ matchCase: !search.matchCase })}/>}
         {(search.text || search.wholeWord) && <FieldToggle label="Mot entier" icon={WholeWord} pressed={search.wholeWord}
-          toggle={() => change({ ...search, wholeWord: !search.wholeWord })}/>}
+          toggle={() => change({ wholeWord: !search.wholeWord })}/>}
         {search.text && <button type="button" className="icon-button" aria-label="Effacer la recherche" title="Effacer la recherche"
-          onClick={() => clear({ ...search, text: '' })}><X size={16} aria-hidden="true"/></button>}
+          onClick={() => clear({ text: '' })}><X size={16} aria-hidden="true"/></button>}
       </div>
       <div className="search-line" onKeyDown={stepWithArrows}>
         <div className="search-results" role={step && 'navigation'} aria-label={step && 'Résultats de recherche'}>
@@ -196,7 +197,7 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
     </div>
     <div className="search-panel__body">
       {kinds.length > 0 && <Family title="Type" action={filtered && <button type="button" className="search-clear"
-        onClick={() => clear({ ...emptySearch, text: search.text })}>Effacer les filtres</button>}>
+        onClick={() => clear(withoutFilters)}>Effacer les filtres</button>}>
         <Choices layout="tiles" limit={6} choices={kinds} active={kind} toggle={({ key }) => change(withKind(search, key === kind ? undefined : key))}>
           {choice => {
             const Glyph = kindIcons[choice.key];
@@ -211,16 +212,16 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
             onFocus={() => showColorPart(part)} onClick={() => showColorPart(part)}>{partName(part, kind)}</button>)}
         </div> : colors.part !== 'fill' && <span className="search-part">{partName(colors.part, kind)}</span>}>
         <Choices key={colors.part} layout="swatches" find="Chercher une couleur" limit={14} choices={colors.choices} active={color}
-          toggle={({ key }) => change({ ...search, colorPart: colors.part, color: key === color ? undefined : key })}>
+          toggle={({ key }) => change({ colorPart: colors.part, color: key === color ? undefined : key })}>
           {({ key }) => <i data-part={colors.part} style={{ '--swatch': key } as CSSProperties}/>}</Choices>
       </Family>}
       {tags.length > 0 && <Family title="Étiquettes">
         <Choices layout="pills" find="Chercher une étiquette" limit={8} choices={tags} active={activeTag}
-          toggle={({ key, label }) => change({ ...search, tag: key === activeTag ? undefined : label })}>{({ label }) => <span>{label}</span>}</Choices>
+          toggle={({ key, label }) => change({ tag: key === activeTag ? undefined : label })}>{({ label }) => <span>{label}</span>}</Choices>
       </Family>}
       {people.length > 0 && <Family title="Dernière modification par">
         <Choices layout="pills" find="Chercher une personne" limit={5} choices={people} active={editor?.key}
-          toggle={({ key, label, person }) => change({ ...search, editor: key === editor?.key ? undefined : { key, name: label, person } })}>
+          toggle={({ key, label, person }) => change({ editor: key === editor?.key ? undefined : { key, name: label, person } })}>
           {({ label, person }) => <>{person ? <Avatar name={label} small decorative/> : <UserRound size={16} aria-hidden="true"/>}<span>{label}</span></>}</Choices>
       </Family>}
       {total > 0 && <div className="search-family">

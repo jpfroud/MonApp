@@ -26,7 +26,10 @@ export type BoardSearch = {
   tag?: string;
   editor?: ObjectEditor;
 };
-export const emptySearch: BoardSearch = { text: '', matchCase: false, wholeWord: false, colorPart: 'fill' };
+/** Efface les filtres, options du texte comprises, et garde le texte. */
+export const withoutFilters: Omit<BoardSearch, 'text'> = { matchCase: false, wholeWord: false, kind: undefined, colorPart: 'fill', color: undefined,
+  tag: undefined, editor: undefined };
+export const emptySearch: BoardSearch = { text: '', ...withoutFilters };
 
 /** Vrai quand la recherche peut écarter des objets : respecter la casse sans texte n’écarte rien. */
 export const isSearching = ({ text, kind, color, tag, editor }: BoardSearch) => Boolean(text.trim() || kind || color || tag || editor);
@@ -100,11 +103,11 @@ const kindParts: Partial<Record<ObjectKind, readonly SearchColorMode[]>> = {
 };
 const editorKinds: readonly ObjectKind[] = ['sticky', 'text', 'shape', 'mindMap'];
 
-/** Change de famille d’objets, en retirant les filtres qu’elle ne peut pas porter. */
-export function withKind(search: BoardSearch, kind?: ObjectKind): BoardSearch {
+/** Changement à faire pour passer à une famille d’objets : les filtres qu’elle ne peut pas porter tombent. */
+export function withKind({ colorPart, color }: Pick<BoardSearch, 'colorPart' | 'color'>, kind?: ObjectKind): Partial<BoardSearch> {
   const parts = kind ? kindParts[kind] : everyPart;
-  return { ...search, kind,
-    ...((!parts?.includes(search.colorPart) || !kind && !search.color) && { color: undefined, colorPart: 'fill' }),
+  return { kind,
+    ...((!parts?.includes(colorPart) || !kind && !color) && { color: undefined, colorPart: 'fill' }),
     ...(kind && !editorKinds.includes(kind) && { editor: undefined }) };
 }
 
@@ -230,9 +233,11 @@ function readableText(object: BoardObject, describe: (object: BoardObject) => st
   return text;
 }
 
-export function findObjects(scene: SearchScene, { kind, colorPart, color, tag, editor }: BoardSearch, { pattern, folded }: TextQuery,
+/** Tant que les auteurs ne sont pas lus, un auteur choisi n’écarte rien. */
+export function findObjects(scene: SearchScene, { kind, colorPart, color, tag, editor: chosen }: BoardSearch, { pattern, folded }: TextQuery,
   editors: ReadonlyMap<string, ObjectEditor> | undefined, describe: (object: BoardObject) => string): readonly BoardObject[] {
   const tagKey = tag && stickyTagKey(tag);
+  const editor = editors && chosen;
   if (!pattern && !folded && !kind && !color && !tagKey && !editor) return scene.objects;
   return scene.objects.filter(object => {
     const unavailable = scene.unavailable.has(object.id);

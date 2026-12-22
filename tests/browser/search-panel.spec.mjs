@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { freeAreaCenter, grantByApi, openAtStartView, openBoardSearch, openFacilitation, registerByApi, searchChoice, searchFamily, undoReady } from './support.mjs';
+import { expectBoardFocused, freeAreaCenter, grantByApi, openAtStartView, openBoardSearch, openFacilitation, registerByApi, searchChoice, searchFamily, undoReady } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const searchPanel = page => page.getByRole('complementary', { name: 'Rechercher', exact: true });
@@ -14,6 +14,21 @@ async function importBoard(page, name, objects) {
   expect(response.status()).toBe(201);
   return (await response.json()).board.id;
 }
+
+/** Modifie le texte d’objets au nom de cette personne, sans passer par sa page. */
+async function writer(page, baseURL, boardId) {
+  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const live = connectBoard(baseURL, boardId, `${cookie.name}=${cookie.value}`);
+  await live.open;
+  const { draftScope } = await live.next(message => message.type === 'snapshot');
+  return { close: live.close, async write(objectId, text) {
+    const op = { id: randomUUID(), kind: 'update', objectId, patch: { text } };
+    live.send({ type: 'op', draftScope, op });
+    expect((await live.next(message => message.op?.id === op.id || message.opId === op.id)).type).toBe('op');
+  } };
+}
+
+const readsAuthors = request => new URL(request.url()).pathname.endsWith('/note-last-editors');
 
 async function tabTo(page, control) {
   for (let count = 0; count < 12; count++) {
@@ -158,7 +173,129 @@ test('the keyboard opens the search, reads its numbers, filters, steps, selects,
   await expect(panel.getByText('6 éléments', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
+});
+
+test('an author chosen before a failed reading hides nothing, keeps through typing, and filters again once the authors are read', async ({ page, baseURL }) => {
+  await page.addInitScript(() => {
+    const { fetch } = window;
+    window.authorReading = { down: false, refused: 0 };
+    window.fetch = (...request) => {
+      if (!window.authorReading.down || !String(request[0]).includes('/note-last-editors')) return fetch(...request);
+      window.authorReading.refused++;
+      return Promise.reject(new TypeError('Lecture coupée par le parcours'));
+    };
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Inès Autrice');
+  const note = (text, x) => ({ id: randomUUID(), type: 'sticky', text, x, y: 0, w: 160, h: 160 });
+  const [mine, other] = [note('Lot A', 0), note('Lot B', 300)];
+  const boardId = await importBoard(page, 'Auteurs non lus', [mine, other]);
+  const author = await writer(page, baseURL, boardId);
+  try {
+    await author.write(mine.id, 'Lot relu');
+    const reads = [];
+    page.on('request', request => { if (readsAuthors(request)) reads.push(Date.now()); });
+    await openAtStartView(page, boardId);
+    const panel = await openBoardSearch(page);
+    const person = searchChoice(panel, 'Dernière modification par', 'Inès Autrice');
+    await expect(person).toHaveAccessibleName('Inès Autrice, 1 objet');
+    await person.click();
+    await expect(rows(panel)).toHaveCount(1);
+    await button(panel, 'Fermer le volet').click();
+    await expect(panel).toHaveCount(0);
+
+    await page.evaluate(() => { window.authorReading.down = true; });
+    await openBoardSearch(page);
+    await expect.poll(() => page.evaluate(() => window.authorReading.refused)).toBeGreaterThan(0);
+    await expect(rows(panel)).toHaveCount(2);
+    await expect(panel.getByText('2 éléments', { exact: true })).toBeVisible();
+    await expect(searchFamily(panel, 'Dernière modification par')).toHaveCount(0);
+    await searchField(panel).fill('lot');
+    await expect(rows(panel)).toHaveCount(2);
+
+    await page.evaluate(() => { window.authorReading.down = false; });
+    await expect(person).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
+    await expect(rows(panel)).toHaveCount(1);
+    await expect(rows(panel)).toContainText('Lot relu');
+
+    // Sans auteur choisi, les nombres se relisent au plus toutes les cinq secondes.
+    await person.click();
+    await expect(rows(panel)).toHaveCount(2);
+    const [known, changed] = [reads.length, Date.now()];
+    await author.write(other.id, 'Lot relu aussi');
+    await expect(rows(panel).filter({ hasText: 'Lot relu aussi' })).toHaveCount(1);
+    await expect(person).toHaveAccessibleName('Inès Autrice, 1 objet');
+    await expect.poll(() => reads.length, { timeout: 20_000 }).toBeGreaterThan(known);
+    expect(reads[known] - changed).toBeGreaterThanOrEqual(5_000);
+    await expect(person).toHaveAccessibleName('Inès Autrice, 2 objets');
+  } finally { await author.close(); }
+});
+
+test('authors already read stay shown while newer ones arrive, until a private round erases them all', async ({ page, browser, baseURL }) => {
+  // Chaque réponse sur les auteurs attend d’être rendue à la page : le parcours choisit l’instant où elle arrive.
+  await page.addInitScript(() => {
+    const { fetch } = window;
+    const waiting = [];
+    window.authorReplies = { holding: false, waiting: () => waiting.length, release: () => waiting.shift()?.() };
+    window.fetch = async (...request) => {
+      const reading = window.authorReplies.holding && String(request[0]).includes('/note-last-editors');
+      const response = await fetch(...request);
+      if (reading) await new Promise(resolve => waiting.push(resolve));
+      return response;
+    };
+  });
+  const context = await browser.newContext({ baseURL });
+  let author;
+  try {
+    const malo = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Jules Attente'), registerByApi(malo, 'Malo Attente')]);
+    const notes = ['Un', 'Deux', 'Trois'].map((text, index) => ({ id: randomUUID(), type: 'sticky', text, x: index * 300, y: 0, w: 160, h: 160 }));
+    const boardId = await importBoard(page, 'Auteurs en retard', notes);
+    await grantByApi(page, boardId, email, 'editor');
+    author = await writer(malo, baseURL, boardId);
+    await author.write(notes[0].id, 'Un, relu');
+    await openAtStartView(page, boardId);
+    const panel = await openBoardSearch(page);
+    const person = searchChoice(panel, 'Dernière modification par', 'Malo Attente');
+    await expect(person).toHaveAccessibleName('Malo Attente, 1 objet');
+    await person.click();
+    await expect(rows(panel)).toHaveCount(1);
+    const waiting = () => page.evaluate(() => window.authorReplies.waiting());
+    await page.evaluate(() => { window.authorReplies.holding = true; });
+
+    await author.write(notes[1].id, 'Deux, relu');
+    await expect.poll(waiting).toBe(1);
+    await expect(person).toHaveAccessibleName('Malo Attente, 1 objet');
+    // La réponse attendue est déjà dépassée quand elle arrive : elle s’affiche, et la suivante est demandée.
+    await author.write(notes[2].id, 'Trois, relu');
+    await searchField(panel).fill('relu');
+    await expect(person).toHaveAccessibleName('Malo Attente, 1 objet');
+    await searchField(panel).fill('');
+    await page.evaluate(() => window.authorReplies.release());
+    await expect(person).toHaveAccessibleName('Malo Attente, 2 objets');
+    await expect(rows(panel)).toHaveCount(2);
+    await expect.poll(waiting).toBe(1);
+
+    // Une manche commence pendant cette lecture : tout s’efface, et la réponse en retard ne ramène personne.
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const round = await page.request.post(`/api/boards/${boardId}/private-workshop`, { headers: { 'X-MonApp-Account': user.id },
+      data: { action: 'start', anonymous: true, allowOthersToClose: false, allowSelfReveal: false } });
+    expect(round.ok()).toBe(true);
+    await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
+    await openBoardSearch(page);
+    const family = searchFamily(panel, 'Dernière modification par');
+    await expect(family).toHaveCount(0);
+    await expect(rows(panel)).toHaveCount(3);
+    await page.evaluate(() => window.authorReplies.release());
+    await searchField(panel).fill('relu');
+    await expect(resultLine(panel)).toContainText('3 résultats');
+    await expect(family).toHaveCount(0);
+    await expect(panel).not.toContainText('Malo');
+  } finally {
+    await author?.close();
+    await context.close();
+  }
 });
 
 test('the last editor filter names nobody during a private round, nor on a note revealed without its author', async ({ page, browser, baseURL }) => {
@@ -171,20 +308,15 @@ test('the last editor filter names nobody during a private round, nor on a note 
     const known = { id: randomUUID(), type: 'sticky', text: 'Note relue', x: -500, y: -200, w: 160, h: 160 };
     const boardId = await importBoard(page, 'Auteurs cachés', [known, { ...known, id: randomUUID(), text: 'Note importée', x: -300 }]);
     await grantByApi(page, boardId, email, 'editor');
-    const cookie = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
-    const live = connectBoard(baseURL, boardId, `${cookie.name}=${cookie.value}`);
-    try {
-      await live.open;
-      const { draftScope } = await live.next(message => message.type === 'snapshot');
-      const op = { id: randomUUID(), kind: 'update', objectId: known.id, patch: { text: 'Note relue et corrigée' } };
-      live.send({ type: 'op', draftScope, op });
-      expect((await live.next(message => message.op?.id === op.id || message.opId === op.id)).type).toBe('op');
-    } finally { await live.close(); }
+    const author = await writer(malo, baseURL, boardId);
+    try { await author.write(known.id, 'Note relue et corrigée'); }
+    finally { await author.close(); }
 
-    const readsAuthors = request => new URL(request.url()).pathname.endsWith('/note-last-editors');
     let asked = 0;
+    const statuses = [];
     const replies = [];
     page.on('request', request => { if (readsAuthors(request)) asked++; });
+    page.on('response', response => { if (readsAuthors(response.request())) statuses.push(response.status()); });
     page.on('requestfinished', request => { if (readsAuthors(request)) replies.push(request.response().then(response => response.ok() ? response.json() : { editors: [] })); });
     await openAtStartView(page, boardId);
     await malo.goto(`/?board=${boardId}`);
@@ -223,6 +355,9 @@ test('the last editor filter names nobody during a private round, nor on a note 
     await button(page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
     await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toHaveCount(0);
     await openBoardSearch(page);
+    // Écrire dans le champ pendant la manche n’a pas effacé l’auteur choisi avant elle : son filtre reprend.
+    await expect(person('Malo Atelier')).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows(panel)).toHaveCount(1);
     await expect(person('Anonyme')).toHaveAccessibleName('Anonyme, 1 objet');
     // Le nombre de Malo n’a pas bougé : la note révélée ne compte pour personne.
     await expect(person('Malo Atelier')).toHaveAccessibleName('Malo Atelier, 1 objet');
@@ -238,6 +373,9 @@ test('the last editor filter names nobody during a private round, nor on a note 
     const received = (await Promise.all(replies)).flatMap(({ editors }) => editors.filter(({ objectId }) => objectId === revealed.id));
     expect(received.length).toBeGreaterThan(0);
     for (const editor of received) expect(editor).toEqual({ objectId: revealed.id, kind: 'anonymous' });
+    // Le volet ne demande jamais les auteurs quand le serveur les refuserait.
+    expect(statuses).toContain(200);
+    expect(statuses).not.toContain(409);
   } finally { await context.close(); }
 });
 
