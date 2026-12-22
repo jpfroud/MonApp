@@ -575,7 +575,7 @@ test('detaches an external connector, cuts safely and keeps normal clipboard com
   await expect.poll(async () => (await boardObjects(page, board.id)).length).toBe(2);
   expect((await boardObjects(page, board.id)).find(object => object.id === line.id).fromId).toBe(note.id);
   expect((await clipboard(canvas, 'paste', [['text/plain', 'Retour de séance\nÀ compléter']])).handled).toBe(true);
-  await page.getByRole('menuitem', { name: 'Un bloc de texte', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Options de collage', exact: true }).getByRole('button', { name: 'Coller en un paragraphe', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, board.id)).find(object => object.type === 'text')?.text).toBe('Retour de séance\nÀ compléter');
   await showObjectProperties(page, 'Disposition et position');
   const editor = page.getByRole('textbox', { name: 'Texte', exact: true });
@@ -736,22 +736,22 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
 
     const avatar = viewer.getByRole('button', { name: 'Camille', exact: true });
     const options = viewer.getByRole('menu', { name: 'Options pour Camille', exact: true });
-    const follow = options.getByRole('menuitem', { name: 'Suivre la vue de Camille', exact: true });
+    const follow = options.getByRole('menuitem', { name: 'Suivre Camille', exact: true });
     const stopFollowing = options.getByRole('menuitem', { name: 'Arrêter de suivre Camille', exact: true });
-    const viewerDialog = viewer.getByRole('dialog', { name: 'Participants en ligne' });
-    const following = viewer.getByRole('status').filter({ hasText: 'Suivi de Camille' });
+    const viewerPeople = viewer.getByRole('complementary', { name: 'Personnes', exact: true });
+    const following = viewer.getByRole('status').filter({ hasText: 'Vous suivez Camille' });
     async function expectFollowOption(item) {
-      await avatar.press('Enter');
-      await expect(item).toBeVisible();
+      await avatar.press('ArrowUp');
+      await expect(item).toBeFocused();
       await viewer.keyboard.press('Escape');
       await expect(options).toHaveCount(0);
       await expect(avatar).toBeFocused();
     }
     await avatar.press('Enter');
-    await expect(follow).toBeFocused();
-    await viewer.keyboard.press('Enter');
-    await expect(viewerDialog).toHaveCount(0);
+    await expect(options).toHaveCount(0);
     await expect(following).toBeVisible();
+    await expect(avatar).toHaveAttribute('aria-pressed', 'true');
+    await expect(avatar).toBeFocused();
     await expectFollowOption(stopFollowing);
     await openBoardSearch(page);
     const offset = await freeCentreOffset(page);
@@ -777,12 +777,16 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     expect(await boardCenterShows(viewer, [247, 220, 147], offset)).toBe(true);
 
     await avatar.click();
-    await follow.click();
     await expect(following).toBeVisible();
     await avatar.click();
-    await stopFollowing.click();
     await expect(following).toHaveCount(0);
+    await expect(avatar).toHaveAttribute('aria-pressed', 'false');
     await expectFollowOption(follow);
+    await avatar.press('ArrowDown');
+    await viewer.keyboard.press('Enter');
+    await expect(following).toBeVisible();
+    await viewer.getByRole('button', { name: 'Arrêter de suivre Camille', exact: true }).click();
+    await expect(following).toHaveCount(0);
 
     const desktop = viewer.viewportSize();
     const shareButton = viewer.getByRole('button', { name: 'Partager', exact: true });
@@ -800,15 +804,17 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     }
     await overflow.click();
     await people.click();
-    await expect(viewerDialog.getByRole('button', { name: 'Suivre Camille', exact: true })).toBeVisible();
-    await expect(viewerDialog.getByRole('button', { name: 'Rassembler tout le monde' })).toHaveCount(0);
-    await viewerDialog.getByRole('searchbox').fill('Camille');
-    await viewerDialog.getByRole('button', { name: 'Suivre Camille', exact: true }).click();
+    await viewerPeople.getByRole('button', { name: /^Camille/u }).click();
+    await expect(viewerPeople.getByRole('button', { name: 'Suivre sa vue', exact: true })).toBeVisible();
+    await expect(viewerPeople.getByRole('button', { name: /^Rassembler|^Amener|^Proposer|^Demander/u })).toHaveCount(0);
+    await viewerPeople.getByRole('button', { name: 'Suivre sa vue', exact: true }).click();
     await expect(following).toBeVisible();
-    await expect(overflow).toBeFocused();
+    await expect(viewerPeople).toHaveCount(0);
+    await expect(viewer.getByTestId('board-canvas')).toBeFocused();
     await overflow.press('Enter');
     await people.press('Enter');
-    await viewerDialog.getByRole('button', { name: 'Arrêter de suivre Camille', exact: true }).click();
+    await viewerPeople.getByRole('button', { name: /^Camille/u }).press('Enter');
+    await viewerPeople.getByRole('button', { name: 'Arrêter de suivre', exact: true }).press('Enter');
     await expect(following).toHaveCount(0);
     await viewer.setViewportSize(desktop);
 
@@ -816,8 +822,10 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     const viewerSearch = viewer.getByRole('searchbox', { name: 'Rechercher un objet' });
     await viewerSearch.focus();
     await page.getByRole('button', { name: 'Personnes', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Participants en ligne' }).getByRole('button', { name: 'Rassembler Céleste sur ma vue' }).click();
-    await expect(viewer.getByRole('status').filter({ hasText: 'Camille vous invite à suivre sa vue' })).toBeVisible();
+    const ownerPeople = page.getByRole('complementary', { name: 'Personnes', exact: true });
+    await ownerPeople.getByRole('button', { name: /^Céleste/u }).click();
+    await ownerPeople.getByRole('button', { name: 'Amener ici', exact: true }).click();
+    await expect(viewer.getByRole('status').filter({ hasText: 'Camille vous propose de suivre sa vue' })).toBeVisible();
     await expect(viewerSearch).toBeFocused();
     await viewer.getByRole('button', { name: 'Suivre', exact: true }).click();
     await expect(following).toBeVisible();

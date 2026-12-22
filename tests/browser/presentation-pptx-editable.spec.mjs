@@ -74,6 +74,8 @@ test('editable PowerPoint contains native shapes in the confirmed frame order an
 
   const commandButton = await exportAction(page);
   const [file] = await Promise.all([page.waitForEvent('download'), commandButton.click()]);
+  // Une liaison et un texte posés sur la zone sans lui être rattachés manquent aussi : ils comptent.
+  await expect(page.getByText(/^Zones exportées : 3 objets restent en dehors du fichier\./u)).toBeVisible();
   expect(file.suggestedFilename()).toBe(expectedDownloadFilename(name + '-modifiable.pptx', browserName));
   const output = testInfo.outputPath('presentation-modifiable.pptx');
   await file.saveAs(output);
@@ -248,8 +250,8 @@ test('editable PowerPoint refuses a frame with incompatible attached objects and
 
   await button(page, 'Options du tableau').click();
   await showBoardOptionsGroup(page, 'Exporter');
-  const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en PowerPoint').click()]);
-  expect(file.suggestedFilename()).toBe(expectedDownloadFilename(name + '.pptx', browserName));
+  const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter les zones en PowerPoint').click()]);
+  expect(file.suggestedFilename()).toBe(expectedDownloadFilename(name + '-zones.pptx', browserName));
   expect(Object.keys(unzipSync(await readFile(await file.path()))).filter(part => part.startsWith('ppt/media/'))).toHaveLength(2);
 });
 

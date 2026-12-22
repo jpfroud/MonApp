@@ -10,7 +10,7 @@ export interface AuditFilters {
 
 interface Props {
   applied: AuditFilters;
-  members: { userId: string; name: string }[] | null;
+  members: { userId: string; name: string; email: string }[] | null;
   eventLabels: Record<string, string>;
   busy: boolean;
   onApply: (filters: AuditFilters) => void;
@@ -72,7 +72,7 @@ export default function OrganizationAuditFilters({ applied, members, eventLabels
           if (value !== manualActorOption) edit('actor', value);
         }}>
           <option value="">Tous les acteurs</option>
-          {members?.map(member => <option key={member.userId} value={member.userId}>{member.name}</option>)}
+          {members?.map(member => <option key={member.userId} value={member.userId}>{member.name} · {member.email}</option>)}
           <option value={manualActorOption}>Saisir un UUID</option>
         </select>
       </label>

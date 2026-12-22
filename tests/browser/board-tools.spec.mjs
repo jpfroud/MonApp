@@ -127,21 +127,23 @@ test('the minimap pans without zooming and returns after presentation', async ({
   await expect(minimap).toHaveCount(0);
 });
 
-test('the board menu downloads one PDF page per example frame', async ({ browserName, page }, testInfo) => {
+test('the board menu downloads the example on one PDF page, or one page per frame on request', async ({ browserName, page }, testInfo) => {
   await openExample(page);
   const boardName = await page.getByRole('heading', { level: 1 }).innerText();
-  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-  await showBoardOptionsGroup(page, 'Exporter');
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Exporter en PDF', exact: true }).click(),
-  ]);
-  expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${boardName}.pdf`, browserName));
-  expect(await download.failure()).toBeNull();
-  const path = testInfo.outputPath('tableau-export.pdf');
-  await download.saveAs(path);
-  const pdf = await readFile(path, 'latin1');
-  expect(pdf.startsWith('%PDF-')).toBe(true);
-  expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(3);
-  await testInfo.attach('tableau-export', { path, contentType: 'application/pdf' });
+  for (const [command, suffix, pages] of [['Exporter en PDF', '', 1], ['Exporter les zones en PDF', '-zones', 3]]) {
+    await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await showBoardOptionsGroup(page, 'Exporter');
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: command, exact: true }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${boardName}${suffix}.pdf`, browserName));
+    expect(await download.failure()).toBeNull();
+    const path = testInfo.outputPath(`tableau-export${suffix}.pdf`);
+    await download.saveAs(path);
+    const pdf = await readFile(path, 'latin1');
+    expect(pdf.startsWith('%PDF-')).toBe(true);
+    expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(pages);
+    await testInfo.attach(`tableau-export${suffix}`, { path, contentType: 'application/pdf' });
+  }
 });

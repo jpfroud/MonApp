@@ -526,7 +526,8 @@ test('an owner can share one projected reader board without exposing a member id
   assert.equal(visible.data.linkId, link.id);
   assert.equal((await call('/api/auth/me', guest)).data.user, null);
   assert.equal((await call('/api/auth/me', { cookie: `${owner.cookie}; ${acquired.cookie}` })).data.user.id, owner.id);
-  for (const protectedPath of [path, '/api/boards', '/api/organizations', '/api/notifications', `${path}/versions`, `${path}/private-workshop`]) {
+  for (const protectedPath of [path, '/api/boards', '/api/organizations', '/api/notifications', `${path}/versions`, `${path}/private-workshop`,
+    `${path}/preview`, `/api/organizations/${randomUUID()}/overview`]) {
     assert.equal((await call(protectedPath, guest)).status, 401);
   }
   assert.equal((await call(`${visitorBoard}?board=other`, guest)).status, 400);

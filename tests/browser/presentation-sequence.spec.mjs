@@ -63,7 +63,7 @@ test('a live deck follows its saved order and omits pages from PDF while JSON pr
     expect(artifact.objects.map(object => object.id)).toEqual([first.id, next.id, last.id]);
     expect(artifact.presentationSequence).toEqual([{ id: last.id, omitted: false }, { id: first.id, omitted: true }, { id: next.id, omitted: false }]);
     expect(artifact.revision).toBe(0);
-    const pdf = (await download(page, 'Exporter en PDF')).toString('latin1');
+    const pdf = (await download(page, 'Exporter les zones en PDF')).toString('latin1');
     expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(2);
   } finally { await context.close(); }
 });

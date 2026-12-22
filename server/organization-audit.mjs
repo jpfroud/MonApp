@@ -26,7 +26,7 @@ export const organizationAuditSchema = `
   ) STRICT, WITHOUT ROWID;
 `;
 
-const eventTypes = new Set([
+export const eventTypes = new Set([
   'organization.created', 'organization.invite.created', 'organization.invite.redeemed', 'organization.member.removed',
   'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed',
   'organization.activity_audience.enabled', 'organization.activity_audience.disabled',

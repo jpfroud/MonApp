@@ -5,18 +5,24 @@ export type PlacementPointer = Pick<PointerEvent, 'clientX' | 'clientY'>;
 export type PlacementBox = Point & { width: number; height: number };
 export type PlaceChoice<T> = (choice: T, position: PlacementPointer | undefined, commit: boolean) => PlacementBox | undefined;
 type Drag<T> = PlacementPointer & { id: number; moved: boolean; choice: T };
+/** Actions propres au bouton : `click` remplace la pose au clic, `hold` répond à un appui long sans bouger. */
+type ButtonActions = { click: (event: MouseEvent<HTMLButtonElement>) => void; hold?: (button: HTMLButtonElement) => void };
+const holdDelay = 500;
 
 export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
   epoch?: symbol; suspended?: boolean; allowed?: (choice: T) => boolean;
 } = {}) {
   const drag = useRef<Drag<T> | null>(null);
   const suppressClick = useRef(false);
+  const holdTimer = useRef(0);
   const [preview, setPreview] = useState<PlacementBox & { choice: T }>();
+  /** Vrai si un geste était en cours. */
   const cancel = useCallback(() => {
-    if (!drag.current) return;
+    if (!drag.current) return false;
     drag.current = null;
     suppressClick.current = true;
     setPreview(undefined);
+    return true;
   }, []);
 
   useLayoutEffect(() => {
@@ -43,38 +49,52 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
     if (options.suspended || (drag.current && options.allowed?.(drag.current.choice) === false)) cancel();
   }, [cancel, options.suspended, options.allowed]);
 
-  function track(event: ReactPointerEvent<HTMLButtonElement>, release: boolean) {
+  function track(event: ReactPointerEvent<HTMLButtonElement>, release: boolean, ownClick: boolean) {
     const active = drag.current;
     if (!active || active.id !== event.pointerId) return;
     active.moved ||= Math.hypot(event.clientX - active.clientX, event.clientY - active.clientY) >= 5;
     if (release) drag.current = null;
     if (!active.moved) return;
+    // Un bouton qui a sa propre action la garde quand le pointeur a tremblé ou y est revenu.
+    if (release && ownClick && event.currentTarget.contains(document.elementFromPoint(event.clientX, event.clientY))) {
+      suppressClick.current = false;
+      setPreview(undefined);
+      return;
+    }
     // A captured button can still receive a click after a drag, even when released off the canvas.
     suppressClick.current = true;
     const box = place(active.choice, event, release);
     setPreview(box && { ...box, choice: active.choice });
   }
 
-  function handlers(choice: T) {
+  /** Sans action propre au bouton, un simple clic pose aussi l’objet. */
+  function handlers(choice: T, own?: ButtonActions) {
     return {
       onPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
         if (event.button !== 0 || !event.isPrimary || drag.current) return;
         // Safari does not focus a button when clicking it. Keep keyboard cancellation on the drag source.
-        event.currentTarget.focus({ preventScroll: true });
+        event.currentTarget.focus({ preventScroll: true, focusVisible: false });
         event.currentTarget.setPointerCapture(event.pointerId);
         suppressClick.current = false;
         drag.current = { clientX: event.clientX, clientY: event.clientY, id: event.pointerId, moved: false, choice };
+        const { currentTarget } = event;
+        window.clearTimeout(holdTimer.current);
+        if (own?.hold) holdTimer.current = window.setTimeout(() => {
+          if (drag.current && !drag.current.moved && cancel()) own.hold!(currentTarget);
+        }, holdDelay);
       },
       onMouseDown(event: MouseEvent<HTMLButtonElement>) {
         if (event.button === 0) event.preventDefault();
       },
       onBlur: cancel,
-      onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, false),
-      onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, true),
+      onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, false, Boolean(own)),
+      onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, true, Boolean(own)),
       onLostPointerCapture: cancel,
       onPointerCancel: cancel,
       onClick(event: MouseEvent<HTMLButtonElement>) {
-        if (!drag.current && (!suppressClick.current || event.detail === 0)) place(choice, undefined, true);
+        if (drag.current || suppressClick.current && event.detail > 0) return;
+        if (own) own.click(event);
+        else place(choice, undefined, true);
       },
     };
   }

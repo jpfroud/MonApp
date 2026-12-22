@@ -130,3 +130,20 @@ Pages : `introduction-to-the-mural-dashboard`, `create-a-mural`, `search-for-mur
 - **Téléphone** : barre du bas avec post-it (ajoute, zoome, ouvre le clavier), dessin, photo, réactions ; avatars pour suivre. Pour voter : toucher ajoute, appui long retire.
 
 Pages : `accessing-a-mural-as-a-visitor`, `what-is-a-visitor-in-mural`, `using-mural-on-a-mobile-device`, `using-mural-on-an-interactive-display`.
+
+## 14. Administration d’un espace de travail
+
+- **Entrée** : clic sur le nom de l’espace dans la colonne de gauche. Le menu propose d’inviter, de gérer l’espace et de voir tous ses espaces.
+- **Page de gestion** : sa propre colonne à gauche. Réglages (nom, image, droit d’inviter, liens visiteurs, salons, intégration, invités désactivés après une période sans activité), utilisateurs, demandes en attente, activité.
+- **Utilisateurs** : une table avec nom et adresse, rôle, statut et actions ; recherche, filtre, tri. Un crayon ouvre les autorisations, enregistrées d’un coup ; ⋮ désactive ou retire. Plusieurs lignes se traitent ensemble. Un onglet Invités montre l’arrivée et le dernier accès, un autre les invitations en attente, révocables.
+- **Inviter** : des adresses avec un message facultatif, ou « créer un lien » puis « copier le lien ».
+- **Plusieurs administrateurs** : une case dans les autorisations. Seul un administrateur en nomme un autre, et la retire de la même façon.
+- **Désactiver** : la personne perd l’accès à cet espace, garde ses contenus et reste dans la liste, inactive. Elle peut demander sa réactivation ; un administrateur accepte ou refuse. Tout revient comme avant.
+- **Retirer** : choisir d’abord qui reçoit ses contenus (soi-même ou quelqu’un d’autre), puis confirmer « retirer et transmettre ».
+- **Membres et invités** : une adresse d’un autre domaine que l’entreprise donne un invité, limité aux salons où il est invité. ⋮ le convertit en membre.
+- **Plusieurs espaces** : une page liste ses espaces, avec « gérer » pour un administrateur et « quitter » sinon. L’offre Enterprise ajoute un tableau de bord d’entreprise : espaces, membres, groupes, connexion, activité.
+- **Fichiers** (Enterprise) : limiter le téléchargement par les personnes extérieures, par type, et l’envoi par ses membres dans les espaces d’autres entreprises.
+- **Couleurs de l’entreprise** (Enterprise, janvier 2026) : couleurs et thèmes ajoutés par un administrateur, présents dans le sélecteur de chacun.
+- **Mot de passe** : oublié, un lien arrive par e-mail ; connecté, il se change depuis le profil.
+
+Pages : `workspace-settings`, `my-workspaces`, `workspace-insights`, `workspace-member-permissions`, `invite-and-remove-members-from-your-workspace`, `View-or-revoke-pending-email-invitations-to-a-workspace`, `add-admins-to-your-workspaces-rooms-and-murals`, `deactivate-and-reactivate-members-and-guests`, `Deactivate-and-reactivate-members-from-your-company`, `manage-workspace-guests-in-mural`, `switch-user-types`, `transfer-ownership-of-content`, `company-dashboard`, `members-page-in-the-company-dashboard`, `workspace-management`, `general-settings-in-the-company-dashboard`, `Find-and-manage-murals-in-Content-management`, `file-type-restrictions`, `reset-your-password` ; notes de version `mural.co/blog/product-release-notes`, 6 janvier et 12 mai 2026. L’ancienne page `manage-your-workspace` n’existe plus.

@@ -73,9 +73,8 @@ test('the organization publishes a draft, future boards get its default, and a d
     await openBoard(reader, legacy.id);
 
     await page.goto('/');
-    await manageOrganization(page, organization.id);
-    await page.getByText(administrationTitle, { exact: true }).click();
-    const admin = page.locator('details.organization-classification');
+    await manageOrganization(page, organization.id, 'Données et classification');
+    const admin = page.getByRole('region', { name: administrationTitle, exact: true });
     await expect(admin.getByText('Aucun catalogue publié.', { exact: true })).toBeVisible();
     await admin.getByRole('button', { name: /^Interne\b/u }).click();
     const name = admin.getByRole('textbox', { name: 'Nom du niveau', exact: true });

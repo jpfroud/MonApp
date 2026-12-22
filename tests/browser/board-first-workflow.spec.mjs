@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { makeBoard, register, registerByApi, share } from './support.mjs';
+import { expectBoardFocused, makeBoard, register, registerByApi, share } from './support.mjs';
 
 for (const width of [390, 1280]) {
   test(`a new user creates and shares a board from the normal interface at ${width}px`, async ({ page, browser, baseURL }) => {
@@ -39,7 +39,7 @@ for (const width of [390, 1280]) {
         const search = page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
         await search.fill('Décider ensemble');
         await search.press('Enter');
-        await expect(canvas).toBeFocused();
+        await expectBoardFocused(page);
         const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
         await toolbar.getByRole('button', { name: 'Couleur du post-it', exact: true }).click();
         await toolbar.getByRole('button', { name: 'Appliquer la couleur Lilas', exact: true }).click();
@@ -51,7 +51,7 @@ for (const width of [390, 1280]) {
         const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
         await expect(plan.locator('.outline-list')).toContainText('Décider ensemble');
         await plan.getByRole('button', { name: 'Fermer le volet', exact: true }).press('Enter');
-        await expect(canvas).toBeFocused();
+        await expectBoardFocused(page);
       }
       await share(page, readerEmail, 'viewer');
 

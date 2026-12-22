@@ -1378,6 +1378,7 @@ test('SSO direct board access rechecks placement after asynchronous preparation 
   assertVerificationDenied(await call(`${board}?metadata=1`, denied), 403, 'organization_sso_required');
   assertVerificationDenied(await call(`${board}?metadata=1&members=0`, denied), 403, 'organization_sso_required');
   assertVerificationDenied(await call(`${board}/native-archive`, denied), 403, 'organization_sso_required');
+  assertVerificationDenied(await call(`${board}/preview`, denied), 403, 'organization_sso_required');
   assertVerificationDenied(await call(board, { ...denied, method: 'PATCH', body: { name: 'Tableau de recette' } }),
     403, 'organization_sso_required');
   assertVerificationDenied(await call('/api/boards', { ...denied, method: 'POST', body: { name: 'Création refusée', spaceId } }),
@@ -2168,6 +2169,7 @@ test('protected organization administration checks current identity and ordinary
   await h.post(member, '/api/organization-invites/redeem', { token: await h.organizationInvite() }, 200);
   const passwordMember = await h.passwordSession(member);
   const members = `${organizationPath}/members`;
+  const administration = [`${organizationPath}/overview`, `${members}?details=1`];
   const spaces = `${organizationPath}/spaces`;
   const groups = `${organizationPath}/directory-groups`;
   const space = `/api/spaces/${h.board.spaceId}`;
@@ -2177,7 +2179,7 @@ test('protected organization administration checks current identity and ordinary
   const orgMembership = `${members}/${member.id}`;
   const role = (actor, value) => h.call(actor, membership, { method: 'PUT', body: { role: value } });
 
-  for (const [path, options] of [[members, {}], [spaces, {}], [roster, {}], [groups, {}], [spaceGroups, {}],
+  for (const [path, options] of [[members, {}], ...administration.map(path => [path, {}]), [spaces, {}], [roster, {}], [groups, {}], [spaceGroups, {}],
     [spaces, { method: 'POST', body: { name: 'Espace refusé' } }],
     [membership, { method: 'PUT', body: { role: 'editor' } }],
     [membership, { method: 'DELETE' }], [orgMembership, { method: 'DELETE' }],
@@ -2192,6 +2194,11 @@ test('protected organization administration checks current identity and ordinary
     expectPrivateDenial(await h.call(outsider, path), 404, code);
   }
   expectPrivateDenial(await h.call(member, members), 403, 'forbidden');
+  for (const path of administration) {
+    expectPrivateDenial(await h.call(member, path), 403, 'forbidden');
+    expectPrivateDenial(await h.call(outsider, path), 404, 'organization_not_found');
+    assert.equal((await h.call(owner, path)).status, 200);
+  }
   expectPrivateDenial(await h.call(member, roster), 404, 'space_not_found');
   assert.deepEqual((await h.call(member, spaces)).data, { spaces: [] });
   expectPrivateDenial(await h.call(passwordMember, spaces), 403, 'organization_sso_required');

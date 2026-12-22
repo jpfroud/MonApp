@@ -10,8 +10,9 @@ import './icons-panel.css';
 
 type Catalog = typeof import('../pictograms');
 export type PictogramChoice = { url: string; label: string };
+export const defaultPictogramColor = '#243e52';
 const swatches = [
-  ['Encre', '#243e52'], ['Sarcelle', '#087b74'], ['Bleu', '#2664d7'], ['Violet', '#7742c8'],
+  ['Encre', defaultPictogramColor], ['Sarcelle', '#087b74'], ['Bleu', '#2664d7'], ['Violet', '#7742c8'],
   ['Corail', '#d03a54'], ['Ambre', '#b9600a'], ['Blanc', '#ffffff'],
 ];
 
@@ -63,7 +64,7 @@ export default function IconsPanel({ place, surface, close }: {
 }) {
   const grid = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
-  const [color, setColor] = useState(swatches[0][1]);
+  const [color, setColor] = useState(defaultPictogramColor);
   const catalog = usePictogramCatalog();
   const choices = useMemo(() => catalog?.searchPictograms(query)
     .map(icon => ({ label: icon.label, url: catalog.pictogramUrl(icon, color) })) ?? [], [catalog, query, color]);
