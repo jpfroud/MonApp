@@ -2215,7 +2215,6 @@ interface SyncState {
   peerDirty: boolean;
   framesDirty: boolean;
   positionEdits: Set<string> | null;
-  confirmedPositionObjects: WeakMap<BoardObject, BoardObject>;
   publishedObjects: BoardObject[];
   publishedIndices: Map<string, number>;
   revision: number;
@@ -2713,9 +2712,7 @@ function getProjectedObject(state: SyncState, id: string) {
 }
 
 function confirmedProjectedObject(state: SyncState, shown?: BoardObject) {
-  if (!shown) return undefined;
-  const confirmed = state.objects.get(shown.id);
-  return confirmed && (shown === confirmed || state.confirmedPositionObjects.get(shown) === confirmed) ? confirmed : undefined;
+  return shown && state.objects.get(shown.id) === shown ? shown : undefined;
 }
 
 function projectObjects(state: SyncState) {
@@ -2750,8 +2747,8 @@ function publishProjection(state: SyncState): BoardScene {
       if (fields.length !== Object.keys(previous).length || fields.some(field => field !== 'x' && field !== 'y'
         && (!Object.hasOwn(previous, field) || !Object.is(previous[field], object[field])))) break;
       const keepPainted = previous.type !== 'image' && previous.x === object.x && previous.y === object.y;
-      // Garder le rendu déjà publié et lier son objet à la référence confirmée par le serveur.
-      if (keepPainted && previous !== object && state.objects.get(id) === object) state.confirmedPositionObjects.set(previous, object);
+      // Le serveur confirme ce qui est déjà peint, champ pour champ : l’objet peint devient l’objet confirmé, et chaque commande le reconnaît.
+      if (keepPainted && previous !== object && state.objects.get(id) === object) state.objects.set(id, previous);
       updates.push({ index, object: keepPainted ? previous : object });
     }
     if (updates.length === edits.size) {
@@ -4202,7 +4199,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const draftWarningShown = useRef(false);
   const [sync] = useState<SyncState>(() => ({
     objects: objectIndex(initialSnapshot.objects), objectsDirty: false, peerDirty: false, framesDirty: false,
-    positionEdits: new Set(), confirmedPositionObjects: new WeakMap(), publishedObjects: initialSnapshot.objects,
+    positionEdits: new Set(), publishedObjects: initialSnapshot.objects,
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
     revision: initialSnapshot.revision, boardTags: initialBoardTags, publishedBoardTags: initialBoardTags?.tags,
     pending: new Map(), pendingByObject: new Map(), settled: new Set(),
@@ -10963,7 +10960,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         && !cursorChatPrivate.current && !diagramPresentation.current.local && !diagramPresentation.current.shared
         && !diagramPresentation.current.offerId && sync.noteDragCopies
         && sources.every((source, index) => isDragCopySource(source, sync.objectDragCopies) && workshopCreationAllowed(source.type)
-          && confirmedProjectedObject(sync, source)
+          && sync.objects.get(source.id) === source
           && sync.richTextFormats.get(source.id) === formats[index] && !sync.pendingByObject.has(source.id)
           && sync.richTextAttempt?.op.objectId !== source.id && !getSyncedCopySource(source.id) && !linkedCopyIds.has(source.id)));
     };
