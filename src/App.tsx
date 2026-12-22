@@ -2210,6 +2210,8 @@ function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope
 interface SyncState {
   objects: Map<string, BoardObject>;
   objectsDirty: boolean;
+  /** Un changement qui ne vient pas de la personne elle-même est reçu, mais pas encore affiché. */
+  peerDirty: boolean;
   framesDirty: boolean;
   positionEdits: Set<string> | null;
   confirmedPositionObjects: WeakMap<BoardObject, BoardObject>;
@@ -2647,8 +2649,14 @@ function markProjectionChanged(state: SyncState, existing?: BoardObject, next?: 
   else state.positionEdits = null;
 }
 
-function invalidateProjection(state: SyncState) {
+function formatsUnpublished(state: SyncState, boardTags = projectedBoardTags(state)) {
+  return state.richTextFormats !== state.publishedRichTextFormats || boardTags !== state.publishedBoardTags
+    || state.tableTextFormats !== state.publishedTableTextFormats || state.textBackgrounds !== state.publishedTextBackgrounds;
+}
+
+function invalidateProjection(state: SyncState, own = false) {
   state.objectsDirty = true;
+  if (!own) state.peerDirty = true;
   state.framesDirty = true;
   state.positionEdits = null;
 }
@@ -2659,6 +2667,7 @@ function applyCardAssignees(state: SyncState, assignments: Map<string, string>) 
     if (!isCard(object) || (object.cardAssigneeId ?? undefined) === assigneeId) continue;
     const next = assigneeId ? { ...object, cardAssigneeId: assigneeId } : stripCardAssignee(object);
     state.objects.set(id, next);
+    state.peerDirty = true;
     markProjectionChanged(state, object, next);
   }
 }
@@ -2945,6 +2954,8 @@ function finishPending(state: SyncState, opId: string, revision?: number, messag
   pending?.delete(opId);
   if (!pending?.size) state.pendingByObject.delete(id);
   state.pending.delete(opId);
+  // Refusée, ou confirmée après coup : ce qu’elle cachait peut venir d’un autre membre.
+  if (revision === undefined || revision < state.revision) state.peerDirty = true;
   noticeSettled(state);
   state.awaitingCommit.delete(opId);
   state.draftStatus.delete(opId);
@@ -2952,7 +2963,7 @@ function finishPending(state: SyncState, opId: string, revision?: number, messag
   state.formulaDrafts.delete(opId);
   state.relationDrafts.delete(opId);
   if (operation.kind === 'update') markProjectionChanged(state, existing, getProjectedObject(state, id), positionOnly(operation));
-  else invalidateProjection(state);
+  else invalidateProjection(state, true);
 
   const batchId = state.batchByOperation.get(opId);
   if (!batchId) {
@@ -3552,7 +3563,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [discardPresentationCommentAttempt]);
 
   const [initialBoardTags] = useState(() => readBoardTags(initialSnapshot.boardTags));
-  const [scene, setScene] = useState<BoardScene>(() => ({ objects: initialSnapshot.objects, boardTags: initialBoardTags?.tags }));
+  const [scene, renderScene] = useState<BoardScene>(() => ({ objects: initialSnapshot.objects, boardTags: initialBoardTags?.tags }));
+  /** Dernière scène remise à React, affichée ou non. */
+  const latestScene = useRef(scene);
+  const setScene = useCallback((next: BoardScene) => { latestScene.current = next; renderScene(next); }, []);
   const tagColors = tagColorsOf(scene.boardTags);
   // Toutes les images du tableau, exportées ou présentées, gardent la couleur de ses étiquettes.
   const renderBoardPage = useCallback((page: BoardObject[], area?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>, reference?: readonly BoardObject[],
@@ -3726,10 +3740,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (prototypeReading.current && prototypeProjection.current.incarnations.size) {
       const prototype = { ...prototypeProjection.current, incarnations: new Map<string, number>() };
       prototypeProjection.current = prototype;
-      setScene(current => ({ ...current, prototype }));
+      setScene({ ...latestScene.current, prototype });
     }
     return () => { prototypeReading.current = false; };
-  }, [dialog]);
+  }, [dialog, setScene]);
   const viewedPrototypeLink = useRef(linkedPrototypeId);
   useEffect(() => {
     const previous = viewedPrototypeLink.current;
@@ -4166,7 +4180,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const seeded = useRef(false);
   const draftWarningShown = useRef(false);
   const [sync] = useState<SyncState>(() => ({
-    objects: objectIndex(initialSnapshot.objects), objectsDirty: false, framesDirty: false,
+    objects: objectIndex(initialSnapshot.objects), objectsDirty: false, peerDirty: false, framesDirty: false,
     positionEdits: new Set(), confirmedPositionObjects: new WeakMap(), publishedObjects: initialSnapshot.objects,
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
     revision: initialSnapshot.revision, boardTags: initialBoardTags, publishedBoardTags: initialBoardTags?.tags,
@@ -4663,8 +4677,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }), [readLocalFile]);
   const publishScene = useCallback(() => {
     const boardTags = projectedBoardTags(sync);
-    const formatsChanged = sync.richTextFormats !== sync.publishedRichTextFormats || boardTags !== sync.publishedBoardTags
-      || sync.tableTextFormats !== sync.publishedTableTextFormats || sync.textBackgrounds !== sync.publishedTextBackgrounds;
+    const formatsChanged = formatsUnpublished(sync, boardTags);
     if (!sync.objectsDirty && !formatsChanged) return;
     const previous = sync.publishedObjects;
     const projection = sync.objectsDirty ? publishProjection(sync) : { objects: previous };
@@ -4691,7 +4704,31 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         tableTextFormats: sync.tableTextFormats, textBackgrounds: sync.textBackgrounds, boardTags, observedRevision: sync.revision });
     }
     sync.framesDirty = false;
-  }, [sync]);
+  }, [setScene, sync]);
+  const shown = useRef({ scene, revision });
+  useLayoutEffect(() => {
+    shown.current = { scene, revision };
+    if (!sync.objectsDirty && !formatsUnpublished(sync) && scene === latestScene.current && revision === sync.revision) sync.peerDirty = false;
+  });
+  useEffect(() => {
+    // Un raccourci donné juste après son propre changement part de l’état confirmé, même pas encore affiché : sinon il serait refusé.
+    // Le changement d’un autre membre doit d’abord être vu : la touche agirait sur autre chose que ce que la personne regarde.
+    const catchUp = (event: KeyboardEvent) => {
+      const typing = event.target instanceof Element && event.target.matches('input, textarea, select, [contenteditable="true"]');
+      if (sync.peerDirty || event.isComposing || typing && event.key !== 'Enter') return;
+      if (!sync.objectsDirty && !formatsUnpublished(sync) && latestScene.current === shown.current.scene && sync.revision === shown.current.revision) return;
+      flushSync(() => {
+        publishScene();
+        // Déjà transmise, mais pas encore rendue.
+        setScene(latestScene.current);
+        setRevision(sync.revision);
+      });
+    };
+    // Après les écoutes de la fenêtre et du document, que ce rendu peut remplacer ; avant celles de React.
+    const page = document.documentElement;
+    page.addEventListener('keydown', catchUp, true);
+    return () => page.removeEventListener('keydown', catchUp, true);
+  }, [publishScene, setScene, sync]);
   const finishCanvasMove = useCallback(() => {
     // Replace the drag preview with the optimistic scene before the canvas paints again.
     if (sync.objectsDirty) flushSync(publishScene);
@@ -5656,6 +5693,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       function commit(operation: BoardOperation, revision: number, fields?: TableFieldState, textFormat?: BoardLabelTextFormat | null,
         tableTextFormat?: BoardCellTextFormat | null, textBackground?: string | null, authorId?: string) {
         if (revision > state.revision) {
+          if (authorId !== user.id) state.peerDirty = true;
           observePictogramCommit(state, operation, revision, authorId === user.id);
           const objectId = operationObjectId(operation);
           // Confirmed branch style, like a lock, must reach its controls before another write.
@@ -6024,6 +6062,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.richDeleteBatches = state.richCopyBatches && data.richText?.deleteBatch === true;
             state.noteDragCopies = state.richDeleteBatches && data.noteDragCopies === true;
             state.objectDragCopies = state.noteDragCopies && data.objectDragCopies === true;
+            state.peerDirty = true;
             const richTextCells = data.richText?.version === 1 && data.richText.cells === true && Array.isArray(data.tableTextFormats);
             const richTextCellLists = richTextCells && data.richText?.cellLists === true;
             const richTextCellLinks = richTextCells && data.richText?.cellLinks === true;
@@ -7209,6 +7248,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const focusBoardSurface = useCallback(() => {
     canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
   }, []);
+  /** Ferme une fenêtre et rend le focus au tableau dans le même geste : rendu à l’image suivante, il fermerait un menu ouvert entre-temps. */
+  const closeToBoard = useCallback((close: () => void) => {
+    flushSync(close);
+    focusBoardSurface();
+  }, [focusBoardSurface]);
 
   const selectAndCenter = useCallback((id: string, destination?: Panel | { frame?: BoardObject },
     propertyFocusFrom?: Element | null, animate = true) => {
@@ -10239,8 +10283,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     onSelection(inserted.map(object => object.id));
     setTool('select');
     setCameraCommand(current => ({ action: screen ? 'focus' : 'center', bounds, token: (current?.token ?? 0) + 1 }));
-    setDialog(null);
-    if (wireframeTrigger.current) requestAnimationFrame(focusBoardSurface);
+    if (wireframeTrigger.current) closeToBoard(() => setDialog(null));
+    else setDialog(null);
   }
 
   async function createStickyBatch(submission: StickyBatchSubmission) {
@@ -11520,13 +11564,24 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
     }
 
+    // Sous Linux, relâcher le bouton du milieu colle le dernier texte sélectionné, même après un simple déplacement de la vue.
+    // Chromium y renonce au relâchement du pointeur, Firefox au clic qui suit. Un champ garde ce collage, un lien son nouvel onglet.
+    function keepSelectedText(event: globalThis.MouseEvent) {
+      const element = event.target;
+      if (event.button === 1 && !(element instanceof Element && element.closest('input,textarea,[contenteditable]:not([contenteditable="false"]),a[href]'))) event.preventDefault();
+    }
+
     window.addEventListener('copy', copy);
     window.addEventListener('cut', copy);
     window.addEventListener('paste', paste);
+    window.addEventListener('pointerup', keepSelectedText, true);
+    window.addEventListener('auxclick', keepSelectedText, true);
     return () => {
       window.removeEventListener('copy', copy);
       window.removeEventListener('cut', copy);
       window.removeEventListener('paste', paste);
+      window.removeEventListener('pointerup', keepSelectedText, true);
+      window.removeEventListener('auxclick', keepSelectedText, true);
     };
   }, [authorizeTextClipboardCopy, canEdit, coverPicking, cutGridSelection, cutRichSelection, desktopOutlineOpen, dialog, getSelection, pasteBoardContent,
     presenting, removeSelected, sync, workshopToolAllowed, writeBoardSelection]);
@@ -14658,12 +14713,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   function closeQuickDestination() {
-    // Le focus revient au tableau dans le même geste : rendu à l’image suivante, il fermerait un menu ouvert entre-temps.
-    flushSync(() => {
+    closeToBoard(() => {
       setQuickDestination(null);
       setDialog(null);
     });
-    focusBoardSurface();
   }
 
   function openQuickNoteTags(note: BoardObject) {
@@ -15934,7 +15987,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const barControls = selectionToolbarEnabled && (!boardContext || boardContext.anchor) ? selectionControls() : undefined;
   const selectionToolbar = barControls && <ObjectBar focusCanvas={focusBoardSurface} request={barRequest}
     unsettled={() => sync.objectsDirty || scene.objects !== sync.publishedObjects || (scene.richTextFormats ?? sync.richTextFormats) !== sync.richTextFormats
-      || Boolean(sync.richTextWrite || sync.richCellWrite) || selectedIds.some(id => sync.pendingByObject.has(id))}
+      || (scene.tableTextFormats ?? sync.tableTextFormats) !== sync.tableTextFormats || (scene.textBackgrounds ?? sync.textBackgrounds) !== sync.textBackgrounds
+      || Boolean(sync.richTextWrite || sync.richCellWrite || conversionFlight.current || shapeCopyFlight.current)
+      || selectedIds.some(id => sync.pendingByObject.has(id))}
     onDrop={() => setNotice('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.')}
     label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection'
       : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
@@ -17491,10 +17546,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           : <p role="status">Chargement des réglages…</p>}
     </Dialog>}
     {visitorCommentObjectId && sync.objects.get(visitorCommentObjectId)?.type === 'sticky'
-      && allowVisitorNoteComments && !accessLost && !loggingOut && <Dialog title="Commentaires des invités" icon="comment" onClose={() => {
-      setVisitorCommentObjectId(undefined);
-      requestAnimationFrame(focusBoardSurface);
-    }}>
+      && allowVisitorNoteComments && !accessLost && !loggingOut && <Dialog title="Commentaires des invités" icon="comment" onClose={() => closeToBoard(() => setVisitorCommentObjectId(undefined))}>
       <MemberVisitorNoteComments key={visitorCommentObjectId} boardId={board.id} accountId={user.id} objectId={visitorCommentObjectId}
         connection={status === 'live' && sync.ready && socket.current?.readyState === WebSocket.OPEN ? socket.current : null}/>
     </Dialog>}
@@ -17511,10 +17563,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               else focusBoardSurface();
             });
           }}/>
-      : <Dialog title="Réactions du post-it" icon="spark" onClose={() => {
-          setStickyReactionTarget(undefined);
-          requestAnimationFrame(focusBoardSurface);
-        }}>
+      : <Dialog title="Réactions du post-it" icon="spark" onClose={() => closeToBoard(() => setStickyReactionTarget(undefined))}>
           <StickyNoteReactions key={`${board.id}/${user.id}/${board.role}/${activeStickyReactions.id}`} boardId={board.id} accountId={user.id}
             objectId={activeStickyReactions.id} observedRevision={activeStickyReactions.observedRevision} request={request} connection={stickyReactionConnection}
             toggleCurrent={stickyReactionToggleAvailable} named={stickyReactionNamesAvailable}/>

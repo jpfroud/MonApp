@@ -411,4 +411,25 @@ export function writeAs(member, boardId, body) {
 }
 
 /** Message qui annonce une commande de la barre abandonnée. */
+/** Presse-papiers employé au clavier dans une autre page, comme par une personne : l’autorisation de le lire n’existe que sous Chromium. */
+async function inAnotherPage(page, act) {
+  const other = await page.context().newPage();
+  try {
+    await other.setContent('<textarea></textarea>');
+    return await act(other.locator('textarea'));
+  } finally {
+    await other.close();
+    await page.bringToFront();
+  }
+}
+export const pastedText = page => inAnotherPage(page, async field => {
+  await field.press('ControlOrMeta+v');
+  return field.inputValue();
+});
+export const copyText = (page, text) => inAnotherPage(page, async field => {
+  await field.fill(text);
+  await field.press('ControlOrMeta+a');
+  await field.press('ControlOrMeta+c');
+});
+
 export const droppedCommand = page => page.getByText('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.', { exact: true });
