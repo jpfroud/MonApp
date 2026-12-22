@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { createFollowControl, createFollowRoom } from '../../server/follow-control.mjs';
 import { account, connectBoard, request, startServer } from './support.mjs';
-
-const current = [['followControls', '1']];
 
 async function room(t) {
   const app = await startServer(':memory:', { secureCookies: false });
@@ -13,14 +12,17 @@ async function room(t) {
     await app.close();
   });
   const [owner, editor, reader, commenter] = await Promise.all(['Jo', 'Anne', 'Nour', 'Sami'].map(name => account(app.url, name)));
-  const send = (user, endpoint, method = 'GET', body) => request(app.url, endpoint, { cookie: user.cookie, method, body });
+  const send = (user, endpoint, method = 'GET', body) => request(app.url, endpoint, {
+    cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id },
+  });
   const frames = ['Accueil', 'Clôture'].map((text, index) => ({ id: randomUUID(), type: 'frame', text, x: 500 * index, y: 0, w: 420, h: 260 }));
-  const created = await send(owner, '/api/boards/import', 'POST', { name: 'Atelier guidé', objects: frames });
+  const note = { id: randomUUID(), type: 'sticky', text: 'À départager', x: 20, y: 20, w: 200, h: 200 };
+  const created = await send(owner, '/api/boards/import', 'POST', { name: 'Atelier guidé', objects: [...frames, note] });
   const boardId = created.data.board.id;
   for (const [member, role] of [[editor, 'editor'], [reader, 'viewer'], [commenter, 'commenter']]) {
     assert.equal((await send(owner, `/api/boards/${boardId}/share`, 'POST', { email: member.email, role })).status, 200);
   }
-  async function open(user, query = current) {
+  async function open(user, query = [['followControls', '1'], ['account', user.id]]) {
     const live = connectBoard(app.url, boardId, user.cookie, query);
     sockets.push(live);
     const seen = [];
@@ -67,7 +69,11 @@ test('proposer sa vue laisse le choix, rassembler est réservé à la personne q
 
   await f.refuse(viewer, { type: 'focus-request', mode: 'ask' }, 'forbidden');
   await f.refuse(guest, { type: 'focus-request', mode: 'gather' }, 'forbidden');
+  await f.refuse(guest, { type: 'focus-request', mode: 'gather', userId: f.reader.id }, 'forbidden');
   await f.refuse(guest, { type: 'focus-request', mode: 'force' }, 'invalid_request');
+  for (const type of ['follow-release', 'follow-hold', 'cursor-policy']) {
+    await f.refuse(old, { type, active: true, animatorsOnly: true }, 'invalid_request');
+  }
 
   const asked = [host, viewer, old].map(live => live.wait(of('focus-request')));
   guest.send({ type: 'focus-request', mode: 'ask' });
@@ -110,6 +116,9 @@ test('la personne suivie voit qui la suit et peut libérer tout le monde', { tim
   guest.send({ type: 'follow-release' });
   const released = { type: 'follow-ended', userId: f.editor.id, reason: 'released' };
   assert.deepEqual(await Promise.all(ended), [released, released, { type: 'follow-ended', userId: f.editor.id }]);
+  const absent = viewer.wait(of('follow-ended'));
+  viewer.send({ type: 'follow', userId: f.owner.id });
+  assert.deepEqual(await absent, { type: 'follow-ended', userId: f.owner.id, reason: 'left' });
   assert.deepEqual(await emptied, { type: 'followers', count: 0, people: [], hold: false });
   for (const live of [viewer, twin, old]) assert.equal(received(live, 'followers').length, 0, 'la liste ne va qu’à la personne suivie');
 });
@@ -143,38 +152,60 @@ test('la vue retenue atteint aussi les personnes arrivées ensuite, puis se rend
   assert.equal(received(viewer, 'follow-ended').length, 0, 'rendre la main n’arrête pas le suivi');
 });
 
-test('rien ne retient encore la vue après un départ, une libération ou une autre activité de groupe', { timeout: 30_000 }, async t => {
-  for (const end of ['départ', 'libération', 'dernier départ', 'manche privée', 'présentation', 'groupes']) {
+test('rien ne retient encore la vue après un départ, une libération ou une autre activité de groupe', { timeout: 40_000 }, async t => {
+  for (const end of ['départ', 'onglet fermé', 'libération', 'dernier départ', 'manche privée', 'vote', 'présentation', 'groupes']) {
     await t.test(end, async t => {
       const f = await room(t);
       const [host, viewer] = [await f.open(f.owner), await f.open(f.reader)];
+      if (end === 'onglet fermé') await f.open(f.owner);
       await f.follow(viewer, f.owner.id, host);
       const held = viewer.wait(of('follow-hold'));
       host.send({ type: 'follow-hold', active: true });
       await held;
-      if (end === 'départ') {
-        const ended = viewer.wait(of('follow-ended'));
-        host.socket.close();
-        await ended;
-      } else if (end === 'libération') {
-        const ended = viewer.wait(of('follow-ended'));
+      const ended = viewer.wait(of('follow-ended'));
+      const released = viewer.wait(of('follow-hold'));
+      ended.catch(() => {});
+      released.catch(() => {});
+      const { draftScope } = host.snapshot;
+      if (end === 'départ' || end === 'onglet fermé') host.socket.close();
+      if (end === 'départ') assert.equal((await ended).reason, 'left');
+      else if (end === 'libération') {
         host.send({ type: 'follow-release' });
         assert.equal((await ended).reason, 'released');
       } else if (end === 'dernier départ') {
         const listed = host.wait(of('followers', ({ hold }) => !hold));
         viewer.send({ type: 'follow', userId: null });
         assert.equal((await listed).count, 0);
+      } else if (end === 'manche privée') {
+        const started = await f.send(f.owner, `/api/boards/${f.boardId}/private-workshop`, 'POST',
+          { action: 'start', anonymous: true, allowOthersToClose: false });
+        assert.equal(started.status, 200);
+        assert.equal((await ended).reason, 'paused');
+        await f.refuse(host, { type: 'follow-hold', active: true }, 'focus_paused');
+        await f.refuse(host, { type: 'focus-request', mode: 'gather' }, 'focus_paused');
+        const refused = viewer.wait(of('follow-ended'));
+        const mark = host.seen.length;
+        viewer.send({ type: 'follow', userId: f.owner.id });
+        assert.equal((await refused).reason, 'paused');
+        const beat = host.wait(of('presence'));
+        viewer.send({ type: 'presence', x: 3, y: 3 });
+        await beat;
+        assert.equal(host.seen.slice(mark).some(({ type, count }) => type === 'followers' && count), false,
+          'la liste des abonnés ne dit rien de la manche');
+      } else if (end === 'vote') {
+        const started = await f.send(f.owner, `/api/boards/${f.boardId}/voting`, 'POST',
+          { action: 'start', id: randomUUID(), name: 'Priorités', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null });
+        assert.equal(started.status, 200);
+        assert.equal((await ended).reason, 'paused', 'chacun retrouve sa navigation pour voter');
+        await f.refuse(host, { type: 'focus-request', mode: 'gather' }, 'focus_paused');
+        await f.refuse(host, { type: 'follow-hold', active: true }, 'focus_paused');
       } else {
-        const released = viewer.wait(of('follow-hold'));
-        const { draftScope } = host.snapshot;
-        if (end === 'manche privée') {
-          const started = await f.send(f.owner, `/api/boards/${f.boardId}/private-workshop`, 'POST',
-            { action: 'start', anonymous: true, allowOthersToClose: false });
-          assert.equal(started.status, 200);
-        } else if (end === 'présentation') host.send({ type: 'shared-presentation-start', draftScope });
-        else host.send({ type: 'breakout-start', draftScope, rooms: f.frames.map(({ id, text }) => ({ frameId: id, name: text })), assignments: [] });
+        if (end === 'présentation') host.send({ type: 'shared-presentation-start', draftScope });
+        else if (end === 'groupes') {
+          host.send({ type: 'breakout-start', draftScope, rooms: f.frames.map(({ id, text }) => ({ frameId: id, name: text })), assignments: [] });
+        }
         assert.equal((await released).active, false);
-        await f.refuse(host, { type: 'follow-hold', active: true }, 'follow_hold_unavailable');
+        if (end !== 'onglet fermé') await f.refuse(host, { type: 'follow-hold', active: true }, 'follow_hold_unavailable');
       }
       const newcomer = await f.open(f.commenter);
       const settled = newcomer.wait(of('presence'));
@@ -185,7 +216,30 @@ test('rien ne retient encore la vue après un départ, une libération ou une au
   }
 });
 
-test('le serveur n’envoie plus les curseurs masqués et les rend quand la personne qui anime part', { timeout: 15_000 }, async t => {
+test('pendant une retenue, seule la vue de l’onglet qui guide compte, et guider arrête de suivre', { timeout: 15_000 }, async t => {
+  const f = await room(t);
+  const [host, twin, guest, viewer] = [await f.open(f.owner), await f.open(f.owner), await f.open(f.editor), await f.open(f.reader)];
+  await f.follow(twin, f.editor.id, guest);
+  const [left, called] = [twin.wait(of('follow-ended')), guest.wait(of('focus-request'))];
+  host.send({ type: 'focus-request', mode: 'gather' });
+  assert.deepEqual(await left, { type: 'follow-ended', userId: f.editor.id, reason: 'left' });
+  await called;
+  await f.follow(guest, f.owner.id, host);
+  await f.follow(viewer, f.owner.id, host);
+  host.send({ type: 'view', view: { x: 1, y: 1, zoom: 1 } });
+  await viewer.wait(of('follow-view'));
+  const held = viewer.wait(of('follow-hold'));
+  host.send({ type: 'follow-hold', active: true });
+  await held;
+  const mark = viewer.seen.length;
+  twin.send({ type: 'view', view: { x: 900, y: 900, zoom: 2 } });
+  const guided = viewer.wait(of('follow-view', ({ view }) => view.x === 2));
+  host.send({ type: 'view', view: { x: 2, y: 2, zoom: 1 } });
+  await guided;
+  assert.equal(viewer.seen.slice(mark).some(({ type, view }) => type === 'follow-view' && view.x === 900), false);
+});
+
+test('le serveur n’envoie plus les curseurs masqués et oublie leur dernière place', { timeout: 15_000 }, async t => {
   const f = await room(t);
   const [host, guest, viewer] = [await f.open(f.owner), await f.open(f.editor), await f.open(f.reader)];
   const peer = (message, user) => message.peers.find(({ userId }) => userId === user.id);
@@ -193,7 +247,8 @@ test('le serveur n’envoie plus les curseurs masqués et les rend quand la pers
   const visible = viewer.wait(at(f.editor, 41));
   guest.send({ type: 'presence', x: 41, y: 12 });
   assert.equal(peer(await visible, f.editor).active, true);
-  assert.ok((await guest.next(of('cursor-chat-policy'))).epoch);
+  const { epoch } = await guest.next(of('cursor-chat-policy'));
+  assert.ok(epoch);
 
   await f.refuse(guest, { type: 'cursor-policy', animatorsOnly: true }, 'forbidden');
   await f.refuse(host, { type: 'cursor-policy' }, 'invalid_request');
@@ -204,18 +259,58 @@ test('le serveur n’envoie plus les curseurs masqués et les rend quand la pers
   const masked = peer(await hidden, f.editor);
   assert.deepEqual([masked.x, masked.y, masked.active, masked.name], [0, 0, false, f.editor.name], 'la personne reste présente, sans place');
   assert.equal((await paused).epoch, null);
+  await f.refuse(guest, { type: 'cursor-chat', epoch, text: 'Bonjour', x: 77, y: 78 }, 'cursor_chat_paused');
 
   const mark = viewer.seen.length;
   guest.send({ type: 'presence', x: 77, y: 78 });
   const shown = viewer.wait(at(f.owner, 5));
   host.send({ type: 'presence', x: 5, y: 6 });
   assert.equal(peer(await shown, f.owner).active, true, 'le curseur de la personne qui anime reste visible');
-  assert.equal(viewer.seen.slice(mark).some(message => message.type === 'presence' && peer(message, f.editor)?.x === 77), false);
   assert.equal((await (await f.open(f.commenter)).next(of('cursor-policy'))).animatorsOnly, true, 'une personne arrivée ensuite le sait');
 
-  const back = [viewer.wait(of('cursor-policy')), viewer.wait(at(f.editor, 77)), guest.wait(of('cursor-chat-policy'))];
-  host.socket.close();
-  const [policy, , chat] = await Promise.all(back);
-  assert.equal(policy.animatorsOnly, false, 'sans personne pour animer, rien ne reste masqué');
-  assert.ok(chat.epoch);
+  const back = [viewer.wait(of('cursor-policy')), guest.wait(of('cursor-chat-policy'))];
+  host.send({ type: 'cursor-policy', animatorsOnly: false });
+  const [policy, chat] = await Promise.all(back);
+  assert.equal(policy.animatorsOnly, false);
+  assert.ok(chat.epoch && chat.epoch !== epoch);
+  const again = viewer.wait(at(f.editor, 9));
+  guest.send({ type: 'presence', x: 9, y: 9 });
+  await again;
+  const places = viewer.seen.slice(mark).filter(({ type }) => type === 'presence').map(message => peer(message, f.editor)?.x);
+  assert.deepEqual([...new Set(places)], [0, 9], 'la place cachée ne paraît ni pendant, ni au retour des curseurs');
+});
+
+test('une connexion muette rend la vue, et les curseurs reviennent quand plus personne n’anime', () => {
+  const sent = [];
+  let pings = 0;
+  const client = (id, role) => ({ role, followControls: true, closed: false, following: null, lastSeen: 0, socket: { ping: () => { pings++; } },
+    session: { user: { id, name: id } }, presence: { color: '#000000', x: 4, y: 4, active: true } });
+  const [host, guest] = [client('hote', 'owner'), client('invitee', 'editor')];
+  const room = { clients: new Set([host, guest]), clientsByUser: new Map([['hote', new Set([host])], ['invitee', new Set([guest])]]),
+    followers: new Map([['hote', new Set([guest])]]), focusRequests: new Map(), follow: createFollowRoom() };
+  for (const tab of [host, guest]) tab.room = room;
+  guest.following = 'hote';
+  const control = createFollowControl({ send: (to, message) => sent.push([to.session.user.id, JSON.parse(message)]), unfollow: () => {},
+    votingOpen: () => false, refreshCursorChat: () => {} });
+  const flush = time => { sent.length = 0; control.flush(room, time); return sent.map(([to, message]) => [to, message.type, message.active ?? message.animatorsOnly]); };
+  const heldBy = time => flush(time).filter(([, type]) => type === 'follow-hold');
+
+  control.setHold(host, true, 0);
+  assert.deepEqual(heldBy(0), [['invitee', 'follow-hold', true]]);
+  assert.deepEqual(heldBy(4_999), []);
+  assert.equal(pings, 0);
+  assert.deepEqual(heldBy(5_000), []);
+  assert.equal(pings, 1, 'la connexion qui guide est sondée plus souvent que les autres');
+  host.lastSeen = 5_010;
+  assert.deepEqual(heldBy(25_000), []);
+  assert.deepEqual(heldBy(25_011), [['invitee', 'follow-hold', false]], 'vingt secondes de silence libèrent le groupe');
+
+  control.setCursorPolicy(host, true, 30_000);
+  const policies = time => flush(time).filter(([, type]) => type === 'cursor-policy').map(([to, , only]) => [to, only]);
+  assert.deepEqual(policies(30_000), [['hote', true], ['invitee', true]]);
+  assert.deepEqual([guest.presence.x, guest.presence.active, host.presence.x], [0, false, 4]);
+  host.closed = true;
+  room.clients.delete(host);
+  assert.deepEqual(policies(60_000), [], 'une page rechargée garde le réglage');
+  assert.deepEqual(policies(60_001), [['invitee', false]]);
 });

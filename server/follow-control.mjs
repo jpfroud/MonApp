@@ -3,6 +3,9 @@ import { identifier, invalid, RequestError } from './validation.mjs';
 
 export const focusRequestInterval = 5_000;
 const listedFollowers = 50;
+const holdPingInterval = 5_000;
+const holdSilence = 20_000;
+const cursorPolicyGrace = 30_000;
 
 // Rassembler, retenir la vue du groupe, masquer les curseurs.
 export const canAnimate = role => role === 'owner';
@@ -12,38 +15,52 @@ function requireAnimator({ role }) {
 }
 
 export const createFollowRoom = () => ({
-  hold: null, announcedHold: null, cursorsHidden: false, hideCursors: false, changed: new Set(),
+  /** Onglet qui retient la vue du groupe : { client, pingedAt }. */
+  hold: null, announcedHold: null,
+  hideCursors: false, cursorsHidden: false, animatorSeenAt: 0,
+  /** Personnes dont la liste d’abonnés a changé depuis le dernier envoi. */
+  changed: new Set(),
 });
 
-export function createFollowControl({ send, refreshCursorChat }) {
-  const role = (room, userId) => room.clientsByUser.get(userId)?.values().next().value?.role;
+export function createFollowControl({ send, unfollow, votingOpen, refreshCursorChat }) {
+  const userOf = client => client.session.user;
+  const busy = room => Boolean(room.privateRoundActive || room.sharedPresentation || room.breakoutSession);
 
   function announceHold(room, userId, active) {
     const message = JSON.stringify({ type: 'follow-hold', userId, active });
     for (const follower of room.followers.get(userId) ?? []) if (follower.followControls) send(follower, message);
   }
 
-  function holdPossible(room, userId) {
-    return !room.privateRoundActive && !room.sharedPresentation && !room.breakoutSession
-      && canAnimate(role(room, userId)) && room.followers.get(userId)?.size > 0;
+  function canHold(client) {
+    return !client.closed && canAnimate(client.role) && !client.following && !busy(client.room)
+      && client.room.followers.get(userOf(client).id)?.size > 0;
   }
 
-  // Un départ ou une manche privée libère aussitôt, sans attendre le prochain envoi groupé.
-  function activeHold(room) {
-    const { hold } = room.follow;
-    return hold && holdPossible(room, hold.userId) ? hold : null;
+  // Un départ ou une autre activité de groupe libère aussitôt, sans attendre le prochain envoi groupé.
+  function activeHold({ follow: { hold } }) {
+    return hold && canHold(hold.client) ? hold : null;
   }
 
   function requireFreeGroup(room, userId) {
     const hold = activeHold(room);
-    if (hold && hold.userId !== userId) {
+    if (hold && userOf(hold.client).id !== userId) {
       throw new RequestError(409, 'follow_held', 'Une autre personne guide déjà la vue du groupe.');
     }
   }
 
-  function hasAnimator(room) {
-    for (const client of room.clients) if (canAnimate(client.role)) return true;
-    return false;
+  function requireSharedView({ room, boardId }) {
+    if (room.privateRoundActive) throw new RequestError(409, 'focus_paused', 'Le suivi de vue reprend à la fin du mode privé.');
+    if (votingOpen(boardId)) throw new RequestError(409, 'focus_paused', 'Le suivi de vue reprend à la fin du vote.');
+  }
+
+  // Suivre et être suivi à la fois ferait tourner les vues en rond.
+  function stopFollowing({ room, session: { user } }) {
+    for (const tab of room.clientsByUser.get(user.id) ?? []) {
+      const userId = tab.following;
+      if (!userId) continue;
+      unfollow(tab);
+      send(tab, JSON.stringify({ type: 'follow-ended', userId, ...(tab.followControls && { reason: 'left' }) }));
+    }
   }
 
   function applyCursorPolicy(room) {
@@ -53,31 +70,44 @@ export function createFollowControl({ send, refreshCursorChat }) {
     const message = JSON.stringify({ type: 'cursor-policy', animatorsOnly: follow.cursorsHidden });
     for (const client of room.clients) {
       if (client.followControls) send(client, message);
-      if (canEdit(client.role) && !canAnimate(client.role)) refreshCursorChat(client);
+      if (canAnimate(client.role)) continue;
+      // La dernière place n’est pas gardée : elle ne reparaît pas quand les curseurs reviennent.
+      if (follow.cursorsHidden) client.presence = { ...client.presence, x: 0, y: 0, active: false };
+      if (canEdit(client.role)) refreshCursorChat(client);
     }
   }
 
   function sendFollowers(room, userId) {
     const people = new Map();
-    for (const { session: { user }, presence } of room.followers.get(userId) ?? []) {
-      people.set(user.id, { id: user.id, name: user.name, color: presence.color });
+    for (const follower of room.followers.get(userId) ?? []) {
+      const { id, name } = userOf(follower);
+      people.set(id, { id, name, color: follower.presence.color });
     }
-    const message = JSON.stringify({ type: 'followers', count: people.size,
-      people: [...people.values()].slice(0, listedFollowers), hold: room.follow.hold?.userId === userId });
+    const hold = activeHold(room);
+    const message = JSON.stringify({ type: 'followers', count: people.size, people: [...people.values()].slice(0, listedFollowers),
+      hold: Boolean(hold && userOf(hold.client).id === userId) });
     for (const tab of room.clientsByUser.get(userId) ?? []) if (tab.followControls) send(tab, message);
   }
 
   return {
     cursorHidden: client => client.room.follow.cursorsHidden && !canAnimate(client.role),
 
-    attach(client) {
-      const { room, session: { user } } = client;
-      const { follow } = room;
-      if (room.followers.has(user.id)) follow.changed.add(user.id);
-      if (!client.followControls) return;
-      if (follow.cursorsHidden) send(client, JSON.stringify({ type: 'cursor-policy', animatorsOnly: true }));
+    /** Onglet dont la vue est montrée, quand une personne en a plusieurs. */
+    holdingTab(room, userId) {
       const hold = activeHold(room);
-      if (hold && hold.userId !== user.id) send(client, JSON.stringify({ type: 'focus-request', ...hold, mode: 'gather' }));
+      return hold && userOf(hold.client).id === userId ? hold.client : undefined;
+    },
+
+    attach(client) {
+      const { room } = client;
+      const { id } = userOf(client);
+      if (room.followers.has(id)) room.follow.changed.add(id);
+      if (!client.followControls) return;
+      if (room.follow.cursorsHidden) send(client, JSON.stringify({ type: 'cursor-policy', animatorsOnly: true }));
+      const hold = activeHold(room);
+      if (!hold || userOf(hold.client).id === id) return;
+      const guide = userOf(hold.client);
+      send(client, JSON.stringify({ type: 'focus-request', userId: guide.id, name: guide.name, mode: 'gather' }));
     },
 
     followersChanged(client, userId) {
@@ -89,11 +119,12 @@ export function createFollowControl({ send, refreshCursorChat }) {
     },
 
     requestFocus(client, { userId: target, mode: requested }, time) {
-      const { room, session: { user } } = client;
+      const { room } = client;
+      const user = userOf(client);
       const mode = requested ?? (canAnimate(client.role) ? 'gather' : 'ask');
       if (mode !== 'ask' && mode !== 'gather') throw invalid('Demande de suivi inconnue.');
       if (mode === 'gather') requireAnimator(client);
-      if (room.privateRoundActive) throw new RequestError(409, 'focus_paused', 'Le suivi de vue reprend à la fin du mode privé.');
+      requireSharedView(client);
       requireFreeGroup(room, user.id);
       const userId = target === undefined ? undefined : identifier(target);
       if (userId === user.id || userId !== undefined && !room.clientsByUser.has(userId)) {
@@ -104,50 +135,76 @@ export function createFollowControl({ send, refreshCursorChat }) {
         throw new RequestError(429, 'focus_rate_limited', 'Attendez avant d’envoyer une autre invitation à suivre votre vue.');
       }
       room.focusRequests.set(user.id, time);
+      stopFollowing(client);
       const message = { type: 'focus-request', userId: user.id, name: user.name };
       const legacy = JSON.stringify(message);
       const current = JSON.stringify({ ...message, mode });
-      for (const tab of userId === undefined ? room.clients : room.clientsByUser.get(userId)) {
-        if (tab.session.user.id !== user.id) send(tab, tab.followControls ? current : legacy, true);
+      for (const tab of [...userId === undefined ? room.clients : room.clientsByUser.get(userId)]) {
+        if (userOf(tab).id !== user.id) send(tab, tab.followControls ? current : legacy, true);
       }
     },
 
-    setHold(client, active) {
+    setHold(client, active, time) {
       requireAnimator(client);
       if (typeof active !== 'boolean') throw invalid('Commande de suivi invalide.');
-      const { room, session: { user } } = client;
-      const { follow } = room;
-      requireFreeGroup(room, user.id);
-      if (active && !holdPossible(room, user.id)) {
+      const { room, room: { follow } } = client;
+      const { id } = userOf(client);
+      if (!active) {
+        if (follow.hold && userOf(follow.hold.client).id === id) follow.hold = null;
+        follow.changed.add(id);
+        return;
+      }
+      requireSharedView(client);
+      requireFreeGroup(room, id);
+      stopFollowing(client);
+      if (!canHold(client)) {
         throw new RequestError(409, 'follow_hold_unavailable', 'Personne ne vous suit, ou une autre activité guide déjà le groupe.');
       }
-      follow.hold = active ? { userId: user.id, name: user.name } : null;
-      follow.changed.add(user.id);
+      follow.hold = { client, pingedAt: time };
+      follow.changed.add(id);
     },
 
-    setCursorPolicy(client, animatorsOnly) {
+    setCursorPolicy(client, animatorsOnly, time) {
       requireAnimator(client);
       if (typeof animatorsOnly !== 'boolean') throw invalid('Réglage des curseurs invalide.');
-      client.room.follow.hideCursors = animatorsOnly;
+      const { follow } = client.room;
+      follow.hideCursors = animatorsOnly;
+      follow.animatorSeenAt = time;
     },
 
     // Les changements partent au rythme de la présence : basculer vite ne multiplie pas les messages.
-    flush(room) {
+    flush(room, time) {
       const { follow } = room;
-      if (follow.hold && !activeHold(room)) {
-        follow.changed.add(follow.hold.userId);
-        follow.hold = null;
+      if (follow.hold) {
+        const { hold: { client, pingedAt } } = follow;
+        // Une connexion coupée sans bruit ne doit pas retenir le groupe jusqu’au contrôle général.
+        if (!activeHold(room) || time - client.lastSeen > holdSilence) {
+          follow.changed.add(userOf(client).id);
+          follow.hold = null;
+        } else if (time - pingedAt >= holdPingInterval) {
+          follow.hold.pingedAt = time;
+          client.socket.ping();
+        }
       }
-      const hold = follow.hold?.userId ?? null;
-      if (hold !== follow.announcedHold) {
-        if (follow.announcedHold) announceHold(room, follow.announcedHold, false);
-        if (hold) announceHold(room, hold, true);
-        follow.announcedHold = hold;
+      const guide = follow.hold ? userOf(follow.hold.client).id : null;
+      const previous = follow.announcedHold;
+      if (guide !== previous) {
+        follow.announcedHold = guide;
+        if (previous) announceHold(room, previous, false);
+        if (guide) announceHold(room, guide, true);
       }
-      if (follow.hideCursors && !hasAnimator(room)) follow.hideCursors = false;
+      if (follow.hideCursors) {
+        for (const client of room.clients) {
+          if (canAnimate(client.role)) { follow.animatorSeenAt = time; break; }
+        }
+        // Sans personne pour les rendre, les curseurs reviennent ; une page rechargée garde le réglage.
+        if (time - follow.animatorSeenAt > cursorPolicyGrace) follow.hideCursors = false;
+      }
       if (follow.hideCursors !== follow.cursorsHidden) applyCursorPolicy(room);
-      for (const userId of follow.changed) sendFollowers(room, userId);
+      if (!follow.changed.size) return;
+      const changed = [...follow.changed];
       follow.changed.clear();
+      for (const userId of changed) sendFollowers(room, userId);
     },
   };
 }

@@ -609,20 +609,30 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     followControl.followersChanged(client, userId);
   }
 
-  function endFollowing(room, userId, reason) {
+  function sendFollowEnded(client, userId, reason) {
+    send(client, JSON.stringify({ type: 'follow-ended', userId, ...(client.followControls && { reason }) }));
+  }
+
+  function endFollowing(room, userId, reason = 'left') {
     const followers = room.followers.get(userId);
     if (!followers) return;
     room.followers.delete(userId);
-    const message = JSON.stringify({ type: 'follow-ended', userId });
-    const explained = reason ? JSON.stringify({ type: 'follow-ended', userId, reason }) : message;
     for (const follower of followers) {
       follower.following = null;
-      send(follower, follower.followControls ? explained : message);
       followControl.followersChanged(follower, userId);
+      sendFollowEnded(follower, userId, reason);
     }
   }
 
+  // Un mode privé ou un vote rend à chacun sa navigation. La liste des abonnés ne dit donc plus qui bouge, ni quand.
+  function pauseFollowing(room) {
+    room.dirtyViews.clear();
+    for (const userId of [...room.followers.keys()]) endFollowing(room, userId, 'paused');
+  }
+
   function latestView(room, userId) {
+    const guide = followControl.holdingTab(room, userId);
+    if (guide?.view) return guide.view;
     let latest;
     for (const tab of room.clientsByUser.get(userId) ?? []) {
       if (tab.view && (!latest || tab.viewSequence > latest.viewSequence)) latest = tab;
@@ -651,10 +661,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (client.following === userId) return;
     unfollow(client);
     if (userId === null) return;
-    if (!room.clientsByUser.has(userId) || startsCycle(room, session.user.id, userId)) {
-      send(client, JSON.stringify({ type: 'follow-ended', userId }));
-      return;
-    }
+    if (room.privateRoundActive) return sendFollowEnded(client, userId, 'paused');
+    if (!room.clientsByUser.has(userId) || startsCycle(room, session.user.id, userId)) return sendFollowEnded(client, userId, 'left');
     let followers = room.followers.get(userId);
     if (!followers) {
       followers = new Set();
@@ -663,7 +671,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     followers.add(client);
     client.following = userId;
     followControl.followersChanged(client, userId);
-    const view = room.privateRoundActive ? undefined : latestView(room, userId);
+    const view = latestView(room, userId);
     if (view) send(client, JSON.stringify({ type: 'follow-view', userId, view }), true);
   }
 
@@ -944,13 +952,18 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     });
   }
 
-  const followControl = createFollowControl({ send, refreshCursorChat(client) {
-    if (followControl.cursorHidden(client)) client.room.cursorChat?.clear(client);
-    sendCursorChatPolicy(client);
-  } });
+  const followControl = createFollowControl({
+    send, unfollow, votingOpen: boardId => store.voting.isOpen(boardId),
+    refreshCursorChat(client) {
+      if (!cursorChatAllowed(client)) client.room.cursorChat?.clear(client);
+      sendCursorChatPolicy(client);
+    },
+  });
+
+  const cursorChatAllowed = client => canEdit(client.role) && !client.room.privateRoundActive && !followControl.cursorHidden(client);
 
   function sendCursorChatPolicy(client, publish = send) {
-    const epoch = canEdit(client.role) && !client.room.privateRoundActive && !followControl.cursorHidden(client) ? randomUUID() : null;
+    const epoch = cursorChatAllowed(client) ? randomUUID() : null;
     client.cursorChatEpoch = epoch;
     publish(client, JSON.stringify({ type: 'cursor-chat-policy', epoch }));
   }
@@ -959,6 +972,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     requireEditor(client);
     const { room } = client;
     if (room.privateRoundActive) throw new RequestError(403, 'cursor_chat_paused', 'Le chat de curseur est suspendu pendant l’atelier privé.');
+    if (!cursorChatAllowed(client)) throw new RequestError(403, 'cursor_chat_paused', 'Les curseurs des participants sont masqués.');
     if (input.epoch !== client.cursorChatEpoch) throw new RequestError(409, 'cursor_chat_policy_changed', 'Le chat de curseur a changé. Rouvrez le champ.');
     const update = cursorChatInput(input, byteLength);
     if (!update) return room.cursorChat?.clear(client);
@@ -993,13 +1007,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   function flushPresence() {
     for (const room of rooms.values()) {
-      followControl.flush(room);
+      followControl.flush(room, Date.now());
       flushViews(room);
       if (room.cursorChat) {
         const time = Date.now();
         const frame = room.cursorChat.flush(performance.now(), client => (
-          !room.privateRoundActive && !client.closed && client.session.expiresAt > time && canEdit(client.role)
-          && !followControl.cursorHidden(client)
+          !client.closed && client.session.expiresAt > time && cursorChatAllowed(client)
         ));
         if (room.cursorChat.idle) room.cursorChat = undefined;
         if (frame) broadcast(room, frame, true);
@@ -1422,7 +1435,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         const x = active || input.x !== undefined ? coordinate(input.x) : client.presence.x;
         const y = active || input.y !== undefined ? coordinate(input.y) : client.presence.y;
         // Pendant une manche privée, un curseur désignerait l’auteur d’un contour : seule la présence reste.
-        client.presence = client.room.privateRoundActive ? { ...client.presence, x: 0, y: 0, active: false, changedAt: time }
+        client.presence = client.room.privateRoundActive || followControl.cursorHidden(client) ? { ...client.presence, x: 0, y: 0, active: false, changedAt: time }
           : { ...client.presence, x, y, active, changedAt: time };
         client.room.presenceDirty = true;
         if (active) client.room.cursorChat?.move(client, x, y);
@@ -1446,9 +1459,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         requireEditor(client);
         return followControl.requestFocus(client, input, time);
       }
-      if (input.type === 'follow-release') return endFollowing(client.room, client.session.user.id, 'released');
-      if (input.type === 'follow-hold') return followControl.setHold(client, input.active);
-      if (input.type === 'cursor-policy') return followControl.setCursorPolicy(client, input.animatorsOnly);
+      if (client.followControls) {
+        if (input.type === 'follow-release') return endFollowing(client.room, client.session.user.id, 'released');
+        if (input.type === 'follow-hold') return followControl.setHold(client, input.active, time);
+        if (input.type === 'cursor-policy') return followControl.setCursorPolicy(client, input.animatorsOnly, time);
+      }
       if (input.type === 'reaction') return receiveReaction(client, input.kind, time);
       if (input.type === 'sticky-reactions-watch' && client.stickyReactions) {
         if (raw.length > 256 || Object.keys(input).length !== 2) throw invalid('Abonnement aux réactions invalide.');
@@ -1745,7 +1760,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         stickyClearBatches: lists && links && stickyClearBatches.length === 1 && stickyClearBatches[0] === '1',
         stickyStyleBatches: accounts.length === 1 && stickyStyleBatches.length === 1 && stickyStyleBatches[0] === '1',
         layerStepBatches: accounts.length === 1 && layerStepBatches.length === 1 && layerStepBatches[0] === '1',
-        followControls: followControls.length === 1 && followControls[0] === '1',
+        followControls: accounts.length === 1 && followControls.length === 1 && followControls[0] === '1',
         tableIndependentCopyBatches: accounts.length === 1 && tableIndependentCopyBatches.length === 1 && tableIndependentCopyBatches[0] === '1',
         tableIndependentCopyPrincipal: cellLists && cellLinks && tableIndependentCopies.length === 1 && tableIndependentCopies[0] === '1'
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
@@ -2036,6 +2051,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (room?.breakoutSession) breakouts.revalidate(room);
     },
     publishNotifications,
+    votingStarted(boardId) {
+      const room = rooms.get(boardId);
+      if (room) pauseFollowing(room);
+    },
     publishPrivateWorkshop(boardId, operations, active, authorId) {
       const room = rooms.get(boardId);
       if (!room) return;
@@ -2044,7 +2063,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         room.privateRoundActive = active;
         if (active) {
           room.cursorChat?.clearAll();
-          room.dirtyViews.clear();
+          pauseFollowing(room);
           for (const stream of room.laser?.streams.values() ?? []) stream.pending = [];
           for (const client of room.clients) client.presence = { ...client.presence, x: 0, y: 0, active: false };
           room.presenceDirty = true;
