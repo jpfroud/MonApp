@@ -80,3 +80,17 @@ test('two notes that have just moved accept the lock of the facilitators', async
   await (await contextCommand(menu, 'Seuls les animateurs peuvent déverrouiller')).press('Enter');
   await expect.poll(async () => (await scene()).map(({ locked }) => Boolean(locked))).toEqual([true, true]);
 });
+
+test('two notes that have just moved grow together, in a single change', async ({ page }) => {
+  // Des post-it libres changent de taille par une seule demande commune.
+  const batches = [];
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    if (String(payload).includes('"stickyResize"')) batches.push(payload);
+  }));
+  const { drag, scene, moved: [first, second] } = await movedBoard(page, [make('sticky', -260, -80), make('sticky', 60, 40)]);
+  const corner = { x: second.x + second.w, y: second.y + second.h };
+  await drag({ x: corner.x + 5, y: corner.y + 5 }, { x: corner.x + 101, y: corner.y + 49 });
+  await expect.poll(async () => (await scene()).every(({ w, h }) => w > 185 && h > 115)).toBe(true);
+  expect((await scene())[0]).toMatchObject({ x: first.x, y: first.y });
+  expect(batches).toHaveLength(1);
+});
