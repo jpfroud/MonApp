@@ -1193,7 +1193,7 @@ function linkedCopyCellLinkAt(object: BoardObject, copy: SyncedCopyContent, poin
 }
 
 function drawStickyReactionCounts(context: CanvasRenderingContext2D, note: BoardObject,
-  reactions: readonly StickyReactionCount[], zoom: number, record?: (kind: ReactionKind, box: Box) => void) {
+  reactions: readonly StickyReactionCount[], zoom: number, record?: (reaction: StickyReactionCount, box: Box) => void) {
   const fontSize = Math.min(12 / zoom, 16);
   const height = fontSize + 5;
   const area = rotatedShapeBounds(note);
@@ -1216,7 +1216,7 @@ function drawStickyReactionCounts(context: CanvasRenderingContext2D, note: Board
     context.fill();
     context.fillStyle = '#433667';
     context.fillText(label, x + 5, y + height / 2);
-    record?.(kind, box);
+    record?.({ kind, count }, box);
     x += width + 3;
   }
   context.restore();
@@ -1589,7 +1589,7 @@ type CanvasToolbarTextLink = ReturnType<typeof boardRichTextLinks>[number] & {
 const linkPressTravel = 3;
 const reactionPointerTravel = 5;
 
-type PaintedReaction = { objectId: string; kind: ReactionKind; box: Box };
+type PaintedReaction = StickyReactionCount & { objectId: string; box: Box };
 const linkPressDuration = 600;
 type RichEdit = {
   session: { scope: string; submit: NonNullable<CanvasProps['submitRichText']>; expectedFormat: BoardLabelTextFormat | null;
@@ -2117,6 +2117,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const stickyResizeAvailable = props.stickyResizeRevision !== undefined;
   const textResizeAvailable = props.textResizeRevision !== undefined;
   const stickyReactionActionAvailable = props.stickyReactionAction !== undefined;
+  const stickyReactionNamesAvailable = props.stickyReactionNames !== undefined;
   const freeTextAvailable = props.notePermissions?.freeTextAvailable;
   const noteScope = props.notePermissions?.scope;
   const stickyEpoch = props.notePermissions?.stickyEpoch;
@@ -2138,6 +2139,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const [textLinkPreview, setTextLinkPreview] = useState<{ link: CanvasTextLink; object: BoardObject; point: Vector } | null>(null);
   const textLinkPress = useRef<{ link: CanvasTextLink; screen: Vector; at: number; object: BoardObject; chooseObject: boolean } | null>(null);
   const paintedReactions = useRef<{ camera: Viewport; observedRevision: number; targets: PaintedReaction[] } | null>(null);
+  const reactionHovered = useRef(false);
   const reactionPress = useRef<{ target: PaintedReaction; observedRevision: number; screen: Vector; dragged: boolean } | null>(null);
   const reactionClick = useRef(false);
   const doubleClickStartedOnReaction = useRef(false);
@@ -2477,9 +2479,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const tiles = useOverview ? overview.current : null;
     const paintedDraft = draftLabel(camera.zoom);
     const reactionCandidates = reportStickyReactionViewport && camera.zoom >= reactionCountMinimumZoom ? [] as string[] : undefined;
-    const reactionTargets = reactionCandidates && stickyReactionAction ? [] as PaintedReaction[] : undefined;
-    paintedReactions.current = reactionTargets && stickyReactionAction
-      ? { camera: { ...camera }, observedRevision: stickyReactionAction.observedRevision, targets: reactionTargets } : null;
+    const reactionReader = stickyReactionAction ?? current.current.stickyReactionNames;
+    const reactionTargets = reactionCandidates && reactionReader ? [] as PaintedReaction[] : undefined;
+    paintedReactions.current = reactionTargets && reactionReader
+      ? { camera: { ...camera }, observedRevision: reactionReader.observedRevision, targets: reactionTargets } : null;
     if (tiles) {
       drawMindMapBranches(context, mindMapBranches.current, objects, view, makeImage, current.current.selectedMindMapBranchId, camera.zoom);
       const backing = !mindMapBranches.current.length && !current.current.canvasBounds ? overviewBackingView(context.canvas, camera, ratio) : undefined;
@@ -2530,8 +2533,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
         }
         const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);
-        if (reactions) drawStickyReactionCounts(context, placed, reactions, camera.zoom, reactionTargets && ((kind, box) => {
-          reactionTargets.push({ objectId: placed.id, kind, box });
+        if (reactions) drawStickyReactionCounts(context, placed, reactions, camera.zoom, reactionTargets && ((reaction, box) => {
+          reactionTargets.push({ ...reaction, objectId: placed.id, box });
         }));
       }
       context.globalAlpha = 1;
@@ -3733,7 +3736,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.shape,
-    props.richTextFormats, props.textBackgrounds, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, props.reportStickyReactionViewport, props.tool,
+    props.richTextFormats, props.textBackgrounds, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, props.connectionPoints,
     props.lineEndDrag, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy]);
 
@@ -6323,8 +6326,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function stickyReactionAt(screen: Vector) {
+    return current.current.stickyReactionAction && paintedReactionAt(screen);
+  }
+
+  /** Réaction peinte sous ce point, si aucun objet ne la recouvre. */
+  function paintedReactionAt(screen: Vector) {
     const painted = paintedReactions.current;
-    if (!painted || !current.current.stickyReactionAction || current.current.tool !== 'select' || space.current
+    if (!painted || current.current.tool !== 'select' || space.current
       || current.current.notePlacement || current.current.prototypeLink || editing.current) return;
     const point = toWorld(screen, painted.camera);
     let target: PaintedReaction | undefined;
@@ -6337,11 +6345,24 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!target || objectsById.current.get(target.objectId)?.type !== 'sticky') return;
     const occluding = hitTest(point, false, false, true);
     if (occluding && (orderedIndices.current.get(occluding.id) ?? -1) > (orderedIndices.current.get(target.objectId) ?? -1)) return;
-    return { target, observedRevision: painted.observedRevision };
+    return { target, observedRevision: painted.observedRevision, camera: painted.camera };
+  }
+
+  function reportReactionHover(canvas: HTMLCanvasElement, reaction?: ReturnType<typeof paintedReactionAt>) {
+    if (!reaction && !reactionHovered.current) return;
+    reactionHovered.current = Boolean(reaction);
+    const { stickyReactionNames } = current.current;
+    if (!reaction || !stickyReactionNames) { stickyReactionNames?.show(null); return; }
+    const { target: { objectId, kind, count, box }, observedRevision, camera } = reaction;
+    const bounds = canvas.getBoundingClientRect();
+    const corner = toScreen(box, camera);
+    stickyReactionNames.show({ objectId, kind, count, observedRevision, box: {
+      x: bounds.left + corner.x, y: bounds.top + corner.y, width: box.width * camera.zoom, height: box.height * camera.zoom,
+    } });
   }
 
   function refreshResizeCursor(canvas: HTMLCanvasElement) {
-    if (activePointer.current !== null || touchGesture.current.navigating) return;
+    if (activePointer.current !== null || touchGesture.current.navigating) { reportReactionHover(canvas); return; }
     if (current.current.stickySketchMode) {
       canvas.style.cursor = stickySketchBrush.current === 'eraser' ? 'cell' : 'crosshair';
       return;
@@ -6363,6 +6384,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       : target ? resizeTargetCursor(target) : spaced ? spacingCursor[spaced.axis] : hover && stickyReactionAt(hover.screen) ? 'pointer'
       : hover && overOpenableCell(hover.screen) ? 'text' : toolCursor(current.current);
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
+    reportReactionHover(canvas, hover && !target ? paintedReactionAt(hover.screen) : undefined);
   }
 
   function changeResizeModifier(shift: boolean) {
