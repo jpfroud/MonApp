@@ -1213,6 +1213,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       result = store.applyOperationBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal);
     }
     const { duplicate, revisions, tableFields, notificationRecipients, settled = [] } = result;
+    client.atomicOperations += settled.length;
     if (duplicate) {
       flushOperations(client.room);
       operations.forEach((op, index) => send(client, JSON.stringify({ type: 'ack', opId: op.id, revision: revisions[index] })));
@@ -1246,6 +1247,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function publishSingleOperation(client, operation, result) {
+    client.atomicOperations += result.settled?.length ?? 0;
     if (result.duplicate) {
       flushOperations(client.room);
       send(client, JSON.stringify({ type: 'ack', opId: operation.id, revision: result.revision,
@@ -1606,6 +1608,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         throw invalid('Style de liaison de carte mentale indisponible dans cette connexion.');
       }
       if (queueCanvasWrite(client, operation, scope, raw.length)) return;
+      // Retirer un post-it peut en déplacer 198 autres : la connexion attend quand ces écritures ont épuisé sa seconde.
+      if (operation.kind !== 'update' && client.atomicOperations >= areaOperationLimit) {
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+      }
       publishSingleOperation(client, operation,
         store.applyOperation(client.boardId, client.session.user.id, operation, scope, client.ssoPrincipal));
     } catch (error) {
