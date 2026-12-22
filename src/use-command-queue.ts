@@ -14,7 +14,8 @@ export function useCommandQueue(environment: CommandEnvironment) {
   const [queue] = useState(() => new CommandQueue(environment));
   useLayoutEffect(() => { queue.environment = environment; });
   useSyncExternalStore(queue.subscribe, () => queue.version);
-  useEffect(() => { queue.advance(); });
+  // Après tous les effets de ce rendu : un nettoyage qui suivrait effacerait ce que la commande vient de poser.
+  useEffect(() => { queueMicrotask(() => queue.advance()); });
   useEffect(() => () => queue.dispose(), [queue]);
   return queue;
 }

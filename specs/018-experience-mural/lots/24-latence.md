@@ -137,8 +137,21 @@ Suite Chromium entière à 250 ms, sans correction, à `7b23d29d` : 1 213 réuss
 
 ## Décisions prises en autonomie
 
-- **Retard simulé côté serveur** plutôt que par `context.routeWebSocket` : une option unique, pour les trois moteurs, sans copie des parcours. Autre option : intercepter dans chaque contexte. Retour en arrière : supprimer `scripts/agent/slow-live.mjs` et l’option `SLOW`.
-- **Attendre, au lieu d’essayer puis de réessayer.** Autre option : lancer la commande, et la relancer si elle est refusée ; une flèche pouvait alors agir deux fois. Retour en arrière : retirer `src/command-queue.ts` et ses branchements, un par commande.
-- **Une annulation retenue vise l’action faite avant elle**, et n’annule rien d’autre si cette action est refusée. Autre option : défaire le sommet de l’historique au moment du départ, plus simple mais capable de défaire une autre action.
-- **Répétitions d’une touche tenue réunies, appuis distincts séparés.** Tenir une flèche pendant une attente donne un déplacement et une étape ; trois appuis donnent trois étapes, comme sans attente.
-- **Huit secondes sans progrès**, et non huit secondes en tout : cinq commandes d’une seconde chacune aboutissent.
+Retour en arrière commun : `git revert` des commits « Lot 24 ». La dernière colonne dit où changer un seul choix.
+
+| Choix | Autre option | Raison | Où le changer |
+|---|---|---|---|
+| Retard posé sur les serveurs d’essai : `SLOW`, et `SLOW_HTTP` pour les réponses | Intercepter le direct dans chaque navigateur | Une option unique pour les trois moteurs, sans toucher aux parcours | `scripts/agent/slow-live.mjs` |
+| Attendre que l’état permette la commande | L’essayer, puis réessayer si elle est refusée | Une flèche pouvait agir deux fois | `src/command-queue.ts` |
+| Une annulation retenue vise l’action faite avant elle ; si celle-ci est refusée, rien d’autre n’est annulé | Défaire la dernière étape au moment du départ | Plus simple, mais capable de défaire une autre action | `#aim` |
+| Touche tenue : un déplacement, une étape. Appuis distincts : autant d’étapes | Tout réunir | Même résultat que sans attente | `joins` |
+| Huit secondes sans progrès | Huit secondes en tout | Cinq commandes d’une seconde aboutissent | `commandPatience` |
+| Annuler et Rétablir gardent leur aspect et prennent l’appui, mais se disent indisponibles (`aria-disabled`) le temps d’un enregistrement | Aucun signe | Le lecteur d’écran sait qu’il faut attendre ; les parcours savent quand une écriture est confirmée | `historyAwaited` |
+| Un geste retenu reste dessiné là où la personne l’a laissé | Ramener l’objet à sa place, puis le déplacer | Pas de saut à l’écran | `whenWritable` dans `src/Canvas.tsx` |
+| Une autre personne a touché l’objet pendant l’attente : geste, verrou, vidage et niveau abandonnés, avec un message | Rejouer par-dessus | Ne jamais écraser son travail | `untouchedRule` |
+| Un second onglet du même compte compte comme soi-même | Le traiter comme une autre personne | Le serveur attribue l’écriture au compte | `ForeignChanges` |
+| « Déplacer la note » démarre tout de suite, seule l’écriture attend | Retenir l’ouverture du mode | La personne choisit la place pendant l’attente | `startNotePlacement` |
+| Les lignes de menu et les boutons de la barre restent en place pendant un enregistrement | Les retirer, comme avant | Rien ne bouge sous le pointeur, et la commande est tenue | `selectionRule` |
+| La cellule de tableau ouverte suit sa ligne quand le tableau change de forme | La fermer | Le texte saisi restait sinon sur une autre ligne | `TableCellLayer.tsx` |
+| Quatre scénarios modifiés. Aucun n’échouait à 250 ms : ils vérifiaient l’ancien refus | Les garder | Les points 1 et 2 de la demande changent ce comportement | Section Résultat |
+| « Monter », « Descendre » et « Retirer de la zone », dans une grille, restent indisponibles pendant leur écriture | Les retenir aussi | Un parcours existant vérifie cette attente, visible sur le bouton | `moveGridNote` |
