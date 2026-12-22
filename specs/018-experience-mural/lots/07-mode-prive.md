@@ -8,29 +8,26 @@
 
 **À vérifier d’abord.** Aucun navigateur ne doit recevoir le texte d’un autre avant la révélation : test sur les messages réseau, pas sur l’écran.
 
-**Résultat.** Code écrit et poussé le 22 décembre 2026, clôture remise à la session suivante (voir « Reste à faire »). Code : `src/facilitation/` (`use-private-mode.ts`, `PrivateNotes`, `PrivateBar`, `PrivateNotice`), `server/private-workshop.mjs`, `server/private-note-style.mjs`. Menaces : TM-048.
+**Résultat.** Livré le 22 décembre 2026. Code : `src/facilitation/` (`use-private-mode.ts`, `PrivateNotes`, `PrivateBar`, `PrivateNotice`), `server/private-workshop.mjs`, `server/private-note-style.mjs`. Menaces : TM-048.
 
 - **Lancer** : « Animer › Mode privé » : afficher les auteurs à la fin, laisser les autres éditeurs terminer, laisser chacun révéler avant la fin.
 - **Écrire** : chacun pose ses post-it sur le tableau avec l’outil, le raccourci, le collage ou « Post-it en série ». Déplacer, agrandir, colorer, changer de format, dupliquer, annuler. « Mes post-it en liste » sert au clavier, au lecteur d’écran et au téléphone.
-- **Voir** : les autres post-it sont des contours gris, sans texte, couleur, forme ni auteur. Une barre noire donne le nombre et l’état.
+- **Voir** : les autres post-it sont des contours gris, placés à dix unités près, sans texte, couleur, forme ni auteur. Une barre noire donne le nombre et l’état ; elle prend la place de celle d’un vote terminé, puis la rend.
 - **Révéler** : confirmation, puis tout apparaît ensemble, dans la zone qui entoure chaque post-it. Les post-it révélés font 160 × 160 par défaut.
-- **Ne rien perdre** : l’envoi reprend seul après une coupure. Ce qui n’a pas pu partir avant la fin est rendu à son auteur, à copier, jamais publié à sa place.
+- **Ne rien perdre** : l’envoi reprend seul après une coupure. Ce qui n’a pas pu partir avant la fin est rendu à son auteur, à copier, jamais publié à sa place ; le message reste pendant la manche suivante et retient le départ du tableau. Un retrait arrivé trop tard est signalé. Lancer une manche n’efface aucune saisie en cours : post-it commun, cellule de tableau, texte d’un visiteur. Seul un texte mis en forme ne peut plus être enregistré (voir les écarts).
 
-**Confidentialité vérifiée d’abord**, avec propriétaire, éditeur, lecteur et visiteur : messages réseau, API, historique, recherche, copie, archive, liste des tableaux (dernière personne active) et accueil. Trois fuites possibles ont été fermées au serveur : le curseur, la vue et le laser de l’auteur ; un post-it commun envoyé par une page qui ignore la manche ; l’ordre d’écriture dans une révélation sans auteurs.
+**Confidentialité vérifiée d’abord**, avec propriétaire, éditeur, lecteur et visiteur : messages réseau, API, historique, recherche, copie, archive, liste des tableaux (dernière personne active) et accueil. Quatre fuites possibles ont été fermées au serveur : le curseur, la vue et le laser de l’auteur ; un post-it commun envoyé par une page qui ignore la manche ; l’ordre d’écriture dans une révélation sans auteurs ; la place exacte, dont les décimales sont celles du curseur montré avec un nom avant la manche. Une page restée ouverte sous un autre compte est refusée.
 
-**Contrôles passés avant la dernière fusion de la branche distante** : suite produit, 1 997 tests, 1 939 réussis, 0 échec, 58 ignorés par la suite ; 12 fichiers de parcours, 130 réussis sur 131 : `private-workshop` (5), `cursor-chat`, `external-board-paste`, `workshop-tools`, `board-call`, `object-activity`, `canvas-context-menu`, `connector-step`, `board-plain-text`, `sticky-quick-actions`, `sticky-reactions`, `voting`. L’échec était dans `voting` : le parcours rechargeait la page avant que la réponse perdue soit coupée. Il attend maintenant cette coupure.
+**Contrôles sur le code final** (`9fae418`) : types et construction ; suite produit, 2 006 tests, 1 948 réussis, 0 échec, 58 ignorés par la suite ; 12 fichiers de parcours du lot, 137 réussis sur 137 : `private-workshop` (10), `cursor-chat`, `external-board-paste`, `workshop-tools`, `board-call`, `object-activity`, `canvas-context-menu`, `connector-step`, `board-plain-text`, `sticky-quick-actions`, `sticky-reactions`, `voting` (5) ; 27 fichiers voisins, 165 réussis, 0 échec, 1 ignoré par la suite, qui demande un ancien serveur : `activity-history`, `board-shell-guards`, `canvas-sticky-*`, `home`, `laser`, `sticky-batch`, `sticky-frame-drop`, `touch-editor-qualification`, `visitor-*` ; 10 fichiers de texte mis en forme et de tableaux, 45 réussis sur 45. Le reste de `tests/browser` n’a pas été joué avec ce lot.
 
-**Après cette fusion** : types, construction, et `voting` trois fois de suite. Rien d’autre n’a été rejoué.
+Écrans regardés à 1440 px et 390 px, avec un animateur, un membre et un visiteur : vote, manche, révélation, coupure, texte rendu, retrait tardif, visiteur en pause.
 
-Relectures indépendantes du code et de la sécurité faites ; constats corrigés, ou inscrits ci-dessous. Écrans regardés à 1440 px avec un animateur, un membre, un lecteur et un visiteur, à 390 px avec un membre et un visiteur.
+**Contre-lecture** du 22 décembre 2026, par `enterprise-reviewer` et `enterprise-security-reviewer` : aucun constat bloquant, six importants, tous corrigés avec un test. Les parcours ajoutés échouent sans la correction qu’ils couvrent. Deux retouches n’ont pas de test : un ajout de post-it et d’autres objets refusé d’un bloc, et la barre du vote pendant une présentation.
 
-**Reste à faire**
+- **Textes** : une frappe effacée par le lancement ; un post-it refusé qui disparaissait si la manche finissait aussitôt, ou qui revenait après avoir été supprimé ; un texte rendu caché par la manche suivante ; un refus tardif qui bloquait les envois suivants ; la première note perdue quand le clic précède la lecture de la manche ; « Post-it en série » et « Rétablir » qui pouvaient doubler les notes.
+- **Confidentialité** : la place exacte et le compte de la page, ci-dessus. Pour le vote, le nombre de votants est exact sous trois, même si des objets sont supprimés, et l’avertissement paraît aussi avant de terminer un vote vide. Vote et mode privé s’excluent maintenant côté serveur dans les deux sens.
 
-1. Rejouer la suite produit et les 12 parcours ci-dessus sur le code fusionné, puis des voisins jamais joués avec ce lot : `laser`, `canvas-sticky-*`, `sticky-batch`, `sticky-frame-drop`, `visitor-*`, `home`, `activity-history`, `touch-editor-qualification`, `board-shell-guards`.
-2. Contre-lecture des corrections, commencée puis arrêtée sans résultat. À regarder surtout : file d’envoi et notes refusées (`use-private-mode.ts`), reprise d’un post-it refusé (`reclaim`), départ du tableau retenu par une note non enregistrée, refus `sticky_private_workshop` dans `server/store.mjs`.
-3. ~~Vote, totaux dès un votant avec un avertissement~~ : fait le 22 décembre 2026, décrit dans la [fiche 06](06-vote.md) et l’[ADR-0003](../../../docs/adr/0003-votes-sur-les-objets.md). 14 tests produit du vote et les 4 parcours de `voting` réussis.
-4. ~~Vote, clics perdus juste après le lancement~~ : deux causes trouvées, voir « Clics de vote perdus » ci-dessous.
-5. Cocher T16 et passer le lot à « livré ».
+**À décider par le propriétaire** : les notes en attente d’un compte suspendu par l’annuaire de l’entreprise paraissent à la fin, alors que celles d’un membre retiré, ou devenu lecteur, sont effacées. Les traiter de la même façon serait plus cohérent.
 
 **Clics de vote perdus**, étudiés le 22 décembre 2026.
 
@@ -42,6 +39,10 @@ Relectures indépendantes du code et de la sécurité faites ; constats corrigé
 
 - **Visiteurs** : ils ne peuvent pas écrire en privé, la table des notes étant liée aux comptes. Un visiteur contributeur voit « Votre contribution reprend à la fin » ; un visiteur en lecture seule n’est pas prévenu. Aucun ne voit les contours.
 - **Post-it seulement** : textes, formes, images et collage d’un tableau de données attendent la fin. Ce qui existait avant reste commun et modifiable.
+- **Place** : dans une révélation sans auteurs, un post-it bouge de cinq unités au plus. Deux post-it qui tombent alors exactement au même endroit sont posés côte à côte.
+- **Mise en forme** : suspendue pendant la manche. Un texte mis en forme en cours de frappe au lancement reste ouvert, à copier, sans pouvoir être enregistré.
+- **Notes non envoyées** : gardées dans la page seulement. La recharger, ou se reconnecter après une session expirée, les perd.
+- **Compte de la page** : une demande qui n’en annonce aucun reste acceptée, avec les droits de la session. Toutes les pages de Canevif l’annoncent.
 - **Petit groupe** : à deux, un contour désigne forcément l’autre personne. L’heure d’apparition et une taille inhabituelle sont aussi des indices. « Révéler les miens » regroupe les post-it d’une personne ; l’écran le dit.
 - **Base et sauvegardes** : une note y reste liée au compte de son auteur, même après une révélation sans auteurs. Le délier demanderait un changement de schéma.
 - **Limites** : 20 post-it en attente par personne, 200 par manche, 1 000 caractères. Contours relus toutes les trois secondes. Pas de sélection multiple de ses post-it privés.

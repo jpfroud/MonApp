@@ -534,6 +534,8 @@ test('a table cell and a visitor’s note survive the start of a round while som
     // La contribution du visiteur attend la fin : fermer son champ lui laisse le texte à copier.
     await expect(editor).toHaveJSProperty('readOnly', true);
     await visitor.page.keyboard.press('Escape');
+    // Ce bouton est en tête du message : la barre du mode privé ne le recouvre pas.
+    await button(visitor.page, 'Fermer le message').tap();
     await expect(visitor.page.getByLabel('Texte non enregistré')).toHaveValue('Avant la pause');
     await button(visitor.page, 'Fermer le brouillon').tap();
     await revealAll(owner.page);

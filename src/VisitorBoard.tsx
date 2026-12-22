@@ -992,9 +992,9 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           onContextMenu={!commentTarget && !openedObject && (canOpenComments || canFormatNote || notes.noteRemovalAvailable && notes.writable) ? showNoteMenu : undefined}
           onInteractionError={notes.reportInteractionError}
           onOperation={operation => notes.send(operation)} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>
-        {connection && !connection.writable && <PrivateNotice detail="Votre contribution reprend à la fin"/>}
-        <VotingBar voting={{ ...voting, join: () => { setSelectedIds([]); voting.join(); } }} objects={notes.objects} touch={compactBoard}
-          shown={voting.closed ?? undefined} hideResults={voting.dismissEnded}/>
+        {connection && !connection.writable ? <PrivateNotice detail="Votre contribution reprend à la fin"/>
+          : <VotingBar voting={{ ...voting, join: () => { setSelectedIds([]); voting.join(); } }} objects={notes.objects} touch={compactBoard}
+            shown={voting.closed ?? undefined} hideResults={voting.dismissEnded}/>}
         <div ref={controlsBar} className="visitor-controls" data-contribution={Boolean(contributionLink) || undefined}
           data-shapes={notes.basicShapesAvailable || undefined} data-connectors={notes.connectorsAvailable || undefined}>
           {contributionLink && !voting.joined && <div ref={contributionBar} className="visitor-contribution-tools" role="toolbar" aria-label="Outils de contribution">
