@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, slowReceipts, undoReady, writeAs } from './support.mjs';
+import { grantByApi, redoReady, registerByApi, slowReceipts, undoReady, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1360, height: 860 } });
 
@@ -111,6 +111,7 @@ test('objects of every kind scale together as one drawing, undone in one step', 
   await undoReady(page);
   await canvas.press('Control+z');
   await expectObjects(page, board, [...sized, link]);
+  await redoReady(page);
   await canvas.press('Control+Shift+z');
   await expectObjects(page, board, larger);
 

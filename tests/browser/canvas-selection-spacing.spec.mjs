@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, slowReceipts, undoReady, writeAs } from './support.mjs';
+import { grantByApi, redoReady, registerByApi, slowReceipts, undoReady, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1360, height: 860 } });
 
@@ -132,10 +132,13 @@ test('pulling a line gives every column the same gap in steps of 24, undone in o
   const close = wide.map((object, index) => ({ ...object, y: object.y - (index > 2 ? 24 : 0) }));
   await expectBoxes(page, board, close);
 
+  await undoReady(page);
   await canvas.press('Control+z');
   await expectBoxes(page, board, wide);
+  await undoReady(page);
   await canvas.press('Control+z');
   await expectBoxes(page, board, notes);
+  await redoReady(page);
   await canvas.press('Control+Shift+z');
   await expectBoxes(page, board, wide);
   await expect(columns(page)).toHaveAttribute('aria-valuenow', '96');
@@ -316,11 +319,13 @@ test('a note moved by someone else during the gesture cancels it without writing
     expect(sent).toEqual([]);
 
     // La grille revenue, le curseur se pose sur son intervalle sans attendre un geste.
+    await undoReady(peer);
     await peerCanvas.press('Control+z');
     await expect(columns(page)).toHaveAttribute('aria-valuenow', '24');
     await expect.poll(async () => { const { width, height } = await columns(page).boundingBox(); return [width, height]; }).toEqual([24, 224]);
     // Au clavier aussi : le curseur disparaît, le focus revient au tableau.
     await columns(page).focus();
+    await redoReady(peer);
     await peerCanvas.press('Control+Shift+z');
     await expect(columns(page)).toHaveCount(0);
     await expect(canvas).toBeFocused();
@@ -349,6 +354,7 @@ test('notes spread out of their area leave it, and the area stays in place', asy
     return [area, ...inside].map(({ id }) => [saved.get(id).x, saved.get(id).frameParentId ?? null]);
   };
   await expect.poll(parents).toEqual([[-300, null], [-270, area.id], [-6, area.id], [258, null]]);
+  await undoReady(page);
   await canvas.press('Control+z');
   await expect.poll(parents).toEqual([[-300, null], [-270, area.id], [-126, area.id], [18, area.id]]);
 });
@@ -378,8 +384,10 @@ test('notes scaled past the edge of their area leave it, and come back in one un
   await expect.poll(places).toEqual([[460, null], [180, area.id], [180, area.id]]);
   await pull(264);
   await expect.poll(places).toEqual([[460, null], [300, area.id], [300, null]]);
+  await undoReady(page);
   await canvas.press('Control+z');
   await expect.poll(places).toEqual([[460, null], [180, area.id], [180, area.id]]);
+  await redoReady(page);
   await canvas.press('Control+Shift+z');
   await expect.poll(places).toEqual([[460, null], [300, area.id], [300, null]]);
   await pull(-396);
@@ -517,6 +525,7 @@ test('moving several loose notes, by drag or by arrow key, is undone in one step
   await expect.poll(async () => (await scene(page, board)).objects.find(({ id }) => id === notes[0].id).x).toBeGreaterThan(moved[0].x);
   await canvas.press('Control+z');
   await expectBoxes(page, board, moved);
+  await undoReady(page);
   await canvas.press('Control+z');
   await expectBoxes(page, board, notes);
 });

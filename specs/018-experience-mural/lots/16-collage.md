@@ -57,6 +57,7 @@ Livré le 22 décembre 2026. Tout est en place ; rien n’est écrit dans les ta
 - Déplacer plusieurs objets libres, à la souris ou aux flèches, demandait une annulation par objet. Une seule suffit. Aux flèches et aux curseurs, chaque objet garde sa propre opération : les appuis s’ajoutent sans attendre le serveur, survivent à une coupure, et un objet supprimé par quelqu’un d’autre ne retient pas les autres.
 - Quand quelqu’un d’autre changeait la sélection pendant un redimensionnement, le geste continuait à l’écran et n’était abandonné qu’au relâchement, sans explication. Il s’arrête tout de suite et le dit.
 - Entre deux formes, Firefox retirait le focus du bouton « Changer le collage » (9 fois sur 12). Il y reste maintenant.
+- Après un déplacement, la poignée de rotation, la copie avec Alt et « Ajouter à » ne répondaient plus, sans un mot, jusqu’à la modification suivante. Le défaut date du 15 décembre et touche aussi la préversion `f71e6d64`. L’écran et le serveur gardaient deux objets identiques, que ces commandes croyaient différents ; il n’en reste qu’un (`publishProjection`, dans `src/App.tsx`).
 
 Les relectures indépendantes ont fait corriger, avant livraison :
 
@@ -68,8 +69,8 @@ Les relectures indépendantes ont fait corriger, avant livraison :
 - posées sur un grand rectangle ou un objet verrouillé, les notes montraient des traits d’espacement qu’on ne pouvait pas saisir ;
 - agrandir une sélection mêlée effaçait les couleurs et les fusions de cellules d’un tableau, et ne s’enregistrait jamais pour un texte penché sorti de sa zone ;
 - tirer une flèche ou un dessin qui traverse la sélection déplaçait la sélection ;
-- tirer depuis un objet verrouillé choisi, ou depuis le bord d’une zone qui traverse le cadre, ne déplaçait pas la sélection ;
-- Alt déplaçait les originaux quand la copie était impossible ; plus rien ne bouge et un message le dit.
+- tirer depuis un objet choisi qui ne peut pas bouger (verrouillé, ou retenu par un objet verrouillé de son groupe), ou depuis le bord d’une zone qui traverse le cadre, ne déplaçait pas la sélection ;
+- Alt déplaçait les originaux quand la copie était impossible ; plus rien ne bouge, et un message dit s’il suffit d’attendre.
 
 ### Écarts et limites
 
@@ -78,7 +79,7 @@ Les relectures indépendantes ont fait corriger, avant livraison :
 - Un dessin ou une ligne choisi seul n’a toujours pas de poignées de taille ; dans une sélection, il suit l’ensemble.
 - Si quelqu’un d’autre change la taille d’un objet pendant qu’on agrandit l’ensemble, la dernière taille donnée l’emporte, sans message. Le serveur ne refuse le geste que pour des post-it libres qui restent dans leur zone.
 - Une sélection mêlée s’enregistre objet par objet : jusqu’à 28 d’un coup, environ trois secondes pour 200. Les autres voient alors le dessin changer par morceaux.
-- Alt et glisser depuis le vide copie ce qu’Alt copie déjà sur un objet : post-it, textes, rectangles et ellipses, hors groupe. Copier le reste est au lot 29.
+- Alt et glisser depuis le vide copie ce qu’Alt copie déjà sur un objet : post-it, textes, rectangles et ellipses, hors groupe. Copier le reste est au lot 29. Au stylet, et pour un visiteur, Alt déplace la sélection au lieu de la copier, comme en tirant un objet.
 - Un geste d’un seul bloc (glisser à la souris, changer de zone, agrandir plusieurs post-it libres) sur les mêmes objets attend la réponse du serveur au précédent.
 - Les visiteurs n’ont ni poignées d’ensemble ni traits d’espacement : leur droit porte sur une note à la fois.
 - Une adresse collée reste du texte : la carte de lien est au lot 23, la mise en forme venue de Word au lot 25. `prepareExternalBoardPaste`, dans `src/external-board-paste.ts`, décide seule de ce que devient un collage.
@@ -122,6 +123,7 @@ La vidéo et les captures ne montrent pas ces points, et la documentation publiq
 | Échelle de l’ensemble | Notes et intervalles changent dans la même proportion, coin opposé fixe, une note entre 16 et 1 000 000 unités. Une taille de texte choisie ne change pas | Ancien geste : même ajout à chaque note, intervalles fixes ; étirer sans garder les proportions | Mural : « they stay in proportion ». `scaledSelection` dans `src/selection-scale.ts` |
 | Sélection mêlée | Tout ce qui a une taille s’agrandit ensemble, dessins et lignes compris. Une liaison attachée aux deux bouts suit ses objets. Chaque objet garde sa propre opération | Un seul bloc, refusé en entier au premier conflit ; poignées pour les post-it seulement | Marche hors connexion, et un objet supprimé par quelqu’un d’autre ne retient pas les autres. `scalableSelection` et `scaleSeparately` dans `src/Canvas.tsx` |
 | Lettres et épaisseurs | La lettre d’un texte suit, entre 8 et 128, et l’ensemble s’arrête avec elle. Dans une forme, une carte ou une grille, elle garde sa taille ; un trait garde son épaisseur | Tout mettre à l’échelle | Même résultat qu’en agrandissant l’objet seul. `scaleRange` dans `src/selection-scale.ts` |
+| Texte penché qui sort de sa zone | Le serveur accepte en une fois la zone, la place, la taille et la lettre d’un objet tourné, et rien d’autre. Règle d’écriture du serveur, à relire par une personne | Deux opérations à la suite ; refuser le geste | Sans elle, le geste ne s’enregistrait jamais et repartait sans fin. `movesBetweenAreas` dans `server/store.mjs` : retirer `fontSize` rend l’ancienne règle |
 | Bords des notes | Dans une sélection multiple, on ne redimensionne plus depuis le bord d’une note | Garder les huit prises par note | La capture ne montre que quatre poignées, aux coins de l’ensemble |
 | Taille automatique | Une ligne vaut au plus un cinquième du plus petit côté, sans dépasser l’ancienne limite de 96 px | Rapport au grand côté ; limite selon la surface | Rapport mesuré sur la capture. Une constante, `largestLine` dans `src/sticky-text-layout.ts` |
 | Place de la nouvelle forme | Coin haut gauche conservé, vue immobile, objets sélectionnés ; les paragraphes prennent leur vraie hauteur | Recentrer dans l’écran | « À la même place », dit la fiche |
