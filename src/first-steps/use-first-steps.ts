@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { readOpenings } from '../home/home-data';
 import type { ApiRequest, BoardSummary } from '../model';
+import { holdsBoardFocus } from '../typing/typed-keys';
 import { followingStep, guideSeen, guideSteps, isNewcomer, markGuideSeen, readProgress, saveProgress, stepOfCreation, viewMoved,
   type GuideView, type StepId, type StepPlace } from './first-steps';
 
@@ -23,7 +24,8 @@ export type FirstStepsGuide = {
   takesFocus: RefObject<boolean>;
 };
 
-const isTextEntry = (target: EventTarget | null) => target instanceof HTMLElement
+/** Le champ qui attend une première touche sur l’objet sélectionné vaut le tableau : personne n’y écrit encore. */
+const isTextEntry = (target: EventTarget | null): target is HTMLElement => !holdsBoardFocus(target) && target instanceof HTMLElement
   && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/u.test(target.tagName));
 
 /**
@@ -145,14 +147,15 @@ export function useFirstSteps({ account, opening, board, request, ready, settled
   const [writing, setWriting] = useState(false);
   useEffect(() => {
     if (!running) return;
-    const check = () => setWriting(isTextEntry(document.activeElement) && Boolean(document.activeElement?.closest('.canvas-area')));
-    check();
-    document.addEventListener('focusin', check);
-    document.addEventListener('focusout', check);
-    return () => {
-      document.removeEventListener('focusin', check);
-      document.removeEventListener('focusout', check);
+    const check = () => {
+      const field = document.activeElement;
+      setWriting(isTextEntry(field) && field.closest('.canvas-area') !== null);
     };
+    check();
+    // La première lettre tapée sur un objet sélectionné ouvre la saisie sans déplacer le curseur.
+    const changes = ['focusin', 'focusout', 'input'];
+    for (const type of changes) document.addEventListener(type, check);
+    return () => { for (const type of changes) document.removeEventListener(type, check); };
   }, [running]);
 
   // Le panneau d’un outil garde sa place : la bulle se range à côté pendant l’étape qui l’utilise, et s’efface sinon.
@@ -188,7 +191,7 @@ export function useFirstSteps({ account, opening, board, request, ready, settled
     const arrive = (event: KeyboardEvent) => { expected = event.key === 'Escape' ? event : undefined; };
     const leave = (event: KeyboardEvent) => {
       // Le tableau retient toujours Échap, même quand il n’avait rien à refermer.
-      const handled = event.defaultPrevented && !(event.target instanceof HTMLCanvasElement);
+      const handled = event.defaultPrevented && !holdsBoardFocus(event.target);
       if (event !== expected || handled || event.isComposing || isTextEntry(event.target)
         || (event.target instanceof Element && event.target.closest('dialog, [role="dialog"], [role="menu"]'))) return;
       close();

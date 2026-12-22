@@ -110,6 +110,41 @@ test('each gesture on the board validates its step without « Suivant »', async
   await expect(step(page, 'À vous de jouer')).toBeVisible();
 });
 
+test('a selected note leaves the bubble in place, and its first letter hides it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await firstBoard(page);
+  await button(guide(page), 'Suivant').click();
+  await page.getByTestId('board-canvas').dblclick({ position: { x: 760, y: 420 } });
+  await page.keyboard.type('Idée');
+  await page.keyboard.press('Escape');
+  await expect(step(page, 'Ajoutez une forme ou une image')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.mouse.click(420, 640);
+  await page.getByTestId('board-canvas').click({ position: { x: 760, y: 420 } });
+  // Le champ qui attend la première lettre a le curseur : la bulle reste, rien n’est encore écrit.
+  await expect(page.locator('.monapp-canvas__editor[data-typing-field]')).toBeFocused();
+  await expect(step(page, 'Ajoutez une forme ou une image')).toBeVisible();
+  await page.keyboard.type('s à trier');
+  await expect(page.getByTestId('canvas-text-editor')).toHaveValue('Idées à trier');
+  await expect(guide(page)).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(step(page, 'Ajoutez une forme ou une image')).toBeVisible();
+});
+
+test('on a phone, touching Post-it writes the note and validates the step', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await firstBoard(page);
+  await button(guide(page), 'Suivant').click();
+  await expect(guide(page)).toContainText('ce bouton et écrivez');
+  await page.locator('.board-toolbar [data-tool="sticky"]').click();
+  await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
+  await expect(guide(page)).toBeHidden();
+  await page.keyboard.type('Première idée');
+  await page.keyboard.press('Escape');
+  await expect(step(page, 'Ajoutez une forme ou une image')).toBeVisible();
+  await expect(guide(page).getByRole('button', { name: 'Étape 2 : Posez un post-it, faite', exact: true })).toBeVisible();
+});
+
 test('closing the guide midway is final, and a reload in the middle resumes the same step', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const board = await firstBoard(page);

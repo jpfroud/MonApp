@@ -16491,7 +16491,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           actions={{ facilitate: facilitateActions, help: helpActions, account: accountActions, overflow: overflowActions }[barMenu.id](barMenu.anchor)}/>}
       </div>
     </header>
-    {FirstSteps && firstSteps && <FirstSteps guide={firstSteps} compact={compactBoard} owner={boardOwner} panelOpen={Boolean(toolPanel)}/>}
+    {FirstSteps && firstSteps && <FirstSteps guide={firstSteps} compact={compactBoard} owner={boardOwner} panel={toolPanel}/>}
     <main className="work-area" aria-label={presenting ? `Présentation de ${board.name}` : `Tableau ${board.name}`}>
       <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}
         onPointerDownCapture={event => {

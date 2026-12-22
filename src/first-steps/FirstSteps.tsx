@@ -33,12 +33,20 @@ const anchors: Record<StepPlace, { find: readonly string[]; sides: readonly Side
   end: { find: ['#board-help'], sides: ['below'] },
 };
 
-function explain(step: StepPlace, { owner, touch, compact }: { owner: boolean; touch: boolean; compact: boolean }) {
+/** `panel` est le panneau d’outil ouvert : la phrase parle alors de ce qu’il contient. */
+function explain(step: StepPlace, { owner, touch, compact, panel }: { owner: boolean; touch: boolean; compact: boolean; panel?: string | null }) {
+  const press = touch ? 'Touchez' : 'Cliquez sur';
   switch (step) {
     case 'name': return `${touch ? 'Touchez le nom, écrivez, puis validez' : 'Cliquez sur le nom, écrivez, puis Entrée'} : c’est lui que vous chercherez dans vos tableaux.`;
-    case 'note': return touch ? 'Touchez ce bouton, puis une couleur. Une idée par post-it : ils se rangent mieux ensuite.'
-      : 'Ouvrez les couleurs ici et faites-en glisser une sur le tableau. Plus vite encore : un double-clic dans le vide.';
-    case 'shape': return `Les formes et les flèches sont ici, les icônes et les images juste à côté.${touch ? '' : ' Une image se dépose aussi depuis votre ordinateur.'}`;
+    case 'note':
+      if (panel === 'sticky') return `Faites glisser une couleur sur le tableau, ou ${touch ? 'touchez-la' : 'cliquez dessus'} : la note se pose au milieu, prête à écrire.`;
+      if (compact) return `${press} ce bouton et écrivez. Une idée par post-it : ils se rangent mieux ensuite.`;
+      return `Faites glisser ce bouton sur le tableau, ou ${touch ? 'touchez-le' : 'cliquez dessus'} pour choisir une couleur. ${
+        touch ? 'Une idée par post-it : ils se rangent mieux ensuite.' : 'Plus vite encore : un double-clic dans le vide.'}`;
+    case 'shape':
+      if (panel === 'shapes') return `Faites glisser une forme sur le tableau, ou ${touch ? 'touchez-la' : 'cliquez dessus'}. Une flèche se trace ensuite d’un objet à l’autre.`;
+      if (compact) return 'Les formes et les flèches sont ici. L’appareil photo ajoute une image, les trois points ouvrent le reste.';
+      return `Les formes et les flèches sont ici, les icônes et les images juste à côté.${touch ? '' : ' Une image se dépose aussi depuis votre ordinateur.'}`;
     case 'move': return touch ? 'Deux doigts font glisser le tableau et règlent le zoom. Le premier bouton montre tout d’un coup.'
       : 'Gardez Espace enfoncé et faites glisser. Zoomez avec la molette ou ces boutons ; le premier montre tout d’un coup.';
     case 'share': return owner ? 'Donnez accès par e-mail ou par lien, et choisissez qui peut modifier. Chacun voit le tableau changer en direct.'
@@ -56,7 +64,7 @@ const boxOf = (element: Element): Box => {
 };
 
 /** Bulle du guide de démarrage, posée contre le vrai bouton sans jamais le cacher ni prendre le focus d’elle-même. */
-export default function FirstSteps({ guide, compact, owner, panelOpen }: { guide: FirstStepsGuide; compact: boolean; owner: boolean; panelOpen: boolean }) {
+export default function FirstSteps({ guide, compact, owner, panel }: { guide: FirstStepsGuide; compact: boolean; owner: boolean; panel: string | null }) {
   const { shown, step, steps, done, praised, go, next, close, takesFocus } = guide;
   const bubble = useRef<HTMLElement>(null);
   const ring = useRef<HTMLDivElement>(null);
@@ -65,7 +73,8 @@ export default function FirstSteps({ guide, compact, owner, panelOpen }: { guide
   const [spoken, setSpoken] = useState('');
   const number = step === 'end' ? steps.length : steps.indexOf(step) + 1;
   const title = titles[step];
-  const text = typeset(explain(step, { owner, touch, compact }));
+  const context = { owner, touch, compact };
+  const text = typeset(explain(step, context));
 
   useLayoutEffect(() => {
     const element = bubble.current;
@@ -80,16 +89,16 @@ export default function FirstSteps({ guide, compact, owner, panelOpen }: { guide
       if (!target) return;
       const button = boxOf(target);
       Object.assign(halo.style, { left: `${button.left}px`, top: `${button.top}px`, width: `${button.width}px`, height: `${button.height}px` });
-      const panel = board.querySelector('.board-tools .tool-panel');
+      const openPanel = board.querySelector('.board-tools .tool-panel');
       // La bulle reste entre les barres du haut et le bas de l’écran, à droite des outils quand ils sont sur le côté.
       const top = (board.querySelector('.board-header')?.getBoundingClientRect().bottom ?? 0) + edge;
       const left = compact ? edge : (board.querySelector('.board-toolbar')?.getBoundingClientRect().right ?? 0) + edge;
       element.style.maxHeight = '';
       // Le panneau d’un outil a la première place : la bulle n’en garde que le texte.
-      element.toggleAttribute('data-brief', Boolean(panel));
+      element.toggleAttribute('data-brief', Boolean(openPanel));
       const place = placeCallout({
         target: button,
-        panel: panel ? boxOf(panel) : undefined,
+        panel: openPanel ? boxOf(openPanel) : undefined,
         size: { width: element.offsetWidth, height: element.offsetHeight },
         area: { left, top, width: window.innerWidth - edge - left, height: window.innerHeight - edge - top },
         sides: compact && compactSides ? compactSides : sides,
@@ -111,7 +120,7 @@ export default function FirstSteps({ guide, compact, owner, panelOpen }: { guide
       swapped.disconnect();
       window.removeEventListener('resize', settle);
     };
-  }, [compact, panelOpen, shown, step]);
+  }, [compact, panel, shown, step]);
 
   useEffect(() => {
     if (!shown || !takesFocus.current) return;
@@ -150,7 +159,7 @@ export default function FirstSteps({ guide, compact, owner, panelOpen }: { guide
         </div>
         <div className="first-steps__text" key={`text-${step}`}>
           <h2>{title}</h2>
-          <p>{text}</p>
+          <p>{panel ? typeset(explain(step, { ...context, panel })) : text}</p>
         </div>
         <div className="first-steps__footer">
           <ol aria-label="Étapes du guide">{steps.map((id, index) => <li key={id}>
