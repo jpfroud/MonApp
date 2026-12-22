@@ -1,11 +1,17 @@
 /** Ce qu’une touche veut dire quand un objet inscriptible est sélectionné : un caractère, une saisie composée ou une commande. */
 export type PressedKey = Pick<KeyboardEvent, 'key' | 'code' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'isComposing' | 'getModifierState'>;
 
-/** Repère le champ qui attend la première touche : pour le reste de l’application, il vaut le canevas. */
+/** Repère le champ invisible qui attend la première touche à la place du canevas. */
 export const restingField = 'data-typing-field';
 
-/** Commandes du tableau avec Alt : elles passent avant les signes que macOS tire de la touche Option. */
-const altCommands = /^(?:Key[CDHIMNR]|Digit[012]|Equal|Minus)$/u;
+/** Le curseur est sur le tableau : sur le canevas, ou sur le champ qui attend pour lui. */
+export function holdsBoardFocus(target: EventTarget | null): target is HTMLElement {
+  return target instanceof HTMLCanvasElement && target.classList.contains('monapp-canvas__surface')
+    || target instanceof HTMLTextAreaElement && target.hasAttribute(restingField);
+}
+
+/** Commandes du tableau avec Alt seul : elles passent avant les signes que macOS tire de la touche Option. */
+const altCommands = /^(?:Key[CDHIMNRWZ]|Digit[12]|Equal)$/u;
 const modifiers = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'FnLock', 'OS']);
 const unfinished = new Set(['', 'Dead', 'Process', 'Unidentified', 'Compose']);
 /** Connecteur, laser, contenu agrandi, loupe : le geste dure tant que la lettre est enfoncée. */
@@ -16,8 +22,8 @@ export function isModifierKey({ key }: Pick<PressedKey, 'key'>) {
 }
 
 /** Touche morte ou méthode de saisie : seul le champ actif connaît la suite. */
-export function startsComposition({ key }: Pick<PressedKey, 'key'>) {
-  return unfinished.has(key);
+export function startsComposition({ key, code, altKey }: Pick<PressedKey, 'key' | 'code' | 'altKey'>) {
+  return unfinished.has(key) && !(altKey && altCommands.test(code));
 }
 
 /** Espace n’en fait pas partie : il déplace la vue. */

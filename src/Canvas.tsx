@@ -2286,7 +2286,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const typedObject = useMemo(() => {
     const object = props.canEdit && props.tool === 'select' && props.selectedIds.length === 1
       ? props.objects.find(entry => entry.id === props.selectedIds[0]) : undefined;
-    return object && writesOnType(object) && !props.linkedCopyIds?.has(object.id) ? object : undefined;
+    // Le texte d’une carte miroir vient de sa source : il n’est lu qu’à l’ouverture.
+    return object && writesOnType(object) && !isCardMirror(object) && !props.linkedCopyIds?.has(object.id) ? object : undefined;
   }, [props.canEdit, props.tool, props.selectedIds, props.objects, props.linkedCopyIds]);
   const typing = useTypingField({
     canvas: surface, field: editor, target: () => typingTarget()?.id, editing: () => Boolean(editing.current),
@@ -8145,7 +8146,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'}
           maxLength={8192}
           ref={editor}
-          style={editorStyle(draftLabel(viewport.current.zoom)?.object ?? editedObject ?? field.object, viewport.current, objectsById.current, dimensions.current, field.value, isRichShapeEdit(field), editTextBackground)}
+          style={edit ? editorStyle(draftLabel(viewport.current.zoom)?.object ?? editedObject ?? edit.object, viewport.current, objectsById.current, dimensions.current, edit.value, isRichShapeEdit(edit), editTextBackground) : undefined}
           value={field.value}
           readOnly={edit?.rich?.saving || richEditorBlocked || richTextReadOnly || edit?.rich?.conflicted}
           onFocus={() => { if (editing.current?.rich?.away) updateRichEdit({ away: false }); }}

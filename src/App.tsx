@@ -40,7 +40,7 @@ import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice,
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
 import { shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
-import { restingField } from './typing/typed-keys';
+import { holdsBoardFocus as isBoardCanvasSurface } from './typing/typed-keys';
 import { facilitationTitles, votingTitles, workshopTitles, type FacilitationTool, type WorkshopSection } from './workshop-sections';
 import FacilitationWindow from './facilitation/FacilitationWindow';
 import LockCard, { type BoardLockLevel } from './facilitation/LockCard';
@@ -246,11 +246,6 @@ type BoardContext = CanvasContextRequest & {
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
 type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; anchor: Point; session: symbol; scope: string; frame?: BoardObject };
 type CanvasModule = typeof import('./Canvas');
-/** Le canevas, ou le champ invisible qui attend la première touche à sa place. */
-function isBoardCanvasSurface(target: EventTarget | null) {
-  return target instanceof HTMLCanvasElement && target.classList.contains('monapp-canvas__surface')
-    || target instanceof HTMLTextAreaElement && target.hasAttribute(restingField);
-}
 
 function isPlacementControl(target: EventTarget | null) {
   return target instanceof Element && Boolean(target.closest('.tool-panel'));
