@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { armTool, chooseContextCommand, grantByApi, openBoardSearch, openCommandPalette, openFacilitation, registerByApi } from './support.mjs';
+import { shortcutsPanel } from './shortcuts-support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const drawBar = view => view.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
@@ -15,6 +16,9 @@ async function open(page, id) {
   await page.goto(`/?board=${id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
 }
+
+// Sous WebKit, `route` ne voit pas les demandes d’une page suivie par le service worker.
+test.use({ serviceWorkers: 'block' });
 
 test('D toggles the member pen with canvas focus and honors the active workshop', async ({ browser, baseURL, page }) => {
   const context = await browser.newContext({ baseURL });
@@ -409,10 +413,9 @@ test('workshop paste keeps the keyboard copy through a dialog and places a singl
     expect((await prepared).status()).toBe(200);
     await button(editor, 'Aide').click();
     await editor.getByRole('menuitem', { name: 'Raccourcis clavier', exact: true }).click();
-    const shortcuts = editor.getByRole('dialog', { name: 'Raccourcis clavier' });
-    await expect(shortcuts).toBeVisible();
+    await expect(shortcutsPanel(editor)).toBeVisible();
     await editor.keyboard.press('Escape');
-    await expect(shortcuts).toHaveCount(0);
+    await expect(shortcutsPanel(editor)).toHaveCount(0);
     await canvas.press('Control+v');
     const first = await expectPaste(2, -190, -130);
     await undo();

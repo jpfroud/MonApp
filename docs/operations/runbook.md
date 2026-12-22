@@ -328,3 +328,25 @@ Le propriétaire de l’organisation utilise une session active, l’en-tête `X
 Le gel protège les pièces jointes et les versions déjà stockées, y compris les versions automatiques. Une suppression antérieure reste définitive. Les droits et l’échéance ordinaire de restauration s’appliquent toujours. La procédure conserve le gel après une restauration et journalise sa pose ou sa levée. L’appel de levée n’efface aucune donnée. La maintenance ordinaire peut ensuite reprendre pour les contenus qui dépassent leur échéance. Les quotas de versions et de fichiers continuent de compter les données conservées.
 
 Pour revenir à un paquet précédent avec un gel actif, garder un volume sauvegardé et isolé. Les gardes SQLite font échouer un ancien nettoyage qui toucherait une archive gelée. Le paquet compatible reprend les nettoyages en sautant les données protégées. [Parcours de référence des archives](https://help.miro.com/hc/en-us/articles/38445082353426-Manage-boards-in-the-Trash-view)
+
+## Bibliothèque de contenu
+
+Chaque compte garde ses contenus dans la même base que les tableaux, à l’état `archived = 3`. La sauvegarde ordinaire les contient. Un paquet précédent les ignore et les laisse intacts.
+
+Un contenu copié depuis une organisation reste au compte qui l’a gardé, même après son départ, et la rétention de l’organisation ne l’atteint pas. Pour savoir quelles copies existent, sur une sauvegarde ouverte en lecture seule :
+
+```sql
+SELECT b.id AS contenu, b.owner_id AS compte, b.created_at AS date, json_extract(a.payload, '$.boardId') AS tableau
+FROM boards b JOIN board_objects a ON a.board_id = b.id AND a.id = 'about'
+WHERE b.archived = 3 AND json_extract(a.payload, '$.organizationId') = '<organisation>'
+ORDER BY b.created_at;
+```
+
+Les effacer demande l’accord de la personne responsable des données et une sauvegarde vérifiée. Service arrêté, dans une transaction et dans cet ordre, pour chaque contenu trouvé :
+
+```sql
+DELETE FROM board_objects WHERE board_id = '<contenu>';
+DELETE FROM boards WHERE id = '<contenu>' AND archived = 3;
+```
+
+Un contenu déjà posé dans un tableau est devenu un contenu de ce tableau : ces requêtes ne le retirent pas.

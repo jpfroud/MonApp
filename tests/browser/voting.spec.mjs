@@ -15,7 +15,8 @@ const bar = page => page.getByRole('region', { name: 'Vote en cours', exact: tru
 const mark = (page, object) => page.locator(`[data-testid="canvas-vote-mark"][data-object-id="${object.id}"]`);
 const warning = 'À un ou deux votants, le résultat peut révéler le choix de chacun.';
 
-test.use({ trace: 'off', screenshot: 'off' });
+// Sous WebKit, `route` ne voit pas les demandes d’une page suivie par le service worker.
+test.use({ trace: 'off', screenshot: 'off', serviceWorkers: 'block' });
 
 const sizes = {
   '1440': { viewport: { width: 1440, height: 900 } },
@@ -86,7 +87,17 @@ async function openVote(browser, size, cleanup, extra = []) {
       await view.mouse.click(x, y);
       if (remove) await view.keyboard.up('Shift');
     } else if (!remove) await view.touchscreen.tap(x, y);
-    else {
+    else if (view.context().browser().browserType().name() !== 'chromium') {
+      // Un appui long natif n’existe que sous Chromium. Ailleurs, un pointeur synthétique suit les mêmes commandes, sans capture native.
+      const finger = (type, held) => view.getByTestId('board-canvas').evaluate((surface, { type, held, x, y }) => {
+        if (held) Object.assign(surface, { setPointerCapture() {}, hasPointerCapture: () => false, releasePointerCapture() {} });
+        surface.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 71, isPrimary: true,
+          button: 0, buttons: held ? 1 : 0, clientX: x, clientY: y }));
+        if (!held) for (const name of ['setPointerCapture', 'hasPointerCapture', 'releasePointerCapture']) delete surface[name];
+      }, { type, held, x, y });
+      await finger('pointerdown', true);
+      return () => finger('pointerup', false);
+    } else {
       const session = await view.context().newCDPSession(view);
       await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
       return () => session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });

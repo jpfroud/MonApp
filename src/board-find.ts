@@ -10,38 +10,9 @@ import { stickyBorderEnabled, stickyBorderInk } from './sticky-appearance';
 import { frameAppearance } from '../server/frame-appearance.mjs';
 import { parseTableText } from './table';
 
-export const searchableObjectTypes = ['sticky', 'text', 'rect', 'ellipse', 'card', 'frame', 'connector', 'arrow', 'line', 'pen', 'image', 'table', 'code', 'document', 'chart', 'video'] as const;
-export type SearchableObjectType = typeof searchableObjectTypes[number];
-export type TextSearchType = SearchableObjectType | 'all';
-
-export function supportsFillSearch(type: BoardObject['type'] | 'all') {
-  return type === 'all' || type === 'sticky' || type === 'rect' || type === 'ellipse' || type === 'frame';
-}
-
-export function objectSearchFill(object: BoardObject) {
-  if (!supportsFillSearch(object.type)) return;
-  return canonicalFillColor(objectBodyFill(object));
-}
+const hasFill = ({ type }: BoardObject) => type === 'sticky' || type === 'rect' || type === 'ellipse' || type === 'frame';
 
 export type SearchColorMode = 'fill' | 'stroke' | 'ink';
-
-function supportsStrokeSearch(type: BoardObject['type'] | 'all') {
-  return type === 'all' || type === 'sticky' || type === 'rect' || type === 'ellipse' || type === 'frame'
-    || type === 'pen' || type === 'line' || type === 'arrow' || type === 'connector';
-}
-
-function supportsInkSearch(type: BoardObject['type'] | 'all') {
-  return type === 'all' || type === 'sticky' || type === 'text' || type === 'rect' || type === 'ellipse'
-    || type === 'frame' || type === 'line' || type === 'arrow' || type === 'connector';
-}
-
-export function searchColorModes(type: BoardObject['type'] | 'all'): SearchColorMode[] {
-  const modes: SearchColorMode[] = [];
-  if (supportsFillSearch(type)) modes.push('fill');
-  if (supportsStrokeSearch(type)) modes.push('stroke');
-  if (supportsInkSearch(type)) modes.push('ink');
-  return modes;
-}
 
 function transparentInk(color: string) {
   if (color === 'transparent' || /^#[0-9a-f]{6}00$/u.test(color)) return true;
@@ -51,8 +22,8 @@ function transparentInk(color: string) {
 }
 
 export function objectSearchColor(object: BoardObject, mode: 'fill' | 'stroke') {
-  if (mode === 'fill') return objectSearchFill(object);
-  if (!supportsStrokeSearch(object.type) || object.opacity === 0 || object.strokeWidth === 0) return;
+  if (mode === 'fill') return hasFill(object) ? canonicalFillColor(objectBodyFill(object)) : undefined;
+  if (!hasFill(object) && object.type !== 'pen' && !isConnectionLine(object) || object.opacity === 0 || object.strokeWidth === 0) return;
   if (object.type === 'sticky' && !stickyBorderEnabled(object)) return;
   if (object.type === 'pen' && !object.points?.length) return;
   const color = canonicalFillColor(object.type === 'frame' ? frameAppearance(object).stroke
@@ -63,7 +34,8 @@ export function objectSearchColor(object: BoardObject, mode: 'fill' | 'stroke') 
 
 export function objectSearchInk(object: BoardObject, background: BoardBackground,
   format?: BoardLabelTextFormat, textBackground?: string): string[] {
-  if (!supportsInkSearch(object.type) || object.opacity === 0 || object.type === 'frame' && object.frameTitleHidden) return [];
+  if (!hasFill(object) && object.type !== 'text' && !isConnectionLine(object)
+    || object.opacity === 0 || object.type === 'frame' && object.frameTitleHidden) return [];
   const text = normalizeBoardRichTextLines(object.text ?? '');
   const label = format?.label.basis === text ? format.label : undefined;
   const base = isConnectionLine(object) ? connectionLabelStyle(object).color
@@ -90,17 +62,16 @@ export function textSearchPattern(query: string, matchCase: boolean, wholeWord: 
   return new RegExp(wholeWord ? `(?<!${word})${literal}(?!${word})` : literal, matchCase ? 'u' : 'iu');
 }
 
-export function matchesObjectText(object: BoardObject, pattern: RegExp, type: TextSearchType) {
-  if (type !== 'all' && object.type !== type) return false;
+export function matchesObjectText(object: BoardObject, pattern: RegExp) {
   if (object.type === 'document') return pattern.test(boardDocumentPreview(object).text);
   if (object.type === 'chart') return pattern.test(chartSearchText(object));
   if (object.type === 'table') return parseTableText(object.text).some(row => row.some(cell => pattern.test(cell)));
   if (object.type === 'image') return pattern.test(object.imageAlt ?? '') || pattern.test(object.text ?? '');
   if (object.type === 'pen') return false;
-  return searchableObjectTypes.some(value => value === object.type) && object.text !== undefined && pattern.test(object.text);
+  return object.text !== undefined && pattern.test(object.text);
 }
 
-export function replaceObjectText(text: string, pattern: RegExp, replacement: string, replaceAll: boolean) {
-  const target = replaceAll ? new RegExp(pattern.source, `${pattern.flags}g`) : pattern;
-  return text.replace(target, () => replacement);
+/** Le texte de remplacement est pris à la lettre : « $& » n’y a aucun sens particulier. */
+export function replaceObjectText(text: string, pattern: RegExp, replacement: string) {
+  return text.replace(new RegExp(pattern.source, `${pattern.flags}g`), () => replacement);
 }

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
-import { expectNoAdministration, manageOrganization, openAdminSection, openSpaceMenu, spaceButton } from './home-support.mjs';
+import { expectNoAdministration, manageOrganization, openAdminSection, openSpaceMenu, searchContents, spaceButton } from './home-support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const heading = (page, name) => page.getByRole('heading', { name, exact: true, level: 1 });
@@ -24,6 +24,12 @@ async function openLoadedSection(page, name) {
   await expect(sections(page)[name]).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: /^Chargement/u })).toHaveCount(0);
 }
+
+/** « Précédent » (-1) ou « Suivant » (1). Rend l’adresse une fois le pas traité : la page peut refuser de partir et remettre la sienne. */
+const step = (page, delta = -1) => page.evaluate(delta => new Promise(resolve => {
+  window.addEventListener('popstate', () => resolve(window.location.href), { once: true });
+  window.history.go(delta);
+}), delta);
 
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
@@ -86,6 +92,7 @@ test('each administration section has its address, keeps drafts and answers the 
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.goBack();
     await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(heading(page, 'Données et classification')).toBeFocused();
     await expect(level).toHaveValue('Ouvert à tous');
     await openAdminSection(page, 'Membres');
     await button(page, 'Inviter').click();
@@ -400,17 +407,21 @@ test.describe('server answers', () => {
       await page.keyboard.press('Escape');
 
       // « Précédent » ne ramène pas dans l’espace refusé, et le message part quand l’espace revient.
-      const reads = [];
-      page.on('request', request => { if (request.url().includes(`${s.path}/`)) reads.push(request.url()); });
-      await page.goBack();
-      await expect.poll(() => new URL(page.url()).hash).toBe('');
-      await expect(refusal).toBeVisible();
-      expect(reads).toEqual([]);
+      await refusal.evaluate(node => { node.dataset.seen = 'before'; });
+      expect(new URL(await step(page)).hash).toBe('');
+      await expect(refusal).toHaveAttribute('data-seen', 'before');
+      const rooms = Promise.withResolvers();
+      await page.route(`**${s.path}/spaces`, async route => { await rooms.promise; return route.continue(); });
       listed = true;
       await focus();
       await expect(refusal).toHaveCount(0);
       await manageOrganization(page, s.organization.id);
-      await expect(page.getByRole('list', { name: 'Chiffres de l’espace', exact: true })).toBeVisible();
+      await openAdminSection(page, 'Membres');
+      await button(page, 'Modifier les accès de Lina Moreau').click();
+      const access = page.getByRole('dialog', { name: 'Accès de Lina Moreau', exact: true });
+      await expect(access.getByRole('status')).toHaveText('Chargement des salons…');
+      rooms.resolve();
+      await expect(access.getByRole('combobox')).toHaveCount(2);
     } finally {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       await s.close();
@@ -484,8 +495,103 @@ test.describe('server answers', () => {
     await button(page, 'Modifier les accès de Camille Martin').click();
     const access = page.getByRole('dialog', { name: 'Accès de Camille Martin', exact: true });
     await expect(access).toContainText('Cet espace n’a pas encore de salon.');
-    await expect(access.getByRole('alert')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(access).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+
+    // La recherche porte sur tous les espaces, même quand un seul est choisi.
+    await button(page, 'Retour à l’accueil').click();
+    await expect(spaceButton(page, 'Atelier neuf')).toBeVisible();
+    await searchContents(page, 'Salon du voisin');
+    await expect(page.getByRole('alert').filter({ hasText: 'Le service est indisponible pour le moment.' })).toBeVisible();
   });
+
+  test('the browser history leaves a dialog in place while it saves', async ({ page, browser, baseURL }) => {
+    test.setTimeout(90_000);
+    const s = await studio(browser, baseURL, page, 'Studio Horizon');
+    const lina = `${s.path}/members/${s.people.lina.id}`;
+    const dialog = page.getByRole('dialog');
+    async function save(path, act, doing, delta) {
+      const answer = Promise.withResolvers();
+      await page.route(`**${path}`, async route => { await answer.promise; return route.continue(); }, { times: 1 });
+      const shown = await page.evaluate(() => window.location.href);
+      await act();
+      await expect(doing).toBeDisabled();
+      expect(await step(page, delta)).toBe(shown);
+      await expect(dialog).toBeVisible();
+      answer.resolve();
+    }
+    async function invite(delta) {
+      const create = button(dialog, 'Créer un lien d’invitation');
+      await save(`${s.path}/invites`, () => create.click(), create, delta);
+      await expect(page.getByLabel('Lien d’invitation à usage unique')).toHaveValue(/#organization-invite=/u);
+      await page.keyboard.press('Escape');
+    }
+    try {
+      await page.goto('/');
+      await manageOrganization(page, s.organization.id);
+      await openAdminSection(page, 'Membres');
+      await test.step('room access', async () => {
+        await button(page, 'Modifier les accès de Lina Moreau').click();
+        for (const name of ['Produit', 'Recherche']) await dialog.getByRole('combobox', { name, exact: true }).selectOption('commenter');
+        await save(`/api/spaces/${s.produit.id}/members/${s.people.lina.id}`, () => button(dialog, 'Enregistrer les accès').click(), button(dialog, 'Enregistrement…'));
+        await expect(dialog).toHaveCount(0);
+        await expect(page.getByRole('status').filter({ hasText: 'Accès de Lina Moreau enregistrés.' })).toBeVisible();
+        await expect(memberRow(page, 'Lina Moreau')).toContainText(/Commentateur\s\(2\)/u);
+      });
+      await test.step('invitation', async () => {
+        await button(page, 'Inviter').click();
+        await invite();
+      });
+      await test.step('removal', async () => {
+        await button(page, 'Actions pour Lina Moreau').click();
+        await page.getByRole('menuitem', { name: 'Retirer de l’espace', exact: true }).click();
+        await save(lina, () => button(dialog, 'Retirer de l’espace').click(), button(dialog, 'Retrait…'));
+        await expect(dialog).toHaveCount(0);
+        await expect(memberRows(page)).toHaveCount(2);
+      });
+      await step(page);
+      await expect(heading(page, 'Vue d’ensemble')).toBeVisible();
+      await test.step('a board ahead in the history', async () => {
+        await json(await page.request.post('/api/boards', { data: { name: 'Carnet de bord' } }), 201);
+        await page.goto('/');
+        await page.locator('.board-card').filter({ hasText: 'Carnet de bord' }).click();
+        await expect(button(page, 'Mes tableaux')).toBeVisible();
+        await step(page);
+        await (await openSpaceMenu(page)).getByRole('menuitem', { name: 'Inviter dans Studio Horizon', exact: true }).click();
+        await invite(1);
+      });
+    } finally {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await s.close();
+    }
+  });
+
+  for (const [first, second] of [['organizations', 'boards'], ['boards', 'organizations']]) {
+    test(`an account replaced during the administration leaves no address and no refusal when ${first} answer first`, async ({ page }) => {
+      await registerByApi(page, 'Camille Martin');
+      const { organization } = await json(await page.request.post('/api/organizations', { data: { name: 'Atelier neuf' } }), 201);
+      const late = Promise.withResolvers();
+      let replaced = false;
+      await page.route(`**/api/${second}`, async route => { if (replaced) await late.promise; return route.continue(); });
+      await page.goto(`/#administration=${organization.id}&rubrique=membres`);
+      await expect(memberRows(page)).toHaveCount(1);
+      const steps = await page.evaluate(() => window.history.length);
+      await registerByApi(page, 'Robin Petit');
+      replaced = true;
+      const answered = page.waitForResponse(response => new URL(response.url()).pathname === `/api/${first}`);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      expect((await answered).status()).toBe(403);
+      await expect(members(page)).toHaveCount(0);
+      late.resolve();
+      await expect(page.getByRole('alert').filter({ hasText: 'Le compte actif a changé.' })).toHaveCount(2);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Accueil');
+      await expect(page.getByRole('alert').filter({ hasText: 'Cet espace n’est pas accessible' })).toHaveCount(0);
+      expect(new URL(page.url()).hash).toBe('');
+      expect(await page.evaluate(() => window.history.length)).toBe(steps);
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    });
+  }
 
   test('several room changes stop at a refusal, keep what is done and finish on a second try', async ({ page, browser, baseURL }) => {
     const s = await studio(browser, baseURL, page, 'Studio Horizon');
@@ -543,6 +649,7 @@ test('nothing of an account stays on screen or in the address after it leaves', 
       await json(await page.request.delete(`/api/boards/${board.id}`));
       await page.goto('about:blank');
       await page.goto('/');
+      await expect(page.getByText('Créez un tableau pour commencer à poser vos idées.', { exact: true })).toBeVisible();
       await open();
       await expect(shown).toContainText(content);
       await registerByApi(page, 'Noa Garnier');

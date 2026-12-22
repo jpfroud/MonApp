@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { droppedCommand, openAtStartView, redoReady, registerByApiWithLegacyCanvasLayout as registerByApi, slowReceipts, undoReady } from './support.mjs';
 
+// Sous WebKit, `route` ne voit pas les demandes d’une page suivie par le service worker.
+test.use({ serviceWorkers: 'block' });
+
 const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
 const grid = [['Nom', 'Statut', 'Responsable'], ['Accueil', 'En cours', ''], ['Paiement', '', '']];
 

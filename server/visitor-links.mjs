@@ -686,6 +686,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           if (object.fromId) removalReferences.add(object.fromId);
           if (object.toId) removalReferences.add(object.toId);
           if (object.prototypeTargetId) removalReferences.add(object.prototypeTargetId);
+          for (const id of canonical.gridArea?.noteIds ?? []) removalReferences.add(id);
           const branch = object.prototypeBranch;
           if (branch) {
             for (const id of [branch.checkboxId, branch.andCheckboxId, branch.checkedTargetId, branch.uncheckedTargetId]) {

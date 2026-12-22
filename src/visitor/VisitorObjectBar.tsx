@@ -112,7 +112,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     const tagged = (target: BoardObject, key: string) => target.tags?.some(tag => stickyTagKey(tag) === key);
     return <BarPanel id="tags" label={label} icon={<Tag size={17} aria-hidden="true"/>} endsText
       className={selection.some(note => note.tags?.length) ? 'object-bar__button--set' : ''} panelClass="tag-panel">
-      <TagPicker notes={selection} tags={tags} objects={objects} limit={stickyTagLimit} pending={false} dropped={[]} open={() => {}}
+      <TagPicker notes={selection} tags={tags} objects={objects} limit={stickyTagLimit} pending={false} dropped={[]} sent={false} open={() => {}}
         apply={({ label }, remove) => {
           const key = stickyTagKey(label);
           changeTags(note => Boolean(tagged(note, key)) !== remove ? undefined

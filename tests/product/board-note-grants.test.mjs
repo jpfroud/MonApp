@@ -302,3 +302,27 @@ test('note management respects a lock, a private round and a new generation of t
   assert.equal((await f.item(id, objectId, token)).status, 404);
   assert.equal((await f.memberCall(f.owner, boardRoute(id))).data.objects[0].id, objectId);
 });
+
+test('a script removes its note from a grid area, and the grid closes up in the same transaction', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const id = await f.create(f.owner);
+  const { data: { token } } = await f.issue(id, f.owner, { ...grantInput, scope: 'manage-created' });
+  const [first, second] = [(await f.post(id, token)).data.objectId, (await f.post(id, token)).data.objectId];
+  const scene = async () => (await f.memberCall(f.owner, boardRoute(id))).data;
+  const { objects, draftScope, revision } = await scene();
+  const organized = await f.memberCall(f.owner, boardRoute(id) + '/grid-areas', { method: 'POST', body: {
+    id: randomUUID(), draftScope, observedRevision: revision, areas: [{ id: 'grille', expected: null, next: { x: 0, y: 0, w: 400, text: '', noteIds: [first, second] } }],
+    notes: objects.map(({ id: noteId, x, y, w, h }) => ({ id: noteId, expected: { x, y, w, h, parentId: null } })) } });
+  assert.equal(organized.status, 200, JSON.stringify(organized.data));
+  const { socket } = await f.open(id, f.owner);
+  const place = (await scene()).objects.find(object => object.id === first);
+  const { etag } = await f.item(id, first, token);
+  const removed = await f.item(id, first, token, { method: 'DELETE', key: randomUUID(), expected: etag });
+  assert.equal(removed.status, 200, JSON.stringify(removed.data));
+  const after = await scene();
+  assert.deepEqual(after.objects.find(object => object.id === 'grille').gridArea.noteIds, [second]);
+  const { x, y } = after.objects.find(object => object.id === second);
+  assert.deepEqual({ x, y }, { x: place.x, y: place.y });
+  await socket.next(event => event.revision === after.revision);
+  assert.ok(after.revision > removed.data.revision, 'le rangement suit la suppression');
+});
