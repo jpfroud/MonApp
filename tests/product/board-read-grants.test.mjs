@@ -237,6 +237,10 @@ test('restricted classification forbids delegation by the owner and invalidates 
 
   const before = await f.issue(board.id);
   assert.equal((await f.read(before.token, readPath(board.id))).board.id, board.id);
+  // Un jeton de lecture n’ouvre que l’API de lecture : ni la miniature, ni l’administration de l’espace.
+  for (const closed of [path + '/preview', organizationPath + '/overview', organizationPath + '/members?details=1']) {
+    await f.call(closed, { actor: null, pin: f.owner.id, token: before.token, status: 401, code: 'unauthorized' });
+  }
   await assign(restricted.id);
   assert.deepEqual(await f.call(grantPath(board.id)), { grants: [] });
   await f.issue(board.id, { status: 403, code: 'board_read_grant_restricted' });

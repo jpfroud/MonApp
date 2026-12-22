@@ -53,8 +53,7 @@
   font-size: .81rem;
 }
 
-.workspace-details-content,
-.workspace-invitation {
+.workspace-details-content {
   display: grid;
   min-inline-size: 0;
   gap: 9px;
@@ -86,8 +85,8 @@
 .workspace-fit { justify-self: start; }
 
 .workspace-sso-preflight { display: grid; min-inline-size: 0; gap: 8px; }
-.workspace-sso-preflight h4 { color: #425b6b; font-size: .79rem; }
-.workspace-sso-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 6px; }
+.workspace-sso-preflight h3 { color: #425b6b; font-size: .79rem; }
+.workspace-sso-facts { display: grid; margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 6px; }
 .workspace-sso-facts > div { padding: 6px 8px; border-radius: 6px; background: #edf4f7; overflow-wrap: anywhere; }
 .workspace-sso-facts dt { color: #506a7a; font-size: .74rem; }
 .workspace-sso-facts dd { margin: 2px 0 0; color: #2d4757; font-size: .79rem; font-weight: 650; }
@@ -197,13 +196,6 @@
   color: #6d493e;
 }
 
-.workspace-status:empty {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
 
 /* Les accès par groupe prennent la même carte que les autres réglages. */
 .workspace-panel > .board-group-grants {
