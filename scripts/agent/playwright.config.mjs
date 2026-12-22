@@ -1,6 +1,6 @@
 // Parcours navigateur avec le Chromium déjà présent dans le conteneur, ou avec Firefox et WebKit (scripts/agent/engines.sh).
 // MONAPP_TEST_PORT=70xx [MONAPP_BROWSER=firefox] pnpm exec playwright test -c scripts/agent/playwright.config.mjs tests/browser/<fichier>
-import { existsSync } from 'node:fs';
+import { existsSync, globSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 // La configuration commune ne déclare Firefox et WebKit que sur demande, au moment où elle est lue.
@@ -12,8 +12,9 @@ const browser = process.env.MONAPP_BROWSER || 'chromium';
 if (!process.env.LC_ALL) process.env.LC_ALL = 'C.UTF-8';
 // Mêmes polices et même rendu du texte qu’en CI.
 process.env.FONTCONFIG_FILE ??= fileURLToPath(new URL('./fonts.conf', import.meta.url));
-const installed = '/opt/pw-browsers/chromium';
-const launchOptions = browser === 'chromium' && existsSync(installed) ? { executablePath: installed } : {};
+// La CI joue la version sans fenêtre de Chromium, plus stricte que le navigateur complet : elle refuse par exemple la copie sans autorisation.
+const installed = [globSync('/opt/pw-browsers/chromium_headless_shell-*/*/chrome-headless-shell').sort().at(-1), '/opt/pw-browsers/chromium'].find(path => path && existsSync(path));
+const launchOptions = browser === 'chromium' && installed ? { executablePath: installed } : {};
 
 export default {
   ...base,
