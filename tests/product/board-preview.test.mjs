@@ -188,6 +188,21 @@ test('a loaded board stays light: bounded texts, points and objects', () => {
   assert.ok(kept.every(({ type, fromId, toId }) => type !== 'connector' || fromId && toId));
 });
 
+test('a preview carries the colours of the tags it shows, and no other', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE board_objects (board_id TEXT, id TEXT, payload TEXT, created_revision INTEGER, deleted INTEGER DEFAULT 0)');
+  const write = db.prepare('INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, 1)');
+  const previews = createBoardPreviews(db, { readTags: () => [{ label: 'Urgent', color: '#d9413b' }, { label: 'Client' }, { label: 'Confidentiel', color: '#1f9d55' }] });
+  write.run('a', 'one', JSON.stringify(object('sticky', 'one', { text: 'Suite', tags: ['urgent', 'Client'] })));
+  const near = JSON.parse(previews.read('a', 1));
+  assert.deepEqual(near.tagColors, [{ label: 'Urgent', color: '#d9413b' }]);
+  assert.deepEqual(unpackPreview(near)[0].tags, ['urgent', 'Client']);
+  for (const corner of corners(60_000, 40_000)) write.run('a', corner.id, JSON.stringify(corner));
+  const far = JSON.parse(previews.read('a', 2));
+  assert.equal(far.tagColors, undefined, 'too small to show its tags');
+  db.close();
+});
+
 test('answers are kept per revision, within a bounded memory', () => {
   const db = new DatabaseSync(':memory:');
   db.exec('CREATE TABLE board_objects (board_id TEXT, id TEXT, payload TEXT, created_revision INTEGER, deleted INTEGER DEFAULT 0)');
