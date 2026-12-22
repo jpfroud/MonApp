@@ -146,14 +146,35 @@ export async function canvasStage(page) {
     }, { x, y }) };
 }
 
+/** Trait au doigt : Playwright n’a pas de glisser tactile, donc les mêmes événements partent vers le canevas, quel que soit le moteur. */
+export async function fingerStroke(page, from, to) {
+  await page.getByTestId('board-canvas').evaluate((surface, { from, to }) => {
+    const { left, top, width, height } = surface.getBoundingClientRect();
+    const captures = new Set();
+    const own = ['setPointerCapture', 'hasPointerCapture', 'releasePointerCapture'];
+    surface.setPointerCapture = id => captures.add(id);
+    surface.hasPointerCapture = id => captures.has(id);
+    surface.releasePointerCapture = id => captures.delete(id);
+    const steps = 6;
+    for (let step = 0; step <= steps + 1; step++) {
+      const progress = Math.min(step, steps) / steps;
+      const type = step === 0 ? 'pointerdown' : step > steps ? 'pointerup' : 'pointermove';
+      surface.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 71, pointerType: 'touch', isPrimary: true,
+        button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, pressure: type === 'pointerup' ? 0 : 0.5,
+        clientX: left + width / 2 + from[0] + (to[0] - from[0]) * progress, clientY: top + height / 2 + from[1] + (to[1] - from[1]) * progress }));
+    }
+    for (const name of own) delete surface[name];
+  }, { from, to });
+}
+
 /** Commande de la barre d’outils, la même que celle des membres. */
 export const visitorTool = (page, name) => page.locator(`[data-tool="${name}"]`);
 
 /** Le raccourci arme le post-it ; le clic ou le toucher suivant choisit sa place et ouvre la saisie. */
-export async function placeVisitorNote(page, position) {
+export async function placeVisitorNote(page, position, { touch = false } = {}) {
   const canvas = page.getByTestId('board-canvas');
   await canvas.press('n');
-  await canvas.click({ position });
+  await (touch ? canvas.tap({ position }) : canvas.click({ position }));
   await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
 }
 
@@ -161,6 +182,10 @@ export async function placeVisitorNote(page, position) {
 export async function tapVisitorNote(page, { x, y }) {
   await page.touchscreen.tap(x, y);
   await page.touchscreen.tap(x, y);
+  // Sous Playwright, seul Chromium émet `dblclick` après deux touchers, comme le font tous les navigateurs d’un téléphone.
+  if (page.context().browser().browserType().name() !== 'chromium') {
+    await page.getByTestId('board-canvas').dispatchEvent('dblclick', { clientX: x, clientY: y, button: 0, detail: 2 });
+  }
   await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
 }
 

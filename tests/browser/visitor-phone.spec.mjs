@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { canvasStage, enterVisit, newId, phoneContext, placeVisitorNote, tapVisitorNote, visitorBoard, visitorCertificates, visitorTool } from './visitor-board.mjs';
+import { canvasStage, enterVisit, fingerStroke, newId, phoneContext, placeVisitorNote, tapVisitorNote, visitorBoard, visitorCertificates, visitorTool } from './visitor-board.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const editor = page => page.getByTestId('canvas-text-editor');
@@ -39,6 +39,7 @@ test('on a phone the guest finds the member bars, picks a colour and undoes with
     const bar = guest.locator('.object-bar');
     await expect(bar).toBeVisible();
     await expectOneRow(bar, 38);
+    for (const one of await bar.getByRole('button').all()) expect((await one.boundingBox()).height).toBeGreaterThanOrEqual(44);
     await button(bar, 'Couleur du post-it').tap();
     const palette = guest.getByRole('group', { name: 'Couleur du post-it', exact: true });
     const mint = button(palette, 'Appliquer la couleur Menthe');
@@ -62,7 +63,7 @@ test('on a phone the guest finds the member bars, picks a colour and undoes with
 
 test('on a phone a guest writes notes with a finger: a tap elsewhere saves, a double tap reopens', async ({ browser }) => {
   await visit(browser, {}, async ({ guest, objects, stage, tap }) => {
-    await placeVisitorNote(guest, { x: 60, y: 260 });
+    await placeVisitorNote(guest, { x: 60, y: 260 }, { touch: true });
     await expect(editor(guest)).toBeFocused();
     await guest.keyboard.insertText('Premier');
     await tap(100, 260);
@@ -81,7 +82,7 @@ test('on a phone a guest writes notes with a finger: a tap elsewhere saves, a do
 });
 
 test('on a phone the panels open above the tools, close with their own button, and drawing keeps one bar', async ({ browser }) => {
-  await visit(browser, {}, async ({ guest, objects, stage }) => {
+  await visit(browser, {}, async ({ guest, objects }) => {
     await visitorTool(guest, 'shapes').tap();
     const panel = guest.locator('.tool-panel');
     await expect(panel.getByRole('heading').first()).toBeVisible();
@@ -100,7 +101,7 @@ test('on a phone the panels open above the tools, close with their own button, a
     const bar = guest.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
     await expect(bar).toBeVisible();
     await expect(guest.getByRole('toolbar', { name: 'Outils de tableau', exact: true })).toBeHidden();
-    await stage.drag([-120, 120], [80, 160]);
+    await fingerStroke(guest, [-120, 120], [80, 160]);
     await expect.poll(async () => (await objects()).filter(({ type }) => type === 'pen').length).toBe(1);
     await button(bar, 'Terminer le dessin').tap();
     await expect(guest.getByRole('toolbar', { name: 'Outils de tableau', exact: true })).toBeVisible();

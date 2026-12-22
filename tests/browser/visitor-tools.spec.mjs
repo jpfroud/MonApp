@@ -24,10 +24,13 @@ async function visit(browser, options, run) {
 
 /** Colle un contenu venu d’une autre application, sans dépendre du presse-papiers du système. */
 const pasteExternal = (page, plain, html = '') => page.evaluate(({ plain, html }) => {
-  const data = new DataTransfer();
-  data.setData('text/plain', plain);
-  if (html) data.setData('text/html', html);
-  document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', plain);
+  if (html) clipboardData.setData('text/html', html);
+  const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+  // Firefox n’accepte pas de contenu à la construction de l’événement.
+  if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+  document.activeElement.dispatchEvent(event);
 }, { plain, html });
 
 test('the sticky panel creates by click, by drag and in a chosen colour, without reading an account palette', async ({ browser }) => {
