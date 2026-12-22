@@ -579,7 +579,13 @@ test('a reader link never sends the content of a hidden step, and sends it again
   const stickyTags = [{ label: 'Chiffre réservé', color: '#d9413b' }];
   const note = { id: randomUUID(), type: 'sticky', x: 40, y: 80, w: 160, h: 120, text: 'Montant réservé', frameParentId: area.id, tags: [stickyTags[0].label] };
   const open = { id: randomUUID(), type: 'sticky', x: 800, y: 0, w: 160, h: 120, text: 'Contexte' };
-  const imported = await f.call('/api/boards/import', { ...own, method: 'POST', body: { name: 'Revue', objects: [area, note, open], stickyTags } });
+  // Posée sur la zone sans y être rangée, et reliée au contenu visible : ni l’une ni l’autre ne doit sortir.
+  const caption = { id: randomUUID(), type: 'text', x: 240, y: 320, w: 200, h: 40, text: 'Légende réservée' };
+  const link = { id: randomUUID(), type: 'connector', x: 200, y: 60, w: 600, h: 60, fromId: note.id, toId: open.id, text: 'Barème réservé' };
+  const textFormats = [{ objectId: note.id, format: { version: 1, label: { basis: note.text, runs: [{ start: 0, end: 7, bold: true }] } } }];
+  const imported = await f.call('/api/boards/import', { ...own, method: 'POST',
+    body: { format: 'canevif-board', version: 2, name: 'Revue', scene: { objects: [area, note, open, caption, link], textFormats, stickyTags } } });
+  assert.equal(imported.status, 201, imported.data.error);
   const path = `/api/boards/${imported.data.board.id}`;
   const scene = (await f.call(path, own)).data;
   const outline = `${path}/presentation-outline`;
@@ -593,13 +599,15 @@ test('a reader link never sends the content of a hidden step, and sends it again
   const before = (await f.call(visitorBoard, guest)).data;
   assert.equal(JSON.stringify(before).includes('Montant réservé'), true);
   assert.deepEqual(before.tagColors, stickyTags);
+  assert.deepEqual(before.textFormats.map(({ objectId }) => objectId), [note.id]);
   const cover = action => f.call(`${outline}/covers`, { ...own, method: 'PATCH', body: { action, objectId: area.id, generation, draftScope: scene.draftScope } });
   assert.equal((await cover('hide')).status, 200);
   // La copie déjà lue n’est plus dite à jour : la page du lecteur se vide de ce qui vient d’être masqué.
   const hidden = (await f.call(`${visitorBoard}?version=${before.version}`, guest)).data;
   assert.equal(JSON.stringify(hidden).includes('réservé'), false);
-  assert.deepEqual(hidden.objects.map(({ id, type, text }) => [id, type, text]), [[area.id, 'frame', 'Étape masquée'], [open.id, 'sticky', 'Contexte']]);
-  for (const field of ['outlineCovers', 'tagColors']) assert.equal(Object.hasOwn(hidden, field), false, field);
+  assert.deepEqual(hidden.objects.map(({ id, type, text }) => [id, type, text]), [['_step-1', 'frame', 'Étape masquée'], [open.id, 'sticky', 'Contexte']]);
+  for (const field of ['outlineCovers', 'tagColors', 'textFormats']) assert.equal(Object.hasOwn(hidden, field), false, field);
+  assert.equal(JSON.stringify(hidden).includes(area.id), false);
   assert.equal((await cover('reveal')).status, 200);
   assert.deepEqual((await f.call(visitorBoard, guest)).data.objects, before.objects);
 });
@@ -972,6 +980,49 @@ test('a guest keeps every note command inside an area, and a note moved out of i
   assert.deepEqual(await current(), { ...note, x: 300, y: 200, frameParentId: null });
   await submit({ kind: 'redo', targetOperationId });
   assert.deepEqual(await current(), { ...note, x: 560, y: 200, frameParentId: null });
+});
+
+test('a guest can neither take a note out from under a curtain nor delete a hidden step', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Membre de recette du rideau');
+  const own = { cookie: owner.cookie, account: owner.id, headers: { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' } };
+  const zone = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Corrigé' };
+  const [answer, dropped, step] = [[40, 60, { frameParentId: zone.id }], [900, 60], [900, 500]]
+    .map(([x, y, fields], index) => ({ id: randomUUID(), type: 'sticky', x, y, w: 160, h: 160, text: `Réponse ${index}`, ...fields }));
+  const imported = await f.call('/api/boards/import', { ...own, method: 'POST', body: { name: 'Corrigé commun', objects: [zone, answer, dropped, step] } });
+  const path = `/api/boards/${imported.data.board.id}`;
+  const issued = await f.call(linkPath(imported.data.board.id), { ...own, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(issued.status, 201);
+  const { cookie } = await redeem(f, issued.data.token);
+  const guest = { cookie, visit: issued.data.link.id, scope: await f.contributionScope(cookie, issued.data.link.id), headers: { 'X-MonApp-Visitor-Note-Removal': '1' } };
+  const submit = async (body, code) => {
+    const id = randomUUID();
+    const response = await f.call('/api/visitors/notes', { ...guest, method: 'POST', body: { id, ...body } });
+    assert.deepEqual([response.status, response.data.code], code ? [409, code] : [200, undefined]);
+    return id;
+  };
+  const { contribution: { notes } } = (await f.call(visitorBoard, guest)).data;
+  const generation = ({ id }) => notes.find(item => item.id === id).createdRevision;
+  const move = (note, from, to) => ({ kind: 'update', objectId: note.id, expectedCreatedRevision: generation(note), expected: from, patch: to });
+  // Déposée par l’invité avant que la zone ne soit masquée.
+  const targetOperationId = await submit(move(dropped, { x: 900, y: 60 }, { x: 300, y: 60 }));
+
+  const outline = `${path}/presentation-outline`;
+  for (const source of [zone, step]) {
+    const [{ data: scene }, { data: plan }] = await Promise.all([f.call(path, own), f.call(outline, own)]);
+    const pinned = await f.call(outline, { ...own, method: 'PATCH', body: { action: 'add', kind: source.type, objectId: source.id, observedRevision: scene.revision,
+      expectedVersion: plan.outline.version, draftScope: scene.draftScope } });
+    const { generation: pin } = pinned.data.outline.steps.find(({ id }) => id === source.id);
+    const hidden = await f.call(`${outline}/covers`, { ...own, method: 'PATCH', body: { action: 'hide', objectId: source.id, generation: pin, draftScope: scene.draftScope } });
+    assert.equal(hidden.status, 200);
+  }
+  const read = async () => (await f.call(path, own)).data;
+  const before = await read();
+  await submit(move(answer, { x: 40, y: 60 }, { x: 900, y: 60 }), 'presentation_outline_step_hidden');
+  await submit({ kind: 'undo', targetOperationId }, 'presentation_outline_step_hidden');
+  await submit({ kind: 'delete', objectId: step.id, observedRevision: before.revision, expectedCreatedRevision: generation(step) }, 'presentation_outline_step_hidden');
+  assert.deepEqual((await read()).objects, before.objects);
+  await submit(move(answer, { x: 40, y: 60 }, { x: 60, y: 200 }));
 });
 
 test('a contributor commits and replays bounded notes without acquiring a member identity', { timeout: 25_000 }, async t => {

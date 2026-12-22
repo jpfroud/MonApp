@@ -217,8 +217,9 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     return board;
   }
 
-  function requireStepCapacity(steps) {
-    if (steps.length >= stepLimit) {
+  function requireStepCapacity(boardId, steps) {
+    // Supprimée, une étape masquée garde sa place : rétablie, elle doit retrouver son rideau.
+    if (steps.length + covers.deleted(boardId).length >= stepLimit) {
       throw new RequestError(409, 'presentation_outline_limit', 'Le plan de présentation accepte jusqu’à 10 000 repères.');
     }
   }
@@ -237,7 +238,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     prepareParentArea(boardId, userId, input, principal, contextBlocked) {
       writeBoard(boardId, userId, input.draftScope, principal, contextBlocked);
       const live = liveSteps(boardId);
-      requireStepCapacity(live);
+      requireStepCapacity(boardId, live);
       const roots = new Set(input.noteIds);
       return {
         // Masquer ou révéler ne change ni l’ordre ni la place de la zone à créer.
@@ -255,6 +256,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     covers: covers.list,
     setCover: covers.set,
     requireDeletable: covers.requireDeletable,
+    requireRecoverable: covers.requireRecoverable,
+    coverGuard: covers.guard,
     restoreCover: covers.restore,
     takeRestoredCovers: covers.takeRestored,
     pinnedObject(boardId, id, generation, kind) {
@@ -347,7 +350,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
           instructions.discard(boardId, objectId, candidate.generation);
           titles.discard(boardId, objectId, candidate.generation);
         }
-        requireStepCapacity(steps);
+        requireStepCapacity(boardId, steps);
         return save([...steps, { ...candidate, hidden: former?.hidden }]);
       });
     },

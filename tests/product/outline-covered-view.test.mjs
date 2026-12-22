@@ -46,6 +46,23 @@ test('révéler une zone laisse sa sous-zone masquée, et un seul cache s’affi
   assert.deepEqual(ids(panels), ['sous-zone']);
 });
 
+test('une étape masquée cache aussi ce qui est posé en entier sur elle, avec ses liaisons, mais pas ce qui en dépasse', () => {
+  const image = item('image', 'image', 0, 0, 300, 200);
+  const caption = item('légende', 'text', 20, 160, 200, 30);
+  const overflowing = item('débord', 'text', 200, 160, 200, 30);
+  const link = item('lien', 'connector', 220, 170, 600, 10, { fromId: 'légende', toId: 'ailleurs' });
+  const { hidden, panels } = coveredView([image, caption, overflowing, link, away], [{ id: 'image', generation: 0 }]);
+  assert.deepEqual([...hidden].sort(), ['image', 'lien', 'légende']);
+  assert.deepEqual(ids(panels), ['image']);
+});
+
+test('deux étapes masquées à la même place, ou une zone et sa sous-zone de même taille, gardent un rideau', () => {
+  const twins = [item('a', 'sticky', 0, 0, 100, 100), item('b', 'sticky', 0, 0, 100, 100)];
+  assert.deepEqual(ids(coveredView(twins, twins.map(({ id }) => ({ id, generation: 0 }))).panels), ['a']);
+  const nestedTwins = [item('dedans', 'frame', 0, 0, 100, 100, { frameParentId: 'dehors' }), item('dehors', 'frame', 0, 0, 100, 100)];
+  assert.deepEqual(ids(coveredView(nestedTwins, nestedTwins.map(({ id }) => ({ id, generation: 0 }))).panels), ['dehors']);
+});
+
 test('un post-it masqué ne cache que lui, et rien ne change sans cache', () => {
   assert.deepEqual([...coveredView(board, [{ id: 'ailleurs', generation: 0 }]).hidden].sort(), ['ailleurs', 'liaison', 'trait']);
   for (const covers of [undefined, [], [{ id: 'supprimé', generation: 0 }]]) {
@@ -56,12 +73,13 @@ test('un post-it masqué ne cache que lui, et rien ne change sans cache', () => 
 });
 
 test('une vue publique remplace l’étape masquée par une zone neutre et ne transmet rien de son contenu', () => {
-  const secret = [{ ...area, text: 'Budget secret', linkUrl: 'https://exemple.test/secret' }, ...board.slice(1), { ...turned, id: 'étape', text: 'Réponse secrète' }];
+  const step = { ...turned, id: 'étape', x: 900, text: 'Réponse secrète' };
+  const secret = [{ ...area, text: 'Budget secret', linkUrl: 'https://exemple.test/secret' }, ...board.slice(1), step];
   const { objects, hidden } = concealCovered(secret, [{ id: 'zone', generation: 0 }, { id: 'étape', generation: 0 }]);
-  assert.deepEqual(ids(objects), ['zone', 'à cheval', 'ailleurs', 'tournée', 'trait', 'étape']);
-  assert.deepEqual(objects[0], { id: 'zone', type: 'frame', x: 0, y: 0, w: 400, h: 300, text: 'Étape masquée', fill: '#dde6eb', stroke: '#a9bac5' });
+  assert.deepEqual(ids(objects), ['_step-1', 'à cheval', 'ailleurs', 'tournée', 'trait', '_step-2'], 'l’identifiant masqué ne sort pas non plus');
+  assert.deepEqual(objects[0], { id: '_step-1', type: 'frame', x: 0, y: 0, w: 400, h: 300, text: 'Étape masquée', fill: '#dde6eb', stroke: '#a9bac5' });
   assert.deepEqual([objects[5].type, objects[5].text], ['frame', 'Étape masquée']);
-  assert.ok(objects[5].x < turned.x && objects[5].w > turned.w, 'la zone neutre couvre aussi un objet tourné');
+  assert.ok(objects[5].x < step.x && objects[5].w > step.w, 'la zone neutre couvre aussi un objet tourné');
   assert.equal(JSON.stringify(objects).includes('secr'), false);
   assert.equal(hidden.has('fond'), true);
   assert.equal(concealCovered(secret, []).objects, secret);

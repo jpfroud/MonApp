@@ -91,6 +91,10 @@ function summary(row) {
     createdAt: iso(row.created_at), expiresAt: iso(row.expires_at) };
 }
 
+// Ce qu’il faut d’un objet trop lourd pour savoir ce qu’il cache. Une seule lecture par objet : le reste de son contenu ne sort pas.
+const placeFields = ['id', 'type', 'x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'shape', 'frameParentId', 'fromId', 'toId'];
+const placed = ({ place }) => Object.fromEntries(JSON.parse(place).map((value, index) => [placeFields[index], value]));
+
 function publicObjects(rows) {
   const candidates = new Map();
   const scene = [];
@@ -133,6 +137,8 @@ export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCu
       AND NOT EXISTS (SELECT 1 FROM scim_directory_users s WHERE s.user_id = e.owner_id AND s.active = 0)`);
   const objectRows = db.prepare(`SELECT CASE WHEN length(CAST(payload AS BLOB)) <= ? THEN payload END AS payload
     FROM board_objects WHERE board_id = ? AND deleted = 0 ORDER BY created_revision, id LIMIT ?`);
+  const heavyPlaces = db.prepare(`SELECT json_extract(payload, ${placeFields.map(field => `'$.${field}'`).join(', ')}) AS place
+    FROM board_objects WHERE board_id = ? AND deleted = 0 AND length(CAST(payload AS BLOB)) > ?`);
   const insert = db.prepare(`INSERT INTO board_live_embeds (id, board_id, owner_id, parent_origin, days, created_at, expires_at, digest)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
   const remove = db.prepare(`UPDATE board_live_embeds SET digest = NULL, retired_at = ?, reason = 'revoked'
@@ -162,10 +168,11 @@ export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCu
 
   function payload(boardId, name, expiresAt) {
     const { objects: source, scene } = publicObjects(objectRows.iterate(maximumObjectBytes, boardId, maximumRows + 1));
-    const { objects } = concealCovered(source, readOutlineCovers(boardId), scene);
-    const shown = new Set(objects.map(object => object.id));
+    const covers = readOutlineCovers(boardId);
+    if (covers.length) scene.push(...heavyPlaces.all(boardId, maximumObjectBytes).map(placed));
+    const { objects, hidden, names } = concealCovered(source, covers, scene);
     const body = JSON.stringify({ title: name, objects,
-      frameIds: source.filter(object => object.type === 'frame' && !object.frameParentId && shown.has(object.id)).map(object => object.id),
+      frameIds: source.filter(object => object.type === 'frame' && !object.frameParentId).flatMap(({ id }) => hidden.has(id) ? names.get(id) ?? [] : id),
       background: readBackground(boardId), expiresAt: iso(expiresAt) });
     if (Buffer.byteLength(body) > maximumBytes) throw projectionLimit();
     return body;

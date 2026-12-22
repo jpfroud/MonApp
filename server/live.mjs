@@ -878,7 +878,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const [client] = room.clients;
     if (!client || !operations.some(({ op }) => op.kind === 'create')) return;
     const covers = store.presentationOutline.takeRestoredCovers(client.boardId);
-    if (covers) publishOutlineCovers(client.boardId, covers);
+    if (!covers) return;
+    // Une suppression encore en file ôterait le rideau que l’on annonce : elle part d’abord.
+    flushOperations(room);
+    publishOutlineCovers(client.boardId, covers);
   }
 
   function commitOperation(room, commit, textFormat, shapeLabel = richTextShapeLabelTypes.includes(commit.op.object?.type), richCell) {

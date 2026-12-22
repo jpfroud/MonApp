@@ -1621,7 +1621,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     validatedStickyStyle = false,
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
-    verifiedTableCopyRemoval = false, areaMembers, revealed = false,
+    verifiedTableCopyRemoval = false, areaMembers, revealed = false, coverGuard,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -1799,6 +1799,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         && frameStages.hasPreparedFrame(boardId, object.id)) throw frameStageProtected();
       if (operation.kind === 'delete') {
         presentationOutline.requireDeletable(boardId, userId, object.id);
+        const curtain = coverGuard === undefined ? presentationOutline.coverGuard(boardId, userId) : coverGuard;
+        curtain?.watch(object);
         if (object.type === 'table' && !verifiedTableCopyRemoval
           && boardRichCells.read(boardId, object.id, current.created_revision)) throw richCellEditRequired();
         if (requireUnlocked && operation.expectedCreatedRevision !== undefined && object.locked) {
@@ -1824,6 +1826,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             statement.deleteObject.run(boardId, operation.objectId);
           });
         } else statement.deleteObject.run(boardId, operation.objectId);
+        if (coverGuard === undefined) curtain?.check();
         librarySearch.removeObject(boardId, operation.objectId);
       } else {
         if (visitorStyleField !== null) {
@@ -1982,7 +1985,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (hasCardDates(storedPatch)) validateCardDateRange(next);
           if (editsPrototypeControl || linksPrototype) validatePrototypeControl(next);
           if (changesPrototypeBranch && next.prototypeBranch === null) delete next.prototypeBranch;
+          const curtain = coverGuard === undefined ? presentationOutline.coverGuard(boardId, userId, storedPatch) : coverGuard;
+          curtain?.watch(object, next);
           statement.updateObject.run(JSON.stringify(next), boardId, operation.objectId);
+          if (coverGuard === undefined) curtain?.check();
           if (objectTypeConversion || (object.type === 'sticky' && (noteFormatChanged !== undefined || isNoteEditorPatch(storedPatch)))) {
             noteLastEditor.remember(boardId, object.id, current.created_revision, revision, noteEditorChanged(object, next, noteFormatChanged));
           } else if (['text', 'rect', 'ellipse'].includes(object.type) && (noteFormatChanged !== undefined || isNativeEditorPatch(storedPatch))) {
@@ -5674,6 +5680,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const restoredFrameParents = richCopy?.deletions || areaBatch ? new Set() : undefined;
       const cutExpiry = cutScopeHash ? Date.parse(time) + deletedObjectRecoveryWindowMs : undefined;
       const areaMembers = areaBatch ? new Map() : undefined;
+      const coverGuard = operations.some(({ kind }) => kind !== 'create') ? presentationOutline.coverGuard(boardId, userId) : null;
       const writeBatch = () => operations.map((operation, index) => {
         const revision = board.revision + index + 1;
         const target = formatTargets?.[index];
@@ -5686,7 +5693,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           ...(target && { richTextEdit: true, noteFormatChanged: target.formatChanged }),
           requireUnlocked: true, validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
           restoredFrameParents, captureForRecovery: !gridIds?.has(operation.objectId),
-          verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers,
+          verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers, coverGuard,
         });
         const objectId = operation.object?.id ?? operation.objectId;
         const changes = (target?.formatChanged || format) ? boardRichText.withPermit(boardId, objectId, () => {
@@ -5709,6 +5716,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       // Restoring ordinary objects from the same undo also requires a permit so no item can be recovered separately.
       const permittedIds = gridIds && (richCopy.deletions ? operations.map(({ object }) => object.id) : gridIds) || movedGrids;
       const revisions = permittedIds ? gridAreas.withPermits(boardId, permittedIds, writeBatch) : writeBatch();
+      coverGuard?.check();
       const tags = operations[0].boardTags && boardTags.apply(boardId, operations[0].boardTags);
       if (richCopy?.expected && (richCopy.expected.requireRecovery || gridIds)) {
         const cutoff = deletedObjects.now();
@@ -7965,6 +7973,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             }
           }
         }
+        presentationOutline.requireRecoverable(boardId, userId, recovered, object, id => {
+          const row = statement.objectById.get(boardId, id);
+          const lost = row?.deleted ? deletedObjects.find(boardId, deletedObjects.latestRevision(boardId, id) ?? 0, cutoff) : row;
+          return lost && JSON.parse(lost.payload);
+        });
         if (object.prototypeTargetId && prototypeTarget(boardId, object.prototypeTargetId)?.type !== 'frame') delete object.prototypeTargetId;
         const op = { id: operationId, kind: 'create', object };
         const revision = board.revision + 1;

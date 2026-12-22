@@ -659,10 +659,40 @@ test('a live publication never sends the content of a hidden step of the plan', 
 
   const hidden = await read({ headers: { 'If-None-Match': first.headers.etag } });
   assert.equal(hidden.raw.includes('réservé'), false);
-  assert.deepEqual(hidden.data.objects.map(({ id, text }) => [id, text]), [[open.id, 'Contexte'], [secret.id, 'Étape masquée']]);
-  assert.deepEqual(hidden.data.frameIds, [open.id, secret.id]);
+  assert.deepEqual(hidden.data.objects.map(({ id, text }) => [id, text]), [[open.id, 'Contexte'], ['_step-1', 'Étape masquée']]);
+  assert.deepEqual(hidden.data.frameIds, [open.id, '_step-1']);
   await expectStatus(f.write(outline + '/covers', f.owner, { action: 'reveal', objectId, generation, draftScope: scene.draftScope }, 'PATCH'), 200);
   assert.equal((await read()).headers.etag, first.headers.etag);
+});
+
+test('a hidden step too heavy to be published still keeps back what it carries', { timeout: 12_000 }, async t => {
+  const f = await fixture(t, false, true);
+  const url = 'data:image/png;base64,' + 'A'.repeat(200_000);
+  const open = frame('Contexte', 0);
+  const [area, picture] = [{ ...frame('Budget réservé', 900), url }, { ...frame('Plan réservé', 1_800), type: 'image', url }];
+  const note = { id: randomUUID(), type: 'sticky', text: 'Montant réservé', x: 860, y: 80, w: 120, h: 90, frameParentId: area.id };
+  const caption = { id: randomUUID(), type: 'text', text: 'Légende réservée', x: 1_820, y: 200, w: 200, h: 40 };
+  const links = [area, picture].map((target, index) => ({ id: randomUUID(), type: 'connector', x: 100, y: 100 + index, w: 900, h: 25, fromId: open.id, toId: target.id, text: 'Tarif réservé' }));
+  const board = await f.importBoard([open, area, picture, note, caption, ...links]);
+  const publication = liveAttempt();
+  await expectStatus(f.write(manageLive(board), f.owner, publication.body), 201);
+  const read = async () => {
+    const { status, data } = await f.send(liveApi(publication.body.id), { token: publication.token });
+    assert.equal(status, 200);
+    return data.objects.map(({ id }) => id);
+  };
+  const outline = board + '/presentation-outline';
+  const headers = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Objects': '1' };
+  const { data: { revision, draftScope } } = await expectStatus(f.send(board, { actor: f.owner }), 200);
+  assert.deepEqual((await read()).toSorted(), [open, note, caption, ...links].map(({ id }) => id).toSorted());
+  for (const { id: objectId, type: kind } of [area, picture]) {
+    const { data: { outline: { version: expectedVersion } } } = await expectStatus(f.send(outline, { actor: f.owner, headers }), 200);
+    const { data: { outline: { steps } } } = await expectStatus(f.send(outline, { method: 'PATCH', actor: f.owner, headers,
+      body: { action: 'add', kind, objectId, observedRevision: revision, expectedVersion, draftScope } }), 200);
+    const { generation } = steps.find(step => step.id === objectId);
+    await expectStatus(f.write(outline + '/covers', f.owner, { action: 'hide', objectId, generation, draftScope }, 'PATCH'), 200);
+  }
+  assert.deepEqual(await read(), [open.id]);
 });
 
 test('live publications retire on expiry, archive or ownership change and cannot expose organizations', { timeout: 18_000 }, async t => {

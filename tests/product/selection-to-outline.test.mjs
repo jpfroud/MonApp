@@ -315,6 +315,13 @@ test('the full order counts hidden and converted steps toward the limit and perm
     assert.equal(sql.prepare('SELECT id FROM board_objects WHERE board_id = ? AND id = ?').get(board.id, input.requestId), undefined);
     assert.deepEqual((await f.add('outside')).steps, [{ id: 'outside', generation }]);
     assert.equal(sql.prepare('SELECT json_array_length(steps) AS total FROM board_presentation_outlines').get().total, 10_000);
+    // Supprimée, une étape masquée garde sa place : un plan plein ne lui coûte pas son rideau.
+    const freed = sql.prepare('UPDATE board_objects SET deleted = 1 WHERE board_id = ? AND id = ?');
+    freed.run(board.id, 'hidden-0');
+    sql.prepare(`UPDATE board_presentation_outlines SET steps = json_set(steps, '$[0].hidden', json('true')) WHERE board_id = ?`).run(board.id);
+    await status(cluster(input, '/preview'), 409, 'presentation_outline_limit');
+    freed.run(board.id, 'hidden-1');
+    await status(cluster(input, '/preview'), 200);
   } finally { sql.close(); }
 });
 

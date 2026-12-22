@@ -5,6 +5,7 @@ import { account, connectBoard, request, startServer, temporaryDatabase } from '
 
 const object = (type, text, fields = {}) => ({ id: randomUUID(), type, text, x: 20, y: 30, w: 200, h: 140, ...fields });
 const negotiated = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1' };
+const everyKind = { ...negotiated, 'X-MonApp-Outline-Objects': '1' };
 
 async function status(promise, expected, code) {
   const { status, data } = await promise;
@@ -39,10 +40,10 @@ async function fixture(t, objects) {
     return call(actor, outlinePath, 'PATCH', { action, objectId: source.id, observedRevision: scene.revision,
       expectedVersion: outline.version, draftScope: scene.draftScope, ...fields }, headers);
   }
-  const pin = source => status(change(owner, 'add', source, { kind: source.type }), 200);
+  const pin = source => status(change(owner, 'add', source, { kind: source.type }, everyKind), 200);
   async function cover(actor, action, source, fields = {}) {
     const { draftScope } = await status(call(actor, path), 200);
-    const { generation } = (await read()).steps.find(step => step.id === source.id) ?? { generation: 0 };
+    const { generation } = (await read(owner, everyKind)).steps.find(step => step.id === source.id) ?? { generation: 0 };
     return call(actor, `${outlinePath}/covers`, 'PATCH', { action, objectId: source.id, generation, draftScope: draftScope ?? randomUUID(), ...fields });
   }
   async function open(actor = owner, supportsCovers = true) {
@@ -73,6 +74,19 @@ async function fixture(t, objects) {
 }
 
 const covers = ({ type }) => type === 'presentation-outline-covers-changed';
+const removal = ({ id: objectId }) => ({ id: randomUUID(), kind: 'delete', objectId });
+const update = ({ id: objectId }, patch, fields = {}) => ({ id: randomUUID(), kind: 'update', objectId, patch, ...fields });
+/** Déplacement d’un objet rangé dans une zone, tel que l’interface l’envoie. */
+const framed = (source, patch) => update(source, patch, { expectedFrameLayout: { x: source.x, y: source.y, parentId: source.frameParentId ?? null } });
+
+/** Envoie une commande que le rideau refuse, avec son motif. */
+async function refuse({ socket, snapshot }, message) {
+  const id = message.op?.id ?? message.id;
+  const answered = socket.next(reply => reply.opId === id || reply.id === id && reply.type !== 'ops');
+  socket.send({ draftScope: snapshot.draftScope, ...message });
+  const answer = await answered;
+  assert.equal(answer.code, 'presentation_outline_step_hidden', `${answer.type} ${answer.message}`);
+}
 
 test('only the owner hides or reveals a step, and everyone on the board learns it from the first snapshot', async t => {
   const [note, area] = [object('sticky', 'Solution retenue'), object('frame', 'Budget', { x: 400, w: 500, h: 400 })];
@@ -117,6 +131,13 @@ test('only the owner hides or reveals a step, and everyone on the board learns i
   assert.deepEqual(await f.covered(), [note.id, area.id]);
   await status(f.cover(f.owner, 'reveal', note), 200);
   assert.deepEqual(await f.covered(), [area.id]);
+
+  // La commande suit la propriété du tableau.
+  await status(f.call(f.owner, `${f.path}/ownership`, 'POST', { userId: f.reader.id }), 200);
+  await status(f.cover(f.owner, 'reveal', area), 403);
+  assert.deepEqual(await f.covered(), [area.id]);
+  await status(f.cover(f.reader, 'reveal', area), 200);
+  assert.deepEqual(await f.covered(), []);
 });
 
 test('no change of the plan or of the object reveals a hidden step by accident', async t => {
@@ -170,18 +191,11 @@ test('a member cannot delete a hidden step, and one that is restored comes back 
     expectedFrameLayout: { x: solution.x, y: solution.y, parentId: null } });
   for (const source of [answer, solution]) await status(f.cover(f.owner, 'hide', source), 200);
 
-  const refused = async message => {
-    const id = message.op?.id ?? message.id;
-    const answered = editor.socket.next(reply => reply.opId === id || reply.id === id && reply.type !== 'ops');
-    editor.socket.send({ draftScope: editor.snapshot.draftScope, ...message });
-    const answer = await answered;
-    assert.equal(answer.code, 'presentation_outline_step_hidden', answer.message);
-  };
-  const removal = source => ({ id: randomUUID(), kind: 'delete', objectId: source.id });
   const generations = new Map((await f.read()).steps.map(step => [step.id, step.generation]));
-  await refused({ type: 'op', op: removal(answer) });
-  await refused({ type: 'op-batch-delete', id: randomUUID(),
+  await refuse(editor, { type: 'op', op: removal(answer) });
+  await refuse(editor, { type: 'op-batch-delete', id: randomUUID(),
     operations: [solution, area].map(source => ({ ...removal(source), expectedCreatedRevision: generations.get(source.id) })) });
+  await refuse(editor, { type: 'op-batch-area', id: randomUUID(), operations: [solution, area].map(removal) });
   assert.equal((await status(f.call(f.editor, f.path), 200)).objects.length, 4);
 
   await f.write(owner, removal(answer));
@@ -204,14 +218,108 @@ test('a member cannot delete a hidden step, and one that is restored comes back 
   await f.write(reopened, { kind: 'create', object: answer });
   assert.deepEqual((await f.covered()).toSorted(), [answer.id, solution.id].toSorted());
   assert.deepEqual((await f.read()).steps.map(step => step.id), [area.id, solution.id, idea.id, answer.id]);
+  // Une suppression groupée et son annulation ne dévoilent rien non plus.
+  const together = [solution, area].map(source => ({ ...source, ...(source === solution && { frameParentId: area.id }) }));
+  for (const operations of [together.map(removal), together.toReversed().map(source => ({ id: randomUUID(), kind: 'create', object: source }))]) {
+    const done = reopened.socket.next(message => message.op?.id === operations[1].id || message.type === 'batch-error');
+    reopened.socket.send({ type: 'op-batch-area', id: randomUUID(), draftScope: reopened.snapshot.draftScope, operations });
+    assert.equal((await done).type, 'op', (await done).message);
+  }
+  assert.deepEqual((await f.covered()).toSorted(), [answer.id, solution.id].toSorted());
+  await f.pin(area);
+  assert.deepEqual((await f.read()).steps.map(step => step.id), [idea.id, answer.id, area.id, solution.id]);
   await status(f.cover(f.owner, 'reveal', answer), 200);
 
   // Une étape visible reste modifiable par les éditeurs ; rétablie, elle ne revient pas seule dans le plan.
   const member = await f.open(f.editor);
   await f.write(member, removal(idea));
   await f.write(member, { kind: 'create', object: idea });
-  assert.deepEqual((await f.read()).steps.map(step => step.id), [area.id, solution.id, answer.id]);
+  assert.deepEqual((await f.read()).steps.map(step => step.id), [answer.id, area.id, solution.id]);
   assert.deepEqual(await f.covered(), [solution.id]);
+});
+
+test('only the owner takes content out from under a curtain, whatever the command', async t => {
+  const area = object('frame', 'Corrigé', { x: 500, y: 0, w: 600, h: 400 });
+  const inside = object('sticky', 'Réponse', { x: 540, y: 40, frameParentId: area.id });
+  const laid = object('text', 'Légende', { x: 800, y: 300, h: 40 });
+  const free = object('sticky', 'Contexte', { x: 0, y: 500 });
+  const link = object('connector', 'Barème', { x: 100, y: 110, w: 540, h: 460, fromId: free.id, toId: inside.id });
+  const picture = object('rect', 'Schéma', { x: 1400, y: 0, w: 400, h: 300 });
+  const caption = object('text', 'Titre du schéma', { x: 1420, y: 240, h: 40 });
+  const f = await fixture(t, [area, inside, laid, free, link, picture, caption]);
+  for (const source of [area, picture]) await f.pin(source);
+  for (const source of [area, picture]) await status(f.cover(f.owner, 'hide', source), 200);
+  const [owner, editor] = [await f.open(), await f.open(f.editor)];
+  const read = async () => (await status(f.call(f.owner, f.path), 200)).objects;
+  const before = await read();
+
+  const exits = [framed(inside, { x: 0, frameParentId: null }), update(laid, { x: 0 }), update(laid, { w: 900 }), update(area, { w: 100 }),
+    update(link, { toId: null, w: 200 }), removal(inside), update(caption, { y: 280 }), update(picture, { x: 1500 })];
+  for (const op of exits) await refuse(editor, { type: 'op', op });
+  await refuse(editor, { type: 'op-batch', id: randomUUID(), operations: [update(free, { x: 20 }), update(laid, { x: 0 })] });
+  const drop = [inside, free].map(source => ({ id: randomUUID(), objectId: source.id, patch: { x: source.x, y: source.y + 1_000, frameParentId: null },
+    expected: { x: source.x, y: source.y, parentId: source.frameParentId ?? null, w: source.w, h: source.h, rotation: 0, groupId: null } }));
+  await refuse(editor, { type: 'op-batch-frame-drop', id: drop[0].id, observedRevision: editor.snapshot.revision, operations: drop,
+    frames: [{ id: area.id, x: area.x, y: area.y, w: area.w, h: area.h, parentId: null, locked: false }] });
+  assert.deepEqual(await read(), before);
+
+  // Ce qui reste masqué se modifie : le texte, la place sous le rideau, ou l’étape déplacée avec tout ce qu’elle porte.
+  await f.write(editor, update(inside, { text: 'Réponse revue' }));
+  await f.write(editor, framed(inside, { x: 600 }));
+  const together = [framed(area, { x: 700 }), framed({ ...inside, x: 600 }, { x: 800 }), update(laid, { x: 1_000 })];
+  const batchId = randomUUID();
+  const moved = editor.socket.next(message => message.op?.id === together[2].id || message.id === batchId);
+  editor.socket.send({ type: 'op-batch', id: batchId, draftScope: editor.snapshot.draftScope, operations: together });
+  assert.equal((await moved).type, 'op', (await moved).message);
+  assert.deepEqual(await f.covered(), [area.id, picture.id]);
+
+  await f.write(owner, update(laid, { x: 0 }));
+  await f.write(owner, update(picture, { x: 1_600 }));
+});
+
+test('what was deleted under a curtain never comes back uncovered', async t => {
+  const area = object('frame', 'Corrigé', { x: 500, y: 0, w: 600, h: 400 });
+  const [inside, overhang] = [object('sticky', 'Réponse', { x: 540, y: 40, frameParentId: area.id }), object('sticky', 'Barème', { x: 1_000, y: 40, frameParentId: area.id })];
+  const f = await fixture(t, [area, inside, overhang]);
+  await f.pin(area);
+  await status(f.cover(f.owner, 'hide', area), 200);
+  const owner = await f.open();
+  const deletions = new Map();
+  for (const source of [inside, overhang, area]) {
+    const op = removal(source);
+    const commit = owner.socket.next(message => message.op?.id === op.id);
+    owner.socket.send({ type: 'op', draftScope: owner.snapshot.draftScope, op });
+    deletions.set(source, (await commit).revision);
+  }
+  const recover = async (actor, source) => {
+    const { draftScope } = await status(f.call(actor, f.path), 200);
+    return f.call(actor, `${f.path}/history/${deletions.get(source)}`, 'POST', { operationId: randomUUID(), draftScope });
+  };
+  for (const source of [inside, overhang]) await status(recover(f.editor, source), 409, 'presentation_outline_step_hidden');
+  assert.deepEqual((await status(f.call(f.editor, f.path), 200)).objects, []);
+
+  // L’étape revient avec son rideau. Ce qui tient dessous peut alors revenir ; ce qui en dépasserait attend le propriétaire.
+  await status(recover(f.editor, area), 200);
+  assert.deepEqual(await f.covered(), [area.id]);
+  await status(recover(f.editor, inside), 200);
+  await status(recover(f.editor, overhang), 409, 'presentation_outline_step_hidden');
+  await status(recover(f.owner, overhang), 200);
+  assert.deepEqual((await status(f.call(f.editor, f.path), 200)).objects.map(({ id }) => id).toSorted(), [area, inside, overhang].map(({ id }) => id).toSorted());
+});
+
+test('in a full room, the restored curtain is announced after the deletion and before the content', async t => {
+  const answer = object('sticky', 'Réponse');
+  const f = await fixture(t, [answer]);
+  await f.pin(answer);
+  await status(f.cover(f.owner, 'hide', answer), 200);
+  const owner = await f.open();
+  const [viewer] = await Promise.all(Array.from({ length: 24 }, () => f.open(f.reader)));
+  const [deletion, restoration] = [removal(answer), { id: randomUUID(), kind: 'create', object: answer }];
+  for (const op of [deletion, restoration]) owner.socket.send({ type: 'op', draftScope: owner.snapshot.draftScope, op });
+  await viewer.socket.next(message => message.op?.id === restoration.id);
+  const events = viewer.received.flatMap(message => message.type === 'ops' ? message.operations.map(({ op }) => op.id) : message.op?.id ?? (covers(message) ? 'rideau' : []));
+  assert.deepEqual(events, [deletion.id, 'rideau', restoration.id]);
+  assert.deepEqual(await f.covered(), [answer.id]);
 });
 
 test('a private round and a breakout suspend the command, then the plan is as it was', async t => {

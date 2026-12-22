@@ -5864,7 +5864,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           if (operation.kind !== 'update') {
             outlineGenerations.current?.set(objectId, operation.kind === 'create' ? revision : null);
             // Supprimé, l’objet quitte le plan. Rétabli, il n’y revient que s’il était masqué : le service annonce alors son rideau avant lui.
-            const former = (step: { id: string; generation: number }) => step.id === objectId && step.generation !== revision;
+            const former = (step: { id: string; generation: number }) => step.id === objectId && step.generation < revision;
             setOutlineCovers(current => current?.some(former) ? current.filter(step => !former(step)) : current);
             setPresentationOutline(current => {
               if (!current?.steps.some(former)) return current;

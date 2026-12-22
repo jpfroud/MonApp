@@ -1605,6 +1605,7 @@ test('SSO protects version history, Worker publication, cached replays and same-
     [version, 'PATCH', { name: 'Renommage refusé', expectedName: 'État présenté' }], [version, 'DELETE'],
     [`${board}/presentation-outline/covers`, 'PATCH', { action: 'hide', objectId: frame.id, generation: 1, draftScope }],
     [`${board}/share`, 'PATCH', { userId: randomUUID(), role: 'viewer', expectedRole: 'editor' }],
+    [`${board}/invite`, 'DELETE'], [`${board}/invite`, 'DELETE', { token: 'a'.repeat(64) }],
   ]) {
     assertVerificationDenied(await call(path, method, body, passwordCookie), 403, 'organization_sso_required');
   }

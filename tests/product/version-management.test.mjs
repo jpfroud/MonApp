@@ -59,6 +59,13 @@ test('only the owner renames a named version, and a stale window never overwrite
   assert.equal((await ok(200, reader, `${board.path}/replays/${replay.id}`)).version.name, 'Avant la revue');
   assert.equal((await call(owner, path, 'PATCH', { ...rename, name: 'Autre' })).data.code, 'version_name_changed');
 
+  // Un tableau archivé garde ses versions telles quelles jusqu’à sa restauration.
+  const kept = await save(owner, other, 'Dernier état');
+  await ok(200, owner, `${other.path}/archive`, 'POST');
+  assert.equal((await call(owner, `${other.versions}/${kept.id}`, 'PATCH', { name: 'Autre', expectedName: kept.name })).status, 404);
+  assert.equal((await call(owner, `${other.versions}/${kept.id}`, 'DELETE')).status, 404);
+  assert.equal(sql(db => db.prepare('SELECT name FROM board_versions WHERE id = ?').get(kept.id).name), kept.name);
+
   // Une version automatique n’a pas de nom choisi : elle ne se renomme ni ne se supprime à la demande.
   const automatic = `auto-${randomUUID()}`;
   sql(db => db.prepare(`INSERT INTO board_auto_versions (id, board_id, name, revision, created_at, thumbnail_color, object_count, byte_count, snapshot)

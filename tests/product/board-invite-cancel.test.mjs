@@ -42,11 +42,22 @@ test('the owner cancels one invitation or all of them, and a cancelled link open
   assert.equal((await request(app.url, path, { cookie: guest.cookie })).status, 404);
   assert.equal((await redeem(guest, weak)).data.board.role, 'viewer');
 
+  // Lire ou commenter ne donne pas ce droit non plus.
   const pending = [await invite('commenter'), await invite('editor')];
+  assert.deepEqual([(await cancel(guest, { token: pending[0] })).status, (await cancel(guest)).status], [403, 403]);
+  assert.equal((await request(app.url, `${path}/share`, { cookie: owner.cookie, method: 'PATCH', headers: { 'X-MonApp-Account': owner.id },
+    body: { userId: guest.id, role: 'commenter', expectedRole: 'viewer' } })).status, 200);
+  assert.deepEqual([(await cancel(guest, { token: pending[0] })).status, (await cancel(guest)).status], [403, 403]);
   assert.deepEqual((await cancel(owner)).data, { cancelled: 2 });
   assert.deepEqual((await cancel(owner)).data, { cancelled: 0 });
   for (const token of pending) assert.equal((await redeem(late, token)).status, 404);
   assert.equal((await redeem(late, elsewhere)).status, 200);
+
+  // Un tableau archivé se restaure d’abord : ses invitations ne se règlent plus.
+  const archived = `/api/boards/${other.id}`;
+  const token = await invite('viewer', archived);
+  assert.equal((await request(app.url, `${archived}/archive`, { cookie: owner.cookie, method: 'POST' })).status, 200);
+  assert.equal((await cancel(owner, { token }, undefined, archived)).status, 404);
 
   const { events } = (await request(app.url, `/api/organizations/${organization.id}/audit?type=board.invite.cancelled`, { cookie: owner.cookie })).data;
   assert.deepEqual(events.map(event => [event.type, event.actor?.id ?? event.actorId]), Array.from({ length: 3 }, () => ['board.invite.cancelled', owner.id]));

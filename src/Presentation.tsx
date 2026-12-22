@@ -312,42 +312,42 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
         <Suspense fallback={null}><PresentationQuiz key={quizKey} {...quiz} frames={frames}/></Suspense>
       </div>}
       <div className="presentation__dock" ref={dock}>
-      <div className="presentation__instruction" aria-live="polite">{active && !veiled && renderInstruction?.(active)}</div>
-      <div className="presentation__controls" data-folded={folded || undefined} data-resting={!bar.shown || undefined}>
-        <button className="presentation__button" type="button" title={`${noun} précédente (←)`} aria-label={`${noun} précédente`} disabled={!canNavigate || !active || activeIndex === 0} onClick={() => chooseFrame(frames[activeIndex - 1].id)}><Icon name="previous"/></button>
-        {active ? <span className="presentation__position" title={veiled ? undefined : stepName(active, position)}>
-          <span className="presentation__count" aria-hidden="true">{position + 1} / {frameCount}</span>
-          <select className="presentation__select" ref={selection} value={active.id} aria-label={`${noun} présentée`} disabled={!canNavigate} onChange={event => chooseFrame(event.target.value)}>
-            {frames.map((frame, index) => {
-              const frameIndex = canNavigate ? index : position;
-              return <option key={frame.id} value={frame.id}>{veiled ? `Zone ${frameIndex + 1}` : stepName(frame, frameIndex)}</option>;
-            })}
-          </select>
-        </span> : <span className="presentation__empty">{shared ? 'Aucune zone' : 'Tableau entier'}</span>}
-        <button className="presentation__button" type="button" title={`${noun} suivante (→)`} aria-label={`${noun} suivante`} disabled={!canNavigate || !active || activeIndex >= frames.length - 1} onClick={() => chooseFrame(frames[activeIndex + 1].id)}><Icon name="next"/></button>
-        <span className="presentation__divider" aria-hidden="true"/>
-        {onLaser && <button className="presentation__button" type="button" title="Pointeur laser (maintenir H)" aria-label="Pointeur laser" aria-pressed={laserActive} disabled={veiled} onClick={onLaser}><Icon name="laser"/></button>}
-        {timer}
-        {onCelebrate && <button className="presentation__button" type="button" title="Célébrer" aria-label="Célébrer" onClick={onCelebrate}><Icon name="celebrate"/></button>}
-        {onReact && <button className="presentation__button" type="button" title="Réagir" aria-label="Réagir" onClick={event => onReact(event.currentTarget)}><Icon name="react"/></button>}
-        {notable && <button ref={notesButton} className="presentation__button" type="button" title="Notes du présentateur" aria-label="Notes du présentateur" aria-expanded={!veiled && notesOpen} disabled={veiled} onClick={() => { setOpenCommentsKey(undefined); setNotesOpen(open => !open); }}><Icon name="notes"/></button>}
-        {comments?.onAvailabilityChange && !veiled && <button className="presentation__button" type="button"
-          title="Commentaires des participants" aria-label="Commentaires des participants" aria-pressed={comments.available}
-          onClick={() => comments.onAvailabilityChange?.(!comments.available)}><Icon name="comments"/></button>}
-        {commentsKey !== undefined && <button ref={commentsButton} className="presentation__button" type="button"
-          title="Commentaires de la zone" aria-label="Commentaires de la zone" aria-expanded={commentsOpen}
-          onClick={() => { setNotesOpen(false); setOpenCommentsKey(commentsOpen ? undefined : commentsKey); }}><Icon name="comments"/></button>}
-        {onHandOff && <button className="presentation__button" type="button" title="Passer la main" aria-label="Passer la main" onClick={event => onHandOff(event.currentTarget)}><Icon name="handoff"/></button>}
-        {onVeil && <button className="presentation__button" type="button" title={veiled ? 'Révéler la projection' : 'Mettre la projection en pause'} aria-label="Voile de projection" aria-pressed={veiled} onClick={() => onVeil(!veiled)}><Icon name="veil"/></button>}
-        {onCanvas && <button className="presentation__button" type="button" title="Ouvrir le canevas" aria-label="Ouvrir le canevas" disabled={veiled} onClick={onCanvas}><Icon name="canvas"/></button>}
-        {document.fullscreenEnabled && (
-          <button className="presentation__button" type="button" title={fullscreenLabel} aria-label={fullscreenLabel} onClick={() => void toggleFullscreen()}><Icon name={fullscreen ? 'contract' : 'expand'}/></button>
-        )}
-        {plan && <button className="presentation__button" type="button" title="Plan de présentation" aria-label="Plan de présentation" aria-expanded={plan.open} onClick={event => plan.toggle(event.currentTarget)}><Icon name="plan"/></button>}
-        {shared && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
-        {!bar.hoverable && <button className="presentation__button presentation__fold" type="button" title={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-label={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>}
-        <button className="presentation__button presentation__exit" type="button" aria-label={shared?.select ? 'Arrêter la présentation commune' : 'Quitter la présentation'} title={shared?.select ? 'Arrêter la présentation commune (Échap)' : 'Quitter la présentation (Échap)'} onClick={onExit}>{shared?.select ? 'Arrêter' : 'Quitter'}</button>
-      </div>
+        <div className="presentation__instruction" aria-live="polite">{active && !veiled && renderInstruction?.(active)}</div>
+        <div className="presentation__controls" data-folded={folded || undefined} data-resting={!bar.shown || undefined}>
+          <button className="presentation__button" type="button" title={`${noun} précédente (←)`} aria-label={`${noun} précédente`} disabled={!canNavigate || !active || activeIndex === 0} onClick={() => chooseFrame(frames[activeIndex - 1].id)}><Icon name="previous"/></button>
+          {active ? <span className="presentation__position" title={veiled ? undefined : stepName(active, position)}>
+            <span className="presentation__count" aria-hidden="true">{position + 1} / {frameCount}</span>
+            <select className="presentation__select" ref={selection} value={active.id} aria-label={`${noun} présentée`} disabled={!canNavigate} onChange={event => chooseFrame(event.target.value)}>
+              {frames.map((frame, index) => {
+                const frameIndex = canNavigate ? index : position;
+                return <option key={frame.id} value={frame.id}>{veiled ? `Zone ${frameIndex + 1}` : stepName(frame, frameIndex)}</option>;
+              })}
+            </select>
+          </span> : <span className="presentation__empty">{shared ? 'Aucune zone' : 'Tableau entier'}</span>}
+          <button className="presentation__button" type="button" title={`${noun} suivante (→)`} aria-label={`${noun} suivante`} disabled={!canNavigate || !active || activeIndex >= frames.length - 1} onClick={() => chooseFrame(frames[activeIndex + 1].id)}><Icon name="next"/></button>
+          <span className="presentation__divider" aria-hidden="true"/>
+          {onLaser && <button className="presentation__button" type="button" title="Pointeur laser (maintenir H)" aria-label="Pointeur laser" aria-pressed={laserActive} disabled={veiled} onClick={onLaser}><Icon name="laser"/></button>}
+          {timer}
+          {onCelebrate && <button className="presentation__button" type="button" title="Célébrer" aria-label="Célébrer" onClick={onCelebrate}><Icon name="celebrate"/></button>}
+          {onReact && <button className="presentation__button" type="button" title="Réagir" aria-label="Réagir" onClick={event => onReact(event.currentTarget)}><Icon name="react"/></button>}
+          {notable && <button ref={notesButton} className="presentation__button" type="button" title="Notes du présentateur" aria-label="Notes du présentateur" aria-expanded={!veiled && notesOpen} disabled={veiled} onClick={() => { setOpenCommentsKey(undefined); setNotesOpen(open => !open); }}><Icon name="notes"/></button>}
+          {comments?.onAvailabilityChange && !veiled && <button className="presentation__button" type="button"
+            title="Commentaires des participants" aria-label="Commentaires des participants" aria-pressed={comments.available}
+            onClick={() => comments.onAvailabilityChange?.(!comments.available)}><Icon name="comments"/></button>}
+          {commentsKey !== undefined && <button ref={commentsButton} className="presentation__button" type="button"
+            title="Commentaires de la zone" aria-label="Commentaires de la zone" aria-expanded={commentsOpen}
+            onClick={() => { setNotesOpen(false); setOpenCommentsKey(commentsOpen ? undefined : commentsKey); }}><Icon name="comments"/></button>}
+          {onHandOff && <button className="presentation__button" type="button" title="Passer la main" aria-label="Passer la main" onClick={event => onHandOff(event.currentTarget)}><Icon name="handoff"/></button>}
+          {onVeil && <button className="presentation__button" type="button" title={veiled ? 'Révéler la projection' : 'Mettre la projection en pause'} aria-label="Voile de projection" aria-pressed={veiled} onClick={() => onVeil(!veiled)}><Icon name="veil"/></button>}
+          {onCanvas && <button className="presentation__button" type="button" title="Ouvrir le canevas" aria-label="Ouvrir le canevas" disabled={veiled} onClick={onCanvas}><Icon name="canvas"/></button>}
+          {document.fullscreenEnabled && (
+            <button className="presentation__button" type="button" title={fullscreenLabel} aria-label={fullscreenLabel} onClick={() => void toggleFullscreen()}><Icon name={fullscreen ? 'contract' : 'expand'}/></button>
+          )}
+          {plan && <button className="presentation__button" type="button" title="Plan de présentation" aria-label="Plan de présentation" aria-expanded={plan.open} onClick={event => plan.toggle(event.currentTarget)}><Icon name="plan"/></button>}
+          {shared && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
+          {!bar.hoverable && <button className="presentation__button presentation__fold" type="button" title={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-label={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>}
+          <button className="presentation__button presentation__exit" type="button" aria-label={shared?.select ? 'Arrêter la présentation commune' : 'Quitter la présentation'} title={shared?.select ? 'Arrêter la présentation commune (Échap)' : 'Quitter la présentation (Échap)'} onClick={onExit}>{shared?.select ? 'Arrêter' : 'Quitter'}</button>
+        </div>
       </div>
       {fullscreenError && <p className="presentation__error" role="status">Le plein écran est indisponible.</p>}
     </div>
