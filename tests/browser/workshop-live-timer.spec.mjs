@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, openFacilitation, registerByApi, setTimerDuration } from './support.mjs';
+import { createBoardByApi, grantByApi, marimba, openFacilitation, playedNotes, recordNotes, registerByApi, setTimerDuration } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const timer = page => page.getByRole('timer', { name: 'Temps restant de l’atelier', exact: true });
@@ -204,11 +204,7 @@ test('le son de fin est commun et chacun peut le couper sur son appareil, sans i
   const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
   try {
     const reader = await context.newPage();
-    for (const view of [page, reader]) await view.addInitScript(() => {
-      window.tones = 0;
-      const start = OscillatorNode.prototype.start;
-      OscillatorNode.prototype.start = function (...args) { window.tones += 1; return start.apply(this, args); };
-    });
+    for (const view of [page, reader]) await recordNotes(view);
     const [, email] = await Promise.all([registerByApi(page, 'Inès Animation'), registerByApi(reader, 'Malo Participant')]);
     const boardId = await createBoardByApi(page, 'Fin sonore');
     await grantByApi(page, boardId, email, 'editor');
@@ -219,7 +215,7 @@ test('le son de fin est commun et chacun peut le couper sur son appareil, sans i
     await openFacilitation(page, 'Minuteur');
     await expect(workshop(page).getByRole('textbox', { name: 'Minutes', exact: true })).toBeFocused();
     await workshop(page).getByLabel('Son de fin').selectOption({ label: 'Marimba' });
-    await expect.poll(() => page.evaluate(() => window.tones)).toBe(4);
+    await expect.poll(() => playedNotes(page)).toEqual(marimba);
     await setTimerDuration(workshop(page), 7201);
     await expect(button(workshop(page), 'Démarrer le minuteur')).toBeDisabled();
     await setTimerDuration(workshop(page), 150);
@@ -239,8 +235,8 @@ test('le son de fin est commun et chacun peut le couper sur son appareil, sans i
     const short = await page.request.post(`/api/boards/${boardId}/workshop`, { data: { action: 'timer-start', durationSeconds: 2 } });
     expect(short.status()).toBe(200);
     for (const view of [page, reader]) await expect(finished(view)).toHaveText('Minuteur de l’atelier terminé');
-    await expect.poll(() => page.evaluate(() => window.tones)).toBe(8);
-    expect(await reader.evaluate(() => window.tones)).toBe(0);
+    await expect.poll(() => playedNotes(page)).toEqual([...marimba, ...marimba]);
+    expect(await playedNotes(reader)).toEqual([]);
     await button(reader, 'Masquer le minuteur').click();
     await expect(timer(reader)).toHaveCount(0);
     await expect(timer(page)).toBeVisible();

@@ -394,3 +394,42 @@ export async function slowReceipts(page) {
 
 /** Message qui annonce une commande de la barre abandonnée. */
 export const droppedCommand = page => page.getByText('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.', { exact: true });
+
+/** Remplace la sortie audio, absente en CI, et retient chaque note que la page demande à jouer. À poser avant d’ouvrir la page. */
+export const recordNotes = view => view.addInitScript(() => {
+  window.notes = [];
+  const parameter = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  window.AudioContext = class {
+    state = 'running';
+    currentTime = 0;
+    destination = {};
+    createGain() { return { gain: parameter(), connect: node => node }; }
+    createOscillator() {
+      const frequency = parameter();
+      return { frequency, connect: node => node, start: () => window.notes.push(frequency.value), stop() {} };
+    }
+  };
+});
+export const playedNotes = view => view.evaluate(() => window.notes);
+export const marimba = [392, 494, 587, 784];
+
+/** Presse-papiers rempli et lu au clavier, comme le ferait une personne : Firefox et WebKit n’en donnent pas la lecture à la page. */
+async function throughClipboard(page, value, shortcut) {
+  const field = await page.evaluateHandle(text => {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.previousFocus = document.activeElement;
+    document.body.append(area);
+    area.focus();
+    area.select();
+    return area;
+  }, value);
+  await page.keyboard.press(shortcut);
+  return field.evaluate(area => {
+    area.remove();
+    area.previousFocus?.focus?.({ preventScroll: true });
+    return area.value;
+  });
+}
+export const fillClipboard = (page, text) => throughClipboard(page, text, 'Control+c');
+export const readClipboard = page => throughClipboard(page, '', 'Control+v');

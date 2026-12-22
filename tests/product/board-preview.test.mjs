@@ -242,7 +242,7 @@ test('the preview follows the rights of the board and never shows private work',
   for (const [person, role] of [[editor, 'editor'], [reader, 'viewer']]) {
     assert.equal((await call(owner, `${path}/share`, { method: 'POST', body: { email: person.email, role } })).status, 200);
   }
-  const round = (await call(editor, `${path}/private-workshop`, { method: 'POST', body: { action: 'start', anonymous: true, allowOthersToClose: false } })).data.round;
+  const round = (await call(owner, `${path}/private-workshop`, { method: 'POST', body: { action: 'start', anonymous: true, allowOthersToClose: false } })).data.round;
   const saved = await call(editor, `${path}/private-workshop`, { method: 'POST', body: { action: 'save-note', roundId: round.id, noteId: 'mine', text: 'Pensée encore secrète', x: 0, y: 200 } });
   assert.equal(saved.status, 200);
 
@@ -266,7 +266,7 @@ test('the preview follows the rights of the board and never shows private work',
   await refused(owner, '?all=1', {}, 404, 'not_found');
   await refused(owner, '/image', {}, 404, 'not_found');
 
-  assert.equal((await call(editor, `${path}/private-workshop`, { method: 'POST', body: { action: 'close', roundId: round.id } })).status, 200);
+  assert.equal((await call(owner, `${path}/private-workshop`, { method: 'POST', body: { action: 'close', roundId: round.id } })).status, 200);
   const revealed = (await call(reader, `${path}/preview`)).data;
   assert.ok(unpackPreview(revealed).some(({ text }) => text === 'Pensée encore secrète'), 'une note révélée est du contenu commun');
   assert.doesNotMatch(JSON.stringify(revealed), new RegExp(`Alix|${editor.id}`, 'u'));
