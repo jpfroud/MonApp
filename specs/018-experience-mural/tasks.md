@@ -7,8 +7,8 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | Lot | Tâches | Après | État |
 |---|---|---|---|
 | [01 Zones](lots/01-zones.md) | T25 | | livré, écarts dans la fiche |
-| [02 Parcours navigateur](lots/02-parcours-navigateur.md) | T27, T01 à T13 | | à faire, en parallèle du 01 |
-| [03 Objets](lots/03-objets.md) | T26 | 01 | à faire |
+| [02 Parcours navigateur](lots/02-parcours-navigateur.md) | T27, T01 à T13 | | en cours |
+| [03 Objets](lots/03-objets.md) | T26 | 01 | en cours |
 | [04 Préversion](lots/04-preversion.md) | T24 | 01, 02, 03 | à faire |
 | [05 Animation](lots/05-animation.md) | T14 | 01 | à faire |
 | [06 Vote](lots/06-vote.md) | T15 | 05 | à faire |

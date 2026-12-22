@@ -1,4 +1,14 @@
 # Plan actif et passage de relais
+## 22 décembre 2026 · Lot 01 livré, lots 02 et 03 en cours
+
+**Reprise.** Suivre la [méthode des sous-sessions](../engineering/cloud-sessions.md) et le [tableau des lots](../../specs/018-experience-mural/tasks.md).
+
+**Fait (`aa4fe3b`).** Dans le navigateur, une zone prend, emporte, montre et supprime son contenu. Écarts dans la [fiche du lot 01](../../specs/018-experience-mural/lots/01-zones.md) ; les plus visibles sont repris au lot 03.
+
+**Vérifications.** Sous-session : suite produit de 1 948 tests, 1 890 réussis, 58 ignorés, aucun échec. Session parente : construction, puis `area-content`, `sticky-frame-drop` et `parent-area` rejoués, 28 scénarios réussis. Les autres parcours sont l’objet du lot 02. CI hébergée non lancée : conflit de la PR nº 5 prévu au lot 04.
+
+**Suite.** Préversion au lot 04, après les lots 02 et 03. Le lot 10 part dès qu’une place se libère.
+
 ## 22 décembre 2026 · Zones côté serveur, et travail réparti en sous-sessions
 
 **Reprise.** Suivre la [méthode des sous-sessions](../engineering/cloud-sessions.md) : une session parente légère lance une sous-session par lot du [tableau des lots](../../specs/018-experience-mural/tasks.md). Chaque lot a sa fiche ; la [référence Mural](../../specs/018-experience-mural/reference-mural.md) et la [carte du code](../../specs/018-experience-mural/carte-du-code.md) évitent de tout relire. `scripts/agent/prepare.sh` prépare un conteneur neuf.
