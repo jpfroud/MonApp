@@ -36,6 +36,12 @@ import IconsPanel, { PictogramColors, type PictogramChoice } from './board-shell
 import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
 import NavigationBar from './board-shell/NavigationBar';
 import ActionsPanel, { type PanelAction } from './board-shell/PanelActions';
+import BoardPanel from './board-panels/BoardPanel';
+import { foldSearch } from './board-panels/fold-search';
+import { noFollowControls, updateFollowControls, type FollowControlRequest } from './board-panels/follow-state';
+import FollowBar, { FollowFrame } from './board-panels/FollowBar';
+import PeoplePanel, { type PanelPerson } from './board-panels/PeoplePanel';
+import { useFollowedView } from './board-panels/use-followed-view';
 import PresenceBar, { type PresencePerson } from './board-shell/PresenceBar';
 import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from './board-shell/ShapesPanel';
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
@@ -1893,7 +1899,7 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
 }
 
 type LocaleStatus = 'connecting' | 'live' | 'offline';
-type Panel = 'outline' | 'presentation-outline' | 'properties' | 'comments' | 'discussion' | 'history' | 'object-history' | 'workshop';
+type Panel = 'outline' | 'presentation-outline' | 'properties' | 'people' | 'comments' | 'discussion' | 'history' | 'object-history' | 'workshop';
 
 type NativeInformationType = 'text' | 'rect' | 'ellipse';
 type StickyInformationTarget = { id: string; type: 'sticky' | NativeInformationType; observedRevision: number; connection: WebSocket; role: Role };
@@ -1907,7 +1913,7 @@ type ImageCropCommand = { proof: string; crop: ImageCropRect; outputUrl: string 
 type ImageCropReceipt = { requestId: string; objectId: string; generation: number; revision: number; version: number | null;
   action: 'crop' | 'undo' | 'redo' };
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'create' | 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'create' | 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type NoteTagsDialog = { ids: string[]; scope: string; connection: WebSocket; epoch: number; observedRevision: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
@@ -2501,10 +2507,6 @@ function SelectionMenuButton({ label, expanded, large, onActivate, icon = 'more'
 function isCanvasFocusShortcut(event: KeyboardEvent) {
   return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing
     && !event.getModifierState('AltGraph') && (event.key === '=' || event.code === 'Equal');
-}
-
-function foldSearch(value: string) {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
 }
 
 function mergeComment(comments: Comment[], comment: Comment) {
@@ -3531,6 +3533,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const cursorOverlay = useRef<CursorOverlay>({ peers: [] });
   const [following, setFollowing] = useState<BoardParticipant | null>(null);
   const [focusOffer, setFocusOffer] = useState<BoardParticipant | null>(null);
+  const [followControls, setFollowControls] = useState(noFollowControls);
+  const viewHeld = useRef(false);
+  const showFollowedView = useCallback((view: BoardView) => {
+    setCameraCommand(current => ({ action: 'follow', view, token: (current?.token ?? 0) + 1 }));
+  }, []);
+  const followedView = useFollowedView(Boolean(following), showFollowedView);
   const [reactions, setReactions] = useState<TimedReaction[]>([]);
   const [reactionError, setReactionError] = useState('');
   const [privateRoundActive, setPrivateRoundActive] = useState(Boolean(initialSnapshot.privateRoundActive));
@@ -3982,7 +3990,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [selectedVersion, setSelectedVersion] = useState<BoardVersion>();
   const versionPreviewButton = useRef<HTMLButtonElement | null>(null);
   const boardOptionsButton = useRef<HTMLButtonElement | null>(null);
-  const participantsButton = useRef<HTMLButtonElement | null>(null);
   const closeRecording = useCallback(() => {
     setRecordingOpen(false);
     boardOptionsButton.current?.focus();
@@ -3994,6 +4001,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [roomChatUnread, setRoomChatUnread] = useState(false);
   const roomChatActive = useRef(false);
   const roomChatHeading = useRef<HTMLHeadingElement>(null);
+  const peopleHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => { if (panel === 'people') peopleHeading.current?.focus({ preventScroll: true }); }, [panel]);
   const roomChatDraft = useRef<RoomChatDraft>({ text: '', id: null });
   const readRoomChat = useCallback(() => setRoomChatUnread(false), []);
   useLayoutEffect(() => {
@@ -4973,7 +4982,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const connection = socket.current;
     if (participant && (!sync.ready || connection?.readyState !== WebSocket.OPEN)) return;
     followingRef.current = participant;
+    followedView.current = null;
     setFollowing(participant);
+    // Le serveur redit au prochain suivi si cette vue est encore retenue.
+    setFollowControls(current => ({ ...current, heldBy: null }));
     setFocusOffer(null);
     if (connection?.readyState === WebSocket.OPEN && sync.ready) {
       connection.send(JSON.stringify({ type: 'follow', userId: participant?.userId ?? null }));
@@ -4981,8 +4993,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [sync]);
 
   const resumeNavigation = useCallback(() => {
+    if (viewHeld.current) return;
     localNavigationAt.current = performance.now();
     if (followingRef.current) changeFollowing(null);
+  }, [changeFollowing]);
+
+  const receiveFocusRequest = useCallback(({ userId, name, mode }: { userId: string; name: string; mode?: 'ask' | 'gather' }) => {
+    if (activeDiagram.current || breakoutNavigation.current || coverPickingRef.current || followingRef.current?.userId === userId) return;
+    const participant = { userId, name };
+    const editing = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
+    if (mode === 'ask' || editing || document.querySelector('dialog[open], .board-app.is-presenting') || performance.now() - localNavigationAt.current < 800) {
+      setFocusOffer(participant);
+    } else changeFollowing(participant);
   }, [changeFollowing]);
 
   function toggleParticipantFollowing(participant: BoardPeer) {
@@ -5195,7 +5217,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setStatus('connecting');
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
-        canvasBounds: '1',
+        canvasBounds: '1', followControls: '1',
         workshopTools: '1', workshopShapeTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
         stickyLockBatches: '1', selectionLockBatches: '1', facilitatorLockBatches: '1', facilitatorLockV3Release: '1', facilitatorLockV3Placement: '1', stickyClearBatches: '1', stickyStyleBatches: '1', parentAreas: '1', parentAreaOutline: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
         tableIndependentCopies: '1', tableIndependentCopyBatches: '1',
@@ -5235,12 +5257,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (alive && socket.current === connection && !receivedSnapshot) connection.close();
       }, 5000);
 
+      let awaitedFocus: Extract<ServerMessage, { type: 'focus-request' }> | undefined;
       function activate() {
         if (!proofCurrent()) return;
         state.ready = true;
         publishView();
         dispatchPending();
         refresh();
+        if (awaitedFocus) receiveFocusRequest(awaitedFocus);
+        awaitedFocus = undefined;
       }
 
       function applyPresentationCommentRole(role: Role | undefined) {
@@ -5502,6 +5527,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         clearPresence();
         changeFollowing(null);
         setFocusOffer(null);
+        setFollowControls(current => ({ ...noFollowControls, available: current.available }));
         setReactions([]);
         resetCursorChat();
         laserOverlay.current.trails = [];
@@ -5825,6 +5851,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.tableRowFormulas = data.tableRowFormulas === true;
             state.tableRowRelations = data.tableRowRelations === true;
             state.nativeTableFieldArchive = data.nativeTableFieldArchive === true;
+            setFollowControls(current => ({ ...current, available: data.followControls === true }));
             state.nativeGridAreaArchive = data.nativeGridAreaArchive === true;
             state.facilitatorLockShapes = data.facilitatorLockShapes === true;
             state.facilitatorLockV3Release = data.facilitatorLockV3Release === true;
@@ -6148,28 +6175,37 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             overlay.repaint?.();
             if (samePeerRoster(state.peers, present)) return;
             state.peers = present.map(({ userId, name, color }) => ({ userId, name, color }));
+            setFocusOffer(offer => offer && state.peers.some(peer => peer.userId === offer.userId) ? offer : null);
             break;
           }
           case 'follow-view':
             if (followingRef.current?.userId === data.userId) {
-              setCameraCommand(current => ({ action: 'follow', view: data.view, token: (current?.token ?? 0) + 1 }));
+              followedView.current = data.view;
+              showFollowedView(data.view);
             }
             break;
           case 'follow-ended':
             if (followingRef.current?.userId === data.userId) {
+              const { name } = followingRef.current;
               changeFollowing(null);
-              setNotice('Cette vue n’est plus disponible.');
+              // Une demande faite dans un autre onglet arrête le suivi sans rien annoncer ici.
+              if (data.reason !== 'replaced') setNotice(data.reason === 'released' ? `${name} vous a rendu votre navigation.`
+                : data.reason === 'cycle' ? `${name} suit déjà votre vue.`
+                  : data.reason === 'paused' ? 'Le suivi s’arrête pour cette activité. Vous retrouvez votre navigation.' : 'Cette vue n’est plus disponible.');
             }
             break;
-          case 'focus-request': {
-            if (activeDiagram.current || breakoutNavigation.current || coverPickingRef.current) return;
-            const participant = { userId: data.userId, name: data.name };
-            const editing = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
-            if (editing || document.querySelector('dialog[open], .board-app.is-presenting') || performance.now() - localNavigationAt.current < 800) {
-              setFocusOffer(participant);
-            } else changeFollowing(participant);
+          case 'followers':
+          case 'follow-hold':
+          case 'cursor-policy':
+            // Une retenue qui croise mon départ ne me concerne plus.
+            if (data.type === 'follow-hold' && followingRef.current?.userId !== data.userId) break;
+            setFollowControls(current => updateFollowControls(current, data));
             break;
-          }
+          case 'focus-request':
+            // Un éditeur récupère d’abord ses brouillons : la demande reçue entre-temps attend.
+            if (state.ready) receiveFocusRequest(data);
+            else awaitedFocus = data;
+            break;
           case 'reactions': {
             const now = performance.now();
             setReactions(previous => [...previous.filter(reaction => reaction.expiresAt > now),
@@ -7272,19 +7308,25 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [declaredCanvasBounds, publishScene, resumeNavigation, showOutsideCanvas, sync]);
   const togglePanel = (value: Panel) => setPanel(current => current === value ? null : value);
 
-  function requestFocus(participant?: BoardParticipant) {
+  function sendFollowControl(message: FollowControlRequest) {
+    const connection = socket.current;
+    if (sync.ready && connection?.readyState === WebSocket.OPEN) connection.send(JSON.stringify(message));
+  }
+
+  function requestFocus(mode: 'ask' | 'gather', participant?: BoardParticipant) {
     const connection = socket.current;
     if (!canEdit || !sync.ready || connection?.readyState !== WebSocket.OPEN) return;
-    setDialog(null);
     const now = performance.now();
     if (now - focusRequestedAt.current < 5000) {
-      setNotice('Patientez quelques secondes avant un nouveau rassemblement.');
+      setNotice('Patientez quelques secondes avant une nouvelle demande.');
       return;
     }
     focusRequestedAt.current = now;
+    changeFollowing(null);
     publishView(true);
-    connection.send(JSON.stringify({ type: 'focus-request', userId: participant?.userId }));
-    setNotice(participant ? `Vue partagée avec ${participant.name}.` : 'Vue partagée avec les participants présents.');
+    connection.send(JSON.stringify({ type: 'focus-request', userId: participant?.userId, mode }));
+    setNotice(mode === 'gather' ? participant ? `Vue partagée avec ${participant.name}.` : 'Vue partagée avec les participants présents.'
+      : participant ? `${participant.name} peut maintenant choisir de suivre votre vue.` : 'Les participants peuvent maintenant choisir de suivre votre vue.');
   }
 
   function sendReaction(kind: ReactionKind) {
@@ -7312,6 +7354,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const enterPresentation = useCallback((sessionId: string | null, inCanvas = false) => {
     if (breakoutNavigation.current || coverPickingRef.current) return;
     resumeNavigation();
+    // Une présentation remplace aussi une vue que quelqu’un guide.
+    changeFollowing(null);
     previousPanel.current = panel === 'presentation-outline' ? null : panel;
     setMenu(false);
     if (!inCanvas) {
@@ -7323,7 +7367,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setSharedMode(sessionId);
     diagramPresentation.current.local = true;
     setPresenting(true);
-  }, [panel, resumeNavigation]);
+  }, [changeFollowing, panel, resumeNavigation]);
   // Un mouvement peut encore arriver avant l’affichage : le curseur se retire une fois la présentation montrée.
   useLayoutEffect(() => { if (presenting) handlePresence(null); }, [handlePresence, presenting]);
 
@@ -7332,6 +7376,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setNotice('Quittez votre groupe pour présenter d’autres zones.');
       return;
     }
+    if (viewIsHeld) { setNotice(followBlocked!); return; }
     if (!hasFrames) return;
     try {
       const current = status === 'live' ? await refreshSequence(AbortSignal.timeout(5000)) : presentationSequence;
@@ -7362,6 +7407,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function startSharedPresentation() {
     setMenu(false);
+    if (viewIsHeld) { setNotice(followPaused!); return; }
     sharingIntent.current = sendSharedPresentation({ type: 'shared-presentation-start' });
     if (!sharingIntent.current) setNotice('Reconnectez le tableau pour lancer la présentation.');
   }
@@ -7830,6 +7876,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && !boardCallOpen && !recordingOpen && !privateRoundActive && !navigationFrame;
   const canvasOnlyActive = canvasOnly && canvasOnlyAvailable;
   const drawing = canEdit && !presenting && (tool === 'pen' || tool === 'highlight' || tool === 'eraser');
+  const viewIsHeld = Boolean(following && followControls.heldBy === following.userId
+    && !voting.joined && !presenting && !navigationFrame && !privateRoundActive);
+  viewHeld.current = viewIsHeld;
   const showBoardPanel = Boolean(panel && !canvasOnlyActive && !(sharedMode && presenting && panel === 'comments')
     && (panel !== 'presentation-outline' || desktopOutlineOpen));
   const leaveCanvasOnly = useCallback(() => {
@@ -7869,8 +7918,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       previousPanel.current = panel === 'presentation-outline' ? null : panel;
       setPanel(null);
       setSelectedIds([]);
+      changeFollowing(null);
     }
-  }, [activeShared, panel, sharedCanvas]);
+  }, [activeShared, changeFollowing, panel, sharedCanvas]);
 
   useEffect(() => {
     if (!presentationOffer) return;
@@ -11286,7 +11336,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   useEffect(() => {
     function outsideClipboardContext(event: ClipboardEvent) {
-      return blocksCanvasShortcuts(event.target) || (desktopOutlineOpen && !isBoardCanvasSurface(event.target));
+      return blocksCanvasShortcuts(event.target, true) || (desktopOutlineOpen && !isBoardCanvasSurface(event.target));
     }
 
     function editingField(event: ClipboardEvent) {
@@ -11410,8 +11460,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (!event.repeat) focusBoardSurface();
         return;
       }
-      if (blocksCanvasShortcuts(event.target) || (desktopOutlineOpen && event.target === document.body)) {
-        if (event.key === 'Delete' || event.key === 'Backspace') event.preventDefault();
+      const removal = event.key === 'Delete' || event.key === 'Backspace';
+      if (blocksCanvasShortcuts(event.target, (event.ctrlKey || event.metaKey) && !removal) || (desktopOutlineOpen && event.target === document.body)) {
+        if (removal) event.preventDefault();
         return;
       }
       const canvasFocused = isBoardCanvasSurface(event.target) || event.target === document.body;
@@ -12969,12 +13020,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const panelTitles: Record<Panel, string> = { outline: 'Rechercher', 'presentation-outline': 'Plan de présentation',
-    properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', 'object-history': 'Activité de l’objet', workshop: workshopTitles[workshopSection] };
+    properties: 'Propriétés', people: 'Personnes', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', 'object-history': 'Activité de l’objet', workshop: workshopTitles[workshopSection] };
   const panelHeadingRef = desktopOutlineOpen ? presentationOutlineHeading : panel === 'outline' ? outlineHeading
     : panel === 'properties' ? propertyHeading : panel === 'discussion' ? roomChatHeading : panel === 'object-history' ? objectActivityHeading
-      : panel === 'history' ? boardHistoryHeading : undefined;
+      : panel === 'history' ? boardHistoryHeading : panel === 'people' ? peopleHeading : undefined;
   const panelIcons: Record<Panel, IconName> = { outline: 'search', 'presentation-outline': 'layers',
-    properties: 'settings', comments: 'comment', discussion: 'discussion', history: 'history', 'object-history': 'history', workshop: 'people' };
+    properties: 'settings', people: 'people', comments: 'comment', discussion: 'discussion', history: 'history', 'object-history': 'history', workshop: 'people' };
   function changeGrid(preferences: GridPreferences) {
     if (preferences.style !== 'none') lastVisibleGrid.current = preferences.style;
     setGrid(preferences);
@@ -13272,9 +13323,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function openDiagram(frameId: string) {
     const connection = diagramConnection();
     if (!connection || sync.objects.get(frameId)?.type !== 'frame') return;
+    if (viewIsHeld) { setNotice(followBlocked!); return; }
     resumeNavigation();
     window.clearTimeout(viewTimer.current);
     viewTimer.current = 0;
+    // Le diagramme n’annonce plus le pointeur : les autres verraient sinon le curseur arrêté à sa dernière place.
+    handlePresence(null);
     const current = { frameId, connection, role: board.role, draftScope: sync.draftScope, view: viewCenter.current };
     activeDiagram.current = current;
     setDiagramSession(current);
@@ -14516,9 +14570,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   function closeQuickDestination() {
-    setQuickDestination(null);
-    setDialog(null);
-    requestAnimationFrame(focusBoardSurface);
+    // Le focus revient au tableau dans le même geste : rendu à l’image suivante, il fermerait un menu ouvert entre-temps.
+    flushSync(() => {
+      setQuickDestination(null);
+      setDialog(null);
+    });
+    focusBoardSurface();
   }
 
   function openQuickNoteTags(note: BoardObject) {
@@ -14643,6 +14700,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (trigger?.isConnected && !trigger.disabled && trigger.tabIndex >= 0 && trigger.getClientRects().length) {
       trigger.focus({ preventScroll: true });
     } else focusBoardSurface();
+  }
+
+  function closeBoardPanel() {
+    if (desktopOutlineOpen) { closeDesktopOutline(); return; }
+    if (panel === 'comments' && commentPinFocus) { closeCommentPinPanel(); return; }
+    setPanel(null);
+    if (panel === 'discussion') boardOptionsButton.current?.focus({ preventScroll: true });
+    else focusBoardSurface();
   }
 
   function openObjectComments(object: BoardObject) {
@@ -15865,8 +15930,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const canFollowParticipant = contentReady && !accessLost && !loggingOut && !renewingSession && !navigationFrame
     && !activeDiagram.current && status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
-  const canGather = canEdit && status === 'live';
   const boardOwner = board.role === 'owner';
+  const canAskFocus = canEdit && status === 'live';
+  const canGather = canAskFocus && (boardOwner || !followControls.available);
+  const followPaused = viewIsHeld ? `${following?.name} guide votre vue.` : privateRoundActive ? 'Le suivi reprend à la fin du mode privé.'
+    : voting.round && followControls.available ? 'Le suivi reprend à la fin du vote.' : navigationFrame ? 'La navigation est limitée à la zone du groupe.' : undefined;
+  const followBlocked = followPaused ?? (canFollowParticipant ? undefined : 'Le suivi reprend avec la connexion au tableau.');
+  // Une proposition ne survit pas à une activité qui arrête le suivi ; reçue à la reconnexion, elle attend que le tableau soit prêt.
+  if (focusOffer && followPaused) setFocusOffer(null);
+  const followOffer = focusOffer && !followBlocked && peers.some(peer => peer.userId === focusOffer.userId) ? focusOffer : null;
   const canRejoinPresentation = !sharedMode && sharedPresentation && dismissedPresentation === sharedPresentation.id;
   const unreadLabel = inbox.unread ? ` (${inbox.unread} ${inbox.unread === 1 ? 'notification non lue' : 'notifications non lues'})` : '';
 
@@ -15902,9 +15974,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setFacilitation({ tool, anchor });
   }
 
-  function openParticipants(trigger: HTMLButtonElement | null) {
-    participantsButton.current = trigger;
-    setDialog('people');
+  function openPeople() {
+    setCanvasOnly(false);
+    setPanel('people');
+  }
+
+  function followFromPanel(person: PanelPerson) {
+    toggleParticipantFollowing({ userId: person.id, name: person.name, color: person.color ?? '' });
+    if (compactBoard) closeBoardPanel();
+  }
+
+  function requestFocusFromPanel(mode: 'ask' | 'gather', person?: PanelPerson) {
+    requestFocus(mode, person && { userId: person.id, name: person.name });
+    if (compactBoard) closeBoardPanel();
   }
 
   function openAccessibility(origin: HTMLElement | null) {
@@ -16082,7 +16164,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ] : []),
       ...(editorRole && (boardOwner || breakoutSession)
         ? [{ label: 'Groupes d’atelier', icon: <Boxes size={16}/>, run: () => openBreakoutFrames(trigger) }] : []),
-      ...(canGather && peers.length ? [{ label: 'Rassembler les participants ici', icon: <Megaphone size={16}/>, run: () => requestFocus() }] : []),
+      ...(canGather && peers.length ? [{ label: 'Rassembler les participants ici', icon: <Megaphone size={16}/>,
+        disabled: Boolean(followBlocked), run: () => requestFocus('gather') }] : []),
       ...(hasFrames && canEdit && status === 'live' && !privateRoundActive && !sharedPresentation && !breakoutSession
         ? [{ label: 'Lancer une présentation commune', icon: <Radio size={16}/>, run: startSharedPresentation }] : []),
       ...(canRecord ? [{ label: 'Enregistrer l’écran', icon: <Video size={16}/>, run: () => setRecordingOpen(true) }] : []),
@@ -16107,27 +16190,50 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(outlineAvailable && !remoteOutline ? [{ label: 'Plan de présentation', icon: <ListOrdered size={16}/>, run: () => openPresentationOutline(trigger) }] : []),
       ...(!sharedMode && !navigationFrame ? [{ label: 'Présenter', icon: <PresentationIcon size={16}/>, run: () => presentBoard(trigger) }] : []),
       { label: 'Commentaires', icon: <MessageCircle size={16}/>, run: () => setPanel('comments') },
-      { label: 'Personnes', icon: <UsersRound size={16}/>, run: () => openParticipants(trigger) },
+      { label: 'Personnes', icon: <UsersRound size={16}/>, run: openPeople },
       { label: 'Aide', icon: <CircleQuestionMark size={16}/>, submenu: helpActions(trigger) },
       ...accountActions(),
     ];
   }
 
+  const cursorsMasked = followControls.cursorsRestricted && !boardOwner;
   const ownPresence: PresencePerson = { id: user.id, name: user.name, role: roles[board.role], animator: boardOwner, own: true, actions: [
-    ...(canGather && peers.length ? [{ label: 'Rassembler les participants ici', icon: <Megaphone size={16}/>, run: () => requestFocus() }] : []),
+    ...(canAskFocus && followControls.available && peers.length ? [{ label: 'Demander à être suivi', icon: <Eye size={16}/>,
+      disabled: Boolean(followBlocked), run: () => requestFocus('ask') }] : []),
+    ...(canGather && peers.length ? [{ label: 'Rassembler les participants ici', icon: <Megaphone size={16}/>,
+      disabled: Boolean(followBlocked), run: () => requestFocus('gather') }] : []),
+    ...(canComment ? [{ label: 'Réagir', icon: <SmilePlus size={16}/>, disabled: status !== 'live', submenu: reactionChoices.map(({ kind, emoji, label }) => ({
+      label, icon: <span aria-hidden="true">{emoji}</span>, run: () => sendReaction(kind) })) }] : []),
     ...(canChat ? [{ label: 'Chat du curseur', icon: <MessageSquareText size={16}/>, run: openCursorChat }] : []),
-    { label: 'Partager mon curseur', icon: <MousePointer2 size={16}/>, checked: !ownCursorHidden, checkType: 'checkbox', run: toggleOwnCursor },
+    { label: cursorsMasked ? 'Curseur masqué par l’animation' : 'Partager mon curseur', icon: <MousePointer2 size={16}/>, checked: !ownCursorHidden && !cursorsMasked,
+      checkType: 'checkbox', disabled: cursorsMasked, run: toggleOwnCursor },
     { label: 'Afficher les curseurs', icon: <MousePointer2 size={16}/>, checked: showCursors, checkType: 'checkbox', run: () => setShowCursors(value => !value) },
+    ...(boardOwner && followControls.available ? [{ label: 'Masquer les curseurs des participants', icon: <EyeOff size={16}/>, disabled: status !== 'live',
+      checked: followControls.cursorsRestricted, checkType: 'checkbox' as const,
+      run: () => sendFollowControl({ type: 'cursor-policy', animatorsOnly: !followControls.cursorsRestricted }) }] : []),
   ] };
+  const roleOf = (userId: string) => members.find(member => member.userId === userId)?.role;
   const presence: PresencePerson[] = [ownPresence, ...peers.map(peer => {
     const followed = following?.userId === peer.userId;
-    const role = members.find(({ userId }) => userId === peer.userId)?.role;
-    return { id: peer.userId, name: peer.name, color: peer.color, role: role ? roles[role] : '', animator: role === 'owner', following: followed, actions: [
-      { label: followed ? `Arrêter de suivre ${peer.name}` : `Suivre la vue de ${peer.name}`, icon: followed ? <EyeOff size={16}/> : <UserRound size={16}/>,
-        disabled: !followed && !canFollowParticipant, run: () => toggleParticipantFollowing(peer) },
-      ...(canGather ? [{ label: `Inviter ${peer.name} à me suivre`, icon: <Megaphone size={16}/>, run: () => requestFocus(peer) }] : []),
-    ] };
+    const role = roleOf(peer.userId);
+    const blocked = Boolean(followBlocked) && !(followed && !viewIsHeld);
+    const follow = () => toggleParticipantFollowing(peer);
+    return { id: peer.userId, name: peer.name, color: peer.color, role: role ? roles[role] : '', animator: role === 'owner', following: followed,
+      toggleFollow: blocked ? undefined : follow, actions: [
+        { label: followed ? `Arrêter de suivre ${peer.name}` : `Suivre ${peer.name}`, icon: followed ? <EyeOff size={16}/> : <Eye size={16}/>, disabled: blocked, run: follow },
+        ...(canAskFocus ? [{ label: canGather ? `Amener ${peer.name} ici` : `Proposer à ${peer.name} de me suivre`, icon: <Megaphone size={16}/>,
+          disabled: Boolean(followBlocked), run: () => requestFocus(canGather ? 'gather' : 'ask', peer) }] : []),
+      ] };
   })];
+  function panelPeople(): PanelPerson[] {
+    const online = new Set(peers.map(peer => peer.userId));
+    return [
+      { id: user.id, name: user.name, role: board.role, own: true, online: true },
+      ...peers.map(peer => ({ id: peer.userId, name: peer.name, color: peer.color, role: roleOf(peer.userId), online: true,
+        following: following?.userId === peer.userId, follower: followControls.followers.some(({ id }) => id === peer.userId) })),
+      ...members.filter(({ userId }) => userId !== user.id && !online.has(userId)).map(({ userId, name, role }) => ({ id: userId, name, role, online: false })),
+    ];
+  }
 
   const drawingTool = tool === 'pen' || tool === 'highlight' || tool === 'eraser';
   const shapeTool = tool === 'rect' || tool === 'ellipse' || tool === 'connector' || tool === 'line' || tool === 'arrow';
@@ -16283,7 +16389,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           {!sharedMode && !navigationFrame && <BarButton id="present-board" ref={presentationButton} label="Présenter" icon={<PresentationIcon size={20} aria-hidden="true"/>}
             onClick={event => presentBoard(event.currentTarget)}/>}
           <BarButton label="Commentaires" icon={<MessageCircle size={20} aria-hidden="true"/>} active={panel === 'comments'} onClick={() => togglePanel('comments')}/>
-          <BarButton label="Personnes" icon={<UsersRound size={20} aria-hidden="true"/>} popup="dialog" onClick={event => openParticipants(event.currentTarget)}/>
+          <BarButton label="Personnes" icon={<UsersRound size={20} aria-hidden="true"/>} active={panel === 'people'} onClick={() => togglePanel('people')}/>
         </>}
         <BarButton id="share-board" className="bar-button--share" label="Partager" text="Partager" icon={<UserRoundPlus size={18} aria-hidden="true"/>}
           popup="dialog" onClick={() => setDialog('share')}/>
@@ -16420,7 +16526,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               setBoardContext(null);
               if (focusWasInMenu) focusBoardSurface();
             }
-          }} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
+          }} viewLocked={viewIsHeld} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
           canvasBounds={presenting || sharedCanvas ? undefined : declaredCanvasBounds} showOutsideCanvas={showOutsideCanvas}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
           selectionToolbar={canvasSketchScope ? undefined : selectionToolbar}
@@ -16516,6 +16622,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           })}/>}
         {coverPicking && CoverPicker && board.role === 'owner' && !accessLost && !loggingOut
           && <CoverPicker currentView={() => viewCenter.current} onSelect={reviewCoverArea} onCancel={() => reviewCoverArea()}/>}
+        {following && !presenting && !navigationFrame && <FollowFrame color={peers.find(peer => peer.userId === following.userId)?.color}/>}
         <div className="board-banners">
           {notePlacement && <div className="board-attention">
             <Icon name="move" size={16}/><span role="status">Indiquez la nouvelle position ou utilisez les flèches.</span>
@@ -16529,11 +16636,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             <button type="button" className="button button-secondary" disabled={!canEdit || status !== 'live'}
               onClick={() => sendBreakout({ type: 'breakout-leave', id: breakoutSession.id })}>Quitter mon groupe</button>
           </div>}
-          {!presenting && !navigationFrame && (focusOffer || following) && <div className="board-attention">
-            <Icon name="people" size={17}/>
-            {focusOffer ? <><span role="status">{focusOffer.name} vous invite à suivre sa vue.</span><button type="button" className="button button-primary" onClick={() => changeFollowing(focusOffer)}>Suivre</button><IconButton icon="close" label="Ignorer l’invitation" onClick={() => setFocusOffer(null)}/></>
-              : <><span role="status">Suivi de {following?.name}</span><button type="button" className="button button-secondary" onClick={resumeNavigation}>Arrêter le suivi</button></>}
-          </div>}
+          {!presenting && !navigationFrame && <FollowBar offer={followOffer} dismiss={() => { setFocusOffer(null); focusBoardSurface(); }}
+            accept={() => { changeFollowing(followOffer); focusBoardSurface(); }}
+            followed={following ? { name: following.name, color: peers.find(peer => peer.userId === following.userId)?.color, held: viewIsHeld } : undefined}
+            stop={() => { resumeNavigation(); focusBoardSurface(); }}
+            followers={followControls.followers} count={followControls.followerCount} holding={followControls.holding}
+            hold={boardOwner && !privateRoundActive && !sharedPresentation && !breakoutSession && !voting.round
+              ? active => sendFollowControl({ type: 'follow-hold', active }) : undefined}
+            release={() => { sendFollowControl({ type: 'follow-release' }); focusBoardSurface(); }} showPeople={openPeople}/>}
           {!presenting && !sharedMode && sharedPresentation && !presentationOffer && dismissedPresentation !== sharedPresentation.id && <div className="board-attention">
             <Icon name="play" size={16}/><span role="status">{sharedPresentation.host.name} présente les zones.</span>
             <button type="button" className="button button-primary" onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}>Rejoindre la présentation</button>
@@ -16599,7 +16709,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         history={{ undo: performUndo, redo: performRedo, canUndo: !historyBusy && !lockLevelBusy && undoHistory.length > 0, canRedo: !historyBusy && !lockLevelBusy && redoHistory.length > 0 }}
         done={() => { setTool('select'); focusBoardSurface(); }}/>}
       {!presenting && <div className="board-bottom" ref={bottomBars}>
-        <PresenceBar people={presence} total={peers.length + 1} limit={compactBoard ? 2 : 6} showAll={openParticipants} invite={() => setDialog('share')}
+        <PresenceBar people={presence} total={peers.length + 1} limit={compactBoard ? 2 : 6} showAll={() => togglePanel('people')} allShown={panel === 'people'} invite={() => setDialog('share')}
           reactions={canComment ? { disabled: status !== 'live', error: reactionError || undefined, send: sendReaction } : undefined}
           call={boardCallStatus ? { active: boardCallStatus.active, open: boardCallOpen, ref: boardCallTrigger,
             toggle: () => boardCallOpen ? dismissBoardCall() : setBoardCallOpen(true) } : undefined}/>
@@ -16618,22 +16728,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           } } : undefined}/>
       </div>}
       <div className="side-panel-column" ref={sidePanelColumn}>
-      {showBoardPanel && panel && <aside className="side-panel" aria-label={panelTitles[panel]}
-        data-block-canvas-shortcuts={desktopOutlineOpen || (panel === 'comments' && !!commentPinFocus) || undefined}
-        onKeyDown={desktopOutlineOpen || (panel === 'comments' && commentPinFocus) ? event => {
-          if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          event.stopPropagation();
-          if (desktopOutlineOpen) closeDesktopOutline();
-          else closeCommentPinPanel();
-        } : undefined}>
-        <div className="panel-header"><div><Icon name={panelIcons[panel]} size={16}/><h2 ref={panelHeadingRef} tabIndex={panelHeadingRef ? -1 : undefined}>{panelTitles[panel]}</h2></div><IconButton icon="close" label="Fermer le volet" ref={desktopOutlineOpen ? presentationOutlineClose : undefined} onClick={() => {
-          if (desktopOutlineOpen) { closeDesktopOutline(); return; }
-          if (panel === 'comments' && commentPinFocus) { closeCommentPinPanel(); return; }
-          setPanel(null);
-          if (panel === 'discussion') boardOptionsButton.current?.focus({ preventScroll: true });
-          else focusBoardSurface();
-        }}/></div>
+      {showBoardPanel && panel && <BoardPanel title={panelTitles[panel]} icon={panelIcons[panel]} heading={panelHeadingRef}
+        closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
+        blockShortcuts={desktopOutlineOpen || (panel === 'people' ? 'plain' : panel === 'comments' && !!commentPinFocus)}
+        closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' ? 'idle' : undefined}>
+        {panel === 'people' && <PeoplePanel people={panelPeople()} blocked={followBlocked} held={viewIsHeld} follow={followFromPanel}
+          ask={canAskFocus && followControls.available ? person => requestFocusFromPanel('ask', person) : undefined}
+          gather={canGather ? person => requestFocusFromPanel('gather', person) : undefined}
+          invite={() => setDialog('share')} manageAccess={boardOwner ? () => setDialog('share') : undefined}/>}
         {desktopOutlineOpen && <div className="panel-body presentation-outline-panel-body">{presentationOutlineContent}</div>}
         {panel === 'outline' && <div className="panel-body outline-panel">
           <label className="panel-search"><Icon name="search" size={15}/><input ref={outlineSearchInput} type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet" maxLength={160} value={outlineSearch} onChange={event => { setOutlineSearch(event.target.value); setOutlinePage(1); }} onKeyDown={event => {
@@ -16947,7 +17049,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           getCenter={getViewCenter} onInserted={onSelection}/>
           : workshopLoadError ? <p className="panel-empty" role="alert">L’atelier n’a pas pu être chargé.</p>
             : <p className="panel-empty" role="status">Chargement de l’atelier…</p>)}
-      </aside>}
+      </BoardPanel>}
       </div>
     </main>
     {boardCallOpen && boardCallStatus && (BoardCallPanel ? <BoardCallPanel status={boardCallStatus} canStart={editorRole} connected={status === 'live'}
@@ -17083,9 +17185,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }}/>
         : <p className="muted" role={prototypeLoadError ? 'alert' : 'status'}>{prototypeLoadError ? 'Le prototype n’a pas pu être chargé.' : 'Chargement du prototype…'}</p>}
     </Dialog>}
-    {dialog === 'people' && <ParticipantsDialog peers={peers} following={following?.userId} canFollow={canFollowParticipant}
-      canGather={canEdit && status === 'live'} close={() => setDialog(null)} gather={requestFocus} restoreFocus={participantsButton.current}
-      follow={participant => { setDialog(null); toggleParticipantFollowing(participant); }}/>}
     {dialog === 'breakouts' && editorRole && !accessLost && !loggingOut && <Dialog title="Groupes d’atelier" icon="boards" wide restoreFocus={breakoutOrigin.current} onClose={() => setDialog(null)}>
       {BreakoutFrames ? <BreakoutFrames session={breakoutSession} canManage={board.role === 'owner'} ready={canEdit && status === 'live'}
         blocked={privateRoundActive ? 'Terminez la réflexion privée pour ouvrir les groupes.'
@@ -17585,7 +17684,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         .map(([section, label]) => ({ icon: 'people' as const, label,
           action: () => openWorkshop(section as WorkshopSection) })),
       ...(voting.available ? [{ icon: 'people' as const, label: votingTitles.results, action: () => setVotingResults({}) }] : []),
-      { icon: 'people', label: 'Participants en ligne', action: () => setDialog('people') },
+      { icon: 'people', label: 'Personnes', action: openPeople },
       { icon: 'select', label: ownCursorHidden ? 'Afficher mon curseur' : 'Masquer mon curseur', action: toggleOwnCursor },
       ...(canChat ? [{ icon: 'comment' as const, label: 'Chat du curseur', action: openCursorChat }] : []),
       { icon: 'bell', label: 'Activité', action: () => setDialog('inbox') },
@@ -17599,31 +17698,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...commandGroup('Exporter', exportCommands),
     ]}/>}
   </div>;
-}
-
-function ParticipantsDialog({ peers, following, canFollow, canGather, close, gather, follow, restoreFocus }: {
-  peers: readonly BoardPeer[]; following?: string; canFollow: boolean; canGather: boolean; close: () => void;
-  gather: (person?: BoardParticipant) => void; follow: (person: BoardPeer) => void; restoreFocus: HTMLButtonElement | null;
-}) {
-  const [query, setQuery] = useState('');
-  const filter = foldSearch(query.trim());
-  const matches = peers.filter(peer => foldSearch(peer.name).includes(filter)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  return <Dialog title="Participants en ligne" icon="people" onClose={close} restoreFocus={restoreFocus}>
-    {peers.length ? <>
-      <div className="participants-tools">
-        <label className="panel-search"><Icon name="search" size={15}/><input type="search" autoFocus value={query} onChange={event => setQuery(event.target.value)} aria-label="Rechercher un participant" placeholder="Rechercher un participant"/></label>
-        {canGather && <button type="button" className="button button-primary" onClick={() => gather()}>Rassembler tout le monde</button>}
-      </div>
-      {!matches.length && <p className="dialog-subtitle" role="status">Aucun participant ne correspond à cette recherche.</p>}
-      <ul className="participants-list">{matches.map(peer => <li key={peer.userId}>
-        <Avatar name={peer.name} color={peer.color} small/><span className="participant-name">{peer.name}</span>
-        {(canFollow || following === peer.userId) && <button type="button" className="button button-secondary"
-          aria-label={following === peer.userId ? `Arrêter de suivre ${peer.name}` : `Suivre ${peer.name}`}
-          onClick={() => follow(peer)}>{following === peer.userId ? 'Arrêter' : 'Suivre'}</button>}
-        {canGather && <IconButton icon="arrow" label={`Rassembler ${peer.name} sur ma vue`} onClick={() => gather(peer)}/>}
-      </li>)}</ul>
-    </> : <p className="dialog-subtitle">Vous êtes seul sur ce tableau.</p>}
-  </Dialog>;
 }
 
 function InboxButton({ unread, open }: { unread: number; open: () => void }) {
