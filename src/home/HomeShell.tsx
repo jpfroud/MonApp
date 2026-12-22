@@ -7,7 +7,7 @@ import './home.css';
 
 /** Coquille de l’accueil : barre du haut, colonne de gauche et contenu. Sur un écran étroit, la colonne s’ouvre par-dessus. */
 export default function HomeShell({ place, search, actions, sidebar, navigation = 'Navigation de l’accueil', compactCreate, goHome, onKeyDown, children }: {
-  /** Page affichée : le focus suit son titre quand la commande utilisée a disparu avec la précédente. */ place: string;
+  /** Page affichée : le focus suit son titre quand la commande utilisée a disparu, ou est cachée, avec la précédente. */ place: string;
   search: ReactNode; actions: ReactNode; /** Nom de la colonne pour les lecteurs d’écran. */ navigation?: string; sidebar: (close: () => void) => ReactNode; compactCreate: ReactNode;
   goHome: () => void; onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void; children: ReactNode;
 }) {
@@ -25,7 +25,8 @@ export default function HomeShell({ place, search, actions, sidebar, navigation 
   useEffect(() => {
     if (shown.current === place) return;
     shown.current = place;
-    const title = document.activeElement === document.body && main.current?.querySelector('h1');
+    const focused = document.activeElement;
+    const title = (focused === document.body || focused?.closest('[hidden]')) && main.current?.querySelector('h1');
     if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
   }, [place]);
   const close = () => {

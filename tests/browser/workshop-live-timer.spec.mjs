@@ -200,15 +200,17 @@ test('adding one minute updates a reader without ringing at the original deadlin
   }
 });
 
-test('chacun règle le son de fin sur son appareil, sans interroger ni commander le minuteur', async ({ page, browser, baseURL }) => {
+test('chacun règle le son de fin sur son appareil, sans interroger ni commander le minuteur', async ({ page, browser, browserName, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
   try {
     const reader = await context.newPage();
-    for (const view of [page, reader]) await view.addInitScript(() => {
+    for (const view of [page, reader]) await view.addInitScript(withoutSoundCard => {
       window.tones = 0;
       const start = OscillatorNode.prototype.start;
       OscillatorNode.prototype.start = function (...args) { window.tones += 1; return start.apply(this, args); };
-    });
+      // Une machine de test n’a pas de carte son : Firefox y attend sans fin de démarrer le sien. Les notes demandées se comptent sans l’entendre.
+      if (withoutSoundCard) Object.defineProperty(BaseAudioContext.prototype, 'state', { get: () => 'running' });
+    }, browserName === 'firefox');
     const [, email] = await Promise.all([registerByApi(page, 'Inès Animation'), registerByApi(reader, 'Malo Participant')]);
     const boardId = await createBoardByApi(page, 'Fin sonore');
     await grantByApi(page, boardId, email, 'editor');
