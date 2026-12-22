@@ -324,7 +324,7 @@ function touchedProjectionObjects(rows, after, through) {
 
 function isSimpleProjectionObject(object, change) {
   if (!change || !simpleProjectionTypes.has(object.type) || (change.type && change.type !== object.type)
-    || object.groupId || object.frameParentId || object.locked || object.linkUrl || object.url || object.attachmentId
+    || object.groupId || object.locked || object.linkUrl || object.url || object.attachmentId
     || object.cardAssigneeId || object.prototypeControl || object.prototypeTargetId || object.prototypeBranch
     || Object.hasOwn(object, 'mindMapParentId')) return false;
   return object.type === 'sticky' || object.type === 'text' || (!change.editsText && isVisitorBasicShape(object));
@@ -876,7 +876,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           noteHistory.discard(session.id, author, step.originalRevision);
           return { noteRecoveryExpired: true };
         }
-        const { operation, objectId, createdRevision, revision, time, textFormat, connectorAnchors } = written;
+        const { operation, broadcast, objectId, createdRevision, revision, time, textFormat, connectorAnchors } = written;
         if (!savedAuthor) insertAuthor.run(sessionHash, author);
         const payload = { ...operation, ...(historyType !== 'sticky' && { visitorObjectType: historyType }),
           ...((stickyAppearanceField || noteHistory.usesV13(session.id, author)) && { visitorHistoryVersion: 13 }),
@@ -890,7 +890,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         if (step) noteHistory.record(session.id, author, historyAction, step, written, historyType, shapeColor, connectorField, removeNote, stickyAppearanceField);
         else noteHistory.remember(session.id, author, request, written, historyType);
         return { receipt: { operationId: request.id, objectId, createdRevision, revision, duplicate: false, ...(stickyAppearanceField === 'shape' && { stickyGeometry: readStickyGeometryReceipt(operation.patch) }) },
-          commit: { boardId: session.id, op: operation, revision, userId: author }, textFormat };
+          commit: { boardId: session.id, op: broadcast, revision, userId: author }, textFormat };
       });
       if (result.historyConflict) {
         throw new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');

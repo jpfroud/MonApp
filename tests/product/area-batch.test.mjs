@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { areaBatchLimit, areaBatchOperations } from '../../server/area-batch.mjs';
+import { connectedShapeBatchType, connectedShapePair } from '../../server/connected-shape.mjs';
+import { frameHierarchyLimits } from '../../server/frame-hierarchy.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+
+const area = (id, fields = {}) => ({ id, type: 'frame', x: 0, y: 0, w: 640, h: 400, text: id, ...fields });
+const note = (id, fields = {}) => ({ id, type: 'sticky', x: 100, y: 100, w: 160, h: 160, text: id, ...fields });
+const layout = object => ({ x: object.x, y: object.y, parentId: object.frameParentId ?? null });
+const change = (object, patch) => ({ id: randomUUID(), kind: 'update', objectId: object.id, patch, expectedFrameLayout: layout(object) });
+const create = object => ({ id: randomUUID(), kind: 'create', object });
+const remove = object => ({ id: randomUUID(), kind: 'delete', objectId: object.id });
+
+async function workshop(t, objects) {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path);
+  t.after(async () => { await app.close(); await database.close(); });
+  const [owner, reader] = await Promise.all(['Inès', 'Maël'].map(name => account(app.url, name)));
+  const imported = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name: 'Zones', objects } });
+  assert.equal(imported.status, 201);
+  const { id } = imported.data.board;
+  assert.equal((await request(app.url, `/api/boards/${id}/share`, { cookie: owner.cookie, method: 'POST',
+    body: { email: reader.email, role: 'viewer' } })).status, 200);
+  async function open(user) {
+    const live = connectBoard(app.url, id, user.cookie);
+    await live.open;
+    return { ...live, snapshot: await live.next(message => message.type === 'snapshot') };
+  }
+  const [writer, viewer] = [await open(owner), await open(reader)];
+  assert.equal(writer.snapshot.areaBatches, true);
+  const scene = async () => new Map((await request(app.url, `/api/boards/${id}`, { cookie: owner.cookie })).data.objects.map(object => [object.id, object]));
+  const command = operations => ({ type: 'op-batch-area', id: randomUUID(), draftScope: writer.snapshot.draftScope, operations });
+  async function apply(operations) {
+    writer.send(command(operations));
+    await viewer.next(message => message.type === 'op' && message.op.id === operations.at(-1).id);
+    return scene();
+  }
+  async function refuse(operations, code, socket = writer) {
+    const before = await scene();
+    const refused = command(operations);
+    socket.send(refused);
+    assert.equal((await socket.next(message => message.type === 'batch-error' && message.id === refused.id)).code, code);
+    assert.deepEqual(await scene(), before);
+  }
+  return { writer, viewer, scene, apply, refuse };
+}
+
+test('an area gesture only creates or removes areas and only changes a layout', () => {
+  const [zone, inside] = [area('zone'), note('note')];
+  assert.equal(areaBatchOperations([create(zone), change(inside, { frameParentId: zone.id })]).length, 2);
+  assert.equal(areaBatchOperations([change(inside, { frameParentId: null }), remove(zone)]).length, 2);
+  const refused = [
+    [create(zone)],
+    [create(note('autre')), change(inside, { frameParentId: zone.id })],
+    [create(area('grille', { gridArea: { columns: 2, cellWidth: 200, cellHeight: 200, gap: 20 } })), change(inside, { frameParentId: zone.id })],
+    [create(zone), change(inside, { text: 'Autre texte' })],
+    [create(zone), { ...change(inside, { frameParentId: zone.id }), expectedFrameLayout: undefined }],
+    [change(inside, { x: 1 }), change(inside, { y: 1 })],
+    Array.from({ length: areaBatchLimit + 1 }, (_, index) => change(note(`note-${index}`), { x: 0 })),
+    'zone',
+  ];
+  for (const operations of refused) assert.throws(() => areaBatchOperations(operations), { status: 400 });
+});
+
+test('creating an area takes its content in one gesture, and undoing it gives everything back', { timeout: 12_000 }, async t => {
+  const [first, second, outside] = [note('a'), note('b', { x: 320 }), note('c', { x: 600 })];
+  const { apply, refuse, scene, viewer } = await workshop(t, [first, second, outside]);
+  const zone = area('zone');
+  await refuse([create(zone), change(first, { frameParentId: zone.id })], 'write_scope_changed', viewer);
+
+  const messages = [];
+  viewer.socket.on('message', raw => messages.push(JSON.parse(String(raw))));
+  const grown = await apply([create(zone), change(first, { frameParentId: zone.id }), change(second, { frameParentId: zone.id })]);
+  assert.deepEqual([...grown.values()].map(object => object.frameParentId ?? null), [zone.id, zone.id, null, null]);
+  assert.equal(messages.filter(message => message.type === 'ops').length, 1, 'readers see one single change');
+
+  await refuse([change(grown.get('a'), { frameParentId: null }), remove(zone)], 'frame_has_children');
+  await refuse([change(grown.get('a'), { frameParentId: null }), remove(outside)], 'invalid_request');
+  const undone = await apply([...['a', 'b'].map(id => change(grown.get(id), { frameParentId: null })), remove(zone)]);
+  assert.deepEqual([...undone.keys()], ['a', 'b', 'c']);
+  assert.ok([...undone.values()].every(object => object.frameParentId == null));
+  assert.deepEqual(await scene(), undone);
+});
+
+test('a moved area carries its content, picks up what it covers and gives it back when undone', { timeout: 12_000 }, async t => {
+  const zone = area('zone');
+  const nested = area('nested', { x: 300, y: 40, w: 300, h: 300, frameParentId: zone.id });
+  const [inside, deep, met] = [note('inside', { frameParentId: zone.id }), note('deep', { x: 340, y: 80, frameParentId: nested.id }), note('met', { x: 1200 })];
+  const { apply, refuse } = await workshop(t, [zone, nested, inside, deep, met]);
+  const move = (object, fields = {}) => change(object, { x: object.x + 1000, y: object.y, ...fields });
+  await refuse([move(zone), move(inside), change(met, { frameParentId: zone.id })], 'frame_move_incomplete');
+  const moved = await apply([move(zone), move(nested), move(deep), move(inside), change(met, { frameParentId: zone.id })]);
+  assert.deepEqual(['zone', 'nested', 'deep', 'inside', 'met'].map(id => [moved.get(id).x, moved.get(id).frameParentId ?? null]),
+    [[1000, null], [1300, 'zone'], [1340, 'nested'], [1100, 'zone'], [1200, 'zone']]);
+
+  const back = object => change(moved.get(object.id), { x: object.x, y: object.y });
+  await refuse([back(inside), back(deep), back(nested), back(zone)], 'frame_move_incomplete');
+  const undone = await apply([change(moved.get('met'), { frameParentId: null }), back(inside), back(deep), back(nested), back(zone)]);
+  assert.deepEqual(['zone', 'nested', 'deep', 'inside', 'met'].map(id => [undone.get(id).x, undone.get(id).frameParentId ?? null]),
+    [[0, null], [300, 'zone'], [340, 'nested'], [100, 'zone'], [1200, null]]);
+});
+
+test('objects inside an area keep every command and never need to leave it', { timeout: 15_000 }, async t => {
+  const zone = area('zone', { w: 900, h: 700 });
+  const turned = { id: 'turned', type: 'rect', shape: 'rectangle', x: 80, y: 80, w: 120, h: 90, rotation: 30, rotationActive: true };
+  const text = { id: 'text', type: 'text', x: 80, y: 300, w: 200, h: 40, text: 'Bonjour' };
+  const source = { id: 'source', type: 'rect', shape: 'rectangle', x: 400, y: 300, w: 120, h: 80 };
+  const { apply, writer, viewer, scene } = await workshop(t, [zone, turned, text, source]);
+  const inside = await apply([turned, text, source].map(object => change(object, { frameParentId: zone.id })));
+  assert.ok(['turned', 'text', 'source'].every(id => inside.get(id).frameParentId === zone.id));
+
+  const single = async op => {
+    writer.send({ type: 'op', op });
+    await viewer.next(message => message.type === 'op' && message.op.id === op.id);
+    return (await scene()).get(op.objectId);
+  };
+  const { x, y, w, h, rotation } = turned;
+  const rotated = await single({ id: randomUUID(), kind: 'update', objectId: turned.id, patch: { rotation: 45, rotationActive: true },
+    expectedFrameLayout: { x, y, parentId: zone.id, shapeRotation: { observedRevision: 3, w, h, type: 'rect', shape: 'rectangle', rotation, active: true } } });
+  assert.deepEqual([rotated.rotation, rotated.frameParentId], [45, zone.id]);
+  assert.equal((await single({ id: randomUUID(), kind: 'update', objectId: turned.id, patch: { x: 120, y: 120 } })).x, 120);
+  assert.equal((await single(change({ ...rotated, x: 120, y: 120 }, { x: 1200, y: 120, frameParentId: null }))).frameParentId, null);
+
+  const drop = { x: 600, y: 340, target: 'rect', line: { route: 'elbow', endArrow: 'arrow', side: 'e' } };
+  const pair = (sourceObject, position, parentId) => {
+    const [shape, link] = connectedShapePair(sourceObject, position, randomUUID(), randomUUID());
+    return { type: connectedShapeBatchType, id: randomUUID(), draftScope: writer.snapshot.draftScope,
+      operations: [create({ ...shape, frameParentId: parentId }), create(link)],
+      connectedShape: { sourceId: sourceObject.id, sourceRevision: writer.snapshot.revision + 6, drop: position } };
+  };
+  const linked = pair(inside.get('source'), drop, zone.id);
+  writer.send(linked);
+  await viewer.next(message => message.type === 'op' && message.op.id === linked.operations[1].id);
+  assert.equal((await scene()).get(linked.operations[0].object.id).frameParentId, zone.id);
+  const away = pair(inside.get('source'), { ...drop, x: 880 }, zone.id);
+  writer.send(away);
+  assert.equal((await writer.next(message => message.type === 'batch-error' && message.id === away.id)).code, 'frame_layout_changed');
+});
+
+test('a crowded area still accepts every object, up to its published limit', { timeout: 20_000 }, async t => {
+  const zone = area('zone', { w: 9000, h: 9000 });
+  const crowd = Array.from({ length: frameHierarchyLimits.members }, (_, index) =>
+    note(`note-${index}`, { x: 20 + index % 40 * 200, y: 20 + Math.floor(index / 40) * 200 }));
+  const { apply, refuse } = await workshop(t, [zone, ...crowd]);
+  const [spare, last, ...others] = crowd;
+  const members = scene => [...scene.values()].filter(object => object.frameParentId === zone.id).length;
+  assert.equal(members(await apply([last, ...others].map(object => change(object, { frameParentId: zone.id })))), frameHierarchyLimits.members - 1);
+  // Une place libérée plus tôt dans le même geste redevient disponible ; prise trop tôt, elle est refusée.
+  const leaves = () => change({ ...last, frameParentId: zone.id }, { frameParentId: null });
+  const enters = () => change(spare, { frameParentId: zone.id });
+  await refuse([enters(), leaves()], 'frame_hierarchy_limit');
+  assert.equal(members(await apply([leaves(), enters()])), frameHierarchyLimits.members - 1);
+});

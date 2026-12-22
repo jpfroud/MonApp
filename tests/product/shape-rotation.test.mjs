@@ -86,7 +86,7 @@ test('shape rotation is read-only for viewers and rejects stale geometry or unsu
   }
   const rotate = command(rect, 50);
   assert.equal((await send(reader, rotate, author.scope)).code, 'write_scope_changed');
-  for (const source of [child, grouped]) assert.equal((await send(author, command(source, 50))).code, 'invalid_request');
+  assert.equal((await send(author, command(grouped, 50))).code, 'invalid_request');
   assert.equal((await send(author, command(locked, 50))).code, 'object_locked');
   const applied = await send(author, rotate);
   assert.equal(applied.type, 'op', applied.code);
@@ -102,8 +102,6 @@ test('shape rotation is read-only for viewers and rejects stale geometry or unsu
   const generic = patch => ({ id: randomUUID(), kind: 'update', objectId: rect.id, patch });
   assert.equal((await send(peer, generic({ rotation: 20 }))).code, 'invalid_request');
   assert.equal((await send(peer, generic({ groupId: 'attempted-group' }))).code, 'invalid_request');
-  assert.equal((await send(peer, { ...generic({ frameParentId: frame.id }),
-    expectedFrameLayout: { x: rect.x, y: rect.y, parentId: null } })).code, 'invalid_request');
   const archive = await call(owner, `${path}/native-archive`, 'GET', undefined, { 'X-MonApp-Native-Archive-Version': '2' });
   assert.equal(archive.status, 200);
   assert.deepEqual(archive.data.objects.find(object => object.id === rect.id), styled);

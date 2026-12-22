@@ -11,7 +11,7 @@ const limit = 1e8;
 const batchLimit = 200;
 
 function independent(object: BoardObject) {
-  return !object.groupId && !object.frameParentId && !object.mindMapParentId && object.opacity !== 0;
+  return !object.groupId && !object.mindMapParentId && object.opacity !== 0;
 }
 
 // Work in the direction of the move. Stable sorting makes creation order the tie breaker.

@@ -1,6 +1,6 @@
 import { invalid, RequestError } from './validation.mjs';
 
-export const frameHierarchyLimits = Object.freeze({ depth: 12, members: 200 });
+export const frameHierarchyLimits = Object.freeze({ depth: 12, members: 600 });
 
 export function frameRootFrames(objects) {
   const frames = objects.filter(object => object.type === 'frame');
@@ -22,12 +22,12 @@ export const frameHierarchySchema = `
 `;
 
 const messages = new Map([
-  ['frame_parent_unavailable', 'Le cadre parent doit être présent sur ce tableau.'],
-  ['frame_hierarchy_cycle', 'Un cadre ne peut pas être rattaché à lui-même ni à un descendant.'],
-  ['frame_hierarchy_depth', `La profondeur d’imbrication est limitée à ${frameHierarchyLimits.depth}.`],
-  ['frame_hierarchy_limit', `Une branche de cadres accepte jusqu’à ${frameHierarchyLimits.members} objets, cadre principal inclus.`],
-  ['frame_has_children', 'Détachez ou réaffectez les objets de ce cadre avant de le supprimer.'],
-  ['frame_move_incomplete', 'Le cadre et tous ses objets doivent être déplacés ensemble. Actualisez la sélection.'],
+  ['frame_parent_unavailable', 'Cette zone n’est plus présente sur le tableau.'],
+  ['frame_hierarchy_cycle', 'Une zone ne peut pas être placée dans son propre contenu.'],
+  ['frame_hierarchy_depth', `Les zones s’imbriquent sur ${frameHierarchyLimits.depth} niveaux au plus.`],
+  ['frame_hierarchy_limit', `Une zone et son contenu réunissent jusqu’à ${frameHierarchyLimits.members} objets.`],
+  ['frame_has_children', 'Cette zone a encore du contenu. Choisissez de le garder ou de le supprimer avec elle.'],
+  ['frame_move_incomplete', 'Le contenu de la zone a changé pendant le déplacement. Reprenez le geste.'],
 ]);
 
 export const isFrameHierarchyRejection = code => messages.has(code);
@@ -41,7 +41,7 @@ function reject(code) { throw frameHierarchyRejection(code); }
 function invalidArchive(code) { throw invalid(messages.get(code)); }
 
 function requireUnlocked(object) {
-  if (object.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez le cadre et les objets concernés.');
+  if (object.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez la zone et les objets concernés.');
 }
 
 function branch(root, childrenOf, fail) {
@@ -128,9 +128,13 @@ export function createFrameHierarchy(db, getObjectRow) {
     return [...members.values()];
   }
 
-  function assign(boardId, object, nextParentId) {
+  // `known` retient les membres de chaque zone racine pendant un même lot, pour ne les relire qu’une fois.
+  function assign(boardId, object, nextParentId, known = new Map()) {
     if (nextParentId == null && object.frameParentId == null) return;
     requireUnlocked(object);
+    const single = object.type !== 'frame';
+    if (single) known.forEach(members => members.delete(object.id));
+    else known.clear();
     if (nextParentId == null) return;
     const seen = new Set([object.id]);
     let root;
@@ -145,8 +149,9 @@ export function createFrameHierarchy(db, getObjectRow) {
     }
     const moving = readBranch(boardId, object);
     if (distance + moving.depth > frameHierarchyLimits.depth) reject('frame_hierarchy_depth');
-    const destination = readBranch(boardId, root).members;
-    if (!destination.has(object.id) && destination.size + moving.members.size > frameHierarchyLimits.members) reject('frame_hierarchy_limit');
+    const members = known.get(root.id) ?? new Set(readBranch(boardId, root).members.keys());
+    if (!members.has(object.id) && members.size + moving.members.size > frameHierarchyLimits.members) reject('frame_hierarchy_limit');
+    if (single) known.set(root.id, members.add(object.id));
   }
 
   function validateLeafDrop(boardId, moves) {
@@ -210,7 +215,7 @@ export function createFrameHierarchy(db, getObjectRow) {
     if (object.type === 'frame' && hasChildren.get(boardId, object.id)) reject('frame_has_children');
   }
 
-  function validateTranslation(boardId, object, patch, batchByObject) {
+  function validateTranslation(boardId, object, patch, batchByObject, { membersMayLeave = false } = {}) {
     if (object.type !== 'frame' || !keepsSize(object, patch)) return;
     const dx = (patch.x ?? object.x) - object.x;
     const dy = (patch.y ?? object.y) - object.y;
@@ -219,7 +224,13 @@ export function createFrameHierarchy(db, getObjectRow) {
 
     const { members } = readBranch(boardId, object);
     const groups = new Set();
+    const leaving = new Set();
+    // Le parcours visite chaque zone avant son contenu.
     for (const member of members.values()) {
+      if (member.id !== object.id && (leaving.has(member.frameParentId) || membersMayLeave && leavesParent(member))) {
+        leaving.add(member.id);
+        continue;
+      }
       checkMovement(member, member.id !== object.id);
       if (member.groupId) groups.add(member.groupId);
     }
@@ -227,6 +238,12 @@ export function createFrameHierarchy(db, getObjectRow) {
       for (const member of listGroup.all(boardId, group)) {
         if (!members.has(member.id)) checkMovement(member, false);
       }
+    }
+
+    function leavesParent(member) {
+      const operation = batchByObject.get(member.id);
+      return Boolean(operation?.expectedFrameLayout) && Object.hasOwn(operation.patch, 'frameParentId')
+        && operation.patch.frameParentId !== member.frameParentId;
     }
 
     function checkMovement(member, preserveParent) {

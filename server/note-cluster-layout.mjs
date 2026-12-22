@@ -1,7 +1,6 @@
 import { boardObjectInput, coordinate, identifier, invalid, RequestError, requireRecord, requiredText } from './validation.mjs';
-import { frameHierarchyLimits } from './frame-hierarchy.mjs';
 
-export const maximumClusterNotes = frameHierarchyLimits.members - 1;
+export const maximumClusterNotes = 199;
 const frameMargin = 32;
 const parentAreaTypes = new Set(['sticky', 'text', 'rect', 'ellipse', 'image', 'frame']);
 

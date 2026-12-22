@@ -7,7 +7,7 @@ export function isShapeRotationTarget(object) {
     : object?.type === 'text' ? object.shape === undefined
       : (object?.type === 'rect' || object?.type === 'sticky') && (object.shape === undefined || object.shape === 'rectangle'
         || object.shape === 'rounded-rectangle' || object.type === 'sticky' && object.shape === 'ellipse');
-  return Boolean(simple && object.w > 0 && object.h > 0 && object.groupId == null && object.frameParentId == null
+  return Boolean(simple && object.w > 0 && object.h > 0 && object.groupId == null
     && object.prototypeTargetId == null && object.prototypeBranch == null && object.prototypeControl === undefined
     && !Object.hasOwn(object, 'mindMapParentId'));
 }

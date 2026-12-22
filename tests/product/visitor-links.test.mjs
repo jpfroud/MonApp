@@ -905,6 +905,41 @@ test('a protected 120-seat workshop admits only one last visitor and retains exi
   } finally { db.close(); }
 });
 
+test('a guest keeps every note command inside an area, and a note moved out of it no longer belongs to it', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Membre de recette des zones');
+  const [zone, note] = [{ id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Idées' },
+    { id: randomUUID(), type: 'sticky', x: 40, y: 60, w: 160, h: 160, text: 'Note de zone' }];
+  note.frameParentId = zone.id;
+  const imported = await f.call('/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name: 'Zone partagée', objects: [zone, note] } });
+  assert.equal(imported.status, 201);
+  const boardId = imported.data.board.id;
+  const issued = await f.call(linkPath(boardId), { cookie: owner.cookie, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(issued.status, 201);
+  const { cookie } = await redeem(f, issued.data.token);
+  const guest = { cookie, visit: issued.data.link.id, scope: await f.contributionScope(cookie, issued.data.link.id) };
+  const read = async () => (await f.call(`/api/boards/${boardId}`, { cookie: owner.cookie })).data;
+  const current = async () => (await read()).objects.find(object => object.id === note.id);
+  const { createdRevision } = (await f.call(visitorBoard, guest)).data.contribution.notes.find(item => item.id === note.id);
+  const submit = async body => {
+    const id = randomUUID();
+    const response = await f.call('/api/visitors/notes', { ...guest, method: 'POST', body: { id, ...body } });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    return id;
+  };
+  const move = (from, to) => submit({ kind: 'update', objectId: note.id, expectedCreatedRevision: createdRevision,
+    expected: { x: from.x, y: from.y }, patch: { x: to.x, y: to.y } });
+
+  await move(note, { x: 300, y: 200 });
+  assert.deepEqual(await current(), { ...note, x: 300, y: 200 });
+  const targetOperationId = await move({ x: 300, y: 200 }, { x: 560, y: 200 });
+  assert.deepEqual(await current(), { ...note, x: 560, y: 200, frameParentId: null });
+  await submit({ kind: 'undo', targetOperationId });
+  assert.deepEqual(await current(), { ...note, x: 300, y: 200, frameParentId: null });
+  await submit({ kind: 'redo', targetOperationId });
+  assert.deepEqual(await current(), { ...note, x: 560, y: 200, frameParentId: null });
+});
+
 test('a contributor commits and replays bounded notes without acquiring a member identity', { timeout: 25_000 }, async t => {
   const data = await fixture(t, true, true);
   const { call } = data;

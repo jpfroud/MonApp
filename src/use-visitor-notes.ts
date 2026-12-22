@@ -195,7 +195,7 @@ function removableNote(snapshot: VisitorSnapshot | null, id: string) {
   const permission = snapshot?.contribution?.notes.find(note => note.id === id);
   if (permission?.removable !== true || !Number.isSafeInteger(permission.createdRevision)) return;
   const object = snapshot?.objects.find(item => item.id === id);
-  if (object?.type === 'sticky' && !object.locked && !object.groupId && !object.frameParentId
+  if (object?.type === 'sticky' && !object.locked && !object.groupId
     && !object.linkUrl && !object.url && !object.attachmentId && !Object.hasOwn(object, 'mindMapParentId')
     && !object.prototypeControl && !object.prototypeTargetId && !object.prototypeBranch) return permission;
 }

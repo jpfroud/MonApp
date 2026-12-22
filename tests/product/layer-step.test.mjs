@@ -61,17 +61,19 @@ test('one target moves across a locked neighbor without changing it or crossing 
   assert.deepEqual(layerSteps(board, target, 1).forward.changes, [{ objectId: 'B', patch: { layer: 6 } }]);
   assert.equal(layerSteps(board, frame, 1).forward.guard.neighborId, 'G');
   assert.equal(layerSteps(board, otherFrame, 1).forward, undefined);
-  for (const extra of [{ locked: true }, { groupId: 'group' }, { frameParentId: 'frame' }, { opacity: 0 }]) {
+  for (const extra of [{ locked: true }, { groupId: 'group' }, { opacity: 0 }]) {
     const blocked = { ...target, ...extra };
     assert.deepEqual(layerSteps([blocked, earlier], blocked, 1), {});
   }
   assert.equal(layerSteps(board, target, 1, item => item.id === 'C').forward, undefined);
+  const inside = { ...target, frameParentId: 'F' };
+  assert.deepEqual(layerSteps([earlier, inside, locked, frame], inside, 1).forward.changes, [{ objectId: 'B', patch: { layer: 6 } }]);
 });
 
 test('equal ranks never force rewriting protected neighbors or going past the batch limit', () => {
   const shared = Array.from('ABCD', id => object(id));
   const target = shared[1];
-  for (const extra of [{ locked: true }, { groupId: 'group' }, { frameParentId: 'frame' }]) {
+  for (const extra of [{ locked: true }, { groupId: 'group' }]) {
     const fixed = shared.map((item, i) => i === 0 || i === 3 ? { ...item, ...extra } : item);
     assert.equal(layerSteps(fixed, target, 1).forward, undefined);
     const oneSide = [shared[0], ...fixed.slice(1)];

@@ -84,13 +84,13 @@ export function isVisitorBasicShapeType(type) {
 export function isVisitorBasicShape(object) {
   return Boolean(object && isVisitorBasicShapeType(object.type) && (object.shape == null || basicShapes.has(object.shape))
     && object.rotationActive !== true
-    && !Object.hasOwn(object, 'mindMapParentId') && !object.groupId && !object.frameParentId && !object.locked
+    && !Object.hasOwn(object, 'mindMapParentId') && !object.groupId && !object.locked
     && !object.prototypeTargetId && !object.prototypeBranch && !object.prototypeControl && !object.linkUrl);
 }
 
 export function isVisitorConnectorAnchor(object) {
   return Boolean(object && (object.type === 'sticky' || isVisitorBasicShape(object))
-    && !object.groupId && !object.frameParentId && !object.locked && !Object.hasOwn(object, 'mindMapParentId')
+    && !object.groupId && !object.locked && !Object.hasOwn(object, 'mindMapParentId')
     && !object.prototypeTargetId && !object.prototypeBranch && !object.prototypeControl && !object.linkUrl
     && !object.url && !object.attachmentId);
 }
@@ -175,7 +175,7 @@ export function visitorStickyShapeValues(expected, patch) {
 
 export function isVisitorStyledConnector(object) {
   return Boolean(object?.type === 'connector' && object.fromId && object.toId && object.fromId !== object.toId
-    && !object.groupId && !object.frameParentId && !object.locked && !object.cardDependency
+    && !object.groupId && !object.locked && !object.cardDependency
     && !object.prototypeTargetId && !object.prototypeBranch && !object.prototypeControl
     && !object.linkUrl && !object.url && !object.attachmentId);
 }

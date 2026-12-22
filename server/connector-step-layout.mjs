@@ -13,7 +13,7 @@ function pick(object, fields) {
 }
 
 export function connectorRootObject(object) {
-  return !object.groupId && !object.frameParentId && !Object.hasOwn(object, 'mindMapParentId') && !object.rotation;
+  return !object.groupId && !Object.hasOwn(object, 'mindMapParentId') && !object.rotation;
 }
 
 export function connectorRootShape(object) {
@@ -46,7 +46,7 @@ export function connectorStepReason(connector, from, to) {
     || connector.toId !== to.id || from.id === to.id) return 'Choisissez un connecteur attaché à deux formes distinctes.';
   if (connector.locked || from.locked || to.locked) return 'Le connecteur ou une de ses formes est verrouillé.';
   if (!connectorRootObject(connector) || connector.cardDependency || !connectorRootShape(from) || !connectorRootShape(to)) {
-    return 'Choisissez un connecteur et deux formes natives ordinaires, à la racine du tableau.';
+    return 'Choisissez un connecteur et deux formes simples, hors d’un groupe ou d’une carte mentale.';
   }
   if (connector.text !== undefined && connector.text !== '') return 'Les connecteurs étiquetés ne peuvent pas encore recevoir une étape.';
   if ((connector.lineRoute ?? 'straight') !== 'straight' || (connector.points && ![2, 4].includes(connector.points.length))) {

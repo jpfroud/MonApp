@@ -327,7 +327,7 @@ async function guestConnectorFixture(t, additionalScene = {}) {
   const spare = { id: 'ancre-ellipse', type: 'ellipse', x: 240, y: 210, w: 100, h: 80 };
   const grouped = note('ancre-groupee', { groupId: 'groupe-recette' });
   const locked = note('ancre-verrouillee', { locked: true });
-  const frame = { id: 'cadre-ancre', type: 'frame', x: -240, y: -230, w: 410, h: 210 };
+  const frame = { id: 'cadre-ancre', type: 'frame', x: -240, y: -230, w: 460, h: 310 };
   const nested = note('ancre-imbriquee', { frameParentId: frame.id, y: -100 });
   const control = { ...to, id: 'ancre-interactive', x: 350, text: 'Condition de recette', prototypeControl: 'checkbox' };
   async function importBoard(name, objects, textFormats) {
@@ -484,10 +484,9 @@ test('guest note removal restores native rich text and fences stale commands and
 
   const first = await snapshot();
   assert.equal(first.contribution.notes.find(item => item.id === richNote.id).removable, true);
-  assert.equal(first.contribution.notes.find(item => item.id === f.nested.id).removable, undefined);
+  assert.equal(first.contribution.notes.find(item => item.id === f.nested.id).removable, true);
   assert.deepEqual(first.contribution.noteRemoval, { history: { undo: false, redo: false } });
   assert.equal((await submit(remove(first, richNote.id), {})).status, 400);
-  assert.equal((await submit(remove(first, f.nested.id))).data.code, 'visitor_note_removal_unavailable');
   assert.equal((await submit(remove(first, mirroredNote.id))).data.code, 'visitor_note_removal_unavailable');
   assert.equal((await submit(remove(first, discussedNote.id))).data.code, 'visitor_note_removal_unavailable');
   assert.ok((await f.ownerCall(otherPath)).data.objects.some(item => item.id === replicaId));
@@ -557,6 +556,12 @@ test('guest note removal restores native rich text and fences stale commands and
   const afterExpiry = await snapshot();
   assert.equal(afterExpiry.objects.some(item => item.id === richNote.id), false);
   assert.equal(afterExpiry.contribution.noteRemoval.history.undo, false);
+
+  // Une note supprimée dans une zone y revient.
+  const nested = remove(afterExpiry, f.nested.id);
+  assert.equal((await submit(nested)).status, 200);
+  assert.equal((await submit(history('undo', nested.id))).status, 200);
+  assert.deepEqual((await snapshot()).objects.find(item => item.id === f.nested.id), f.nested);
 });
 
 test('guest note removal rebinds earlier creation and movement through the same history stack', { timeout: 20_000 }, async t => {
@@ -749,7 +754,8 @@ test('guest connectors recheck role, published anchors and incarnations before w
     finally { db.close(); }
   };
   const scopeBeforeDenials = await read();
-  for (const object of [f.grouped, f.locked, f.nested, f.control]) {
+  assert.equal(initial.contribution.notes.find(item => item.id === f.nested.id).connectorAnchor, true);
+  for (const object of [f.grouped, f.locked, f.control]) {
     const permissions = [...initial.contribution.notes, ...initial.contribution.basicShapes.objects];
     assert.notEqual(permissions.find(item => item.id === object.id)?.connectorAnchor, true);
     assertRejected(await send(f.command(from, { objectId: object.id, createdRevision: generationOf(object) })));
@@ -2106,19 +2112,19 @@ test('guest basic shape capability gates geometry, v7 history and durable scoped
   const rect = note('basic-existing', { type: 'rect' });
   const ellipse = note('basic-legacy-ellipse', { type: 'ellipse', shape: 'rounded-rectangle' });
   const castEllipse = note('basic-rect-ellipse', { type: 'rect', shape: 'ellipse' });
+  const nested = note('nested-shape', { type: 'rect', frameParentId: 'source-frame' });
   const denied = [
     note('advanced', { type: 'ellipse', shape: 'diamond' }),
     note('grouped-shape', { type: 'rect', groupId: 'mixed-group' }),
     note('locked-shape', { type: 'rect', locked: true }),
     note('mind-map-root', { type: 'rect', mindMapParentId: null }),
     note('linked-shape', { type: 'rect', linkUrl: destination }),
-    note('nested-shape', { type: 'rect', frameParentId: 'source-frame' }),
     note('prototype-shape', { type: 'rect', prototypeTargetId: 'source-frame' }),
     note('prototype-control', { type: 'rect', prototypeControl: 'checkbox' }),
   ];
   const frame = note('source-frame', { type: 'frame', w: 800, h: 500 });
   const imported = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST',
-    body: { name: 'Formes simples invitées', objects: [rect, ellipse, castEllipse, frame, ...denied] } });
+    body: { name: 'Formes simples invitées', objects: [rect, ellipse, castEllipse, frame, nested, ...denied] } });
   assert.equal(imported.status, 201);
   const boardId = imported.data.board.id;
   const path = '/api/boards/' + boardId;
@@ -2168,7 +2174,7 @@ test('guest basic shape capability gates geometry, v7 history and durable scoped
   assert.deepEqual(initial.contribution.notes, old.contribution.notes);
   assert.deepEqual(initial.contribution.basicShapes.history, { undo: null, redo: null });
   assert.deepEqual(initial.contribution.basicShapes.objects.map(({ id, type }) => [id, type]), [
-    [rect.id, 'rect'], [ellipse.id, 'ellipse'], [castEllipse.id, 'rect'],
+    [rect.id, 'rect'], [ellipse.id, 'ellipse'], [castEllipse.id, 'rect'], [nested.id, 'rect'],
   ]);
 
   const label = { id: randomUUID(), kind: 'create', object: note(randomUUID(), { type: 'text' }) };

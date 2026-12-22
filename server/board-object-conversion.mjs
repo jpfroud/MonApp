@@ -6,7 +6,7 @@ export function isConversionShapeType(type) {
 }
 
 export function isConvertibleBoardObject(object) {
-  if (!object || object.groupId || object.frameParentId || object.locked || object.rotationActive || object.fromId || object.toId
+  if (!object || object.groupId || object.locked || object.rotationActive || object.fromId || object.toId
     || object.prototypeTargetId || object.prototypeBranch || object.prototypeControl) return false;
   if (object.type === 'text' || object.type === 'sticky') return true;
   if (!isConversionShapeType(object.type) || object.rotation || object.rotationActive || Object.hasOwn(object, 'mindMapParentId')) return false;

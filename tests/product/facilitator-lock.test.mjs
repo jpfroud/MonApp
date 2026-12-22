@@ -156,7 +156,7 @@ test('ordinary selection locks reject unsupported objects, hidden objects and st
     requestId: randomUUID(), draftScope: f.editorLive.scope, selection: true, observedRevision: before.revision,
     items: [f.rectangle, object].map(({ id }) => ({ objectId: id, expectedLocked: false, locked: true })),
   });
-  for (const object of [frame, child, mindMap, outside]) {
+  for (const object of [frame, mindMap, outside]) {
     assert.equal((await apply(object)).data.code, 'sticky_lock_changed');
   }
   assert.deepEqual(await scene(), before);
@@ -167,6 +167,8 @@ test('ordinary selection locks reject unsupported objects, hidden objects and st
   const restored = await scene();
   assert.equal((await apply(f.note)).data.code, 'sticky_lock_changed');
   assert.deepEqual(await scene(), restored);
+  assert.equal((await apply(child)).status, 201);
+  assert.equal((await scene()).objects.find(({ id }) => id === child.id).locked, true);
 });
 
 test('a shared presentation starting after selection rejects the whole mixed lock batch', async t => {

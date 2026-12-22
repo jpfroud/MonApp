@@ -4,7 +4,7 @@ export const stickyLockBatchLimit = 32;
 
 export function isSelectionLockTarget(object, bounds) {
   return ['sticky', 'text', 'rect', 'ellipse'].includes(object.type)
-    && object.groupId == null && object.frameParentId == null && !Object.hasOwn(object, 'mindMapParentId')
+    && object.groupId == null && !Object.hasOwn(object, 'mindMapParentId')
     && object.prototypeTargetId == null && object.prototypeBranch == null && object.prototypeControl == null
     && object.opacity !== 0 && object.w > 0 && object.h > 0
     && (!bounds || Math.abs(object.x + object.w / 2) <= bounds.width / 2 && Math.abs(object.y + object.h / 2) <= bounds.height / 2);

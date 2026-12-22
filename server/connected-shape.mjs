@@ -9,7 +9,7 @@ const maximumCoordinate = 100_000_000;
 const maximumDimension = 1_000_000;
 
 function isAvailableSource(object) {
-  return !Object.hasOwn(object, 'mindMapParentId') && !object.groupId && !object.frameParentId && !object.locked;
+  return !Object.hasOwn(object, 'mindMapParentId') && !object.groupId && !object.locked;
 }
 
 export function isConnectedShapeSource(object) {

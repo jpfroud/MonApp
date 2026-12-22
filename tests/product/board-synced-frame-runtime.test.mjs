@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import { frameHierarchyLimits } from '../../server/frame-hierarchy.mjs';
 import { account, connectBoard, startServer, temporaryDatabase } from './support.mjs';
 
 const hook = registerHooks({
@@ -240,7 +241,10 @@ test('oversized branches keep their frame shell and distinct preview origins sha
   const branchSizes = [16, 15, 15, 15, 15, 15, 199, 1, 1];
   const branches = roots.map((root, index) => Array.from({ length: branchSizes[index] }, (_, child) =>
     object('sticky', index <= 5 ? 'A'.repeat(8192) : `Note ${child}`, { x: root.x + 10, y: 10, frameParentId: root.id })));
-  const source = await f.importBoard(owner, 'Source des limites', roots.flatMap((root, index) => [root, ...branches[index]]));
+  const full = object('frame', 'Zone pleine', { x: 20_000, y: 0, w: 600, h: 500 });
+  const crowd = Array.from({ length: frameHierarchyLimits.members - 1 }, (_, index) =>
+    object('sticky', `Occupant ${index}`, { x: full.x + 10, y: 10, frameParentId: full.id }));
+  const source = await f.importBoard(owner, 'Source des limites', [...roots.flatMap((root, index) => [root, ...branches[index]]), full, ...crowd]);
   const target = await f.importBoard(owner, 'Cible des limites', []);
   const { data: { draftScope } } = await f.call(owner, boardPath(target));
   const placementOrder = [0, 1, 1, 2, 3, 4, 5, 6, 7, 8];
@@ -269,7 +273,7 @@ test('oversized branches keep their frame shell and distinct preview origins sha
   t.diagnostic(`Aperçus admis ${total} octets sur un budget de ${512 * 1024}`);
 
   const writer = await f.observe(owner, source);
-  const extra = object('sticky', 'Deux-centième descendant', { x: roots[6].x + 10, y: 10, frameParentId: roots[6].id });
+  const extra = object('sticky', 'Descendant de trop', { x: full.x + 10, y: 10, frameParentId: full.id });
   await commit(writer, { kind: 'create', object: extra }, 'frame_hierarchy_limit');
   await unchanged(f, owner, target, result.tag);
 });

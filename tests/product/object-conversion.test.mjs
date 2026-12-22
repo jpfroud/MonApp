@@ -448,7 +448,7 @@ test('workshop restrictions and dependent or specialized shape objects refuse co
   assert.equal((await f.convert(f.editor, intent(before, anchored))).data.code, 'object_conversion_shape_dependencies');
   assert.equal((await f.convert(f.editor, intent(before, diamond))).data.code, 'object_conversion_unavailable');
   assert.equal((await f.convert(f.editor, intent(before, anchored, null, { target: 'text' }))).data.code, 'object_conversion_shape_dependencies');
-  for (const source of [diamond, rotated, child]) {
+  for (const source of [diamond, rotated]) {
     assert.equal((await f.convert(f.editor, intent(before, source, null, { target: 'text' }))).data.code, 'object_conversion_unavailable');
   }
   assert.deepEqual((await f.scene(f.editor)).objects, before.objects);
@@ -467,7 +467,11 @@ test('workshop restrictions and dependent or specialized shape objects refuse co
   assert.equal((await f.scene(f.editor)).revision, after.revision);
   assert.equal((await policy(false, 1)).status, 200);
   await appliedConversion(f, f.editor, undo);
-  assert.deepEqual((await f.scene(f.editor)).objects, before.objects);
+  const restored = await f.scene(f.editor);
+  assert.deepEqual(restored.objects, before.objects);
+  await appliedConversion(f, f.editor, intent(restored, child));
+  const converted = (await f.scene(f.editor)).objects.find(candidate => candidate.id === child.id);
+  assert.deepEqual([converted.type, converted.frameParentId], ['sticky', frame.id]);
 });
 
 test('a sticky becomes a rectangle with exact recovery and snapshots for each older reader', async t => {

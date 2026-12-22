@@ -87,12 +87,12 @@ test('clipboard detaches stale external parents and preserves absent parent fiel
 
 test('clipboard rejects malformed internal frame graphs and dependency cycles before returning any copies', () => {
   const decode = objects => readSelection(transfer(), clipboardText(objects));
-  assert.throws(() => decode([{ ...root, frameParentId: nested.id }, nested]), /lui-même ni à un descendant/u);
-  assert.throws(() => decode([{ ...leaf, frameParentId: unrelated.id }, unrelated]), /cadre parent/u);
+  assert.throws(() => decode([{ ...root, frameParentId: nested.id }, nested]), /dans son propre contenu/u);
+  assert.throws(() => decode([{ ...leaf, frameParentId: unrelated.id }, unrelated]), /zone n’est plus présente/u);
   assert.throws(() => decode([root, root]), /identifiants en double/u);
   const tooDeep = Array.from({ length: 14 }, (_, index) => ({ ...root, id: `level-${index}`,
     frameParentId: index ? `level-${index - 1}` : null }));
-  assert.throws(() => decode(tooDeep), /profondeur/u);
+  assert.throws(() => decode(tooDeep), /niveaux/u);
 
   const first = { ...leaf, type: 'card', id: 'card-a', frameParentId: root.id };
   const second = { ...first, id: 'card-b' };

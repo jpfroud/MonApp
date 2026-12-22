@@ -99,7 +99,7 @@ export function workshopToolsInput(value, includeShapes) {
 }
 
 function isLocalCopySource(object) {
-  return Boolean(object && !object.frameParentId
+  return Boolean(object
     && !object.fromId && !object.toId && !Object.hasOwn(object, 'mindMapParentId') && !object.prototypeTargetId && !object.prototypeBranch
     && object.prototypeControl === undefined && !object.locked);
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { frameHierarchyLimits } from '../../server/frame-hierarchy.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const frame = (id, fields = {}) => ({ id, type: 'frame', x: 0, y: 0, w: 640, h: 400, text: id, ...fields });
@@ -375,8 +376,9 @@ test('a live frame drop batch exchanges 200 members between full branches and re
   const right = frame('right', { x: -300, y: -20, w: 1550, h: 1240 });
   const moving = (parent, x) => Array.from({ length: 100 }, (_, index) =>
     leaf(parent.id + '-moving-' + index, { x, y: 30 + index * 10, w: 24, h: 24, frameParentId: parent.id }));
-  const residents = (parent, x) => Array.from({ length: 99 }, (_, index) => leaf(parent.id + '-resident-' + index, {
-    x: x + index % 5 * 35, y: 40 + Math.floor(index / 5) * 45, w: 24, h: 24, frameParentId: parent.id,
+  const { members: capacity } = frameHierarchyLimits;
+  const residents = (parent, x) => Array.from({ length: capacity - 101 }, (_, index) => leaf(parent.id + '-resident-' + index, {
+    x: x + index % 25 * 7, y: 40 + Math.floor(index / 25) * 45, w: 24, h: 24, frameParentId: parent.id,
   }));
   const leftMoving = moving(left, 955);
   const rightMoving = moving(right, -40);
@@ -393,7 +395,7 @@ test('a live frame drop batch exchanges 200 members between full branches and re
   const command = frameDropBatch(before, draftScope, members, 65, 0);
   assert.equal(command.operations.length, 200);
   const branchSize = (snapshot, parentId) => 1 + snapshot.objects.filter(object => object.frameParentId === parentId).length;
-  assert.deepEqual([branchSize(before, left.id), branchSize(before, right.id)], [200, 200]);
+  assert.deepEqual([branchSize(before, left.id), branchSize(before, right.id)], [capacity, capacity]);
 
   assert.equal(viewer.initialSnapshot.draftScope, undefined);
   viewer.send(command);
@@ -419,7 +421,7 @@ test('a live frame drop batch exchanges 200 members between full branches and re
 
   const exchanged = await f.snapshot();
   assert.equal(exchanged.revision, before.revision + 200);
-  assert.deepEqual([branchSize(exchanged, left.id), branchSize(exchanged, right.id)], [200, 200]);
+  assert.deepEqual([branchSize(exchanged, left.id), branchSize(exchanged, right.id)], [capacity, capacity]);
   const patches = new Map(command.operations.map(({ objectId, patch }) => [objectId, patch]));
   assert.deepEqual(exchanged.objects, before.objects.map(object => ({ ...object, ...patches.get(object.id) })));
 

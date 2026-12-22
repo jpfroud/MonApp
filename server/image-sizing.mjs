@@ -1,7 +1,7 @@
 export const imageSizeBatchType = 'op-batch-image-size';
 
 export function isImageSizeTarget(object) {
-  return object?.type === 'image' && !object.locked && object.opacity !== 0 && object.groupId == null && object.frameParentId == null
+  return object?.type === 'image' && !object.locked && object.opacity !== 0 && object.groupId == null
     && !object.rotation && !object.rotationActive && typeof object.url === 'string'
     && /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/iu.test(object.url) && object.w > 0 && object.h > 0;
 }

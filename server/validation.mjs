@@ -170,7 +170,7 @@ export function operationInput(input, allowStickyBatch = false) {
       if (fields.prototypeBranch != null && fields.prototypeTargetId != null) {
         throw invalid('Une interaction utilise un lien direct ou une condition.');
       }
-      if (assignsFrame && !comparesFrameLayout) throw invalid('Indiquez le cadre et la position actuels avant de modifier le rattachement.');
+      if (assignsFrame && !comparesFrameLayout) throw invalid('Indiquez la zone et la position actuelles avant de modifier le rattachement.');
       const frameLayout = comparesFrameLayout ? frameLayoutComparison(expectedFrameLayout, allowStickyBatch) : undefined;
       if (frameLayout?.textResize && Object.keys(fields).length === 1 && fields.fontSize !== undefined) {
         // A manual size replacing the implicit size, or its guarded inverse.
