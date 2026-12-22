@@ -6,8 +6,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-# Une seule passe à la fois par PR : celle en cours va au bout, et la plus récente remplace celle qui attend.
-# Le dernier commit garde donc toujours sa passe complète. Hors PR, chaque passe a son propre groupe.
+# Une seule passe à la fois par PR : celle en cours va au bout, et une nouvelle remplace celle qui attend.
+# GitHub ne garantit pas l’ordre de deux push très rapprochés : le dernier commit doit avoir sa propre passe, à vérifier avant de conclure.
+# Hors PR, chaque passe a son propre groupe.
 concurrency:
   group: product-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: false
@@ -200,6 +201,16 @@ jobs:
           $null = & ./tests/support/new-oidc-test-cert.ps1 -Directory $fixture
           "MONAPP_OIDC_BROWSER_CERTS=$fixture" | Add-Content -LiteralPath $env:GITHUB_ENV
           "NODE_EXTRA_CA_CERTS=$(Join-Path $fixture 'ca.pem')" | Add-Content -LiteralPath $env:GITHUB_ENV
+      # Le premier miroir Ubuntu des runners descend parfois à 100 ko/s : les 221 Mo de WebKit prendraient 40 minutes.
+      # Téléchargement borné, puis passage au miroir suivant. L’installation reprend les paquets déjà reçus.
+      - name: Bibliothèques du navigateur, sans attendre un miroir trop lent
+        run: |
+          receive() {
+            sudo timeout 60 apt-get update -q || return
+            packages=$(pnpm exec playwright install-deps --dry-run "$MONAPP_BROWSER" | sed -n 's/^  //p')
+            sudo timeout 120 apt-get install -yq --download-only --no-install-recommends $packages
+          }
+          receive || sudo sed -i 1d /etc/apt/apt-mirrors.txt
       - run: pnpm exec playwright install --with-deps "$MONAPP_BROWSER"
       - run: pnpm test:e2e --project "$MONAPP_BROWSER" --shard "$MONAPP_BROWSER_SHARD"
       - if: failure()

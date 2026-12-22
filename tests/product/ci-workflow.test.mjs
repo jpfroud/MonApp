@@ -13,7 +13,7 @@ test('la CI joue toutes les parties des parcours, sous les trois moteurs', () =>
   assert.deepEqual(shards.split(', ').map(Number), Array.from({ length: Number(total) }, (_, index) => index + 1));
 });
 
-test('une passe de CI en cours va au bout, et le dernier commit d’une PR garde la sienne', () => {
+test('les passes d’une même PR partagent une file, et aucune n’annule celle en cours', () => {
   const [, group, cancel] = workflow.match(/^concurrency:\r?\n {2}group: (.+)\r?\n {2}cancel-in-progress: (.+)$/mu);
   assert.equal(group, 'product-${{ github.event.pull_request.number || github.run_id }}');
   assert.equal(cancel, 'false');
