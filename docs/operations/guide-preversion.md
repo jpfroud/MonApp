@@ -154,13 +154,22 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 
 Ils sont dans cette préversion ; leur correction est prévue. Il n’est pas utile de les signaler.
 
-- **Mode privé lancé pendant qu’une personne écrit** : sa note reste commune, et tous peuvent la lire. Attendre que chacun ait fini d’écrire.
-- **Deux personnes dans le même post-it** : la dernière qui termine efface le texte de l’autre, sans message.
-- **Page rechargée pendant une saisie** : le texte en cours de frappe est perdu.
-- **Export PDF ou PowerPoint d’un tableau qui a des zones** : ce qui est hors des zones manque, sans message.
-- **Post-it rangé dans une zone en grille** : il ne se supprime pas.
+**Un contenu se perd ou se montre à tort**
+
+- **Mode privé lancé pendant qu’une personne écrit** : sa note reste commune, et tous peuvent la lire. *En attendant* : que chacun finisse d’écrire avant le lancement.
+- **Deux personnes dans le même post-it** : la dernière qui termine efface le texte de l’autre, sans message. *En attendant* : écrire chacun dans le sien.
+- **Page rechargée pendant une saisie** : le texte en cours de frappe est perdu. *En attendant* : cliquer à côté de l’objet avant de recharger.
+- **Export PDF ou PowerPoint d’un tableau qui a des zones** : ce qui est hors des zones manque, sans message. *En attendant* : exporter en PNG, qui contient tout.
+
+**Une commande est bloquée ou surprend**
+
+- **Post-it rangé dans une zone en grille** : il ne se supprime pas. *En attendant* : dans la barre de la zone, passer en **Disposition libre**, supprimer le post-it, puis revenir en grille.
 - **Tableau de salon dupliqué ou restauré** : il quitte son salon, et ne peut plus y être remis.
-- **Annuler juste après une action** : `Ctrl+Z` peut être ignoré si le réseau est lent. Attendre une seconde, puis recommencer.
+- **Répondre à un commentaire** et **Enregistrer une version** : le clavier n’est pas dans le champ, et ce qu’on tape lance d’autres commandes. *En attendant* : cliquer dans le champ avant de taper.
+- **Versions nommées** : après vingt, on ne peut plus en ajouter.
+- **Pages d’un PDF posées sur le tableau** : `Ctrl+Z` ne les retire pas. *En attendant* : les sélectionner, puis `Suppr`.
+- **Mot de passe oublié** : aucun moyen de revenir dans son compte. *En attendant* : le garder en lieu sûr, ou utiliser le SSO.
+- **Annuler juste après une action** : `Ctrl+Z` peut être ignoré si le réseau est lent. *En attendant* : patienter une seconde, puis recommencer.
 - **Plusieurs objets déplacés avec les flèches** : il faut une annulation par objet.
 - Rare : un menu ouvert juste après l’enregistrement d’un lien se referme tout seul. Le rouvrir.
 - Rare : dans la chronologie d’un tableau de cellules, deux réglages changés coup sur coup empêchent d’enregistrer la vue. Cliquer sur **Suivante** la débloque.

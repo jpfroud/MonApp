@@ -28,6 +28,7 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 | Bascule, deux images sur un même volume | Réussie depuis `856a63a`, `2c14539`, `6133d67`, `b101c3d`, `68d187e`, `55ff74e` et `f547f00`. |
 | Retour à `856a63a` | Conforme au guide avec un vote terminé, un vote ouvert et un mode privé. |
 | Sauvegarde | Réussie avec les deux images. |
+| Solutions d’attente du guide | Essayées sur l’image livrée : post-it d’une grille, champ de réponse, nom d’une version, pages de PDF, vue de chronologie. |
 | Commandes du guide livré | 10 étapes vérifiées, 0 arrêt, contre un vrai conteneur `856a63a`. `oc` et `skopeo` imités. |
 
 **Causes des échecs Firefox et WebKit.** Deux sont des défauts de Canevif, sous WebKit : un menu ouvert juste après l’enregistrement d’un lien se referme (`object-destination:145`), et deux réglages de chronologie donnés d’affilée empêchent d’enregistrer la vue (`table-saved-views:168`). Les autres viennent des parcours (presse-papiers et appui long propres à Chromium, police de la machine, lecture trop tôt, réponses servies par le service worker) ou de la machine d’essai, sans carte graphique ni carte son.
@@ -44,7 +45,7 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 |---|---|---|---|
 | Pas de branche `codex/canevif-essai-f71e6d6` | La créer, comme pour les préversions précédentes | Cette session n’a le droit de pousser que sur `codex/canevif-suite-v3`, qui contient déjà le commit | Créer la branche sur ce commit, à tout moment |
 | Remettre les fichiers au propriétaire dans l’application | Attendre la mise en ligne | GitHub refuse la publication ici, et le guide part des fichiers | Sans objet |
-| Ajouter au guide six défauts, en plus des quatre de l’audit | N’écrire que les quatre | Trois font perdre du texte ou une commande pendant l’essai | Retirer les lignes de « Défauts connus » |
+| Ajouter au guide quatre défauts trouvés dans ce lot, après les dix de l’audit | N’écrire que les dix | Un `Ctrl+Z` ignoré ou une vue bloquée se remarque pendant l’essai | Retirer ces lignes de « Défauts connus » |
 
 ### Reste à faire
 
