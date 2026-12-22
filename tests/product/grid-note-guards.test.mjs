@@ -278,7 +278,7 @@ test('the moves a grid adds stay out of the board and object histories', { timeo
   assert.equal(activity.history[0].revision, deletion.revision - 1, JSON.stringify(activity));
 });
 
-test('two formatted notes removed one after the other leave their grid, and both come back', { timeout: 12_000 }, async t => {
+test('two formatted notes removed one after the other leave their grid, and both come back with their style', { timeout: 15_000 }, async t => {
   const { app, owner, read, call, path, expectOrder } = await gridBoard(t, ids(6).map(id => sticky(id)));
   const board = (await read(owner)).board.id;
   const live = connectBoard(app.url, board, owner.cookie,
@@ -308,8 +308,22 @@ test('two formatted notes removed one after the other leave their grid, and both
       { textFormats: [{ objectId: object.id, format: bold(`Idée ${object.id}`) }], expectedDeletions: [{ objectId: object.id, revision }] });
   }
   await expectOrder(ids(6));
-  const archive = await call(owner, `${path}/native-archive`, 'GET', undefined, { 'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1' });
-  assert.deepEqual(archive.data.textFormats?.map(({ objectId }) => objectId).sort(), ['n1', 'n2'], JSON.stringify(archive.data).slice(0, 300));
+  const formats = async () => {
+    const { data } = await call(owner, `${path}/native-archive`, 'GET', undefined, { 'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1' });
+    return Object.fromEntries(data.textFormats.map(({ objectId, format }) => [objectId, format]));
+  };
+  const styled = { n1: bold('Idée n1'), n2: bold('Idée n2') };
+  assert.deepEqual(await formats(), styled);
+
+  // Retrouvé par l’historique, il revient en fin de grille avec le même style.
+  const { byId: current, revision: seen } = await read(owner);
+  const { revision } = await send('op-batch-remove-with-text-formats', { kind: 'delete', objectId: 'n1' },
+    { expectedScene: { observedRevision: seen, objects: [current.get('n1')], textFormats: [{ objectId: 'n1', format: styled.n1 }], requireRecovery: true } });
+  assert.deepEqual(await formats(), { n2: styled.n2 });
+  const recovered = await call(owner, `${path}/history/${revision}`, 'POST', { operationId: randomUUID(), draftScope });
+  assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
+  await expectOrder(['n2', 'n3', 'n4', 'n5', 'n6', 'n1']);
+  assert.deepEqual(await formats(), styled);
 
   async function send(type, body, details) {
     const operation = { id: randomUUID(), ...body };
