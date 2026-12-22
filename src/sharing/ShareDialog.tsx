@@ -6,6 +6,7 @@ import { Dialog, Icon } from '../ui';
 import { useBoardModule } from '../use-board-module';
 import { roleNames } from './access';
 import { InviteForm } from './InviteForm';
+import type { Invitation } from './invitations';
 import { PeopleList } from './PeopleList';
 import { SingleUseInvitation } from './SingleUseInvitation';
 import { useVisitorLink } from './use-visitor-link';
@@ -70,6 +71,7 @@ export default function ShareDialog(props: ShareDialogProps) {
   const canManageGroups = canShare && Boolean(board.organizationId);
   const [groupModule, groupLoadError] = useBoardModule(canManageGroups, loadBoardGroupGrants);
   const BoardGroupGrants = groupModule?.default;
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [copied, setCopied] = useState<'board' | 'visitor' | null>(null);
   const [copyError, setCopyError] = useState('');
   const openedAsOwner = useRef(canShare);
@@ -99,7 +101,7 @@ export default function ShareDialog(props: ShareDialogProps) {
 
   return <Dialog title="Partager le tableau" icon="share" onClose={close}><div className="share-dialog">
     <p className="dialog-subtitle">{board.name}</p>
-    {canShare ? <InviteForm boardId={board.id} boardName={board.name} accountId={accountId} request={request} directGrants={directGrants} onMembers={onMembers} notify={notify}/>
+    {canShare ? <InviteForm boardId={board.id} boardName={board.name} accountId={accountId} request={request} directGrants={directGrants} invitations={invitations} setInvitations={setInvitations} onMembers={onMembers} notify={notify}/>
       : <p className="share-active-role">Votre rôle <strong>{roleNames[board.role]}</strong></p>}
     {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
     {canShare && <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision}/>}
@@ -109,7 +111,7 @@ export default function ShareDialog(props: ShareDialogProps) {
       <summary>Réglages avancés</summary>
       <div className="share-advanced-content">
         {policy.links && <VisitorLinkSettings visitor={visitor}/>}
-        <SingleUseInvitation boardId={board.id} accountId={accountId} request={request}/>
+        <SingleUseInvitation boardId={board.id} accountId={accountId} request={request} onCancelAll={() => setInvitations([])}/>
         {canManageGroups && (BoardGroupGrants ? <BoardGroupGrants boardId={board.id} accountId={accountId}/>
           : groupLoadError ? <p className="form-error" role="alert">Les accès par groupe n’ont pas pu être chargés.</p>
             : <p className="field-hint" role="status">Chargement des accès par groupe…</p>)}

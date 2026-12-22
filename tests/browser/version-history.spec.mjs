@@ -176,6 +176,57 @@ test('the owner names, renames and deletes versions, and is told what a deletion
   await expect(button(await openVersionHistory(page), 'Enregistrer une version')).toBeDisabled();
 });
 
+test('a version deleted or renamed in another tab leaves the history open on a state that still exists', async ({ page }) => {
+  const { path, complete, save } = await fixture(page, [sticky('Clients', 0, 0), sticky('Délais', 180, 0)]);
+  const kept = await save('Après le tri');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id };
+  const history = await showVersion(page, 'Avant le tri');
+  await versionActions(page, 'Avant le tri').click();
+  await page.getByRole('menuitem', { name: 'Renommer', exact: true }).click();
+  const renaming = page.getByRole('dialog', { name: 'Renommer la version', exact: true });
+  await expect(renaming.getByLabel('Nom de la version')).toHaveValue('Avant le tri');
+
+  // L’autre onglet la supprime : la fenêtre se ferme, le tableau actuel revient, et la frise suit.
+  expect((await page.request.delete(`${path}/versions/${complete.id}`, { headers })).ok()).toBe(true);
+  await expect(renaming).toHaveCount(0);
+  await expect(history.getByText('Cette version n’existe plus.', { exact: true })).toBeVisible();
+  await expect(slider(history)).toHaveAttribute('aria-valuetext', 'Tableau actuel');
+  await expect(button(history, 'Afficher la version Avant le tri')).toHaveCount(0);
+  expect((await page.request.patch(`${path}/versions/${kept.id}`, { headers, data: { name: 'Version finale', expectedName: 'Après le tri' } })).status()).toBe(200);
+  await expect(button(history, 'Afficher la version Version finale')).toBeVisible();
+});
+
+test('two fingers move the view while recovered objects wait to be placed', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Native multi-touch is injected via the Chromium DevTools Protocol.');
+  const { scene } = await fixture(page, [sticky('Clients', 0, 0)]);
+  const history = await showVersion(page, 'Avant le tri');
+  const frozen = history.getByRole('region', { name: 'Canevas de la version', exact: true });
+  await expect(frozen).toHaveAttribute('aria-busy', 'false');
+  await frozen.getByTestId('board-canvas').press('Control+a');
+  await button(history, 'Récupérer').click();
+  await expect(button(page, 'Placer au centre')).toBeVisible();
+
+  const client = await page.context().newCDPSession(page);
+  await client.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  const touch = (type, ...touchPoints) => client.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const zoom = page.locator('.zoom-percent');
+  const [left, right] = [{ x: 520, y: 420, id: 1 }, { x: 640, y: 420, id: 2 }];
+  await touch('touchStart', left);
+  await touch('touchStart', left, right);
+  await touch('touchMove', { ...left, x: 460 }, { ...right, x: 700 });
+  await expect(zoom).toHaveText('200%');
+  await touch('touchEnd');
+  expect((await scene()).objects).toHaveLength(0);
+  await expect(button(page, 'Placer au centre')).toBeVisible();
+
+  // Un seul doigt pose toujours, là où il se lève.
+  await touch('touchStart', left);
+  await touch('touchEnd');
+  await expect.poll(async () => (await scene()).objects.length).toBe(1);
+  await expect(button(page, 'Placer au centre')).toHaveCount(0);
+});
+
 test('an editor has no version command, and a phone keeps every command of the history', async ({ page, browser, baseURL }) => {
   const { board, path, scene } = await fixture(page, [sticky('Clients', 0, 0)], { width: 390, height: 844 });
   const context = await browser.newContext({ baseURL });

@@ -35,6 +35,14 @@ test('the owner hides a step for everyone, from the first image, until it is rev
     await expect(readerPlan.getByText('Réponse 42')).toHaveCount(0);
     await button(readerPlan, 'Tuiles').click();
     await expect(readerPlan.getByText('Réponse 42')).toHaveCount(0);
+    // Un clic y mène, sur le rideau, sans rien sélectionner de ce qu’il cache.
+    await readerPlan.getByRole('button', { name: /^Cadrer / }).last().click();
+    const surface = await reader.getByTestId('board-canvas').boundingBox();
+    await expect.poll(async () => {
+      const box = await curtains(reader).last().boundingBox();
+      return box && box.width > 200 && box.x > surface.x && box.x + box.width < surface.x + surface.width && box.y > surface.y && box.y + box.height < surface.y + surface.height;
+    }).toBe(true);
+    await expect(selectionMenu(reader)).toHaveCount(0);
 
     // Une personne qui arrive après coup voit le rideau, et rien ne trahit son contenu.
     await openPlan(editor, board.id);
@@ -65,6 +73,59 @@ test('the owner hides a step for everyone, from the first image, until it is rev
     await expect((await openBoardSearch(editor)).getByRole('button', { name: /On garde le pilote/u })).toBeVisible();
     expect((await (await owner.request.get(board.path)).json()).objects).toHaveLength(4);
   } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
+test('copies leave out what the plan hides, and an area that hides something cannot be cut', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Lou Animation');
+  const { area, inside, answer } = scene();
+  const beside = { ...inside, id: randomUUID(), text: 'Budget 2027', x: 240 };
+  const board = await plannedBoard(page, [area, inside, beside, answer], [inside]);
+  await board.cover('hide', inside);
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(curtains(page)).toHaveCount(1);
+  const canvas = page.getByTestId('board-canvas');
+  const texts = async () => (await (await page.request.get(board.path)).json()).objects.map(({ text }) => text).sort();
+  const before = ['Budget 2027', 'Décision', 'On garde le pilote', 'Réponse 42'];
+
+  await canvas.press('ControlOrMeta+a');
+  await canvas.press('ControlOrMeta+x');
+  await expect(page.getByText('Le plan masque une partie de la zone. Faites-la révéler avant de la couper.', { exact: true })).toBeVisible();
+  expect(await texts()).toEqual(before);
+  await canvas.press('ControlOrMeta+d');
+  await expect(page.getByText('Zone dupliquée sans le contenu que le plan masque.', { exact: true })).toBeVisible();
+  const twice = ['Budget 2027', 'Budget 2027', 'Décision', 'Décision', 'On garde le pilote', 'Réponse 42', 'Réponse 42'];
+  await expect.poll(texts).toEqual(twice);
+  await expect(curtains(page)).toHaveCount(1);
+
+  await canvas.press('ControlOrMeta+z');
+  await expect.poll(texts).toEqual(before);
+  await canvas.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect.poll(texts).toEqual(twice);
+});
+
+test('a refused curtain replaces the last message of the plan', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    await registerByApi(page, 'Lou Animation');
+    const { answer, question } = scene();
+    const board = await plannedBoard(page, [answer, question], [answer, question]);
+    const plan = await openPlan(page, board.id);
+    await chooseOutlineAction(plan, 'Réponse 42', 'Descendre');
+    await expect(plan.getByRole('listitem')).toContainText(['Question libre', 'Réponse 42']);
+    const message = 'Cette étape a changé. Vérifiez le plan, puis réessayez.';
+    await page.route(/\/presentation-outline\/covers$/u, route => route.fulfill({ status: 409, json: { code: 'presentation_outline_object_changed', message } }), { times: 1 });
+    await button(plan, 'Masquer Réponse 42').click();
+    await expect(plan.getByText(message, { exact: true })).toBeVisible();
+    await expect(curtains(page)).toHaveCount(0);
+    await button(plan, 'Masquer Réponse 42').click();
+    await expect(curtains(page)).toHaveCount(1);
+    await expect(plan.getByText(message, { exact: true })).toHaveCount(0);
+  } finally { await context.close(); }
 });
 
 test('a visitor sees the curtain too, and a read-only link never receives what it hides', async ({ browser }) => {
@@ -103,6 +164,41 @@ test('a visitor sees the curtain too, and a read-only link never receives what i
     await expect(curtains(visitor)).toHaveCount(0);
     await board.cover('hide', area);
     await expect(curtains(visitor)).toHaveCount(1);
+
+    // Le rideau reste sur sa zone à tout zoom : rien ne s’ajoute dessous, de coin à coin, et un post-it se pose juste à côté.
+    const settled = async () => {
+      let last;
+      await expect.poll(async () => {
+        const [former, box] = [last, await curtains(visitor).boundingBox()];
+        last = box;
+        return JSON.stringify(former) === JSON.stringify(box);
+      }).toBe(true);
+      return last;
+    };
+    const natural = await settled();
+    await button(visitor, 'Augmenter le zoom').click();
+    await expect.poll(async () => (await curtains(visitor).boundingBox()).width).toBeGreaterThan(natural.width * 1.1);
+    const covered = await settled();
+    const added = async () => (await (await owner.request.get(board.path)).json()).objects.filter(({ id }) => ![area, inside, answer, question].some(object => object.id === id));
+    const place = async (x, y) => {
+      await button(visitor, 'Post-it').click();
+      await visitor.mouse.click(x, y);
+    };
+    const refusal = visitor.getByText('Rien ne peut être ajouté ici tant que cette étape est masquée.', { exact: true });
+    await place(covered.x + covered.width * .1, covered.y - covered.height * .3);
+    await expect.poll(async () => (await added()).length).toBe(1);
+    await expect(refusal).toHaveCount(0);
+    // Un clic pose le coin du post-it : son centre est à une demi-taille de là.
+    const [{ w, h }] = await added();
+    const zoom = covered.width / area.w;
+    for (const corner of [.06, .94]) {
+      await place(covered.x + covered.width * corner - w * zoom / 2, covered.y + covered.height * corner - h * zoom / 2);
+      await expect(refusal).toBeVisible();
+      await button(visitor, 'Fermer le message').click();
+      await expect(refusal).toHaveCount(0);
+    }
+    expect(await added()).toHaveLength(1);
+
     await board.cover('reveal', area);
     await expect(curtains(visitor)).toHaveCount(0);
   });

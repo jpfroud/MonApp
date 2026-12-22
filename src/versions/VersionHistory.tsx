@@ -6,6 +6,7 @@ import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
 import NavigationBar from '../board-shell/NavigationBar';
 import { defaultBrushPresets } from '../brush-settings';
 import type BoardCanvas from '../Canvas';
+import { errorText } from '../error-text';
 import type { ApiRequest, BoardObject, BoardVersion, BoardView, CameraCommand, Presence, Tool } from '../model';
 import { DeleteVersionDialog, RenameVersionDialog } from './VersionDialogs';
 import VersionTimeline, { versionMoment } from './VersionTimeline';
@@ -38,7 +39,7 @@ interface Props {
   renderDetails: (version: BoardVersion, close: () => void, copy: () => void) => ReactNode;
 }
 
-const errorText = (error: unknown) => error instanceof Error ? error.message : 'La version est momentanément indisponible.';
+const momentarily = 'La version est momentanément indisponible.';
 const unavailable = (error: unknown) => error !== null && typeof error === 'object' && 'status' in error && error.status === 404;
 
 /** Historique plein écran : une frise en bas, la version choisie en lecture seule, et de quoi en reprendre des objets. */
@@ -84,7 +85,7 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
       setVersions([...result.versions].reverse());
       setManage(result.manage === true);
       setListError('');
-    }, error => { if (!controller.signal.aborted) setListError(errorText(error)); });
+    }, error => { if (!controller.signal.aborted) setListError(errorText(error, momentarily)); });
     return () => controller.abort();
   }, [boardId, refresh, reload, request]);
 
@@ -135,7 +136,7 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
         setContent(result);
       }, error => {
         if (controller.signal.aborted) return;
-        setContentError(errorText(error));
+        setContentError(errorText(error, momentarily));
         if (unavailable(error)) setReload(value => value + 1);
       });
     }, 120);
@@ -170,7 +171,7 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
   function recover() {
     if (!loaded) return;
     try { onRecover(recoveredScene(loaded, selected)); }
-    catch (error) { setNotice(errorText(error)); }
+    catch (error) { setNotice(errorText(error, momentarily)); }
   }
 
   // Pendant une lecture, l’état précédent reste en place, estompé ; après un échec, rien ne passe pour la version demandée.

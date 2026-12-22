@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
-import { chooseContextCommand, chooseOutlineAction, grantByApi, openAtStartView, presentationOutlinePanel, registerByApi, setTimerDuration } from './support.mjs';
+import { chooseContextCommand, chooseOutlineAction, grantByApi, openAtStartView, openOutlineActions, presentationOutlinePanel, registerByApi, setTimerDuration } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const bar = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
@@ -53,6 +53,22 @@ test('presenting follows the plan, with its keys, its panel and its hidden steps
   await title.fill('Point de départ');
   await title.press('Enter');
   await shown(page, 'Point de départ');
+
+  // Le menu d’une étape garde ses flèches et son Échap, et reste à l’écran en plein écran.
+  const actions = await openOutlineActions(plan, 'Décision');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  await shown(page, 'Point de départ');
+  await page.keyboard.press('Escape');
+  await expect(actions).toHaveCount(0);
+  await expect(plan).toBeVisible();
+  await expect(bar(page)).toBeVisible();
+  await button(page, 'Plein écran').click();
+  await expect(button(page, 'Quitter le plein écran')).toBeVisible();
+  await chooseOutlineAction(plan, 'Décision', 'Renommer');
+  await plan.getByRole('textbox').press('Escape');
+  await button(page, 'Quitter le plein écran').click();
+  await expect(button(page, 'Plein écran')).toBeVisible();
 
   // Une étape masquée garde sa place ; le texte d’un post-it ne se lit plus nulle part.
   await button(plan, 'Masquer Questions ?').click();

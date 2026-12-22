@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
+import { errorText } from '../error-text';
 import type { ApiRequest, BoardVersion } from '../model';
 import { Dialog } from '../ui';
 
@@ -16,6 +17,7 @@ const versionPath = (boardId: string, id: string) => `/boards/${encodeURICompone
 function useVersionChange({ boardId, accountId, version, request, refused }: Props, done: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(false);
   async function change(method: 'PATCH' | 'DELETE', body?: unknown) {
     if (busy) return;
     setBusy(true);
@@ -24,26 +26,29 @@ function useVersionChange({ boardId, accountId, version, request, refused }: Pro
       await request(versionPath(boardId, version.id), method, body, AbortSignal.timeout(8000), { 'X-MonApp-Account': accountId });
       done();
     } catch (failure) {
-      const message = failure instanceof Error ? failure.message : 'La version est momentanément indisponible.';
+      const message = errorText(failure, 'La version est momentanément indisponible.');
       setError(message);
+      setConflict(typeof failure === 'object' && failure !== null && 'status' in failure && failure.status === 409);
       setBusy(false);
       refused(message);
     }
   }
-  return { busy, error, change };
+  return { busy, error, conflict, change };
 }
 
 export function RenameVersionDialog({ renamed, ...props }: Props & { renamed: () => void }) {
   const { version, close } = props;
-  const { busy, error, change } = useVersionChange(props, renamed);
+  const { busy, error, conflict, change } = useVersionChange(props, renamed);
   const [name, setName] = useState(version.name);
+  // La liste suit les autres onglets : le nom attendu reste celui qu’on a lu en ouvrant, jusqu’à ce qu’un refus signale le nouveau.
+  const [read] = useState(version.name);
   const input = useRef<HTMLInputElement>(null);
   function submit(event: FormEvent) {
     event.preventDefault();
     const next = name.trim();
     if (!next) return;
     if (next === version.name) close();
-    else void change('PATCH', { name: next, expectedName: version.name });
+    else void change('PATCH', { name: next, expectedName: conflict ? version.name : read });
   }
   return <Dialog title="Renommer la version" icon="history" onClose={close} dismissible={!busy} initialFocus={input}>
     <form className="stack-form" onSubmit={submit}>

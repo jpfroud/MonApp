@@ -72,3 +72,23 @@ test('un objet naît sous un cache quand son centre y tombe', () => {
   assert.equal(underCover([area], item('neuf', 'sticky', 380, 250, 80, 80)), false);
   assert.equal(underCover([], away), false);
 });
+
+const step = (type, x, y, w, h) => ({ id: 'step', type, x, y, w, h, text: '' });
+
+test('what would be born invisible is refused, and a larger object around a small curtain is not', () => {
+  const note = step('sticky', 0, 0, 140, 140);
+  assert.equal(underCover([note], { x: -14, y: -14, w: 168, h: 168 }), true);
+  assert.equal(underCover([note], { x: 60, y: 0, w: 140, h: 140 }), true);
+  assert.equal(underCover([note], { x: 80, y: 0, w: 140, h: 140 }), false);
+  assert.equal(underCover([note], { x: -140, y: -80, w: 420, h: 300 }), false);
+  // Un trait à plat ou tracé à rebours se juge sur sa longueur.
+  assert.equal(underCover([note], { x: 20, y: 70, w: 100, h: 0 }), true);
+  assert.equal(underCover([note], { x: 120, y: 70, w: -100, h: 0 }), true);
+  assert.equal(underCover([note], { x: 100, y: 70, w: 400, h: 0 }), false);
+  assert.equal(underCover([], { x: 0, y: 0, w: 10, h: 10 }), false);
+
+  const area = step('frame', 0, 0, 400, 300);
+  assert.equal(underCover([area], { x: 395, y: 295, w: 8, h: 8 }), true);
+  assert.equal(underCover([area], { x: 340, y: 240, w: 100, h: 100 }), true);
+  assert.equal(underCover([area], { x: 380, y: 240, w: 100, h: 100 }), false);
+});

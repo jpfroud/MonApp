@@ -28,7 +28,3 @@ export function invitationMail({ email, boardName, url, message }: { email: stri
     'Ce lien sert une seule fois, dans les 24 heures.'].filter(Boolean).join('\n\n').replaceAll('\n', '\r\n');
   return `mailto:${encodeURIComponent(email).replace('%40', '@')}?subject=${encodeURIComponent(`Invitation au tableau « ${boardName} »`)}&body=${encodeURIComponent(body)}`;
 }
-
-export function errorText(error: unknown, fallback = 'Une erreur est survenue.') {
-  return error instanceof Error ? error.message : fallback;
-}

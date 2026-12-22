@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { errorText } from '../error-text';
 import type { ApiRequest } from '../model';
-import { errorText } from './access';
 
 export type VisitorAccess = 'none' | 'read' | 'contribute';
 export type VisitorLinkHours = 1 | 24 | 168;
@@ -34,8 +34,7 @@ export function linkAccess(link: VisitorLink | null | undefined): VisitorAccess 
   return link ? link.role === 'contribute' ? 'contribute' : 'read' : 'none';
 }
 
-function settingsOf(link: VisitorLink | null): VisitorLinkSettings {
-  if (!link) return defaultSettings;
+function settingsOf(link: VisitorLink): VisitorLinkSettings {
   const hours = Math.round((Date.parse(link.expiresAt) - Date.parse(link.createdAt)) / 3_600_000);
   return { hours: hours === 1 || hours === 168 ? hours : 24, capacity: link.maxSessions ?? 50, noteComments: link.noteComments === true, protect: link.protected === true };
 }
@@ -89,7 +88,8 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
       .then(result => {
         if (current.signal.aborted) return;
         setLink(result.link);
-        setSettings(settingsOf(result.link));
+        // Un lien retiré laisse ses réglages : le suivant ne perd pas la phrase secrète sans qu’on l’ait décoché.
+        if (result.link) setSettings(settingsOf(result.link));
         setAddress(result.link ? knownAddress(accountId, result.link.id) : '');
         setCommentsAvailable(result.noteCommentsAvailable === true);
         setLargeWorkshopAvailable(result.largeWorkshopAvailable === true);
@@ -120,6 +120,8 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     setNotice('');
     if (secret !== null && !acceptsPassphrase(secret)) {
       setFailure(link ? 'La phrase secrète doit compter au moins 12 caractères visibles.' : 'Saisissez d’abord la phrase secrète dans les réglages avancés : au moins 12 caractères visibles.');
+      const advanced = passphrase.current?.closest('details');
+      if (advanced) advanced.open = true;
       passphrase.current?.focus();
       return;
     }

@@ -16,13 +16,13 @@ export type VersionContent = {
   tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[];
 };
 
-/** Contenu d’une version, avec ses mises en forme vérifiées. */
-export async function readVersion(request: ApiRequest, { boardId, accountId, versionId }: { boardId: string; accountId: string; versionId: string },
-  signal: AbortSignal): Promise<VersionContent> {
-  const content = await request<VersionContent>(`/boards/${encodeURIComponent(boardId)}/versions/${encodeURIComponent(versionId)}`, 'GET', undefined, signal, {
-    'X-MonApp-Account': accountId, 'X-MonApp-Version-Text-Formats': '1', 'X-MonApp-Version-Shape-Labels': '1',
-    'X-MonApp-Version-Table-Text-Formats': '1', 'X-MonApp-Version-Table-Text-Links': '1',
-  });
+/** Ce que cette page sait lire d’une version : sans ces en-têtes, le service la rend sans ses mises en forme. */
+export const versionFormatHeaders = {
+  'X-MonApp-Version-Text-Formats': '1', 'X-MonApp-Version-Shape-Labels': '1',
+  'X-MonApp-Version-Table-Text-Formats': '1', 'X-MonApp-Version-Table-Text-Links': '1',
+};
+
+export function withCheckedFormats<Content extends Omit<VersionContent, 'version'>>(content: Content): Content {
   return { ...content,
     ...(content.textFormats !== undefined && {
       textFormats: normalizeNativeRichTextFormats(content.textFormats, content.objects, { shapeLabels: content.shapeLabels === true }),
@@ -31,4 +31,11 @@ export async function readVersion(request: ApiRequest, { boardId, accountId, ver
       tableTextFormats: normalizeNativeTableTextFormats(content.tableTextFormats, content.objects, content.tableFields),
     }),
   };
+}
+
+/** Contenu d’une version, avec ses mises en forme vérifiées. */
+export async function readVersion(request: ApiRequest, { boardId, accountId, versionId }: { boardId: string; accountId: string; versionId: string },
+  signal: AbortSignal): Promise<VersionContent> {
+  return withCheckedFormats(await request<VersionContent>(`/boards/${encodeURIComponent(boardId)}/versions/${encodeURIComponent(versionId)}`,
+    'GET', undefined, signal, { 'X-MonApp-Account': accountId, ...versionFormatHeaders }));
 }

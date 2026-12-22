@@ -12,8 +12,8 @@ export interface ActivityEntry {
   visitorHistoryAction?: 'undo' | 'redo';
 }
 
-/** Une ligne du journal : une action, ou plusieurs modifications de suite du même objet par la même personne. */
-export type ActivityRow = ActivityEntry & { changes: number; recovered: boolean };
+/** Une ligne du journal : une action, ou plusieurs modifications de suite du même objet par la même personne, depuis la révision `since`. */
+export type ActivityRow = ActivityEntry & { changes: number; since: number; recovered: boolean };
 export type ActivityDay = { key: string; label: string; rows: ActivityRow[] };
 
 const actions = { create: 'a ajouté un objet', update: 'a modifié un objet', delete: 'a supprimé un objet' };
@@ -50,8 +50,10 @@ export function activityDays(entries: readonly ActivityEntry[], now = new Date()
       days.push(day);
     }
     const last = day.rows.at(-1);
-    if (last && continues(last, entry, oldest)) last.changes++;
-    else day.rows.push({ ...entry, changes: 1, recovered: recovered.has(entry.revision) });
+    if (last && continues(last, entry, oldest)) {
+      last.changes++;
+      last.since = entry.revision;
+    } else day.rows.push({ ...entry, changes: 1, since: entry.revision, recovered: recovered.has(entry.revision) });
     oldest = date.valueOf();
   }
   return days;

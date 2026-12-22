@@ -48,6 +48,95 @@ test('on a secure instance an address prepares a single-use invitation with its 
   });
 });
 
+test('inviting the same address again replaces the former link, and a pending invitation is cancelled before it is used', async ({ browser }) => {
+  await secureApp(browser, 2, async ([owner, guest]) => {
+    await Promise.all([registerByApi(owner, 'Gaël Propriété'), registerByApi(guest, 'Inès Terrain')]);
+    const boardId = await createBoardByApi(owner, 'Atelier remplacé');
+    const dialog = await openSharing(owner, boardId);
+    const invite = dialog.getByRole('region', { name: 'Inviter des personnes', exact: true });
+    const prepared = invite.getByRole('group', { name: 'Invitations prêtes', exact: true });
+    const mail = prepared.getByRole('link', { name: 'Écrire à ines@example.test', exact: true });
+    const send = async right => {
+      const former = await mail.count() ? await mail.getAttribute('href') : '';
+      await invite.getByLabel('Adresse e-mail').fill('ines@example.test');
+      await invite.getByLabel('Rôle', { exact: true }).selectOption({ label: right });
+      await button(invite, 'Inviter').click();
+      await expect(prepared.getByRole('listitem').getByText(right, { exact: true })).toBeVisible();
+      await expect(mail).not.toHaveAttribute('href', former);
+      return new URL(await mail.getAttribute('href')).searchParams.get('body').match(/https:\S+#invite=[a-f0-9]{64}/u)[0];
+    };
+    const refused = async address => {
+      await guest.goto('about:blank');
+      await guest.goto(address);
+      await expect(guest.getByText('Cette invitation a expiré ou a déjà été utilisée.')).toBeVisible();
+    };
+    const strong = await send('Peut modifier');
+    const weak = await send('Peut voir');
+    await expect(prepared.getByRole('listitem')).toHaveCount(1);
+    await refused(strong);
+
+    await button(prepared, 'Annuler l’invitation de ines@example.test').click();
+    await expect(prepared).toHaveCount(0);
+    await expect(invite.getByLabel('Adresse e-mail')).toBeFocused();
+    await refused(weak);
+
+    // Fenêtre refermée : l’adresse n’est plus connue, les invitations en attente s’annulent ensemble.
+    const forgotten = await send('Peut commenter');
+    await button(dialog, 'Terminé').click();
+    await owner.locator('#share-board').click();
+    await expect(prepared).toHaveCount(0);
+    await dialog.getByText('Réglages avancés', { exact: true }).click();
+    await button(dialog, 'Annuler les invitations en attente').click();
+    await expect(dialog.getByText('1 invitation annulée.', { exact: true })).toBeVisible();
+    await refused(forgotten);
+    await button(dialog, 'Annuler les invitations en attente').click();
+    await expect(dialog.getByText('Aucune invitation en attente.', { exact: true })).toBeVisible();
+  });
+});
+
+test('browsing the rights with the keyboard opens nothing, and a removed link leaves its passphrase required', async ({ browser }) => {
+  await secureApp(browser, 1, async ([owner]) => {
+    await registerByApi(owner, 'Kim Propriété');
+    const boardId = await createBoardByApi(owner, 'Atelier au clavier');
+    const dialog = await openSharing(owner, boardId);
+    const anyone = dialog.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
+    const access = anyone.getByRole('combobox');
+    const address = anyone.getByRole('textbox', { name: 'Lien de lecture seule', exact: true });
+    const link = async () => (await (await owner.request.get(`/api/boards/${boardId}/visitor-link`, {
+      headers: { 'X-MonApp-Account': (await (await owner.request.get('/api/auth/me')).json()).user.id } })).json()).link;
+    await expect(access).toBeEnabled();
+    // Une flèche sur la liste fermée ne fait que préparer le choix, ou ouvre la liste selon le système.
+    await access.focus();
+    await access.press('ArrowDown');
+    await access.press('Escape');
+    await expect(access).toHaveValue('none');
+    await expect(access).toBeFocused();
+    await expect(dialog).toBeVisible();
+    expect(await link()).toBeNull();
+
+    await dialog.getByText('Réglages avancés', { exact: true }).click();
+    const settings = dialog.getByRole('region', { name: 'Réglages du lien visiteur', exact: true });
+    const secret = settings.getByLabel('Phrase secrète', { exact: true });
+    await settings.getByRole('checkbox', { name: 'Protéger par une phrase secrète', exact: true }).check();
+    await secret.fill('Une phrase de recette');
+    await access.selectOption({ label: 'Peut voir' });
+    await expect(address).toHaveValue(/#visiteur=/u);
+    expect((await link()).protected).toBe(true);
+
+    // Le lien retiré, le suivant reste protégé : rouvrir l’accès ne perd pas la phrase secrète en silence.
+    await access.selectOption({ label: 'Aucun accès' });
+    await expect(anyone.getByText('Lien retiré.', { exact: true })).toBeVisible();
+    await expect(anyone.getByText(/Le prochain lien demandera une phrase secrète\.$/u)).toBeVisible();
+    await dialog.getByText('Réglages avancés', { exact: true }).click();
+    await expect(secret).toBeHidden();
+    await access.selectOption({ label: 'Peut voir' });
+    await expect(anyone.getByRole('alert')).toHaveText(/^Saisissez d’abord la phrase secrète/u);
+    await expect(secret).toBeFocused();
+    await expect(access).toHaveValue('none');
+    expect(await link()).toBeNull();
+  });
+});
+
 test('anyone with the link gets nothing by default, then the chosen right until the link is replaced or closed', async ({ browser }) => {
   await secureApp(browser, 2, async ([owner, guest]) => {
     await registerByApi(owner, 'Kim Propriété');

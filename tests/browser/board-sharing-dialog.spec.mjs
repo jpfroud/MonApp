@@ -6,6 +6,9 @@ const sharing = page => page.getByRole('dialog', { name: 'Partager le tableau', 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const accountOf = async page => (await (await page.request.get('/api/auth/me')).json()).user.id;
 
+// Sous WebKit, une réponse tenue par la page ne passe pas devant le service worker.
+test.use({ serviceWorkers: 'block' });
+
 async function openSharing(page, boardId) {
   await page.goto(`/?board=${boardId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
@@ -137,5 +140,41 @@ test('a right changed elsewhere is refused and reported without overwriting it',
     await right.selectOption('commenter');
     await expect(dialog.getByRole('alert')).toHaveText('Cet accès a changé entre-temps. Vérifiez la liste, puis recommencez.');
     await expect(right).toHaveValue('viewer');
+  } finally { await context.close(); }
+});
+
+test('from the library, a right changed elsewhere is read again, then the keyboard applies one right at a time', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const member = await context.newPage();
+    const email = await registerByApi(member, 'Dany Essai');
+    const memberId = await accountOf(member);
+    await registerByApi(page, 'Eden Propriété');
+    const boardId = await createBoardByApi(page, 'Atelier rangé');
+    const path = `/api/boards/${boardId}/share`;
+    expect((await page.request.post(path, { data: { email, role: 'editor' } })).status()).toBe(200);
+    const headers = { 'X-MonApp-Account': await accountOf(page) };
+    const roleOf = async () => (await (await page.request.get(`/api/boards/${boardId}?metadata=1`)).json()).members.find(item => item.userId === memberId).role;
+    await page.goto('/');
+    await button(page, 'Actions de « Atelier rangé »').click();
+    await page.getByRole('menuitem', { name: 'Partager', exact: true }).click();
+    const dialog = sharing(page);
+    const right = dialog.getByRole('combobox', { name: 'Droit de Dany Essai', exact: true });
+    await expect(right).toHaveValue('editor');
+    expect((await page.request.patch(path, { headers, data: { userId: memberId, role: 'viewer', expectedRole: 'editor' } })).status()).toBe(200);
+    await right.selectOption('commenter');
+    await expect(dialog.getByRole('alert')).toHaveText('Cet accès a changé entre-temps. Vérifiez la liste, puis recommencez.');
+    await expect(right).toHaveValue('viewer');
+
+    await right.focus();
+    await right.press('ArrowUp');
+    await expect(dialog.getByText('Entrée pour appliquer', { exact: true })).toBeVisible();
+    await right.press('ArrowUp');
+    await expect(right).toHaveValue('editor');
+    expect(await roleOf()).toBe('viewer');
+    await right.press('Enter');
+    await expect(dialog.getByText('Droit de Dany Essai modifié.', { exact: true })).toBeVisible();
+    await expect(right).toBeFocused();
+    expect(await roleOf()).toBe('editor');
   } finally { await context.close(); }
 });

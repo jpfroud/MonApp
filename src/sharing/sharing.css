@@ -5,6 +5,9 @@
 .share-dialog p { margin: 0; }
 .share-dialog select, .share-invite input, .share-invite textarea, .share-anyone-address input, .share-link-passphrase input { min-height: 38px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: #263d51; font: inherit; font-size: 13px; }
 .share-dialog select { padding: 0 6px; }
+.share-dialog select[aria-disabled='true'] { opacity: .6; cursor: default; }
+.share-access { display: grid; justify-items: end; gap: 2px; }
+.share-access small { color: #45637c; font-size: 11px; }
 .share-invite { display: grid; justify-items: start; gap: 7px; }
 .share-invite > * { max-width: 100%; }
 .share-invite form { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px; }

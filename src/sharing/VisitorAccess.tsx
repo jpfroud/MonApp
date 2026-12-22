@@ -1,5 +1,6 @@
 import { Globe } from 'lucide-react';
 import { useId } from 'react';
+import { AccessSelect } from './AccessSelect';
 import type { VisitorAccess, VisitorLinkCapacity, VisitorLinkHours, VisitorLinkState } from './use-visitor-link';
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
@@ -31,7 +32,7 @@ export function VisitorAccessRow({ visitor, canContribute, unavailable }: { visi
   const { access, link } = visitor;
   const hint = unavailable ?? (visitor.loading ? 'Lecture du lien visiteur…'
     : link === undefined ? 'L’accès par lien n’a pas pu être vérifié.'
-      : link === null ? 'Seules les personnes ci-dessus peuvent ouvrir ce tableau.'
+      : link === null ? `Seules les personnes ci-dessus peuvent ouvrir ce tableau.${visitor.settings.protect ? ' Le prochain lien demandera une phrase secrète.' : ''}`
         : `Sans compte, jusqu’au ${dateFormat.format(new Date(link.expiresAt))}.${access === 'contribute'
           ? ' Les visiteurs ajoutent et modifient des post-it, des textes et des formes simples.' : ''}${link.protected ? ' Phrase secrète demandée.' : ''}`);
   return <section className="share-anyone" aria-labelledby={heading}>
@@ -41,13 +42,12 @@ export function VisitorAccessRow({ visitor, canContribute, unavailable }: { visi
         <h3 id={heading}>Toute autre personne avec le lien</h3>
         <p id={description} className="field-hint" role={unavailable ? 'status' : undefined}>{hint}</p>
       </div>
-      {unavailable ? <span className="access-role">Aucun accès</span> : <select aria-labelledby={heading} aria-describedby={description}
-        value={access} disabled={visitor.loading || visitor.busy || link === undefined}
-        onChange={event => visitor.choose(event.currentTarget.value as VisitorAccess)}>
+      {unavailable ? <span className="access-role">Aucun accès</span> : <AccessSelect<VisitorAccess> aria-labelledby={heading} aria-describedby={description}
+        value={access} busy={visitor.loading || visitor.busy || link === undefined} onChoose={visitor.choose}>
         <option value="none">{accessNames.none}</option>
         <option value="read">{accessNames.read}</option>
         {(canContribute || access === 'contribute') && <option value="contribute">{accessNames.contribute}</option>}
-      </select>}
+      </AccessSelect>}
     </div>
     {access === 'contribute' && !canContribute && <p className="field-hint">La contribution est indisponible sur ce tableau : ce lien ne permet plus d’écrire.</p>}
     {visitor.replacement?.from === 'access' && <ReplacementPrompt visitor={visitor}/>}

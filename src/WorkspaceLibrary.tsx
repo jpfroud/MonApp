@@ -87,6 +87,7 @@ const auditLabels: Record<string, string> = {
   'board.read_grant.revoked': 'Jeton de lecture du tableau révoqué',
   'board.invite.created': 'Invitation au tableau créée',
   'board.invite.redeemed': 'Invitation au tableau utilisée',
+  'board.invite.cancelled': 'Invitation au tableau annulée',
   'board.member.role_changed': 'Accès au tableau modifié',
 };
 const auditDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });

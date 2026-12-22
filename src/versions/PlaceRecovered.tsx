@@ -5,7 +5,7 @@ import type { PlacementBox, PlacementPointer } from '../use-placement-drag';
 
 /**
  * Pose des objets repris d’une version : la silhouette suit le pointeur, un clic sur le tableau les dépose.
- * Au clavier, le bouton les pose au centre de la vue.
+ * Au clavier, le bouton les pose au centre de la vue. Deux doigts déplacent toujours la vue.
  */
 export default function PlaceRecovered({ count, surface, place, cancel }: {
   count: number;
@@ -14,26 +14,41 @@ export default function PlaceRecovered({ count, surface, place, cancel }: {
   cancel: () => void;
 }) {
   const [preview, setPreview] = useState<PlacementBox>();
-  const pressed = useRef<number | null>(null);
+  /** Appui retenu : il posera les objets s’il se relâche seul. */
+  const held = useRef<{ canvas: HTMLCanvasElement; event: PointerEvent } | null>(null);
+  const handingBack = useRef(false);
   const spaceHeld = useRef(false);
-  const onCanvas = (event: Event) => event.target instanceof HTMLCanvasElement && event.target.tabIndex === 0 && Boolean(surface?.contains(event.target));
+  const boardCanvas = ({ target }: Event) => target instanceof HTMLCanvasElement && target.tabIndex === 0 && surface?.contains(target) ? target : null;
 
   const press = useEffectEvent((event: PointerEvent) => {
-    // Un second doigt annule l’appui ; la barre d’espace et le clic du milieu déplacent toujours la vue.
-    if (pressed.current !== null) {
-      pressed.current = null;
+    if (handingBack.current) return;
+    const first = held.current;
+    if (first) {
+      held.current = null;
       setPreview(undefined);
-    } else if (event.isPrimary && event.button === 0 && !spaceHeld.current && onCanvas(event)) pressed.current = event.pointerId;
-    else return;
+      // Le tableau n’a pas vu le premier doigt : il lui est rendu avant le second, et le geste à deux doigts commence.
+      const { pointerId, pointerType, isPrimary, clientX, clientY } = first.event;
+      handingBack.current = true;
+      first.canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId, pointerType, isPrimary, clientX, clientY, buttons: 1, bubbles: true, cancelable: true }));
+      handingBack.current = false;
+      return;
+    }
+    // La barre d’espace et le clic du milieu déplacent toujours la vue.
+    const canvas = event.isPrimary && event.button === 0 && !spaceHeld.current && boardCanvas(event);
+    if (!canvas) return;
+    held.current = { canvas, event };
     event.preventDefault();
     event.stopPropagation();
   });
   const move = useEffectEvent((event: PointerEvent) => {
-    if (event.isPrimary && (pressed.current === null || pressed.current === event.pointerId)) setPreview(event.buttons > 1 ? undefined : place(event, false));
+    const first = held.current;
+    if (first ? first.event.pointerId !== event.pointerId : !event.isPrimary || event.pointerType === 'touch') return;
+    if (first) first.event = event;
+    setPreview(event.buttons > 1 ? undefined : place(event, false));
   });
   const release = useEffectEvent((event: PointerEvent) => {
-    if (pressed.current !== event.pointerId) return;
-    pressed.current = null;
+    if (held.current?.event.pointerId !== event.pointerId) return;
+    held.current = null;
     event.stopPropagation();
     if (event.type === 'pointerup') place(event, true);
     setPreview(undefined);
@@ -59,7 +74,7 @@ export default function PlaceRecovered({ count, surface, place, cancel }: {
     window.addEventListener('keyup', event => key(event), options);
     // La vue vient de bouger : la silhouette ne montrerait plus le bon endroit.
     window.addEventListener('wheel', () => setPreview(undefined), { ...options, passive: true });
-    window.addEventListener('blur', () => { pressed.current = null; spaceHeld.current = false; setPreview(undefined); }, options);
+    window.addEventListener('blur', () => { held.current = null; spaceHeld.current = false; setPreview(undefined); }, options);
     return () => controller.abort();
   }, []);
 

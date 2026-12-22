@@ -135,6 +135,12 @@ function notificationPrincipal(request, user, sessionHash) {
   return principal;
 }
 
+function requireBoardAccount({ accountPins }, userId) {
+  if (accountPins?.length !== 1 || accountPins[0] !== userId) {
+    throw new RequestError(403, 'board_account_changed', 'Rouvrez le tableau avec le compte actif.');
+  }
+}
+
 function requireVisitorCommentAccount(request, userId) {
   const pins = request.headersDistinct['x-monapp-account'];
   if (pins?.length !== 1 || pins[0] !== userId) {
@@ -1780,13 +1786,11 @@ export function createMonAppServer({
           return json(response, 200, { members });
         }
         if (method === 'PATCH' && !itemId) {
-          if (principal.accountPins?.length !== 1 || principal.accountPins[0] !== user.id) {
-            throw new RequestError(403, 'board_account_changed', 'Rouvrez le tableau avec le compte actif.');
-          }
+          requireBoardAccount(principal, user.id);
           const { userId: memberId, role, expectedRole, ...rest } = await readJson(request, false, 1_024);
           requirePrincipalSession(request, principal);
           if (Object.keys(rest).length || !roles.has(role) || !roles.has(expectedRole)) throw invalid('Rôle de partage invalide.');
-          const members = store.changeMemberRole(boardId, user.id, identifier(memberId), role, expectedRole, principal);
+          const members = store.boardSharing.changeRole(boardId, user.id, identifier(memberId), role, expectedRole, principal);
           live.refreshMembers(boardId);
           return json(response, 200, { members });
         }
@@ -1822,6 +1826,15 @@ export function createMonAppServer({
           const expiry = Date.now() + inviteLifetime;
           store.createInvite(boardId, user.id, role, inviteDigest(token), expiry, principal);
           return json(response, 201, { token, expiresAt: new Date(expiry).toISOString() });
+        }
+        if (method === 'DELETE' && !itemId) {
+          const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+          requireBoardAccount(principal, user.id);
+          // Le jeton voyage dans le corps : une adresse se retrouve dans les journaux du proxy.
+          const { token, ...rest } = await readJson(request, true, 256);
+          requirePrincipalSession(request, principal);
+          if (Object.keys(rest).length || token !== undefined && (typeof token !== 'string' || !/^[a-f0-9]{64}$/u.test(token))) throw invalid('Invitation invalide.');
+          return json(response, 200, { cancelled: store.boardSharing.cancelInvites(boardId, user.id, token === undefined ? undefined : inviteDigest(token), principal) });
         }
         break;
       case 'visitor-link': {
@@ -2004,7 +2017,11 @@ export function createMonAppServer({
           identifier(segment(itemId)), objectActivityQuery(url.searchParams), live.nativeObjectEditContextBlocked(boardId)));
       }
       case 'history':
-        if (method === 'GET' && !itemId) return json(response, 200, { history: store.history(boardId, user.id, historyFilter(url.searchParams), organizationMemberPrincipal(request, user, hash)) });
+        if (method === 'GET' && !itemId) {
+          const principal = organizationMemberPrincipal(request, user, hash);
+          if (principal.accountPins) requireBoardAccount(principal, user.id);
+          return json(response, 200, { history: store.history(boardId, user.id, historyFilter(url.searchParams), principal) });
+        }
         if (method === 'POST' && itemId) {
           const input = deletedObjectRestoreInput(segment(itemId), await readJson(request, false, 2048));
           auth.requireSession(request);

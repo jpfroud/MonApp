@@ -17001,7 +17001,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               refresh={() => openObjectActivity(activeObjectActivity.id, true)} back={returnToBoardHistory}/>
           : <div className="panel-body"><button type="button" className="button button-secondary" onClick={returnToBoardHistory}>Journal d’activité</button>
               <p className="panel-empty" role="status">L’activité de cet objet n’est plus disponible.</p></div>)}
-        {panel === 'history' && <ActivityLog boardId={board.id} revision={revision} objects={objects} covers={{ steps: coveredIds, content: coveredSteps.hidden }}
+        {panel === 'history' && <ActivityLog boardId={board.id} accountId={user.id} revision={revision} objects={objects} covered={coveredSteps.hidden}
           describe={objectLabel} request={request} canRecover={canEdit && status === 'live'}
           openObject={id => selectAndCenter(id, 'history')} recoverObject={recoverHistoryObject}/>}
         {panel === 'workshop' && !loggingOut && (BoardWorkshop ? <BoardWorkshop key={`${board.id}/${user.id}`} section={workshopSection} boardId={board.id}

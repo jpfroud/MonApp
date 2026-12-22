@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { errorText } from '../error-text';
 import type { ApiRequest, BoardObject } from '../model';
 import { Avatar, Icon } from '../ui';
 import { readableText } from '../object-text';
@@ -6,15 +7,16 @@ import { activityAction, activityDays, type ActivityEntry, type ActivityRow } fr
 import './activity-log.css';
 
 const time = new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' });
-const errorText = (error: unknown) => error instanceof Error ? error.message : 'Le journal est momentanément indisponible.';
+const unavailable = 'Le journal est momentanément indisponible.';
 
 /** Journal d’activité : qui a fait quoi, quand ; un clic mène à l’objet, une suppression récente se récupère. */
-export default function ActivityLog({ boardId, revision, objects, covers, describe, request, canRecover, openObject, recoverObject }: {
+export default function ActivityLog({ boardId, accountId, revision, objects, covered, describe, request, canRecover, openObject, recoverObject }: {
   boardId: string;
+  accountId: string;
   revision: number;
   objects: readonly BoardObject[];
-  /** Étapes masquées du plan : leur titre et leur contenu ne se lisent pas non plus dans le journal. */
-  covers: { steps: ReadonlySet<string>; content: ReadonlySet<string> };
+  /** Étapes masquées du plan et leur contenu : ils ne se lisent pas non plus dans le journal. */
+  covered: ReadonlySet<string>;
   describe: (object: BoardObject) => string;
   request: ApiRequest;
   canRecover: boolean;
@@ -38,14 +40,15 @@ export default function ActivityLog({ boardId, revision, objects, covers, descri
     let timer: number;
     async function refresh() {
       try {
-        const { history } = await request<{ history: ActivityEntry[] }>(`/boards/${encodeURIComponent(boardId)}/history${deletedOnly ? '?kind=deleted' : ''}`);
+        const { history } = await request<{ history: ActivityEntry[] }>(`/boards/${encodeURIComponent(boardId)}/history${deletedOnly ? '?kind=deleted' : ''}`,
+          'GET', undefined, undefined, { 'X-MonApp-Account': accountId });
         if (active) { setEntries(history); setError(''); }
-      } catch (failure) { if (active) setError(errorText(failure)); }
+      } catch (failure) { if (active) setError(errorText(failure, unavailable)); }
       if (active) timer = window.setTimeout(refresh, 2000);
     }
     void refresh();
     return () => { active = false; window.clearTimeout(timer); };
-  }, [boardId, deletedOnly, request, updateList]);
+  }, [accountId, boardId, deletedOnly, request, updateList]);
 
   async function recover(entry: ActivityEntry) {
     if (!canRecover || pendingRecovery.current) return;
@@ -58,16 +61,15 @@ export default function ActivityLog({ boardId, revision, objects, covers, descri
     const earliest = retries.current.keys().next().value;
     if (retries.current.size > 100 && earliest !== undefined) retries.current.delete(earliest);
     try { await recoverObject(entry, id); setUpdateList(value => value + 1); }
-    catch (failure) { setRecoveryError(errorText(failure)); }
+    catch (failure) { setRecoveryError(errorText(failure, unavailable)); }
     finally { pendingRecovery.current = false; setRecovering(false); }
   }
 
   function subject(row: ActivityRow) {
     const object = lookup.get(row.objectId);
     if (!object) return undefined;
-    if (covers.content.has(object.id)) return { label: 'Contenu masqué' };
-    const title = covers.steps.has(object.id) ? undefined : readableText(object).slice(0, 80);
-    return { label: describe(object), title, open: () => openObject(object.id) };
+    if (covered.has(object.id)) return { label: 'Contenu masqué' };
+    return { label: describe(object), title: readableText(object).slice(0, 80), open: () => openObject(object.id) };
   }
 
   return <div className="panel-body activity-log">
@@ -92,7 +94,7 @@ export default function ActivityLog({ boardId, revision, objects, covers, descri
             {object && <span className="activity-object">{object.label}{object.title && <> · <q>{object.title}</q></>}</span>}
             <small><time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time>{row.changes > 1 && ` · ${row.changes} modifications`} · <span>#{row.revision}</span></small></span>
         </>;
-        return <li key={row.revision} data-revision={row.revision}>
+        return <li key={row.since} data-revision={row.revision}>
           {object?.open ? <button type="button" className="activity-row" title="Aller à l’objet" onClick={object.open}>{content}</button> : <div className="activity-row">{content}</div>}
           {row.recovered ? <span className="activity-recovered"><Icon name="check" size={14}/> Récupéré</span>
             : row.restorable && canRecover && <button className="button button-secondary" type="button" disabled={recovering}
