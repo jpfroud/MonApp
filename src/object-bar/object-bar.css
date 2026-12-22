@@ -226,6 +226,14 @@
   .object-bar__button:not(.object-bar__button--split) + .object-bar__button--split { margin-inline-start: -2px; }
   .tag-picker { width: min(372px, calc(100vw - 20px)); }
   .tag-picker__option, .tag-picker__menu button { min-height: 44px; }
+  /* 16 px : en dessous, l’iPhone agrandit la page à la saisie. */
+  .tag-picker input { height: 46px; padding-inline: 46px; font-size: 16px; }
+  .tag-picker__form--colors input { padding-inline-end: 88px; }
+  .tag-picker__icon, .tag-picker__color, .tag-picker__create { width: 40px; height: 40px; }
+  .tag-picker__color { inset-inline-end: 44px; }
+  .tag-picker__row { grid-template-columns: minmax(0, 1fr) 40px; }
+  .tag-picker__more, .tag-picker__title button { width: 40px; height: 40px; }
+  .tag-picker__icons button { min-height: 40px; }
   .object-bar__size .object-bar__button { min-width: 38px; }
   .object-bar__size-field { height: 40px; }
   .object-bar__choice, .text-format__font { min-height: 44px; }

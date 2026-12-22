@@ -212,6 +212,10 @@ test('au doigt sur un écran étroit, la palette tient dans l’écran', async (
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     await button(page, 'Étiquettes du post-it').tap();
     await field(page, 'Nouvelle étiquette').fill('Terrain');
+    for (const target of [button(page, 'Couleur de l’étiquette : aucune'), button(page, 'Ajouter une icône'), button(page, 'Ajouter l’étiquette')]) {
+      const box = await target.boundingBox();
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(40);
+    }
     await button(page, 'Couleur de l’étiquette : aucune').tap();
     const swatch = button(page.getByRole('group', { name: 'Palette', exact: true }), 'Appliquer la couleur Vert');
     await swatch.scrollIntoViewIfNeeded();
