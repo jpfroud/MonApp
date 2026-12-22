@@ -60,18 +60,21 @@ L’effort d’une session se fixe à sa création. Si un lot se révèle plus d
 
 ## Trois moteurs, comme en CI
 
-La CI joue chaque parcours sous Chromium, Firefox et WebKit, et `CI Success` les exige tous. Avant de pousser, jouer ainsi les parcours touchés, avec les noms de `tests/browser` sans extension, ou `nom:ligne` pour un seul scénario :
+La CI joue chaque parcours sous Chromium, Firefox et WebKit, et `CI Success` les exige tous. Avant de pousser, jouer ainsi les parcours touchés, avec les noms de `tests/browser` sans extension :
 
 ```bash
-BROWSERS=all scripts/agent/browser-suite.sh voting board-options:42
+BROWSERS=all scripts/agent/browser-suite.sh voting board-options:71
 ```
+
+- `nom:ligne` joue un seul scénario : la ligne est exactement celle de son `test(`, telle que la CI l’affiche. Une autre ligne ne joue rien, et la commande le signale par un échec.
 
 - Sans `BROWSERS`, Chromium seul, pour travailler vite. `BROWSERS="firefox webkit"` joue les deux autres.
 - Firefox et WebKit s’installent au premier appel, en moins d’une minute, aux versions de la CI (`scripts/agent/engines.sh`).
 - Le texte est rendu comme en CI (`scripts/agent/fonts.conf`). Le conteneur possède la police Inter et n’ajuste pas les lettres à la grille : sans ce réglage, des écarts d’un ou deux pixels n’apparaissent qu’en CI.
-- `newCDPSession` et l’autorisation `clipboard-read` n’existent que sous Chromium : un parcours qui s’en sert échoue sous les deux autres.
+- Le Chromium préinstallé n’a pas exactement la version de celui de la CI (révision 1243 au lieu de 1254). Firefox et WebKit ont la même. En cas de doute sous Chromium, la CI fait foi.
+- `newCDPSession` n’existe que sous Chromium. L’autorisation `clipboard-write` aussi, et Firefox refuse également `clipboard-read` : un parcours qui s’en sert échoue sous ces moteurs.
 
-**Une seule passe de CI à la fois sur la PR.** Un push pendant une passe attend qu’elle finisse, et un push plus récent prend sa place : un commit intermédiaire peut donc rester sans passe, jamais le dernier. Ne pas relancer une ancienne passe : elle peut prendre la place de celle qui attend. `node scripts/agent/ci-report.mjs [passe] [--causes]` résume une passe et la compare aux cinq précédentes : échecs nouveaux, répétés, disparus.
+**Une seule passe de CI à la fois sur la PR.** Un push pendant une passe attend qu’elle finisse, et un push plus récent prend sa place : un commit intermédiaire peut donc rester sans passe. GitHub ne garantit pas l’ordre de deux push très rapprochés : avant de conclure, vérifier que la passe porte bien sur le dernier commit. Ne pas relancer une ancienne passe : elle peut prendre la place de celle qui attend. `node scripts/agent/ci-report.mjs [passe] [--causes]` résume une passe, dit si le dernier push en attend une autre, et la compare aux cinq précédentes : échecs nouveaux, répétés, disparus.
 
 ## Ce qui coûte
 

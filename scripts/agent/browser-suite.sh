@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Parcours navigateur en parallèle, un serveur et une base par fichier, puis le total et une ligne par échec.
 # scripts/agent/browser-suite.sh [nom…]     noms de tests/browser sans extension ; tous les fichiers sans argument
-# nom:ligne rejoue un seul scénario : plusieurs scénarios d’un même fichier passent ainsi en parallèle.
+# nom:ligne rejoue un seul scénario, à la ligne exacte de son test( : plusieurs scénarios d’un même fichier passent ainsi en parallèle.
 # BROWSERS : moteurs à jouer (chromium), par exemple BROWSERS="firefox webkit" ; BROWSERS=all pour les trois.
 # JOBS : nombre de fichiers simultanés (4). PORT_BASE : premier port (7000).
 # Les journaux restent dans .local/logs/browser : nom.log pour Chromium, nom.firefox.log et nom.webkit.log.
@@ -17,6 +17,7 @@ for browser in $browsers; do
     *) echo "BROWSERS=$BROWSERS : choisir parmi chromium, firefox et webkit, ou all." >&2; exit 1 ;;
   esac
 done
+if [ -z "${browsers// /}" ]; then echo "BROWSERS est vide : choisir parmi chromium, firefox et webkit, ou all." >&2; exit 1; fi
 if [ -n "${others:-}" ]; then location=$(scripts/agent/engines.sh) || exit 1; eval "$location"; fi
 # Certificats jetables : sans eux, les parcours visiteurs, TLS et OIDC se déclarent ignorés.
 if [ -z "${MONAPP_OIDC_BROWSER_CERTS:-}" ]; then certificates=$(scripts/agent/tls-certs.sh) || exit 1; eval "$certificates"; fi
