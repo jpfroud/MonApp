@@ -1,5 +1,6 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent as ReactPointerEvent, type Ref, type RefObject } from 'react';
 import type { CanvasCommentPin, CommentPlace } from '../model';
+import { holdsBoardFocus } from '../typing/typed-keys';
 import type { PlacementPointer } from '../use-placement-drag';
 import { Avatar } from '../ui';
 import CommentPreview from './CommentPreview';
@@ -142,7 +143,7 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
         focusRequest.current = null;
         const active = document.activeElement;
         restoringFocus.current = true;
-        if (!active || active === document.body || active === surface()) button.focus({ preventScroll: true });
+        if (!active || active === document.body || holdsBoardFocus(active)) button.focus({ preventScroll: true });
         restoringFocus.current = false;
       }
     }

@@ -28,13 +28,13 @@ Consigne du propriétaire, 22 décembre 2026 : « arrête de t’arrêter et de 
 Consigne du propriétaire, 22 décembre 2026 au soir : sept sessions en parallèle au plus, pour que des lots se terminent avant la fin du quota au lieu de rester tous ouverts.
 
 - Compter toutes les sous-sessions actives, intégration comprise. Ne pas interrompre celles qui travaillent. Quand l’une se termine, n’en ouvrir une autre que s’il en reste moins de sept, et seulement si elle peut finir avant la pause du quota.
-- Un lot a une heure de fin. À cette heure, ce qui marche est poussé et le reste va dans « Reste à faire » de sa fiche, du plus visible au moins visible.
+- Laisser chaque session aller au bout de son lot, sans heure limite : choix du propriétaire, 22 décembre 2026. Elle pousse chaque tranche dès qu’elle est finie et n’ajoute rien au-delà de sa fiche.
 
 - Une zone par lot, écrite dans la consigne. Hors de sa zone, une session ne fait que le minimum et le dit.
 - `src/App.tsx`, `src/Canvas.tsx` et `server/store.mjs` servent à tous : code nouveau dans ses propres fichiers, simple branchement ici, aucun déplacement ni reformatage.
 - Un seul lot à la fois fait évoluer le schéma SQLite.
 - Un push par tranche complète et vérifiée, après fusion de la branche. Garder les deux intentions en cas de conflit.
-- **Gel** : seulement le temps de choisir le commit d’une préversion. Seuls les lots désignés poussent alors, les autres enregistrent en local jusqu’au message « Dégel ». La préversion se prépare ensuite sur sa branche `codex/canevif-essai-<sha7>`, et la branche commune reste ouverte.
+- **Gel** : seulement le temps de choisir le commit d’une préversion. Seuls les lots désignés poussent alors, les autres enregistrent en local jusqu’au message « Dégel ». La préversion se prépare ensuite sur ce commit, fixé par son étiquette `recette-canevif-<sha7>`, et la branche commune reste ouverte.
 - `docs/plans/current.md`, `docs/project/decisions.md` et le tableau des lots de `tasks.md` ne sont écrits que par la session parente.
 - Surveiller `rate_limit_info` (`get_session`) : si une session passe en dépassement payant (`isUsingOverage`), ralentir et ne pas engager de dépense.
 

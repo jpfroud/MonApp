@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import SettingsBlock from './admin/shared';
 
 type Automation = { version: number; publishedVersion: number; enabled: boolean; draftEnabled: boolean | null };
 type ReviewedVersions = { catalogVersion: number; discoveryVersion: number; scheduleVersion: number };
@@ -221,11 +222,7 @@ function AutomationSettings({ path, request }: Props) {
 }
 
 export default function OrganizationClassificationAutomation(props: Props) {
-  const [visited, setVisited] = useState(false);
-  return <details className="workspace-details organization-classification-automation" onToggle={event => {
-    if (event.currentTarget.open) setVisited(true);
-  }}>
-    <summary>Classification automatique</summary>
-    {visited && <AutomationSettings key={props.path} {...props}/>}
-  </details>;
+  return <SettingsBlock title="Classification automatique" className="organization-classification-automation">
+    <AutomationSettings key={props.path} {...props}/>
+  </SettingsBlock>;
 }

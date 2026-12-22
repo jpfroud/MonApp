@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { contextCommand, createBoardByApi, expectedDownloadFilename, grantByApi, openBoardHistory, openBoardSearch, registerByApi, showObjectProperties, undoReady } from './support.mjs';
+import { armTool, contextCommand, createBoardByApi, expectBoardFocused, expectedDownloadFilename, grantByApi, openBoardHistory, openBoardSearch, registerByApi, showObjectProperties, undoReady } from './support.mjs';
 
 const boardActions = page => page.getByRole('menu', { name: 'Actions du tableau', exact: true });
 const objectActions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -89,7 +89,7 @@ test('object actions put editing first and group or ungroup in one reversible st
     await expect(action(menu, 'Supprimer')).toBeFocused();
     await expect(action(menu, 'Supprimer')).toHaveClass('board-context-menu__danger');
     await editor.keyboard.press('Escape');
-    await expect(canvas).toBeFocused();
+    await expectBoardFocused(editor);
 
     await canvas.press('Control+a');
     await rightAt(canvas, view(), notePoint);
@@ -464,7 +464,7 @@ test('a letter finds and cycles matching context actions without invoking them',
   }
   await page.keyboard.press('Escape');
   await expect(selection).toHaveCount(0);
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   expect(await snapshot(page, boardId)).toEqual(initial);
   expect(writes).toEqual([]);
 });
@@ -596,7 +596,7 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
     const [editorBoard, readerBoard] = await Promise.all([openBoard(page, boardId), openBoard(reader, boardId)]);
     const focusSelection = async ({ canvas, view }) => {
       await canvas.click({ position: await positionAt(canvas, view(), { x: 0, y: 0 }) });
-      await expect(canvas).toBeFocused();
+      await expectBoardFocused(canvas.page());
     };
     const layer = async () => (await snapshot(page, boardId)).objects.find(object => object.id === moved.id).layer;
     const initial = await snapshot(page, boardId);
@@ -616,7 +616,7 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
     await expect.poll(layer).toBeGreaterThan(front.layer);
     await editorBoard.canvas.press('Control+[');
     await expect.poll(layer).toBeLessThan(rear.layer);
-    await expect(editorBoard.canvas).toBeFocused();
+    await expectBoardFocused(page);
     await undoReady(page);
     await editorBoard.canvas.press('Control+z');
     await expect.poll(layer).toBeGreaterThan(front.layer);
@@ -629,7 +629,7 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
     await expect.poll(layer).toBeGreaterThan(front.layer);
     await editorBoard.canvas.press('Control+Shift+ArrowDown');
     await expect.poll(layer).toBeLessThan(rear.layer);
-    await expect(editorBoard.canvas).toBeFocused();
+    await expectBoardFocused(page);
 
     const altGraphWasIgnored = await editorBoard.canvas.evaluate(node => {
       const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, key: ']' });
@@ -975,7 +975,7 @@ test('C respecte la saisie, Échap, la perte du focus et le retrait du droit', a
     const start = await positionAt(canvas, view(), { x: -160, y: 0 });
     const end = await positionAt(canvas, view(), { x: 160, y: 0 });
     const hand = editor.getByRole('button', { name: 'Déplacer la vue (H)', exact: true });
-    await canvas.press('h');
+    await armTool(editor, 'h');
     for (const cancel of ['Escape', 'focus', 'blur', 'viewer']) {
       await canvas.focus();
       await editor.keyboard.down('c');
@@ -1691,7 +1691,7 @@ test('the keyboard opens the background or selected object menu and Escape resto
   await expect(selectionMenu.locator('[role="menuitem"]:focus')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(selectionMenu).toHaveCount(0);
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   expect(await snapshot(page, boardId)).toEqual(before);
   expect(writes).toEqual([]);
 });
@@ -1874,7 +1874,7 @@ test('the owner keeps the object keyboard step after navigating with arrows', as
   await bold.focus();
   await expect(bold).toBeFocused();
   await page.keyboard.press('Alt+Equal');
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   await page.keyboard.press('ArrowRight');
   await expect.poll(async () => (await snapshot(page, boardId)).objects.find(object => object.id === movable.id)?.x).toBe(movable.x + 1);
   await canvas.press('Shift+ArrowUp');

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { armTool, createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const palette = page => page.getByRole('group', { name: 'Ajouter du texte', exact: true });
@@ -83,7 +83,7 @@ test('dragging a text choice previews the zoomed box, commits once and supports 
   const [created] = (await scene()).objects;
   expect(created.x).toBeCloseTo(view.x + (drop.x - bounds.x - bounds.width / 2) / view.zoom - 130, 0);
   expect(created.y).toBeCloseTo(view.y + (drop.y - bounds.y - bounds.height / 2) / view.zoom - 22.5, 0);
-  await canvas.press('t');
+  await armTool(page, 't');
   await canvas.click({ position: { x: 980, y: 480 } });
   await expect(editor(page)).toBeFocused();
   await editor(page).fill('Saisie libre');
@@ -142,7 +142,7 @@ test('escaping, dropping outside or becoming a reader cancels a text palette ges
 test('Ctrl+Alt+H and Ctrl+Alt+T act from the focused text palette', async ({ page }) => {
   const { scene, canvas } = await open(page);
   for (const [key, value] of [['h', 'Priorités'], ['t', 'À faire ensemble']]) {
-    await canvas.press('t');
+    await armTool(page, 't');
     await expect(button(palette(page), 'Titre')).toBeFocused();
     await page.keyboard.press('Control+Alt+' + key);
     await expect(editor(page)).toBeFocused();

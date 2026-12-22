@@ -632,13 +632,23 @@ export type CanvasPlacement = {
   refusal: string;
   create: (origin: Point) => boolean;
 };
+type PlaceOnCanvas<Target> = (target: Target, position: { clientX: number; clientY: number } | undefined, commit: boolean) =>
+  (Point & { width: number; height: number }) | undefined;
+/** Dernier post-it et dernier texte choisis dans leur panneau. */
+export type LastPaletteChoices = { sticky?: StickyGeometry & { color: string }; text?: 'heading' | 'paragraph' };
 export type CanvasPlacementSurface = {
-  place: (target: CanvasPlacement, position: { clientX: number; clientY: number } | undefined, commit: boolean) =>
-    (Point & { width: number; height: number }) | undefined;
+  place: PlaceOnCanvas<CanvasPlacement>;
+  /** Un post-it ou un texte, sans passer par son panneau. */
+  placeSticky: PlaceOnCanvas<NonNullable<LastPaletteChoices['sticky']>>;
+  placeText: PlaceOnCanvas<NonNullable<LastPaletteChoices['text']>>;
+  /** Téléphone : pose la note au centre, s’en approche et ouvre le clavier dans le geste même. */
+  writeSticky: (choice: NonNullable<LastPaletteChoices['sticky']>) => void;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
   /** Rectangle de l’objet sur le tableau, liaison comprise. */
   bounds: (id: string) => NonNullable<CameraCommand['bounds']> | undefined;
+  /** Écrit cette touche dans l’objet sélectionné ; faux si elle n’est pas un caractère ou si rien ne peut la recevoir. */
+  write: (event: KeyboardEvent) => boolean;
 };
 
 export interface CanvasProps {
@@ -807,6 +817,9 @@ export interface CanvasProps {
   toolPanelFooter?: ReactNode;
   onToolPanelClose?: (restoreFocus?: boolean) => void;
   placement?: Ref<CanvasPlacementSurface>;
+  onPaletteChoice?: (choice: LastPaletteChoices) => void;
+  /** Annuler demandé dans un texte ouvert où rien n’a changé : revient sur le geste d’avant. */
+  onUndo?: () => void;
   onToggleStickyLock?: () => void;
   onFacilitatorLock?: () => void;
   onNavigateToObject?: (objectId: string, scoped?: { announcement?: string }) => void | boolean;
