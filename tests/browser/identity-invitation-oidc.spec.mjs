@@ -9,7 +9,7 @@ import { organizationSsoPolicySchema } from '../../server/organization-sso-polic
 import { organizationSsoProfileFingerprint } from '../../server/organization-sso-proof.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
-import { armTool } from './support.mjs';
+import { armTool, showObjectProperties } from './support.mjs';
 import { showHome } from './home-support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -399,8 +399,8 @@ test('protected organization and board invitations resume once through real loop
       const canvas = boardPage.getByTestId('board-canvas');
       await canvas.press('Control+k');
       const palette = boardPage.getByRole('dialog', { name: 'Actions', exact: true });
-      await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill('Grille');
-      await palette.getByRole('button', { name: 'Grille', exact: true }).click();
+      await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill('Tableau');
+      await palette.getByRole('button', { name: 'Tableau', exact: true }).click();
       await canvas.click({ position: { x: 290, y: 170 } });
       let tableId;
       await expect.poll(async () => {
@@ -410,6 +410,7 @@ test('protected organization and board invitations resume once through real loop
         return Boolean(tableId);
       }).toBe(true);
       await boardPage.goto(origin + '/?board=' + board.id + '#object=' + tableId);
+      await showObjectProperties(boardPage);
       const panel = boardPage.getByRole('region', { name: 'Données du tableau', exact: true });
       const summary = panel.getByText('Vues sur cet appareil', { exact: true });
       const viewName = 'Vue vérifiée ' + randomUUID();
@@ -424,6 +425,7 @@ test('protected organization and board invitations resume once through real loop
       await panel.getByRole('button', { name: 'Enregistrer la vue actuelle', exact: true }).click();
       await expect(panel.getByRole('status').filter({ hasText: 'Vue enregistrée.' })).toBeVisible();
       await boardPage.reload();
+      await showObjectProperties(boardPage);
       await summary.click();
       const saved = panel.getByRole('combobox', { name: 'Vue enregistrée', exact: true });
       await expect(saved.locator('option').filter({ hasText: viewName })).toHaveCount(1);

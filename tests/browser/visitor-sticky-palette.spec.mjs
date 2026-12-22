@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { contextCommand, createBoardByApi, registerByApi, replaceThroughMember } from './support.mjs';
+import { contextCommand, createBoardByApi, registerByApi, replaceThroughMember, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -82,8 +82,8 @@ async function dragColor(guest, palette, target, label = 'Post-it Rose') {
 test('a guest drags one square colored note, types immediately and the member sees its content', async ({ browser }) => {
   await visit(browser, 'contribute', false, async ({ guest, canvas, scene, palette, writes, field }) => {
     await canvas.press('n');
-    await expect(button(palette, 'Post-it Menthe')).toBeFocused();
-    await expect(palette.getByRole('button', { name: /^Post-it /u })).toHaveCount(8);
+    await expect(button(palette, 'Post-it Jaune')).toBeFocused();
+    await expect(palette.getByRole('button', { name: /^Post-it /u })).toHaveCount(12);
     await expect(button(palette, 'Plus de couleurs')).toBeVisible();
     await expect(button(palette, 'Rond')).toBeVisible();
     await button(palette, 'Carré').click();
@@ -110,7 +110,7 @@ test('a guest drags one square colored note, types immediately and the member se
     await field.press('Escape');
     await expect.poll(async () => (await scene()).objects).toHaveLength(2);
     const next = (await scene()).objects.find(item => !item.text);
-    expect(next).toMatchObject({ type: 'sticky', w: 188, h: 160 });
+    expect(next).toMatchObject({ type: 'sticky', w: 160, h: 160 });
     expect(next.color).not.toBe('#b7e5f4');
   });
 });
@@ -121,8 +121,8 @@ test('expanded and custom guest note colors preserve the active field, refuse ob
     const more = button(palette, 'Plus de couleurs');
     await more.press('Enter');
     const extra = palette.getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
-    await expect(extra.getByRole('button', { name: /^Post-it /u })).toHaveCount(16);
-    await expect(button(extra, 'Post-it Jaune')).toBeFocused();
+    await expect(extra.getByRole('button', { name: /^Post-it /u })).toHaveCount(13);
+    await expect(button(extra, 'Post-it Menthe')).toBeFocused();
     const colorChoice = button(extra, 'Post-it Glacier');
     await colorChoice.press('Escape');
     await expect(more).toBeFocused();
@@ -357,10 +357,10 @@ test('a guest chooses additional colors and a custom swatch with touch', async (
     const box = await palette.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
-    await button(extra, 'Post-it Turquoise').tap();
+    await button(extra, 'Post-it Framboise').tap();
     await expect(field).toBeFocused();
     await field.press('Escape');
-    await expect.poll(async () => (await scene()).objects[0].color).toBe('#9eddd7');
+    await expect.poll(async () => (await scene()).objects[0].color).toBe('#efa9c4');
     await expect(button(guest, 'Annuler')).toBeEnabled();
     const trigger = button(guest, 'Couleur du post-it');
     await trigger.tap();
@@ -401,7 +401,7 @@ test('guest text colors use the shared palette and keep field-level history and 
     await expect(picker.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(8);
     await more.press('Enter');
     const extra = picker.getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
-    await expect(extra.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(16);
+    await expect(extra.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(17);
     await expect(button(extra, 'Appliquer la couleur Jaune')).toBeFocused();
     await button(extra, 'Appliquer la couleur Iris').press('Enter');
     await expect.poll(async () => (await scene()).objects[0].textColor).toBe('#b7c2ef');
@@ -494,7 +494,7 @@ test('guest text colors use the shared palette and keep field-level history and 
 test('a guest confirms a visual text color with touch without storing a palette', async ({ browser }) => {
   await visit(browser, 'contribute', true, async ({ guest, scene, palette, writes, paletteRequests, field }) => {
     await button(guest, 'Post-it').tap();
-    await button(palette, 'Post-it Menthe').tap();
+    await button(palette, 'Post-it Jaune').tap();
     await expect(field).toBeFocused();
     await field.press('Escape');
     await expect(button(guest, 'Annuler')).toBeEnabled();
@@ -544,7 +544,7 @@ test('a guest sets the complete autonomous text style from the context menu and 
     await canvas.click({ button: 'right', position: { x: width / 2 + text.x + 35, y: height / 2 + text.y + 20 } });
     const menu = guest.getByRole('menu', { name: 'Actions du texte autonome', exact: true });
     await expect(menu.getByRole('menuitem')).toHaveText(['Format du texte']);
-    await (await contextCommand(menu, 'Modifier le texte')).press('Enter');
+    await (await contextCommand(menu, 'Format du texte')).press('Enter');
     const format = button(guest, 'Format du texte autonome');
     const panel = guest.getByRole('group', { name: 'Format du texte', exact: true });
     const size = panel.getByRole('spinbutton', { name: 'Taille du texte' });
@@ -690,19 +690,20 @@ test('a guest can dismiss the palette, tap a color on a phone and cannot complet
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
     const tools = await guest.getByRole('toolbar', { name: 'Outils de contribution' }).boundingBox();
     expect(bounds.y).toBeGreaterThanOrEqual(tools.y + tools.height);
-    await button(palette, 'Post-it Menthe').press('Escape');
+    await button(palette, 'Post-it Jaune').press('Escape');
     await expect(canvas).toBeFocused();
     expect(writes).toHaveLength(0);
     await button(guest, 'Post-it').tap();
-    await button(palette, 'Post-it Sable').tap();
+    await button(palette, 'Post-it Abricot').tap();
     await expect(field).toBeFocused();
     await field.press('Escape');
     await expect.poll(async () => (await scene()).objects).toMatchObject([
-      { type: 'sticky', color: '#f9e1a9', x: -94, y: -80, w: 188, h: 160 },
+      { type: 'sticky', color: '#ffc89b', x: -80, y: -80, w: 160, h: 160 },
     ]);
     await button(guest, 'Post-it').tap();
     const area = await canvas.boundingBox();
-    await dragColor(guest, palette, { x: area.x + area.width / 2, y: area.y + Math.floor(area.height * 0.65) });
+    // Sous le panneau, qui couvre le milieu d’un téléphone.
+    await dragColor(guest, palette, { x: area.x + area.width / 2, y: area.y + Math.floor(area.height * 0.85) });
     const before = await scene();
     const count = writes.length;
     expect((await revoke()).status()).toBe(200);
@@ -767,13 +768,13 @@ test('a guest palette reuses a confirmed size for keyboard and canvas creation',
       await expect(button(guest, 'Annuler')).toBeDisabled();
     } finally { receipt.resolve(); }
     await expect(button(guest, 'Annuler')).toBeEnabled();
-    await button(palette, 'Post-it Menthe').press('ArrowRight');
-    await expect(button(palette, 'Post-it Sable')).toBeFocused();
+    await button(palette, 'Post-it Jaune').press('ArrowRight');
+    await expect(button(palette, 'Post-it Abricot')).toBeFocused();
     await guest.keyboard.press('Enter');
     await expect(field).toBeFocused();
     await field.press('Escape');
     await expect.poll(async () => (await scene()).objects).toMatchObject([
-      { w: 232, h: 126 }, { w: 232, h: 126, x: -116, y: -63, color: '#f9e1a9' },
+      { w: 232, h: 126 }, { w: 232, h: 126, x: -116, y: -63, color: '#ffc89b' },
     ]);
     await button(guest, 'Post-it').click();
     await expect(palette).toBeVisible();
@@ -801,7 +802,7 @@ test('visitor tools and note actions each stay on one row at common phone widths
       await button(tools, 'Sélection').tap();
     }
     await button(tools, 'Post-it').tap();
-    await button(palette, 'Post-it Menthe').tap();
+    await button(palette, 'Post-it Jaune').tap();
     await expect(field).toBeFocused();
     await field.fill('Réserver une salle');
     await field.press('Control+Enter');
@@ -855,18 +856,18 @@ for (const locked of [false, true]) test(locked
       const objects = (await scene()).objects;
       expect(objects.find(item => item.id === area.id)).toEqual(area);
       const note = objects.find(item => item.type === 'sticky');
-      expect(note).toMatchObject({ color: '#cbdcfa', w: 188, h: 160 });
+      expect(note).toMatchObject({ color: '#cbdcfa', w: 160, h: 160 });
       expect(note.frameParentId).toBeUndefined();
     }
   }, async (owner, path, scene) => {
     await owner.goto('/?board=' + path.split('/').at(-1));
     await expect(owner.locator('#connection-status')).toContainText('En direct');
-    await button(owner, 'Ajouter').click();
-    await owner.getByRole('menuitem', { name: 'Zone en grille', exact: true }).click();
+    await button(owner, 'Tableaux et zones').click();
+    await button(owner.locator('#tables-panel'), 'Zone en grille').click();
     const grid = async () => (await scene()).objects.find(item => item.gridArea);
     await expect.poll(grid).toMatchObject({ gridArea: { noteIds: [] } });
     if (locked) {
-      await owner.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
+      await (await showObjectProperties(owner)).getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
       await expect.poll(grid).toMatchObject({ locked: true });
     }
   });
@@ -898,11 +899,11 @@ test('a guest round note keeps its confirmed geometry for the palette and double
     await expect(button(guest, 'Annuler')).toBeEnabled();
     await canvas.press('n');
     await expect(button(palette, 'Rond')).toHaveAttribute('aria-pressed', 'true');
-    await button(palette, 'Post-it Sable').press('Enter');
+    await button(palette, 'Post-it Abricot').press('Enter');
     await expect(field).toBeFocused();
     await field.press('Escape');
     await expect.poll(async () => (await scene()).objects).toMatchObject([
-      size, { ...size, color: '#f9e1a9', x: -114, y: -62 },
+      size, { ...size, color: '#ffc89b', x: -114, y: -62 },
     ]);
     await canvas.dblclick({ position: { x: 875, y: 170 } });
     await expect(field).toBeFocused();
@@ -912,7 +913,7 @@ test('a guest round note keeps its confirmed geometry for the palette and double
     await guest.reload();
     await button(guest, 'Post-it').click();
     await expect(button(palette, 'Rond')).toBeVisible();
-    await expect(button(palette, 'Rectangle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(palette, 'Carré')).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
@@ -934,7 +935,7 @@ test('a guest can draw a round note, undo and redo it without changing the saved
     await button(guest, 'Rétablir').click();
     await expect.poll(async () => (await scene()).objects).toMatchObject([note]);
     await button(guest, 'Post-it').click();
-    await expect(button(palette, 'Rectangle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(palette, 'Carré')).toHaveAttribute('aria-pressed', 'true');
     await button(palette, 'Rond').click();
     await canvas.click({ position: { x: 840, y: 180 } });
     await expect(field).toBeFocused();
@@ -972,7 +973,7 @@ test('a guest loses the round option during a drag and can still use the legacy 
     await guest.mouse.up();
     expect(writes).toHaveLength(0);
     await button(palette, 'Carré').click();
-    await button(palette, 'Post-it Menthe').click();
+    await button(palette, 'Post-it Jaune').click();
     await expect(field).toBeFocused();
     await field.press('Escape');
     await expect.poll(async () => (await scene()).objects).toHaveLength(2);
@@ -995,7 +996,7 @@ test('a round resize confirmed without the option is remembered when it returns 
     await canvas.press('n');
     await expect(palette).toBeVisible();
     await expect(button(palette, 'Rond')).toHaveCount(0);
-    await button(palette, 'Post-it Menthe').press('Escape');
+    await button(palette, 'Post-it Jaune').press('Escape');
     await canvas.click();
     await button(guest, 'Taille du post-it').click();
     const form = guest.getByRole('form', { name: 'Dimensions du post-it', exact: true });
@@ -1013,7 +1014,7 @@ test('a round resize confirmed without the option is remembered when it returns 
     await member.getByTestId('board-canvas').dblclick({ position: { x: 450, y: 165 } });
     await expect(button(palette, 'Rond')).toBeVisible();
     await expect.soft(button(palette, 'Rond')).toHaveAttribute('aria-pressed', 'true');
-    await button(palette, 'Post-it Menthe').press('Escape');
+    await button(palette, 'Post-it Jaune').press('Escape');
     await canvas.dblclick({ position: { x: 913, y: 205 } });
     await expect(field).toBeFocused();
     await field.press('Escape');
@@ -1025,12 +1026,12 @@ for (const format of ['Carré', 'Rond']) test('losing round notes preserves keyb
   await visitWithMember(browser, async ({ guest, canvas, palette, member, writes }) => {
     await canvas.press('n');
     await button(palette, format).press('Enter');
-    if (format === 'Carré') await button(palette, 'Post-it Menthe').press('ArrowRight');
-    const focused = button(palette, format === 'Carré' ? 'Post-it Sable' : 'Post-it Menthe');
+    if (format === 'Carré') await button(palette, 'Post-it Jaune').press('ArrowRight');
+    const focused = button(palette, format === 'Carré' ? 'Post-it Abricot' : 'Post-it Jaune');
     await guest.route('**/api/visitors/board*', withoutRoundNotes);
     await member.getByTestId('board-canvas').dblclick({ position: { x: 140, y: 165 } });
     await expect(button(palette, 'Rond')).toHaveCount(0);
-    await expect.soft(button(palette, format === 'Carré' ? 'Carré' : 'Rectangle')).toHaveAttribute('aria-pressed', 'true');
+    await expect.soft(button(palette, 'Carré')).toHaveAttribute('aria-pressed', 'true');
     await expect(focused).toBeFocused();
     await guest.keyboard.press('Escape');
     await expect(palette).toHaveCount(0);
@@ -1079,7 +1080,7 @@ test('guest note size presets preserve outline, coordinates, history and confirm
     await expect(button(guest, 'Annuler')).toBeEnabled();
     await canvas.press('n');
     await expect(button(palette, 'Rond')).toHaveAttribute('aria-pressed', 'true');
-    await button(palette, 'Post-it Sable').press('Enter');
+    await button(palette, 'Post-it Abricot').press('Enter');
     await field.press('Escape');
     await expect.poll(async () => (await scene()).objects.at(1)).toMatchObject({ shape: 'ellipse', w: 160, h: 160 });
   });
@@ -1089,7 +1090,7 @@ test('guest note size presets and text resizing are available with touch and pre
   await visit(browser, 'contribute', true, async ({ guest, scene, palette, writes, field }) => {
     const tools = guest.getByRole('toolbar', { name: 'Outils de contribution' });
     await button(tools, 'Post-it').tap();
-    await button(palette, 'Post-it Menthe').tap();
+    await button(palette, 'Post-it Jaune').tap();
     await field.fill('Texte à dimensionner');
     await field.press('Control+Enter');
     await expect(button(guest, 'Annuler')).toBeEnabled();
@@ -1098,7 +1099,7 @@ test('guest note size presets and text resizing are available with touch and pre
     const form = guest.getByRole('form', { name: 'Dimensions du post-it', exact: true });
     await size.tap();
     await button(form, 'Petit').tap();
-    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ w: 141, h: 120 });
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ w: 120, h: 120 });
     await expect(button(guest, 'Annuler')).toBeEnabled();
     const format = button(guest, 'Format du texte du post-it');
     const panel = guest.getByRole('group', { name: 'Format du texte', exact: true });
@@ -1128,7 +1129,7 @@ test('guest note size presets and text resizing are available with touch and pre
     await auto.press('Escape');
     await expect(format).toBeFocused();
     await button(guest, 'Annuler').tap();
-    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ w: 141, h: 120, fontSize: increased - 2, color: note.color, text: note.text });
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ w: 120, h: 120, fontSize: increased - 2, color: note.color, text: note.text });
   });
 });
 
@@ -1154,12 +1155,12 @@ test('guest note size presets reject stale geometry from a concurrent member and
         const message = JSON.parse(data);
         if (message.type !== 'snapshot') return;
         socket.send(JSON.stringify({ type: 'op', draftScope: message.draftScope,
-          op: { id: crypto.randomUUID(), kind: 'update', objectId: id, patch: { w: 282, h: 240 } } }));
+          op: { id: crypto.randomUUID(), kind: 'update', objectId: id, patch: { w: 240, h: 240 } } }));
         resolve();
       }, { once: false });
       window.canevifPresetMember = socket;
     }), { path, account: user.id, id: note.id });
-    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ w: 282, h: 240 });
+    await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ w: 240, h: 240 });
     await guest.bringToFront();
     await expect(button(form, 'Grand')).toHaveAttribute('aria-pressed', 'true');
     const count = writes.length;
@@ -1168,7 +1169,7 @@ test('guest note size presets reject stale geometry from a concurrent member and
     expect(writes).toHaveLength(count);
     await button(form, 'Petit').press('Escape');
     await size.press('Enter');
-    await expect(form.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('282');
+    await expect(form.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('240');
     // Older servers omit these independent contribution capabilities. No fallback write is allowed.
     const oldCapabilities = async route => {
       const response = await route.fetch();

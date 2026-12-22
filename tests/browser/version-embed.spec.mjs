@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { openBoardHistory, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { openBoardHistory, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_EMBED_BROWSER_CERTS ?? process.env.MONAPP_OIDC_BROWSER_CERTS;
 const address = '127.0.0.1';
@@ -188,7 +188,7 @@ test('a frozen publication can be framed only by its chosen HTTPS site and close
     await owner.bringToFront();
     await owner.goto(`/?board=${board.id}#object=${shape.id}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
-    const properties = owner.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const properties = await showObjectProperties(owner);
     const field = properties.getByRole('textbox', { name: 'Texte', exact: true });
     await field.fill(privateLive);
     await field.blur();
@@ -386,7 +386,7 @@ test('a live board embed refreshes through its authorized HTTPS parent and remov
     await viewer.bringToFront();
 
     await button(dialog, 'Fermer').click();
-    const props = owner.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const props = await showObjectProperties(owner);
     const text = props.getByRole('textbox', { name: 'Texte', exact: true });
     await text.fill(amended);
     await text.blur();

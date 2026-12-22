@@ -532,8 +532,12 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
           pending.roundCreation = true;
         }
         object = { ...bounds, type, text: text ?? '', ...(color && { color }), ...(shape === 'ellipse' && { shape }) };
-      } else if (type === 'text') object = { ...bounds, type, text: text ?? '' };
-      else if ((type === 'rect' || type === 'ellipse') && stroke && fill) object = { ...bounds, type, stroke, fill, shape };
+      } else if (type === 'text') {
+        // Un visiteur ne peut pas agrandir un texte et le cadre ne suit pas sa saisie : garder la place de deux lignes.
+        object = { ...bounds, h: Math.max(h, 74), type, text: text ?? '' };
+      }
+      // Le serveur attend un fond avec son opacité, y compris pour le blanc opaque par défaut.
+      else if ((type === 'rect' || type === 'ellipse') && stroke && fill) object = { ...bounds, type, stroke, fill: fill.length === 7 ? `${fill}ff` : fill, shape };
       else if (type === 'pen' && points?.length && color && strokeWidth === 2.5) object = { ...bounds, type, points, color, strokeWidth };
       else return false;
       pending.creation = { operationId: operation.id };

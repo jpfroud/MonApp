@@ -410,7 +410,7 @@ test('a guest removes and restores a painted sticky, and a member can recover it
     expect((await f.boardSnapshot()).revision).toBe(initial.revision);
 
     const menu = await openMenu(writer, f.first);
-    await expect(await contextCommand(menu, 'Commentaire')).toBeVisible();
+    await expect(await contextCommand(menu, 'Commenter la note')).toBeVisible();
     const deletion = commandResponse(writer, command => command.kind === 'delete');
     await menu.getByRole('menuitem', { name: deleteLabel, exact: true }).click();
     const removed = await expectRemoval(await deletion, f.first, generation, initial.revision);

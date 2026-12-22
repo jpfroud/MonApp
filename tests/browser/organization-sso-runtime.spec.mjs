@@ -9,6 +9,8 @@ import { prepareOrganizationSsoSnapshot } from '../../scripts/prepare-organizati
 import { createMonAppServer } from '../../server/index.mjs';
 import { connectBoard, request, temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
+import { chooseAccountCommand } from './home-support.mjs';
+import { armTool } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 
@@ -122,7 +124,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
 
     const linking = await seed.newPage();
     await linking.goto('/');
-    await linking.getByRole('button', { name: 'Associer une identité d’organisation', exact: true }).click();
+    await chooseAccountCommand(linking, 'Associer une identité d’organisation');
     const linkForm = linking.getByRole('dialog', { name: 'Associer une identité d’organisation', exact: true });
     await linkForm.getByLabel('Mot de passe actuel').fill(credentials.password);
     await linkForm.getByRole('button', { name: 'Associer mon identité', exact: true }).click();
@@ -216,7 +218,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
 
     const note = page.getByRole('button', { name: 'Post-it (N)', exact: true });
     await expect(note).toBeEnabled();
-    await note.click();
+    await armTool(page, 'n');
     await canvas.click({ position: { x: 350, y: 230 } });
     const text = page.getByTestId('canvas-text-editor');
     await text.fill(noteText);

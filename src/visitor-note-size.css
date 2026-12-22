@@ -118,6 +118,13 @@
   border-top: 1px solid #e3eaf0;
 }
 
+/* Largeur donnée : sinon le contenu élargit la barre au-delà d’un téléphone. */
+.visitor-note-size__form,
+.visitor-note-text-style__panel {
+  width: min(290px, calc(100vw - 32px));
+  min-width: 100%;
+}
+
 .visitor-note-format {
   grid-column: 1 / -1;
   display: grid;

@@ -9,7 +9,7 @@ import { encodeBoardChart } from '../../server/board-chart.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const guestCookie = '__Host-monapp_visitor';
@@ -110,7 +110,7 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     };
     await owner.goto(`/?board=${board.id}#object=${card.id}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
-    const properties = owner.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const properties = await showObjectProperties(owner);
     await properties.getByRole('combobox', { name: 'Responsable', exact: true }).selectOption(board.ownerId);
     await expect.poll(async () => (await memberBoard()).objects).toMatchObject([
       { ...card, linkUrl: privateLink, cardAssigneeId: board.ownerId }, code, documentObject, chartObject,

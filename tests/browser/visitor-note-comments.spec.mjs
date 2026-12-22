@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, registerByApi, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const commentsPath = '/api/visitors/comments';
@@ -179,7 +179,7 @@ test('a guest reconnects to an open thread and a delayed page cannot survive los
       window.noteCommentObservation = { trace, observer };
     }, saved);
     await owner.bringToFront();
-    await (await openNoteMenu(owner)).getByRole('menuitem', { name: 'Verrouiller la note', exact: true }).click();
+    await chooseContextCommand(await openNoteMenu(owner), 'Tout membre peut déverrouiller');
     await expect.poll(async () => (await (await owner.request.get(path, { headers: account })).json()).objects[0].locked).toBe(true);
     await guest.bringToFront();
     await expect(thread).toHaveCount(0);
@@ -187,7 +187,7 @@ test('a guest reconnects to an open thread and a delayed page cannot survive los
     await expect(guest.getByRole('textbox', { name: 'Commentaire non publié', exact: true })).toHaveValue(draft);
     heldRead.release();
     await canvas.press('Shift+F10');
-    await expect(guest.getByRole('menuitem', { name: 'Commentaire', exact: true })).toHaveCount(0);
+    await expect(guest.getByRole('menuitem', { name: 'Commenter la note', exact: true })).toHaveCount(0);
     await expect(guest.getByText(saved, { exact: true })).toHaveCount(0);
     const stalePaints = await guest.evaluate(() => {
       const { trace, observer } = window.noteCommentObservation;
@@ -359,7 +359,7 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
 
     async function openThread(page, member = false, horizontal = note.x) {
       const menu = await openNoteMenu(page, horizontal);
-      await menu.getByRole('menuitem', { name: member ? 'Commentaires des invités' : 'Commenter la note', exact: true }).click();
+      await chooseContextCommand(menu, member ? 'Commentaires des invités' : 'Commenter la note');
       const thread = page.getByRole('dialog', { name: member ? 'Commentaires des invités' : 'Commentaires de la note', exact: true });
       await expect(thread).toBeVisible();
       return thread;
@@ -474,7 +474,7 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
 
     const movedX = note.x + 37;
     await button(ownerThread, 'Fermer').click();
-    await (await openNoteMenu(owner)).getByRole('menuitem', { name: 'Propriétés', exact: true }).click();
+    await chooseContextCommand(await openNoteMenu(owner), 'Propriétés');
     const properties = await showObjectProperties(owner, 'Disposition et position');
     const position = properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await position.fill(String(movedX));

@@ -281,7 +281,7 @@ test('a guest connects published objects, sees native anchors follow a move and 
     await writer.mouse.down();
     await writer.mouse.move(end.x, end.y, { steps: 10 });
     for (const pointOnPreview of [initialMiddle, { x: f.first.x + f.first.w, y: initialMiddle.y }, { x: f.second.x, y: initialMiddle.y }]) {
-      await expect.poll(() => paintedStroke(writer, pointOnPreview, '#7051a7', 65)).toBe(true);
+      await expect.poll(() => paintedStroke(writer, pointOnPreview, '#33404b', 65)).toBe(true);
     }
     expect(connected(await f.snapshot())).toEqual([]);
     const written = commandResponse(writer, command => command.kind === 'connect');

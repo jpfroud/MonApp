@@ -99,7 +99,7 @@ async function visitTags(browser, run, touch = false, intercept, styles = true) 
     const canvas = guest.getByTestId('board-canvas');
     if (touch) {
       await button(guest, 'Post-it').tap();
-      await button(guest.getByRole('group', { name: 'Créer un post-it', exact: true }), 'Post-it Menthe').tap();
+      await button(guest.getByRole('group', { name: 'Créer un post-it', exact: true }), 'Post-it Jaune').tap();
     } else await canvas.dblclick();
     await guest.getByTestId('canvas-text-editor').fill('Post-it visiteur');
     await guest.getByTestId('canvas-text-editor').press('Control+Enter');
@@ -578,7 +578,7 @@ test('guest silhouettes support rectangle square round, keyboard context and con
       return { shape: current.shape ?? null, w: current.w, h: current.h };
     };
     await trigger.press('Enter');
-    await expect(button(shapes, 'Rectangle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(shapes, 'Carré')).toHaveAttribute('aria-pressed', 'true');
     await button(shapes, 'Rond').press('Enter');
     await expect.poll(geometry).toEqual({ shape: 'ellipse', w: side, h: side });
     await expect(trigger).toBeFocused();
@@ -599,7 +599,7 @@ test('guest silhouettes support rectangle square round, keyboard context and con
     await trigger.press('Enter');
     armed = true;
     await button(shapes, 'Rectangle').press('Enter');
-    const rectangle = { shape: 'rounded-rectangle', w: side * 188 / 160, h: side };
+    const rectangle = { shape: 'rounded-rectangle', w: side * 5 / 3, h: side };
     await expect.poll(geometry).toEqual(rectangle);
     const retry = button(guest, 'Réessayer l’enregistrement');
     await expect(retry).toBeEnabled();
@@ -613,7 +613,7 @@ test('guest silhouettes support rectangle square round, keyboard context and con
     await expect.poll(async () => {
       const created = (await scene())[1];
       return created && { shape: created.shape ?? null, w: created.w, h: created.h };
-    }).toEqual({ shape: null, w: side * 188 / 160, h: side });
+    }).toEqual({ shape: null, w: side * 5 / 3, h: side });
   }, false, intercept);
 });
 
@@ -630,7 +630,7 @@ test('round silhouette and the subsequent creation model work on a guest phone',
     await expect.poll(async () => (await scene())[0].shape).toBe('ellipse');
     await expect(button(guest, 'Annuler')).toBeEnabled();
     await button(guest, 'Post-it').tap();
-    await button(guest.getByRole('group', { name: 'Créer un post-it', exact: true }), 'Post-it Menthe').tap();
+    await button(guest.getByRole('group', { name: 'Créer un post-it', exact: true }), 'Post-it Jaune').tap();
     await guest.getByTestId('canvas-text-editor').press('Escape');
     await expect.poll(async () => {
       const created = (await scene())[1];

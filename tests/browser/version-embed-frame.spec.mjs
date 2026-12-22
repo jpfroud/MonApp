@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { openBoardHistory, registerByApi } from './support.mjs';
+import { openBoardHistory, registerByApi, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_EMBED_BROWSER_CERTS ?? process.env.MONAPP_OIDC_BROWSER_CERTS;
 const address = '127.0.0.1';
@@ -151,7 +151,7 @@ test('a scoped HTTPS iframe publishes the saved frame tree and withdraws access 
     await owner.goto(`/?board=${board.id}#object=${leaf.id}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
     const liveText = 'Contenu courant privé · Calcaire';
-    const liveField = owner.getByRole('complementary', { name: 'Propriétés', exact: true }).getByRole('textbox', { name: 'Texte', exact: true });
+    const liveField = (await showObjectProperties(owner)).getByRole('textbox', { name: 'Texte', exact: true });
     await liveField.fill(liveText);
     await liveField.blur();
     await expect.poll(async () => (await (await owner.request.get(boardPath)).json()).objects.find(object => object.id === leaf.id)?.text).toBe(liveText);

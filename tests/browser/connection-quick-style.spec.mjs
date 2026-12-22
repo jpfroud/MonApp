@@ -59,7 +59,6 @@ test('connector properties keep stroke and locking accessible and group advanced
     const read = async () => (await (await reader.request.get(`/api/boards/${boardId}`)).json()).objects.find(object => object.id === line.id);
     const baseline = await read();
     await stroke.press('Enter');
-    await button(properties, 'Plus de couleurs').press('Enter');
     await button(properties, 'Appliquer la couleur Glacier').press('Enter');
     await expect.poll(read).toEqual({ ...baseline, color: '#b7e5f4', stroke: '#b7e5f4' });
     await expect(stroke).toContainText('Glacier');

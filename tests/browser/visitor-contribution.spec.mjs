@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, registerByApi, replaceThroughMember, showObjectProperties } from './support.mjs';
+import { createBoardByApi, openBoardHistory, openBoardSearch, registerByApi, replaceThroughMember, selectFromSearch, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const visitorCookie = '__Host-monapp_visitor';
@@ -225,7 +225,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     expect(firstRevision).toBe(before.revision + 1);
     expect(savedRevision).toBe(firstRevision + 1);
     await expect(field).toHaveCount(0);
-    const outline = owner.locator('.outline-list');
+    const outline = (await openBoardSearch(owner)).locator('.outline-list');
     const newNote = outline.getByRole('button', { name: `${guestText} Note`, exact: true });
     await expect(newNote).toBeVisible();
     const initial = (await memberScene()).objects[0];
@@ -284,9 +284,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await expect(undo).toBeEnabled();
     await expect(redo).toBeDisabled();
 
-    const views = owner.getByRole('group', { name: 'Vues du tableau', exact: true });
-    await button(views, 'Autres vues').click();
-    await owner.getByRole('menuitem', { name: 'Historique', exact: true }).click();
+    await openBoardHistory(owner);
     const history = owner.getByRole('complementary', { name: 'Historique', exact: true });
     const undoneEntry = history.getByRole('listitem').filter({ hasText: 'Contribution annulée' });
     const redoneEntry = history.getByRole('listitem').filter({ hasText: 'Contribution rétablie' });
@@ -295,7 +293,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     const [visitorName] = (await undoneEntry.locator('small').innerText()).split(' · ');
     expect(visitorName).toMatch(/^Visiteur \S+$/u);
     await expect(redoneEntry.locator('small')).toContainText(`${visitorName} · `);
-    await button(views, 'Propriétés').click();
+    await showObjectProperties(owner, 'Disposition et position');
     await expectMemberPosition(relocated);
 
     await guest.bringToFront();
@@ -765,7 +763,7 @@ test('a guest confirms and undoes sticky typography without editing the rich lab
       await expect.poll(() => typeof forwardNote).toBe('function');
       await expect.poll(guestPaint).toMatchObject({ size: newSize });
       expect(await memberScene()).toEqual({ revision, objects: [confirmed, neighbor] });
-      await owner.locator('.outline-list').getByRole('button', { name: 'Agenda Note', exact: true }).click();
+      await selectFromSearch(owner, 'Agenda Note');
       const memberProperties = await showObjectProperties(owner, 'Disposition et position');
       const x = memberProperties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
       await x.fill(String(note.x + 23));
@@ -1240,7 +1238,7 @@ test('a guest styles a selection while private links and concurrent position sta
     expect((await guestScene()).revision).toBe(revision);
 
     const movedX = linked.x + 23;
-    await owner.locator('.outline-list').getByRole('button', { name: 'Guide et bilan Note', exact: true }).click();
+    await selectFromSearch(owner, 'Guide et bilan Note');
     const memberProperties = await showObjectProperties(owner, 'Disposition et position');
     const x = memberProperties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await x.fill(String(movedX));
