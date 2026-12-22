@@ -138,7 +138,7 @@ test('un contenu n’est jamais un tableau, et un tableau n’est jamais un cont
     cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id } });
   for (const id of [saved.id, `content:${owner.id}:${saved.id}`]) {
     for (const [method, suffix, body] of [['GET', ''], ['PATCH', '', { name: 'Ouvert' }], ['DELETE', ''], ['POST', '/archive', {}], ['POST', '/restore', {}],
-      ['POST', '/duplicate', {}], ['GET', '/native-archive'], ['POST', '/share', { email: owner.email, role: 'viewer' }], ['GET', '/versions'], ['GET', '/history']]) {
+      ['POST', '/duplicate', {}], ['GET', '/native-archive'], ['POST', '/share', { email: owner.email, role: 'viewer' }], ['GET', '/versions'], ['GET', '/history'], ['GET', '/preview']]) {
       const response = await open(id, method, suffix, body);
       assert.ok([400, 404].includes(response.status), `${method} ${suffix}: ${response.status}`);
       assert.doesNotMatch(JSON.stringify(response.data ?? null), /Introuvable/u);
@@ -146,7 +146,7 @@ test('un contenu n’est jamais un tableau, et un tableau n’est jamais un cont
     const live = connectBoard(app.url, encodeURIComponent(id), owner.cookie);
     await assert.rejects(live.open);
   }
-  for (const suffix of ['', '/native-archive', '/versions', '/history']) assert.equal((await open(source, 'GET', suffix)).status, 200, suffix);
+  for (const suffix of ['', '/native-archive', '/versions', '/history', '/preview']) assert.equal((await open(source, 'GET', suffix)).status, 200, suffix);
   // L’identifiant d’un vrai tableau ne désigne rien dans la bibliothèque, et le tableau reste entier.
   for (const [method, body] of [['GET'], ['PATCH', { name: 'Détourné' }], ['DELETE']]) denied(await call(app, owner, method, source, body), 404, 'library_item_not_found');
   assert.deepEqual(everyRow(app), before);
