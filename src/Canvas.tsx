@@ -1092,15 +1092,18 @@ function drawObject(
         context.fillRect(x, box.y + fontSize / 4, width, fontSize / 3);
       }
     }
-    const chips = tag && stickyTagChips(object, tagColors);
+    // Vue de loin, une couleur se repère encore quand son nom n’est plus lisible.
+    const chips = !editing && isSticky && stickyTagBadgeStyle.height * zoom >= 2 ? stickyTagChips(object, tagColors) : undefined;
     if (chips) {
       context.font = `650 ${stickyTagBadgeStyle.size}px ${BOARD_FONT}`;
       context.textAlign = 'left';
       context.textBaseline = 'middle';
       for (const chip of chips) {
+        if (!tag && chip.fill === stickyTagBadgeStyle.fill) continue;
         roundedRect(context, { x: chip.x, y: chip.y, width: chip.w, height: chip.h }, 5);
         context.fillStyle = chip.fill;
         context.fill();
+        if (!tag) continue;
         context.fillStyle = chip.ink;
         context.fillText(chip.label, chip.x + 7, chip.y + chip.h / 2, chip.labelWidth);
       }

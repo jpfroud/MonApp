@@ -19,16 +19,23 @@ const live = page => expect(page.locator('#connection-status')).toContainText('E
 const note = (text, x, tags) => ({ id: randomUUID(), type: 'sticky', text, x, y: -75, w: 150, h: 150, ...(tags && { tags }) });
 
 /** Couleur de la première puce d’un post-it, telle que l’écran la montre. */
-async function chip(page, { x, y, h }) {
+async function chip(page, { x, y, h }, zoom = 1) {
   const box = await page.getByTestId('board-canvas').boundingBox();
-  const shot = await page.screenshot({ clip: { x: Math.round(box.x + box.width / 2 + x + 15), y: Math.round(box.y + box.height / 2 + y + h - 17), width: 1, height: 1 } });
+  // Avant le nom tant qu’il est écrit ; en pleine puce quand il ne l’est plus.
+  const inside = zoom < 1 ? 35 : 16;
+  const shot = await page.screenshot({ clip: { x: Math.round(box.x + box.width / 2 + (x + inside) * zoom), y: Math.round(box.y + box.height / 2 + (y + h - 17) * zoom), width: 1, height: 1 } });
   return page.evaluate(async bytes => {
     const context = new OffscreenCanvas(1, 1).getContext('2d');
     context.drawImage(await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' })), 0, 0);
-    return '#' + [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)].map(value => value.toString(16).padStart(2, '0')).join('');
+    return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
   }, [...shot]);
 }
-const shows = (page, target, color) => expect.poll(() => chip(page, target)).toBe(color);
+const channels = color => [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16));
+/** Chaque navigateur convertit les couleurs à sa façon : quelques unités d’écart restent la même couleur. */
+const shows = (page, target, color, zoom) => expect.poll(async () => {
+  const seen = await chip(page, target, zoom);
+  return channels(color).every((value, index) => Math.abs(value - seen[index]) <= 8) ? color : seen;
+}).toBe(color);
 
 async function select(page, { x, y, w, h }) {
   const box = await page.getByTestId('board-canvas').boundingBox();
@@ -150,6 +157,9 @@ test('image, archive et version gardent les couleurs', async ({ page }) => {
   expect(copy).not.toBe(board.id);
   await live(page);
   expect((await (await page.request.get(`/api/boards/${copy}`)).json()).boardTags.tags).toEqual(stickyTags);
+  // De loin, la couleur se voit encore quand le nom n’est plus lisible.
+  await openAtStartView(page, copy, { x: 0, y: 0, zoom: 0.4 });
+  await shows(page, tagged, green, 0.4);
 });
 
 test('un visiteur voit les couleurs de ses post-it', async ({ browser }) => {
