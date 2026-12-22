@@ -15,6 +15,7 @@ import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block
 import { resolveCardMirror } from './card-mirrors.ts';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionVisualBounds, isConnectionLine, layoutConnectionLabel } from './connection-line';
 import { deriveMindMapBranches } from './mind-map';
+import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
 import { centersShapeLabel, shapeLabelArea, shapeVertices } from './shape-geometry';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
@@ -172,6 +173,17 @@ function stickyLabel(scene: Scene, object: BoardObject, text: string) {
   const spans = layout.lines.map((line, index) =>
     `<tspan x="${x}" y="${n(baseline + index * layout.leading)}">${xml(line.replaceAll('\t', '    '))}</tspan>`).join('');
   return `<text xml:space="preserve" font-family="${xml(stickyTextFont)}" font-size="${n(layout.size)}" font-weight="${layout.weight}" font-style="${layout.italic}" text-anchor="${anchor}" fill="${paint(object.textColor, ink)}" clip-path="${scene.clip(box)}">${spans}</text>`;
+}
+
+function imageCaption(scene: Scene, object: BoardObject) {
+  if (!hasImageCaption(object) || imageCaptionHidden(object)) return '';
+  const text = object.text!;
+  const size = object.fontSize ?? 14;
+  const weight = object.fontWeight === 'bold' ? 700 : 550;
+  if (scene.measure) scene.measure.font = `${object.fontStyle === 'italic' ? 'italic' : 'normal'} ${weight} ${size}px ${fontFamily}`;
+  const { band, text: area, leading } = imageCaptionLayout(object, width => plainCanvasLines(text, { width, height: object.h }, size * 1.35,
+    value => scene.measure?.measureText(value).width ?? [...value].length * size * 0.55).length);
+  return `<rect ${rect(band)} fill="${imageCaptionBand}"/>${label(scene, object, text, area, { size, weight, color: paint(object.textColor, ink), leading, align: 'center' })}`;
 }
 
 function richObjectLabel(scene: Scene, object: BoardObject, text: string, format: BoardLabelTextFormat, area: Box, fallbackInk: string) {
@@ -355,7 +367,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       content += `<image ${rect(object)} preserveAspectRatio="xMidYMid meet" xlink:href="${source}"${alternative}/>`;
     }
     content += type === 'table' ? table(scene, object, stroke, width)
-      : objectLabel(scene, object, object.text || (type === 'image' && !source ? 'Image non intégrée' : ''), bpmn?.label, rich, textBackground);
+      : source ? imageCaption(scene, object) : objectLabel(scene, object, type === 'image' ? 'Image non intégrée' : object.text ?? '', bpmn?.label, rich, textBackground);
     if (tag) {
       const style = stickyTagBadgeStyle;
       const styleAttrs = `y="${n(tag.y + tag.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${style.size}" font-weight="650" fill="${style.ink}"`;
