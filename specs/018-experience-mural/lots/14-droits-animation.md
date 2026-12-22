@@ -143,5 +143,16 @@ Point non suivi : un visiteur peut encore rétablir sa propre note effacée quan
 | Le verrou d’animation reste un frein à l’archivage, même posé par un animateur | lever les verrous en archivant | règle existante ; le propriétaire peut tout lever d’un geste | lever les verrous dans l’archivage |
 | Régler les outils ne laisse pas de trace au journal ; désigner, retirer, partir et supprimer un vote en laissent une, dans une organisation seulement | tout tracer | un réglage d’atelier change souvent ; un tableau personnel n’a pas de journal | ajouter un type dans `server/organization-audit.mjs` |
 | Accès mixte (direct et salon) : départ refusé en entier | retirer la seule part directe | la personne croirait être partie et garderait l’accès | accepter le retrait partiel dans `membership` |
+| Le texte d’un objet refusé revient dans une fenêtre, à copier | le perdre ; garder l’objet en local | un outil retiré pendant la saisie ne doit rien faire perdre | retirer `RefusedText` : le message seul reste |
+| Le rôle se donne à trois endroits : avatar, liste des personnes, « Partager » | un seul endroit | Mural le propose dans la liste des personnes ; les personnes hors ligne ne sont que dans « Partager » | retirer `MemberRole` de l’une des listes |
+| Une forme copiée d’un autre tableau reste refusée quand « Formes et connecteurs » est retiré | la laisser entrer | elle n’est pas déjà sur ce tableau ; ce serait un outil de création | élargir le contrôle dans `server/workshop-tools.mjs` |
 
-**Résultat.** À remplir par la sous-session.
+### Preuve de la bascule et du retour
+
+`tests/product/facilitation-rollback.test.mjs`, joué face à l’image déployée `856a63a` et à la préversion `6f90e49d`. Il demande la version antérieure exacte et s’ignore sans elle ; la commande est en tête du fichier.
+
+- Les deux versions se relaient sur la même base dans les deux sens, l’une démarrant pendant que l’autre sert encore. Le schéma reste identique octet pour octet.
+- Au retour : le tableau s’ouvre, seul le propriétaire anime, images et icônes restent fermées, les post-it reviennent, le minuteur continue, la fiche reste intacte. `856a63a` la montre parmi les activités, close et vide ; `6f90e49d` non.
+- À la nouvelle mise en service : les animateurs restés éditeurs retrouvent leur rôle ; une personne retirée puis réinvitée par l’ancienne version ne l’a pas ; un réglage d’outils changé entre-temps l’emporte ; après une propriété transmise par l’ancienne version, plus personne n’est animateur.
+
+**Résultat.** À compléter après les relectures du code et les parcours.
