@@ -83,7 +83,7 @@ test.describe('touch input', () => {
   });
 });
 
-test('selected text keeps Tab and Shift+Tab available for navigation and IME blocks continuation until composition ends', async ({ page }) => {
+test('selected text keeps Shift+Tab and Escape available for navigation and IME blocks continuation until composition ends', async ({ page }) => {
   const fixture = await openSticky(page);
   await fixture.canvas.dblclick({ position: fixture.center });
   const field = editor(page);
@@ -105,11 +105,12 @@ test('selected text keeps Tab and Shift+Tab available for navigation and IME blo
   expect(await fixture.snapshot()).toEqual(initial);
   await page.keyboard.press('Tab');
   await expect(field).toBeFocused();
-  // Tab quitte la saisie et l’enregistre, sans enchaîner de post-it.
+  // Échap quitte la saisie et l’enregistre, sans enchaîner de post-it. Tab entre alors dans la barre de la note.
   await selectLast();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('Escape');
   await expect(field).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Sélection (V)', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(bar(page).locator('button:focus')).toHaveCount(1);
   await expect.poll(fixture.snapshot).toEqual({ revision: initial.revision + 1, objects: [{ ...initial.objects[0], text: 'Café prépar' }] });
   const before = await fixture.snapshot();
   await fixture.canvas.dblclick({ position: fixture.center });

@@ -101,3 +101,28 @@ test('Annuler, sans avoir rien écrit, retire la zone ou la note à peine posée
   await expect(title(page)).not.toHaveValue('Idée');
   await expect.poll(async () => (await texts()).length).toBe(1);
 });
+
+test('N juste après « Annuler » reprend l’outil, même si la réponse du serveur tarde', async ({ page }) => {
+  const late = [];
+  let holding = false;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    socket.connectToServer().onMessage(message => { if (holding) late.push(() => socket.send(message)); else socket.send(message); });
+  });
+  const { texts } = await open(page);
+  await page.keyboard.press('n');
+  await page.mouse.click(700, 420);
+  await expect(title(page)).toBeFocused();
+  await undoReady(page);
+  holding = true;
+  await page.keyboard.press('Control+z');
+  await expect.poll(texts).toEqual([]);
+  await page.keyboard.press('n');
+  await expect(page.getByRole('group', { name: 'Créer un post-it', exact: true })).toBeVisible();
+  holding = false;
+  for (const send of late.splice(0)) send();
+  await page.mouse.click(700, 420);
+  await expect(title(page)).toBeFocused();
+  await page.keyboard.type('Idée');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Idée']);
+});
