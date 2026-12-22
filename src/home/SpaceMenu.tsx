@@ -1,7 +1,7 @@
 import { Building2, Check, ChevronDown, LayoutGrid, Plus, Settings, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
-import type { Organization } from './home-data';
+import { spaceInitial, type Organization } from './home-data';
 
 const everySpace = 'Tous les espaces';
 
@@ -32,7 +32,7 @@ export default function SpaceMenu({ organizations, organization, choose, create,
   return <>
     <button type="button" className="home-space" aria-label={`Espace de travail : ${organization?.name ?? everySpace}`} aria-haspopup="menu" aria-expanded={!!trigger}
       onClick={event => { const button = event.currentTarget; setTrigger(current => current ? null : button); }}>
-      <i aria-hidden="true">{(organization?.name.trim()[0] ?? 'C').toLocaleUpperCase('fr')}</i><span>{organization?.name ?? everySpace}</span><ChevronDown size={16} aria-hidden="true"/>
+      <i aria-hidden="true">{spaceInitial(organization?.name ?? 'Canevif')}</i><span>{organization?.name ?? everySpace}</span><ChevronDown size={16} aria-hidden="true"/>
     </button>
     {trigger && <BoardContextMenu anchor={trigger} align="start" downward label="Espace de travail" focusChecked={!managed} close={close} actions={actions(trigger)}/>}
   </>;

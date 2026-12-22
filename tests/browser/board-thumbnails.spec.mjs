@@ -57,7 +57,8 @@ test('a loaded board shows its zones, images, links and strokes, then its change
   const { board } = await response.json();
   await page.reload();
   await expect(tile(page, 'Atelier chargé')).toHaveAttribute('data-preview', 'content');
-  expect(await seen(tile(page, 'Atelier chargé'))).toEqual({ zone: 'zone', note: 'note', image: 'image', lien: 'lien', tracé: 'tracé', fond: 'fond' });
+  // L’image intégrée au dessin peut se décoder après lui.
+  await expect.poll(() => seen(tile(page, 'Atelier chargé'))).toEqual({ zone: 'zone', note: 'note', image: 'image', lien: 'lien', tracé: 'tracé', fond: 'fond' });
 
   // Une autre personne remplace l’image ; au retour sur l’onglet, la tuile suit.
   const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');

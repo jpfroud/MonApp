@@ -10,6 +10,20 @@ const memberRows = page => members(page).locator('tbody').getByRole('row');
 const memberRow = (page, name) => memberRows(page).filter({ hasText: name });
 const memberNames = page => memberRows(page).locator('strong');
 const address = page => Object.fromEntries(new URLSearchParams(new URL(page.url()).hash.slice(1)));
+/** Chaque rubrique, avec ce qu’elle montre une fois ses données arrivées. */
+const sections = page => ({
+  'Vue d’ensemble': page.getByRole('list', { name: 'Chiffres de l’espace', exact: true }),
+  Membres: memberRow(page, 'Malo Lefèvre'),
+  'Groupes et connexion': page.getByText('Aucun groupe d’annuaire.', { exact: true }),
+  'Partage et visiteurs': page.getByRole('combobox', { name: 'Accès par lien visiteur' }),
+  'Données et classification': page.getByRole('button', { name: 'Ajouter une règle', exact: true }),
+  'Journal d’audit': page.getByRole('list', { name: 'Actions de l’organisation', exact: true }),
+});
+async function openLoadedSection(page, name) {
+  await openAdminSection(page, name);
+  await expect(sections(page)[name]).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Chargement/u })).toHaveCount(0);
+}
 
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
@@ -209,28 +223,26 @@ test('the administration works on a phone, with the keyboard, and passes accessi
     expect(violations.map(({ id, nodes }) => `${place} ${id} ${nodes.map(node => node.target).join(' ')}`)).toEqual([]);
   };
   const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-  const sections = ['Vue d’ensemble', 'Membres', 'Groupes et connexion', 'Partage et visiteurs', 'Données et classification', 'Journal d’audit'];
   try {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await manageOrganization(page, s.organization.id);
-    for (const name of sections) {
-      await openAdminSection(page, name);
-      if (name === 'Membres') await expect(memberRows(page)).toHaveCount(3);
+    for (const name of Object.keys(sections(page))) {
+      await openLoadedSection(page, name);
       await fits();
       await accessible(name);
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const name of sections) {
+    for (const name of Object.keys(sections(page))) {
       await button(page, 'Ouvrir la navigation').press('Enter');
       await expect(button(page, 'Fermer la navigation')).toBeFocused();
-      await openAdminSection(page, name);
+      await openLoadedSection(page, name);
       await expect(button(page, 'Ouvrir la navigation')).toBeFocused();
       await fits();
     }
     await button(page, 'Ouvrir la navigation').click();
-    await openAdminSection(page, 'Membres');
+    await openLoadedSection(page, 'Membres');
     await accessible('Membres, 390 px');
     await expect(members(page).getByRole('columnheader')).toHaveText(['Membre', 'Actions']);
     await expect(memberRow(page, 'Malo Lefèvre')).toContainText(/Membre · Éditeur\s\(1\)/u);
