@@ -1,6 +1,6 @@
 import { archiveRecoveryWindow } from './board-archive.mjs';
 
-/** Une archive qui ne pourra bientôt plus être restaurée se signale une semaine avant. */
+/** Une archive qui ne pourra bientôt plus être restaurée se signale une semaine avant, même sous gel : il ne prolonge pas le délai. */
 const archiveNotice = 7 * 24 * 60 * 60 * 1000;
 
 /**
@@ -18,10 +18,9 @@ export function createOrganizationOverview(db, { transaction, requireOwner, requ
   const boardCounts = db.prepare(`SELECT
       count(*) FILTER (WHERE board.archived = 0) AS active,
       count(*) FILTER (WHERE archive.archived_at > $cutoff) AS archived,
-      count(*) FILTER (WHERE archive.archived_at > $cutoff AND archive.archived_at <= $notice AND hold.held_at IS NULL) AS expiring,
+      count(*) FILTER (WHERE archive.archived_at > $cutoff AND archive.archived_at <= $notice) AS expiring,
       count(*) FILTER (WHERE board.archived = 0 AND classification.label_id IS NULL) AS unclassified
     ${boards}
-    LEFT JOIN board_retention_holds hold ON hold.board_id = board.id AND hold.organization_id = placement.organization_id
     LEFT JOIN board_classifications classification ON classification.board_id = board.id AND classification.organization_id = placement.organization_id
     WHERE placement.organization_id = $organizationId`);
   const settings = db.prepare(`SELECT

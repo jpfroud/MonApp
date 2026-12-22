@@ -125,6 +125,16 @@ function organizationMemberPrincipal(request, user, sessionHash, { requireAccoun
   return { kind: 'member', accountId: user.id, sessionHash, accountPins: pins ?? (requireAccountPin ? [] : undefined) };
 }
 
+/** Une page ouverte ne modifie pas l’espace au nom du compte qui l’a remplacée ; sans en-tête, la session seule compte. */
+function administrationPrincipal(request, user, sessionHash, options) {
+  const principal = organizationMemberPrincipal(request, user, sessionHash, options);
+  const pins = request.headersDistinct['x-monapp-account'];
+  if (request.method !== 'GET' && pins && (pins.length !== 1 || pins[0] !== user.id)) {
+    throw new RequestError(403, 'administration_account_changed', 'Rouvrez l’administration avec le compte actif.');
+  }
+  return principal;
+}
+
 function notificationPrincipal(request, user, sessionHash) {
   const principal = organizationMemberPrincipal(request, user, sessionHash);
   const pins = principal.accountPins;
@@ -1174,7 +1184,7 @@ export function createMonAppServer({
           organizationMemberPrincipal(request, user, hash)));
       }
       if (section === 'members') {
-        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
         if (!target && method === 'GET') return json(response, 200, { members: store.organizations.members(organizationId, user.id, principal) });
         if (target && method === 'DELETE') {
           const memberId = segment(target);
@@ -1183,7 +1193,7 @@ export function createMonAppServer({
         }
       }
       if (section === 'spaces' && !target) {
-        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
         if (method === 'GET') return json(response, 200, { spaces: store.organizations.listSpaces(organizationId, user.id, principal) });
         if (method === 'POST') {
           const { name } = await readJson(request, false, 1024);
@@ -1193,7 +1203,7 @@ export function createMonAppServer({
         }
       }
       if (section === 'invites' && !target && method === 'POST') {
-        const principal = organizationMemberPrincipal(request, user, hash);
+        const principal = administrationPrincipal(request, user, hash);
         await readJson(request, true, 1024);
         requirePrincipalSession(request, principal);
         const token = randomBytes(32).toString('hex');
@@ -1219,7 +1229,7 @@ export function createMonAppServer({
         requirePrincipalSession(request, principal);
         return json(response, 200, { classification: store.classifications.setSpaceDefault(spaceId, user.id, input, principal) });
       }
-      const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+      const principal = (section === 'members' ? administrationPrincipal : organizationMemberPrincipal)(request, user, hash, { requireAccountPin: true });
       if (section === 'group-grants') {
         const pins = request.headersDistinct['x-monapp-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {

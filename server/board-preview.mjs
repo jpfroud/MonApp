@@ -2,12 +2,17 @@ import { packPreview } from './board-preview-format.mjs';
 import { frameAppearance } from './frame-appearance.mjs';
 import { mindMapBranchStyle } from './mind-map-branch-style.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from './shape-rotation.mjs';
-import { parseTableText, serializeTableText } from './table-text.mjs';
+import { parseTableText, serializeTableText, tableColumnLimit, tableRowLimit } from './table-text.mjs';
+import { RequestError } from './validation.mjs';
 
 /** Place du dessin dans la tuile de `src/home/board-previews.ts` ; `margin` est la marge du rendu SVG, en unités du tableau. */
 const tile = { width: 452, height: 272, scale: 1.1, margin: 32 };
 /** Tailles dans la tuile, en pixels : en dessous, le détail ne se voit pas et n’est pas envoyé. */
 const visible = { object: 0.35, point: 0.6, stroke: 0.6, letters: 1.2, crowdedLetters: 2, line: 0.45, written: 3.5, image: 5, detail: 14 };
+/** Au plus une teinte et une fusion par case. */
+const tableStyles = 2 * tableRowLimit * tableColumnLimit;
+/** Temps de préparation accordé à un compte, en millisecondes : relire des aperçus ne doit pas ralentir les autres. */
+const share = { time: 10_000, window: 60_000 };
 const limits = { objects: 12_000, points: 40_000, labels: 500, letters: 60_000, lines: 4_000, images: 3_000_000, kept: 24 * 1024 ** 2 };
 
 const lineTypes = new Set(['line', 'arrow', 'connector']);
@@ -159,13 +164,36 @@ function thinned(points, step) {
   });
 }
 
-/** Tracés sans les points qui se confondent dans la tuile ; le pas s’élargit quand il en reste trop. */
+/** Tracés sans les points qui se confondent dans la tuile. S’il en reste trop, chacun n’en garde qu’un sur quelques-uns. */
 function visiblePaths(objects, { scale }) {
-  const pens = objects.filter(({ type, points }) => type === 'pen' && points?.length);
-  for (let step = visible.point / scale; ; step *= 2) {
-    const paths = new Map(pens.map(object => [object, thinned(object.points, step)]));
-    if (paths.values().reduce((sum, points) => sum + points.length, 0) <= limits.points) return paths;
+  const paths = new Map();
+  let total = 0;
+  for (const object of objects) {
+    if (object.type !== 'pen' || !object.points?.length) continue;
+    const points = thinned(object.points, visible.point / scale);
+    total += points.length;
+    paths.set(object, points);
   }
+  const stride = Math.ceil(total / (limits.points - 2 * paths.size));
+  if (total > limits.points) for (const [object, points] of paths) {
+    paths.set(object, points.filter((_, rank) => rank % stride === 0 || rank === points.length - 1));
+  }
+  return paths;
+}
+
+/** Croquis des notes et cases des tables, les plus grands d’abord, dans la limite d’une lecture. */
+function visibleDetails(objects, { size }) {
+  const details = new Set();
+  let budget = limits.points;
+  const candidates = objects.filter(object => (object.type === 'table' || object.stickySketch) && size(object) >= visible.detail);
+  for (const object of largestFirst(candidates, size)) {
+    const count = object.type === 'table' ? parseTableText(object.text).flat().length + Math.min(tableStyles, object.points?.length ?? 0)
+      : object.stickySketch.reduce((sum, stroke) => sum + stroke.length, 0);
+    if (count > budget) continue;
+    budget -= count;
+    details.add(object);
+  }
+  return details;
 }
 
 /**
@@ -182,6 +210,7 @@ export function boardPreviewObjects(objects) {
   const texts = visibleTexts(kept, index, measures);
   const images = visibleImages(kept, measures);
   const paths = visiblePaths(kept, measures);
+  const details = visibleDetails(kept, measures);
   // Un identifiant court, dans l’ordre des vrais : la place de deux connecteurs parallèles en dépend.
   const names = new Map(kept.map(({ id }) => id).sort().map((id, rank) => [id, rank.toString(36).padStart(4, '0')]));
   const precision = scale < 0.2 ? 1 : 10;
@@ -198,7 +227,7 @@ export function boardPreviewObjects(objects) {
       ...(object.layer && { layer: object.layer }), ...(angle && { rotation: angle, rotationActive: true }) };
 
     const flattened = type === 'image' ? !images.has(object)
-      : blocks[type] && text === undefined && (textOnly.has(type) || size(object) < visible.detail);
+      : blocks[type] && text === undefined && (textOnly.has(type) || size(object) < visible.detail || type === 'table' && !details.has(object));
     if (flattened) {
       const { fill, stroke } = blocks[type];
       return { ...base, type: 'rect', shape: type === 'sticky' && object.shape === 'ellipse' ? 'ellipse' : 'rectangle', ...pick(object, ['opacity']),
@@ -209,7 +238,7 @@ export function boardPreviewObjects(objects) {
     const drawn = { ...base, ...pick(object, boxFields), ...label };
     switch (type) {
       case 'line': case 'arrow': case 'connector':
-        return { ...drawn, ...pick(object, lineFields), strokeWidth: outline(object.strokeWidth ?? 2.5), points: object.points,
+        return { ...drawn, ...pick(object, lineFields), strokeWidth: outline(object.strokeWidth ?? 2.5), points: object.points?.slice(0, 2),
           fromId: names.get(object.fromId), toId: names.get(object.toId) };
       case 'pen':
         return { ...drawn, strokeWidth: outline(object.strokeWidth ?? 2.5),
@@ -225,20 +254,36 @@ export function boardPreviewObjects(objects) {
         return { ...drawn, strokeWidth: outline(object.strokeWidth ?? 1.8), ...node,
           ...(branch && { mindMapBranchStyle: { ...branch, strokeWidth: outline(branch.strokeWidth) } }) };
       }
-      case 'sticky': return { ...drawn, ...pick(object, text === undefined ? ['stickySketch'] : ['tags', 'stickySketch']) };
+      case 'sticky': return { ...drawn, ...pick(object, [text !== undefined && 'tags', details.has(object) && 'stickySketch']) };
       case 'image': return { ...drawn, url: object.url };
-      case 'table': return { ...drawn, strokeWidth: outline(object.strokeWidth ?? 1.8), points: object.points,
-        text: text ?? serializeTableText(parseTableText(object.text).map(row => row.map(() => ''))) };
+      case 'table': return { ...drawn, strokeWidth: outline(object.strokeWidth ?? 1.8),
+        points: details.has(object) ? object.points?.slice(0, tableStyles) : undefined, text: text ?? serializeTableText(parseTableText(object.text).map(row => row.map(() => ''))) };
       default: return drawn;
     }
   });
 }
 
 /** Réponses prêtes à l’envoi, une par tableau et par révision. Les droits se vérifient avant chaque lecture, jamais ici. */
-export function createBoardPreviews(db) {
+export function createBoardPreviews(db, { clock = () => performance.now() } = {}) {
   const payloads = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 ORDER BY created_revision, id');
   const kept = new Map();
+  const accounts = new Map();
   let bytes = 0;
+
+  function prepare(boardId, revision, accountId) {
+    const start = clock();
+    for (const [id, { until }] of accounts) {
+      if (until > start) break;
+      accounts.delete(id);
+    }
+    const spent = accounts.get(accountId) ?? { until: start + share.window, time: 0 };
+    if (spent.time >= share.time) throw new RequestError(429, 'rate_limited', 'Patientez avant de relire les aperçus des tableaux.');
+    accounts.set(accountId, spent);
+    const objects = payloads.all(boardId).map(({ payload }) => JSON.parse(payload));
+    const body = Buffer.from(JSON.stringify({ revision, ...packPreview(boardPreviewObjects(objects)) }));
+    spent.time += clock() - start;
+    return body;
+  }
 
   function forget(boardId) {
     bytes -= kept.get(boardId)?.body.length ?? 0;
@@ -247,11 +292,10 @@ export function createBoardPreviews(db) {
 
   return {
     forget,
-    read(boardId, revision) {
+    read(boardId, revision, accountId) {
       const known = kept.get(boardId);
       forget(boardId);
-      const body = known?.revision === revision ? known.body
-        : Buffer.from(JSON.stringify({ revision, ...packPreview(boardPreviewObjects(payloads.all(boardId).map(({ payload }) => JSON.parse(payload)))) }));
+      const body = known?.revision === revision ? known.body : prepare(boardId, revision, accountId);
       kept.set(boardId, { revision, body });
       bytes += body.length;
       for (const oldest of kept.keys()) {

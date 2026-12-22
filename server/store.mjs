@@ -7013,7 +7013,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     boardPreview(boardId, userId, principal) {
-      return transaction(() => boardPreviews.read(boardId, requireBoardWithSso(boardId, userId, undefined, principal).revision), 'DEFERRED');
+      return transaction(() => boardPreviews.read(boardId, requireBoardWithSso(boardId, userId, undefined, principal).revision, userId), 'DEFERRED');
     },
     boardCover(boardId, userId, principal) {
       return transaction(() => {

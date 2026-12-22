@@ -167,6 +167,20 @@ test('a loaded board stays light: bounded texts, points and objects', () => {
   assert.ok(paths.reduce((sum, item) => sum + item.points.length, 0) <= 40_000);
   for (const { points } of paths) assert.deepEqual([points[0].x, points.at(-1).x], [0, 999]);
 
+  // Des points très éloignés dans des boîtes minuscules, des lignes, des tables et des croquis à la limite de ce qui s’enregistre.
+  const far = Array.from({ length: 8192 }, (_, i) => ({ x: (i * 7919 % 9973) * 100, y: (i * 104729 % 9967) * 100 }));
+  const sketch = Array.from({ length: 4 }, (_, stroke) => Array.from({ length: 64 }, (_, i) => [i * 15, stroke * 200]));
+  const heavy = boardPreviewObjects(Array.from({ length: 200 }, (_, i) => [
+    object('pen', `far-${i}`, { x: i * 50, points: far }), object('line', `line-${i}`, { x: i * 50, y: 100, points: [{ x: 0, y: 0 }, { x: 40, y: 40 }, ...far] }),
+    object('table', `table-${i}`, { x: i * 50, y: 200, w: 400, h: 400, points: far, text: serializeTableText(Array(24).fill(Array(10).fill(''))) }),
+    object('sticky', `sketch-${i}`, { x: i * 50, y: 700, w: 400, h: 400, stickySketch: sketch }),
+  ]).flat());
+  const total = type => heavy.filter(item => item.type === type).reduce((sum, item) => sum + (item.points?.length ?? 0) + (item.stickySketch?.flat().length ?? 0), 0);
+  assert.ok(total('pen') <= 40_000 && total('table') + total('sticky') <= 40_000);
+  assert.ok(heavy.filter(({ type }) => type === 'line').every(({ points }) => points.length === 2), 'une ligne ne se dessine que d’un point à l’autre');
+  assert.ok(total('sticky') > 0, 'une table trop lourde ne prive pas les croquis de leur place');
+  assert.ok(JSON.stringify(packPreview(heavy)).length < 3_000_000);
+
   const many = Array.from({ length: 13_000 }, (_, i) => object('rect', `r-${i}`, { x: (i % 130) * 10, y: Math.floor(i / 130) * 10, w: i % 13 ? 9 : 3, h: 5 }));
   const linked = [...many, object('connector', 'far', { fromId: 'r-0', toId: 'r-13' })];
   const kept = boardPreviewObjects(linked);
@@ -196,6 +210,21 @@ test('answers are kept per revision, within a bounded memory', () => {
   const last = previews.read('heavy-11', 1);
   assert.equal(previews.read('heavy-11', 1), last);
   assert.notEqual(previews.read('a', 2), second, 'la plus ancienne réponse a laissé sa place');
+  db.close();
+});
+
+test('one account cannot keep the server busy with previews', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE board_objects (board_id TEXT, id TEXT, payload TEXT, created_revision INTEGER, deleted INTEGER DEFAULT 0)');
+  let time = 0;
+  const previews = createBoardPreviews(db, { clock: () => time += 2_500 });
+  const busy = { code: 'rate_limited', status: 429 };
+  for (let revision = 1; revision <= 4; revision++) previews.read('a', revision, 'nour');
+  assert.throws(() => previews.read('a', 5, 'nour'), busy, 'dix secondes de préparation en une minute, pas davantage');
+  const ready = previews.read('a', 5, 'camille');
+  assert.equal(previews.read('a', 5, 'nour'), ready, 'une réponse déjà prête reste servie');
+  time += 60_000;
+  assert.ok(previews.read('a', 6, 'nour'));
   db.close();
 });
 
@@ -241,6 +270,11 @@ test('the preview follows the rights of the board and never shows private work',
   const revealed = (await call(reader, `${path}/preview`)).data;
   assert.ok(unpackPreview(revealed).some(({ text }) => text === 'Pensée encore secrète'), 'une note révélée est du contenu commun');
   assert.doesNotMatch(JSON.stringify(revealed), new RegExp(`Alix|${editor.id}`, 'u'));
+
+  // La réponse reste prête pour les autres : c’est le droit, relu à chaque fois, qui ferme la porte.
+  assert.equal((await call(owner, `${path}/share?email=${encodeURIComponent(reader.email)}`, { method: 'DELETE' })).status, 200);
+  await refused(reader, '', {}, 404, 'board_not_found');
+  assert.equal((await call(editor, `${path}/preview`)).status, 200);
 
   assert.equal((await call(owner, path, { method: 'DELETE' })).status, 200);
   await refused(owner, '', {}, 404, 'board_not_found');

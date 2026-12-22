@@ -41,7 +41,9 @@ test('the overview counts what the owner manages and never names a board', { tim
   await post(member, '/api/boards', { name: 'Tableau personnel' });
   assert.equal((await call(member, `/api/boards/${old.board.id}`, { method: 'DELETE' })).status, 200);
   await post(owner, `${path}/invites`);
-  assert.equal((await call(owner, `/api/boards/${board.id}`)).status, 404, 'compter un tableau n’ouvre pas son accès');
+  for (const suffix of ['', '/preview']) {
+    assert.equal((await call(owner, `/api/boards/${board.id}${suffix}`)).status, 404, 'compter un tableau n’ouvre pas son accès');
+  }
 
   const db = new DatabaseSync(database.path);
   t.after(() => db.close());
@@ -59,6 +61,8 @@ test('the overview counts what the owner manages and never names a board', { tim
     checks: [{ code: 'classification_draft' }, { code: 'boards_unclassified', count: 1 }, { code: 'discovery_unscheduled' },
       { code: 'automation_draft' }, { code: 'archives_expiring', count: 1 }, { code: 'rooms_empty', count: 1 }],
   }, 'les liens visiteurs, éteints sur ce serveur, ne se signalent pas');
+  assert.equal(db.prepare('UPDATE board_retention_holds SET held_at = ? WHERE board_id = ?').run(Date.now(), old.board.id).changes, 1);
+  assert.ok((await read(owner)).checks.some(({ code }) => code === 'archives_expiring'), 'un gel ne prolonge pas le délai de restauration');
   assert.doesNotMatch(JSON.stringify([await read(owner), (await call(owner, `${path}/members?details=1`)).data]), /confidentiel|personnel/iu);
 });
 
@@ -146,4 +150,25 @@ test('ordinary members, outsiders and visitors reach none of the administration 
   }
   const { data } = await call(owner, `${path}/members`);
   assert.deepEqual(Object.keys(data.members[0]).sort(), ['email', 'name', 'role', 'userId'], 'la lecture d’origine reste inchangée');
+  assert.equal((await call(owner, `${path}/members/${member.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await call(member, `${path}/overview`)).status, 404, 'une personne retirée ne voit plus l’espace');
+});
+
+test('an administration change comes from the account that prepared it', { timeout: 15_000 }, async t => {
+  const { owner, member, reader, path, call, room, people } = await fixture(t);
+  const space = await room('Recherche');
+  const access = `/api/spaces/${space.id}/members/${member.id}`;
+  const before = await people();
+  const writes = [[`${path}/spaces`, 'POST', { name: 'Atelier' }], [`${path}/invites`, 'POST', {}], [access, 'PUT', { role: 'editor' }],
+    [access, 'DELETE'], [`${path}/members/${reader.id}`, 'DELETE']];
+  for (const [target, method, body] of writes) {
+    const { status, data } = await call(owner, target, { method, body, headers: { 'X-MonApp-Account': member.id } });
+    assert.deepEqual([status, data.code], [403, 'administration_account_changed'], `${method} ${target}`);
+  }
+  assert.deepEqual(await people(), before);
+  const { rooms, invites } = (await call(owner, `${path}/overview`)).data.overview;
+  assert.deepEqual([rooms.total, invites.pending], [1, 0]);
+  for (const [target, method, body] of writes.filter(([target]) => target !== access)) {
+    assert.ok((await call(owner, target, { method, body })).status < 300, `${method} ${target}`);
+  }
 });
