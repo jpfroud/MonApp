@@ -1954,9 +1954,13 @@ function enclosingObjectBounds(objects: readonly BoardObject[], indexed: Map<str
 }
 
 function fullExportBounds(objects: BoardObject[], indexed: Map<string, BoardObject>): Box {
-  const box = enclosingObjectBounds(objects, indexed, 35) ?? { x: 0, y: 0, width: 640, height: 360 };
+  // Un objet devenu transparent n’agrandit pas la page, et un grand titre de zone monte plus haut que la marge habituelle.
+  const shown = objects.filter(object => object.opacity !== 0);
+  const box = enclosingObjectBounds(shown, indexed, 35) ?? { x: 0, y: 0, width: 640, height: 360 };
+  const top = shown.reduce((y, object) => object.type === 'frame' && !object.frameTitleHidden
+    ? Math.min(y, frameTitleBox(object, object.fontSize ?? 14).y) : y, box.y);
   const padding = 32;
-  return { x: box.x - padding, y: box.y - padding, width: box.width + padding * 2, height: box.height + padding * 2 };
+  return { x: box.x - padding, y: top - padding, width: box.width + padding * 2, height: box.y + box.height - top + padding * 2 };
 }
 
 function boardRasterBleed(bounds: Box, scale: number) {

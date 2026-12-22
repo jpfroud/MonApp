@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderBoardPdf, renderFramesPdf, renderSelectedFramesPdf } from '../../src/board-pdf.ts';
-import { objectsOutsidePages, outsidePagesText } from '../../src/export-coverage.ts';
+import { objectsLaidOver, objectsOutsideBranches, objectsOutsidePages, outsidePagesText } from '../../src/export-coverage.ts';
 import { pageTiles } from '../../src/pdf-page-tiles.ts';
 import { orderedPresentationFrames } from '../../src/presentation-sequence.ts';
 
@@ -153,21 +153,36 @@ test('PDF stops before encoding an excessive page count', async () => {
   await assert.rejects(renderSelectedFramesPdf(frames, frames, async () => assert.fail('PDF rendered too many pages')), /30 zones/);
 });
 
-test('images over the budget make the PDF less fine, and fail only when no resolution fits', async () => {
-  // The first JPEG still needs to decode. Trailing bytes model its size after valid image data.
-  const heavy = mebibytes => ({ ...landscape, image: new Blob([landscape.image, new Uint8Array(mebibytes * 1024 ** 2)], { type: 'image/jpeg' }) });
-  const board = { x: 0, y: 0, w: 8000, h: 6000 };
-  const passes = [];
-  const pdf = await renderBoardPdf([], board, async (_objects, area) => {
-    if (area.x === 0 && area.y === 0) passes.push(area.w);
-    return heavy(3);
-  });
-  assert.ok(passes.length > 1 && passes.every((width, index) => !index || width > passes[index - 1]), `largeurs ${passes}`);
+test('images over the budget make the PDF less fine, down to one image per page', async () => {
+  // Trailing bytes model the weight of a photograph: about one byte for two pixels, whatever the size.
+  const photograph = passes => async (_objects, area, _scene, side) => {
+    const scale = Math.min(2, side / area.w, side / area.h);
+    const width = Math.round(area.w * scale), height = Math.round(area.h * scale);
+    passes.push([width, height]);
+    return { ...landscape, image: new Blob([landscape.image, new Uint8Array(Math.round(width * height / 2))], { type: 'image/jpeg' }) };
+  };
+  const whole = [];
+  const pdf = await renderBoardPdf([], { x: 0, y: 0, w: 8000, h: 6000 }, photograph(whole));
   assert.ok(pdf.size < 49 * 1024 ** 2);
-  assert.ok(await imageCount(pdf) <= 16);
+  assert.ok(await imageCount(pdf) > 4, 'la page reste découpée');
+  assert.ok(whole.length > await imageCount(pdf), 'une première passe plus fine a été abandonnée');
 
-  const frames = [1, 2].map(id => ({ type: 'frame', id: `${id}`, x: 0, y: 0, w: 30, h: 50 }));
-  await assert.rejects(renderFramesPdf(frames, async () => heavy(25)), /48 Mio/);
+  // Trente zones pleines de photos : la finesse baisse jusqu’à celle d’avant, une image de 2 048 pixels par page.
+  const frames = Array.from({ length: 30 }, (_, i) => ({ type: 'frame', id: `${i}`, x: 0, y: 0, w: 1920, h: 1080 }));
+  const deck = [];
+  const zones = await renderFramesPdf(frames, photograph(deck));
+  assert.equal(await imageCount(zones), 30);
+  assert.deepEqual(deck.at(-1), [2048, 1152]);
+
+  const heavy = async () => ({ ...landscape, image: new Blob([landscape.image, new Uint8Array(25 * 1024 ** 2)], { type: 'image/jpeg' }) });
+  await assert.rejects(renderFramesPdf(frames.slice(0, 2), heavy), /48 Mio/);
+});
+
+test('each area page keeps the name of its area as a bookmark', async () => {
+  const frames = [{ type: 'frame', id: 'a', text: 'Ideas', x: 0, y: 0, w: 320, h: 200 }, { type: 'frame', id: 'b', text: '  ', x: 0, y: 0, w: 320, h: 200 }];
+  const pdf = await contents(await renderFramesPdf(frames, async () => landscape));
+  assert.equal(pdf.match(/\/Title \(/g)?.length, 1);
+  assert.match(pdf, /\/Title \(Ideas\)/);
 });
 
 test('two pages whose image files start alike keep their own content', async () => {
@@ -197,4 +212,22 @@ test('the per-area export counts what its pages leave out', () => {
   assert.deepEqual(ids([{ x: -10, y: -10, w: 2000, h: 1000 }]), []);
   assert.equal(outsidePagesText(1), 'un objet reste en dehors du fichier.');
   assert.equal(outsidePagesText(3), '3 objets restent en dehors du fichier.');
+});
+
+test('a nested title above its area, a detached object and an object only laid over are never forgotten', () => {
+  const area = { type: 'frame', id: 'area', text: 'Grand titre', fontSize: 96, x: 0, y: 0, w: 600, h: 400 };
+  const nested = { type: 'frame', id: 'nested', text: 'Détail', x: 40, y: 10, w: 200, h: 200, frameParentId: area.id };
+  const lower = { ...nested, id: 'lower', y: 60 };
+  const quiet = { ...nested, id: 'quiet', frameTitleHidden: true };
+  const attached = { type: 'rect', id: 'attached', x: 300, y: 100, w: 80, h: 80, frameParentId: lower.id };
+  const laid = { ...attached, id: 'laid', x: 400, frameParentId: null };
+  const beside = { ...attached, id: 'beside', x: 900, frameParentId: undefined };
+  const hidden = { ...laid, id: 'hidden', opacity: 0 };
+  const objects = [area, nested, lower, quiet, attached, laid, beside, hidden];
+  const ids = list => list.map(object => object.id);
+  // La place seule ne suffit pas : la version modifiable n’emporte que ce qui est rattaché.
+  assert.deepEqual(ids(objectsOutsidePages(objects, [area])), ['nested', 'beside']);
+  assert.deepEqual(ids(objectsOutsideBranches(objects, [area])), ['laid', 'beside']);
+  assert.deepEqual(ids(objectsLaidOver(objects, [area])), ['laid']);
+  assert.deepEqual(ids(objectsOutsideBranches([{ ...nested, frameParentId: 'lower' }, { ...lower, frameParentId: 'nested' }], [area])), ['nested', 'lower']);
 });

@@ -198,7 +198,7 @@ import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroup
 import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, copyObjects, detachExternalLinks, matchesClipboardScene,
   readClipboardScene, selectionPlainText, writeClipboardScene, type ClipboardScene } from './clipboard';
 import { largestImage } from './board-export/largest-image';
-import { objectsOutsidePages, outsidePagesText } from './export-coverage';
+import { laidOverText, linkedCopiesText, objectsLaidOver, objectsOutsideBranches, objectsOutsidePages, outsidePagesText } from './export-coverage';
 import { connectionEndpoints, connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { lineEndPatch, type LineEdge } from './line-end';
 import { sideMiddle } from './connector-route';
@@ -11886,6 +11886,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     try {
       const output = captureVisualExport();
       output.download(await renderBoardImage(objects, scene.richTextFormats, objects, undefined, output.textBackgroundsFor(objects)), `${board.name}.png`);
+      reportExport();
     }
     catch (error) { setNotice(errorText(error)); }
   }
@@ -11944,6 +11945,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const output = captureVisualExport();
       const { renderRichBoardSvg } = await import('./board-svg');
       output.download(await renderRichBoardSvg(objects, { textBackgrounds: output.textBackgroundsFor(objects) }, scene.richTextFormats), `${board.name}.svg`);
+      reportExport();
     } catch (error) { setNotice(errorText(error)); }
   }
 
@@ -12054,22 +12056,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const [module, sequence] = await Promise.all([
         import('./board-pdf'), byFrame && status === 'live' ? refreshSequence(AbortSignal.timeout(5000)) : presentationSequence,
       ]);
-      const renderPage: typeof canvasModule.renderBoardPage = (page, area, referenceScene) =>
-        canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area));
+      const renderPage: Parameters<typeof module.renderBoardPdf>[2] = (page, area, referenceScene, side) =>
+        canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area), side);
       if (!byFrame) {
         output.download(await module.renderBoardPdf(objects, canvasModule.boardExportArea(objects), renderPage), `${board.name}.pdf`);
+        reportExport();
         return;
       }
       const order = sequence ? orderedPresentationFrames(presentationFrames, sequence) : undefined;
       output.download(await module.renderFramesPdf(objects, renderPage, order), `${board.name}-zones.pdf`);
-      reportOutsideFrames(module.framePages(objects, order));
+      reportExport(objectsOutsidePages(objects, module.framePages(objects, order)).length);
     } catch (error) { setNotice(errorText(error)); }
     finally { setExportingPdf(false); }
   }
 
-  function reportOutsideFrames(pages: readonly BoardObject[]) {
-    const missing = objectsOutsidePages(objects, pages).length;
-    if (missing) setNotice(`Zones exportées : ${outsidePagesText(missing)} L’export du tableau entier contient tout.`);
+  /** Dit ce qu’un fichier ne contient pas : objets hors des zones, contenu des copies liées. */
+  function reportExport(missing = 0) {
+    const linked = objects.filter(object => linkedCopyIds.has(object.id)).length;
+    const parts = [missing > 0 && `Zones exportées : ${outsidePagesText(missing)} L’export du tableau entier contient tout.`,
+      linked > 0 && linkedCopiesText(linked)].filter(Boolean);
+    if (parts.length) setNotice(parts.join(' '));
   }
 
   async function exportSelectedFrames(frames: BoardObject[]) {
@@ -12078,10 +12084,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     try {
       const output = captureVisualExport();
       const { renderSelectedFramesPdf } = await import('./board-pdf');
-      const pdf = await renderSelectedFramesPdf(objects, frames, (page, area, referenceScene) => {
-        return canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area));
+      const pdf = await renderSelectedFramesPdf(objects, frames, (page, area, referenceScene, side) => {
+        return canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area), side);
       });
       output.download(pdf, `${board.name}-zones.pdf`);
+      const laidOver = objectsLaidOver(objects, frames).length;
+      if (laidOver) setNotice(laidOverText(laidOver));
     } catch (error) { setNotice(errorText(error)); }
     finally { setExportingPdf(false); }
   }
@@ -12149,7 +12157,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         assertEditableAccess();
         requireConfirmedFormats();
         downloadBoardContent(epoch, file, board.name + '-modifiable.pptx');
-        reportOutsideFrames(orderedPresentationFrames(snapshot.objects, snapshot.sequence));
+        reportExport(objectsOutsideBranches(objects, orderedPresentationFrames(snapshot.objects, snapshot.sequence)).length);
         return;
       }
       const output = captureVisualExport();
@@ -12176,7 +12184,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const file = await module.renderBoardPresentationPptx(slides, controller.signal);
       controller.signal.throwIfAborted();
       output.download(file, `${board.name}${byFrame ? '-zones' : ''}.pptx`);
-      if (byFrame) reportOutsideFrames(frames);
+      reportExport(byFrame ? objectsOutsidePages(objects, frames).length : 0);
     } catch (error) { if (!controller.signal.aborted) setNotice(errorText(error)); }
     finally {
       if (pptxExport.current === controller) {
@@ -16043,13 +16051,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const origin = boardOptionsButton.current;
     const exportBusy = exportingPdf || exportingPptx;
     const outsideFrames = canReplicateContent && hasFrames ? objectsOutsidePages(objects, slideFrames).length : 0;
+    const outsideEditable = canExportEditablePowerPoint ? objectsOutsideBranches(objects, slideFrames).length : 0;
+    const linkedCopies = objects.filter(object => linkedCopyIds.has(object.id)).length;
+    const exportNote = [outsideFrames > 0 && `Par zone : ${outsidePagesText(outsideFrames)}`,
+      outsideEditable > outsideFrames && `Version modifiable : ${outsidePagesText(outsideEditable)}`,
+      linkedCopies > 0 && linkedCopiesText(linkedCopies)].filter(Boolean).join(' ');
     return [
       [{ label: 'Rechercher dans le tableau', icon: <Search size={16}/>, shortcut: 'Ctrl+F', run: () => openOutline('search') }],
       [
         { label: 'Nouveau tableau', icon: <SquarePlus size={16}/>, opensDialog: true, run: () => setDialog('create') },
         boardOwner && { label: 'Dupliquer', icon: <CopyPlus size={16}/>, run: () => void duplicateBoard() },
         (canReplicateContent || organizationBoard) && { label: 'Exporter', icon: <Download size={16}/>,
-          note: canReplicateContent ? outsideFrames > 0 && `Par zone : ${outsidePagesText(outsideFrames)}` : status === 'live' ? 'Exports réservés au propriétaire du tableau.'
+          note: canReplicateContent ? exportNote : status === 'live' ? 'Exports réservés au propriétaire du tableau.'
             : 'Reconnectez-vous pour vérifier vos droits d’export.',
           items: canReplicateContent ? [
             [
