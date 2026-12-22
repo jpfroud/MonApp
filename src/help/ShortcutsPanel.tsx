@@ -15,7 +15,7 @@ const Keys = ({ value }: { value: string }) => value.split('`').map((part, index
 export default function ShortcutsPanel({ can, tools, heading }: {
   can: ShortcutRights;
   tools: readonly ShortcutTool[];
-  /** Titre du volet : il reçoit le clavier quand un champ ouvrirait celui de l’écran. */
+  /** Titre du volet, qui a le focus à l’ouverture. */
   heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const id = useId();
@@ -27,7 +27,8 @@ export default function ShortcutsPanel({ can, tools, heading }: {
   const count = found.reduce((total, { shortcuts }) => total + shortcuts.length, 0);
 
   useEffect(() => {
-    (window.matchMedia('(pointer: coarse)').matches ? heading : search).current?.focus({ preventScroll: true });
+    // Au doigt, ce champ ouvrirait le clavier de l’écran. Arrivé après le volet, il ne reprend pas non plus un focus déjà parti ailleurs.
+    if (document.activeElement === heading.current && !window.matchMedia('(pointer: coarse)').matches) search.current?.focus({ preventScroll: true });
   }, [heading]);
 
   function toggle(section: string) {

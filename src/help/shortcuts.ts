@@ -6,9 +6,10 @@ export type ShortcutRights = {
   /** Mode privé : seuls des post-it se posent. */
   notesOnly: boolean;
   copy: boolean;
-  /** Copier un style et vider des post-it demandent le tableau en direct. */
+  /** Style, copie tirée à la souris, verrou et vidage demandent le tableau en direct, hors mode privé. */
   style: boolean;
   clearNotes: boolean;
+  lock: boolean;
   shapes: boolean;
   images: boolean;
   drawing: boolean;
@@ -73,7 +74,8 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
       { label: 'Gras, italique, souligné', keys: '`Mod` + `B`, `I` ou `U`', also: 'mise en forme' },
       { label: 'Commencer une liste', keys: '`-` ou `1.` puis `Espace`', also: 'puces numéros' },
       { label: 'Post-it suivant, à la fin du texte', keys: '`Tab`', also: 'note' },
-      { label: 'Carte mentale : idée dessous ou à côté', keys: '`Tab` ou `Entrée`', also: 'branche' },
+      { label: 'Carte mentale : sous-idée', keys: '`Tab`', also: 'branche enfant' },
+      { label: 'Carte mentale : idée au même niveau', keys: '`Entrée`', also: 'branche' },
       { label: 'Terminer', keys: '`Échap` ou `Mod` + `Entrée`', also: 'valider finir' },
     ]) },
     { id: 'select', title: 'Sélectionner', shortcuts: listed([
@@ -100,7 +102,7 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
       { label: 'Mettre au premier plan', keys: '`Mod` + `]` ou `Mod` + `Maj` + `↑`', also: 'devant ordre' },
       { label: 'Mettre à l’arrière-plan', keys: '`Mod` + `[` ou `Mod` + `Maj` + `↓`', also: 'derrière ordre' },
       { label: 'Ajouter ou modifier un lien', keys: '`Mod` + `Alt` + `K`', also: 'url adresse' },
-      { label: 'Verrouiller ou déverrouiller', keys: '`Mod` + `Maj` + `L`', also: 'bloquer cadenas' },
+      can.lock && { label: 'Verrouiller ou déverrouiller', keys: '`Mod` + `Maj` + `L`', also: 'bloquer cadenas' },
       can.animatorLock && { label: 'Verrou d’animateur', keys: '`Mod` + `Maj` + `S`', also: 'bloquer cadenas propriétaire' },
       can.clearNotes && { label: 'Vider les post-it sélectionnés', keys: '`Mod` + `Retour arrière`', also: 'effacer texte' },
       { label: 'Supprimer', keys: '`Suppr` ou `Retour arrière`', also: 'effacer' },
@@ -139,25 +141,33 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
 }
 
 const macKeys: Record<string, string> = { Mod: '⌘', Alt: 'Option' };
-const spokenKeys: Record<string, string> = { '⌘': 'cmd commande', Option: 'alt', '←': 'gauche', '→': 'droite', '↑': 'haut', '↓': 'bas', '−': '-' };
+/** Autres noms qu’on tape pour chercher une touche. */
+const spokenKeys: Record<string, string> = { '⌘': 'cmd commande', Option: 'alt', Maj: 'shift', Échap: 'esc', Entrée: 'enter', Suppr: 'del',
+  'Retour arrière': 'backspace', '←': 'gauche', '→': 'droite', '↑': 'haut', '↓': 'bas', '−': '-' };
 
 export const keyName = (key: string, mac: boolean) => (mac ? macKeys[key] : key === 'Mod' ? 'Ctrl' : undefined) ?? key;
 
-/** Une seule lettre désigne une touche ; un mot se cherche dans l’action, ses synonymes, sa rubrique et ses touches. */
+const keysOf = (keys: string, mac: boolean) => keys.split('`').filter((_, index) => index % 2).map(key => keyName(key, mac));
+const keyWords = (keys: string, mac: boolean) => keysOf(keys, mac).flatMap(name => foldSearch(`${name} ${spokenKeys[name] ?? ''}`).split(' ')).filter(Boolean);
+
+/**
+ * Un mot se cherche dans l’action, ses synonymes, sa rubrique et ses touches. Une lettre seule, ou à côté d’autres
+ * touches comme dans « ctrl d », désigne une touche ; dans « revenir à 100 », elle ne compte pas.
+ */
 export function findShortcuts(sections: readonly ShortcutSection[], query: string, mac: boolean): ShortcutSection[] {
   const terms = foldSearch(query).split(/[\s+]+/u).filter(Boolean);
-  if (!terms.length) return query.trim() ? findKey(sections, query.trim(), mac) : [...sections];
-  return sections.map(section => ({ ...section, shortcuts: section.shortcuts.filter(({ label, keys, also = '' }) => {
-    const names = keysOf(keys, mac);
-    const text = foldSearch([label, also, section.title, ...names, ...names.map(name => spokenKeys[name] ?? '')].join(' '));
-    return terms.every(term => term.length === 1 ? names.some(name => foldSearch(name) === term) : text.includes(term));
-  }) })).filter(({ shortcuts }) => shortcuts.length > 0);
+  const words = terms.filter(term => term.length > 1);
+  const letters = terms.filter(term => term.length === 1);
+  const known = new Set(sections.flatMap(({ shortcuts }) => shortcuts.flatMap(({ keys }) => keyWords(keys, mac))));
+  const pressed = words.every(word => known.has(word));
+  // « + » est à la fois une touche et le signe qui les sépare.
+  if (!terms.length && query.trim()) return keep(sections, ({ keys }) => keysOf(keys, mac).includes(query.trim()));
+  return keep(sections, ({ label, keys, also = '' }, section) => {
+    const names = keyWords(keys, mac);
+    const text = foldSearch(`${label} ${also} ${section.title} ${names.join(' ')}`);
+    return words.every(word => text.includes(word)) && (!pressed || letters.every(letter => names.includes(letter)));
+  });
 }
 
-const keysOf = (keys: string, mac: boolean) => keys.split('`').filter((_, index) => index % 2).map(key => keyName(key, mac));
-
-/** « + » est à la fois une touche et le signe qui les sépare. */
-function findKey(sections: readonly ShortcutSection[], key: string, mac: boolean) {
-  return sections.map(section => ({ ...section, shortcuts: section.shortcuts.filter(({ keys }) => keysOf(keys, mac).includes(key)) }))
-    .filter(({ shortcuts }) => shortcuts.length > 0);
-}
+const keep = (sections: readonly ShortcutSection[], match: (shortcut: Shortcut, section: ShortcutSection) => boolean) =>
+  sections.map(section => ({ ...section, shortcuts: section.shortcuts.filter(shortcut => match(shortcut, section)) })).filter(({ shortcuts }) => shortcuts.length > 0);
