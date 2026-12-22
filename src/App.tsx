@@ -14427,8 +14427,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!toolPanel || !focusToolPanel.current) return;
     focusToolPanel.current = false;
     // Le contenu d’abord : le bouton de fermeture le précède dans le document.
+    // Au doigt, la recherche est laissée de côté : le clavier de l’écran s’ouvrirait par-dessus le contenu.
     const host = toolPanelHost.current;
-    (host?.querySelector<HTMLElement>('.tool-panel__body button:enabled') ?? host?.querySelector<HTMLElement>('.tool-panel__search input')
+    const search = matchMedia('(pointer: coarse)').matches ? null : host?.querySelector<HTMLElement>('.tool-panel__search input');
+    (host?.querySelector<HTMLElement>('.tool-panel__body button:enabled') ?? search
       ?? host?.querySelector<HTMLElement>('.tool-panel button:enabled'))?.focus({ preventScroll: true });
   }, [toolPanel]);
 

@@ -60,10 +60,11 @@ function buildIndex() {
     add(inherited(icon.id), weights.family);
     add(categories.get(icon.category)!, weights.category);
   }
-  return Array.from(index, ([accented, owners]) => {
+  const rows = Array.from(index, ([accented, owners]) => {
     const word = plain(accented);
     return { word, key: singular(word), accented: singular(accented), owners };
   });
+  return { rows, spelled: (word: string) => index.has(word) };
 }
 
 let index: ReturnType<typeof buildIndex> | undefined;
@@ -75,16 +76,21 @@ export const prepareSearch = () => { index ??= buildIndex(); };
  * et la liste donne celles qui en réunissent le plus.
  */
 export function searchIcons(query: string): { icons: readonly LibraryIcon[]; near: boolean } {
-  const words = index ??= buildIndex();
-  const useful = wordsOf(query.normalize('NFC'));
+  const { rows, spelled } = index ??= buildIndex();
+  const typedWords = query.normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}-]+/u);
+  // « back-up » se cherche d’un seul tenant quand une icône l’écrit « backup ».
+  const useful = typedWords.flatMap(typed => {
+    const joined = typed.replaceAll('-', '');
+    return joined !== typed && spelled(joined) ? joined : wordsOf(typed);
+  });
   const terms = new Set((useful.length ? useful : plain(query).split(' ').filter(Boolean)).slice(0, longest));
-  const phrase = plain([...terms].join(' '));
+  const phrase = plain(wordsOf(typedWords.join(' ')).slice(0, longest).join(' '));
   const found = new Map<Entry, { terms: number; score: number }>();
   for (const typed of terms) {
     const term = plain(typed), key = singular(term);
     const accented = typed === term ? undefined : singular(typed);
     const best = new Map<Entry, number>();
-    for (const row of words) {
+    for (const row of rows) {
       // Des accents tapés départagent « marché » et « marche ». Sans accent, les deux conviennent.
       const quality = row.key === key ? !accented || row.accented === accented ? 1 : 0.5 : row.word.startsWith(term) ? 0.6 : 0;
       // Un mot entier passe toujours devant un début de mot : « or » trouve le lingot avant l’ordinateur.

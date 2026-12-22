@@ -39,13 +39,18 @@ export function toolDrag<Tool extends keyof Choices>(tool: Tool, choice: Choices
   return { place: (position, commit) => place(choice, position, commit), silhouette: box => silhouettes[tool](choice, box) };
 }
 
-/** Sans icône déjà choisie, un sourire, comme sur le bouton de l’outil. Son dessin se charge au moment de lâcher. */
+const smile = () => import('../icon-library/smile').then(({ drawSmile }) => drawSmile(defaultPictogramColor));
+let askedAhead: Promise<unknown> | undefined;
+
+/** Sans icône déjà choisie, un sourire, comme sur le bouton de l’outil. Son dessin se demande dès le début du geste, pour être prêt au moment de lâcher. */
 export function firstIconDrag(place: PlaceChoice<PictogramChoice>, failed: () => void): ToolDrag {
   return {
     place: (position, commit) => {
-      if (!commit) return place({ label: '', url: '' }, position, false);
-      void import('../icon-library/smile').then(({ drawSmile }) => drawSmile(defaultPictogramColor))
-        .then(icon => { place(icon, position, true); }).catch(failed);
+      if (!commit) {
+        askedAhead ??= smile().catch(() => {});
+        return place({ label: '', url: '' }, position, false);
+      }
+      void smile().then(icon => { place(icon, position, true); }).catch(failed);
     },
     silhouette: () => ({ className: 'placement-preview--shape', children: <Smile/> }),
   };

@@ -99,6 +99,8 @@ test('glisser le bouton Icônes pose un sourire sans charger la bibliothèque, p
     await page.mouse.down();
     await page.mouse.move(middle.x + x, middle.y, { steps: 5 });
     await expect(page.getByTestId('placement-preview')).toBeVisible();
+    // Le tracé du sourire arrive pendant le geste : il se pose là où on lâche, même si la vue bouge aussitôt après.
+    await expect.poll(() => scripts(page)).toContain('personnes');
     await page.mouse.up();
     await expect.poll(async () => (await scene())[index]).toMatchObject({ type: 'image', w: 72, h: 72, ...expected });
     const placed = (await scene())[index];
@@ -199,6 +201,15 @@ test('Entrée pose une seule fois la première icône dès qu’elle arrive, jam
     deliverCars();
     await category(page, 'Transports').click();
     await expect(button(grid(page, 'Transports'), 'Voiture')).toBeEnabled();
+    // Prolonger la liste abandonne aussi la demande.
+    const deliverFiles = await hold(page, 'documents');
+    const askedFiles = page.waitForRequest(/\/assets\/documents-/u);
+    await search(page).fill('fichier');
+    await search(page).press('Enter');
+    await askedFiles;
+    await button(page, 'Afficher plus d’icônes').click();
+    deliverFiles();
+    await expect(button(grid(page, 'Résultats'), 'Fichier')).toBeEnabled();
     expect(await labels()).toEqual(['Moulin à vent']);
     await search(page).fill('voiture');
     await search(page).press('Enter');
@@ -398,7 +409,7 @@ test('le panneau Images repropose une image du tableau, jamais une icône agrand
   await expect(reused).toHaveAccessibleName('Photo');
 });
 
-test('un chargement raté le dit et se redemande, sans rien poser après coup', async ({ browser, baseURL }) => {
+test('un chargement raté le dit et se redemande, sans rien poser de trop', async ({ browser, baseURL }) => {
   // Sans service worker : sous WebKit, il chargerait les scripts à la place de la page.
   const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
   try {
@@ -432,7 +443,7 @@ test('un chargement raté le dit et se redemande, sans rien poser après coup', 
     await category(page, 'Documents').click();
     await expect(incomplete).toBeVisible();
     await expect(common).toBeEnabled();
-    // Entrée redemande le dessin. S’il manque encore, la demande s’arrête là : il ne se posera pas tout seul plus tard.
+    // Entrée redemande le dessin. S’il manque encore, la demande s’arrête là : il faut une nouvelle Entrée pour le poser.
     const first = lost('documents');
     await search(page).fill('fichier');
     await first;
@@ -440,20 +451,21 @@ test('un chargement raté le dit et se redemande, sans rien poser après coup', 
     const second = lost('documents');
     await search(page).press('Enter');
     await second;
-    await restore('documents');
-    await button(page, 'Afficher plus d’icônes').click();
-    await expect(button(grid(page, 'Résultats'), 'Fichier')).toBeEnabled();
-    await expect(incomplete).toHaveCount(0);
-    await expect(panel(page)).toBeVisible();
     expect(await scene()).toEqual([]);
+    await restore('documents');
+    await expect(async () => {
+      if (await panel(page).count()) await search(page).press('Enter', { timeout: 1000 });
+      await expect(panel(page)).toHaveCount(0, { timeout: 1000 });
+    }).toPass();
 
     await lose('transports');
+    await show(page);
     await search(page).fill('voiture');
     await expect(incomplete).toBeVisible();
     await restore('transports');
     await search(page).press('Enter');
     await expect(panel(page)).toHaveCount(0);
-    await expect.poll(async () => (await scene()).map(object => object.imageAlt)).toEqual(['Voiture']);
+    await expect.poll(async () => (await scene()).map(object => object.imageAlt)).toEqual(['Fichier', 'Voiture']);
   } finally { await context.close(); }
 });
 
@@ -571,15 +583,17 @@ test('un geste interrompu repose l’icône, ne pose rien et laisse défiler la 
         });
       }
     }
-    // Un appui long n’ouvre pas le menu du navigateur sur l’icône tenue, ni au doigt levé, comme sous Windows. Un clic droit l’ouvre.
+    // Un appui long n’ouvre pas le menu du navigateur sur l’icône tenue, ni au doigt levé, comme sous Windows. Un clic droit ou le bouton du stylet l’ouvrent.
     const menu = () => star.evaluate(element => element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
     await send('pointerdown', 'touch');
     expect(await menu()).toBe(false);
     await page.clock.fastForward(400);
     await send('pointerup', 'touch');
     expect(await menu()).toBe(false);
-    await star.dispatchEvent('pointerdown', { pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 2, buttons: 2 });
-    expect(await menu()).toBe(true);
+    for (const pointerType of ['mouse', 'pen']) {
+      await star.dispatchEvent('pointerdown', { pointerType, pointerId: 1, isPrimary: true, button: 2, buttons: 2 });
+      expect(await menu()).toBe(true);
+    }
     expect(await scene()).toEqual([]);
   } finally { await context.close(); }
 });
@@ -590,6 +604,8 @@ test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet d
     const page = await context.newPage();
     const scene = await open(page);
     await showOnPhone(page);
+    // Le curseur dans la recherche ouvrirait le clavier du téléphone par-dessus les icônes.
+    await expect(button(panel(page), 'Fermer les pictogrammes')).toBeFocused();
     await category(page, 'Transports').tap();
     const list = panel(page).locator('.tool-panel__body');
     expect(await list.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
