@@ -1574,7 +1574,8 @@ test('Alt drag places a paragraph, a shape and a note as one copy', async ({ pag
   }));
   await expect.poll(async () => (await readObjects()).slice(sources.length)).toEqual(expected);
   expect((await readObjects()).slice(0, sources.length)).toEqual(before.objects);
-  expect(writes).toEqual(['op-batch-duplicate-notes']);
+  // Le serveur peut répondre avant que Playwright n’ait signalé le message envoyé.
+  await expect.poll(() => writes).toEqual(['op-batch-duplicate-notes']);
   await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
   await canvas.press('Control+z');
   await expect.poll(readObjects).toEqual(before.objects);

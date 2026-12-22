@@ -199,10 +199,13 @@ test('supprimer une zone pleine demande quoi faire de son contenu', async ({ pag
   };
   await remove('Annuler');
   expect(await count()).toBe(5);
+  const shown = await pixel(page, mouse.at({ x: 0, y: 60 }));
   await remove('Zone seule');
   await expectLayout(page, board, { Idées: undefined, Tri: [-450, -250, null], A: [-400, -200, 'Tri'], B: [-100, -200, null] });
   await undo(page);
   await expectLayout(page, board, { Idées: [-500, -300, null], Tri: [-450, -250, 'Idées'], B: [-100, -200, 'Idées'] });
+  // Le serveur rend la zone avant que la page ne la montre.
+  await expect.poll(() => pixel(page, mouse.at({ x: 0, y: 60 }))).toEqual(shown);
   await remove('Zone et son contenu');
   await expect.poll(count).toBe(1);
   await undo(page);
