@@ -1,4 +1,5 @@
 import { unpackPreview, type PackedPreview, type PreviewObject } from '../../server/board-preview-format.mjs';
+import { readTagColors, type TagColors } from '../board-tags';
 import type { BoardObject, BoardSummary, Snapshot } from '../model';
 
 export type PreviewState = { url?: string; failed?: boolean };
@@ -99,7 +100,7 @@ async function readLimited(response: Response): Promise<string | null> {
  * Lit ce qui se voit d’un tableau dans une tuile : le serveur l’allège et borne la réponse. Un serveur plus ancien ne connaît
  * pas cette lecture ; le tableau entier la remplace alors, jusqu’à une taille raisonnable. `null` signale un échec.
  */
-async function readObjects(accountId: string, boardId: string, signal: AbortSignal): Promise<PreviewObject[] | null> {
+async function readContent(accountId: string, boardId: string, signal: AbortSignal): Promise<{ objects: PreviewObject[]; tagColors?: TagColors } | null> {
   const path = `/api/boards/${encodeURIComponent(boardId)}`;
   const options: RequestInit = { credentials: 'same-origin', headers: { 'X-MonApp-Account': accountId },
     signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]) };
@@ -108,10 +109,13 @@ async function readObjects(accountId: string, boardId: string, signal: AbortSign
   if (unknown) response = await fetch(path, options);
   if (!response.ok) return null;
   const text = await readLimited(response);
-  if (text === null) return [];
-  if (!unknown) return unpackPreview(JSON.parse(text) as PackedPreview);
+  if (text === null) return { objects: [] };
+  if (!unknown) {
+    const preview = JSON.parse(text) as PackedPreview;
+    return { objects: unpackPreview(preview), tagColors: readTagColors(preview.tagColors) };
+  }
   const { objects } = JSON.parse(text) as Pick<Snapshot, 'objects'>;
-  return objects.length > limits.objects ? [] : objects;
+  return { objects: objects.length > limits.objects ? [] : objects };
 }
 
 /** Dessine le contenu d’un tableau ; sans adresse, il est vide ou trop lourd, et `failed` signale une lecture à reprendre. */
@@ -122,12 +126,13 @@ export async function readBoardPreview(accountId: string, board: Pick<BoardSumma
   if (known) return known;
   if (!await takeTurn(signal)) return {};
   try {
-    const objects = await readObjects(accountId, board.id, signal);
-    if (!objects) return { failed: true };
+    const content = await readContent(accountId, board.id, signal);
+    if (!content) return { failed: true };
+    const { objects, tagColors } = content;
     let state: PreviewState = {};
     if (objects.length) {
       const { renderBoardSvg } = await import('../board-svg');
-      const svg = renderBoardSvg(objects.flatMap(({ lines, ...object }) => lines ? [object, ...scribbles(object, lines)] : [object]));
+      const svg = renderBoardSvg(objects.flatMap(({ lines, ...object }) => lines ? [object, ...scribbles(object, lines)] : [object]), { tagColors });
       const picture = svg.size <= limits.svgBytes ? await paint(svg) : null;
       if (picture) state = { url: URL.createObjectURL(picture) };
     }

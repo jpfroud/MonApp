@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { atomicUpdateMessageLimit, atomicUpdateOperations, operationInput } from '../../server/validation.mjs';
+import { stickyTagLimit } from '../../server/sticky-tags.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const note = (text, fields = {}) => ({ id: randomUUID(), type: 'sticky', text, x: -130, y: 30, w: 160, h: 100, ...fields });
@@ -167,7 +168,7 @@ test('one tag batch confirms mixed initial lists, broadcasts plain deltas and re
 test('tag cohorts reject malformed or stale commands and keep every note unchanged', async t => {
   const a = note('A', { tags: ['Origine'] });
   const b = note('B', { x: 90, tags: ['Autre'] });
-  const full = note('Pleine', { x: 270, tags: Array.from({ length: 8 }, (_, index) => `Étiquette ${index}`) });
+  const full = note('Pleine', { x: 270, tags: Array.from({ length: stickyTagLimit }, (_, index) => `Étiquette ${index}`) });
   const f = await fixture(t, [a, b, full]);
   const [{ client: author }, { client: remote, snapshot: remoteView }, { client: reader, snapshot: readerView }] = await Promise.all([f.open(), f.open(f.editor), f.open(f.reader)]);
   const before = await f.scene();
