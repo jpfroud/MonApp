@@ -80,6 +80,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     void version;
     return projectVisitorEdits(server, runtime.current.entries.filter(entry => newerThan(entry, snapshot?.revision ?? 0)).flatMap(({ edits }) => edits));
   }, [server, snapshot?.revision, version]);
+  const linkedTexts = useMemo(() => new Set(permission?.linkedTexts), [permission?.linkedTexts]);
   const editable = useMemo(() => {
     void version;
     const ids = new Set(permission?.objects.map(([id]) => id));
@@ -328,7 +329,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const { undo, redo } = heads();
   const waiting = runtime.current.entries.some(({ kind, receipt }) => kind === 'edit' && !receipt);
   return {
-    scope, objects: scene.objects, formats: scene.formats, editable, tools: permission?.tools, appearance: permission?.appearance === true,
+    scope, objects: scene.objects, formats: scene.formats, editable, linkedTexts, tools: permission?.tools, appearance: permission?.appearance === true,
     submit, beginRichText, submitRichText, appendSticky,
     canUndo: scope !== null && (waiting || undo !== null), canRedo: scope !== null && !waiting && redo !== null,
     undo: useCallback(() => enqueue('undo', []), [enqueue]), redo: useCallback(() => enqueue('redo', []), [enqueue]),

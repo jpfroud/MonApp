@@ -660,6 +660,11 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         if (boardEdits?.writable && available && isVisitorEditable(canonical)) {
           countBytes(Buffer.byteLength(object.id) + 24);
           boardEdits.objects.push([object.id, row.created_revision]);
+          // L’adresse reste cachée ; la page sait seulement que ce texte ne peut pas être réécrit.
+          if (hasRichTextLinks(storedFormat)) {
+            countBytes(Buffer.byteLength(object.id) + 18);
+            (boardEdits.linkedTexts ??= []).push(object.id);
+          }
         }
         const connectorAnchor = Boolean(connectors && contribution.writable && available && isVisitorConnectorAnchor(canonical));
         if (styleAnchors && connectorAnchor && (object.type === 'sticky' || basicShapes)) styleAnchors.add(object.id);

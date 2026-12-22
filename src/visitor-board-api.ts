@@ -75,7 +75,7 @@ export interface VisitorSnapshot {
     noteComments?: true;
     /** Modification générale : objets ouverts à l’invité, outils laissés par l’animateur et tête de sa propre pile. */
     edits?: { writable: boolean; tools: { shapes: boolean; images: boolean; drawing: boolean }; appearance: boolean;
-      objects: [id: string, createdRevision: number][]; history: Record<VisitorNoteHistoryAction, string | null> };
+      objects: [id: string, createdRevision: number][]; linkedTexts?: string[]; history: Record<VisitorNoteHistoryAction, string | null> };
     noteRemoval?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyTagsHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyStrokeHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };

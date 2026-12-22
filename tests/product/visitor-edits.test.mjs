@@ -399,6 +399,10 @@ test('a guest writes text and its format together, and never moves or reveals a 
   const visible = await shown();
   assert.equal(JSON.stringify(await guest.read()).includes('links.example.test'), false);
   assert.equal((await write({ text: 'Après', format: visible }, 'Après tout', null)).data.code, 'visitor_rich_text_read_only');
+  // La page sait d’avance que ce texte est fermé, sans recevoir l’adresse.
+  const closed = await guest.read();
+  assert.deepEqual(closed.contribution.edits.linkedTexts, [note.id]);
+  assert.equal(JSON.stringify(closed).includes('links.example.test'), false);
 });
 
 test('a formatted copy is created, undone and given back with its style, and never carries a link', async t => {

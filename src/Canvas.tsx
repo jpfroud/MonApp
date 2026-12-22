@@ -5337,7 +5337,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const submit = richScope ? beginRichText?.(object.id) ?? submitRichText : undefined;
     if (richScope && submit) {
       const format = richTextFormats?.get(object.id) ?? null;
-      rich = { session: { scope: richScope, submit, expectedFormat: format, ...(noteRichPermission === false && { textReadOnly: true }) }, format };
+      const textReadOnly = noteRichPermission === false || current.current.readOnlyTexts?.has(object.id);
+      rich = { session: { scope: richScope, submit, expectedFormat: format, ...(textReadOnly && { textReadOnly: true }) }, format };
     }
     const stickyGridId = rich && object.type === 'sticky' ? gridAreaParent(object)?.id : undefined;
     updateEdit({ object, value: object.text ?? '', rich, stickyGridId, ...(generation !== undefined && { noteObservation: { generation } }) });

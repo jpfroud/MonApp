@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
 import { registerByApi } from './support.mjs';
@@ -90,6 +91,15 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
   }
   /** Scène enregistrée, telle qu’un membre la relit. */
   const scene = async () => (await owner.request.get(boardPath)).json();
+  /** Mise en forme enregistrée d’un objet, liens compris : ni un invité ni la lecture simple d’un membre ne la donnent en entier. */
+  function savedLabel(objectId) {
+    const stored = new DatabaseSync(database.path, { readOnly: true });
+    try {
+      const row = stored.prepare(`SELECT format FROM board_rich_text WHERE board_id = ? AND object_id = ?
+        ORDER BY created_revision DESC LIMIT 1`).get(boardId, objectId);
+      return row?.format ? JSON.parse(row.format).label : null;
+    } finally { stored.close(); }
+  }
   async function link(options = {}) {
     const response = await owner.request.post(`${boardPath}/visitor-link`, { headers, data: { durationHours: 24, role: 'contribute', ...options } });
     expect(response.status()).toBe(201);
@@ -97,7 +107,7 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
     return { id, address: `/visiteur#visiteur=${token}${options.role === 'read' ? '' : '&contribution=1'}` };
   }
   const revoke = linkId => owner.request.delete(`${boardPath}/visitor-link/${linkId}`, { headers });
-  return { origin, hooks, loseNextReply, holdNextWrite, owner, headers, boardId, boardPath, open, close, scene, link, revoke, watchWrites };
+  return { origin, hooks, loseNextReply, holdNextWrite, owner, headers, boardId, boardPath, open, close, scene, savedLabel, link, revoke, watchWrites };
 }
 
 /** Entre sur le tableau comme le ferait une personne : l’adresse, puis le bouton. */
