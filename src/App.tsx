@@ -51,6 +51,7 @@ import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
 import { shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
 import { holdsBoardFocus as isBoardCanvasSurface } from './typing/typed-keys';
+import { withoutRemoved } from './typing/without-removed';
 import { facilitationTitles, votingTitles, workshopTitles, type FacilitationTool, type WorkshopSection } from './workshop-sections';
 import FacilitationWindow from './facilitation/FacilitationWindow';
 import LockCard, { type BoardLockLevel } from './facilitation/LockCard';
@@ -1144,7 +1145,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [workspaceModule, workspaceLoadError] = useBoardModule(roomSettingsOpen, loadWorkspaceLibrary);
   const [administrationModule, administrationLoadError] = useBoardModule(place.view === 'organization', loadAdministration);
   const [invitation, setInvitation] = useState<{ organization: Organization; trigger: HTMLButtonElement } | null>(null);
-  const [spaceRefused, setSpaceRefused] = useState(false);
+  const [refusedSpace, setRefusedSpace] = useState('');
   const [creation, setCreation] = useState<{ kind: 'room' | 'organization'; trigger: HTMLElement | null } | null>(null);
   const [homeMenu, setHomeMenu] = useState<{ kind: 'create' | 'account'; trigger: HTMLButtonElement } | null>(null);
   const [helpTrigger, setHelpTrigger] = useState<HTMLButtonElement | null>(null);
@@ -1226,12 +1227,13 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     setCardAction(null);
     setFavoriteBatchNotice('');
     setArchiveNotice('');
-    setSpaceRefused(false);
+    setRefusedSpace('');
     if (view !== 'search') setSearch('');
     setLoadAttempt(value => value + 1);
     window.scrollTo({ top: 0 });
   }, []);
-  useAdminAddress(place, go);
+  const spaceRefused = Boolean(refusedSpace) && !organizations.items?.some(({ id }) => id === refusedSpace);
+  useAdminAddress(place, go, spaceRefused ? refusedSpace : undefined);
   const openRoom = (room: Room) => go('room', { roomId: room.id, organizationId: place.organizationId && room.organizationId });
   useEffect(() => {
     lastHomePlace = { accountId: user.id, place: place.view === 'search' ? { view: 'home', organizationId: place.organizationId } : place };
@@ -1254,12 +1256,12 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     if (lostOrganization) {
       go(place.view === 'room' || administered ? 'rooms' : place.view, { organizationId: '' });
       // Une preuve d’identité expirée retire aussi l’espace de la liste : le message vaut pour tous et propose de la renouveler.
-      setSpaceRefused(administered);
+      if (administered) setRefusedSpace(place.organizationId);
     } else if (lostRoom || lostSettings) {
       go('rooms');
       if (lostSettings) setNotice('L’administration de cet espace est réservée à son propriétaire.');
     }
-  }, [go, lostOrganization, lostRoom, lostSettings, place.view]);
+  }, [go, lostOrganization, lostRoom, lostSettings, place.organizationId, place.view]);
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
@@ -1284,11 +1286,16 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
           setBoards(null);
           if (listed.current) {
-            // Le compte a changé : rien de ce qu’il montrait ne reste à l’écran.
+            // Le compte a changé : rien de ce qu’il montrait ne reste à l’écran. Seul son nom attend la réouverture, que le message demande.
             listed.current = false;
+            forgetAdminAddress();
             setPlace({ view: 'home', organizationId: '' });
             setSearch('');
             setInvitation(null);
+            setHomeMenu(null);
+            setSessionsTrigger(null);
+            setArchiveTrigger(null);
+            setInboxOpen(false);
           }
           setCardAction(null);
         }
@@ -1652,13 +1659,13 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={() => { setError(''); setLoadAttempt(value => value + 1); }}>Réessayer</button></div>}
       {spaceRefused && <div className="error-banner" role="alert">Cet espace n’est pas accessible avec cette session.{verifyIdentity && <> <button type="button"
         className="text-button" onClick={event => verifyIdentity(event.currentTarget)}>Vérifier mon identité</button></>}</div>}
-      {(organizations.error || roomError) && <div className="error-banner" role="alert">{organizations.error || roomError} <button type="button" className="text-button"
+      {(organizations.error || roomError()) && <div className="error-banner" role="alert">{organizations.error || roomError()} <button type="button" className="text-button"
         onClick={() => { organizations.refresh(); refreshRooms(); }}>Réessayer</button></div>}
       {place.view === 'room' && roomSettingsOpen && selectedSpace && (RoomAdministration
         ? <RoomAdministration key={selectedSpace.id} room={selectedSpace} accountId={user.id} refreshRooms={refreshRooms}/> : settingsFallback)}
       {place.view === 'organization' && !organizations.items && !organizations.error && <p className="muted" role="status">Chargement de l’espace…</p>}
       {place.view === 'organization' && organization?.role === 'owner' && (AdminPage
-        ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={rooms} roomError={roomError} refreshRooms={refreshRooms} openRooms={() => go('rooms')}
+        ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={rooms} roomError={roomError(organization.id)} refreshRooms={refreshRooms} openRooms={() => go('rooms')}
           onClassificationPublished={() => setLoadAttempt(value => value + 1)} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
       {filtered && inSpace.length > 0 && <div className="library-filters">
         <label className="library-select"><span>Filtrer par statut</span><select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
@@ -9786,6 +9793,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const atomic = entry.atomic && !(entry.area && operations.every(({ kind }) => kind === 'create')
       && new TextEncoder().encode(JSON.stringify(operations)).byteLength > atomicLifecycleMessageLimit - 1024);
     const queued = enqueueOperations(operations, false, atomic ? completion : undefined, guarded ? completion : undefined);
+    if (queued) setSelectedIds(ids => withoutRemoved(ids, operations));
     if (queued && !atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [undoPrivateNote, canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
@@ -9916,6 +9924,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } : undefined;
     const completion = { accept, reject, area: entry.area, pictogramSeries: entry.pictogramSeries, connectedShape };
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
+    if (queued) setSelectedIds(ids => withoutRemoved(ids, operations));
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [redoPrivateNote, canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
@@ -19311,6 +19320,9 @@ function ShortcutsDialog({ canClearNotes, canReplicateContent, canUseStyleClipbo
       { label: 'Ouvrir les actions contextuelles du canevas', key: 'Ctrl / ⌘ + Entrée ou Maj + F10' },
     ] },
     { title: 'Modifier', shortcuts: [
+      { label: 'Écrire dans l’objet sélectionné', key: 'Taper le texte' },
+      { label: 'Ajouter le post-it suivant, pendant la saisie', key: 'Tab' },
+      { label: 'Quitter l’objet et retrouver les raccourcis d’une lettre', key: 'Échap' },
       { label: 'Annuler', key: 'Ctrl / ⌘ + Z' },
       { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' },
       clipboard, ...style,
@@ -19326,6 +19338,7 @@ function ShortcutsDialog({ canClearNotes, canReplicateContent, canUseStyleClipbo
       { label: 'Supprimer la sélection', key: 'Suppr' },
     ] },
     { title: 'Se déplacer et zoomer', shortcuts: [
+      { label: 'Zoomer ou dézoomer', key: '+ ou −' },
       { label: 'Ajuster au contenu', key: '0 ou Alt + 1' },
       { label: 'Ajuster à la sélection', key: 'Alt + 2' },
       { label: 'Revenir à la taille réelle', key: 'Ctrl / ⌘ + Alt + 0' },
