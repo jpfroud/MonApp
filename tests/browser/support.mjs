@@ -128,7 +128,7 @@ export async function choosePaletteCommand(view, name) {
 const contextFolders = {
   'Informations': ['Auteur et modifications', 'Auteur et dimensions', 'Activité de l’objet', 'Commentaires des invités', 'Réactions du post-it',
     'Afficher le dernier éditeur', 'Masquer le dernier éditeur', 'Annoncer la sélection', 'Propriétés'],
-  'Ajouter du contenu': ['Commentaire', 'Lien associé', 'Modifier le lien associé', 'Ouvrir le lien associé', 'Étiquettes'],
+  'Ajouter du contenu': ['Ajouter un commentaire', 'Lien associé', 'Modifier le lien associé', 'Ouvrir le lien associé', 'Étiquettes'],
   'Organiser': ['Mettre au premier plan', 'Avancer d’un niveau', 'Reculer d’un niveau', 'Mettre à l’arrière-plan', 'Grouper', 'Dissocier',
     'Rotation de la forme', 'Rotation du post-it', 'Rotation du texte', 'Raccorder une extrémité', 'Entrer dans la zone', 'Entrer dans le groupe', 'Sortir du conteneur', 'Zoomer sur la sélection'],
   'Copier': ['Copier', 'Couper', 'Copier le texte', 'Coller ici', 'Copier le style', 'Appliquer le style', 'Dupliquer la zone sans son contenu'],
@@ -160,6 +160,14 @@ export async function contextCommand(menu, name, folder = contextFolder(name)) {
 
 export async function chooseContextCommand(menu, name, folder) {
   await (await contextCommand(menu, name, folder)).click();
+}
+
+/** Commande du menu ⋮ du premier message de cette portée : une carte, un fil du volet ou un message. */
+export async function commentOption(scope, name) {
+  const menu = scope.page().getByRole('menu', { name: 'Options du commentaire', exact: true });
+  if (!await menu.isVisible()) await scope.getByRole('button', { name: 'Options du commentaire', exact: true }).first().click();
+  await expect(menu).toBeVisible();
+  return menu.getByRole('menuitem', { name, exact: true });
 }
 
 /** Sélectionne un objet depuis la recherche. Un résultat n’ouvre plus les propriétés : les demander si le parcours les lit. */

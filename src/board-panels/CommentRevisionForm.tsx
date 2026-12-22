@@ -71,6 +71,7 @@ export default function CommentRevisionForm({ comment, mode, request, onComment,
   }
 
   return <form className="comment-revision-form" data-unsaved={unsaved || undefined} onSubmit={commit} onKeyDown={keyDown}>
+    {mode === 'edit' && changed && <p>{comment.text}</p>}
     {mode === 'edit'
       ? <label>Modifier le commentaire<textarea ref={field} value={text} maxLength={4000} required disabled={busy} enterKeyHint="send" onChange={event => setText(event.currentTarget.value)}/></label>
       : <p>Supprimer ce commentaire ?</p>}

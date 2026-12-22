@@ -39,6 +39,8 @@
 .comment-pin-preview { display: grid; place-items: center; border-radius: 50% 50% 50% 5px; background: #fff; color: var(--selection); box-shadow: 0 0 0 2px var(--selection), 0 10px 24px #20324459; }
 .comment-drop-target { position: absolute; inset: 0 auto auto 0; border-radius: 4px; background: #2f66e81a; outline: 2px solid var(--selection); outline-offset: 2px; pointer-events: none; }
 .comment-pin[hidden], .comment-drop-target[hidden] { display: none; }
+/* Un fil au milieu d’un tableau sans objet : l’invitation à écrire ne passe pas dessous. */
+.canvas-area:has(.comment-pin, .comment-card) .canvas-empty { visibility: hidden; }
 
 /* Carte d’un fil, tenue par le canevas à côté de sa pastille ; en bas de l’écran sur un téléphone. */
 .comment-card {

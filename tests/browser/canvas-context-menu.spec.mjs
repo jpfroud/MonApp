@@ -209,7 +209,7 @@ test('object actions omit grouping for locked, rotated and grid-managed selectio
     await canvas.click({ modifiers: ['Shift'], position: await positionAt(canvas, view(), point) });
     await rightAt(canvas, view(), firstPoint);
     await expect(action(menu, 'Dupliquer')).toBeVisible();
-    await expect(await contextCommand(menu, 'Commentaire')).toHaveCount(0);
+    await expect(await contextCommand(menu, 'Ajouter un commentaire')).toHaveCount(0);
     await expect(await contextCommand(menu, 'Zoomer sur la sélection')).toBeVisible();
     await expect(action(menu, 'Grouper')).toHaveCount(0);
     await expect(action(menu, 'Dissocier')).toHaveCount(0);

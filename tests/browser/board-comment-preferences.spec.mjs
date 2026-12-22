@@ -1,11 +1,17 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { commentOption, createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const comments = view => view.getByRole('complementary', { name: 'Commentaires', exact: true });
 const thread = (view, text) => comments(view).locator('.comment-thread').filter({ has: view.getByText(text, { exact: true }) });
 const followAll = dialog => dialog.getByRole('checkbox', { name: 'Suivre tous les fils du tableau', exact: true });
 const accountButton = view => view.getByRole('button', { name: /^Mon compte(?:$| \()/u });
+
+/** Le suivi d’un fil se lit et se change dans son menu ⋮. */
+async function expectFollowed(view, text, followed) {
+  await expect(await commentOption(thread(view, text), followed ? 'Ne plus suivre le fil' : 'Suivre le fil')).toBeEnabled();
+  await view.keyboard.press('Escape');
+}
 
 async function openBoard(view, boardId) {
   await view.goto(`/?board=${boardId}`);
@@ -49,20 +55,20 @@ test('board-wide comment notifications follow the viewer across tabs and respect
     await Promise.all([page, reader, observer].map(openComments));
 
     async function publish(text, parent) {
-      const panel = comments(page);
-      if (parent) await button(thread(page, parent), 'Répondre').click();
-      await panel.getByRole('textbox', { name: 'Commentaire', exact: true }).fill(text);
+      const form = parent ? thread(page, parent) : comments(page).locator('.comments-panel > .comment-form');
+      if (parent) await button(form, 'Répondre').click();
+      await form.getByRole('textbox', { name: parent ? 'Votre réponse' : 'Commentaire', exact: true }).fill(text);
       const [response] = await Promise.all([
         page.waitForResponse(response => new URL(response.url()).pathname === commentsPath && response.request().method() === 'POST'),
-        button(panel, 'Publier').click(),
+        button(form, 'Envoyer').click(),
       ]);
       return (await read(response, 201)).comment;
     }
 
     const preceding = await publish('Le point est ouvert avant le suivi global.');
     for (const view of [reader, observer]) {
-      await expect(button(thread(view, preceding.text), 'Suivre le fil')).toHaveAttribute('aria-pressed', 'false');
-      await expect(comments(view).getByRole('textbox', { name: 'Commentaire', exact: true })).toHaveCount(0);
+      await expectFollowed(view, preceding.text, false);
+      await expect(comments(view).getByRole('textbox')).toHaveCount(0);
     }
     expect((await inboxState()).notifications).toEqual([]);
 
@@ -76,9 +82,9 @@ test('board-wide comment notifications follow the viewer across tabs and respect
     expect(patched.request().postDataJSON()).toEqual({ followAll: true });
     expect(await read(patched)).toEqual({ followAll: true, mutedCommentIds: [] });
     await expect(followAll(preferences)).toBeChecked();
-    await expect(button(thread(observer, preceding.text), 'Ne plus suivre le fil')).toHaveAttribute('aria-pressed', 'true');
+    await expectFollowed(observer, preceding.text, true);
     await button(preferences, 'Fermer').click();
-    await expect(button(thread(reader, preceding.text), 'Ne plus suivre le fil')).toHaveAttribute('aria-pressed', 'true');
+    await expectFollowed(reader, preceding.text, true);
 
     const first = await publish('Choisir les dates des ateliers.');
     await observer.bringToFront();
@@ -91,10 +97,8 @@ test('board-wide comment notifications follow the viewer across tabs and respect
     await expect(activity.getByText(first.text, { exact: true })).toBeVisible();
     await button(activity, 'Fermer').click();
 
-    await button(thread(reader, first.text), 'Ne plus suivre le fil').click();
-    for (const view of [reader, observer]) {
-      await expect(button(thread(view, first.text), 'Suivre le fil')).toHaveAttribute('aria-pressed', 'false');
-    }
+    await (await commentOption(thread(reader, first.text), 'Ne plus suivre le fil')).click();
+    for (const view of [reader, observer]) await expectFollowed(view, first.text, false);
     expect(await read(await reader.request.get(followsPath, { headers: account }))).toEqual({
       commentIds: [], followAll: true, mutedCommentIds: [first.id],
     });
@@ -107,7 +111,7 @@ test('board-wide comment notifications follow the viewer across tabs and respect
 
     const second = await publish('Relire le budget de lancement.');
     await expect(accountButton(observer)).toHaveAccessibleName('Mon compte (2 notifications non lues)');
-    await expect(button(thread(observer, second.text), 'Ne plus suivre le fil')).toHaveAttribute('aria-pressed', 'true');
+    await expectFollowed(observer, second.text, true);
     const notified = await inboxState();
     expect(notified.notifications.map(({ kind, commentId }) => ({ kind, commentId }))).toEqual([
       { kind: 'board-comment', commentId: second.id }, { kind: 'board-comment', commentId: first.id },
@@ -127,9 +131,9 @@ test('board-wide comment notifications follow the viewer across tabs and respect
     await expect(followAll(reloaded)).toBeChecked();
     await button(reloaded, 'Fermer').click();
     await openComments(reader);
-    await expect(button(thread(reader, first.text), 'Suivre le fil')).toHaveAttribute('aria-pressed', 'false');
-    await expect(button(thread(reader, second.text), 'Ne plus suivre le fil')).toHaveAttribute('aria-pressed', 'true');
-    await expect(comments(reader).getByRole('textbox', { name: 'Commentaire', exact: true })).toHaveCount(0);
+    await expectFollowed(reader, first.text, false);
+    await expectFollowed(reader, second.text, true);
+    await expect(comments(reader).getByRole('textbox')).toHaveCount(0);
     expect((await read(await reader.request.get(boardPath))).board.role).toBe('viewer');
     expect((await reader.request.post(commentsPath, { data: { text: 'Écriture refusée en lecture seule.' } })).status()).toBe(403);
   } finally {
