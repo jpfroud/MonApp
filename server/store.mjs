@@ -33,7 +33,7 @@ import { nativeArchiveBatchBytes, nativeArchiveBatchForbidden, nativeArchiveBatc
 import { layoutGridArea } from './grid-area-layout.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
 import { createGridAreaStore, gridAreaLimit, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, gridSettledField, withoutGridArea } from './grid-area-store.mjs';
-import { createGridAreaWrites, gridAreaFull, gridAreaManaged, gridAreaTooLarge } from './grid-area-writes.mjs';
+import { coordinateLimit, createGridAreaWrites, gridAreaFull, gridAreaManaged, gridAreaTooLarge } from './grid-area-writes.mjs';
 import { frameAppearance, newFrameTitle, omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { gridCutDependencies } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, nativeGridAreasFromObjects, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
@@ -62,7 +62,7 @@ import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attac
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
-import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, shapeRotationSchema } from './shape-rotation.mjs';
+import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
 import { checkStickyClearContent, stickyClearChanged, stickyClearUnavailable } from './sticky-clear.mjs';
@@ -165,6 +165,8 @@ import { createWorkshop, workshopSchema } from './workshop.mjs';
 export const canEdit = (role) => role === 'owner' || role === 'editor';
 export const canComment = (role) => canEdit(role) || role === 'commenter';
 export const maximumTableCopies = 16;
+/** Les colonnes partent avec le premier message d’une connexion, coupée au-delà de 8 Mio. */
+const tableLayoutsLimit = 2 * 1024 * 1024;
 const classificationIdentity = level => level && { id: level.id, name: level.name };
 
 const forbidden = () => new RequestError(403, 'forbidden', 'Cette action requiert une autorisation supplémentaire.');
@@ -201,7 +203,7 @@ const gridCutNonportableObject = () => new RequestError(409, 'grid_cut_nonportab
 const richCopyPrivateWorkshop = () => new RequestError(409, 'rich_copy_private_workshop',
   'Terminez le tour privé avant de modifier cette sélection.');
 const richCopyReferenced = () => new RequestError(409, 'rich_copy_referenced',
-  'Un objet copié est utilisé par un autre objet ou un commentaire. La copie a été conservée.');
+  'Un objet copié sert depuis à un lien, un commentaire ou un affichage partagé. La copie a été conservée.');
 const richTextEditRequired = () => new RequestError(409, 'rich_text_edit_required', 'Ouvrez ce tableau dans une version de Canevif qui prend en charge le texte enrichi.');
 const richCellEditRequired = () => new RequestError(409, 'rich_cell_edit_required', 'Ce changement ne conserve pas les cellules enrichies de la grille.');
 const richCellChanged = () => new RequestError(409, 'rich_cell_changed', 'La grille ou la cellule a changé. Relisez la version actuelle.');
@@ -1663,7 +1665,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     validatedStickyStyle = false,
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
-    verifiedTableCopyRemoval = false, areaMembers, revealed = false, settledGrids,
+    verifiedTableCopyRemoval = false, areaMembers, revealed = false, settledGrids, restoresCells = verifiedRecovery,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -1678,6 +1680,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (previous && !previous.deleted) {
         throw new RequestError(409, 'object_exists', 'Cet identifiant d’objet est déjà utilisé.');
       }
+      // Retiré avec des cellules mises en forme, un tableau attend un retour complet : une création ordinaire ne prend pas sa place.
+      if (previous && !restoresCells && tableSidecars.hasCells(boardId, object.id, previous.created_revision)) throw objectReplaced();
       // Une page ancienne, ou une création restée en file, montrerait à tous un post-it que son auteur croit privé.
       if (object.type === 'sticky' && !previous && !revealed && privateWorkshop.isActive(boardId)) throw stickyPrivateWorkshop();
       if (!verifiedRecovery && object.prototypeBranch) requirePrototypeBranchVersion(operation, object.prototypeBranch);
@@ -1722,7 +1726,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           cardMirrors.recordRecovery(boardId, object, previous, revision);
         }
         statement.restoreObject.run(JSON.stringify(stored), revision, boardId, object.id);
-        if (stored.type === 'table' && exactRecovery) {
+        // Les colonnes tiennent à la création retirée et à l’empreinte de son texte : elles reviennent même sans la sauvegarde de l’objet.
+        if (stored.type === 'table') {
           const prior = tableFields.read(boardId, object.id, previous.created_revision, stored.text);
           if (prior.fields) fieldChange = tableFields.write(boardId, object.id, revision, stored.text, prior.fields, prior.rowLayout);
         }
@@ -2074,7 +2079,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function movesBetweenAreas({ kind, patch, expectedFrameLayout }) {
     return kind === 'update' && expectedFrameLayout !== undefined && Object.hasOwn(patch, 'frameParentId')
-      && Object.keys(patch).every(field => field === 'frameParentId' || field === 'x' || field === 'y' || field === 'w' || field === 'h');
+      && Object.keys(patch).every(field => field === 'frameParentId' || field === 'x' || field === 'y' || field === 'w' || field === 'h' || field === 'fontSize');
   }
 
   function writeOperation(boardId, userId, operation, payload, revision, time, options) {
@@ -2103,6 +2108,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       else record();
       return changes;
     } catch (error) {
+      // Sans cette traduction, le navigateur renverrait la même modification sans fin.
+      if (error?.code === 'ERR_SQLITE_ERROR' && error.message === shapeRotationPermitRequired) throw frameLayoutChanged();
       throw refusedGridGeometry(error);
     }
   }
@@ -3376,6 +3383,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   const objectSnapshots = new Map();
+  const tableLayoutsByScene = new WeakMap();
   function snapshotObjects(board) {
     const cached = objectSnapshots.get(board.id);
     if (cached?.revision === board.revision) return cached.objects;
@@ -5472,7 +5480,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         } else if (deletion.createdRevision !== current.created_revision) throw objectReplaced();
         if (deletion.digest !== gridCopyObjectDigest(object, formats.get(object.id))) throw richTextChanged();
         // Grid members use the exact compensating receipt rather than compete for the general recovery quota.
-        if (gridIds.has(object.id)) return;
+        // Une copie annulée tient aussi tout entière dans ce reçu : ses objets hors grille ne sont pas l’original.
+        if (!cut || gridIds.has(object.id)) return;
       }
       if (deletedObjects.latestRevision(boardId, object.id, cutoff) !== revision) throw objectReplaced();
       const saved = deletedObjects.find(boardId, revision, cutoff);
@@ -5807,7 +5816,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           requireUnlocked: true, validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
           restoredFrameParents, settledGrids: gridChanges?.grids, captureForRecovery: !gridIds?.has(operation.objectId),
           verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers,
-          verifiedTableCopyRemoval: tables.has(operation.objectId),
+          verifiedTableCopyRemoval: tables.has(operation.objectId), ...(richCopy?.deletions && { restoresCells: true }),
         });
         const objectId = operation.object?.id ?? operation.objectId;
         const changes = (target?.formatChanged || format) ? boardRichText.withPermit(boardId, objectId, () => {
@@ -5833,7 +5842,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || gridChanges && new Set([...movedGrids || [], ...gridChanges.permits]) || movedGrids;
       const revisions = permittedIds ? gridAreas.withPermits(boardId, permittedIds, writeBatch) : writeBatch();
       const tags = operations[0].boardTags && boardTags.apply(boardId, operations[0].boardTags);
-      if (richCopy?.expected && (richCopy.expected.requireRecovery || gridIds)) {
+      if (richCopy?.expected && (richCopy.expected.requireRecovery || richCopy.gridCut)) {
         const cutoff = deletedObjects.now();
         const missing = operations.some(({ objectId }, index) => {
           const revision = revisions[index];
@@ -7600,10 +7609,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return backgrounds.filter(entry => visibleText.has(entry.objectId));
     },
     applyRichCell,
+    /** Colonnes de tous les tableaux visibles ; rien au-delà de la limite, et la page se passe alors de les copier. */
     boardTableLayoutsForSnapshot(boardId, objects) {
-      const tables = objects.filter(object => object.type === 'table');
-      const layouts = tables.length ? tableFields.active(boardId) : new Map();
-      return tables.flatMap(({ id }) => layouts.has(id) ? [{ objectId: id, ...layouts.get(id) }] : []);
+      // Un tableau blanc inchangé rend les mêmes objets d’une ouverture à l’autre : ses colonnes ne se relisent pas.
+      if (!tableLayoutsByScene.has(objects)) {
+        const tables = objects.filter(object => object.type === 'table');
+        const active = tables.length ? tableFields.active(boardId) : new Map();
+        const layouts = tables.flatMap(({ id }) => active.has(id) ? [{ objectId: id, ...active.get(id) }] : []);
+        tableLayoutsByScene.set(objects, Buffer.byteLength(JSON.stringify(layouts)) > tableLayoutsLimit ? undefined : layouts);
+      }
+      return tableLayoutsByScene.get(objects);
     },
     boardTableTextFormatsForSnapshot(boardId, objects) {
       const formats = boardRichCells.active(boardId);
@@ -8168,7 +8183,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (!returns) {
             delete object.frameParentId;
             // Une grille pleine ou verrouillée, ou une zone devenue une grille, garde sa place : l’objet revient à côté d’elle.
-            if (remains && gridArea) object.x += w + 24;
+            if (remains && gridArea) object.x = Math.min(object.x + w + 24, coordinateLimit - object.w);
           }
         }
         if (object.prototypeTargetId && prototypeTarget(boardId, object.prototypeTargetId)?.type !== 'frame') delete object.prototypeTargetId;

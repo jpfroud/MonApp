@@ -38,7 +38,7 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
   const contents = async id => {
     const scene = await archive(id);
     const byId = new Map(scene.objects.map(object => [object.id, object]));
-    const name = id => { const object = byId.get(id); return object ? object.type === 'table' ? 'Tableau' : object.text : null; };
+    const name = id => { const object = byId.get(id); return object ? object.type === 'table' ? 'Tableau' : object.cardMirrorOf ? 'Carte liée' : object.text : null; };
     const sidecar = (entries, id) => entries?.find(entry => entry.objectId === id);
     return byName(scene.objects.map(object => {
       const grid = sidecar(scene.gridAreas, object.id);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { deletedObjectRecoveryWindowMs } from '../../server/deleted-objects.mjs';
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
 import { copyOperationId } from '../../server/participant-tools.mjs';
@@ -105,6 +106,15 @@ async function fixture(t) {
       const store = createStore(database.path, {}, {}, { now });
       try { store.pruneDeletedObjects(); } finally { store.close(); }
     },
+    /** Deux ouvertures à la même révision ne relisent les colonnes qu’une fois. */
+    async same() {
+      await stop();
+      const store = createStore(database.path, {}, {}, { now });
+      try {
+        const read = () => store.boardTableLayoutsForSnapshot(board.id, store.snapshot(board.id, owner.id).objects);
+        assert.equal(read(), read());
+      } finally { store.close(); }
+    },
     advance(ms) { time += ms; },
   };
 }
@@ -164,6 +174,7 @@ test('une description inexacte ne crée aucun objet', async t => {
     [{ objectId: table.id, fields, format: cells }],
     [{ ...described(), format: { version: 1, cells: [{ ...cells.cells[0], format: bold('Autre texte') }] } }],
     [{ ...described(), fields: fields.with(0, { ...fields[0], kind: 'decimal' }) }], 'tableau', null,
+    JSON.parse(`[{"objectId":"${table.id}","fields":${JSON.stringify(fields)},"__proto__":{"format":${JSON.stringify(cells)}}}]`),
   ];
   for (const tables of wrong) {
     const copy = create(author.scope, [table, note], undefined);
@@ -178,6 +189,90 @@ test('une description inexacte ne crée aucun objet', async t => {
   assert.equal(reader.scope, undefined);
   await reader.refused(create(author.scope, [table], [described()]), 'write_scope_changed');
   assert.deepEqual(await f.objects(), []);
+});
+
+test('un lot refusé compte dans le débit de sa connexion, puis elle reprend', async t => {
+  const f = await fixture(t);
+  const author = await f.connect(f.owner);
+  const many = Array.from({ length: 200 }, (_, index) => ({ ...table, id: `tableau-${index}` }));
+  const tables = many.map(({ id }) => ({ objectId: id, fields }));
+  const wrong = [...tables.slice(1), { ...tables.at(-1), fields: fields.slice(1) }];
+  // Dix lots d’un coup : même à cheval sur deux secondes, cinq tombent dans la même.
+  const packets = Array.from({ length: 10 }, () => create(author.scope, many, wrong));
+  for (const packet of packets) author.client.send(packet);
+  const codes = await Promise.all(packets.map(async ({ id }) => (await author.client.next(message => message.type === 'batch-error' && message.id === id)).code));
+  assert.equal(codes[0], 'invalid_request');
+  assert.ok(codes.includes('rate_limited'), codes.join(' '));
+  const copy = create(author.scope, [table, note], [described()]);
+  for (let answer; answer?.type !== 'op';) {
+    answer = await author.client.answer(copy, message => message.type === 'batch-error' || message.op?.id === copy.id);
+    if (answer.type !== 'op') assert.equal(answer.code, 'rate_limited');
+    await setTimeout(100);
+  }
+  assert.equal((await f.objects()).length, 2);
+});
+
+test('trop de colonnes à la fois : le tableau blanc s’ouvre sans elles, et rien ne se perd', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const author = await f.connect(f.owner);
+  const rows = Array.from({ length: 23 }, (_, index) => [`Tâche ${index}`, '']);
+  const columns = [{ id: randomUUID(), kind: 'text' }, { id: randomUUID(), kind: 'date' }];
+  const heavy = id => {
+    const lines = rows.map(() => randomUUID());
+    return [{ ...table, id, text: serializeTableText([['Tâche', 'Échéance'], ...rows]) },
+      { objectId: id, fields: columns, rowLayout: { ids: lines, edges: lines.flatMap((line, index) => lines.slice(index + 1).map(next => [line, next])) } }];
+  };
+  const fill = async (group, count = 20) => {
+    const entries = Array.from({ length: count }, (_, index) => heavy(`${group}-${index}`));
+    await author.publish(create(author.scope, entries.map(([object]) => object), entries.map(([, described]) => described)));
+  };
+  for (const group of ['a', 'b', 'c']) await fill(group);
+  assert.equal((await f.connect(f.editor)).snapshot.tableLayouts.length, 60);
+  for (const group of ['d', 'e', 'f']) await fill(group);
+  const late = await f.connect(f.editor);
+  assert.equal(late.snapshot.objects.length, 120);
+  assert.equal(Object.hasOwn(late.snapshot, 'tableLayouts'), false);
+  assert.equal((await f.readFields('a-0')).rowLayout.edges.length, 253);
+  await late.publish(create(late.scope, [note]));
+  await f.same();
+});
+
+test('annuler une copie que quelqu’un a vraiment changée depuis la laisse en place', async t => {
+  const f = await fixture(t);
+  const [author, peer] = await Promise.all([f.connect(f.owner), f.connect(f.editor)]);
+  const [{ revision }] = await author.publish(create(author.scope, [table], [{ objectId: table.id, fields, rowLayout }]));
+  const guard = { generation: revision, fields, rowLayout };
+  const renamed = fields.with(1, { ...fields[1], kind: 'text' });
+  const change = { id: randomUUID(), kind: 'update', objectId: table.id, patch: { text, tableFields: renamed, tableRowLayout: rowLayout },
+    expectedText: text, expectedTableFields: guard };
+  peer.client.send({ type: 'op', draftScope: peer.scope, op: change });
+  assert.equal((await author.client.next(message => message.op?.id === change.id)).tableFields.fields[1].kind, 'text');
+  await author.refused(remove(author.scope, revision, [table], [{ objectId: table.id, fields, rowLayout }]), 'rich_text_changed');
+  assert.deepEqual(await f.stored(table.id), { objectId: table.id, fields: renamed, rowLayout });
+
+  // Verrouillé, il ne part pas non plus, même décrit exactement.
+  const lock = { id: randomUUID(), kind: 'update', objectId: table.id, patch: { locked: true } };
+  peer.client.send({ type: 'op', draftScope: peer.scope, op: lock });
+  const locked = await author.client.next(message => message.op?.id === lock.id);
+  await author.refused(remove(author.scope, locked.revision, [{ ...table, locked: true }], [{ objectId: table.id, fields: renamed, rowLayout }]), 'object_locked');
+});
+
+test('une personne qui ne modifie plus le tableau blanc, ou qui vise un autre, ne copie aucun tableau', async t => {
+  const f = await fixture(t);
+  const [author, member] = await Promise.all([f.connect(f.owner), f.connect(f.editor)]);
+  const { data: { board: other } } = await f.call(f.editor, '/api/boards', 'POST', { name: 'Autre' });
+  const { data: { draftScope } } = await f.call(f.editor, '/api/boards/' + other.id);
+  assert.ok(draftScope && draftScope !== member.scope);
+  await member.refused(create(draftScope, [table], [described()]), 'write_scope_changed');
+  assert.equal((await f.call(f.owner, f.path + '/share', 'POST', { email: f.editor.email, role: 'viewer' })).status, 200);
+  const copy = create(member.scope, [table], [described()]);
+  const closed = new Promise(resolve => member.client.socket.once('close', resolve));
+  if (member.client.socket.readyState === 1) {
+    member.client.send(copy);
+    await Promise.race([closed, member.client.next(message => message.type === 'batch-error' && message.id === copy.id)]);
+  }
+  assert.deepEqual(await f.objects(), []);
+  await author.publish(create(author.scope, [table], [described()]));
 });
 
 test('annuler une copie retire le tableau, sauf si quelqu’un l’a changé depuis', async t => {
@@ -297,6 +392,69 @@ test('l’historique rend un tableau avec ses colonnes et ses cellules, puis tou
   await f.prune();
   assert.equal(f.rows('SELECT 1 FROM board_rich_table_cells').length, 0);
   assert.equal(f.rows('SELECT 1 FROM board_table_fields').length, 0);
+});
+
+test('une création ordinaire ne prend pas la place d’un tableau mis en forme qui peut encore revenir', async t => {
+  const f = await fixture(t);
+  const [author, peer] = await Promise.all([f.connect(f.owner), f.connect(f.editor)]);
+  const [{ revision }] = await author.publish(create(author.scope, [table], [described()]));
+  const gone = await author.publish(remove(author.scope, revision, [table], [described()], { requireRecovery: true }, 'op-batch-remove-with-text-formats'));
+  const op = { id: randomUUID(), kind: 'create', object: table };
+  peer.client.send({ type: 'op', draftScope: peer.scope, op });
+  assert.equal((await peer.client.next(message => message.opId === op.id)).code, 'object_replaced', 'Un refus définitif : la page ne recommence pas.');
+  await author.publish(create(author.scope, [table], [described()], { expectedDeletions: [{ objectId: table.id, revision: gone[0].revision }] },
+    'op-batch-restore-removed-with-text-formats'));
+  assert.deepEqual(await f.stored(table.id), described());
+});
+
+test('annuler longtemps après rend encore ses colonnes à un tableau dont le texte n’a pas changé', async t => {
+  const f = await fixture(t);
+  const author = await f.connect(f.owner);
+  const typed = { objectId: table.id, fields, rowLayout };
+  const send = async (kind, detail) => {
+    const op = { id: randomUUID(), kind, ...detail };
+    author.client.send({ type: 'op', draftScope: author.scope, op });
+    const answer = await author.client.next(message => message.op?.id === op.id || message.opId === op.id);
+    assert.equal(answer.code, undefined, answer.message);
+    return answer;
+  };
+  await author.publish(create(author.scope, [table], [typed]));
+  await send('delete', { objectId: table.id });
+  f.advance(deletedObjectRecoveryWindowMs + 1);
+  // La sauvegarde de l’objet n’existe plus : ses colonnes sont encore là, tenues par sa création et par l’empreinte de son texte.
+  const returned = await send('create', { object: { ...table, x: 500 } });
+  assert.deepEqual([returned.tableFields.fields, returned.tableRowLayout], [fields, rowLayout]);
+  assert.deepEqual(await f.stored(table.id), typed);
+
+  await send('delete', { objectId: table.id });
+  await send('create', { object: { ...table, text: serializeTableText([['Autre', 'texte'], ['a', 'b']]) } });
+  assert.deepEqual(await f.stored(table.id), { objectId: table.id, fields: null }, 'Un autre texte ne reprend aucune colonne.');
+});
+
+test('annuler puis rétablir la copie d’une zone de plus de 100 objets avec une grille et un tableau', async t => {
+  const f = await fixture(t);
+  const author = await f.connect(f.owner);
+  const zone = { id: 'zone', type: 'frame', x: 0, y: 0, w: 4000, h: 1200, text: 'Zone' };
+  const frame = { id: 'grille', type: 'frame', x: 100, y: 700, w: 300, h: 160, text: 'Grille' };
+  const member = { ...note, id: 'member', frameParentId: frame.id };
+  const { w, h, placements: [place] } = layoutGridArea(frame, [member]);
+  const loose = Array.from({ length: 105 }, (_, index) => ({ ...note, id: `libre-${index}`, x: 40 + index % 25 * 140, y: 40 + Math.floor(index / 25) * 120,
+    frameParentId: zone.id }));
+  const typed = { ...table, y: 850, x: 900, frameParentId: zone.id };
+  const scene = [zone, ...loose, typed, { ...frame, w, h }, { ...member, ...place }];
+  const gridAreas = [{ objectId: frame.id, noteIds: [member.id] }];
+  const copy = rest => create(author.scope, scene, [described()], { gridAreas, ...rest }, 'op-batch-create-grid-areas');
+  const created = await author.publish(copy());
+  const undo = remove(author.scope, created.at(-1).revision, scene.toReversed(), [described()], { gridAreas }, 'op-batch-delete-grid-areas');
+  undo.operations = undo.operations.map(operation => ({ ...operation,
+    expectedCreatedRevision: created.find(({ op }) => op.object.id === operation.objectId).revision }));
+  const undone = await author.publish(undo);
+  assert.deepEqual(await f.objects(), []);
+  await author.publish(copy({ expectedDeletions: scene.map(({ id }) => ({ objectId: id, revision: undone.find(({ op }) => op.objectId === id).revision })) }));
+  const back = await f.objects();
+  assert.equal(back.length, scene.length);
+  assert.deepEqual(back.find(({ id }) => id === frame.id).gridArea, { version: 1, noteIds: [member.id] });
+  assert.deepEqual(await f.stored(table.id), described());
 });
 
 test('une grille et un tableau se copient, se coupent et reviennent ensemble', async t => {

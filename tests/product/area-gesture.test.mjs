@@ -139,6 +139,11 @@ test('objects resized together leave the area they outgrow and enter the smalles
   assert.deepEqual(resized({ a: box(20, 20, 2000), b: box(3000, 20, 2000) }), { a: null, b: null });
   assert.deepEqual(resized({ kept: box(20, 520, 200) }), {}, 'a locked area keeps what still fits in it');
   assert.deepEqual(resized({ kept: box(20, 520, 400) }), { kept: 'host' });
+  // Un groupe change de zone tout entier, même si un seul de ses objets dépasse.
+  const grouped = areaScene(objects.map(object => ['a', 'b'].includes(object.id) ? { ...object, groupId: 'g' } : object));
+  const together = boxes => parents(placedMembers(grouped, new Map(Object.entries(boxes))));
+  assert.deepEqual(together({ a: box(20, 20, 150), b: box(200, 20, 150) }), {});
+  assert.deepEqual(together({ a: box(20, 20, 200), b: box(300, 20, 200) }), { a: 'host', b: 'host' });
   const full = areaScene([area('zone', 0, 0, 400, 400), note('one', 10, 10, { frameParentId: 'zone' }), note('a', 350, 0), note('b', 350, 200)], { limit: 3 });
   const drop = placedMembers(full, new Map([['a', box(200, 0, 50)], ['b', box(200, 200, 50)]]));
   assert.deepEqual([parents(drop), drop.crowded], [{ a: 'zone' }, true], 'an area never takes more than it can hold');
@@ -203,6 +208,12 @@ test('the notes of a removed grid join the area around it, when that area can st
   // Deux grilles dans la même zone se partagent la place qui reste.
   const second = [area('grid2', 500, 400, 200, 200, { gridArea: { version: 1, noteIds: ['n3'] } }), note('n3', 520, 420, { frameParentId: 'grid2' })];
   assert.deepEqual(parents([...scene, ...second], ['grid', 'grid2'], 4), ['zone', 'zone', null]);
+  // Une zone et sa copie superposées : chacune reprend les post-it de sa propre grille, où que soit la copie dans la liste.
+  const copy = [area('zone2', 28, 28, 1000, 800), area('grid2', 128, 128, 300, 300, { gridArea: { version: 1, noteIds: ['n3'] } }), note('n3', 148, 148, { frameParentId: 'grid2' })];
+  for (const objects of [[...scene, ...copy], [copy[1], ...copy.filter((_, index) => index !== 1), ...scene]]) {
+    assert.deepEqual(parents(objects, ['grid']).toSorted(), ['grid2', 'zone', 'zone']);
+    assert.deepEqual(parents(objects, ['grid2']).toSorted(), ['grid', 'grid', 'zone2']);
+  }
 });
 
 test('previewing the move of a full area stays well under one frame', () => {

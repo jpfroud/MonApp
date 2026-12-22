@@ -2109,7 +2109,9 @@ const refusedLayoutCodes = new Set(['grid_area_changed', 'area_layout_unavailabl
   'frame_hierarchy_cycle', 'frame_hierarchy_depth', 'frame_hierarchy_limit']);
 const emptyTextBackgrounds: ReadonlyMap<string, string> = new Map();
 const emptyTableTextFormats: ReadonlyMap<string, BoardCellTextFormat> = new Map();
-const staleRichSelectionCodes = new Set(['rich_text_changed', 'object_replaced', 'object_not_found', 'object_exists', 'synced_copy_read_only']);
+/** Refus qui dureront : l’étape quitte l’historique, sans quoi elle bloquerait toutes les précédentes. */
+const staleRichSelectionCodes = new Set(['rich_text_changed', 'object_replaced', 'object_not_found', 'object_exists', 'synced_copy_read_only',
+  'rich_copy_referenced', 'rich_copy_recovery_unavailable']);
 const gridClipboardUnavailable = 'Ce serveur ne permet pas de coller ou de dupliquer une zone en grille.';
 const gridCutUnavailable = 'Ce serveur ne permet pas de couper une zone en grille.';
 const gridNoteAppearanceUnavailable = 'Reconnectez-vous à une version qui conserve cette apparence de post-it en grille.';
@@ -2279,7 +2281,6 @@ interface SyncState {
   peerDirty: boolean;
   framesDirty: boolean;
   positionEdits: Set<string> | null;
-  confirmedPositionObjects: WeakMap<BoardObject, BoardObject>;
   publishedObjects: BoardObject[];
   publishedIndices: Map<string, number>;
   revision: number;
@@ -2788,9 +2789,7 @@ function awaitsBatch(state: SyncState, id: string) {
 }
 
 function confirmedProjectedObject(state: SyncState, shown?: BoardObject) {
-  if (!shown) return undefined;
-  const confirmed = state.objects.get(shown.id);
-  return confirmed && (shown === confirmed || state.confirmedPositionObjects.get(shown) === confirmed) ? confirmed : undefined;
+  return shown && state.objects.get(shown.id) === shown ? shown : undefined;
 }
 
 function projectObjects(state: SyncState) {
@@ -2825,8 +2824,8 @@ function publishProjection(state: SyncState): BoardScene {
       if (fields.length !== Object.keys(previous).length || fields.some(field => field !== 'x' && field !== 'y'
         && (!Object.hasOwn(previous, field) || !Object.is(previous[field], object[field])))) break;
       const keepPainted = previous.type !== 'image' && previous.x === object.x && previous.y === object.y;
-      // Garder le rendu déjà publié et lier son objet à la référence confirmée par le serveur.
-      if (keepPainted && previous !== object && state.objects.get(id) === object) state.confirmedPositionObjects.set(previous, object);
+      // Le serveur confirme ce qui est déjà peint, champ pour champ : l’objet peint devient l’objet confirmé, et chaque commande le reconnaît.
+      if (keepPainted && previous !== object && state.objects.get(id) === object) state.objects.set(id, previous);
       updates.push({ index, object: keepPainted ? previous : object });
     }
     if (updates.length === edits.size) {
@@ -4279,7 +4278,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const draftWarningShown = useRef(false);
   const [sync] = useState<SyncState>(() => ({
     objects: objectIndex(initialSnapshot.objects), objectsDirty: false, peerDirty: false, framesDirty: false,
-    positionEdits: new Set(), confirmedPositionObjects: new WeakMap(), publishedObjects: initialSnapshot.objects,
+    positionEdits: new Set(), publishedObjects: initialSnapshot.objects,
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
     revision: initialSnapshot.revision, boardTags: initialBoardTags, publishedBoardTags: initialBoardTags?.tags,
     pending: new Map(), pendingByObject: new Map(), settled: new Set(),
@@ -4814,7 +4813,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const publishScene = useCallback(() => {
     const boardTags = projectedBoardTags(sync);
     const formatsChanged = formatsUnpublished(sync, boardTags);
-    if (!sync.objectsDirty && !formatsChanged) return;
+    // Un déplacement confirmé, ou un changement sans effet, ne change rien à l’écran. La scène est pourtant celle de la nouvelle révision :
+    // avec l’ancienne, le serveur refuserait la commande suivante. Sans révision, elle attend encore son contenu.
+    const { observedRevision } = latestScene.current;
+    const outdated = observedRevision !== undefined && observedRevision !== sync.revision;
+    if (!sync.objectsDirty && !formatsChanged && !outdated) return;
     const previous = sync.publishedObjects;
     const projection = sync.objectsDirty ? publishProjection(sync) : { objects: previous };
     sync.objectsDirty = false;
@@ -4831,7 +4834,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (sync.framesDirty) setPresentationFrames(projection.objects.filter(object => object.type === 'frame'));
     }
-    if (projection.objects !== previous || formatsChanged) {
+    if (projection.objects !== previous || formatsChanged || observedRevision !== sync.revision) {
       sync.publishedRichTextFormats = sync.richTextFormats;
       sync.publishedTableTextFormats = sync.tableTextFormats;
       sync.publishedTextBackgrounds = sync.textBackgrounds;
@@ -8349,8 +8352,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       try {
         return await writeGridArea(plan, draftScope, id, canRetry);
       } catch (error) {
-        const next = attempt < 3 && errorCode(error) === 'grid_area_changed' ? await nextGridPlan(plan, () => sync) : undefined;
-        if (!next || gridAreaScope() !== draftScope || gridAreaWriting.current || canRetry?.() === false) throw error;
+        if (attempt === 3 || errorCode(error) !== 'grid_area_changed') throw error;
+        // Le geste attend encore : un autre, commencé entre-temps, prendrait sa place et le ferait échouer.
+        gridAreaWriting.current = true;
+        setGridAreaBusy(true);
+        const next = await nextGridPlan(plan, () => sync).finally(() => {
+          gridAreaWriting.current = false;
+          setGridAreaBusy(false);
+        });
+        if (!next || gridAreaScope() !== draftScope || canRetry?.() === false) throw error;
         plan = next;
         id = crypto.randomUUID();
         resend?.(plan, id);
@@ -11489,13 +11499,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     const formatted = removed.some(object => sync.richTextFormats.has(object.id) || sync.tableLayouts && sync.tableTextFormats.has(object.id));
-    if (formatted && removed.length > 200) {
-      setNotice('Supprimez au plus 200 objets à la fois quand certains textes sont mis en forme.');
+    // Au-delà, le serveur ne garderait pas de quoi annuler.
+    if (formatted && removed.length > 100) {
+      setNotice('Supprimez au plus 100 objets à la fois quand certains textes sont mis en forme.');
       return;
     }
     // La suppression réversible refuse les zones : le lot de coupe conserve alors leur contenu mis en forme.
     const filledAreas = withContent || formatted && removed.some(object => object.type === 'frame');
-    const cutsAreas = filledAreas && (formatted || !sync.areaRemovals) && removed.length <= 200 && sync.richCopyBatches && replication.current.allowed
+    const cutsAreas = filledAreas && (formatted || !sync.areaRemovals) && removed.length <= 100 && sync.richCopyBatches && replication.current.allowed
       && !removed.some(object => object.cardAssigneeId);
     if (formatted && filledAreas && !cutsAreas) {
       setNotice('Supprimez d’abord les textes mis en forme et les cartes assignées de la zone, pour pouvoir annuler.');
@@ -11505,7 +11516,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       try {
         const ordered = orderGridCutObjects(removed, { allowExternalFrames: true });
         const scene = selectionWithTextFormats(ordered, sync);
-        enqueueOperations(richSelectionDeleteOperations(richSelectionDeletionOrder(ordered, true)), true, {
+        enqueueOperations(richSelectionDeleteOperations(richSelectionDeletionOrder(ordered, !cutsAreas)), true, {
           richSelection: { kind: 'delete', scene, observedRevision: sync.revision, requireRecovery: true, ...(!cutsAreas && { localRecovery: true }) },
           accept: () => setSelectedIds(ids => ids.filter(id => !removed.some(object => object.id === id))),
         });
@@ -11892,7 +11903,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       event.preventDefault();
-      if (cut && (containsStickySketch(content) || content.some(object => sync.richTextFormats.has(object.id)
+      // Une zone et son contenu partent par la suppression ordinaire, qui sait déjà rendre ce qu’ils ont de mis en forme.
+      if (cut && !filled && (containsStickySketch(content) || content.some(object => sync.richTextFormats.has(object.id)
         || sync.tableLayouts && sync.tableTextFormats.has(object.id)))) {
         void cutRichSelection(content);
         return;
@@ -13033,7 +13045,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && sync.connectorDropActions && !privateRoundActive ? visible => {
       const source = sync.objects.get(visible.id);
       if (!isConnectorDropSource(source) || linkedCopyIds.has(source.id) || sync.pendingByObject.has(source.id)) return;
-      // A confirmed move can keep the previously painted object. Bind the gesture to the live version only at press.
+      // Entre la réponse du serveur et l’image suivante, l’objet peint et l’objet confirmé sont encore deux : l’un ou l’autre convient jusqu’au relâchement.
       if (source !== visible) {
         const fields = Object.keys(source) as (keyof BoardObject)[];
         if (fields.length !== Object.keys(visible).length
@@ -13048,7 +13060,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const current = () => contextWriteSession.current === session && socket.current === connection
         && sync.connectorDropActions && sync.draftScope === access.scope && selectionReplicationAccess()?.epoch === access.epoch
         && privateRoundEpoch.current === round && !cursorChatPrivate.current && workshopToolAllowed('shapes')
-        && sync.objects.get(source.id) === source && !sync.pendingByObject.has(source.id);
+        && [source, visible].includes(sync.objects.get(source.id)!) && !sync.pendingByObject.has(source.id);
       if (!current()) return;
       return { source, current, commit: drawn => {
         if (!current()) return false;

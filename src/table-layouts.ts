@@ -7,11 +7,14 @@ import type { BoardObject, BoardOperation } from './model';
 export type TableLayout = Omit<NativeTable, 'format'>;
 export type TableLayouts = ReadonlyMap<string, TableLayout>;
 
-/** Suit une opération confirmée. Rend la même carte quand aucun tableau n’est concerné. */
+/**
+ * Suit une opération confirmée. Rend la même carte quand aucun tableau n’est concerné. Un tableau supprimé garde ses colonnes :
+ * rétabli, il se copie sans attendre que le serveur les renvoie.
+ */
 export function tableLayoutsAfter(layouts: TableLayouts, operation: BoardOperation, state?: TableFieldState): TableLayouts {
-  if (operation.kind === 'update' && !state) return layouts;
+  if (operation.kind === 'delete' || operation.kind === 'update' && !state) return layouts;
   const objectId = operation.kind === 'create' ? operation.object.id : operation.objectId;
-  const fields = operation.kind === 'delete' ? null : state?.fields;
+  const fields = state?.fields;
   if (!fields && !layouts.has(objectId)) return layouts;
   const next = new Map(layouts);
   if (fields) next.set(objectId, { objectId, fields, ...(state?.rowLayout && { rowLayout: state.rowLayout }) });

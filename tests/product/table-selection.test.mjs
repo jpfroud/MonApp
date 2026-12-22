@@ -38,7 +38,7 @@ test('la page suit les colonnes de chaque tableau au fil des opérations confirm
   assert.deepEqual([...tableLayoutsAfter(known, update, { generation: 4, fields: fields.toReversed() })],
     [[table.id, { objectId: table.id, fields: fields.toReversed() }]]);
   assert.equal(tableLayoutsAfter(known, update, { generation: 4, fields: null }).size, 0, 'Le tableau redevient simple.');
-  assert.equal(tableLayoutsAfter(known, { id: 'c', kind: 'delete', objectId: table.id }).size, 0);
+  assert.equal(tableLayoutsAfter(known, { id: 'c', kind: 'delete', objectId: table.id }), known, 'Rétabli aussitôt, il se copie avec ses colonnes.');
   assert.equal(tableLayoutsAfter(known, create).size, 0, 'Un tableau recréé sans colonnes n’hérite pas des anciennes.');
 
   assert.equal(selectionTables([note], known, new Map()), undefined);
@@ -111,13 +111,21 @@ test('deux zones superposées gardent chacune leur grille', () => {
     return [{ id: 'zone' + suffix, type: 'frame', x: shift, y: shift, w: 800, h: 600 }, grid,
       { ...note, id: 'note' + suffix, x: 120 + shift, y: 120 + shift, frameParentId: grid.id }];
   };
-  const scene = [...pair('-a', 0), ...pair('-b', 28)];
-  for (const suffix of ['-a', '-b']) {
-    const expected = ['zone' + suffix, 'grille' + suffix, 'note' + suffix];
-    assert.deepEqual(ids(areaContentSelection(scene, ['zone' + suffix])), expected);
-    const { drag } = prepareAreaDrag(areaScene(scene, { carryGrids: true }), ['zone' + suffix]);
-    assert.deepEqual(ids(drag.objects), expected);
+  const [zoneA, ...gridA] = pair('-a', 0);
+  const [zoneB, ...gridB] = pair('-b', 28);
+  // Une zone dessinée autour d’une grille vient après elle ; supprimée puis rétablie, elle passe derrière tout le reste.
+  for (const scene of [[zoneA, ...gridA, zoneB, ...gridB], [...gridA, zoneA, zoneB, ...gridB], [...gridA, zoneB, ...gridB, zoneA], [...gridA, zoneA, ...gridB, zoneB]]) {
+    for (const suffix of ['-a', '-b']) {
+      const expected = ['zone' + suffix, 'grille' + suffix, 'note' + suffix];
+      assert.deepEqual(ids(areaContentSelection(scene, ['zone' + suffix])), expected, ids(scene).join(' '));
+      const { drag } = prepareAreaDrag(areaScene(scene, { carryGrids: true }), ['zone' + suffix]);
+      assert.deepEqual(ids(drag.objects).sort(), [...expected].sort(), ids(scene).join(' '));
+    }
   }
+  // La grille de la copie a bougé dans sa zone : l’ordre départage encore.
+  const moved = gridB.map(object => ({ ...object, x: object.x + 40 }));
+  assert.deepEqual(ids(areaContentSelection([zoneA, ...gridA, zoneB, ...moved], ['zone-b'])), ['zone-b', 'grille-b', 'note-b']);
+  assert.deepEqual(ids(areaContentSelection([zoneA, ...gridA, zoneB, ...moved], ['zone-a'])), ['zone-a', 'grille-a', 'note-a']);
 });
 
 test('les zones des groupes reçoivent des tableaux complets', () => {
