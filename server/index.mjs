@@ -2860,6 +2860,8 @@ export function createMonAppServer({
   let closing;
   function close() {
     if (!closing) {
+      // An answer sent from now on must not leave its connection idle for minutes.
+      server.keepAliveTimeout = 1;
       maintenance = false;
       clearInterval(visitorCleanup);
       clearInterval(audienceCleanup);
