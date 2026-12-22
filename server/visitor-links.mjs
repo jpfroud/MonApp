@@ -465,7 +465,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       insertReceipt.run(session.id, revision, author, operation.id, digest, objectId, createdRevision, JSON.stringify(payload), time);
       if (step) noteHistory.recordEdit(session.id, author, historyAction, step, result);
       else noteHistory.rememberEdit(session.id, author, operation.id, result);
-      return { op: broadcast, revision, userId: author, richText: Boolean(textFormat) };
+      return { op: broadcast, revision, userId: author, richText: textFormat !== undefined };
     });
     return { receipt: { ...editReceipt(session.id, author, request), duplicate: false }, commits, boardId: session.id };
   }

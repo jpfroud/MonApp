@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord, signature, validateObjectFields } from './validation.mjs';
 import { isWorkshopShapeTool } from './workshop-tools.mjs';
@@ -8,7 +9,7 @@ import { isWorkshopShapeTool } from './workshop-tools.mjs';
  * La liste des types et des champs est fermée : tout ce qui n’y figure pas est refusé, même bien formé.
  */
 export const visitorEditHistoryType = 'edit';
-export const visitorEditLimit = 64;
+export const visitorEditLimit = 200;
 export const visitorEditBodyLimit = 1024 * 1024;
 const boardByteLimit = 12 * 1024 * 1024;
 /** Réservés à l’option V13 sur un post-it existant. */
@@ -48,6 +49,8 @@ const creationFields = new Map([...editableFields].map(([type, fields]) => [type
 const removableFields = new Set(['layer', ...label, 'shape', 'color', 'fill', 'stroke', 'strokeWidth', 'points', 'fromId', 'toId',
   'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'imageAlt', 'frameTitleHidden']);
 const lineTypes = new Set(['connector', 'line', 'arrow']);
+const formattedTypes = new Set(['sticky', 'text', 'rect', 'ellipse']);
+const textFormats = { lists: true, links: false };
 const has = Object.hasOwn;
 
 const refusedField = () => new RequestError(403, 'visitor_edit_refused', 'Cette modification n’est pas ouverte aux visiteurs.');
@@ -103,6 +106,19 @@ function updateInput(input) {
     ...(proposesArea && { frameParentId: frameParentId === null ? null : identifier(frameParentId) }) };
 }
 
+const textValue = value => value === null ? null : validateObjectFields({ text: value }).text;
+
+function textInput(input) {
+  const { objectId, createdRevision, expected, text, format } = exact(input, ['kind', 'objectId', 'createdRevision', 'expected', 'text', 'format']);
+  const state = (content, style) => {
+    const value = textValue(content);
+    return { text: value, format: normalizeEditableLabelFormat(style, value, textFormats) };
+  };
+  const observed = exact(expected, ['text', 'format']);
+  return { kind: 'text', objectId: identifier(objectId), createdRevision: generation(createdRevision),
+    expected: state(observed.text, observed.format), next: state(text, format) };
+}
+
 function exactKeys(input, fields) {
   return Object.keys(requireRecord(input)).length === fields.length && fields.every(field => has(input, field));
 }
@@ -125,7 +141,8 @@ export function visitorEditInput(input) {
   const seen = new Set();
   return { id: identifier(id), kind, operations: operations.map(operation => {
     const kindOf = requireRecord(operation).kind;
-    const next = kindOf === 'create' ? creationInput(operation) : kindOf === 'update' ? updateInput(operation) : kindOf === 'delete'
+    const next = kindOf === 'create' ? creationInput(operation) : kindOf === 'update' ? updateInput(operation)
+      : kindOf === 'text' ? textInput(operation) : kindOf === 'delete'
       ? { ...exact(operation, ['kind', 'objectId', 'createdRevision']), objectId: identifier(operation.objectId),
         createdRevision: generation(operation.createdRevision) } : undefined;
     if (!next) throw invalid('Modification de visiteur invalide.');
@@ -219,6 +236,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     return proposal && proposal !== current && areaHolds(boardId, proposal, next) ? proposal : kept;
   }
 
+  /** `format` : `undefined` laisse la mise en forme intacte, `null` la retire. */
   function commit(session, revision, operation, createdRevision, before, options = {}, format) {
     const { id: boardId } = session;
     const time = revisionTime();
@@ -226,7 +244,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const write = () => writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true, visitorEdit: true,
       captureForRecovery: operation.kind === 'delete', ...options });
     try {
-      if (format) {
+      if (format !== undefined) {
         boardRichText.withPermit(boardId, objectId, () => {
           write();
           boardRichText.write(boardId, objectId, createdRevision, format);
@@ -277,6 +295,25 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     return commit(session, revision, operation, createdRevision, before, object.type === 'frame' ? { validatedFrameBatch: true } : undefined);
   }
 
+  const labelState = (object, canonical) => ({ text: object.text ?? null, format: projectEditableLabelFormat(canonical, textFormats) });
+
+  /** Texte et mise en forme d’un seul tenant. Les liens restent cachés à l’invité et ne peuvent pas être déplacés. */
+  function write(session, revision, id, object, createdRevision, expected, next, conflict = changed) {
+    const { id: boardId } = session;
+    if (!formattedTypes.has(object.type)) throw refusedField();
+    const canonical = boardRichText.read(boardId, object.id, createdRevision);
+    const before = labelState(object, canonical);
+    if (signature(before) !== signature(expected)) throw conflict();
+    if (before.text !== next.text && hasRichTextLinks(canonical)) {
+      throw new RequestError(409, 'visitor_rich_text_read_only', 'Ce texte contient un lien : seul son style peut changer pendant la visite.');
+    }
+    const format = restoreEditableLabelLinks(canonical, next.format, next.text);
+    const patch = before.text === next.text ? {} : { text: next.text };
+    const written = commit(session, revision, { id, kind: 'update', objectId: object.id, patch }, createdRevision, before, {
+      richTextEdit: true, noteFormatChanged: signature(canonical ?? null) !== signature(format ?? null), visitorRichTextReset: patch.text === null }, format);
+    return { ...written, operation: { ...written.operation, visitorText: next }, textFormat: format ?? null };
+  }
+
   function remove(session, revision, id, object, createdRevision, expectedState) {
     const { id: boardId } = session;
     if (isReferenced(boardId, [object.id]) || isLinkedStep(boardId, object.id, createdRevision) || hasComments(boardId, object.id, createdRevision)) {
@@ -306,7 +343,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       const zone = object.type === 'frame';
       const level = zone ? depth(boardId, object, created) : 0;
       if (operation.kind === 'create') return zone ? level : lineTypes.has(object.type) ? 200 : object.mindMapParentId ? 150 : 100;
-      if (operation.kind === 'update') return zone ? 300 + level : 400;
+      if (operation.kind === 'update' || operation.kind === 'text') return zone ? 300 + level : 400;
       return zone ? 800 - level : lineTypes.has(object.type) ? 500 : 600;
     };
     return operations.map((operation, index) => ({ operation, index, order: rank(operation) }))
@@ -342,11 +379,12 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     requireWholeAreas(boardId, plan.filter(({ kind }) => kind === 'update'));
     const groups = plan.filter(({ kind, object }) => kind === 'create' && object.groupId).map(({ object }) => object.groupId);
     const shared = new Set(groups.filter((group, index) => groups.indexOf(group) !== index && !groupTaken.get(boardId, group)));
-    return plan.map(({ kind, object, createdRevision, patch, frameParentId }, index) => {
+    return plan.map(({ kind, object, createdRevision, patch, frameParentId, expected, next }, index) => {
       const revision = session.revision + index + 1;
       const operationId = visitorEditOperationId(id, index);
       if (kind === 'create') return create(session, revision, operationId, object, { shared });
       if (kind === 'update') return update(session, revision, operationId, object, createdRevision, patch, frameParentId);
+      if (kind === 'text') return write(session, revision, operationId, object, createdRevision, expected, next);
       return remove(session, revision, operationId, object, createdRevision);
     });
   }
@@ -384,6 +422,10 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       if (signature(object) !== signature(source.object)) throw historyConflict();
       return remove(session, revision, id, object, createdRevision);
     }
+    if (source.visitorText) {
+      const [from, to] = kind === 'undo' ? [source.visitorText, before] : [before, source.visitorText];
+      return write(session, revision, id, object, createdRevision, from, to, historyConflict);
+    }
     const { frameParentId: enteredArea, ...written } = source.patch;
     const { frameParentId: leftArea, ...previous } = before;
     const [expected, patch, area] = kind === 'undo' ? [written, previous, leftArea] : [previous, written, enteredArea];
@@ -391,16 +433,18 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     return update(session, revision, id, object, createdRevision, patch, area);
   }
 
+  const movesOnly = ({ operation }) => operation.kind === 'update' && !operation.visitorText;
+
   function revert(session, { id, kind }, steps) {
     const { id: boardId } = session;
-    if (steps.every(({ operation }) => operation.kind === 'update')) {
+    if (steps.every(movesOnly)) {
       requireWholeAreas(boardId, steps.map(({ objectId, generation: createdRevision, operation, before }) => {
         const { frameParentId, ...patch } = kind === 'undo' ? before : operation.patch;
         return { objectId, object: target(boardId, objectId, createdRevision), patch };
       }));
     }
     // Un geste commence par les zones ; le défaire à l’envers les laisserait sortir de leur contenu : elles passent d’abord.
-    const order = steps.every(({ operation }) => operation.kind === 'update')
+    const order = steps.every(movesOnly)
       ? [...steps].sort((a, b) => a.originalRevision - b.originalRevision) : steps;
     return order.map((step, index) => ({ step,
       written: revertOne(session, session.revision + index + 1, visitorEditOperationId(id, index), kind, step) }));

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { visitorEditLimit } from '../../server/visitor-board-edits.mjs';
 import { visitorServer } from '../support/visitor-guests.mjs';
 
 const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -150,7 +151,7 @@ test('the server refuses every guest edit outside its closed list, one reason at
     ['champ inconnu', [change({ payload: 1 })], 400],
     ['objet visé deux fois', [change({ x: 9 }), change({ y: 9 })], 400],
     ['geste vide', [], 400],
-    ['geste trop long', Array.from({ length: 65 }, (_, index) => create(sticky(index * 200, 0))), 400],
+    ['geste trop long', Array.from({ length: visitorEditLimit + 1 }, (_, index) => create(sticky(index * 200, 0))), 400],
     ['une seule erreur suffit', [create(sticky(0, 900)), change({ locked: true })], 403, 'visitor_edit_refused'],
   ];
   for (const [label, operations, status, code] of refusals) {
@@ -321,4 +322,37 @@ test('contributions made with the earlier commands stay on the same undo stack',
   const redone = await accepted(guest.history('redo', moved.history.redo));
   await accepted(guest.history('redo', redone.history.redo));
   assert.deepEqual(pick(await current(note.id), ['x', 'color']), { x: 80, color: '#8ce99a' });
+});
+
+test('a guest writes text and its format together, and never moves or reveals a link', async t => {
+  const note = sticky(0, 0, { text: 'Avant' });
+  const { guest, current, scene, server, owner, boardId } = await workshop(t, [note]);
+  const generation = await guest.generation(note.id);
+  const bold = text => ({ version: 1, label: { basis: text, runs: [{ start: 0, end: text.length, bold: true }] } });
+  const write = (expected, text, format) => guest.edit([{ kind: 'text', objectId: note.id, createdRevision: generation, expected, text, format }]);
+  const shown = async () => (await guest.read()).textFormats?.find(({ objectId }) => objectId === note.id)?.format ?? null;
+  const written = await accepted(write({ text: 'Avant', format: null }, 'Après', bold('Après')));
+  assert.equal((await current(note.id)).text, 'Après');
+  assert.deepEqual(await shown(), bold('Après'));
+  assert.equal((await write({ text: 'Avant', format: null }, 'Perdu', null)).data.code, 'visitor_edit_changed');
+  const undone = await accepted(guest.history('undo', written.history.undo));
+  assert.equal((await current(note.id)).text, 'Avant');
+  assert.equal(await shown(), null);
+  await accepted(guest.history('redo', undone.history.redo));
+  assert.deepEqual(await shown(), bold('Après'));
+  assert.equal((await write({ text: 'Après', format: bold('Après') }, 'Lien', { version: 1, label: { basis: 'Lien', runs: [{ start: 0, end: 4, link: 'https://links.example.test/' }] } })).status, 400);
+
+  const { draftScope } = await scene();
+  const ws = server.socket(`/api/boards/${boardId}/live?richText=1&richTextLinks=1&account=${owner.account}`, owner.cookie);
+  t.after(() => ws.close());
+  const answer = accepts => new Promise(resolve => ws.on('message', raw => { const message = JSON.parse(raw.toString()); if (accepts(message)) resolve(message); }));
+  const { revision } = await answer(({ type }) => type === 'snapshot');
+  const linked = { version: 1, label: { basis: 'Après', runs: [{ start: 0, end: 5, bold: true, link: 'https://links.example.test/prive' }] } };
+  const op = { id: randomUUID(), kind: 'update', objectId: note.id, observedRevision: revision, expectedText: 'Après', expectedTextFormat: bold('Après'), patch: {}, textFormat: linked };
+  const confirmed = answer(message => message.op?.id === op.id || message.opId === op.id);
+  ws.send(JSON.stringify({ type: 'op-rich-text', draftScope, op }));
+  assert.notEqual((await confirmed).type, 'op-rejected');
+  const visible = await shown();
+  assert.equal(JSON.stringify(await guest.read()).includes('links.example.test'), false);
+  assert.equal((await write({ text: 'Après', format: visible }, 'Après tout', null)).data.code, 'visitor_rich_text_read_only');
 });
