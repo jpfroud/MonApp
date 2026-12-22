@@ -12061,6 +12061,27 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
+  // Les choix s’enregistrent un par un, même si la fenêtre se ferme pendant une écriture.
+  const [toolsDraft, setToolsDraft] = useState<WorkshopToolsSelection>();
+  const wantedTools = useRef<WorkshopToolsSelection>(undefined);
+  async function queueWorkshopTools(next: WorkshopToolsSelection) {
+    const saving = Boolean(wantedTools.current);
+    wantedTools.current = next;
+    setToolsDraft(next);
+    if (saving) return;
+    try {
+      for (let saved: WorkshopToolsSelection | undefined; saved !== wantedTools.current;) {
+        saved = wantedTools.current;
+        await changeWorkshopTools(saved, workshopToolsRef.current?.version ?? 0);
+      }
+    } catch (failure) {
+      setNotice(errorText(failure));
+    } finally {
+      wantedTools.current = undefined;
+      setToolsDraft(undefined);
+    }
+  }
+
   async function addCsv(file: File) {
     const point = viewCenter.current;
     try { createObjects([await readLocalFile(() => tableFromCsv(file, point))]); }
@@ -13674,8 +13695,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         const signal = AbortSignal.timeout(8000);
         const { mode: before, generation, token } = await readObjectLock(object, signal);
         if (before !== (mode === 'open' ? 'facilitator' : 'open')) { others.push(object); continue; }
-        const receipt = await request<{ revision: number }>(objectLockPath(object) + (object.type !== 'rect' ? '' : mode === 'open' ? '?v3-release=1' : '?v3=1'), 'PUT', { operationId: crypto.randomUUID(), draftScope: sync.draftScope,
-          expectedGeneration: generation, expectedToken: token, mode }, signal, objectLockHeaders());
+        const input = { operationId: crypto.randomUUID(), draftScope: sync.draftScope, expectedGeneration: generation, expectedToken: token, mode };
+        const write = () => request<{ revision: number }>(objectLockPath(object) + (object.type !== 'rect' ? '' : mode === 'open' ? '?v3-release=1' : '?v3=1'), 'PUT', input,
+          AbortSignal.timeout(6500), objectLockHeaders());
+        // Réponse perdue : la même demande retrouve son reçu sans rien rejouer.
+        const receipt = await write().catch(failure => { if (failure instanceof ApiRequestError) throw failure; return write(); });
         if (!Number.isSafeInteger(receipt?.revision)) throw new Error('Reçu du verrou illisible.');
         confirmSingleLock(object.id, mode !== 'open', receipt.revision);
         recordLockProtection({ ...change, before: [before] }, [mode], receipt.revision);
@@ -13694,32 +13718,63 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (applyingProtection || !objects.length) return;
     const protectable = protectionScope && (!locked || level === 'facilitator') ? objects.filter(hasLockLevels) : [];
     let ordinary = locked && level === 'facilitator' ? [] : objects.filter(object => !protectable.includes(object));
+    let expected = objects;
+    let note = '';
     setApplyingProtection(true);
     try {
       if (protectable.length) {
         const others = await protectBoardObjects(protectable, locked ? 'facilitator' : 'open');
-        if (!others) return;
+        if (!others) {
+          setNotice('La réponse du serveur s’est perdue. Reprenez la confirmation, puis relancez la commande pour le reste.');
+          return;
+        }
+        if (locked && others.length) {
+          expected = objects.filter(object => !others.includes(object));
+          note = ` ${lockQuantity(others.length)} verrouillé${others.length > 1 ? 's' : ''} entre-temps par un membre, sans changement.`;
+        }
         if (!locked) ordinary = [...ordinary, ...others];
       }
-      if (ordinary.length && !changeOrdinaryBoardLocks(ordinary, locked)) return;
-      setNotice(`${lockQuantity(objects.length)} ${locked ? 'verrouillé' : 'déverrouillé'}${objects.length > 1 ? 's' : ''}.`);
+      if (ordinary.length) changeOrdinaryBoardLocks(ordinary, locked);
+      setLockReport({ ids: expected.map(object => object.id), locked, note });
     } catch (failure) {
-      setNotice(errorText(failure));
+      const changed = objects.filter(object => Boolean(sync.objects.get(object.id)?.locked) === locked).length;
+      setNotice(`${errorText(failure)} ${changed ? `${changed} sur ${lockQuantity(objects.length)} ${locked ? 'verrouillés' : 'déverrouillés'}` : 'Aucun objet n’a changé'} : relancez la commande pour le reste.`);
     } finally { setApplyingProtection(false); }
   }
+
+  // Le résultat s’annonce une fois reçu du serveur, avec le nombre réel d’objets changés.
+  const [lockReport, setLockReport] = useState<{ ids: string[]; locked: boolean; note: string }>();
+  const lockReportDone = lockReport ? lockReport.ids.filter(id => Boolean(sync.objects.get(id)?.locked) === lockReport.locked).length : 0;
+  const lockReportComplete = Boolean(lockReport && lockReportDone === lockReport.ids.length);
+  const lockReportCount = useRef(0);
+  lockReportCount.current = lockReportDone;
+  useEffect(() => {
+    if (!lockReport) return;
+    const { ids, locked, note } = lockReport;
+    const state = `${locked ? 'verrouillé' : 'déverrouillé'}`;
+    if (lockReportComplete) {
+      setLockReport(undefined);
+      setNotice(`${ids.length ? `${lockQuantity(ids.length)} ${state}${ids.length > 1 ? 's' : ''}.` : ''}${note}`.trim());
+      return;
+    }
+    const expiry = window.setTimeout(() => {
+      setLockReport(undefined);
+      setNotice(`${lockReportCount.current} sur ${lockQuantity(ids.length)} ${state}s : relancez la commande pour le reste.`);
+    }, 8_000);
+    return () => window.clearTimeout(expiry);
+  }, [lockReport, lockReportComplete]);
 
   function changeOrdinaryBoardLocks(objects: BoardObject[], locked: boolean) {
     if (sync.selectionLockBatches && objects.length > 1 && objects.length <= stickyLockBatchLimit
       && objects.every(object => isSelectionLockTarget(object, canvasBounds?.bounds) && !inGridArea(object))) {
       void changeSelectionLocks({ observedRevision: sync.revision, selection: true,
         items: objects.map(object => ({ objectId: object.id, locked, expectedLocked: Boolean(object.locked) })) });
-      return false;
+      return;
     }
     for (let index = 0; index < objects.length; index += 200) {
-      if (!enqueueOperations(objects.slice(index, index + 200)
-        .map(object => newOperation({ kind: 'update', objectId: object.id, patch: { locked } })))) return false;
+      enqueueOperations(objects.slice(index, index + 200)
+        .map(object => newOperation({ kind: 'update', objectId: object.id, patch: { locked } })));
     }
-    return true;
   }
   const [selectionLevel, setSelectionLevel] = useState<{ ids: string[]; level: 'member' | 'facilitator'; seen?: BoardObject[]; change: LockLevelChange }>();
   const canFormatStickySelection = canPlaceNote && canReplicateContent && (sync.stickyFillBatches || sync.stickyTextSizeBatches || sync.stickyTypographyBatches
@@ -15975,11 +16030,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {facilitation && !loggingOut && !accessLost && <FacilitationWindow key={facilitation.tool} anchor={facilitation.anchor} title={facilitationTitles[facilitation.tool]}
           align={facilitation.live ? 'center' : compactBoard ? 'end' : 'start'} close={closeFacilitation}>
           {facilitation.tool === 'timer' ? <TimerCard owner={board.role === 'owner'} live={workshopTimer} boardId={board.id} accountId={user.id}
-            close={() => closeFacilitation(false)}/>
-            : facilitation.tool === 'tools' ? workshopTools ? <ToolsCard state={workshopTools} tools={participantTools} save={changeWorkshopTools}
+            close={() => {
+              closeFacilitation(false);
+              facilitateButton.current?.focus({ preventScroll: true });
+            }}/>
+            : facilitation.tool === 'tools' ? workshopTools ? <ToolsCard state={toolsDraft ?? workshopTools} busy={Boolean(toolsDraft)} tools={participantTools} change={queueWorkshopTools}
               canSet={board.role === 'owner' && canEdit && status === 'live'}/> : <p className="field-hint">Ce réglage n’est pas disponible pour le moment.</p>
               : <>{boardLockScope ? <LockCard key={boardLockScope} locked={facilitation.tool === 'lock'} read={boardLockObjects}
-                waiting={sync.pending.size > 0 || applyingProtection || Boolean(pendingSelectionLock)}
+                waiting={sync.pending.size > 0 || Boolean(lockReport) || applyingProtection || Boolean(pendingSelectionLock)}
                 accepts={protectionScope ? hasLockLevels : undefined} apply={(objects, locked, level) => {
                   closeFacilitation(true);
                   void changeBoardLocks(objects, locked, level);

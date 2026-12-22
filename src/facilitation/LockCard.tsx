@@ -22,6 +22,7 @@ export default function LockCard({ locked, read, waiting, accepts, apply }: Lock
   const [everything, setEverything] = useState(true);
   const [kinds, setKinds] = useState<ReadonlySet<ObjectKind>>(new Set());
   const [level, setLevel] = useState(lastLevel);
+  const [changed, setChanged] = useState(false);
   const pressed = useRef<BoardObject[] | null>(null);
   const group = useId();
   const hint = useId();
@@ -40,7 +41,9 @@ export default function LockCard({ locked, read, waiting, accepts, apply }: Lock
     // Un objet reçu entre l’appui et le relâchement changerait la portée annoncée par le bouton.
     const intended = pressed.current ?? items;
     pressed.current = null;
-    if (waiting || !items.length || !same(intended, lockTargets(read(), scope, locked))) return;
+    const current = same(intended, lockTargets(read(), scope, locked));
+    setChanged(!current);
+    if (waiting || !items.length || !current) return;
     lastLevel = level;
     apply(intended, locked, chosenLevel);
   }
@@ -73,6 +76,7 @@ export default function LockCard({ locked, read, waiting, accepts, apply }: Lock
         : 'Ce choix n’est pas disponible pour le moment.'}</p>}
     </fieldset>}
     {already > 0 && <p className="field-hint">{lockQuantity(already)} déjà verrouillé{already > 1 ? 's' : ''}, sans changement.</p>}
+    <p className="form-error" role="status" hidden={!changed}>{changed && 'Le tableau vient de changer. Vérifiez le nombre d’objets, puis recommencez.'}</p>
     <button type="button" className="button button-primary" disabled={waiting || !items.length}
       onPointerDown={() => { pressed.current = items; }} onPointerCancel={() => { pressed.current = null; }} onBlur={() => { pressed.current = null; }}
       onKeyDown={event => { if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) pressed.current = items; }}

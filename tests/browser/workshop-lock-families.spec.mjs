@@ -97,6 +97,7 @@ test('la commande suit les changements d’un membre et seuls les propriétaires
     // L’objet déplacé n’est plus celui de l’appui : le geste s’arrête et la fenêtre reste ouverte.
     await expect.poll(() => received).toBeGreaterThan(0);
     await page.mouse.up();
+    await expect(locking(page).getByRole('status')).toHaveText('Le tableau vient de changer. Vérifiez le nombre d’objets, puis recommencez.');
     await expect(lock).toBeEnabled();
     await lock.focus();
     await page.keyboard.press('Delete');

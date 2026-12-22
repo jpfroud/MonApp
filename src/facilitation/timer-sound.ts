@@ -30,7 +30,10 @@ export async function playTimerSound(sound = readTimerSound()) {
   try {
     audio ??= new AudioContext();
     // Sans geste préalable dans la page, le navigateur peut refuser le son ; le message visuel suffit alors.
+    const asked = performance.now();
     if (audio.state !== 'running') await audio.resume();
+    // Autorisé bien plus tard, au premier clic : un signal de fin n’aurait plus de sens.
+    if (performance.now() - asked > 1500) return;
     const { notes, length, wave } = timerSounds[sound];
     const start = audio.currentTime + .02;
     for (const [delay, frequency] of notes) {

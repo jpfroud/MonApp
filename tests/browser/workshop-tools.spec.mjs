@@ -158,7 +158,22 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await expect.poll(async () => (await scene()).objects.filter(item => item.type === 'sticky').length).toBe(2);
 
     await expect(limits(form)).toBeChecked();
+    // Un second choix fait pendant l’enregistrement part aussi, même si la fenêtre se ferme aussitôt.
+    const held = Promise.withResolvers(), release = Promise.withResolvers();
+    const patches = [];
+    await page.route(url => url.pathname === `${path}/workshop/tools`, async route => {
+      if (route.request().method() === 'PATCH') { patches.push(route.request().postDataJSON()); held.resolve(); await release.promise; }
+      await route.continue();
+    });
+    await check(form, 'Images et icônes').check();
+    await held.promise;
     await limits(form).click();
+    await page.keyboard.press('Escape');
+    await expect(form).toHaveCount(0);
+    release.resolve();
+    await expect.poll(tools).toMatchObject({ active: false, images: true, drawing: false });
+    expect(patches).toHaveLength(2);
+    await openFacilitation(page, 'Outils des participants');
     await expect(button(editor, 'Dessiner (P)')).toBeVisible();
     await expect(check(form, 'Dessin')).not.toBeChecked();
     await canvas.focus();
@@ -201,8 +216,8 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     await check(form, 'Images et icônes').uncheck();
     await limits(form).check();
     await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
-    await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
-    await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
+    await expect(button(editor, 'Carte mentale')).toHaveCount(0);
+    await expect(button(editor, 'Images')).toHaveCount(0);
     await expect(button(page, 'Formes et connecteurs')).toBeVisible();
     await editor.mouse.up();
     expect((await scene()).revision).toBe(before.revision);
