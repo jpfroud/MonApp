@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openBoardHistory, registerWithLegacyCanvasLayout as register, share, showObjectProperties } from './support.mjs';
+import { openBoardHistory, openBoardSearch, register, share, showObjectProperties } from './support.mjs';
 
 // The page route delays an actual recovery request before forwarding it.
 test.use({ serviceWorkers: 'block' });
@@ -37,7 +37,7 @@ test('history restores one deleted object on the active board with other content
     await expect(filter(reader)).toHaveCount(0);
     await expect(reader.getByRole('button', { name: /^Récupérer l’objet/ })).toHaveCount(0);
     expect((await reader.request.get(`${boardApi}/history?kind=deleted`)).status()).toBe(403);
-    await reader.getByRole('button', { name: 'Rechercher', exact: true }).click();
+    await openBoardSearch(reader);
 
     await openBoardHistory(page);
     await filter(page).selectOption('deleted');

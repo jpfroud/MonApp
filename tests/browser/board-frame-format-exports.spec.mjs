@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerByApiWithLegacyCanvasLayout as registerByApi, expectedDownloadFilename, showObjectProperties } from './support.mjs';
+import { expectedDownloadFilename, registerByApi, showObjectProperties } from './support.mjs';
 
 const svgCommand = 'Exporter le cadre en SVG';
 const pdfCommand = 'Exporter les cadres sélectionnés en PDF';

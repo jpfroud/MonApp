@@ -316,7 +316,7 @@ test('consulter le fil d’un autre objet préserve la cible du brouillon', asyn
   const canvas = await open(page, board);
   const point = await noteCenter(canvas, first);
   await page.mouse.click(point.x, point.y, { button: 'right' });
-  await page.getByRole('menuitem', { name: 'Commenter la note', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Commentaire', exact: true }).click();
   const compose = panel(page).getByRole('textbox', { name: 'Commentaire', exact: true });
   await expect(compose).toBeFocused();
   const draft = 'Les documents d’accueil sont prêts.';

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument } from '../../server/board-document.mjs';
-import { expectedDownloadFilename, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { contextCommand, expectedDownloadFilename, openCommandPalette, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -96,11 +96,11 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
       await route.continue();
     });
     await canvas.press('Shift+F10');
-    const imageCommand = editor.getByRole('menuitem', { name: 'Exporter la sélection en image', exact: true });
+    const imageCommand = editor.getByRole('menuitem', { name: 'Image PNG', exact: true });
     await imageCommand.click();
     const [started] = await Promise.all([
       editor.waitForRequest(request => isSvgModule(new URL(request.url()))),
-      editor.getByRole('menuitem', { name: 'Télécharger en SVG', exact: true }).click(),
+      editor.getByRole('menuitem', { name: 'Image SVG', exact: true }).click(),
     ]);
     expect(await held.promise).toBe(started.url());
     expect(editorDownloads).toEqual([]);
@@ -119,7 +119,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     expect(editorDownloads).toEqual([]);
 
     await button(editor, 'Retour aux options du tableau').click();
-    await button(editor, 'Palette de commandes').click();
+    await openCommandPalette(editor);
     const editorPalette = palette(editor);
     await query(editorPalette).fill('Exporter');
     await expect(editorPalette.getByText('Aucune commande correspondante.', { exact: true })).toBeVisible();
@@ -191,7 +191,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     await expect.poll(async () => (await snapshot()).objects.some(object => object.type === 'sticky' && object.text === 'Note de diffusion')).toBe(true);
     const openNoteMenu = () => canvas.click({ button: 'right', position: { x: notePosition.x + 45, y: notePosition.y + 35 } });
     const noteMenu = editor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-    const noteExport = noteMenu.getByRole('menuitem', { name: 'Exporter les post-it en CSV', exact: true });
+    const noteExport = await contextCommand(noteMenu, 'Post-it en CSV');
     const isCsvModule = url => url.origin === new URL(baseURL).origin && /^\/assets\/board-text-csv-[\w-]+\.js$/u.test(url.pathname);
     const retryHeld = Promise.withResolvers();
     await editorContext.route(isCsvModule, async route => {

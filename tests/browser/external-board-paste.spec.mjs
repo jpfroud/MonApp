@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
-import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { chooseContextCommand, createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
 
 const sample = 'Sujet\tOrdre\nNouvelle idée\t=1+2';
 const menuOf = page => page.getByRole('menu', { name: 'Collage externe', exact: true });
@@ -120,8 +120,7 @@ test('contextual external paste stays within a small viewport and disappears whe
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => text } });
     }, sample);
     await canvas.click({ button: 'right', position: { x: 330, y: 440 } });
-    await editor.getByRole('menu', { name: 'Actions du tableau', exact: true })
-      .getByRole('menuitem', { name: 'Coller ici', exact: true }).click();
+    await chooseContextCommand(editor.getByRole('menu', { name: 'Actions du tableau', exact: true }), 'Coller ici');
     const chooser = menuOf(editor);
     await expect(chooser).toBeVisible();
     const bounds = await chooser.boundingBox();
@@ -240,7 +239,7 @@ test('Excel paste waits for the assigned workshop frame before creating notes or
       await participant.goto(`/?board=${board.id}`);
       await expect(participant.locator('#connection-status')).toContainText('En direct');
     }));
-    await page.getByRole('button', { name: 'Groupes d’atelier', exact: true }).click();
+    await openFacilitation(page, 'Groupes d’atelier');
     const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const frame of frames) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
     await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();
@@ -266,8 +265,7 @@ test('Paste here reads spreadsheet metadata from the plain text item and keeps t
   const box = await canvas.boundingBox();
   const here = async (x, y) => {
     await canvas.click({ button: 'right', position: { x: Math.round(box.width / 2 + x), y: Math.round(box.height / 2 + y) } });
-    await page.getByRole('menu', { name: 'Actions du tableau', exact: true })
-      .getByRole('menuitem', { name: 'Coller ici', exact: true }).click();
+    await chooseContextCommand(page.getByRole('menu', { name: 'Actions du tableau', exact: true }), 'Coller ici');
   };
   await page.evaluate(html => {
     let count = 0;
@@ -314,7 +312,6 @@ test('native Chromium clipboard prioritizes an Excel cell over its PNG for Ctrl+
   await canvas.press('ControlOrMeta+v');
   await expect.poll(contents).toEqual([['sticky', '32']]);
   await canvas.click({ button: 'right', position: { x: 310, y: 190 } });
-  await page.getByRole('menu', { name: 'Actions du tableau', exact: true })
-    .getByRole('menuitem', { name: 'Coller ici', exact: true }).click();
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions du tableau', exact: true }), 'Coller ici');
   await expect.poll(contents).toEqual([['sticky', '32'], ['sticky', '32']]);
 });

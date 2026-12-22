@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const label = 'Insérer un diagramme Mermaid';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -148,7 +148,7 @@ test('diagram insertion in a workshop respects its assigned frame and preserves 
     await grantByApi(page, board.id, email, 'editor');
     const remoteWrites = receive(page, board.id);
     await Promise.all([open(page, board.id), open(editor, board.id)]);
-    await button(page, 'Groupes d’atelier').click();
+    await openFacilitation(page, 'Groupes d’atelier');
     const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const frame of [assigned, other]) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
     await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();

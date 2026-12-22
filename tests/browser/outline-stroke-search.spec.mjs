@@ -33,7 +33,7 @@ test('stroke filters distinguish visible borders and native object types and upd
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await reader.bringToFront();
     await reader.getByTestId('board-canvas').press('ControlOrMeta+f');
-    const outline = reader.getByRole('complementary', { name: 'Plan du tableau', ...exact });
+    const outline = reader.getByRole('complementary', { name: 'Rechercher', ...exact });
     await button(outline, 'Filtres').click();
     const type = outline.getByRole('combobox', { name: 'Type d’objet', ...exact });
     const part = outline.getByRole('combobox', { name: 'Partie colorée', ...exact });
@@ -85,7 +85,7 @@ test('stroke filters distinguish visible borders and native object types and upd
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await page.bringToFront();
     await page.getByTestId('board-canvas').press('ControlOrMeta+f');
-    const editorOutline = page.getByRole('complementary', { name: 'Plan du tableau', ...exact });
+    const editorOutline = page.getByRole('complementary', { name: 'Rechercher', ...exact });
     await button(editorOutline, 'Filtres').click();
     await editorOutline.getByRole('combobox', { name: 'Type d’objet', ...exact }).selectOption('table');
     await editorOutline.getByRole('searchbox', { name: 'Rechercher un objet' }).fill('Cellule unique');

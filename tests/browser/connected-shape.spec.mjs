@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const shapeActions = view => view.getByRole('group', { name: 'Ajouter une forme connectée', exact: true });
 
 async function select(view, label) {
-  const plan = view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-  if (!await plan.isVisible()) await button(view, 'Rechercher').press('Enter');
+  const plan = view.getByRole('complementary', { name: 'Rechercher', exact: true });
+  if (!await plan.isVisible()) await openBoardSearch(view, 'keyboard');
   await plan.getByRole('button').filter({ hasText: label }).press('Enter');
   const properties = view.getByRole('complementary', { name: 'Propriétés', exact: true });
   await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();

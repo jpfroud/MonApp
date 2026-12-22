@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi as registerApiOnly, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, openCommandPalette, registerByApi as registerApiOnly, registerByApi, showObjectProperties } from './support.mjs';
 
 const actionLabel = 'Regrouper dans un cadre';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -9,7 +9,7 @@ const titleOf = dialog => dialog.getByRole('textbox', { name: 'Titre du cadre', 
 const previewOf = dialog => dialog.getByRole('region', { name: 'Aperçu du cadre', exact: true });
 const confirmOf = dialog => button(dialog, 'Créer le cadre');
 const canvasOf = page => page.getByTestId('board-canvas');
-const outlineOf = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true }).locator('.outline-list');
+const outlineOf = page => page.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
 const undoOf = page => button(page, 'Annuler (Ctrl+Z)');
 const redoOf = page => button(page, 'Rétablir (Ctrl+Maj+Z)');
 
@@ -123,14 +123,14 @@ test('an editor groups notes in one native frame, undoes and redoes it, and drag
     expect(original.objects).toEqual(board.notes);
 
     await canvasOf(reader).press('Control+a');
-    await button(reader.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').click();
+    await showObjectProperties(reader);
     const readerProperties = reader.getByRole('complementary', { name: 'Propriétés', exact: true });
     await expect(readerProperties.getByText('2 objets', { exact: true })).toBeVisible();
     await expect(button(readerProperties, actionLabel)).toHaveCount(0);
-    await button(reader.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Rechercher').click();
+    await openBoardSearch(reader);
 
     await canvasOf(editor).press('Control+a');
-    await button(editor.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').click();
+    await showObjectProperties(editor);
     await button(editor.getByRole('complementary', { name: 'Propriétés', exact: true }), actionLabel).click();
     const dialog = dialogOf(editor);
     const title = titleOf(dialog);
@@ -206,7 +206,7 @@ test('a remote move invalidates the preview while preserving the entered title f
     await Promise.all([enter(owner, board), enter(editor, board)]);
     const original = await read(owner, board);
     await canvasOf(owner).press('Control+a');
-    await button(owner, 'Palette de commandes (Ctrl+K)').click();
+    await openCommandPalette(owner);
     const palette = owner.getByRole('dialog', { name: 'Palette de commandes', exact: true });
     await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(actionLabel);
     await button(palette, actionLabel).click();

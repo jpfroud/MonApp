@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, expectedDownloadFilename, showObjectProperties } from './support.mjs';
+import { contextCommand, createBoardByApi, expectedDownloadFilename, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const boardActions = page => page.getByRole('menu', { name: 'Actions du tableau', exact: true });
 const objectActions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -832,7 +832,7 @@ test('maintenir C enchaîne les liaisons et rend la main après le dernier gliss
   const boardId = await makeBoard(page, 'Liaisons successives', [first, mid, last]);
   const { canvas, view } = await openBoard(page, boardId);
   const button = name => page.getByRole('button', { name, exact: true });
-  const connector = button('Connecteur (L)');
+  const connector = button('Formes et connecteurs');
   const hand = button('Déplacer la vue (H)');
   const moveTo = async object => {
     const box = await canvas.boundingBox();
@@ -898,7 +898,7 @@ test('C respecte la saisie, Échap, la perte du focus et le retrait du droit', a
     const boardId = await makeBoard(page, 'Interruption du connecteur', [rectangle('Source', -240), rectangle('Cible', 80)]);
     await grantByApi(page, boardId, email, 'editor');
     const { canvas, view, writes } = await openBoard(editor, boardId);
-    const connector = editor.getByRole('button', { name: 'Connecteur (L)', exact: true });
+    const connector = editor.getByRole('button', { name: 'Formes et connecteurs', exact: true });
     const text = editor.getByTestId('canvas-text-editor');
     await canvas.dblclick({ position: await positionAt(canvas, view(), { x: -160, y: 0 }) });
     await expect(text).toBeFocused();
@@ -985,7 +985,7 @@ test('line connector and image shortcuts reuse the native canvas tools', async (
 
   await canvas.press('Escape');
   await canvas.press('Control+Alt+KeyC');
-  await expect(button('Connecteur (L)')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button('Formes et connecteurs')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(3);
   const bounds = await canvas.boundingBox();
   const from = await pointFor(first);
@@ -1002,7 +1002,7 @@ test('line connector and image shortcuts reuse the native canvas tools', async (
   await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(first.text);
   await canvas.press('Control+Alt+KeyC');
   await expect(page.getByText('Style copié.', { exact: true })).toBeVisible();
-  await expect(button('Connecteur (L)')).toHaveAttribute('aria-pressed', 'false');
+  await expect(button('Formes et connecteurs')).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(4);
 
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), canvas.press('Control+Alt+KeyU')]);
@@ -1646,7 +1646,7 @@ test('accessible canvas objects are navigable in layer order with focus retained
     await grantByApi(page, boardId, email, 'viewer');
     const before = await snapshot(page, boardId);
     const { canvas, view, writes } = await openBoard(reader, boardId);
-    const plan = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const plan = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
     const row = object => plan.getByRole('button', { name: object.text + ' Rectangle', exact: true });
     await canvas.press('Control+Enter');
     await expect(boardActions(reader)).toBeVisible();
@@ -1692,7 +1692,7 @@ test('a reader browses visible object types and can announce the focused selecti
     const before = await snapshot(page, boardId);
     const { canvas, view, writes } = await openBoard(reader, boardId);
     const live = reader.getByTestId('canvas-object-announcement');
-    const plan = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const plan = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
     const row = (object, type) => plan.getByRole('button', { name: object.text + ' ' + type, exact: true });
 
     await canvas.press('Alt+KeyD');
@@ -1719,8 +1719,8 @@ test('a reader browses visible object types and can announce the focused selecti
     await live.locator('span').evaluate(node => { node.dataset.beforeMenuAnnouncement = 'true'; });
     await canvas.press('Control+Enter');
     const selectionMenu = objectActions(reader);
-    const menuActivity = selectionMenu.getByRole('menuitem', { name: 'Activité de l’objet', exact: true });
-    const menuAnnouncement = selectionMenu.getByRole('menuitem', { name: 'Annoncer la sélection', exact: true });
+    const menuActivity = await contextCommand(selectionMenu, 'Activité de l’objet');
+    const menuAnnouncement = await contextCommand(selectionMenu, 'Annoncer la sélection');
     await expect(menuActivity).toBeVisible();
     await reader.keyboard.press('a');
     await expect(menuActivity).toBeFocused();

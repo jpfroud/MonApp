@@ -233,7 +233,7 @@ for (const held of [false, true]) {
     await page.goto(`/?board=${id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     const canvas = page.getByTestId('board-canvas');
-    const connector = page.getByRole('button', { name: 'Connecteur (L)', exact: true });
+    const connector = page.getByRole('button', { name: 'Formes et connecteurs', exact: true });
     await canvas.focus();
     await canvas.hover();
     await page.keyboard.down('c');

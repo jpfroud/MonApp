@@ -28,7 +28,7 @@ test('the owner approves access and a later editing upgrade requested from the b
     await expect(ownerDialog.getByLabel('Rôle à accorder')).toHaveCount(0);
     await applicant.getByRole('button', { name: 'Réessayer' }).click();
     await expect(applicant.locator('#connection-status')).toContainText('En direct');
-    const addNote = applicant.getByRole('button', { name: 'Note (N)', exact: true });
+    const addNote = applicant.getByRole('button', { name: 'Post-it (N)', exact: true });
     await expect(addNote).toBeDisabled();
 
     await applicant.locator('#share-board').click();

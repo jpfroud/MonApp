@@ -7,7 +7,7 @@ const actorName = 'Équipe cliente';
 const updatedActor = 'Équipe cliente et qualité';
 const diagram = `sequenceDiagram
 actor Client as ${actorName}
-actor Service as Service recettes
+actor Service recettes
 Client->>Service: Préparer la livraison
 Service-->>Client: Confirmer le délai
 Service->>Service: Consigner le résultat

@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, presentationOutlinePanel, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup } from './support.mjs';
+import {
+  chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, presentationOutlinePanel,
+  registerByApi, showBoardOptionsGroup,
+} from './support.mjs';
 
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
 

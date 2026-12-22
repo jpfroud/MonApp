@@ -13,7 +13,7 @@ test('a deliberate transfer gives owner controls to the recipient and keeps the 
     await expect(recipient.locator('#connection-status')).toContainText('En direct');
 
     const rename = 'Renommer le tableau';
-    const note = 'Note (N)';
+    const note = 'Post-it (N)';
     await expect(recipient.getByRole('button', { name: rename })).toHaveCount(0);
     await expect(recipient.getByRole('button', { name: note, exact: true })).toBeDisabled();
     await page.locator('#share-board').click();

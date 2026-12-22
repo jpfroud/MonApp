@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { chooseLibraryImport, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
-const plan = view => view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+const plan = view => view.getByRole('complementary', { name: 'Rechercher', exact: true });
 const position = view => view.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
 const boardWrite = request => request.method() === 'POST' && new URL(request.url()).pathname.startsWith('/api/boards');
 const diagram = `flowchart LR
@@ -91,7 +91,7 @@ test('a Mermaid preview imports one private editable board and keeps its links a
     await grantByApi(page, board.id, readerEmail, 'viewer');
     await reader.goto(relative);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await expect(button(reader, 'Note (N)')).toBeDisabled();
+    await expect(button(reader, 'Post-it (N)')).toBeDisabled();
     const shape = view => plan(view).getByRole('button', { name: /^Décision prête/u });
     await expect(shape(reader)).toBeVisible();
     const before = await connectorLabels(reader);

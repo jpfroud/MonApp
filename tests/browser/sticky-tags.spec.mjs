@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerWithLegacyCanvasLayout as register, share, showBoardOptionsGroup } from './support.mjs';
+import { openBoardSearch, register, share, showBoardOptionsGroup } from './support.mjs';
 
 test('sticky tags are searchable, reusable and protected from stale concurrent edits', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -70,7 +70,7 @@ test('sticky tags are searchable, reusable and protected from stale concurrent e
     await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
     await expect.poll(saved).toEqual([...concurrent, 'Sujet à vérifier']);
 
-    await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
+    await openBoardSearch(page);
     await page.getByRole('button', { name: 'Filtres', exact: true }).click();
     await page.getByRole('combobox', { name: 'Étiquette', exact: true }).selectOption('manual');
     await page.getByRole('textbox', { name: 'Étiquette exacte' }).fill('données REQUISES');

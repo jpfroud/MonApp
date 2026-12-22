@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi } from './support.mjs';
 
 const paletteName = 'Composants de maquette';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -201,7 +201,7 @@ test('a restricted workshop frame refuses an oversized wireframe and accepts the
     await Promise.all([page.goto(url), editor.goto(url)]);
     for (const view of [page, editor]) await expect(view.locator('#connection-status')).toContainText('En direct');
 
-    await button(page, 'Groupes d’atelier').click();
+    await openFacilitation(page, 'Groupes d’atelier');
     const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const frame of [assigned, other]) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
     await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();

@@ -5,7 +5,10 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { makeBoard, registerWithLegacyCanvasLayout as register, registerByApiWithLegacyCanvasLayout as registerByApi, share, grantByApi, showBoardOptionsGroup, chooseLibraryImport, showObjectProperties } from './support.mjs';
+import {
+  armTool, chooseLibraryImport, grantByApi, makeBoard, openBoardSearch,
+  register, registerByApi, share, showBoardOptionsGroup, showObjectProperties,
+} from './support.mjs';
 
 async function boardObjects(page, id) {
   const response = await page.request.get(`/api/boards/${id}`);
@@ -25,7 +28,7 @@ test('two editors see each other and retained work through the normal browser in
     await collaborator.goto(page.url());
     await expect(collaborator.locator('#connection-status')).toContainText('En direct');
 
-    await page.getByRole('button', { name: 'Note (N)', exact: true }).click();
+    await armTool(page, 'n');
     await page.getByTestId('board-canvas').click({ position: { x: 350, y: 230 } });
     const editor = page.getByTestId('canvas-text-editor');
     await expect(editor).toBeVisible();
@@ -34,7 +37,7 @@ test('two editors see each other and retained work through the normal browser in
 
     await expect.poll(async () => (await boardObjects(collaborator, board)).map((item) => item.text)).toContain('Préparer la revue collective');
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await collaborator.getByRole('button', { name: 'Rectangle (R)', exact: true }).click();
+    await armTool(collaborator, 'r');
     const bounds = await collaborator.getByTestId('board-canvas').boundingBox();
     await collaborator.mouse.move(bounds.x + 450, bounds.y + 290);
     await collaborator.mouse.down();
@@ -54,7 +57,7 @@ test('two editors see each other and retained work through the normal browser in
       await share(page, viewerEmail, 'viewer');
       await viewer.goto(page.url());
       await expect(viewer.locator('#connection-status')).toContainText('En direct');
-      const notes = viewer.getByRole('button', { name: 'Note (N)', exact: true });
+      const notes = viewer.getByRole('button', { name: 'Post-it (N)', exact: true });
       if (await notes.count()) await expect(notes).toBeDisabled();
       expect(await boardObjects(viewer, board)).toHaveLength(2);
     } finally {
@@ -84,8 +87,8 @@ test('the demo opens an interactive populated board with reduced motion', async 
   await page.keyboard.up('Control');
   await expect(zoom).not.toHaveText(initialZoom);
   await zoom.click();
-  await page.getByRole('button', { name: 'Note (N)', exact: true }).focus();
-  await expect(page.getByRole('button', { name: 'Note (N)', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Post-it (N)', exact: true }).focus();
+  await expect(page.getByRole('button', { name: 'Post-it (N)', exact: true })).toBeFocused();
   expect(errors).toEqual([]);
   await page.screenshot({ path: `.local/recette-tableau-${browserName}.png`, animations: 'disabled' });
 });
@@ -720,7 +723,7 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     await viewer.getByTestId('board-canvas').click({ position: { x: 85, y: 105 } });
     await expect(following).toHaveCount(0);
     await expect(avatar).toHaveAttribute('aria-pressed', 'false');
-    await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
+    await openBoardSearch(page);
     await page.locator('.outline-list').getByRole('button', { name: 'Départ Note', exact: true }).click();
     await expect.poll(() => boardCenterShows(page, [189, 233, 225])).toBe(true);
     expect(await boardCenterShows(viewer, [247, 220, 147])).toBe(true);
@@ -908,7 +911,7 @@ test('recovers an acknowledged-on-server edit once and waits for the draft key o
     await expect.poll(() => unavailableResponses, { message: 'Le serveur de test doit avoir émis un HTTP 503 pour la clé.' }).toBeGreaterThan(0);
     await testInfo.attach('draft-key-gateway', { body: JSON.stringify({ status: 503, responses: unavailableResponses }), contentType: 'application/json' });
     await expect(status).toContainText('Récupération des brouillons');
-    await expect(page.getByRole('button', { name: 'Note (N)', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Post-it (N)', exact: true })).toBeDisabled();
     expect(writes).toHaveLength(1);
     withholdKey = false;
     await expect(status).toContainText('En direct');
@@ -1071,7 +1074,7 @@ test('aligns and distributes objects, then persists the front and back order', a
   await expect.poll(async () => (await boardObjects(page, board.id)).map(object => object.x)).toEqual([0, 175, 350]);
   if (browserName === 'chromium') await page.screenshot({ path: '.local/recette-disposition-chromium.png', animations: 'disabled' });
 
-  await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
+  await openBoardSearch(page);
   await page.locator('.outline-list').getByRole('button', { name: /^Bloc 1/ }).click();
   await page.getByRole('complementary', { name: 'Propriétés', exact: true }).locator('summary').filter({ hasText: /^Disposition$/u }).click();
   await page.getByRole('button', { name: 'Premier plan', exact: true }).click();

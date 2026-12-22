@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { armTool, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const controls = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
@@ -49,8 +49,8 @@ test('the audience can edit or leave a live canvas interlude before the new host
       await expect(button(view, 'Revenir aux cadres')).toHaveCount(0);
       await expect(button(view, 'Passer la main')).toHaveCount(0);
     }
-    await expect(button(viewer, 'Note (N)')).toBeDisabled();
-    await button(editor, 'Note (N)').click();
+    await expect(button(viewer, 'Post-it (N)')).toBeDisabled();
+    await armTool(editor, 'n');
     await editor.getByTestId('board-canvas').click({ position: { x: 350, y: 230 } });
     const note = editor.getByTestId('canvas-text-editor');
     await expect(note).toBeVisible();

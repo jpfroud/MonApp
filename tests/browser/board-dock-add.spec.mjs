@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openCommandPalette, registerByApi } from './support.mjs';
 
 const add = page => page.getByRole('toolbar', { name: 'Outils de tableau', exact: true })
   .getByRole('button', { name: 'Ajouter', exact: true });
@@ -109,7 +109,7 @@ test('Add exposes native object tools alongside the vertical dock, above the com
 
     const before = await snapshot(reader, boardId);
     await expect(add(reader)).toHaveCount(0);
-    await reader.getByRole('button', { name: 'Palette de commandes (Ctrl+K)', exact: true }).click();
+    await openCommandPalette(reader);
     const palette = reader.getByRole('dialog', { name: 'Palette de commandes', exact: true });
     await expect(palette).toBeVisible();
     await expect(palette.getByRole('button', { name: 'Sélection', exact: true })).toBeVisible();

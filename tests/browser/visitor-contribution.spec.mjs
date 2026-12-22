@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, registerByApiWithLegacyCanvasLayout as registerByApi, replaceThroughMember, showObjectProperties } from './support.mjs';
+import { createBoardByApi, registerByApi, replaceThroughMember, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const visitorCookie = '__Host-monapp_visitor';

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const label = 'Synthétiser la sélection';
 const title = 'Synthèse de la sélection';
@@ -42,7 +42,7 @@ async function openSummary(page, command = false) {
   if (command) {
     await canvas(page).press('/');
   } else {
-    await button(page.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').click();
+    await showObjectProperties(page);
   }
   const host = command ? palette(page) : page.getByRole('complementary', { name: 'Propriétés', exact: true });
   await button(host, label).click();

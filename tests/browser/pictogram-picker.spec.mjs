@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { armTool, createBoardByApi, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const palette = page => page.getByRole('group', { name: 'Pictogrammes', exact: true });
@@ -218,7 +218,7 @@ test('un bouton déjà enfoncé ne remplace pas la couleur choisie entre-temps p
     const before = await scene();
     await page.mouse.up();
     // A second persisted operation fences any incorrectly sent color update.
-    await button(page, 'Texte (T)').click();
+    await armTool(page, 't');
     await button(page.getByRole('group', { name: 'Ajouter du texte' }), 'Titre').click();
     await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
     await page.keyboard.press('Escape');

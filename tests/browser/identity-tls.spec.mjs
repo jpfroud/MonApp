@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
-import { makeBoard } from './support.mjs';
+import { armTool, makeBoard } from './support.mjs';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -517,7 +517,7 @@ test.describe('same-account identity verification', () => {
       await expect(sibling.locator('#connection-status')).toContainText('En direct');
       expect(await (await sibling.request.get('/api/auth/me')).json()).toEqual({ user });
       await sibling.bringToFront();
-      await sibling.getByRole('button', { name: 'Note (N)', exact: true }).click();
+      await armTool(sibling, 'n');
       await sibling.getByTestId('board-canvas').click({ position: { x: 350, y: 230 } });
       const editor = sibling.getByTestId('canvas-text-editor');
       const persistedText = 'Modification après la rotation de session';

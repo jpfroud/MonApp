@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { drawioPage as xmlPage, drawioDocumentationUrl, linkedGroupedDrawioFixture, cyclicDrawioFixture } from './fixtures/drawio.mjs';
-import { registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { chooseLibraryImport, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const fixture = '<mxfile host="preuve-drawio-original">'
@@ -86,8 +86,8 @@ test('Draw.io previews ordered pages, creates one private board, and keeps text 
     const payload = JSON.stringify(imports[0].postDataJSON());
     expect(payload).not.toMatch(/preuve-drawio-original|id-(rect|ellipse|connector|page)-source|lien\.drawio|<mxCell/u);
 
-    const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-    if (!await plan.isVisible()) await button(page, 'Rechercher').click();
+    const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
+    if (!await plan.isVisible()) await openBoardSearch(page);
     await plan.getByRole('button', { name: /^Littéral/u }).click();
     const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
     const position = properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
@@ -197,10 +197,10 @@ test('Draw.io imports linked shapes with native movement, ungrouping and links a
     expect(across).toMatchObject({ type: 'connector', fromId: a.id, toId: d.id });
     expect(across.groupId).toBeUndefined();
 
-    const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
     const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
     const selectA = async () => {
-      if (!(await plan.isVisible())) await button(page, 'Rechercher').click();
+      if (!(await plan.isVisible())) await openBoardSearch(page);
       await plan.getByRole('button', { name: /^Forme A/u }).click();
       await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
     };

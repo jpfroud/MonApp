@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { armTool, grantByApi, registerByApi } from './support.mjs';
 
 // Request interception must reach the simulated API on all three engines.
 test.use({ serviceWorkers: 'block' });
@@ -28,7 +28,7 @@ async function open(page, id) {
 async function select(page, object) {
   await page.getByTestId('board-canvas').press('Control+f');
   await page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true }).fill(object.text);
-  await page.getByRole('complementary', { name: 'Plan du tableau', exact: true })
+  await page.getByRole('complementary', { name: 'Rechercher', exact: true })
     .getByRole('button', { name: new RegExp(`^${object.text}`) }).click();
   await expect(properties(page).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(object.text);
 }
@@ -121,13 +121,13 @@ test('personal colors are account scoped, independent of board edits and conflic
     await button(personal(toolbar(page)), 'Gérer mes couleurs').click();
     await button(personal(toolbar(page)), 'Appliquer ma couleur #112233').click();
     await expect.poll(async () => (await snapshot(page, firstBoard)).objects[0].fill).toBe('#112233');
-    await button(page, 'Note (N)').click();
+    await armTool(page, 'n');
     const creation = personal(page.getByRole('group', { name: 'Créer un post-it', exact: true }));
     await button(creation, 'Post-it #112233').click();
     await page.getByTestId('canvas-text-editor').press('Escape');
     const fills = async () => (await snapshot(page, firstBoard)).objects.map(object => object.fill ?? object.color);
     await expect.poll(fills).toEqual(['#112233', '#112233']);
-    await button(page, 'Note (N)').click();
+    await armTool(page, 'n');
     const swatchBox = await button(creation, 'Post-it #112233').boundingBox();
     const canvasBox = await page.getByTestId('board-canvas').boundingBox();
     await page.mouse.move(swatchBox.x + swatchBox.width / 2, swatchBox.y + swatchBox.height / 2);

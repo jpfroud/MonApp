@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerWithLegacyCanvasLayout as register } from './support.mjs';
+import { register } from './support.mjs';
 
 async function createBoard(page, name, objects) {
   const created = await page.request.post(objects ? '/api/boards/import' : '/api/boards', { data: { name, ...(objects && { objects }) } });
@@ -29,7 +29,7 @@ test('an addressed comment reaches a reader on another board and opens the discu
     await expect(share.getByText(email)).toBeVisible();
     await share.getByRole('button', { name: 'Terminé' }).click();
     await page.locator('.outline-list').getByRole('button', { name: 'Décision à relire Note', exact: true }).click();
-    await page.getByRole('button', { name: 'Ouvrir les commentaires' }).click();
+    await page.getByRole('button', { name: 'Commentaires' }).click();
 
     const editor = page.getByRole('textbox', { name: 'Commentaire' });
     await editor.fill('Relire avec @emi');

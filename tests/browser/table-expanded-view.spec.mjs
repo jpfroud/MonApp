@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText, tableRowLimit } from '../../server/table-text.mjs';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showObjectProperties } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const initial = [
   ['Projet', 'État', 'Décision'],
@@ -150,8 +150,8 @@ test('expanded table shares the local draft, returns focus, and closes after liv
     expect(ownerAfter.board.role).toBe('owner');
     expect(readerAfter.board.role).toBe('viewer');
     expect(readerAfter.draftScope).toBeUndefined();
-    await button(reader, 'Rechercher').click();
-    await expect(reader.getByRole('heading', { name: 'Plan du tableau', exact: true })).toBeVisible();
+    await openBoardSearch(reader);
+    await expect(reader.getByRole('heading', { name: 'Rechercher', exact: true })).toBeVisible();
   } finally {
     await readerContext.close();
   }

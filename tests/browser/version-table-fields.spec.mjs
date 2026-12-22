@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, openBoardHistory, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, openBoardSearch, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const combo = (scope, name) => scope.getByRole('combobox', { name, exact: true });
@@ -71,7 +71,7 @@ test('a named version shows its saved column types and restores the old cells to
     const openPreview = button(page, 'Aperçu de la version ' + versionName);
     await expect(openPreview).toBeVisible();
 
-    await button(page, 'Rechercher').click();
+    await openBoardSearch(page);
     await page.locator('.outline-list').getByRole('button', { name: /^Grille(?:\s+Grille)?$/u }).click();
     await grid.getByText('Modifier les colonnes du tableau', { exact: true }).click();
     await combo(grid, 'Colonne à modifier dans le tableau').selectOption('1');

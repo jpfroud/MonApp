@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { makeBoard, register } from './support.mjs';
+import { armTool, makeBoard, register } from './support.mjs';
 
 test('leaving the board after editing saves an automatic version beside named versions', async ({ page }) => {
   await register(page, 'Louise Caron');
   const boardId = await makeBoard(page, 'Versions de l’atelier');
-  await page.getByRole('button', { name: 'Note (N)', exact: true }).click();
+  await armTool(page, 'n');
   await page.getByTestId('board-canvas').click({ position: { x: 185, y: 145 } });
   const editor = page.getByTestId('canvas-text-editor');
   await editor.fill('Repère de l’atelier');

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
-import { registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const inFrame = '#2070c0';
@@ -129,7 +129,7 @@ test('member board, frame and selection exports include only the confirmed text 
     expect(await paintedColors(page, await download(page, button(properties, 'Exporter le cadre en JPEG')), 'jpeg')).toEqual([true, false, false]);
     await page.getByTestId('board-canvas').press('Shift+F10');
     const selection = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-    await selection.getByRole('menuitem', { name: 'Exporter la sélection en image', exact: true }).click();
+    await chooseContextCommand(selection, 'Image PNG');
     const formats = page.getByRole('menu', { name: 'Exporter la sélection en image', exact: true });
     expect(await paintedColors(page, await download(page, formats.getByRole('menuitem', { name: 'Télécharger en PNG', exact: true })), 'png'))
       .toEqual([true, false, false]);

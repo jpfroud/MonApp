@@ -62,7 +62,7 @@ test('a member can dock the creation toolbar on the left, use it and keep the pr
     const formattingBounds = await formatting.boundingBox();
     expect(formattingBounds.x).toBeGreaterThanOrEqual(bounds.x + bounds.width + 2);
 
-    await button(dock(page), 'Note (N)').click();
+    await button(dock(page), 'Post-it (N)').click();
     const palette = page.getByRole('group', { name: 'Créer un post-it', exact: true });
     await expect(palette).toBeVisible();
     const paletteBounds = await palette.boundingBox();
@@ -71,7 +71,7 @@ test('a member can dock the creation toolbar on the left, use it and keep the pr
     await page.getByTestId('canvas-text-editor').press('Escape');
     await expect.poll(async () => (await (await page.request.get(path)).json()).objects.length).toBe(2);
 
-    await button(dock(page), 'Note (N)').click();
+    await button(dock(page), 'Post-it (N)').click();
     const swatchBounds = await button(palette, 'Post-it Rose').boundingBox();
     await page.mouse.move(swatchBounds.x + swatchBounds.width / 2, swatchBounds.y + swatchBounds.height / 2);
     await page.mouse.down();
@@ -94,7 +94,7 @@ test('a member can dock the creation toolbar on the left, use it and keep the pr
 
     await page.setViewportSize({ width: 1280, height: 640 });
     await expect(dock(page)).toHaveAttribute('aria-orientation', 'vertical');
-    await button(dock(page), 'Rectangle (R)').click();
+    await button(dock(page), 'Formes et connecteurs').click();
     const lens = page.locator('.board-lens');
     await expect(lens).toBeVisible();
     const lensBounds = await lens.boundingBox();

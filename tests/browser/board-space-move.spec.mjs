@@ -40,7 +40,7 @@ test('an owner reviews a move between private spaces and stale access is never a
     const route = `/?board=${board.id}`;
     await Promise.all([owner.goto(route), departing.goto(route)]);
     await Promise.all([owner, departing].map(page => expect(page.locator('#connection-status')).toContainText('En direct')));
-    await expect(button(departing, 'Note (N)')).toBeEnabled();
+    await expect(button(departing, 'Post-it (N)')).toBeEnabled();
     expect((await arriving.request.get(boardPath)).status()).toBe(404);
 
     await button(owner, 'Options du tableau').click();
@@ -82,7 +82,7 @@ test('an owner reviews a move between private spaces and stale access is never a
     await expect(departing.getByRole('alert')).toContainText('Vous n’avez plus accès à ce tableau.');
     await arriving.goto(route);
     await expect(arriving.locator('#connection-status')).toContainText('En direct');
-    await expect(button(arriving, 'Note (N)')).toBeEnabled();
+    await expect(button(arriving, 'Post-it (N)')).toBeEnabled();
     const after = await body(await owner.request.get(boardPath));
     expect(after.revision).toBe(initial.revision);
     expect(after.objects).toEqual(initial.objects);

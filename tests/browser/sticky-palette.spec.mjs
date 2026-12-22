@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const palette = page => page.getByRole('group', { name: 'Créer un post-it', exact: true });
-const note = page => button(page, 'Note (N)');
+const note = page => button(page, 'Post-it (N)');
 const editor = page => page.getByTestId('canvas-text-editor');
 const surface = page => page.getByTestId('board-canvas');
 const view = { x: 120, y: -70, zoom: 1.5 };
@@ -43,7 +43,7 @@ test('le connecteur temporaire rend le format du post-it et le focus du canevas'
   await expect(round).toHaveAttribute('aria-pressed', 'true');
   await expect(surface(page)).toBeFocused();
   await page.keyboard.down('c');
-  await expect(button(page, 'Connecteur (L)')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Formes et connecteurs')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.up('c');
   await expect(surface(page)).toBeFocused();
 
@@ -253,7 +253,7 @@ test('a snap near the grid edge preserves the pointed area and a drawn round sti
 });
 
 async function lockGrid(page, grid) {
-  await button(page, 'Rechercher').click();
+  await openBoardSearch(page);
   await page.locator('.outline-list').getByRole('button', { name: /^Zone en grille/ }).click();
   await page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
   await expect.poll(grid).toMatchObject({ locked: true });

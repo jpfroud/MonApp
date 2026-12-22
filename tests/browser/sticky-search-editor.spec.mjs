@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, registerByApi } from './support.mjs';
 
 test('a reader combines the latest confirmed editor and color filters without an author for imported notes', async ({ browser, page, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL });
@@ -54,7 +54,7 @@ test('a reader combines the latest confirmed editor and color filters without an
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await reader.bringToFront();
     await reader.getByTestId('board-canvas').press('ControlOrMeta+f');
-    const plan = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const plan = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
     await plan.getByRole('button', { name: 'Filtres', exact: true }).click();
     const lastEditor = plan.getByRole('combobox', { name: 'Dernier éditeur', exact: true });
     const color = plan.getByRole('combobox', { name: 'Couleur de remplissage', exact: true });
@@ -89,7 +89,7 @@ test('a reader combines the latest confirmed editor and color filters without an
     await page.bringToFront();
     const canvas = page.getByTestId('board-canvas');
     await canvas.press('ControlOrMeta+f');
-    const ownerRows = page.getByRole('complementary', { name: 'Plan du tableau', exact: true }).locator('.outline-list li');
+    const ownerRows = page.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list li');
     await ownerRows.filter({ hasText: 'Idée révisée' }).getByRole('button').first().click();
     await canvas.press('Shift+F10');
     const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });

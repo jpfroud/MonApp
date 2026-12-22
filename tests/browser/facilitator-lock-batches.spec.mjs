@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardHistory, registerByApi as registerApiOnly, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApi as registerApiOnly, registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 

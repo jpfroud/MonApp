@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const viewport = { width: 390, height: 844 };
 test.use({ viewport, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -66,7 +66,7 @@ async function tapObject(canvas, object) {
 async function openProperties(page) {
   const open = button(page.locator('.show-panel'), 'Rechercher');
   if (await open.isVisible()) await open.tap();
-  await button(page.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').tap();
+  await showObjectProperties(page);
 }
 
 async function expectSelected(page, object) {

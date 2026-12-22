@@ -9,7 +9,7 @@ test('a reader follows a discussion, opens its reply from activity and stops fol
     await register(page, 'Léa Bernard');
     const boardId = await makeBoard(page, 'Réunion de coordination');
     await share(page, email, 'viewer');
-    await page.getByRole('button', { name: 'Ouvrir les commentaires' }).click();
+    await page.getByRole('button', { name: 'Commentaires' }).click();
     const publish = page.getByRole('button', { name: 'Publier', exact: true });
     await page.getByRole('textbox', { name: 'Commentaire' }).fill('Choix des prochains essais.');
     await publish.click();
@@ -18,7 +18,7 @@ test('a reader follows a discussion, opens its reply from activity and stops fol
 
     await reader.goto(`/?board=${boardId}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await reader.getByRole('button', { name: 'Ouvrir les commentaires' }).click();
+    await reader.getByRole('button', { name: 'Commentaires' }).click();
     await reader.getByRole('button', { name: 'Suivre le fil', exact: true }).click();
     const unfollow = reader.getByRole('button', { name: 'Ne plus suivre le fil', exact: true });
     await expect(unfollow).toHaveAttribute('aria-pressed', 'true');
@@ -46,7 +46,7 @@ test('a reader follows a discussion, opens its reply from activity and stops fol
     const secondTab = await readerContext.newPage();
     await secondTab.goto(`/?board=${boardId}`);
     await expect(secondTab.locator('#connection-status')).toContainText('En direct');
-    await secondTab.getByRole('button', { name: 'Ouvrir les commentaires' }).click();
+    await secondTab.getByRole('button', { name: 'Commentaires' }).click();
     await secondTab.getByRole('button', { name: 'Ne plus suivre le fil', exact: true }).click();
     await expect(reader.getByRole('button', { name: 'Suivre le fil', exact: true })).toHaveAttribute('aria-pressed', 'false');
 

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showObjectProperties } from './support.mjs';
+import { armTool, createBoardByApi, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const editor = page => page.getByTestId('canvas-text-editor');
 const canvas = page => page.getByTestId('board-canvas');
@@ -409,7 +409,7 @@ test('revoking editing rights closes a pending whole-label link without replayin
     const entry = `/?board=${board.id}#object=${object.id}`;
     await Promise.all([page.goto(entry), member.goto(`/?board=${board.id}`)]);
     await Promise.all([live(page), live(member)]);
-    const plan = member.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const plan = member.getByRole('complementary', { name: 'Rechercher', exact: true });
     await plan.getByRole('searchbox', { name: 'Rechercher un objet' }).fill(object.text);
     await plan.getByRole('button', { name: new RegExp(`^${object.text}`) }).click();
     await button(member.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Fermer le volet').click();
@@ -478,7 +478,7 @@ test('a sticky and a text selection keep their rich styles in the live reader an
 
     const fragment = 'e\u0301👩‍💻';
     const freeText = `Équipe ${fragment} demain`;
-    await button(page, 'Texte (T)').click();
+    await armTool(page, 't');
     await canvas(page).click({ position: { x: 500, y: 330 } });
     const textRange = await selectFragment(editor(page), freeText, fragment);
     await page.getByRole('combobox', { name: 'Police', exact: true }).selectOption({ label: 'Monospace' });
@@ -664,7 +664,7 @@ test('typed and pasted bullet markers become editable list structure on a free t
   await page.addInitScript(observeCanvasText);
   await page.goto(`/?board=${boardId}`);
   await live(page);
-  await button(page, 'Texte (T)').click();
+  await armTool(page, 't');
   await canvas(page).click({ position: { x: 280, y: 240 } });
   const field = editor(page);
   await expect(field).toBeFocused();

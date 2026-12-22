@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { connectBoard, temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, openFacilitation, registerByApi } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 test.use({ trace: 'off', screenshot: 'off' });
@@ -94,7 +94,7 @@ test('a temporary HTTPS invitation lets a mobile guest vote across activities un
     });
     await owner.goto(`/?board=${boardId}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
-    await button(owner, 'Atelier').click();
+    await openFacilitation(owner, 'Activités');
     const ownerActivity = panel(owner);
     await button(ownerActivity, 'Créer une activité').click();
     await ownerActivity.getByRole('combobox', { name: 'Type d’activité', exact: true }).selectOption('quiz');
@@ -811,7 +811,7 @@ test('an organization owner enables activity invitations and retracts the mobile
 
     await owner.goto(`/?board=${boardId}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
-    await button(owner, 'Atelier').click();
+    await openFacilitation(owner, 'Activités');
     const ownerActivity = panel(owner);
     await ownerActivity.getByText('Participation sans compte', { exact: true }).click();
     await button(ownerActivity, 'Créer une invitation').click();

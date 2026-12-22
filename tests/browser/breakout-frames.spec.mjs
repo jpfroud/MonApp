@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { armTool, grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 
 const groupsLabel = 'Groupes d’atelier';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -49,7 +49,7 @@ async function drawRectangleAtViewportCenter(page, readBoard, frame) {
   const canvas = page.getByTestId('board-canvas');
   const bounds = await canvas.boundingBox();
   expect(bounds).toBeTruthy();
-  await button(page, 'Rectangle (R)').click();
+  await armTool(page, 'r');
   await canvas.click({ position: { x: Math.floor(bounds.width / 2), y: Math.floor(bounds.height / 2) } });
   const newRectangle = async () => (await readBoard()).objects.find(object => object.type === 'rect' && !before.has(object.id));
   await expect.poll(async () => Boolean(await newRectangle())).toBe(true);
@@ -137,7 +137,7 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
     await expect.poll(() => viewerWire.errors).toContain('breakout_forbidden');
     await expect(button(host, 'Terminer les groupes')).toBeVisible();
     await expect(groupsButton(viewer)).toHaveCount(0);
-    await expect(button(viewer, 'Rectangle (R)')).toBeDisabled();
+    await expect(button(viewer, 'Formes et connecteurs')).toBeDisabled();
     expect(viewerWire.states).toEqual([]);
     expect((await readBoard()).revision).toBe(0);
 
@@ -162,10 +162,10 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
     await drawRectangleAtViewportCenter(firstEditor, readBoard, frames[1]);
     await expect.poll(() => hostWire.latest()?.rooms.map(room => room.count)).toEqual([0, 2]);
 
-    await button(firstEditor, 'Ajuster au contenu (0)').click();
+    await button(firstEditor, 'Tout afficher (0)').click();
     await expect.poll(() => zoom(firstEditor)).toBeLessThan(20);
-    await firstEditor.getByRole('group', { name: 'Vues du tableau', exact: true }).getByRole('button', { name: 'Rechercher', exact: true }).click();
-    await firstEditor.getByRole('complementary', { name: 'Plan du tableau', exact: true })
+    await openBoardSearch(firstEditor);
+    await firstEditor.getByRole('complementary', { name: 'Rechercher', exact: true })
       .getByRole('button', { name: /^Repère hors groupe/u }).click();
     const outsideText = 'Repère modifié hors groupe';
     await objectText(firstEditor).fill(outsideText);

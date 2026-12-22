@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 import { WebSocket } from 'ws';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { contextCommand, registerByApi } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const commandsPath = '/api/visitors/notes';
@@ -410,7 +410,7 @@ test('a guest removes and restores a painted sticky, and a member can recover it
     expect((await f.boardSnapshot()).revision).toBe(initial.revision);
 
     const menu = await openMenu(writer, f.first);
-    await expect(menu.getByRole('menuitem', { name: 'Commenter la note', exact: true })).toBeVisible();
+    await expect(await contextCommand(menu, 'Commentaire')).toBeVisible();
     const deletion = commandResponse(writer, command => command.kind === 'delete');
     await menu.getByRole('menuitem', { name: deleteLabel, exact: true }).click();
     const removed = await expectRemoval(await deletion, f.first, generation, initial.revision);

@@ -9,6 +9,7 @@ import { organizationSsoPolicySchema } from '../../server/organization-sso-polic
 import { organizationSsoProfileFingerprint } from '../../server/organization-sso-proof.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
+import { armTool } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const organizationRedemption = '/api/organization-invites/redeem';
@@ -344,7 +345,7 @@ test('protected organization and board invitations resume once through real loop
       await expect(boardPage.locator('#connection-status')).toContainText('Hors ligne');
       const canvas = boardPage.getByTestId('board-canvas');
       await expect(canvas).toBeVisible();
-      await boardPage.getByRole('button', { name: 'Note (N)', exact: true }).click();
+      await armTool(boardPage, 'n');
       await canvas.click({ position: { x: 350, y: 230 } });
       const text = boardPage.getByTestId('canvas-text-editor');
       await expect(text).toBeVisible();

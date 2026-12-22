@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { contextCommand, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 import { rotateShapePoint } from '../../server/shape-rotation.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -34,7 +34,7 @@ test('a rotated sticky keeps its sketch, editable text and handle geometry', asy
   const surface = page.getByTestId('board-canvas');
   await button(page, 'Plus d’actions pour la note').press('Enter');
   const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-  await menu.getByRole('menuitem', { name: 'Rotation du post-it', exact: true }).press('Enter');
+  await (await contextCommand(menu, 'Rotation du post-it')).press('Enter');
   const angle = page.getByRole('dialog', { name: 'Rotation du post-it' }).getByLabel('Angle en degrés');
   await angle.fill('60');
   await angle.press('Enter');

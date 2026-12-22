@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi as registerApiOnly, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, registerByApi as registerApiOnly, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const outline = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true }).locator('.outline-list');
+const outline = page => page.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
 const turquoise = '#bde9e1';
 const yellow = '#fff1a5';
 
@@ -75,7 +75,7 @@ test('groups selected notes by fill, broadcasts one batch and restores them thro
     const original = await scene();
 
     await editor.getByTestId('board-canvas').press('Control+a');
-    await button(editor.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').click();
+    await showObjectProperties(editor);
     await button(editor.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Regrouper dans un cadre').click();
     const dialog = editor.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
     const mode = dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true });

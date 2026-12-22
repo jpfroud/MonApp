@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi } from './support.mjs';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQWlb/HwAEnAJP5k9yaQAAAABJRU5ErkJggg==';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -354,7 +354,7 @@ test('attaches a drop inside the assigned workshop frame and refuses a partial c
     await grantByApi(owner, fixture.id, editorEmail, 'editor');
     const [ownerView, editorView] = await Promise.all([watchDrops(owner, fixture.path), watchDrops(editor, fixture.path)]);
     const [, canvas] = await Promise.all([open(owner, fixture.url, ownerView), open(editor, fixture.url, editorView)]);
-    await button(owner, 'Groupes d’atelier').click();
+    await openFacilitation(owner, 'Groupes d’atelier');
     const dialog = owner.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const candidate of frames) await dialog.getByRole('checkbox', { name: candidate.text, exact: true }).check();
     await dialog.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();

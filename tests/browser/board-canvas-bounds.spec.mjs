@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const reveal = 'Voir hors limites';
@@ -66,7 +66,7 @@ test('a shared canvas is bounded for a reader and its older objects remain reach
     await expect(viewer.getByText('420 × 360', { exact: true })).toBeVisible();
     await button(modal, 'Fermer').click();
 
-    await button(viewer, 'Ajuster au contenu (0)').click();
+    await button(viewer, 'Tout afficher (0)').click();
     await expect.poll(() => view()?.x).toBeCloseTo(0, 3);
     await expect.poll(() => viewer.evaluate(() => (window.canvasBoundary?.w ?? 0) / (window.canvasBoundary?.h ?? 1))).toBeCloseTo(420 / 360, 3);
     const canvas = viewer.getByTestId('board-canvas');
@@ -83,7 +83,7 @@ test('a shared canvas is bounded for a reader and its older objects remain reach
     await expect.poll(() => view()?.x).toBeGreaterThan(800);
     await button(viewer, returnToBounds).click();
     await expect.poll(() => view()?.x).toBeCloseTo(0, 3);
-    await button(viewer, 'Rechercher').click();
+    await openBoardSearch(viewer);
     await viewer.locator('.outline-list').getByRole('button', { name: /^Post-it distant/u }).click();
     await expect.poll(() => view()?.x).toBeGreaterThan(1800);
     const zoomBeforeSelection = view()?.zoom;

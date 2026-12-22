@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { encodeBoardChart } from '../../server/board-chart.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const toolbar = (page, locked = false) => page.getByRole('group', {
   name: locked ? 'Actions de la note verrouillée' : 'Mise en forme de la sélection', exact: true,
@@ -296,10 +296,10 @@ for (const width of [390, 1280]) {
     const more = button(quick, 'Plus d’actions pour la note');
     await more.click();
     const actions = selectionMenu(page).getByRole('group', { name: 'Actions courantes' });
-    await expect(actions.getByRole('menuitem', { name: 'Couper', exact: true })).toBeFocused();
+    await expect(await contextCommand(actions, 'Couper')).toBeFocused();
     await expect(item(page, 'Propriétés')).toBeVisible();
     const clipboard = selectionMenu(page).getByRole('group', { name: 'Presse-papiers' });
-    await expect(clipboard.getByRole('menuitem', { name: 'Copier le texte', exact: true })).toBeVisible();
+    await expect(await contextCommand(clipboard, 'Copier le texte')).toBeVisible();
     await expect(clipboard.getByRole('menuitem', { name: 'Copier le lien', exact: true })).toBeVisible();
     await expect(item(page, 'Modifier le lien associé')).toBeVisible();
     await page.keyboard.press('Escape');
@@ -400,8 +400,7 @@ test('cut waits for the clipboard and the shared object menu keeps controls scop
   await page.evaluate(() => window.noteClipboard.finish());
   await expect.poll(async () => (await scene(page, boardId)).objects.map(({ id }) => id)).toEqual([shape.id]);
   await at(canvas, { x: -210, y: 112 }, 'right');
-  await page.getByRole('menu', { name: 'Actions du tableau', exact: true })
-    .getByRole('menuitem', { name: 'Coller ici', exact: true }).click();
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions du tableau', exact: true }), 'Coller ici');
   await expect.poll(async () => (await scene(page, boardId)).objects.some(object => object.type === 'sticky'
     && object.id !== sticky.id && object.text === sticky.text)).toBe(true);
 });

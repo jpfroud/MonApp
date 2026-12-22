@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi as registerApiOnly, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi as registerApiOnly, registerByApi } from './support.mjs';
 
 const batchLabel = 'Ajouter des notes en série';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -9,7 +9,7 @@ const dialogOf = page => page.getByRole('dialog', { name: batchLabel, exact: tru
 const editorOf = dialog => dialog.getByRole('textbox', { name: 'Une idée par ligne', exact: true });
 const submit = dialog => button(dialog, 'Créer les notes');
 const statusOf = page => page.locator('#connection-status');
-const notesOf = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true }).locator('.outline-list');
+const notesOf = page => page.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
 const paletteLabel = 'Palette de commandes';
 
 async function openBoard(page, id) {

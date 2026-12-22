@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const properties = page => page.getByRole('complementary', { name: 'Propriétés', exact: true });
-const plan = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+const plan = page => page.getByRole('complementary', { name: 'Rechercher', exact: true });
 const label = scope => scope.getByRole('textbox', { name: 'Texte', exact: true });
 const horizontal = scope => scope.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
 const place = scope => button(scope, 'Poser une carte synchronisée');

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerWithLegacyCanvasLayout as register, share } from './support.mjs';
+import { openBoardSearch, register, share } from './support.mjs';
 
 test('word and type filters support atomic text replacement and keep a concurrent edit', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -35,7 +35,7 @@ test('word and type filters support atomic text replacement and keep a concurren
     await peer.goto(boardUrl);
     await expect(peer.locator('#connection-status')).toContainText('En direct');
 
-    const outline = page.getByRole('complementary', { name: 'Plan du tableau' });
+    const outline = page.getByRole('complementary', { name: 'Rechercher' });
     await page.keyboard.press('Control+f');
     await outline.getByRole('searchbox', { name: 'Rechercher un objet' }).fill('Plan');
     await outline.getByRole('button', { name: 'Filtres', exact: true }).click();
@@ -89,7 +89,7 @@ test('word and type filters support atomic text replacement and keep a concurren
     await expect(undo).toBeDisabled();
     await expect.poll(texts).toEqual(afterRedo);
     await share(page, peerEmail, 'viewer');
-    await peer.getByRole('button', { name: 'Rechercher', exact: true }).click();
+    await openBoardSearch(peer);
     await expect(peer.getByRole('button', { name: 'Remplacer du texte', exact: true })).toHaveCount(0);
   } finally { await context.close(); }
 });

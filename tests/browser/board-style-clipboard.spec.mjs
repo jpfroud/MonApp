@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, openCommandPalette, registerByApi } from './support.mjs';
 
 const copiedStyle = { textColor: '#492177', fontSize: 29, fontWeight: 'bold', fontStyle: 'italic', textAlign: 'right', opacity: 0.46,
   fill: '#b565ce', stroke: '#613883', strokeWidth: 4 };
@@ -107,7 +107,7 @@ test('style copied from Properties and applied by shortcut uses one live batch t
     await selectShape(editor, ellipse, ['Shift']);
     await expect(panel.getByText('2 objets', { exact: true })).toBeVisible();
     await expect(button(panel, 'Appliquer le style')).toBeEnabled();
-    await button(editor, 'Palette de commandes (Ctrl+K)').click();
+    await openCommandPalette(editor);
     const palette = editor.getByRole('dialog', { name: 'Palette de commandes', exact: true });
     await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill('Appliquer le style');
     await expect(button(palette, 'Appliquer le style')).toBeVisible();
@@ -198,7 +198,7 @@ test('connection style is copied from the selection menu and applied by keyboard
     if (await appearance.isVisible()) await appearance.click();
     await expect(button(panel, 'Copier le style')).toBeVisible();
     const menu = await rightConnection(editor, f.source);
-    await menu.getByRole('menuitem', { name: 'Copier le style', exact: true }).click();
+    await chooseContextCommand(menu, 'Copier le style');
     await expect(editor.getByText('Style copié.', { exact: true })).toBeVisible();
     const baseline = await f.read();
     expect(writes).toHaveLength(0);
@@ -237,7 +237,7 @@ test('connection style is copied from the selection menu and applied by keyboard
     await expect.poll(f.read).toEqual({ revision: baseline.revision + 8, objects: baseline.objects });
     // The right-click command uses the selected cohort, just like the keyboard shortcut.
     const applyMenu = await rightConnection(editor, f.free);
-    await applyMenu.getByRole('menuitem', { name: 'Appliquer le style', exact: true }).click();
+    await chooseContextCommand(applyMenu, 'Appliquer le style');
     await expect.poll(f.read).toEqual({ revision: baseline.revision + 10, objects: styled.objects });
     await expect.poll(() => writes.length).toBe(5);
     await canvas(editor).press('ControlOrMeta+Alt+v');
@@ -262,7 +262,7 @@ test('connection style transfer disappears without the negotiated capability whi
   await expect(button(properties(page), 'Copier le style')).toHaveCount(0);
   await expect(button(properties(page), 'Couleur du trait')).toBeEnabled();
   const menu = await rightConnection(page, f.source);
-  await expect(menu.getByRole('menuitem', { name: 'Copier le style', exact: true })).toHaveCount(0);
+  await expect(await contextCommand(menu, 'Copier le style')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await canvas(page).press('ControlOrMeta+Alt+c');
   expect(writes).toEqual([]);
@@ -284,18 +284,18 @@ test('native shape style is available from the context menu with familiar keyboa
     await Promise.all([open(page, board.id), open(reader, board.id)]);
     await reader.bringToFront();
     const readerMenu = await rightConnection(reader, source);
-    await expect(readerMenu.getByRole('menuitem', { name: 'Copier le style', exact: true })).toHaveCount(0);
-    await expect(readerMenu.getByRole('menuitem', { name: 'Appliquer le style', exact: true })).toHaveCount(0);
+    await expect(await contextCommand(readerMenu, 'Copier le style')).toHaveCount(0);
+    await expect(await contextCommand(readerMenu, 'Appliquer le style')).toHaveCount(0);
     await reader.keyboard.press('Escape');
     await page.bringToFront();
     const menu = await rightConnection(page, source);
-    const copy = menu.getByRole('menuitem', { name: 'Copier le style', exact: true });
+    const copy = await contextCommand(menu, 'Copier le style');
     await expect(copy).toHaveAttribute('aria-keyshortcuts', 'Control+Alt+C Meta+Alt+C');
     await expect(copy).toHaveAttribute('data-shortcut', /Alt/);
     await expect(menu.getByRole('menuitem', { name: 'Dupliquer', exact: true })).toHaveAttribute('aria-keyshortcuts', 'Control+D Meta+D');
     await copy.press('Enter');
     const targetMenu = await rightConnection(page, target);
-    const apply = targetMenu.getByRole('menuitem', { name: 'Appliquer le style', exact: true });
+    const apply = await contextCommand(targetMenu, 'Appliquer le style');
     await expect(apply).toHaveAttribute('aria-keyshortcuts', 'Control+Alt+V Meta+Alt+V');
     await apply.click();
     const read = async () => (await (await reader.request.get(path)).json()).objects.find(object => object.id === target.id);

@@ -23,7 +23,7 @@ for (const width of [390, 1280]) {
         return { x: Math.round(bounds.width * x), y: Math.round(bounds.height * y) };
       };
       await canvas.click({ position: await canvasPoint(.26, .34), button: 'right' });
-      await page.getByRole('menuitem', { name: 'Ajouter une note', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Ajouter un post-it', exact: true }).click();
       const note = page.getByTestId('canvas-text-editor');
       await expect(note).toBeFocused();
       await page.keyboard.type('Décider ensemble');
@@ -47,7 +47,7 @@ for (const width of [390, 1280]) {
         const search = page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
         await expect(search).toBeFocused();
         await search.fill('Décider ensemble');
-        const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+        const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
         await expect(plan.locator('.outline-list')).toContainText('Décider ensemble');
         await plan.getByRole('button', { name: 'Fermer le volet', exact: true }).press('Enter');
         await expect(canvas).toBeFocused();

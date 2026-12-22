@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument } from '../../server/board-document.mjs';
 import { wordFixture, wordSample } from './fixtures/word.mjs';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const label = 'Importer un document Word';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -49,7 +49,7 @@ test('Word import previews literal editable text before an undoable insertion in
 
     await grantByApi(page, board.id, email, 'editor');
     await Promise.all([open(page, board.id), open(editor, board.id)]);
-    await button(page, 'Groupes d’atelier').click();
+    await openFacilitation(page, 'Groupes d’atelier');
     const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const frame of [assigned, other]) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
     await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();

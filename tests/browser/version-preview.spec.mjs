@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openBoardHistory, registerWithLegacyCanvasLayout as register } from './support.mjs';
+import { openBoardHistory, register } from './support.mjs';
 
 test('opening a saved version shows its frozen objects in a read-only canvas before restore', async ({ page }) => {
   await page.addInitScript(() => {

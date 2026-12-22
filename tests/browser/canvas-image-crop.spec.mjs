@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const cropTitle = 'Recadrer l’image';
 
@@ -120,7 +120,7 @@ test('crops a native image with local pixels, exact history, and a visible-only 
     expect(pixels).toEqual({ w: 20, h: 40, top: [24, 192, 72, 255], bottom: [0, 0, 0, 0] });
 
     const menu = await openEditorMenu(cropped);
-    await menu.getByRole('menuitem', { name: 'Exporter la sélection en image', exact: true }).click();
+    await chooseContextCommand(menu, 'Image PNG');
     const download = page.waitForEvent('download');
     await page.getByRole('menu', { name: 'Exporter la sélection en image' }).getByRole('menuitem', { name: 'Télécharger en SVG', exact: true }).click();
     const svg = await readFile(await (await download).path(), 'utf8');

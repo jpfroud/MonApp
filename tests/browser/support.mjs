@@ -25,36 +25,13 @@ export async function registerByApi(page, name) {
   return email;
 }
 
-// Some established scenarios exercise the initial Plan, or use coordinates measured
-// with the horizontal dock. Give those accounts the real, explicit local preferences.
-export async function useLegacyCanvasLayout(page) {
-  const response = await page.request.get('/api/auth/me');
-  expect(response.ok()).toBe(true);
-  const { user } = await response.json();
-  expect(user?.id).toBeTruthy();
-  const preferences = { origin: new URL(response.url()).origin, userId: user.id };
-  const seed = ({ origin, userId }) => {
-    if (location.origin !== origin) return;
-    for (const [key, value] of [
-      [`monapp.canvas-dock-placement.v1:${userId}`, 'bottom'],
-      [`monapp.canvas-startup-panel.v1:${userId}`, 'outline'],
-    ]) {
-      if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
-    }
-  };
-  await page.addInitScript(seed, preferences);
-  if (new URL(page.url()).origin === preferences.origin) await page.evaluate(seed, preferences);
-}
-
 export async function registerByApiWithLegacyCanvasLayout(page, name) {
   const email = await registerByApi(page, name);
-  await useLegacyCanvasLayout(page);
   return email;
 }
 
 export async function registerWithLegacyCanvasLayout(page, name, entry = '/', landing = '#create-board') {
   const email = await register(page, name, entry, landing);
-  await useLegacyCanvasLayout(page);
   return email;
 }
 
@@ -105,13 +82,112 @@ export async function replaceThroughMember(page, boardId, object) {
   }, { boardId, object });
 }
 
+async function activate(target, input = 'click') {
+  if (input === 'keyboard') await target.press('Enter');
+  else if (input === 'touch') await target.tap();
+  else await target.click();
+}
+
+export async function openBoardMenu(view, input = 'click') {
+  const panel = view.locator('#board-options-panel');
+  if (!await panel.isVisible()) await activate(view.getByRole('button', { name: 'Options du tableau', exact: true }), input);
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+// Volet de recherche, l’ancien « Plan du tableau ». Il ne s’ouvre plus tout seul.
+export async function openBoardSearch(view, input = 'click') {
+  const search = view.getByRole('complementary', { name: 'Rechercher', exact: true });
+  if (!await search.isVisible()) {
+    await activate((await openBoardMenu(view, input)).getByRole('button', { name: 'Rechercher dans le tableau', exact: true }), input);
+  }
+  await expect(search).toBeVisible();
+  return search;
+}
+
+export async function openCommandPalette(view) {
+  const palette = view.getByRole('dialog', { name: 'Palette de commandes', exact: true });
+  const actions = view.getByRole('button', { name: 'Actions (Ctrl+/)', exact: true });
+  if (await actions.isVisible()) await actions.click();
+  else {
+    // Fenêtre étroite : la palette se trouve dans l’aide.
+    await view.getByRole('button', { name: /^Plus de commandes/u }).click();
+    const menu = view.getByRole('menu', { name: 'Plus de commandes', exact: true });
+    await (await contextCommand(menu, 'Trouver une action', 'Aide')).click();
+  }
+  await expect(palette).toBeVisible();
+  return palette;
+}
+
+export async function choosePaletteCommand(view, name) {
+  await (await openCommandPalette(view)).getByRole('button', { name, exact: true }).click();
+}
+
+const contextFolders = {
+  'Informations': ['Auteur et modifications', 'Auteur et dimensions', 'Activité de l’objet', 'Commentaires des invités', 'Réactions du post-it',
+    'Afficher le dernier éditeur', 'Masquer le dernier éditeur', 'Annoncer la sélection', 'Propriétés'],
+  'Ajouter du contenu': ['Commentaire', 'Lien associé', 'Modifier le lien associé', 'Ouvrir le lien associé', 'Étiquettes'],
+  'Organiser': ['Mettre au premier plan', 'Avancer d’un niveau', 'Reculer d’un niveau', 'Mettre à l’arrière-plan', 'Grouper', 'Dissocier',
+    'Rotation de la forme', 'Rotation du post-it', 'Rotation du texte', 'Raccorder une extrémité', 'Entrer dans la zone', 'Entrer dans le groupe', 'Sortir du conteneur', 'Zoomer sur la sélection'],
+  'Copier': ['Copier', 'Couper', 'Copier le texte', 'Coller ici', 'Copier le style', 'Appliquer le style', 'Dupliquer la zone sans son contenu'],
+  'Télécharger': ['Image PNG', 'Image SVG', 'Post-it en CSV'],
+  'Ajouter à': ['Nouvelle zone', 'Plan de présentation'],
+  'Verrouiller': ['Seuls les animateurs peuvent déverrouiller', 'Tout membre peut déverrouiller'],
+};
+const contextFolder = name => Object.keys(contextFolders).find(folder => contextFolders[folder].includes(name));
+
+/**
+ * Commande du menu contextuel, sous-menu ouvert. Sert aussi à prouver une absence : le sous-menu est ouvert
+ * avant de compter, et s’il n’existe pas la commande est cherchée dans tout le menu, qui doit être affiché.
+ */
+export async function contextCommand(menu, name, folder = contextFolder(name)) {
+  await expect(menu).toBeVisible();
+  const command = scope => scope.locator('button[role^="menuitem"]').and(scope.getByLabel(name, { exact: true }));
+  if (!folder) return command(menu);
+  const entry = menu.locator('button[aria-haspopup="menu"]').and(menu.getByLabel(folder, { exact: true }));
+  const submenu = menu.getByRole('menu', { name: folder, exact: true });
+  if (!await entry.count()) return command(menu);
+  if (!await submenu.isVisible()) {
+    await entry.press('ArrowRight');
+    await expect(submenu).toBeVisible();
+  }
+  return command(submenu);
+}
+
+export async function chooseContextCommand(menu, name, folder) {
+  await (await contextCommand(menu, name, folder)).click();
+}
+
+/** Sélectionne un objet depuis la recherche. Un résultat n’ouvre plus les propriétés : les demander si le parcours les lit. */
+export async function selectFromSearch(view, name, { properties = false, input = 'click' } = {}) {
+  const search = await openBoardSearch(view, input);
+  await activate(search.locator('.outline-list').getByRole('button', { name }), input);
+  if (properties) return showObjectProperties(view);
+}
+
+/** Ouvre une carte du menu « Animer » : Minuteur, Mode privé, Vote, Activités, Outils des participants, Verrouillage… */
+export async function openFacilitation(view, section) {
+  const facilitate = view.getByRole('button', { name: 'Animer', exact: true });
+  if (await facilitate.isVisible()) {
+    await facilitate.click();
+    await view.getByRole('menu', { name: 'Animer', exact: true }).getByRole('menuitem', { name: section, exact: true }).click();
+  } else {
+    await view.getByRole('button', { name: /^Plus de commandes/u }).click();
+    await chooseContextCommand(view.getByRole('menu', { name: 'Plus de commandes', exact: true }), section, 'Animer');
+  }
+}
+
+/** Arme un outil comme le fait sa touche, sans passer par le panneau. */
+export async function armTool(view, key) {
+  const canvas = view.getByTestId('board-canvas');
+  await canvas.focus();
+  await canvas.press(key);
+}
+
 export async function showObjectProperties(page, section) {
   const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-  if (!await properties.isVisible()) {
-    const views = page.getByRole('group', { name: 'Vues du tableau', exact: true });
-    if (!await views.isVisible()) await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
-    await views.getByRole('button', { name: 'Propriétés', exact: true }).click();
-  }
+  if (!await properties.isVisible()) await choosePaletteCommand(page, 'Propriétés de l’objet');
+  await expect(properties).toBeVisible();
   if (section) {
     const title = properties.locator('summary').getByText(section, { exact: true });
     if (!await title.evaluate(element => element.closest('details').open)) await title.click();
@@ -125,25 +201,27 @@ export async function chooseLibraryImport(page, format) {
   await chooser.getByRole('button', { name: format, exact: true }).click();
 }
 
+const wheelModes = { auto: 'Détection automatique', mouse: 'Souris · la molette zoome', trackpad: 'Pavé tactile · le défilement déplace la vue' };
 export async function setCanvasWheelMode(page, mode) {
-  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-  await page.getByRole('button', { name: 'Navigation du canevas', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Périphérique de navigation' }).selectOption(mode);
-  await page.getByRole('button', { name: 'Terminé', exact: true }).click();
+  const panel = await showBoardOptionsGroup(page, 'Navigation');
+  const choice = panel.getByRole('button', { name: wheelModes[mode], exact: true });
+  await choice.click();
+  await expect(choice).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
 }
 
 export async function showBoardOptionsGroup(view, name, input = 'click') {
-  const panel = view.locator('#board-options-panel');
-  await expect(panel).toBeVisible();
-  const current = await panel.getAttribute('aria-label');
-  if (current === name) return panel;
-  if (current !== 'Options du tableau') {
-    await panel.getByRole('button', { name: 'Retour aux options du tableau', exact: true }).click();
-  }
+  const panel = await openBoardMenu(view, input);
+  // « Gérer le tableau » n’est plus un sous-menu : ses actions sont dans la liste principale.
+  if (name === 'Gérer le tableau') return panel;
+  if (await panel.getAttribute('aria-label') === name) return panel;
+  // Sur un écran étroit, le sous-menu ouvert cache la liste.
+  const back = panel.getByRole('button', { name: 'Retour aux options du tableau', exact: true });
   const group = panel.getByRole('button', { name, exact: true });
-  if (input === 'keyboard') await group.press('Enter');
-  else if (input === 'touch') await group.tap();
-  else await group.click();
+  if (await back.isVisible() && !await group.isVisible()) await activate(back, input);
+  await activate(group, input);
   await expect(panel).toHaveAttribute('aria-label', name);
   return panel;
 }
@@ -192,9 +270,5 @@ export async function share(page, email, role) {
 }
 
 export async function openBoardHistory(page) {
-  const options = page.locator('#board-options-panel');
-  if (!await options.isVisible()) await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-  const back = options.getByRole('button', { name: 'Retour aux options du tableau', exact: true });
-  if (await back.isVisible()) await back.click();
-  await options.getByRole('button', { name: 'Historique', exact: true }).click();
+  await (await openBoardMenu(page)).getByRole('button', { name: 'Historique', exact: true }).click();
 }

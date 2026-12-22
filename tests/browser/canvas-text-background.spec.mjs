@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, registerByApi } from './support.mjs';
 
 test('a member chooses and removes a text background with undo, redo, and a selected SVG', async ({ page, browser, baseURL }) => {
   const audience = await browser.newContext({ baseURL, acceptDownloads: true });
@@ -53,10 +53,10 @@ test('a member chooses and removes a text background with undo, redo, and a sele
 
     await readCanvas.press('Shift+F10');
     const actions = reader.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-    await actions.getByRole('menuitem', { name: 'Exporter la sélection en image', exact: true }).click();
+    await chooseContextCommand(actions, 'Image PNG');
     const formats = reader.getByRole('menu', { name: 'Exporter la sélection en image', exact: true });
     const [download] = await Promise.all([reader.waitForEvent('download'),
-      formats.getByRole('menuitem', { name: 'Télécharger en SVG', exact: true }).click()]);
+      (await contextCommand(formats, 'Image SVG')).click()]);
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg).toContain('fill="#bde9e1"');
     expect(svg).toMatch(/rotate\(20 .*<rect[^>]*fill="#bde9e1"/u);

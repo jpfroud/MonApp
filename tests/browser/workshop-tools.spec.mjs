@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { armTool, grantByApi, openCommandPalette, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const check = (where, name) => where.getByRole('checkbox', { name, exact: true });
@@ -25,7 +25,7 @@ test('D toggles the member pen with canvas focus and honors the active workshop'
     await grantByApi(page, board.id, email, 'editor');
     await open(editor, board.id);
     const canvas = editor.getByTestId('board-canvas');
-    const pen = button(editor, 'Crayon (P)');
+    const pen = button(editor, 'Dessiner (P)');
     const selection = button(editor, 'Sélection (V)');
     await canvas.press('d');
     await expect(pen).toHaveAttribute('aria-pressed', 'true');
@@ -65,8 +65,8 @@ test('the command palette stays clickable with the board outline open', async ({
   ] } });
   expect(imported.status()).toBe(201);
   await open(page, (await imported.json()).board.id);
-  await expect(page.getByRole('complementary', { name: 'Plan du tableau', exact: true })).toBeVisible();
-  await button(page, 'Palette de commandes (Ctrl+K)').click();
+  await expect(page.getByRole('complementary', { name: 'Rechercher', exact: true })).toBeVisible();
+  await openCommandPalette(page);
   await expect(page.getByRole('dialog', { name: 'Palette de commandes', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   const zoom = page.getByRole('button', { name: /^Niveau de zoom/u });
@@ -102,12 +102,12 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     const saved = page.waitForResponse(item => new URL(item.url()).pathname === `${path}/workshop/tools` && item.request().method() === 'PATCH');
     await settings.click();
     expect((await (await saved).json()).workshopTools).toEqual({ version: 1, active: false, images: false, drawing: false, shapes: true });
-    await expect(button(editor, 'Crayon (P)')).toBeVisible();
+    await expect(button(editor, 'Dessiner (P)')).toBeVisible();
 
     const canvas = editor.getByTestId('board-canvas');
     await canvas.focus();
     await editor.keyboard.press('p');
-    await expect(button(editor, 'Crayon (P)')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(editor, 'Dessiner (P)')).toHaveAttribute('aria-pressed', 'true');
     const bounds = await canvas.boundingBox();
     const start = { x: bounds.x + bounds.width * .72, y: bounds.y + bounds.height * .45 };
     await editor.mouse.move(start.x, start.y);
@@ -116,14 +116,14 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     const activate = await page.request.patch(`${path}/workshop/tools`, { headers: { 'X-MonApp-Account': user.id },
       data: { draftScope: before.draftScope, expectedVersion: 1, active: true, images: false, drawing: false } });
     expect(activate.status()).toBe(200);
-    await expect(button(editor, 'Crayon (P)')).toHaveCount(0);
+    await expect(button(editor, 'Dessiner (P)')).toHaveCount(0);
     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
     await editor.mouse.up();
     await canvas.focus();
     await editor.keyboard.press('p');
     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
     await expect(button(editor, 'Gomme (E)')).toBeVisible();
-    await button(editor, 'Palette de commandes (Ctrl+K)').click();
+    await openCommandPalette(editor);
     const palette = editor.getByRole('dialog', { name: 'Palette de commandes', exact: true });
     await expect(button(palette, 'Gomme')).toBeVisible();
     await expect(button(palette, 'Crayon')).toHaveCount(0);
@@ -141,7 +141,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     }, pixel);
     await expect(editor.getByText('L’animateur a retiré cet outil pendant l’atelier.', { exact: true })).toBeVisible();
     expect((await scene()).revision).toBe(before.revision);
-    await button(editor, 'Note (N)').click();
+    await armTool(editor, 'n');
     await canvas.click({ position: { x: bounds.width * .72, y: bounds.height * .56 } });
     await editor.getByTestId('canvas-text-editor').fill('Post-it du participant');
     await editor.getByTestId('canvas-text-editor').press('Control+Enter');
@@ -150,7 +150,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await expect(check(form, 'Appliquer les limites de l’atelier')).toBeChecked();
     await check(form, 'Appliquer les limites de l’atelier').uncheck();
     await settings.click();
-    await expect(button(editor, 'Crayon (P)')).toBeVisible();
+    await expect(button(editor, 'Dessiner (P)')).toBeVisible();
     await expect(check(form, 'Dessiner au crayon ou au surligneur')).not.toBeChecked();
     await canvas.focus();
     await editor.keyboard.press('p');
@@ -179,7 +179,7 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     const before = await scene();
     const canvas = editor.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
-    await button(editor, 'Rectangle (R)').click();
+    await armTool(editor, 'r');
     await editor.mouse.move(bounds.x + bounds.width * .72, bounds.y + bounds.height * .25);
     await editor.mouse.down();
     await editor.mouse.move(bounds.x + bounds.width * .80, bounds.y + bounds.height * .41, { steps: 4 });
@@ -193,10 +193,10 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     await check(form, 'Ajouter ou remplacer des images').uncheck();
     await check(form, 'Appliquer les limites de l’atelier').check();
     await button(form, 'Enregistrer les outils').click();
-    await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
-    await expect(button(editor, 'Ellipse (O)')).toHaveCount(0);
-    await expect(button(editor, 'Connecteur (L)')).toHaveCount(0);
-    await expect(button(page, 'Rectangle (R)')).toBeVisible();
+    await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
+    await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
+    await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
+    await expect(button(page, 'Formes et connecteurs')).toBeVisible();
     await editor.mouse.up();
     expect((await scene()).revision).toBe(before.revision);
 
@@ -218,7 +218,7 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     expect(fileChoosers).toHaveLength(0);
     expect((await scene()).revision).toBe(before.revision);
     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
-    await button(editor, 'Palette de commandes (Ctrl+K)').click();
+    await openCommandPalette(editor);
     const palette = editor.getByRole('dialog', { name: 'Palette de commandes', exact: true });
     for (const name of ['Rectangle', 'Ellipse', 'Connecteur', 'Ligne', 'Flèche', 'Composants de maquette', 'Créer une carte mentale']) {
       await expect(button(palette, name)).toHaveCount(0);
@@ -238,7 +238,7 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     await expect.poll(async () => (await scene()).objects.length).toBe(0);
     await shapes.check();
     await button(form, 'Enregistrer les outils').click();
-    await expect(button(editor, 'Rectangle (R)')).toBeVisible();
+    await expect(button(editor, 'Formes et connecteurs')).toBeVisible();
     await canvas.press('Control+Alt+KeyR');
     await canvas.press('Control+Alt+KeyO');
     await canvas.press('Control+Alt+KeyL');
@@ -274,7 +274,7 @@ test('the menu and shortcut duplicate an existing shape while its creation tool 
     const activate = await page.request.patch(path + '/workshop/tools?shapeTools=1', { headers: { 'X-MonApp-Account': user.id },
       data: { draftScope: before.draftScope, expectedVersion: 0, active: true, images: true, drawing: true, shapes: false } });
     expect(activate.status()).toBe(200);
-    await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
+    await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
 
     const canvas = editor.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
@@ -304,7 +304,7 @@ test('the menu and shortcut duplicate an existing shape while its creation tool 
     await editor.keyboard.press('Control+d');
     await expect.poll(async () => (await scene()).objects.length).toBe(3);
     expect((await readFormats()).map(entry => entry.format)).toEqual([format, format, format]);
-    await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
+    await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
   } finally { await context.close(); }
 });
 
@@ -334,7 +334,7 @@ async function workshopPasteFixture({ browser, baseURL, page, browserName, servi
     const activate = await page.request.patch(path + '/workshop/tools?shapeTools=1', { headers: { 'X-MonApp-Account': user.id },
       data: { draftScope: before.draftScope, expectedVersion: 0, active: true, images: true, drawing: true, shapes: false } });
     expect(activate.status()).toBe(200);
-    await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
+    await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
     const canvas = editor.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
     const right = (x, y) => canvas.click({ button: 'right', position: { x: bounds.width / 2 + x, y: bounds.height / 2 + y } });
@@ -595,7 +595,7 @@ for (const [scenario, shapesGrouped, textPlacement] of [
     const activated = await page.request.patch(path + '/workshop/tools?shapeTools=1', { headers: { 'X-MonApp-Account': user.id },
       data: { draftScope: before.draftScope, expectedVersion: 0, active: true, images: true, drawing: true, shapes: false } });
     expect(activated.status()).toBe(200);
-    await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
+    await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
 
     const canvas = editor.getByTestId('board-canvas');
     const positionAt = async (x, y) => {
@@ -678,7 +678,7 @@ for (const [scenario, shapesGrouped, textPlacement] of [
     await expect.poll(async () => (await scene()).objects.length).toBe(sources.length * (selectAll ? 4 : 3));
     expect(copiesRequested).toHaveLength(3);
     expect(copiesRequested[2].sort()).toEqual(ids(expectedSources));
-    await expect(button(editor, 'Rectangle (R)')).toHaveCount(0);
+    await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
   } finally { await context.close(); }
 });
 

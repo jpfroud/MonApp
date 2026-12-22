@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
-const plan = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+const plan = page => page.getByRole('complementary', { name: 'Rechercher', exact: true });
 const sidebar = page => page.locator('#board-app > main > .side-panel');
 
 async function openNavigation(page) {
@@ -44,7 +44,7 @@ test('startup panel is a local account preference and explicit canvas actions re
   await page.reload();
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect(sidebar(page)).toHaveCount(0);
-  await button(page, 'Rechercher').click();
+  await openBoardSearch(page);
   await expect(plan(page)).toBeVisible();
   await button(plan(page), 'Fermer le volet').click();
   await expect(sidebar(page)).toHaveCount(0);
@@ -52,7 +52,7 @@ test('startup panel is a local account preference and explicit canvas actions re
   await page.getByTestId('board-canvas').press('Control+f');
   await expect(plan(page).getByRole('searchbox', { name: 'Rechercher un objet' })).toBeFocused();
   await button(plan(page), 'Fermer le volet').click();
-  await button(page, 'Ouvrir les commentaires').click();
+  await button(page, 'Commentaires').click();
   await expect(page.getByRole('complementary', { name: 'Commentaires', exact: true })).toBeVisible();
 
   const second = await createBoardByApi(page, 'Disposition indépendante du tableau');
@@ -83,7 +83,7 @@ test('startup panel is a local account preference and explicit canvas actions re
   await page.reload();
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect(sidebar(page)).toHaveCount(0);
-  await button(page, 'Rechercher').click();
+  await openBoardSearch(page);
   await expect(plan(page)).toBeVisible();
 });
 

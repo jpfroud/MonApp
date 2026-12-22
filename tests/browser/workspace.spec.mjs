@@ -55,7 +55,7 @@ test('an invited organization member inherits a private space board role and kee
     await openSpace(member);
     await member.locator('.board-grid').getByRole('button', { name: /^Parcours Horizon/ }).click();
     await expect(member.locator('#connection-status')).toContainText('En direct');
-    const edit = member.getByRole('button', { name: 'Note (N)', exact: true });
+    const edit = member.getByRole('button', { name: 'Post-it (N)', exact: true });
     await expect(edit).toBeEnabled();
 
     await page.locator('#share-board').click();

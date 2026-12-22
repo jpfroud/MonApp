@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 function observeScene() {
   const prototype = CanvasRenderingContext2D.prototype;
@@ -83,7 +83,7 @@ test('offscreen edits update the outline without repainting and visible movement
     await reader.goto(`/?board=${board.id}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect(reader.locator('.zoom-percent')).toHaveText('100%');
-    await reader.getByRole('group', { name: 'Vues du tableau' }).getByRole('button', { name: 'Rechercher', exact: true }).click();
+    await openBoardSearch(reader);
     const outline = reader.locator('.outline-list');
     await expect(outline.getByText(note.text, { exact: true })).toBeVisible();
     const canvas = reader.getByTestId('board-canvas');

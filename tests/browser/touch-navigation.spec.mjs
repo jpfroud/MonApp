@@ -109,7 +109,7 @@ test('a real second finger abandons a provisional stroke and the next single tou
   const fixture = await createBoard(page);
   const { canvas, box, zoom, operations } = await openBoard(page, fixture.id);
   await canvas.press('p');
-  await expect(page.getByRole('button', { name: 'Crayon (P)', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Dessiner (P)', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const touch = await chromiumTouch(page);
   const points = touchesAround(box);
   const [first, second] = points();
@@ -136,7 +136,7 @@ test('losing touch capture rebases the pair and the last finger cannot resume a 
   const fixture = await createBoard(page);
   const { canvas, box, zoom, views, operations } = await openBoard(page, fixture.id);
   await canvas.press('p');
-  await expect(page.getByRole('button', { name: 'Crayon (P)', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Dessiner (P)', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => views.at(-1)?.zoom).toBe(1);
   const initial = views.at(-1);
   // Synthetic pointers exercise the same React handlers across the engines without a device simulator.

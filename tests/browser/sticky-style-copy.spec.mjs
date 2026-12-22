@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const canvas = page => page.getByTestId('board-canvas');
 const menu = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -64,12 +64,12 @@ test('right-click sticky formatting sample applies to multiple notes with one un
     await Promise.all([open(page, board.id), open(viewer, board.id)]);
     await select(viewer, a, { button: 'right' });
     await expect(menu(viewer)).toBeVisible();
-    await expect(menu(viewer).getByRole('menuitem', { name: 'Copier le style', exact: true })).toHaveCount(0);
-    await expect(menu(viewer).getByRole('menuitem', { name: 'Appliquer le style', exact: true })).toHaveCount(0);
+    await expect(await contextCommand(menu(viewer), 'Copier le style')).toHaveCount(0);
+    await expect(await contextCommand(menu(viewer), 'Appliquer le style')).toHaveCount(0);
     await viewer.keyboard.press('Escape');
 
     await select(page, source, { button: 'right' });
-    await menu(page).getByRole('menuitem', { name: 'Copier le style', exact: true }).click();
+    await chooseContextCommand(menu(page), 'Copier le style');
     await expect(page.getByText('Style copié.', { exact: true })).toBeVisible();
     expect(writes).toHaveLength(0);
     await select(page, a);
@@ -93,7 +93,7 @@ test('right-click sticky formatting sample applies to multiple notes with one un
     // Applying again after the receipt leaves the object revisions untouched.
     await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
     await select(page, b, { button: 'right' });
-    await menu(page).getByRole('menuitem', { name: 'Appliquer le style', exact: true }).click();
+    await chooseContextCommand(menu(page), 'Appliquer le style');
     expect(await scene()).toEqual({ revision: before.revision + 2, objects: styled });
     expect(writes).toHaveLength(1);
     await button(page, 'Annuler (Ctrl+Z)').click();
@@ -135,7 +135,7 @@ test('sticky copy formatting stays hidden when the connected server does not neg
   await open(page, board.id);
   await select(page, source, { button: 'right' });
   await expect(menu(page)).toBeVisible();
-  await expect(menu(page).getByRole('menuitem', { name: 'Copier le style', exact: true })).toHaveCount(0);
+  await expect(await contextCommand(menu(page), 'Copier le style')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await canvas(page).press('ControlOrMeta+Alt+c');
   await canvas(page).press('ControlOrMeta+Alt+v');

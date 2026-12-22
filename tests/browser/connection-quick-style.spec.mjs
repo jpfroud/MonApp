@@ -309,7 +309,7 @@ test('workshop creation restrictions preserve existing connector styling while t
       data: { draftScope: before.draftScope, expectedVersion: 0, active: true, images: true, drawing: true, shapes: false },
     });
     expect(policy.ok()).toBe(true);
-    await expect(button(editor, 'Connecteur (L)')).toHaveCount(0);
+    await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
     const styleTrigger = button(toolbar(editor), appearance);
     await expect(styleTrigger).toBeVisible();
     await styleTrigger.press('Enter');
