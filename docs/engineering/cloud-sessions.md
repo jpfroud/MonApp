@@ -67,14 +67,13 @@ BROWSERS=all scripts/agent/browser-suite.sh voting board-options:71
 ```
 
 - `nom:ligne` joue un seul scénario : la ligne est exactement celle de son `test(`, telle que la CI l’affiche. Une autre ligne ne joue rien, et la commande le signale par un échec.
-
 - Sans `BROWSERS`, Chromium seul, pour travailler vite. `BROWSERS="firefox webkit"` joue les deux autres.
 - Firefox et WebKit s’installent au premier appel, en moins d’une minute, aux versions de la CI (`scripts/agent/engines.sh`).
 - Le texte est rendu comme en CI (`scripts/agent/fonts.conf`). Le conteneur possède la police Inter et n’ajuste pas les lettres à la grille : sans ce réglage, des écarts d’un ou deux pixels n’apparaissent qu’en CI.
 - Le Chromium préinstallé n’a pas exactement la version de celui de la CI (révision 1243 au lieu de 1254). Firefox et WebKit ont la même. En cas de doute sous Chromium, la CI fait foi.
 - `newCDPSession` n’existe que sous Chromium. L’autorisation `clipboard-write` aussi, et Firefox refuse également `clipboard-read` : un parcours qui s’en sert échoue sous ces moteurs.
 
-**Une seule passe de CI à la fois sur la PR.** Un push pendant une passe attend qu’elle finisse, et un push plus récent prend sa place : un commit intermédiaire peut donc rester sans passe. GitHub ne garantit pas l’ordre de deux push très rapprochés : avant de conclure, vérifier que la passe porte bien sur le dernier commit. Ne pas relancer une ancienne passe : elle peut prendre la place de celle qui attend. `node scripts/agent/ci-report.mjs [passe] [--causes]` résume une passe, dit si le dernier push en attend une autre, et la compare aux cinq précédentes : échecs nouveaux, répétés, disparus.
+`node scripts/agent/ci-report.mjs [passe] [--causes]` résume une passe, dit si le dernier push en attend une autre, et la compare aux cinq précédentes : échecs nouveaux, répétés, disparus.
 
 ## Ce qui coûte
 

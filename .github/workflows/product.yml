@@ -6,12 +6,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-# Une seule passe à la fois par PR : celle en cours va au bout, et une nouvelle remplace celle qui attend.
-# GitHub ne garantit pas l’ordre de deux push très rapprochés : le dernier commit doit avoir sa propre passe, à vérifier avant de conclure.
-# Hors PR, chaque passe a son propre groupe.
-concurrency:
-  group: product-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: false
 jobs:
   quality:
     runs-on: ubuntu-24.04
