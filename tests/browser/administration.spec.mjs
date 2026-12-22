@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
-import { expectNoAdministration, manageOrganization, openAdminSection, openSpaceMenu, spaceButton } from './home-support.mjs';
+import { expectNoAdministration, manageOrganization, openAdminSection, openSpaceMenu, searchContents, spaceButton } from './home-support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const heading = (page, name) => page.getByRole('heading', { name, exact: true, level: 1 });
@@ -25,11 +25,11 @@ async function openLoadedSection(page, name) {
   await expect(page.getByRole('status').filter({ hasText: /^Chargement/u })).toHaveCount(0);
 }
 
-/** « Précédent », rendu quand la page l’a traité : elle peut refuser de partir et remettre son adresse. */
-const stepBack = page => page.evaluate(() => new Promise(resolve => {
-  window.addEventListener('popstate', () => resolve(), { once: true });
-  window.history.back();
-}));
+/** « Précédent » (-1) ou « Suivant » (1). Rend l’adresse une fois le pas traité : la page peut refuser de partir et remettre la sienne. */
+const step = (page, delta = -1) => page.evaluate(delta => new Promise(resolve => {
+  window.addEventListener('popstate', () => resolve(window.location.href), { once: true });
+  window.history.go(delta);
+}), delta);
 
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
@@ -408,8 +408,7 @@ test.describe('server answers', () => {
 
       // « Précédent » ne ramène pas dans l’espace refusé, et le message part quand l’espace revient.
       await refusal.evaluate(node => { node.dataset.seen = 'before'; });
-      await stepBack(page);
-      expect(new URL(page.url()).hash).toBe('');
+      expect(new URL(await step(page)).hash).toBe('');
       await expect(refusal).toHaveAttribute('data-seen', 'before');
       const rooms = Promise.withResolvers();
       await page.route(`**${s.path}/spaces`, async route => { await rooms.promise; return route.continue(); });
@@ -499,6 +498,12 @@ test.describe('server answers', () => {
     await page.keyboard.press('Escape');
     await expect(access).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
+
+    // La recherche porte sur tous les espaces, même quand un seul est choisi.
+    await button(page, 'Retour à l’accueil').click();
+    await expect(spaceButton(page, 'Atelier neuf')).toBeVisible();
+    await searchContents(page, 'Salon du voisin');
+    await expect(button(page.getByRole('alert'), 'Réessayer')).toBeVisible();
   });
 
   test('the browser history leaves a dialog in place while it saves', async ({ page, browser, baseURL }) => {
@@ -506,15 +511,21 @@ test.describe('server answers', () => {
     const s = await studio(browser, baseURL, page, 'Studio Horizon');
     const lina = `${s.path}/members/${s.people.lina.id}`;
     const dialog = page.getByRole('dialog');
-    async function save(path, act, doing) {
+    async function save(path, act, doing, delta) {
       const answer = Promise.withResolvers();
       await page.route(`**${path}`, async route => { await answer.promise; return route.continue(); }, { times: 1 });
+      const shown = await page.evaluate(() => window.location.href);
       await act();
       await expect(doing).toBeDisabled();
-      await stepBack(page);
-      expect(address(page)).toEqual({ administration: s.organization.id, rubrique: 'membres' });
+      expect(await step(page, delta)).toBe(shown);
       await expect(dialog).toBeVisible();
       answer.resolve();
+    }
+    async function invite(delta) {
+      const create = button(dialog, 'Créer un lien d’invitation');
+      await save(`${s.path}/invites`, () => create.click(), create, delta);
+      await expect(page.getByLabel('Lien d’invitation à usage unique')).toHaveValue(/#organization-invite=/u);
+      await page.keyboard.press('Escape');
     }
     try {
       await page.goto('/');
@@ -530,10 +541,7 @@ test.describe('server answers', () => {
       });
       await test.step('invitation', async () => {
         await button(page, 'Inviter').click();
-        const create = button(dialog, 'Créer un lien d’invitation');
-        await save(`${s.path}/invites`, () => create.click(), create);
-        await expect(page.getByLabel('Lien d’invitation à usage unique')).toHaveValue(/#organization-invite=/u);
-        await page.keyboard.press('Escape');
+        await invite();
       });
       await test.step('removal', async () => {
         await button(page, 'Actions pour Lina Moreau').click();
@@ -542,23 +550,17 @@ test.describe('server answers', () => {
         await expect(dialog).toHaveCount(0);
         await expect(memberRows(page)).toHaveCount(2);
       });
-      await stepBack(page);
+      await step(page);
       await expect(heading(page, 'Vue d’ensemble')).toBeVisible();
-
-      // L’adresse n’est retenue que d’une page de l’accueil à l’autre : le tableau d’où l’on vient s’ouvre toujours.
-      const { board } = await json(await page.request.post('/api/boards', { data: { name: 'Carnet de bord' } }), 201);
-      await page.goto(`/?board=${board.id}`);
-      await button(page, 'Mes tableaux').click();
-      await (await openSpaceMenu(page)).getByRole('menuitem', { name: 'Inviter dans Studio Horizon', exact: true }).click();
-      const answer = Promise.withResolvers();
-      await page.route(`**${s.path}/invites`, async route => { await answer.promise; return route.continue(); }, { times: 1 });
-      await button(dialog, 'Créer un lien d’invitation').click();
-      await expect(button(dialog, 'Créer un lien d’invitation')).toBeDisabled();
-      await stepBack(page);
-      await expect(button(page, 'Mes tableaux')).toBeVisible();
-      expect(new URL(page.url()).searchParams.get('board')).toBe(board.id);
-      await expect(dialog).toHaveCount(0);
-      answer.resolve();
+      await test.step('a board ahead in the history', async () => {
+        await json(await page.request.post('/api/boards', { data: { name: 'Carnet de bord' } }), 201);
+        await page.goto('/');
+        await page.locator('.board-card').filter({ hasText: 'Carnet de bord' }).click();
+        await expect(button(page, 'Mes tableaux')).toBeVisible();
+        await step(page);
+        await (await openSpaceMenu(page)).getByRole('menuitem', { name: 'Inviter dans Studio Horizon', exact: true }).click();
+        await invite(1);
+      });
     } finally {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       await s.close();
@@ -582,7 +584,7 @@ test.describe('server answers', () => {
       expect((await answered).status()).toBe(403);
       await expect(members(page)).toHaveCount(0);
       late.resolve();
-      await expect(page.getByRole('alert').filter({ hasText: 'Le compte actif a changé.' }).first()).toBeVisible();
+      await expect(page.getByRole('alert').filter({ hasText: 'Le compte actif a changé.' })).toHaveCount(2);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Accueil');
       await expect(page.getByRole('alert').filter({ hasText: 'Cet espace n’est pas accessible' })).toHaveCount(0);
       expect(new URL(page.url()).hash).toBe('');
