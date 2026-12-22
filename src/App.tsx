@@ -2569,6 +2569,7 @@ staleLayoutHistoryCodes.add('sticky_style_changed');
 for (const code of ['frame_has_children', 'frame_move_incomplete', 'frame_parent_unavailable', 'frame_hierarchy_limit', 'frame_hierarchy_depth', 'frame_hierarchy_cycle']) {
   staleLayoutHistoryCodes.add(code);
 }
+const areaRefusals = new Set(['frame_parent_unavailable', 'frame_hierarchy_limit', 'frame_hierarchy_depth', 'object_locked']);
 const mindMapStyleUnavailable = 'Reconnectez le tableau à un serveur compatible avec le formatage de plusieurs nœuds.';
 const stickyRichFontUnavailable = 'Reconnectez le tableau à un serveur compatible avec la police de plusieurs post-it.';
 const objectRichFontUnavailable = 'Reconnectez le tableau à un serveur compatible avec la police de plusieurs textes et formes.';
@@ -3274,7 +3275,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [tableCopyBusy, setTableCopyBusy] = useState(false);
   const tableCopyReply = useRef<(result: TableIndependentCopyReceipt | TableIndependentCopyGroupReceipt | { code: string; message: string }) => void>(() => {});
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
-  const [areaRemoval, setAreaRemoval] = useState({ title: '', count: 1 });
+  const [areaRemoval, setAreaRemoval] = useState({ title: '', count: 1, mixed: false });
   const [dialog, setDialog] = useState<DialogMode | 'area-removal' | 'sticky-unlock-all' | 'facilitator-batch' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
   const [canvasStickySketch, setCanvasStickySketch] = useState<{
@@ -6016,6 +6017,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               setNotice(message);
               break;
             }
+            const refused = data.opId ? state.pending.get(data.opId) : undefined;
+            // La zone a disparu ou s’est fermée entre-temps : l’objet reste sur le tableau, sans zone.
+            if (refused?.kind === 'create' && refused.object.frameParentId && !state.batchByOperation.has(refused.id)
+              && areaRefusals.has(data.code) && recreateOutsideArea.current(refused)) break;
             if (data.opId) finishPending(state, data.opId, undefined, data.message, data.code);
             setNotice(data.opId && !data.code.startsWith('card_dependency_') && !data.code.startsWith('frame_stage_') && !data.code.startsWith('synced_copy_') && !data.code.startsWith('prototype_branch_')
               && !['card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies'].includes(data.code) ? 'Une modification n’a pas pu être enregistrée.' : data.message);
@@ -6106,6 +6111,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const textFits = useRef(new Set<string>());
   const fitTextBox = useRef<(id: string) => void>(() => {});
+  const recreateOutsideArea = useRef<(operation: Extract<BoardOperation, { kind: 'create' }>) => boolean>(() => false);
   /** Un bloc de texte montre toujours tout son contenu : sa hauteur est recalculée après chaque changement confirmé. */
   const keepTextFitted = useCallback((id: string) => {
     if (textFits.current.has(id) || getProjectedObject(sync, id)?.type !== 'text') return;
@@ -6483,6 +6489,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [background, breakoutSession, canEdit, dispatchPending, keepTextFitted, linkedCopyIds, presentationOffer, presentationOpen, privateRoundActive, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage, workshopCreationAllowed, workshopToolAllowed]);
 
   const enqueue = useCallback((operation: BoardOperation, track = true) => enqueueOperations([operation], track), [enqueueOperations]);
+  recreateOutsideArea.current = operation => {
+    // Les modifications déjà saisies sur l’objet repartent avec lui.
+    const { frameParentId, ...object } = getProjectedObject(sync, operation.object.id) ?? operation.object;
+    const completion = sync.pendingCompletions.get(operation.id);
+    sync.pendingCompletions.delete(operation.id);
+    finishPending(sync, operation.id);
+    if (enqueueOperations([newOperation({ kind: 'create', object })], false, undefined, completion)) return true;
+    completion?.reject?.();
+    return false;
+  };
   fitTextBox.current = id => {
     const object = sync.objects.get(id);
     if (object?.type !== 'text' || !object.text || object.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive) return;
@@ -9337,6 +9353,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const createObjects = useCallback((newObjects: BoardObject[], textFormats?: ClipboardScene['textFormats'],
     gridAreas?: ClipboardScene['gridAreas'], noteDrag?: NoteDragProof) => {
     if (!canEdit || sync.terminal || !newObjects.length) return false;
+    // Une copie glissée est comparée à sa source, et le contenu d’une grille garde sa place.
+    if (!noteDrag && !gridAreas?.length) newObjects = placeInAreas(newObjects);
     const operations = newObjects.map(object => newOperation({ kind: 'create', object }));
     const selectCreatedObjects = () => {
       onSelection(newObjects.map(object => object.id));
@@ -9354,7 +9372,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!enqueueOperations(operations)) return false;
     selectCreatedObjects();
     return true;
-  }, [canEdit, enqueueOperations, onSelection, sync]);
+  }, [canEdit, enqueueOperations, onSelection, placeInAreas, sync]);
 
   function createTableFromNotes() {
     const access = selectionReplicationAccess();
@@ -10140,7 +10158,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const selected = new Set(removed.map(object => object.id));
       const whole = frameContentSelection(scene, [...selected]);
       if (content !== 'remove' && whole.some(object => !selected.has(object.id))) {
-        setAreaRemoval({ title: areas.size === 1 ? scene.find(object => areas.has(object.id))?.text?.trim() ?? '' : '', count: areas.size });
+        setAreaRemoval({ title: areas.size === 1 ? scene.find(object => areas.has(object.id))?.text?.trim() ?? '' : '', count: areas.size,
+          mixed: removed.some(object => !areas.has(object.id)) });
         setDialog('area-removal');
         return;
       }

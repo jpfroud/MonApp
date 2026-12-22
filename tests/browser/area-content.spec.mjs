@@ -207,6 +207,80 @@ test('supprimer une zone pleine demande quoi faire de son contenu', async ({ pag
   await expect(page.getByRole('dialog')).toBeHidden();
 });
 
+test('des zones retirées avec ou sans leur contenu reviennent entières, même au-delà d’un lot', async ({ page }) => {
+  const zone = area('Grande', -900, -500, 1800, 900);
+  const inner = area('Tri', 600, 0, 200, 200, { frameParentId: zone.id });
+  const notes = Array.from({ length: 230 }, (_, index) =>
+    note(`N${index}`, -880 + (index % 20) * 70, -480 + Math.floor(index / 20) * 70, { w: 50, h: 50, frameParentId: zone.id }));
+  const { board, canvas } = await start(page, [zone, inner, note('Dedans', 650, 50, { frameParentId: inner.id }), ...notes]);
+  const mouse = await pointer(page, canvas);
+  const initial = await layout(page, board);
+  const total = Object.keys(initial).length;
+  const count = async () => Object.keys(await layout(page, board)).length;
+  const dialog = page.getByRole('dialog');
+
+  await mouse.click({ x: 700, y: -200 });
+  await page.keyboard.press('Delete');
+  await dialog.getByRole('button', { name: 'Zone et son contenu', exact: true }).click();
+  await expect.poll(count).toBe(0);
+  await undo(page);
+  await expect.poll(count, { timeout: 20_000 }).toBe(total);
+  expect(await layout(page, board)).toEqual(initial);
+
+  await mouse.click({ x: 700, y: -200 });
+  await page.keyboard.press('Delete');
+  await dialog.getByRole('button', { name: 'Zone seule', exact: true }).click();
+  await expectLayout(page, board, { Grande: undefined, Tri: [600, 0, null], Dedans: [650, 50, 'Tri'], N0: [-880, -480, null] });
+  await undo(page);
+  await expect.poll(() => layout(page, board)).toEqual(initial);
+});
+
+test('une note créée dans une zone y revient après deux annulations, et survit à une zone disparue', async ({ page, browser, baseURL }) => {
+  const { board, canvas } = await start(page, [note('Repère', 700, 300)]);
+  const mouse = await pointer(page, canvas);
+  await page.keyboard.press('f');
+  await mouse.drag({ x: -600, y: -300 }, { x: 0, y: 200 });
+  await expect.poll(async () => Object.keys(await layout(page, board)).length).toBe(2);
+  await page.keyboard.press('n');
+  await mouse.click({ x: -300, y: -50 });
+  await page.keyboard.type('Neuve');
+  await page.keyboard.press('Escape');
+  const parent = async () => {
+    const { objects } = await (await page.request.get(`/api/boards/${board}`)).json();
+    const added = objects.find(object => object.type === 'sticky' && object.text !== 'Repère');
+    return added && (objects.find(object => object.id === added.frameParentId)?.type ?? 'libre');
+  };
+  await expect.poll(parent).toBe('frame');
+  const undoButton = page.getByRole('button', { name: history.undo, exact: true });
+  await page.waitForTimeout(400);
+  while (await undoButton.isEnabled()) { await undoButton.click(); await page.waitForTimeout(400); }
+  await expect.poll(async () => Object.keys(await layout(page, board))).toEqual(['Repère']);
+  const redoButton = page.getByRole('button', { name: history.redo, exact: true });
+  while (await redoButton.isEnabled()) { await redoButton.click(); await page.waitForTimeout(400); }
+  await expect.poll(parent).toBe('frame');
+
+  const { objects } = await (await page.request.get(`/api/boards/${board}`)).json();
+  const [zone, added] = ['frame', 'sticky'].map(type => objects.find(object => object.type === type && object.text !== 'Repère'));
+  await mouse.click({ x: -300, y: -50 });
+  await page.keyboard.press('Delete');
+  await expect.poll(parent).toBe(undefined);
+  const context = await browser.newContext({ baseURL, locale: 'fr-FR' });
+  try {
+    const colleague = await context.newPage();
+    const email = await registerByApi(colleague, 'Alix');
+    await grantByApi(page, board, email, 'editor');
+    await open(colleague, board);
+    const other = await pointer(colleague, colleague.getByTestId('board-canvas'));
+    await other.click({ x: -550, y: 150 });
+    await colleague.keyboard.press('Delete');
+    await expect.poll(async () => (await (await page.request.get(`/api/boards/${board}`)).json()).objects.some(object => object.id === zone.id)).toBe(false);
+  } finally { await context.close(); }
+  await undo(page);
+  await expect.poll(parent).toBe('libre');
+  const restored = (await (await page.request.get(`/api/boards/${board}`)).json()).objects.find(object => object.id === added.id);
+  expect(restored.text).toBe(added.text);
+});
+
 test('les objets d’une zone s’alignent, et ceux qu’on y crée lui appartiennent', async ({ page }) => {
   const zone = area('Zone', -600, -400, 900, 700);
   const { board, canvas } = await start(page, [zone, note('A', -500, -300, { frameParentId: zone.id }), note('B', -300, -250, { frameParentId: zone.id })]);

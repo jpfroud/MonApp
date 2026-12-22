@@ -1629,7 +1629,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (previous?.deleted && !restoredFrameParents?.has(object.frameParentId)) {
           const parent = statement.objectById.get(boardId, object.frameParentId);
           const deletionRevision = deletedObjects.latestRevision(boardId, object.id);
-          if (!parent || deletionRevision === undefined || parent.created_revision >= deletionRevision) {
+          // Une zone recréée après coup, ou une suppression sortie du journal : elle ne reprend que l’objet qu’elle entoure.
+          const sameArea = parent && deletionRevision !== undefined && parent.created_revision < deletionRevision;
+          if (!sameArea && !areaHolds(boardId, object.frameParentId, object)) {
             throw frameHierarchyRejection('frame_parent_unavailable');
           }
         }
@@ -3564,7 +3566,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function putNoteColorClusters(board, userId, action, input, selection, { groups, notes }) {
     const operations = [...groups.map(({ frame }) => ({ id: randomUUID(), kind: 'create', object: frame })), ...clusterPositionOperations(selection, notes)];
-    const original = notes.map(({ id, before: { x, y } }) => ({ id, x, y, parentId: null }));
+    const original = notes.map(({ id, before: { x, y, parentId = null } }) => ({ id, x, y, parentId }));
     const byId = new Map(selection.map(item => [item.anchor.id, item]));
     const ordered = original.map(({ id }) => byId.get(id));
     return saveColorClusterAction(board, userId, action, input, { groups, original, selection: ordered, placements: notes, operations,
@@ -5451,7 +5453,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const time = revisionTime();
       let fieldChanges;
       let notificationRecipients;
-      const restoredFrameParents = richCopy?.deletions ? new Set() : undefined;
+      const restoredFrameParents = richCopy?.deletions || areaBatch ? new Set() : undefined;
       const cutExpiry = cutScopeHash ? Date.parse(time) + deletedObjectRecoveryWindowMs : undefined;
       const areaMembers = areaBatch ? new Map() : undefined;
       const writeBatch = () => operations.map((operation, index) => {

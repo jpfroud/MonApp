@@ -338,3 +338,22 @@ test('undo protects both frames from an occupant or reference, and redo survives
   assert.deepEqual(await renewed.drain(), []);
   assert.equal(f.counts()[2], 4);
 });
+
+test('undoing a color cluster gives each note back to its own area', { timeout: 16_000 }, async t => {
+  const f = await fixture(t);
+  const editor = await f.open(f.editor);
+  const home = { id: 'home-area', type: 'frame', x: -600, y: -300, w: 1600, h: 1200, text: 'Atelier' };
+  await mutate(editor, { kind: 'create', object: home });
+  await mutate(editor, { kind: 'update', objectId: 'idea-a', patch: { frameParentId: home.id },
+    expectedFrameLayout: { x: notes[0].x, y: notes[0].y, parentId: null } });
+  const before = await f.snapshot();
+  const input = intent(editor.draftScope);
+  const { token } = await preview(f, input);
+  const { receipt } = ok(await f.cluster(f.editor, { ...input, previewToken: token }), 201);
+  assert.notEqual(byId(await f.snapshot(), 'idea-a').frameParentId, home.id);
+  ok(await f.cluster(f.editor, history(editor.draftScope, receipt.requestId, 'undo'), { action: 'history' }));
+  const after = await f.snapshot();
+  const original = scene => notes.map(({ id }) => ({ ...byId(scene, id), frameParentId: byId(scene, id).frameParentId ?? null }));
+  assert.deepEqual(original(after), original(before));
+  assert.equal(byId(after, 'idea-a').frameParentId, home.id);
+});
