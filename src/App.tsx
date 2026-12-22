@@ -10325,6 +10325,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && writeContext !== undefined && contextWriteSession.current === writeContext
       && sync.ready && sync.writeAllowed && !sync.terminal && !cursorChatPrivate.current && !breakoutNavigation.current
       && selectionContext.current === selection && selection.selectedIds.length === 1 && selection.selectedIds[0] === sourceId;
+    // Une couleur ou un pas demandés juste avant Tab : la note suivante part de la note confirmée.
+    if (!await objectSettled(sync, sourceId)) return undefined;
     const source = sync.objects.get(sourceId);
     if (!draftScope || !stillCurrent() || source?.type !== 'sticky' || source.locked || linkedCopyIds.has(sourceId)
       || (source.text ?? '') !== savedText || sync.pendingByObject.has(sourceId)) return undefined;
