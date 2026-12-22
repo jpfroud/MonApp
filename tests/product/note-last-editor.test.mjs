@@ -205,7 +205,8 @@ test('Board members see confirmed note edits through a pinned private read and a
   assert.deepEqual(final.editors.find(entry => entry.objectId === anonymous.id), { objectId: anonymous.id, kind: 'anonymous' });
   assert.deepEqual(await request(viewer, information(anonymous.id, finalRevision), 200), { revision: finalRevision,
     note: { id: anonymous.id, type: 'sticky', text: 'Proposition anonyme ajustée' }, editor: { objectId: anonymous.id, kind: 'anonymous' } });
-  assert.equal(JSON.stringify(final).includes('Jo'), false);
+  // Les clés sont des empreintes tirées au hasard : elles peuvent contenir ces deux lettres.
+  assert.equal(JSON.stringify({ ...final, editors: withoutKeys(final.editors) }).includes('Jo'), false);
   assert.equal(JSON.stringify(scene).includes('noteLastEditor'), false);
   const badge = (actor, status, ids, show = true) => request(actor, endpoint, status, { method: 'PUT',
     body: { ids, show, observedRevision: finalRevision, draftScope: own.draftScope } });
