@@ -107,12 +107,12 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
     notify(cardId === newComment ? 'Brouillon gardé : il revient au prochain commentaire.' : 'Réponse gardée en brouillon dans ce fil.');
   }, [cardId, drafts, notify]);
 
-  /** Une modification commencée ne se perd pas en ouvrant un autre fil. */
-  const holdsRevision = useCallback(() => {
-    if (!cardElement?.querySelector('[data-unsaved]')) return false;
+  /** Une modification commencée retient ce que la personne demande de fermer : la carte, le volet, ou un fil du volet. */
+  const holdsRevision = useCallback((within = '.comment-card') => {
+    if (!document.querySelector(`${within} [data-unsaved]`)) return false;
     notify('Enregistrez ou annulez d’abord votre modification.');
     return true;
-  }, [cardElement, notify]);
+  }, [notify]);
 
   const focusPin = useCallback((id: string) => {
     const pin = shownPin(id);
@@ -122,13 +122,13 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   }, [focusCanvas]);
 
   const closeCard = useCallback((restoreFocus: boolean) => {
-    if (!card) return;
+    if (!card || holdsRevision()) return;
     keepDraft();
     setCard(null);
     if (!restoreFocus) return;
     if (card.kind === 'thread') focusPin(card.id);
     else focusCanvas();
-  }, [card, focusCanvas, focusPin, keepDraft]);
+  }, [card, focusCanvas, focusPin, holdsRevision, keepDraft]);
 
   // Le mode privé, une présentation ou la fin du fil ferment la carte ; son texte reste en brouillon.
   const lost = card && (!visible || card.kind === 'thread' && !openThread || card.kind === 'new' && !canComment);
@@ -183,9 +183,13 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
 
   /** Depuis le volet : la vue rejoint la place du fil, dont la réponse s’ouvre. */
   function activate({ root }: CommentThread, reply: boolean) {
+    const inCard = reply && compact && visible && live && !root.resolved;
+    // Sur un petit écran, le volet cache la carte retenue : il s’efface pour la montrer.
+    if (holdsRevision()) { if (compact) closePanel(); return; }
+    if (inCard && holdsRevision('.comments-panel')) return;
+    if (root.id !== cardId) keepDraft();
     const place = commentPlace(root);
-    const shown = place && show(place);
-    if (reply && compact && shown && visible && live && !root.resolved) {
+    if (place && show(place) && inCard) {
       closePanel();
       openCard({ kind: 'thread', id: root.id });
       return;
@@ -243,6 +247,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   /** Résout ou rouvre un fil. `fromCard` : la coche de la carte, dont le clavier retourne au canevas. */
   async function resolve({ root }: CommentThread, fromCard: boolean) {
     const opening = cardId === root.id ? card?.opening : undefined;
+    if (opening !== undefined && holdsRevision() || holdsRevision(`[data-thread-id="${CSS.escape(root.id)}"]`)) return false;
     if (!await revise(root, { resolved: !root.resolved })) return false;
     if (!root.resolved && opening !== undefined && shownCard.current?.opening === opening) {
       if (drafts.get(root.id)) keepDraft();
@@ -266,7 +271,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   }
 
   return { threads, openThread, card, pins, canvasCard, pinFocus, setCardElement, active, activate, deactivate, drafts, follows, user, canComment, canEdit, places, selectedId,
-    canPlace, canResolve, canMove, open, neighbours, step, compose, closeCard, send, sendNew, resolve, move, accept, notify, request, link, viewCenter };
+    canPlace, canResolve, canMove, holdsRevision, open, neighbours, step, compose, closeCard, send, sendNew, resolve, move, accept, notify, request, link, viewCenter };
 }
 
 export type BoardComments = ReturnType<typeof useBoardComments>;

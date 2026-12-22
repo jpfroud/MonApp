@@ -1,0 +1,151 @@
+import { expect, test } from '@playwright/test';
+import { button, card, message, panel, pin, pins, viewport, workshop } from './comment-support.mjs';
+import { commentOption, openFacilitation } from './support.mjs';
+
+test.use({ viewport, reducedMotion: 'reduce' });
+
+const refused = view => view.getByText('Enregistrez ou annulez d’abord votre modification.', { exact: true });
+const keptAside = view => view.getByText('Modification gardée en brouillon : elle revient avec « Modifier ».', { exact: true });
+const revision = scope => scope.getByRole('textbox', { name: 'Modifier le commentaire', exact: true });
+/** Le premier ⋮ est celui du message qui ouvre le fil. */
+const revise = async scope => (await commentOption(scope, 'Modifier')).click();
+const threadOf = (view, { id }) => panel(view).locator(`[data-thread-id="${id}"]`);
+
+test('une modification commencée retient la carte et le volet que l’on demande de fermer', async ({ page }) => {
+  const { comments, post, open } = await workshop(page);
+  const first = await post(page, { text: 'Réserver la salle', position: { x: -60, y: 170 } });
+  const second = await post(page, { text: 'Prévoir les badges', position: { x: 60, y: 170 } });
+  await open(page);
+  await button(page, 'Commentaires').click();
+  await pin(page, first).click();
+  await revise(card(page));
+  await revision(card(page)).fill('Réserver la grande salle');
+  const stays = async () => {
+    await expect(refused(page)).toBeVisible();
+    await expect(revision(card(page))).toHaveValue('Réserver la grande salle');
+  };
+
+  // Un autre fil du volet, au clic ou au clavier, une autre pastille, le fil suivant.
+  await message(panel(page), second.text).getByText(second.text, { exact: true }).click();
+  await stays();
+  await button(threadOf(page, second), 'Répondre').press('Enter');
+  await stays();
+  await pin(page, second).press('Enter');
+  await button(card(page), 'Fil suivant').click();
+  await stays();
+  await expect(threadOf(page, second)).not.toHaveAttribute('data-active');
+  // ✕, Échap hors du champ, sur la carte puis sur le canevas, et la coche.
+  await button(card(page), 'Fermer').click();
+  await stays();
+  await button(card(page), 'Options du commentaire').press('Escape');
+  await stays();
+  await page.getByTestId('board-canvas').press('Escape');
+  await stays();
+  await button(card(page), 'Résoudre le fil').click();
+  await button(threadOf(page, first), 'Résoudre le fil').click();
+  await stays();
+  expect((await comments()).map(({ resolved, text }) => [resolved, text])).toEqual([[false, first.text], [false, second.text]]);
+
+  // Une fois annulée ou enregistrée, plus rien ne retient la carte.
+  await button(card(page), 'Annuler').click();
+  await expect(revision(card(page))).toHaveCount(0);
+  await revise(card(page));
+  await expect(revision(card(page))).toHaveValue(first.text);
+  await revision(card(page)).fill('Réserver la grande salle');
+  await page.keyboard.press('Enter');
+  await expect(message(card(page), 'Réserver la grande salle')).toBeVisible();
+  await button(card(page), 'Fermer').click();
+  await expect(card(page)).toHaveCount(0);
+
+  // Dans le volet : ✕ et la coche attendent ; changer d’onglet range le texte.
+  await revise(threadOf(page, second));
+  await revision(panel(page)).fill('Prévoir vingt badges');
+  await button(panel(page), 'Fermer le volet').click();
+  await expect(revision(panel(page))).toHaveValue('Prévoir vingt badges');
+  await button(threadOf(page, second), 'Résoudre le fil').click();
+  await expect(revision(panel(page))).toHaveValue('Prévoir vingt badges');
+  expect((await comments())[1].resolved).toBe(false);
+  await panel(page).getByRole('tab', { name: 'Résolus 0', exact: true }).click();
+  await expect(keptAside(page)).toBeVisible();
+  await panel(page).getByRole('tab', { name: 'Ouverts 2', exact: true }).click();
+  await revise(threadOf(page, second));
+  await expect(revision(panel(page))).toHaveValue('Prévoir vingt badges');
+  await page.keyboard.press('Enter');
+  await expect(message(panel(page), 'Prévoir vingt badges')).toBeVisible();
+  await button(panel(page), 'Fermer le volet').click();
+  await expect(panel(page)).toHaveCount(0);
+  expect((await comments()).map(({ text }) => text)).toEqual(['Réserver la grande salle', 'Prévoir vingt badges']);
+});
+
+test('une fenêtre ou le mode privé ferment la carte sans perdre la modification, que « Modifier » rend', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  try {
+    const other = await context.newPage();
+    const { path, comments, post, open } = await workshop(page, [{ view: other, name: 'Alex Bernard', role: 'editor' }]);
+    const thread = await post(other, { text: 'Une idée par personne', position: { x: -60, y: 170 } });
+    await open(page, other);
+    await pin(other, thread).click();
+    await revise(card(other));
+    await revision(card(other)).fill('Deux idées par personne');
+
+    await button(other, 'Partager').click();
+    const share = other.getByRole('dialog', { name: /^Partager/u });
+    await expect(share).toBeVisible();
+    await expect(card(other)).toHaveCount(0);
+    await button(share, 'Fermer').click();
+    await expect(share).toHaveCount(0);
+    await pin(other, thread).click();
+    await expect(message(card(other), thread.text)).toBeVisible();
+    await expect(card(other).locator('[data-unsaved]')).toHaveCount(0);
+    await revise(card(other));
+    await expect(revision(card(other))).toHaveValue('Deux idées par personne');
+    await revision(card(other)).pressSequentially(', au plus');
+
+    await openFacilitation(page, 'Mode privé');
+    await button(page, 'Lancer le mode privé').click();
+    await expect(card(other)).toHaveCount(0);
+    await expect(keptAside(other)).toBeVisible();
+    // Pendant la manche, le même message change dans une autre session de la même personne.
+    const elsewhere = await other.request.patch(`${path}/comments/${thread.id}`, { data: { text: 'Trois idées', expectedVersion: thread.version } });
+    expect(elsewhere.ok()).toBe(true);
+    await button(page, 'Tout révéler').click();
+    await button(page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+    await expect(pins(other)).toHaveCount(1);
+
+    await pin(other, thread).click();
+    await expect(message(card(other), 'Trois idées')).toBeVisible();
+    await revise(card(other));
+    await expect(revision(card(other))).toHaveValue('Deux idées par personne, au plus');
+    await expect(card(other).getByText('Ce commentaire a changé. Relisez le texte actuel.')).toBeVisible();
+    await expect(card(other).getByText('Trois idées', { exact: true })).toBeVisible();
+    await button(card(other), 'Reprendre après relecture').click();
+    await button(card(other), 'Enregistrer le commentaire').click();
+    await expect(message(card(other), 'Deux idées par personne, au plus')).toBeVisible();
+    expect((await comments()).map(({ text }) => text)).toEqual(['Deux idées par personne, au plus']);
+    await revise(card(other));
+    await expect(revision(card(other))).toHaveValue('Deux idées par personne, au plus');
+    await expect(card(other).locator('[data-unsaved]')).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test('sur téléphone, le volet s’efface pour montrer la modification qui retient la carte', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
+  try {
+    const page = await context.newPage();
+    const { post, open } = await workshop(page);
+    const first = await post(page, { text: 'Réserver la salle', position: { x: -60, y: 100 } });
+    const second = await post(page, { text: 'Prévoir les badges', position: { x: 60, y: 100 } });
+    await open(page);
+    await pin(page, first).tap();
+    await revise(card(page));
+    await revision(card(page)).fill('Réserver la grande salle');
+    await button(page, 'Plus de commandes').tap();
+    await page.getByRole('menu').getByRole('menuitem', { name: 'Commentaires', exact: true }).tap();
+    await button(threadOf(page, second), 'Répondre').tap();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(refused(page)).toBeVisible();
+    await expect(revision(card(page))).toHaveValue('Réserver la grande salle');
+    await revision(card(page)).tap();
+    await expect(revision(card(page))).toBeFocused();
+  } finally { await context.close(); }
+});

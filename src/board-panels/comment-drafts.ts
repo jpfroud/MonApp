@@ -5,6 +5,8 @@ export interface CommentDraft {
   mentions: CommentMention[];
   /** Envoi resté sans réponse : le même texte garde son identifiant, et le serveur ne l’écrit pas deux fois. */
   attempt?: { id: string; text: string };
+  /** Texte d’avant, quand le brouillon modifie un message. */
+  original?: string;
 }
 
 /** Textes commencés, gardés en mémoire tant que le tableau est ouvert et partagés par la carte et le volet. */

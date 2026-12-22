@@ -97,9 +97,10 @@ export default function CommentMessages({ thread, comments, linkedId, linked, re
     const revised = revision?.id === id ? revision : undefined;
     return <>
       {revised?.mode !== 'edit' && <p className={deletedAt ? 'comment-removed' : undefined}>{deletedAt ? 'Commentaire supprimé' : text}</p>}
-      {revised && <CommentRevisionForm comment={comment} mode={revised.mode} request={comments.request} onComment={comments.accept} close={() => {
+      {revised && <CommentRevisionForm key={revised.mode} comment={comment} mode={revised.mode} comments={comments} close={() => {
+        const { activeElement } = document;
         setRevision(undefined);
-        options.current.get(id)?.focus({ preventScroll: true });
+        if (activeElement === document.body || activeElement?.closest('.comment-revision-form')) options.current.get(id)?.focus({ preventScroll: true });
       }}/>}
       {manualLink?.id === id && <label className="comment-link">Lien à copier
         <input value={manualLink.href} readOnly autoFocus onFocus={event => event.currentTarget.select()} onBlur={() => setManualLink(undefined)}/></label>}

@@ -14904,6 +14904,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function closeBoardPanel() {
     if (desktopOutlineOpen) { closeDesktopOutline(); return; }
+    if (panel === 'comments' && boardComments.holdsRevision('.comments-panel')) return;
     setPanel(null);
     if (panel === 'discussion') boardOptionsButton.current?.focus({ preventScroll: true });
     else focusBoardSurface();
