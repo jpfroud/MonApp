@@ -1937,6 +1937,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (resetsFontSize) delete next.fontSize;
           if (next.fromId === null) delete next.fromId;
           if (next.toId === null) delete next.toId;
+          if (next.gridArea === null) delete next.gridArea;
           if (sketch && storedPatch.stickySketch === null) delete next.stickySketch;
           if (stickyFill && storedPatch.fill === null) delete next.fill;
           if (stickyTypography && storedPatch[stickyTypography.field] === null) delete next[stickyTypography.field];
@@ -2278,6 +2279,92 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         },
       };
       gridAreas.record(boardId, userId, plan.id, plan.draftScope, digest, receipt);
+      return { receipt, commits };
+    });
+  }
+
+  function areaLayoutState(frame, notes) {
+    return { x: frame.x, y: frame.y, w: frame.w, h: frame.h, parentId: frame.frameParentId ?? null,
+      noteIds: frame.gridArea?.noteIds ?? null, notes: notes.map(({ id, x, y }) => ({ id, x, y })) };
+  }
+
+  const placementsById = layout => ({ ...layout, notes: [...layout.notes].sort((a, b) => a.id < b.id ? -1 : 1) });
+
+  // La zone garde son identifiant, son titre et son style ; seul le rangement de ses post-it change.
+  function writeAreaLayout(boardId, userId, command, principal) {
+    return transaction(() => {
+      requireCurrentSession(userId, principal?.sessionHash, Date.now());
+      const board = requireWriteBoardWithSso(boardId, userId, command.draftScope, principal);
+      if (privateWorkshop.isActive(boardId)) {
+        throw new RequestError(409, 'grid_area_context_unavailable', 'Quittez l’atelier privé pour organiser la zone.');
+      }
+      const digest = createHash('sha256').update(signature({ areaLayout: command })).digest('hex');
+      const previous = gridAreas.getReceipt(boardId, userId, command.id);
+      if (previous) {
+        if (previous.draftScope !== command.draftScope || previous.digest !== digest) {
+          throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre action de zone.');
+        }
+        return { receipt: JSON.parse(previous.response), commits: [] };
+      }
+
+      const { areaId, observedRevision, expected, next } = command;
+      const row = statement.objectById.get(boardId, areaId);
+      if (!row || row.deleted || observedRevision > board.revision) throw gridAreaChanged();
+      const area = JSON.parse(row.payload);
+      if (area.type !== 'frame') throw gridAreaChanged();
+      const rows = new Map(frameHierarchy.publishedDescendants(boardId, area).map(({ id }) => [id, statement.objectById.get(boardId, id)]));
+      const members = [...rows.values()].map(({ payload }) => JSON.parse(payload));
+      rows.set(areaId, row);
+      if (area.groupId != null || members.some(note => note.type !== 'sticky' || note.groupId != null || (note.rotation ?? 0) !== 0
+        || (note.frameParentId ?? null) !== areaId || Object.hasOwn(note, 'mindMapParentId'))) {
+        throw new RequestError(409, 'area_layout_unavailable', 'La disposition en grille range seulement des post-it droits et hors groupe.');
+      }
+      for (const object of [area, ...members]) {
+        const { created_revision: createdRevision } = rows.get(object.id);
+        if (createdRevision > observedRevision) throw gridAreaChanged();
+        if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la zone est verrouillé.');
+        facilitatorLocks.requireMutable(boardId, object.id);
+        if (boardSyncedCopies.isLinked(boardId, object.id, createdRevision)) throw syncedCopyReadOnly();
+      }
+      if (signature(placementsById(areaLayoutState(area, members))) !== signature(placementsById(expected))) throw gridAreaChanged();
+
+      let result = next;
+      if (next.noteIds) {
+        const byId = new Map(members.map(note => [note.id, note]));
+        const { w, h, placements } = layoutGridArea(next, next.noteIds.map(id => byId.get(id)));
+        result = { ...next, w: coordinate(w, 1e6), h: coordinate(h, 1e6),
+          notes: placements.map(({ id, x, y }) => ({ id, x: coordinate(x), y: coordinate(y) })) };
+        coordinate(result.x + result.w);
+        coordinate(result.y + result.h);
+      } else if (next.parentId !== null) {
+        frameHierarchy.assign(boardId, area, next.parentId);
+      }
+      const { x, y, w, h, parentId } = result;
+      const operations = [{ id: randomUUID(), kind: 'update', objectId: areaId,
+        patch: { x, y, w, h, ...(parentId !== expected.parentId && { frameParentId: parentId }),
+          gridArea: result.noteIds && { version: 1, noteIds: result.noteIds } },
+        expectedFrameLayout: { x: expected.x, y: expected.y, parentId: expected.parentId } }];
+      const before = new Map(expected.notes.map(note => [note.id, note]));
+      for (const { id, x, y } of result.notes) {
+        const from = before.get(id);
+        if (from.x === x && from.y === y) continue;
+        operations.push({ id: randomUUID(), kind: 'update', objectId: id, patch: { x, y },
+          expectedFrameLayout: { x: from.x, y: from.y, parentId: areaId } });
+      }
+      const time = revisionTime();
+      const firstRevision = board.revision + 1;
+      const lastRevision = board.revision + operations.length;
+      const commits = gridAreas.withPermits(boardId, operations.map(op => op.objectId), () => operations.map((op, index) => {
+        const revision = firstRevision + index;
+        writeOperation(boardId, userId, op, operationSignature(op), revision, time, {
+          requireUnlocked: true, validatedFrameBatch: true, validatedFrameDrop: true, previousBoardRevision: board.revision,
+        });
+        return { op, revision, userId };
+      }));
+      statement.updateRevision.run(lastRevision, time, boardId);
+      const receipt = { id: command.id, firstRevision, lastRevision,
+        inverse: { observedRevision: lastRevision, areaId, expected: result, next: expected } };
+      gridAreas.record(boardId, userId, command.id, command.draftScope, digest, receipt);
       return { receipt, commits };
     });
   }
@@ -7198,6 +7285,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return result;
     },
     writeGridAreaPlan,
+    writeAreaLayout,
     applyDiagramMove: applyCurrentSessionOperation,
     applyDocumentMerge: applyCurrentSessionOperation,
     applyTextBackground,

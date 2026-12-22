@@ -1,20 +1,24 @@
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, LayoutGrid, SquareDashed } from 'lucide-react';
 import { frameAppearance, type FrameAppearance } from '../../server/frame-appearance.mjs';
 import { canonicalFillColor } from '../canvas-object-style';
+import { isGridArea } from '../grid-area';
 import type { BoardObject } from '../model';
 import ColorControl from './ColorControl';
 import FontSizeControl from './FontSizeControl';
 import { PatternControl, WidthControl } from './LineControls';
-import { BarAction, BarGroup } from './ObjectBar';
+import { BarAction, BarGroup, BarMenu } from './ObjectBar';
 
-/** Titre, fond et contour d’une zone. */
-export default function AreaControls({ frame, busy, change }: {
+/** Titre, fond, contour et disposition d’une zone. */
+export default function AreaControls({ frame, busy, change, layout }: {
   frame: BoardObject;
   busy: boolean;
   change: (patch: Partial<FrameAppearance>) => void;
+  /** Passe d’une disposition à l’autre ; absent si le tableau ne le permet pas. */
+  layout?: () => void;
 }) {
   const style = frameAppearance(frame);
   const hidden = style.frameTitleHidden;
+  const grid = isGridArea(frame);
   return <>
     <BarGroup><FontSizeControl label="Taille du titre" name="titre" maximum={96} value={style.fontSize} busy={busy}
       change={fontSize => { if (fontSize !== null) change({ fontSize }); }}/></BarGroup>
@@ -29,5 +33,11 @@ export default function AreaControls({ frame, busy, change }: {
     <BarGroup><BarAction label={hidden ? 'Afficher le titre' : 'Masquer le titre'} busy={busy}
       icon={hidden ? <EyeOff size={17} aria-hidden="true"/> : <Eye size={17} aria-hidden="true"/>}
       run={() => change({ frameTitleHidden: !hidden })}/></BarGroup>
+    {layout && <BarGroup><BarMenu id="layout" label="Disposition de la zone" busy={busy}
+      icon={grid ? <LayoutGrid size={17} aria-hidden="true"/> : <SquareDashed size={17} aria-hidden="true"/>}
+      choices={[
+        { label: 'Disposition libre', checked: !grid, run: () => { if (grid) layout(); } },
+        { label: 'Disposition en grille', checked: grid, run: () => { if (!grid) layout(); } },
+      ]}/></BarGroup>}
   </>;
 }

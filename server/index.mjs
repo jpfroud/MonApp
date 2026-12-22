@@ -27,6 +27,7 @@ import { createBoardBatchImportExecutor } from './board-batch-import-executor.mj
 import { boardBatchImportBodyLimit, normalizeImportedObjects } from './board-batch-import-plan.mjs';
 import { nativeRichTextImportScene } from './board-native-rich-text.mjs';
 import { nativeArchiveBatchFilename, nativeArchiveBatchForbidden, nativeArchiveBatchInput } from './native-archive-batch.mjs';
+import { areaLayoutInput } from './area-layout-command.mjs';
 import { gridAreaPlanInput, gridAreaRequestLimit } from './grid-area-command.mjs';
 import { boardDetailsInput, boardUpdateInput } from './board-details.mjs';
 import { boardReadChangesQuery, boardReadGrantInput, boardReadPageQuery, delegatedBoardBearer } from './board-read-grants.mjs';
@@ -1364,7 +1365,7 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -1965,15 +1966,19 @@ export function createMonAppServer({
           return json(response, 200, commit);
         }
         break;
+      case 'area-layouts':
       case 'grid-areas': {
         if (method !== 'POST' || itemId || url.search) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'grid_area_account_changed', 'Le compte actif a changé. Rouvrez le tableau.');
         }
-        const input = gridAreaPlanInput(await readJson(request, false, gridAreaRequestLimit));
+        const body = await readJson(request, false, gridAreaRequestLimit);
+        const layout = section === 'area-layouts';
+        const input = layout ? areaLayoutInput(body) : gridAreaPlanInput(body);
         requirePrincipalSession(request, principal);
-        const { receipt, commits } = store.writeGridAreaPlan(boardId, user.id, input, principal);
+        const { receipt, commits } = layout ? store.writeAreaLayout(boardId, user.id, input, principal)
+          : store.writeGridAreaPlan(boardId, user.id, input, principal);
         if (commits.length) live.publishOperations(boardId, commits.map(commit => ({ ...commit, op: publicOperation(commit.op) })));
         return json(response, 200, { receipt });
       }
