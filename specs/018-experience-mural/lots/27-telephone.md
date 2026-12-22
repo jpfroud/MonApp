@@ -7,12 +7,13 @@
 **État vu**, 390 × 844, gestes au doigt simulés.
 
 - Post-it : l’icône ouvre un panneau de couleurs, puis la saisie, sans zoom. Tableau à 15 %, la note fait 24 px et le texte 4 px.
-- Dessiner et importer sont sous « … ». Dans le dessin, « Terminer le dessin » finit à 435 px sur un écran de 390, et la barre ne défile pas.
+- Dessiner est sous « … ». Dans le dessin, « Terminer le dessin » finit à 435 px sur un écran de 390, et la barre ne défile pas.
 - Supprimer un post-it : barre de 769 px pour 374 visibles, sans indice ; deux balayages, « … », puis le dernier de douze choix.
 - Photos : une seule à la fois. Juste après l’ajout, « … » manque tant qu’on n’a pas retouché la photo.
 - Suivre : même centre et même zoom que l’autre personne, donc trois notes chez elle et une seule ici.
 - Outils du bas de 38 px, commandes du haut de 40 px. Textes d’ordinateur : « Double-cliquez », « Ctrl+V ».
-- Un appui long n’ouvre rien.
+- Un appui long n’ouvre rien. « Copier » est au menu « … », mais rien ne permet de coller.
+- Choisir plusieurs objets est impossible : glisser déplace la vue, même avec l’outil Sélection. Donc ni aligner, ni grouper. « Rétablir » n’est pas à l’écran.
 - Une zone posée fait 560 px de large, plus que l’écran : ses coins sont hors de vue.
 - La poignée de rotation ne réagit pas au doigt.
 
@@ -27,9 +28,10 @@
 5. **Objet touché.** La barre garde en permanence, à droite, la corbeille et « … » ; le reste défile, avec un bord estompé. Vaut aussi juste après un ajout.
 6. **Suivre** ajuste le zoom pour montrer tout le cadre de la personne suivie, même si les écrans n’ont pas la même forme. Vaut pour rassembler et pour la présentation.
 7. **Appui long** de 500 ms : menu contextuel de l’objet ou du tableau, sans déplacer ni voter. Pendant un vote, il continue de retirer une voix.
-8. **Stylet et rotation.** Un stylet dessine pendant qu’un doigt déplace la vue ; la poignée de rotation accepte le doigt.
-9. **Zone et tableau** posés à une taille qui tient dans la vue.
-10. **Textes** propres au toucher partout où l’interface parle de souris ou de Ctrl.
+8. **Choisir plusieurs**, dans le menu de l’appui long : chaque toucher ajoute ou retire un objet, un compteur et « Terminé » restent en bas. La barre habituelle d’une sélection suit. Le même menu, sur le tableau, propose « Coller » et « Rétablir ».
+9. **Stylet et rotation.** Un stylet dessine pendant qu’un doigt déplace la vue ; la poignée de rotation accepte le doigt.
+10. **Zone et tableau** posés à une taille qui tient dans la vue.
+11. **Textes** propres au toucher partout où l’interface parle de souris ou de Ctrl.
 
 ## Où dans le code
 
@@ -45,6 +47,7 @@
 | Choix | Autres options | Raison |
 |---|---|---|
 | Toucher « post-it » pose tout de suite, appui long pour choisir | Garder le panneau d’abord | C’est le geste décrit par Mural. La couleur se change ensuite sur la note. |
+| « Choisir plusieurs » par toucher | Un cadre tracé au doigt | L’aide de Mural n’en parle pas ; un doigt sert déjà à déplacer la vue. |
 | Garder les autres outils sous « … » | Les retirer, comme chez Mural au téléphone | Mural s’en tient aux notes, photos et dessins. Canevif fait déjà plus : on ne retire rien. |
 | Pas d’application à installer depuis un magasin | iOS et Android natifs | Comptes payants et développement à part ; voir le relevé. Le site s’installe déjà sur l’écran d’accueil. |
 | Suivre cadre toute la vue de l’autre | Même zoom | C’est la seule façon de voir la même chose sur un écran plus étroit. |

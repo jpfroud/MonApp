@@ -4,7 +4,7 @@ Relevé du 22 décembre 2026. Demande du propriétaire : « Que ce soit un vrai 
 
 Ce document relève ce qu’une personne habituée à Mural ferait dans Canevif et qui manque, marche autrement ou surprend. Il complète la [référence Mural](../../specs/018-experience-mural/reference-mural.md) et prépare les lots 19 à 39. Les modèles de tableaux sont hors sujet. Aucun code n’a été modifié.
 
-**234 écarts : 43 se voient dans les dix premières minutes, 117 sont courants, 74 rares.** Le vote, le minuteur, la recherche, les formes et la plupart des raccourcis sont déjà proches de Mural. Ce qui trahit la différence, ce sont les premiers gestes : taper, tirer, coller, relier des idées.
+**236 écarts : 43 se voient dans les dix premières minutes, 118 sont courants, 75 rares.** Le vote, le minuteur, la recherche, les formes et la plupart des raccourcis sont déjà proches de Mural. Ce qui trahit la différence, ce sont les premiers gestes : taper, tirer, coller, relier des idées.
 
 ## Les dix écarts les plus visibles
 
@@ -40,7 +40,7 @@ Fiches prêtes dans [`specs/018-experience-mural/lots/`](../../specs/018-experie
 
 | Ordre | Lot | Écarts 1 / 2 / 3 | Après |
 |---|---|---|---|
-| 1 | [21 Écrire sans réfléchir](../../specs/018-experience-mural/lots/21-ecrire.md) | 5 / 3 / 0 | rien |
+| 1 | [21 Écrire sans réfléchir](../../specs/018-experience-mural/lots/21-ecrire.md) | 5 / 3 / 1 | rien |
 | 1 | [35 Exports, versions, journal](../../specs/018-experience-mural/lots/35-exports-versions-journal.md) | 0 / 8 / 2 | rien |
 | 1 | [20 Icônes et émojis](../../specs/018-experience-mural/lots/20-icones-emojis.md) | 2 / 0 / 0 | rien |
 | 1 | [19 Bibliothèque de contenu](../../specs/018-experience-mural/lots/19-bibliotheque.md) | 1 / 1 / 0 | rien |
@@ -49,7 +49,7 @@ Fiches prêtes dans [`specs/018-experience-mural/lots/`](../../specs/018-experie
 | 1 | [32 Fenêtre Actions](../../specs/018-experience-mural/lots/32-fenetre-actions.md) | 0 / 1 / 0 | rien |
 | 2 | [29 Déplacer, dupliquer, aligner](../../specs/018-experience-mural/lots/29-deplacer.md) | 3 / 4 / 0 | 21, et 33 point 3 |
 | 2 | [31 Tableaux](../../specs/018-experience-mural/lots/31-tableaux.md) | 4 / 11 / 3 | 21 |
-| 2 | [27 Téléphone](../../specs/018-experience-mural/lots/27-telephone.md) | 1 / 6 / 2 | 21 |
+| 2 | [27 Téléphone](../../specs/018-experience-mural/lots/27-telephone.md) | 1 / 7 / 3 | 21 |
 | 2 | [36 Accueil et salons](../../specs/018-experience-mural/lots/36-accueil-salons.md) | 3 / 11 / 5 | 15 |
 | 2 | [25 Coller et déposer](../../specs/018-experience-mural/lots/25-coller-deposer.md) | 2 / 8 / 7 | 16 |
 | 2 | [23 Barre, menus, verrous](../../specs/018-experience-mural/lots/23-barre-menus-verrous.md) | 0 / 7 / 10 | 13 et 16 |
@@ -361,13 +361,15 @@ Vu à 390 × 844, gestes au doigt simulés.
 | Supprimer | Toucher l’objet, puis la corbeille. [aide](https://support.mural.co/s/article/Using-Mural-on-a-mobile-device) | Barre de 769 px pour 374 visibles, sans indice : balayer deux fois, « … », puis le dernier de douze choix. | 2 | 27 |
 | Photos | Plusieurs photos à la fois, ou prise de vue. [aide](https://support.mural.co/s/article/Using-Mural-on-a-mobile-device) | Une seule à la fois. Le panneau parle de glisser et de Ctrl+V. | 2 | 27 |
 | Appui long | Ouvre le menu contextuel sur tablette. [note du 22/09/2026](https://www.mural.co/blog/product-release-notes) | N’ouvre rien ; un bouton « … » le remplace. | 2 | 27 |
+| Choisir plusieurs objets, coller, rétablir | L’aide du téléphone n’en parle pas. | Un doigt qui glisse déplace la vue, même avec l’outil Sélection : ni cadre, ni alignement, ni groupe. « Copier » existe, rien pour coller. « Rétablir » n’est pas à l’écran. | 2 | 27 |
 | Taille des boutons | Non précisée. | Outils du bas de 38 px, commandes du haut de 40 px, alors que la barre d’objet est à 44 px. | 2 | 27 |
+| Zone neuve | Non précisé. | 560 px de large pour 390 visibles ; la nommer au clavier ouvre le panneau Post-it. | 3 | 21 et 27 |
 | Textes | Propres au téléphone. | « Double-cliquez », « Ctrl+V », « glissez ou cliquez ». | 3 | 27 |
 | Stylet et rotation au doigt | Mode de dessin au stylet ; rotation au doigt. [note du 22/09/2026](https://www.mural.co/blog/product-release-notes) | D’après le code : le stylet agit comme une souris, la poignée de rotation refuse le toucher. | 3 | 27 |
 
 ## Les cinquante gestes, essayés à la main
 
-« Bon » : même geste et même résultat que dans la documentation de Mural. Le numéro renvoie au lot qui traite l’écart. « — » : sans objet au doigt. « ? » : non essayé à cette taille.
+« Bon » : même geste et même résultat que dans la documentation de Mural. Le numéro renvoie au lot qui traite l’écart. « — » : sans objet au doigt.
 
 | Nº | Geste | 1440 px | 390 px, au doigt |
 |---|---|---|---|
@@ -377,41 +379,41 @@ Vu à 390 × 844, gestes au doigt simulés.
 | 4 | Tab pour la note suivante | Bon en fin de saisie ; pas sur une note rouverte (21) | — |
 | 5 | Rouvrir un texte | Tout est sélectionné (21) | Pareil |
 | 6 | Taper sur un objet choisi | Change d’outil (21) | — |
-| 7 | Écrire dans une forme neuve | Change d’outil (21) | ? |
+| 7 | Écrire dans une forme neuve | Change d’outil (21) | Deux touchers pour écrire : bon |
 | 8 | Changer la couleur d’un post-it | Bon | Bon, barre à faire défiler |
-| 9 | Taille, gras, alignement | Bon ; 128 au plus (23) | ? |
-| 10 | Mettre en forme un mot | Bon | ? |
+| 9 | Taille, gras, alignement | Bon ; 128 au plus (23) | Bon, barre à faire défiler |
+| 10 | Mettre en forme un mot | Bon | Barre présente ; choix d’un mot au doigt non essayé |
 | 11 | Déplacer un objet | Bon, sans ligne d’alignement (29) | Bon |
-| 12 | Choisir plusieurs objets | Bon : cadre et Maj+clic | Aucun moyen trouvé |
+| 12 | Choisir plusieurs objets | Bon : cadre et Maj+clic | Impossible : glisser déplace la vue (27) |
 | 13 | Tirer la sélection par le vide | Rien ne bouge (29) | — |
 | 14 | Agrandir par un coin | Bon ; Maj sans effet sur un post-it (29) | Bon |
 | 15 | Tourner | Carré bon ; hexagone, losange, icône, image et trait sans poignée (34) | Poignée sans effet (27) |
 | 16 | Dupliquer | Bon, sauf avec un tableau (33) | Au menu « … » |
 | 17 | Alt+glisser | Bon pour un post-it, un texte, un rectangle ou une ellipse ; sans copie pour le reste, ou dans une zone (29) | — |
-| 18 | Copier et coller | Bon ; deux collages se superposent (25) | ? |
+| 18 | Copier et coller | Bon ; deux collages se superposent (25) | « Copier » au menu « … » ; aucun moyen de coller (27) |
 | 19 | Supprimer | Bon | Deux balayages, puis « … » (27) |
-| 20 | Annuler et rétablir | Bon | Annuler bon ; Rétablir absent de l’écran |
-| 21 | Aligner, ranger, espacer | Bon | ? |
-| 22 | Grouper, dissocier | « Dissocier » manque après un déplacement (23) | ? |
+| 20 | Annuler et rétablir | Bon | Annuler bon ; Rétablir absent de l’écran (27) |
+| 21 | Aligner, ranger, espacer | Bon | Impossible, faute de choisir plusieurs objets (27) |
+| 22 | Grouper, dissocier | « Dissocier » manque après un déplacement (23) | « Dissocier » bon ; grouper impossible (27) |
 | 23 | Verrouiller, déverrouiller | Bon ; marque et niveaux à revoir (23) | Au menu « … » |
-| 24 | Coller plusieurs lignes | Lot 16, en cours | ? |
-| 25 | Coller une adresse web | Simple texte (25) | ? |
+| 24 | Coller plusieurs lignes | Lot 16, en cours | Aucun moyen de coller (27) |
+| 25 | Coller une adresse web | Simple texte (25) | Aucun moyen de coller (27) |
 | 26 | Ajouter un titre | Bon | Bon |
 | 27 | Ajouter une forme | Bon ; recherche faible (34) | Bon |
 | 28 | Relier deux objets | Bon | Bon |
-| 29 | Régler une liaison | Libellé fixe, une seule pointe (34) | ? |
+| 29 | Régler une liaison | Libellé fixe, une seule pointe (34) | Mêmes réglages, au doigt |
 | 30 | Ajouter une icône | Pose bonne ; 81 icônes (20) | Pareil |
-| 31 | Ajouter un émoji | 90 émojis (20) | ? |
+| 31 | Ajouter un émoji | 90 émojis (20) | Pareil |
 | 32 | Ajouter une image | La première fait sauter la vue (25) | Une seule à la fois (27) |
-| 33 | Recadrer une image | Dans une fenêtre à part (25) | ? |
+| 33 | Recadrer une image | Dans une fenêtre à part (25) | Bon au doigt, même fenêtre |
 | 34 | Déposer un document | Refus sans message (37) | — |
 | 35 | Dessiner | Traits séparés (34) | Bon ; bouton de fin coupé (27) |
 | 36 | Gommer | Le trait entier disparaît (34) | Pareil |
 | 37 | Créer une zone et la nommer | La frappe change d’outil (21) | Pareil ; zone plus large que l’écran (27) |
-| 38 | Ranger dans une zone, la déplacer | Bon | ? |
-| 39 | Remplir puis vider une grille | Ajout bon, retrait refusé (33) | ? |
+| 38 | Ranger dans une zone, la déplacer | Bon | Bon |
+| 39 | Remplir puis vider une grille | Ajout bon, retrait refusé (33) | Pareil |
 | 40 | Écrire dans une cellule | Bon ; tableau neuf déjà rempli (21) | Bon |
-| 41 | Ajouter une ligne, élargir une colonne | Par la barre ; largeur impossible (31) | ? |
+| 41 | Ajouter une ligne, élargir une colonne | Par la barre ; largeur impossible (31) | Pareil |
 | 42 | Carte mentale | Nœuds superposés, pas de boutons (24) | Second nœud principal posé sur le premier |
 | 43 | Zoomer et se déplacer | Bon ; zoom non centré sur la sélection (29) | Bon |
 | 44 | Mini-carte | Des tirets à la place du contenu (28) | Absente |
@@ -519,6 +521,5 @@ La [référence](../../specs/018-experience-mural/reference-mural.md) a servi au
 - Les échéances réelles : liens, invitations, archives, versions. Lues dans le code et à l’écran.
 - La connexion d’entreprise, les groupes d’annuaire, les courriels de mention.
 - Plus de quatre personnes ensemble, et la fluidité des très grands tableaux.
-- Les cases « ? » du tableau des cinquante gestes.
 
 **Du côté des fiches.** Deux pistes techniques n’ont pas été essayées, et la fiche le dit : ouvrir la saisie sur l’appui de la première lettre (lot 21), et l’accès général sans changer la base (lot 26). Trois l’ont été, sur des données jetables : ranger la bibliothèque dans `boards` à l’état 3 (lot 19), un commentaire posé sur un point (lot 22), les tailles de colonnes dans `points` (lot 31).
