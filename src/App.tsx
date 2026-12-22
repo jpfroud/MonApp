@@ -15695,7 +15695,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     onDrop={() => setNotice('Commande non appliquée : l’enregistrement précédent n’est pas terminé. Réessayez ensuite.')}
     label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection'
       : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
-    owner={JSON.stringify([board.id, sync.draftScope, selectedIds, selected?.type, allLocked, mindMapBranchFormatting?.request])}>{barControls}</ObjectBar>;
+    owner={JSON.stringify([board.id, sync.draftScope, selectedIds, allLocked, mindMapBranchFormatting?.request])} kind={selected?.type}>{barControls}</ObjectBar>;
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
 
   if (diagramProjection) {

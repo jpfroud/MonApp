@@ -83,6 +83,31 @@ test('closing the text editor neither blanks the object nor shifts its bar', asy
   }
 });
 
+test('the type list stays open with fresh choices while a slow conversion ends', async ({ page }) => {
+  // Une réponse du serveur retardée de 600 ms, comme sur un réseau lent.
+  await page.routeWebSocket(/\/live/u, socket => {
+    const server = socket.connectToServer();
+    server.onMessage(message => setTimeout(() => socket.send(message), 600));
+  });
+  const { at, read } = await openBoard(page, [{ id: randomUUID(), type: 'sticky', text: 'À convertir', x: -80, y: -80, w: 160, h: 160 }]);
+  await page.mouse.click(...at(0, 40));
+  const trigger = button(page, 'Changer de type');
+  const choice = name => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true }).getByRole('menuitem', { name, exact: true });
+  await trigger.click();
+  await choice('Ellipse').click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.press('Enter');
+  await expect(choice('Paragraphe')).toBeVisible();
+  await expect.poll(async () => (await read())[0].type).toBe('ellipse');
+  // La forme n’a plus « Ellipse » parmi ses autres types, mais « Post-it ».
+  await expect(choice('Post-it')).toBeVisible();
+  await expect(choice('Ellipse')).toHaveCount(0);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toBeFocused();
+});
+
 test('a mind map grows and folds from the bar of a node, and keeps the text being typed', async ({ page }) => {
   const root = { id: randomUUID(), type: 'rect', mindMapParentId: null, shape: 'rounded-rectangle', text: 'Projet central', x: -300, y: -40, w: 176, h: 56,
     fill: '#dff8f5', stroke: '#438b87', strokeWidth: 1.5 };

@@ -5,7 +5,10 @@ import { usePressAction } from '../use-press-action';
 import { TextEditingContext } from './text-target';
 import './object-bar.css';
 
-type OpenPanel = { owner: string; id: string; keyboard: boolean };
+/** Liste des types : toutes les natures d’objet l’ont, elle reste donc ouverte quand l’objet en change. */
+export const typePanel = 'type';
+
+type OpenPanel = { owner: string; kind: string; id: string; keyboard: boolean };
 type Bar = {
   owner: string;
   open?: OpenPanel;
@@ -75,11 +78,13 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => voi
  * Barre flottante d’une sélection, identique pendant la saisie du texte.
  * Un seul panneau s’ouvre à la fois, sous son icône, sans déplacer la barre.
  */
-export default function ObjectBar({ label, description, owner, request, focusCanvas, onDrop, children }: {
+export default function ObjectBar({ label, description, owner, kind = '', request, focusCanvas, onDrop, children }: {
   label: string;
   description?: string;
   /** Identité de la cible : un panneau se ferme lorsqu’elle change. */
   owner: string;
+  /** Nature de la cible : son changement ferme aussi les panneaux, sauf la liste des types. */
+  kind?: string;
   /** Panneau demandé depuis le canevas ou un menu ; il s’ouvre une seule fois. */
   request?: { id: string; done: () => void };
   focusCanvas: () => void;
@@ -94,7 +99,7 @@ export default function ObjectBar({ label, description, owner, request, focusCan
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [panel, setPanel] = useState<OpenPanel>();
   const [scrolls, setScrolls] = useState(false);
-  const open = panel?.owner === owner ? panel : undefined;
+  const open = panel?.owner === owner && (panel.kind === kind || panel.id === typePanel) ? panel : undefined;
   const editor = useRef(editing);
   editor.current = editing;
 
@@ -110,20 +115,20 @@ export default function ObjectBar({ label, description, owner, request, focusCan
     }
     setPanel(undefined);
   }, []);
-  const show = useCallback((id: string, keyboard: boolean) => setPanel({ owner, id, keyboard }), [owner]);
+  const show = useCallback((id: string, keyboard: boolean) => setPanel({ owner, kind, id, keyboard }), [owner, kind]);
   const dropped = useRef(onDrop);
   dropped.current = onDrop;
   const drop = useCallback(() => dropped.current?.(), []);
-  const context = useMemo<Bar>(() => ({ owner, open, host, show, close, leave, drop }), [owner, open, host, show, close, leave, drop]);
+  const context = useMemo<Bar>(() => ({ owner: JSON.stringify([owner, kind]), open, host, show, close, leave, drop }), [owner, kind, open, host, show, close, leave, drop]);
 
   useLayoutEffect(() => {
     if (panel && !open) setPanel(undefined);
   }, [panel, open]);
   useLayoutEffect(() => {
     if (!request) return;
-    setPanel({ owner, id: request.id, keyboard: true });
+    setPanel({ owner, kind, id: request.id, keyboard: true });
     request.done();
-  }, [request, owner]);
+  }, [request, owner, kind]);
 
   useEffect(() => {
     if (!open) return;
@@ -151,7 +156,7 @@ export default function ObjectBar({ label, description, owner, request, focusCan
     if (!focused.current || focused.current.isConnected) return;
     focused.current = null;
     if (document.activeElement !== document.body) return;
-    const field = host?.querySelector<HTMLElement>('[data-autofocus]');
+    const field = host?.querySelector<HTMLElement>(open?.id === typePanel ? 'button:not(:disabled)' : '[data-autofocus]');
     if (field) field.focus({ preventScroll: true });
     else leave();
   });
