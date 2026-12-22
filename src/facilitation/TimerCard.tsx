@@ -1,0 +1,158 @@
+import { Minus, Pause, Play, Plus, Square, Volume2 } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import type { WorkshopLiveDeadline } from './LiveTimer';
+import { useWorkshop, type TimerState, type WorkshopAction } from '../use-workshop';
+import { clockLabel, stepDuration, timerMaximumSeconds } from './clock';
+import { playTimerSound, readTimerSound, saveTimerSound, timerSounds, type TimerSound } from './timer-sound';
+
+const extensionSeconds = 60;
+
+function SoundField() {
+  const [sound, setSound] = useState(readTimerSound);
+  const hint = useId();
+  return <div className="facilitation-field">
+    <label className="facilitation-sound"><span>Son de fin</span>
+      <select value={sound} aria-describedby={hint} onChange={event => {
+        const next = event.target.value as TimerSound;
+        setSound(next);
+        saveTimerSound(next);
+        void playTimerSound(next);
+      }}>
+        {Object.entries(timerSounds).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
+        <option value="none">Aucun</option>
+      </select>
+      <button type="button" className="facilitation-icon" aria-label="Écouter le son" data-tooltip="Écouter le son" disabled={sound === 'none'}
+        onClick={() => void playTimerSound(sound)}><Volume2 size={17} aria-hidden="true"/></button>
+    </label>
+    <p className="field-hint" id={hint}>Sur cet appareil. Chacun choisit le sien en cliquant sur le minuteur.</p>
+  </div>;
+}
+
+type Perform = (action: WorkshopAction) => Promise<boolean>;
+
+function DurationForm({ initial, busy, start }: { initial: number; busy: boolean; start: (seconds: number) => void }) {
+  const [minutes, setMinutes] = useState(String(Math.floor(initial / 60)));
+  const [seconds, setSeconds] = useState(String(initial % 60).padStart(2, '0'));
+  const first = useRef<HTMLInputElement>(null);
+  // Le formulaire arrive après la lecture du serveur : le bouton de fermeture a déjà reçu le focus.
+  useEffect(() => first.current?.focus({ preventScroll: true }), []);
+  const total = Number(minutes || 0) * 60 + Number(seconds || 0);
+  const valid = Number.isInteger(total) && total >= 1 && total <= timerMaximumSeconds;
+  function set(next: number) {
+    setMinutes(String(Math.floor(next / 60)));
+    setSeconds(String(next % 60).padStart(2, '0'));
+  }
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (valid && !busy) start(total);
+  }
+  return <form className="facilitation-form" onSubmit={submit}>
+    <div className="facilitation-duration" role="group" aria-label="Durée du minuteur">
+      <button type="button" className="facilitation-icon" aria-label="Retirer une minute" disabled={busy || total <= 60}
+        onClick={() => set(stepDuration(total, -1))}><Minus size={18} aria-hidden="true"/></button>
+      <span>
+        <input ref={first} aria-label="Minutes" inputMode="numeric" value={minutes} maxLength={3} required disabled={busy}
+          onFocus={event => event.target.select()} onChange={event => setMinutes(event.target.value.replace(/\D/gu, ''))}/>
+        <i aria-hidden="true">:</i>
+        <input aria-label="Secondes" inputMode="numeric" value={seconds} maxLength={2} disabled={busy}
+          onFocus={event => event.target.select()} onChange={event => setSeconds(event.target.value.replace(/\D/gu, ''))}/>
+      </span>
+      <button type="button" className="facilitation-icon" aria-label="Ajouter une minute" disabled={busy || total >= timerMaximumSeconds}
+        onClick={() => set(stepDuration(total, 1))}><Plus size={18} aria-hidden="true"/></button>
+    </div>
+    <div className="facilitation-presets" role="group" aria-label="Durées courantes">
+      {[1, 3, 5, 10, 15].map(value => <button type="button" key={value} disabled={busy} aria-pressed={total === value * 60}
+        onClick={() => set(value * 60)}>{value} min</button>)}
+    </div>
+    {total > timerMaximumSeconds && <p className="form-error" role="alert">Deux heures au plus.</p>}
+    <SoundField/>
+    <button type="submit" className="button button-primary" disabled={!valid || busy}><Play size={16} aria-hidden="true"/> Démarrer le minuteur</button>
+  </form>;
+}
+
+function OwnerTimer({ timer, canPause, busy, perform, close }: {
+  timer: TimerState; canPause: boolean; busy: boolean; perform: Perform; close: () => void;
+}) {
+  const [now, setNow] = useState(() => performance.now());
+  const [ended, setEnded] = useState(false);
+  const previousEnd = useRef<number | null>(null);
+  const paused = timer.endsAt === null && Boolean(timer.pausedRemainingMs);
+  const deadline = timer.deadline ?? null;
+
+  useLayoutEffect(() => {
+    const current = performance.now();
+    setNow(current);
+    if (deadline === null) {
+      if (paused) setEnded(false);
+      else if (previousEnd.current !== null) setEnded(current >= previousEnd.current);
+      previousEnd.current = null;
+      return;
+    }
+    setEnded(false);
+    previousEnd.current = deadline;
+    const update = () => {
+      const current = performance.now();
+      const counted = (value: number) => Math.max(0, Math.ceil((deadline - value) / 1_000));
+      setNow(previous => counted(previous) === counted(current) ? previous : current);
+    };
+    const ticker = window.setInterval(update, 250);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearInterval(ticker);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [deadline, paused]);
+
+  const left = paused ? timer.pausedRemainingMs ?? 0 : deadline === null ? 0 : deadline - now;
+  const remaining = Math.ceil(Math.max(0, left) / 1_000);
+  const running = deadline !== null && remaining > 0;
+  const finished = !paused && (ended || (deadline !== null && !running));
+  const { endsAt, timerToken, pauseToken } = timer;
+  const tooLong = timer.durationSeconds + extensionSeconds > timerMaximumSeconds;
+
+  return <>
+    {(running || paused || finished) && <div className="facilitation-clock" data-finished={finished || undefined}>
+      <time dateTime={`PT${remaining}S`} role="timer" aria-live="off" aria-label="Temps restant">{clockLabel(remaining)}</time>
+      <span role="status">{paused ? 'En pause' : finished ? 'Temps écoulé' : ''}</span>
+    </div>}
+    {running || paused ? <>
+      <div className="facilitation-actions">
+        <button type="button" className="button button-secondary" disabled={busy || !running || tooLong} title={paused ? 'Reprenez le minuteur pour ajouter du temps.' : undefined}
+          onClick={() => endsAt !== null && void perform({ action: 'timer-extend', expectedEndsAt: endsAt, expectedTimerToken: timerToken })}>
+          <Plus size={16} aria-hidden="true"/> Ajouter 1 minute</button>
+        {running && canPause && timerToken && <button type="button" className="button button-secondary" disabled={busy}
+          onClick={() => endsAt !== null && void perform({ action: 'timer-pause', expectedEndsAt: endsAt, expectedTimerToken: timerToken })}>
+          <Pause size={16} aria-hidden="true"/> Mettre en pause</button>}
+        {paused && pauseToken && <button type="button" className="button button-secondary" disabled={busy}
+          onClick={() => void perform({ action: 'timer-resume', expectedPauseToken: pauseToken })}>
+          <Play size={16} aria-hidden="true"/> Reprendre</button>}
+      </div>
+      {tooLong && <p className="field-hint">Un minuteur dure deux heures au plus.</p>}
+      <SoundField/>
+      <button type="button" className="button button-secondary facilitation-stop" disabled={busy}
+        onClick={() => void perform({ action: 'timer-stop' }).then(done => { if (done) close(); })}>
+        <Square size={15} aria-hidden="true"/> Arrêter le minuteur</button>
+    </> : <DurationForm initial={timer.durationSeconds || 300} busy={busy}
+      start={durationSeconds => void perform({ action: 'timer-start', durationSeconds }).then(done => { if (done) close(); })}/>}
+  </>;
+}
+
+function OwnerTimerCard({ boardId, accountId, close }: { boardId: string; accountId: string; close: () => void }) {
+  const { snapshot, syncError, actionError, busy, perform, refresh } = useWorkshop(boardId, accountId);
+  return <>
+    {!snapshot && !syncError && <p className="field-hint" role="status">Lecture du minuteur…</p>}
+    {syncError && <p className="field-hint" role="status">{snapshot ? 'La synchronisation est interrompue.' : 'Le minuteur est indisponible.'}{' '}
+      <button type="button" className="text-button" onClick={refresh}>Réessayer</button></p>}
+    {snapshot && <OwnerTimer timer={snapshot.timer} canPause={snapshot.timerPauseSupported === true} busy={busy} perform={perform} close={close}/>}
+    {actionError && <p className="form-error" role="alert">{actionError}</p>}
+  </>;
+}
+
+/** Réglages du minuteur. Les participants n’y trouvent que le son de leur appareil : seul le propriétaire le commande. */
+export default function TimerCard({ owner, live, ...session }: { owner: boolean; live: WorkshopLiveDeadline | null; boardId: string; accountId: string; close: () => void }) {
+  if (owner) return <OwnerTimerCard {...session}/>;
+  return <>
+    <p className="field-hint">{live ? 'L’animation commande ce minuteur.' : 'L’animation n’a pas lancé de minuteur.'}</p>
+    <SoundField/>
+  </>;
+}

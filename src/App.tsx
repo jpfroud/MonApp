@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Accessibility, Archive, Bell, Boxes, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
   MousePointer2, Network, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
-  Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye } from 'lucide-react';
+  LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
 import ColorControl from './object-bar/ColorControl';
@@ -40,7 +40,13 @@ import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice,
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
 import { shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
-import { workshopTitles, type WorkshopSection } from './workshop-sections';
+import { facilitationTitles, workshopTitles, type FacilitationTool, type WorkshopSection } from './workshop-sections';
+import FacilitationWindow from './facilitation/FacilitationWindow';
+import LockCard, { type BoardLockLevel } from './facilitation/LockCard';
+import { lockQuantity, protectionChunks } from './facilitation/lock-plan';
+import TimerCard from './facilitation/TimerCard';
+import ToolsCard, { type ParticipantTool } from './facilitation/ToolsCard';
+import FacilitatorV3ReleasePanel from './FacilitatorV3ReleasePanel';
 import { connectorStepAnchor, connectorStepReason } from '../server/connector-step-layout.mjs';
 import { normalizeTableFieldArchive, normalizeTableFieldState, portableTableFields,
   type PortableTableFieldArchive, type TableFieldState } from '../server/table-field-data.mjs';
@@ -106,7 +112,7 @@ import type { SharedTableViewAccess, SharedTableViewState } from './TableSharedV
 import SyncedTableReader from './SyncedTableReader';
 import WireframePicker from './WireframePicker';
 import { wireframeObjects, type WireframeKind } from './wireframe-components';
-import WorkshopLiveTimer, { workshopLiveDeadline, type WorkshopLiveDeadline } from './WorkshopLiveTimer';
+import LiveTimer, { workshopLiveDeadline, type WorkshopLiveDeadline } from './facilitation/LiveTimer';
 import { downloadFile, encodeImageCrop, imageFromFile, isLocalImageType, localImageDropBatchLimit, localImageFileLimit, placeImageDropBatch } from './board-files';
 import { ImageCropDialog, type ImageCropRect } from './ImageCropDialog';
 import { isImageCropRect } from './image-crop-geometry';
@@ -3784,7 +3790,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [boardContext, setBoardContext] = useState<BoardContext | null>(null);
   const [externalPaste, setExternalPaste] = useState<ExternalPasteDraft>();
   const [canvasTouchInput, setCanvasTouchInput] = useState(false);
-  const [workshopSection, setWorkshopSection] = useState<WorkshopSection>('timer');
+  const [workshopSection, setWorkshopSection] = useState<WorkshopSection>('private');
+  const [facilitation, setFacilitation] = useState<{ tool: FacilitationTool; anchor: HTMLElement; live?: true }>();
+  const closeFacilitation = useCallback((restoreFocus: boolean) => {
+    setFacilitation(current => {
+      if (restoreFocus && current?.anchor.isConnected) current.anchor.focus({ preventScroll: true });
+      return undefined;
+    });
+  }, []);
+  const facilitateButton = useRef<HTMLButtonElement>(null);
   const [barMenu, setBarMenu] = useState<{ id: 'facilitate' | 'help' | 'account' | 'overflow'; anchor: HTMLButtonElement }>();
   const [placingNote, setPlacingNote] = useState<{ painted: BoardObject; confirmed: BoardObject; scope: string | undefined } | null>(null);
   const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string; invalidated?: true } | null>(null);
@@ -12053,6 +12067,27 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
+  // Les choix s’enregistrent un par un, même si la fenêtre se ferme pendant une écriture.
+  const [toolsDraft, setToolsDraft] = useState<WorkshopToolsSelection>();
+  const wantedTools = useRef<WorkshopToolsSelection>(undefined);
+  async function queueWorkshopTools(next: WorkshopToolsSelection) {
+    const saving = Boolean(wantedTools.current);
+    wantedTools.current = next;
+    setToolsDraft(next);
+    if (saving) return;
+    try {
+      for (let saved: WorkshopToolsSelection | undefined; saved !== wantedTools.current;) {
+        saved = wantedTools.current;
+        await changeWorkshopTools(saved, workshopToolsRef.current?.version ?? 0);
+      }
+    } catch (failure) {
+      setNotice(errorText(failure));
+    } finally {
+      wantedTools.current = undefined;
+      setToolsDraft(undefined);
+    }
+  }
+
   async function addCsv(file: File) {
     const point = viewCenter.current;
     try { createObjects([await readLocalFile(() => tableFromCsv(file, point))]); }
@@ -13479,19 +13514,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     sendStickyClear(clearIntent);
   }
-  const workshopLockChoices = panel === 'workshop' && board.role === 'owner' && (canPlaceNote || dialog === 'facilitator-batch') && status === 'live'
-    && sync.selectionLockBatches && !presentationOpen && !sharedPresentation && !presentationOffer && !breakoutSession
-    && !pendingSelectionLock && sync.draftScope;
-  function workshopLockTargets() {
-    if (!workshopLockChoices || sync.draftScope !== workshopLockChoices || !sync.ready || !sync.writeAllowed) return [];
-    const result: BoardObject[] = [];
-    // A peer can add an eligible object after pointerdown, before the next canvas paint.
-    for (const current of sync.objects.values()) {
-      const { id } = current;
-      if (!linkedCopyIds.has(id) && !mindMapView.hidden.has(id) && !sync.pendingByObject.has(id)
-        && isSelectionLockTarget(current, canvasBounds?.bounds)) result.push(current);
-    }
-    return result;
+  const boardLockScope = (facilitation?.tool === 'lock' || facilitation?.tool === 'unlock') && board.role === 'owner' && canEdit && status === 'live'
+    && !presenting && !presentationOpen && !sharedPresentation && !presentationOffer && !breakoutSession && !privateRoundActive && !navigationFrame
+    && sync.draftScope;
+  /** Objets du tableau à l’instant de l’appel : un pair peut en ajouter entre l’appui et le dessin suivant. */
+  function boardLockObjects() {
+    if (!boardLockScope || sync.draftScope !== boardLockScope || !sync.ready || !sync.writeAllowed) return [];
+    return [...sync.objects.values()].filter(({ id }) => !linkedCopyIds.has(id));
   }
   const [protection, setProtection] = useState<ProtectionIntent>();
   const [unconfirmedProtection, setUnconfirmedProtection] = useState<PendingProtection>();
@@ -13506,8 +13535,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && isSelectionLockTarget(object, canvasBounds?.bounds)
       && !linkedCopyIds.has(object.id) && !mindMapView.hidden.has(object.id)
       && sync.objects.get(object.id) === object && !sync.pendingByObject.has(object.id));
-  const activeProtection = useRef({ scope: protectionScope, eligible: protectionTargets, read: workshopLockTargets });
-  activeProtection.current = { scope: protectionScope, eligible: protectionTargets, read: workshopLockTargets };
+  const activeProtection = useRef({ scope: protectionScope, eligible: protectionTargets });
+  activeProtection.current = { scope: protectionScope, eligible: protectionTargets };
   const closeProtection = useCallback(() => {
     setUnconfirmedProtection(undefined);
     setProtection(undefined);
@@ -13524,27 +13553,28 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       setDialog(mode => mode === 'facilitator-batch' ? null : mode);
     } else if (unconfirmedProtection && !dialog && protectionScope && !protection && !applyingProtection
       && (!unconfirmedProtection.v3 || sync.facilitatorLockV3Placement)) {
-      openProtection(undefined, unconfirmedProtection);
+      openProtection(unconfirmedProtection);
     }
   });
 
-  function openProtection(family?: (object: BoardObject) => boolean, resume?: PendingProtection) {
-    const intent = dialog ? undefined : protectionIntent(family, resume);
+  function openProtection(resume: PendingProtection) {
+    const intent = dialog ? undefined : protectionIntent(resume);
     if (!intent) return;
     setProtection(intent);
     setDialog(mode => mode ?? 'facilitator-batch');
   }
 
-  function protectionIntent(family?: (object: BoardObject) => boolean, resume?: PendingProtection,
-    record?: PendingProtection['record']): ProtectionIntent | undefined {
-    if ((!protectionTargets && !resume) || !protectionScope || !facilitatorSocket) return;
+  /** Sans `objects`, la demande porte sur la sélection et expire avec elle. */
+  function protectionIntent(resume?: PendingProtection, objects?: BoardObject[], record?: PendingProtection['record']): ProtectionIntent | undefined {
+    const targets = objects ?? lockSelection;
+    if ((!protectionTargets && !resume && !objects) || !protectionScope || !facilitatorSocket) return;
     const authorityEpoch = replication.current.epoch;
     const privateEpoch = privateRoundEpoch.current;
     const input = resume?.input ?? {
-      draftScope: protectionScope, observedRevision: scene.observedRevision ?? revision,
-      objectIds: lockSelection.map(object => object.id),
+      draftScope: protectionScope, observedRevision: objects ? sync.revision : scene.observedRevision ?? revision,
+      objectIds: targets.map(object => object.id),
     };
-    const v3 = resume?.v3 ?? lockSelection.some(object => object.type === 'rect');
+    const v3 = resume?.v3 ?? targets.some(object => object.type === 'rect');
     if (v3 && !sync.facilitatorLockV3Placement) return;
     const path = '/boards/' + encodeURIComponent(board.id) + '/object-lock?facilitator=' + (v3 ? '3' : '1');
     const headers = { 'X-MonApp-Account': user.id };
@@ -13559,11 +13589,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         && !cursorChatPrivate.current && !liveBreakoutSession.current && !breakoutNavigation.current && !local && !shared && !offerId;
     }
     function current() {
-      if (!authorized() || !activeProtection.current.eligible || selectionContext.current.selectedIds !== selectedIds
-        || lockSelection.some(object => sync.objects.get(object.id) !== object || sync.pendingByObject.has(object.id))) return false;
-      if (!family) return true;
-      const items = activeProtection.current.read().filter(family);
-      return items.length === lockSelection.length && items.every((object, index) => lockSelection[index] === object);
+      if (!authorized() || targets.some(object => sync.objects.get(object.id) !== object || sync.pendingByObject.has(object.id))) return false;
+      return Boolean(objects || activeProtection.current.eligible && selectionContext.current.selectedIds === selectedIds);
     }
     function requireAccess(signal: AbortSignal) {
       signal.throwIfAborted();
@@ -13598,30 +13625,29 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     };
   }
 
-  /** Protège ou libère la sélection pour l’animation ; `otherwise` s’exécute si aucun de ses verrous n’est concerné. */
-  async function changeSelectionProtection(mode: 'open' | 'facilitator', otherwise?: () => void, level?: LockLevelChange) {
-    const intent = applyingProtection ? undefined : protectionIntent(undefined, undefined, receipt => record(receipt));
-    if (!intent) return;
-    const change = level ?? { ids: lockSelection.map(object => object.id), order: sync.historyOrder };
-    const read = async (preview: PendingProtection['preview'], signal: AbortSignal): Promise<LockMode[]> => {
-      if (!preview.facilitator || !preview.ordinary) {
-        return lockSelection.map(object => !object.locked ? 'open' : preview.facilitator ? 'facilitator' : 'ordinary');
-      }
-      return Promise.all(lockSelection.map(async object => !object.locked ? 'open' as const
-        : parseLockState(await request('/boards/' + encodeURIComponent(board.id) + '/object-lock/' + encodeURIComponent(object.id)
-          + (object.type === 'rect' ? '?v3-release=1' : ''), 'GET', undefined, signal,
-        { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': sync.draftScope ?? '' })).mode));
-    };
+  /**
+   * Applique un verrou d’animation à la sélection, ou aux objets donnés : « false » si aucun n’est concerné,
+   * « unanswered » si la fenêtre de confirmation reprend une demande restée sans réponse, rien si le verrou est indisponible.
+   */
+  async function protectObjects(mode: 'open' | 'facilitator', change: LockLevelChange, chosen?: BoardObject[]) {
+    const objects = chosen ?? lockSelection;
     let modes: LockMode[] = [];
+    let sent = false;
     const record = (receipt: ProtectionReceipt) => {
       const after = modes.map(current => current === (mode === 'open' ? 'facilitator' : 'open') ? mode : current);
-      sync.lockHistory.confirm(receipt, lockSelection.map((object, index) => ({ objectId: object.id,
+      sync.lockHistory.confirm(receipt, objects.map((object, index) => ({ objectId: object.id,
         expectedLocked: modes[index] !== 'open', locked: after[index] !== 'open' })));
       change.before ??= modes;
       recordLockProtection(change, after, receipt.lastRevision);
     };
-    let sent = false;
-    setApplyingProtection(true);
+    const intent = protectionIntent(undefined, chosen, record);
+    if (!intent) return undefined;
+    const read = async (preview: PendingProtection['preview'], signal: AbortSignal): Promise<LockMode[]> => {
+      if (!preview.facilitator || !preview.ordinary) {
+        return objects.map(object => !object.locked ? 'open' : preview.facilitator ? 'facilitator' : 'ordinary');
+      }
+      return Promise.all(objects.map(async object => !object.locked ? 'open' as const : (await readObjectLock(object, signal)).mode));
+    };
     try {
       const applied = await applyProtection({ ...intent, async write(command, preview, signal) {
         modes = await read(preview, signal);
@@ -13629,19 +13655,132 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         sent = true;
         return intent.write(command, preview, signal);
       } }, mode, new AbortController().signal);
-      if (!applied) {
-        change.before ??= lockSelection.map(object => object.locked ? 'ordinary' : 'open');
-        otherwise?.();
-      } else {
-        record(applied.receipt);
-        setUnconfirmedProtection(undefined);
-        setNotice(applied.message);
-      }
+      if (!applied) return false;
+      record(applied.receipt);
+      setUnconfirmedProtection(undefined);
+      return { message: applied.message, modes };
     } catch (failure) {
       const refusal = intent.refused(failure);
+      if (refusal) throw new Error(refusal);
       // Sans réponse après l’envoi, la demande exacte est reprise par sa confirmation.
-      if (refusal || !sent) setNotice(refusal ?? errorText(failure));
+      if (sent) return 'unanswered';
+      throw failure;
+    }
+  }
+
+  const objectLockPath = (object: BoardObject) => '/boards/' + encodeURIComponent(board.id) + '/object-lock/' + encodeURIComponent(object.id);
+  const objectLockHeaders = () => ({ 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': sync.draftScope ?? '' });
+  async function readObjectLock(object: BoardObject, signal: AbortSignal) {
+    return parseLockState(await request(objectLockPath(object) + (object.type !== 'rect' ? '' : object.locked ? '?v3-release=1' : '?v3=1'), 'GET', undefined, signal, objectLockHeaders()));
+  }
+
+  /** Protège ou libère la sélection pour l’animation ; `otherwise` s’exécute si aucun de ses verrous n’est concerné. */
+  async function changeSelectionProtection(mode: 'open' | 'facilitator', otherwise?: () => void, level?: LockLevelChange) {
+    if (applyingProtection) return;
+    const change = level ?? { ids: lockSelection.map(object => object.id), order: sync.historyOrder };
+    setApplyingProtection(true);
+    try {
+      const applied = await protectObjects(mode, change);
+      if (applied === false) {
+        change.before ??= lockSelection.map(object => object.locked ? 'ordinary' : 'open');
+        otherwise?.();
+      } else if (applied && applied !== 'unanswered') setNotice(applied.message);
+    } catch (failure) {
+      setNotice(errorText(failure));
     } finally { setApplyingProtection(false); }
+  }
+
+  /** Verrou d’animation d’un lot du tableau, sans sélection. Rend les objets que ce niveau ne concernait pas, ou rien si une demande attend sa confirmation. */
+  async function protectBoardObjects(objects: BoardObject[], mode: 'open' | 'facilitator'): Promise<BoardObject[] | undefined> {
+    const others: BoardObject[] = [];
+    for (const chunk of protectionChunks(objects)) {
+      const change: LockLevelChange = { ids: chunk.map(object => object.id), order: sync.historyOrder };
+      if (chunk.length === 1) {
+        // Un lot compte au moins deux objets : un objet seul passe par son propre verrou.
+        const [object] = chunk;
+        const signal = AbortSignal.timeout(8000);
+        const { mode: before, generation, token } = await readObjectLock(object, signal);
+        if (before !== (mode === 'open' ? 'facilitator' : 'open')) { others.push(object); continue; }
+        const input = { operationId: crypto.randomUUID(), draftScope: sync.draftScope, expectedGeneration: generation, expectedToken: token, mode };
+        const write = () => request<{ revision: number }>(objectLockPath(object) + (object.type !== 'rect' ? '' : mode === 'open' ? '?v3-release=1' : '?v3=1'), 'PUT', input,
+          AbortSignal.timeout(6500), objectLockHeaders());
+        // Réponse perdue : la même demande retrouve son reçu sans rien rejouer.
+        const receipt = await write().catch(failure => { if (failure instanceof ApiRequestError) throw failure; return write(); });
+        if (!Number.isSafeInteger(receipt?.revision)) throw new Error('Reçu du verrou illisible.');
+        confirmSingleLock(object.id, mode !== 'open', receipt.revision);
+        recordLockProtection({ ...change, before: [before] }, [mode], receipt.revision);
+        continue;
+      }
+      const applied = await protectObjects(mode, change, chunk);
+      if (applied === undefined) throw new Error('Le verrou d’animation n’est plus disponible. Rouvrez le réglage.');
+      if (applied === 'unanswered') return undefined;
+      others.push(...applied ? chunk.filter((_, index) => applied.modes[index] === 'ordinary') : chunk);
+    }
+    return others;
+  }
+
+  /** « Verrouiller des objets » et « Déverrouiller des objets » du menu « Animer ». */
+  async function changeBoardLocks(objects: BoardObject[], locked: boolean, level: BoardLockLevel) {
+    if (applyingProtection || !objects.length) return;
+    const protectable = protectionScope && (!locked || level === 'facilitator') ? objects.filter(hasLockLevels) : [];
+    let ordinary = locked && level === 'facilitator' ? [] : objects.filter(object => !protectable.includes(object));
+    let expected = objects;
+    let note = '';
+    setApplyingProtection(true);
+    try {
+      if (protectable.length) {
+        const others = await protectBoardObjects(protectable, locked ? 'facilitator' : 'open');
+        if (!others) {
+          setNotice('La réponse du serveur s’est perdue. Reprenez la confirmation, puis relancez la commande pour le reste.');
+          return;
+        }
+        if (locked && others.length) {
+          expected = objects.filter(object => !others.includes(object));
+          note = ` ${lockQuantity(others.length)} verrouillé${others.length > 1 ? 's' : ''} entre-temps par un membre, sans changement.`;
+        }
+        if (!locked) ordinary = [...ordinary, ...others];
+      }
+      if (ordinary.length) changeOrdinaryBoardLocks(ordinary, locked);
+      setLockReport({ ids: expected.map(object => object.id), locked, note });
+    } catch (failure) {
+      const changed = objects.filter(object => Boolean(sync.objects.get(object.id)?.locked) === locked).length;
+      setNotice(`${errorText(failure)} ${changed ? `${changed} sur ${lockQuantity(objects.length)} ${locked ? 'verrouillés' : 'déverrouillés'}` : 'Aucun objet n’a changé'} : relancez la commande pour le reste.`);
+    } finally { setApplyingProtection(false); }
+  }
+
+  // Le résultat s’annonce une fois reçu du serveur, avec le nombre réel d’objets changés.
+  const [lockReport, setLockReport] = useState<{ ids: string[]; locked: boolean; note: string }>();
+  const lockReportDone = lockReport ? lockReport.ids.filter(id => Boolean(sync.objects.get(id)?.locked) === lockReport.locked).length : 0;
+  const lockReportComplete = Boolean(lockReport && lockReportDone === lockReport.ids.length);
+  const lockReportCount = useRef(0);
+  lockReportCount.current = lockReportDone;
+  useEffect(() => {
+    if (!lockReport) return;
+    const { ids, locked, note } = lockReport;
+    const state = `${locked ? 'verrouillé' : 'déverrouillé'}`;
+    if (lockReportComplete) {
+      setLockReport(undefined);
+      setNotice(`${ids.length ? `${lockQuantity(ids.length)} ${state}${ids.length > 1 ? 's' : ''}.` : ''}${note}`.trim());
+      return;
+    }
+    const expiry = window.setTimeout(() => {
+      setLockReport(undefined);
+      setNotice(`${lockReportCount.current} sur ${lockQuantity(ids.length)} ${state}s : relancez la commande pour le reste.`);
+    }, 8_000);
+    return () => window.clearTimeout(expiry);
+  }, [lockReport, lockReportComplete]);
+
+  function changeOrdinaryBoardLocks(objects: BoardObject[], locked: boolean) {
+    if (sync.selectionLockBatches && objects.length > 1 && objects.length <= stickyLockBatchLimit
+      && objects.every(object => isSelectionLockTarget(object, canvasBounds?.bounds) && !inGridArea(object))) {
+      void changeSelectionLocks({ observedRevision: sync.revision, selection: true,
+        items: objects.map(object => ({ objectId: object.id, locked, expectedLocked: Boolean(object.locked) })) });
+      return;
+    }
+    for (let index = 0; index < objects.length; index += 200) {
+      enqueueOperations(objects.slice(index, index + 200)
+        .map(object => newOperation({ kind: 'update', objectId: object.id, patch: { locked } })));
+    }
   }
   const [selectionLevel, setSelectionLevel] = useState<{ ids: string[]; level: 'member' | 'facilitator'; seen?: BoardObject[]; change: LockLevelChange }>();
   const canFormatStickySelection = canPlaceNote && canReplicateContent && (sync.stickyFillBatches || sync.stickyTextSizeBatches || sync.stickyTypographyBatches
@@ -15495,6 +15634,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setPanel('workshop');
   }
 
+  function openFacilitationTool(tool: FacilitationTool, anchor: HTMLElement | null = facilitateButton.current) {
+    if (!anchor) return;
+    setCanvasOnly(false);
+    setFacilitation({ tool, anchor });
+  }
+
   function openParticipants(trigger: HTMLButtonElement | null) {
     participantsButton.current = trigger;
     setDialog('people');
@@ -15657,14 +15802,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   /** Outils d’animation : chacun ouvre sa propre carte, jamais un volet fourre-tout. */
   function facilitateActions(trigger: HTMLButtonElement): BoardContextAction[] {
     return [
-      { label: 'Minuteur', icon: <Timer size={16}/>, run: () => openWorkshop('timer') },
+      { label: 'Minuteur', icon: <Timer size={16}/>, run: () => openFacilitationTool('timer', trigger) },
       { label: 'Mode privé', icon: <VenetianMask size={16}/>, run: () => openWorkshop('private') },
       { label: 'Vote', icon: <Vote size={16}/>, run: () => openWorkshop('vote') },
       { label: 'Activités', icon: <ChartColumn size={16}/>, run: () => openWorkshop('activities') },
-      ...(canLaser ? [{ label: 'Pointeur laser', icon: <Crosshair size={16}/>, run: () => { setTool('laser'); focusBoardSurface(); } }] : []),
+      ...(canLaser ? [{ label: 'Pointeur laser', icon: <Crosshair size={16}/>, shortcut: 'H', run: () => { setTool('laser'); focusBoardSurface(); } }] : []),
       ...(boardOwner ? [
-        { label: 'Outils des participants', icon: <Wrench size={16}/>, run: () => openWorkshop('tools') },
-        { label: 'Verrouillage', icon: <Lock size={16}/>, run: () => openWorkshop('locks') },
+        { label: 'Outils des participants', icon: <Wrench size={16}/>, run: () => openFacilitationTool('tools', trigger) },
+        { label: 'Verrouillage', icon: <Lock size={16}/>, submenu: [
+          { label: facilitationTitles.lock, icon: <Lock size={16}/>, run: () => openFacilitationTool('lock', trigger) },
+          { label: facilitationTitles.unlock, icon: <LockOpen size={16}/>, run: () => openFacilitationTool('unlock', trigger) },
+        ] },
       ] : []),
       ...(editorRole && (boardOwner || breakoutSession)
         ? [{ label: 'Groupes d’atelier', icon: <Boxes size={16}/>, run: () => openBreakoutFrames(trigger) }] : []),
@@ -15745,6 +15893,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       disabled: !toolPanelsAvailable, run: () => pickTool(lastDrawingTool.current) }] : []),
     panelTool('import', 'Importer', <Upload size={20}/>),
   ] : [];
+
+  /** Barre complète telle qu’un participant la verrait, pour l’aperçu du réglage. */
+  const participantTools: ParticipantTool[] = [
+    { id: 'sticky', label: 'Post-it', icon: <StickyNote size={18}/> },
+    { id: 'text', label: 'Texte', icon: <Type size={18}/> },
+    { id: 'shapes', label: 'Formes et connecteurs', icon: <Shapes size={18}/>, limit: 'shapes' },
+    { id: 'icons', label: 'Icônes', icon: <Smile size={18}/>, limit: 'images' },
+    { id: 'images', label: 'Images', icon: <ImageIcon size={18}/>, limit: 'images' },
+    { id: 'mind-map', label: 'Carte mentale', icon: <Network size={18}/>, limit: 'shapes' },
+    { id: 'tables', label: 'Tableaux et zones', icon: <Table2 size={18}/> },
+    { id: 'draw', label: 'Dessiner', icon: <PencilLine size={18}/>, limit: 'drawing' },
+    { id: 'import', label: 'Importer', icon: <Upload size={18}/> },
+  ];
 
   function importActions(): PanelAction[] {
     const origin = toolPanelTrigger.current;
@@ -15843,7 +16004,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       </div>
       <div className="board-bar board-actions" role="group" aria-label="Commandes du tableau">
         {!compactBoard && <>
-          <BarButton label="Animer" text="Animer" icon={<Star size={18} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'facilitate'}
+          <BarButton ref={facilitateButton} label="Animer" text="Animer" icon={<Star size={18} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'facilitate'}
             describedBy={privateRoundActive ? 'private-round-active' : undefined}
             badge={privateRoundActive && <><i className="bar-dot" aria-hidden="true"/><span className="sr-only" id="private-round-active">Mode privé en cours</span></>}
             onClick={toggleBarMenu('facilitate')}/>
@@ -15859,13 +16020,30 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         </>}
         <BarButton id="share-board" className="bar-button--share" label="Partager" text="Partager" icon={<UserRoundPlus size={18} aria-hidden="true"/>}
           popup="dialog" onClick={() => setDialog('share')}/>
-        {compactBoard ? <BarButton label={`Plus de commandes${unreadLabel}`} hint="Plus de commandes" icon={<Ellipsis size={20} aria-hidden="true"/>} popup="menu"
+        {compactBoard ? <BarButton ref={facilitateButton} label={`Plus de commandes${unreadLabel}`} hint="Plus de commandes" icon={<Ellipsis size={20} aria-hidden="true"/>} popup="menu"
           expanded={barMenu?.id === 'overflow'} badge={inbox.unread > 0 && <i className="bar-dot" aria-hidden="true"/>} onClick={toggleBarMenu('overflow')}/> : <>
           <BarButton label="Aide" icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={toggleBarMenu('help')}/>
           <BarButton label={`Mon compte${unreadLabel}`} hint={user.name} className="account-button" icon={<Avatar name={user.name} decorative/>} popup="menu"
             expanded={barMenu?.id === 'account'} onClick={toggleBarMenu('account')}
             badge={inbox.unread > 0 && <span className="bar-badge" aria-hidden="true">{inbox.unread > 99 ? '99+' : inbox.unread}</span>}/>
         </>}
+        {facilitation && !loggingOut && !accessLost && <FacilitationWindow key={facilitation.tool} anchor={facilitation.anchor} title={facilitationTitles[facilitation.tool]}
+          align={facilitation.live ? 'center' : compactBoard ? 'end' : 'start'} close={closeFacilitation}>
+          {facilitation.tool === 'timer' ? <TimerCard owner={board.role === 'owner'} live={workshopTimer} boardId={board.id} accountId={user.id}
+            close={() => {
+              closeFacilitation(false);
+              facilitateButton.current?.focus({ preventScroll: true });
+            }}/>
+            : facilitation.tool === 'tools' ? workshopTools ? <ToolsCard state={toolsDraft ?? workshopTools} busy={Boolean(toolsDraft)} tools={participantTools} change={queueWorkshopTools}
+              canSet={board.role === 'owner' && canEdit && status === 'live'}/> : <p className="field-hint">Ce réglage n’est pas disponible pour le moment.</p>
+              : <>{boardLockScope ? <LockCard key={boardLockScope} locked={facilitation.tool === 'lock'} read={boardLockObjects}
+                waiting={sync.pending.size > 0 || Boolean(lockReport) || applyingProtection || Boolean(pendingSelectionLock)}
+                accepts={protectionScope ? hasLockLevels : undefined} apply={(objects, locked, level) => {
+                  closeFacilitation(true);
+                  void changeBoardLocks(objects, locked, level);
+                }}/> : <p className="field-hint">Revenez au tableau en direct, hors présentation, groupes et mode privé, pour régler les verrous.</p>}
+                {facilitation.tool === 'unlock' && v3ReleaseList && <FacilitatorV3ReleasePanel key={`v3-${sync.draftScope}`} transport={v3ReleaseList}/>}</>}
+        </FacilitationWindow>}
         {barMenu && <BoardContextMenu anchor={barMenu.anchor} align={barMenu.id === 'facilitate' ? 'start' : 'end'} close={closeBarMenu}
           label={{ facilitate: 'Animer', help: 'Aide', account: 'Mon compte', overflow: 'Plus de commandes' }[barMenu.id]}
           actions={{ facilitate: facilitateActions, help: helpActions, account: accountActions, overflow: overflowActions }[barMenu.id](barMenu.anchor)}/>}
@@ -16031,7 +16209,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             run: () => applyExternalPaste(externalPaste, mode),
           }))} close={closeExternalPaste}/>}
         {projectionVeiled && <div className="presentation__veil" aria-hidden="true">Projection en pause.</div>}
-        {!loggingOut && workshopTimer && <WorkshopLiveTimer key={'endsAt' in workshopTimer ? workshopTimer.endsAt : 'paused'} timer={workshopTimer}/>}
+        {!loggingOut && workshopTimer && <LiveTimer timer={workshopTimer} open={facilitation?.tool === 'timer' && Boolean(facilitation.live)}
+          toggle={anchor => setFacilitation(current => current?.live ? undefined : { tool: 'timer', anchor, live: true })}
+          onHide={() => setFacilitation(current => current?.live ? undefined : current)}/>}
         {coverPicking && CoverPicker && board.role === 'owner' && !accessLost && !loggingOut
           && <CoverPicker currentView={() => viewCenter.current} onSelect={reviewCoverArea} onCancel={() => reviewCoverArea()}/>}
         <div className="board-banners">
@@ -16461,23 +16641,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {panel === 'workshop' && !loggingOut && (BoardWorkshop ? <BoardWorkshop key={`${board.id}/${user.id}`} section={workshopSection} boardId={board.id}
           role={board.role} accountId={user.id} privateRevision={privateWorkshopRevision}
           allowActivityAudience={allowActivityAudience && board.role === 'owner'} activityAudienceOrganization={Boolean(board.organizationId)}
-          locks={workshopLockChoices ? {
-            read: workshopLockTargets, selected: lockSelection, protect: protectionTargets && canPlaceNote ? openProtection : undefined,
-            select: items => {
-              setTool('select');
-              setPlacingNote(null);
-              onSelection(items.map(item => item.id));
-              if (items.length === 1 && compactBoard) setPanel(null);
-            },
-            apply: (items, locked) => {
-              if (workshopLockChoices !== sync.draftScope || !sync.selectionLockBatches || items.length !== selectedIds.length
-                || items.some((item, index) => selectedIds[index] !== item.id || sync.objects.get(item.id) !== item || sync.pendingByObject.has(item.id))) return;
-              void changeSelectionLocks({ observedRevision: sync.revision, selection: true,
-                items: items.map(item => ({ objectId: item.id, locked, expectedLocked: Boolean(item.locked) })) });
-            },
-          } : undefined}
-          v3Release={v3ReleaseList}
-          tools={workshopTools && { state: workshopTools, canSet: board.role === 'owner' && canEdit && status === 'live', save: changeWorkshopTools }}
           draftScope={canEdit && status === 'live' ? sync.draftScope : undefined} attemptCache={activityResultAttempts}
           getCenter={getViewCenter} onInserted={onSelection}/>
           : workshopLoadError ? <p className="panel-empty" role="alert">L’atelier n’a pas pu être chargé.</p>
@@ -17113,7 +17276,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...commandGroup('Collaborer', [
       { icon: 'comment', label: 'Commentaires', action: () => setPanel('comments') },
       { icon: 'discussion', label: 'Discussion du tableau', action: () => setPanel('discussion') },
-      ...Object.entries(workshopTitles).filter(([section]) => boardOwner || section !== 'tools' && section !== 'locks')
+      ...Object.entries(facilitationTitles).filter(([tool]) => boardOwner || tool === 'timer')
+        .map(([tool, label]) => ({ icon: tool === 'lock' ? 'lock' as const : tool === 'unlock' ? 'unlock' as const : 'people' as const, label,
+          action: () => openFacilitationTool(tool as FacilitationTool) })),
+      ...Object.entries(workshopTitles)
         .map(([section, label]) => ({ icon: 'people' as const, label, action: () => openWorkshop(section as WorkshopSection) })),
       { icon: 'people', label: 'Participants en ligne', action: () => setDialog('people') },
       { icon: 'select', label: ownCursorHidden ? 'Afficher mon curseur' : 'Masquer mon curseur', action: toggleOwnCursor },

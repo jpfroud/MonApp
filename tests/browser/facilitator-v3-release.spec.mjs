@@ -94,8 +94,8 @@ test('V3 rollback UI releases an outside shape with the same receipt and protect
     });
     await owner.goto(`/?board=${board.id}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
-    await openFacilitation(owner, 'Verrouillage');
-    const workshop = owner.getByRole('complementary', { name: 'Verrouillage', exact: true });
+    await openFacilitation(owner, 'Déverrouiller des objets');
+    const workshop = owner.getByRole('dialog', { name: 'Déverrouiller des objets', exact: true });
     await workshop.getByText(label, { exact: true }).click();
     await expect(workshop.getByText('Hors des limites du canevas', { exact: true })).toBeVisible();
     await button(workshop, `Lever la protection de ${distant.text} · ${distant.x}, ${distant.y}`).click();
@@ -133,8 +133,8 @@ test('a standard V2 database shows no release-only management panel', async ({ p
   const { board } = await created.json();
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await openFacilitation(page, 'Verrouillage');
-  const workshop = page.getByRole('complementary', { name: 'Verrouillage', exact: true });
-  await expect(workshop.getByRole('group', { name: 'Objets à sélectionner', exact: true })).toBeVisible();
+  await openFacilitation(page, 'Déverrouiller des objets');
+  const workshop = page.getByRole('dialog', { name: 'Déverrouiller des objets', exact: true });
+  await expect(workshop.getByRole('group', { name: 'Objets à déverrouiller', exact: true })).toBeVisible();
   await expect(workshop.getByText(label, { exact: true })).toHaveCount(0);
 });

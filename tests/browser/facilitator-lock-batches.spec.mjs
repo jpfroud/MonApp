@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, contextCommand, grantByApi, openBoardHistory, openFacilitation, registerByApi as registerApiOnly, registerByApi } from './support.mjs';
+import { chooseLockTypes, chooseContextCommand, contextCommand, grantByApi, openBoardHistory, openFacilitation, registerByApi as registerApiOnly, registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
 const label = 'Verrou d’animation';
+const reserved = card => card.getByRole('radio', { name: 'Seulement les animateurs', exact: true });
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dialog = page => page.getByRole('dialog', { name: label, exact: true });
 const menu = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -70,16 +71,6 @@ async function clickFirst(canvas, board, button = 'left') {
   await canvas.click({ button, position: { x: box.width / 2 + x + w / 2, y: box.height / 2 + y + h / 2 } });
 }
 
-async function preview(page, free, ordinary, protectedCount) {
-  const box = dialog(page);
-  await expect(box.locator('dl dt')).toHaveText(['Libres', 'Verrous ordinaires', 'Protégés']);
-  await expect(box.locator('dl dd')).toHaveText([free, ordinary, protectedCount].map(String));
-  if (free) await expect(button(box, 'Protéger (' + free + ')')).toBeEnabled();
-  else await expect(box.getByRole('button', { name: /^Protéger/u })).toHaveCount(0);
-  if (protectedCount) await expect(button(box, 'Retirer la protection (' + protectedCount + ')')).toBeEnabled();
-  else await expect(box.getByRole('button', { name: /^Retirer la protection/u })).toHaveCount(0);
-}
-
 async function checkOrdinaryOnly(page, canvas) {
   await expect(button(page, 'Verrouiller la sélection')).toBeVisible();
   await expect(levels(page)).toHaveCount(0);
@@ -92,8 +83,8 @@ async function checkOrdinaryOnly(page, canvas) {
 }
 
 async function families(page) {
-  await openFacilitation(page, 'Verrouillage');
-  return page.getByRole('group', { name: 'Objets à sélectionner', exact: true });
+  await openFacilitation(page, 'Verrouiller des objets');
+  return page.getByRole('dialog', { name: 'Verrouiller des objets', exact: true });
 }
 
 test('barre, menu et clavier réservent aux animateurs les verrous de trois types, verrou ordinaire compris', async ({ page, browser, baseURL }, testInfo) => {
@@ -151,7 +142,7 @@ test('barre, menu et clavier réservent aux animateurs les verrous de trois type
 });
 
 test('la famille complète exclut la commande si un rectangle reste sélectionné et garde les trois états après filtrage', async ({ page }) => {
-  const board = await fixture(page, ['sticky', 'text', 'ellipse', 'rect'], 1);
+  const board = await fixture(page, ['sticky', 'text', 'text', 'rect'], 1);
   const canvas = await selectAll(page, board);
   await checkOrdinaryOnly(page, canvas);
   await canvas.press('Escape');
@@ -160,21 +151,20 @@ test('la famille complète exclut la commande si un rectangle reste sélectionn�
   await expect(button(page, 'Déverrouiller la note')).toBeVisible();
 
   const group = await families(page);
-  await button(group, 'Sélectionner 4 objets').click();
   await expect(button(group, 'Verrouiller 2 objets')).toBeVisible();
-  await expect(button(group, label)).toHaveCount(0);
-  await group.getByRole('checkbox', { name: 'Rectangles et formes' }).uncheck();
-  await button(group, 'Sélectionner 3 objets').press('Enter');
-  await button(group, label).press('Space');
-  await preview(page, 1, 1, 1);
-  await button(dialog(page), 'Protéger (1)').click();
-  await expect(dialog(page)).toHaveCount(0);
+  await expect(reserved(group)).toBeDisabled();
+  await expect(group.getByText(/À retirer du choix : Formes \(1\)/u)).toBeVisible();
+  await chooseLockTypes(group, ['Post-it', 'Textes']);
+  await expect(group.getByText('2 objets déjà verrouillés, sans changement.', { exact: true })).toBeVisible();
+  await reserved(group).check();
+  await button(group, 'Verrouiller 1 objet').press('Space');
+  await expect(page.getByText('1 objet verrouillé.', { exact: true })).toBeVisible();
   await board.check(2, ['facilitator', 'ordinary', 'facilitator', 'open']);
-  expect(board.calls.map(call => call.method)).toEqual(['POST', 'PUT']);
-  expect(board.calls[0].data.objectIds).toEqual(board.objects.slice(0, 3).map(object => object.id));
+  // Un objet seul passe par son propre verrou, jamais par un lot.
+  expect(board.calls).toEqual([]);
 });
 
-test('un ajout dans la famille pendant l’appui oblige à préparer à nouveau la sélection', async ({ page, browser, baseURL }) => {
+test('un ajout dans la famille pendant l’appui oblige à relire la portée du verrou', async ({ page, browser, baseURL }) => {
   const board = await fixture(page);
   const editor = await browser.newPage({ baseURL, serviceWorkers: 'block' });
   try {
@@ -184,22 +174,23 @@ test('un ajout dans la famille pendant l’appui oblige à préparer à nouveau 
     await page.bringToFront();
     await selectAll(page, board);
     const group = await families(page);
-    await button(group, 'Sélectionner 2 objets').click();
-    await button(group, label).hover();
+    await reserved(group).check();
+    await button(group, 'Verrouiller 2 objets').hover();
     await page.mouse.down();
     try {
       await remote.dblclick({ position: { x: 140, y: 120 } });
       await expect(editor.getByTestId('canvas-text-editor')).toBeFocused();
       await editor.keyboard.press('Escape');
-      await expect(button(group, 'Sélectionner 3 objets')).toBeEnabled();
+      await expect(button(group, 'Verrouiller 3 objets')).toBeEnabled();
     } finally { await page.mouse.up(); }
-    await expect(button(group, label)).toHaveCount(0);
-    await expect(dialog(page)).toHaveCount(0);
+    await expect(button(group, 'Verrouiller 3 objets')).toBeEnabled();
     expect(board.calls).toEqual([]);
     expect((await board.read()).objects.map(object => Boolean(object.locked))).toEqual([false, false, false]);
-    await button(group, 'Sélectionner 3 objets').click();
-    await button(group, label).click();
-    await preview(page, 3, 0, 0);
+    await button(group, 'Verrouiller 3 objets').click();
+    await expect.poll(async () => (await board.read()).objects.map(object => Boolean(object.locked))).toEqual([true, true, true]);
+    expect(board.calls.map(call => call.method)).toEqual(['POST', 'PUT']);
+    expect(board.calls[1].data).toMatchObject({ mode: 'facilitator' });
+    expect(board.calls[1].data.objectIds).toHaveLength(3);
   } finally { await editor.close(); }
 });
 
@@ -220,8 +211,8 @@ test('un serveur antérieur garde le verrou ordinaire dans la sélection et dans
   expect(removed).toBe(true);
   await checkOrdinaryOnly(page, canvas);
   const group = await families(page);
-  await button(group, 'Sélectionner 2 objets').click();
-  await expect(button(group, label)).toHaveCount(0);
+  await expect(reserved(group)).toBeDisabled();
+  await expect(group.getByText('Ce choix n’est pas disponible pour le moment.', { exact: true })).toBeVisible();
   await button(group, 'Verrouiller 2 objets').click();
   await expect.poll(async () => (await board.read()).revision).toBe(board.before.revision + 2);
   await board.check(2, ['ordinary', 'ordinary']);
@@ -236,13 +227,11 @@ test('la sélection de 33 objets reste entière et le filtre permet de protéger
   await canvas.press('Control+Shift+s');
   await expect(dialog(page)).toHaveCount(0);
   const group = await families(page);
-  await expect(button(group, 'Sélectionner 33 objets')).toBeDisabled();
-  await group.getByRole('checkbox', { name: 'Post-it', exact: true }).uncheck();
-  await button(group, 'Sélectionner 32 objets').click();
-  await button(group, label).click();
-  await preview(page, 32, 0, 0);
-  await button(dialog(page), 'Protéger (32)').click();
-  await expect(dialog(page)).toHaveCount(0);
+  await expect(button(group, 'Verrouiller 33 objets')).toBeEnabled();
+  await chooseLockTypes(group, ['Textes']);
+  await reserved(group).check();
+  await button(group, 'Verrouiller 32 objets').click();
+  await expect(page.getByText('32 objets verrouillés.', { exact: true })).toBeVisible();
   expect(board.calls.map(call => call.method)).toEqual(['POST', 'PUT']);
   const { revision, objects } = await board.read();
   expect(revision).toBe(board.before.revision + 32);
@@ -438,6 +427,22 @@ test('annuler refuse de remplacer un verrou changé depuis par une autre session
   await expect(page.getByText('Les verrous ont changé depuis. Cette étape ne peut plus être reprise.', { exact: true })).toBeVisible();
   await expect(undo(page)).toBeDisabled();
   expect((await board.read()).revision).toBe(revision);
+});
+
+test('un lot de 33 objets se réserve aux animateurs en deux écritures et se libère d’un geste', async ({ page }) => {
+  const board = await fixture(page, Array(33).fill('text'));
+  const canvas = await selectAll(page, board);
+  await canvas.press('Escape');
+  const group = await families(page);
+  await reserved(group).check();
+  await button(group, 'Verrouiller 33 objets').click();
+  await expect(page.getByText('33 objets verrouillés.', { exact: true })).toBeVisible();
+  await board.check(33, Array(33).fill('facilitator'));
+  expect(board.calls.filter(call => call.method === 'PUT').map(call => call.data.objectIds.length)).toEqual([31, 2]);
+  await openFacilitation(page, 'Déverrouiller des objets');
+  await button(page, 'Déverrouiller 33 objets').click();
+  await expect(page.getByText('33 objets déverrouillés.', { exact: true })).toBeVisible();
+  await board.check(66, Array(33).fill('open'));
 });
 
 test('une réponse perdue après le retrait d’un verrou ordinaire laisse une seule étape à annuler', async ({ page }) => {

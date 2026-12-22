@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openFacilitation, registerByApi } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi, setTimerDuration } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
-const workshop = page => page.getByRole('complementary', { name: 'Minuteur', exact: true });
+const workshop = page => page.getByRole('dialog', { name: 'Minuteur', exact: true });
 const globalTimer = page => page.getByRole('timer', { name: 'Temps restant de l’atelier' });
 const frozen = page => page.locator('.workshop-live-timer[data-paused="true"]');
 
@@ -29,16 +29,17 @@ test('viewers see the same paused timer during presentation, clock advance and r
     const shownFrame = reader.getByRole('combobox', { name: 'Zone présentée', exact: true });
     await expect(shownFrame).toHaveValue(frame.id);
     await openFacilitation(control, 'Minuteur');
-    await workshop(control).getByLabel('Durée (en secondes)', { exact: true }).fill('90');
+    await setTimerDuration(workshop(control), 90);
     await button(workshop(control), 'Démarrer le minuteur').click();
     await expect(globalTimer(reader)).toBeVisible();
+    await button(control, 'Régler le minuteur').click();
 
     const post = (label, action) => Promise.all([
       control.waitForResponse(response => new URL(response.url()).pathname === `/api/boards/${board.id}/workshop`
         && response.request().method() === 'POST' && response.request().postDataJSON()?.action === action),
       button(workshop(control), label).click(),
     ]).then(([response]) => response);
-    const pause = await post('Mettre le minuteur en pause', 'timer-pause');
+    const pause = await post('Mettre en pause', 'timer-pause');
     expect(pause.status()).toBe(200);
     expect(pause.request().postDataJSON()).toMatchObject({ action: 'timer-pause', expectedTimerToken: expect.stringMatching(/^[a-f0-9]{32}$/u) });
     const { timer } = await pause.json();
@@ -70,10 +71,10 @@ test('viewers see the same paused timer during presentation, clock advance and r
       return { samples, disconnect: () => observer.disconnect() };
     });
     try {
-      const resume = await post('Reprendre le minuteur', 'timer-resume');
+      const resume = await post('Reprendre', 'timer-resume');
       expect(resume.status()).toBe(200);
       expect(resume.request().postDataJSON()).toEqual({ action: 'timer-resume', expectedPauseToken: timer.pauseToken });
-      await expect(button(workshop(control), 'Mettre le minuteur en pause')).toBeVisible();
+      await expect(button(workshop(control), 'Mettre en pause')).toBeVisible();
       const samples = await painted.evaluate(({ samples }) => samples);
       expect(samples.every(value => Number(value?.match(/\d+/u)?.[0]) <= pausedSeconds)).toBe(true);
     } finally {
@@ -103,8 +104,9 @@ test('a late poll for the same timer keeps an expired countdown at zero', async 
   await page.clock.install();
   await openFacilitation(page, 'Minuteur');
   const panel = workshop(page);
-  await panel.getByLabel('Durée (en secondes)', { exact: true }).fill('30');
+  await setTimerDuration(panel, 30);
   await button(panel, 'Démarrer le minuteur').click();
+  await button(page, 'Régler le minuteur').click();
   const timer = panel.getByRole('timer', { name: 'Temps restant', exact: true });
   await expect(timer).toBeVisible();
   await page.clock.fastForward(26_000);

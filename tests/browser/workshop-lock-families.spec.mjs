@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openFacilitation, registerByApi } from './support.mjs';
+import { chooseLockTypes, grantByApi, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
-const chooser = page => page.getByRole('group', { name: 'Objets à sélectionner', exact: true });
-const option = (page, name) => chooser(page).getByRole('checkbox', { name, exact: true });
+const locking = page => page.getByRole('dialog', { name: 'Verrouiller des objets', exact: true });
+const option = (page, name) => locking(page).getByRole('checkbox', { name, exact: true });
 
-async function join(page, id, { member = false } = {}) {
+async function join(page, id, { owner = true } = {}) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/?board=' + id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  if (member) return;
-  await openFacilitation(page, 'Verrouillage');
-  await expect(page.getByRole('complementary', { name: 'Verrouillage', exact: true })).toBeVisible();
+  if (!owner) return;
+  await openFacilitation(page, 'Verrouiller des objets');
+  await expect(locking(page)).toBeVisible();
 }
 
 async function start(page, types = ['sticky', 'text', 'rect', 'ellipse'], { legacy = false, lockedIndex = 1 } = {}) {
@@ -44,73 +44,94 @@ async function start(page, types = ['sticky', 'text', 'rect', 'ellipse'], { lega
 test('préparer les consignes sans toucher aux notes puis verrouiller ou déverrouiller par type', async ({ page }) => {
   const { scene, commands } = await start(page);
   const flags = async () => (await scene()).objects.map(item => item.locked);
-  await option(page, 'Post-it').uncheck();
-  await button(page, 'Sélectionner 3 objets').press('Enter');
+  await expect(button(page, 'Verrouiller 3 objets')).toBeEnabled();
+  await chooseLockTypes(locking(page), ['Textes', 'Formes']);
+  await button(page, 'Verrouiller 2 objets').focus();
   await page.keyboard.press('Delete');
   await expect(button(page, 'Verrouiller 2 objets')).toBeFocused();
   await page.keyboard.press('Backspace');
   await expect(button(page, 'Verrouiller 2 objets')).toBeVisible();
+  expect((await scene()).objects).toHaveLength(4);
   expect(commands).toHaveLength(0);
   await page.screenshot({ path: test.info().outputPath('verrouillage-types.png') });
   await button(page, 'Verrouiller 2 objets').click();
   await expect.poll(flags).toEqual([false, true, true, true]);
   expect(commands).toHaveLength(1);
-  expect(commands[0].items).toHaveLength(3);
+  expect(commands[0].items).toHaveLength(2);
+  await expect(locking(page)).toHaveCount(0);
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(flags).toEqual([false, true, false, false]);
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
   await expect.poll(flags).toEqual([false, true, true, true]);
-  await button(page, 'Sélectionner 3 objets').click();
+  await openFacilitation(page, 'Déverrouiller des objets');
   await button(page, 'Déverrouiller 3 objets').click();
   await expect.poll(flags).toEqual([false, false, false, false]);
 });
 
-test('la préparation expire si un membre modifie un objet et seuls les propriétaires disposent du choix', async ({ page, browser, baseURL }) => {
+test('la commande suit les changements d’un membre et seuls les propriétaires disposent du choix', async ({ page, browser, baseURL }) => {
+  let received = 0;
+  page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
+    const frame = JSON.parse(String(payload));
+    if ((frame.type === 'ops' ? frame.operations : [frame]).some(message => message.op?.kind === 'update')) received += 1;
+  }));
   const { scene, id, commands } = await start(page);
   const context = await browser.newContext({ baseURL });
   try {
     const other = await context.newPage();
     const email = await registerByApi(other, 'Participant à l’atelier');
     await grantByApi(page, id, email, 'editor');
-    await join(other, id, { member: true });
+    await join(other, id, { owner: false });
     await button(other, 'Animer').click();
-    const tools = other.getByRole('menu', { name: 'Animer', exact: true });
-    await expect(tools.getByRole('menuitem', { name: 'Minuteur', exact: true })).toBeVisible();
-    await expect(tools.getByRole('menuitem', { name: 'Verrouillage', exact: true })).toHaveCount(0);
-    await button(page, 'Sélectionner 4 objets').click();
-    await button(page, 'Verrouiller 3 objets').focus();
+    await expect(other.getByRole('menuitem', { name: 'Minuteur', exact: true })).toBeVisible();
+    await expect(other.getByRole('menuitem', { name: 'Verrouillage', exact: true })).toHaveCount(0);
+    await other.keyboard.press('Escape');
+    const lock = button(page, 'Verrouiller 3 objets');
+    const target = await lock.boundingBox();
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
+    await page.mouse.down();
     const board = other.getByTestId('board-canvas');
     const box = await board.boundingBox();
     await board.click({ position: { x: box.width / 2 - 311, y: box.height / 2 - 16 } });
     await board.press('ArrowRight');
     await expect.poll(async () => (await scene()).objects[0].x).toBeGreaterThan(-380);
-    await expect(button(page, 'Verrouiller 3 objets')).toHaveCount(0);
-    await expect(button(page, 'Sélectionner 4 objets')).toBeFocused();
+    // L’objet déplacé n’est plus celui de l’appui : le geste s’arrête et la fenêtre reste ouverte.
+    await expect.poll(() => received).toBeGreaterThan(0);
+    await page.mouse.up();
+    await expect(locking(page).getByRole('status')).toHaveText('Le tableau vient de changer. Vérifiez le nombre d’objets, puis recommencez.');
+    await expect(lock).toBeEnabled();
+    await lock.focus();
     await page.keyboard.press('Delete');
     expect((await scene()).objects).toHaveLength(4);
     expect(commands).toHaveLength(0);
   } finally { await context.close(); }
 });
 
-test('un lot trop grand reste entier et le filtre peut le réduire sur téléphone', async ({ page }) => {
+test('un grand tableau se verrouille en entier et le filtre peut le réduire sur téléphone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const { commands } = await start(page, [...Array(31).fill('sticky'), 'text', 'text']);
-  await expect(button(page, 'Sélectionner 33 objets')).toBeDisabled();
-  await expect(page.getByText(/32 objets maximum/)).toBeVisible();
-  await option(page, 'Post-it').uncheck();
-  await button(page, 'Sélectionner 2 objets').click();
+  const { commands, scene } = await start(page, [...Array(31).fill('sticky'), 'text', 'text', 'frame']);
+  const locked = async () => (await scene()).objects.filter(item => item.locked).length;
+  await expect(button(page, 'Verrouiller 33 objets')).toBeEnabled();
+  await chooseLockTypes(locking(page), ['Textes']);
   await expect(button(page, 'Verrouiller 2 objets')).toBeVisible();
   await option(page, 'Post-it').check();
   await expect(button(page, 'Verrouiller 2 objets')).toHaveCount(0);
   expect(commands).toHaveLength(0);
+  expect(await locked()).toBe(1);
+  await locking(page).getByRole('radio', { name: 'Tous les objets du tableau', exact: true }).check();
+  await button(page, 'Verrouiller 33 objets').click();
+  await expect.poll(locked).toBe(34);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(locked).toBe(1);
 });
 
-test('un serveur sans la capacité de sélection conserve les outils habituels', async ({ page }) => {
-  await start(page, ['text', 'rect'], { legacy: true });
-  await expect(button(page, /^(Sélectionner|Verrouiller|Déverrouiller) \d+ objets?$/u)).toHaveCount(0);
+test('un serveur sans la capacité de sélection verrouille par les écritures habituelles', async ({ page }) => {
+  const { commands, scene } = await start(page, ['text', 'rect'], { legacy: true, lockedIndex: -1 });
+  await button(page, 'Verrouiller 2 objets').click();
+  await expect.poll(async () => (await scene()).objects.map(item => item.locked)).toEqual([true, true]);
+  expect(commands).toHaveLength(0);
 });
 
-test('un verrou d’animation empêche de verrouiller les autres objets du lot', async ({ page }) => {
+test('un verrou d’animation reste en place quand le reste du tableau se verrouille, puis se lève avec lui', async ({ page }) => {
   const { id, scene, commands } = await start(page, ['text', 'sticky', 'ellipse'], { lockedIndex: -1 });
   const before = await scene();
   const { user } = await (await page.request.get('/api/auth/me')).json();
@@ -120,23 +141,26 @@ test('un verrou d’animation empêche de verrouiller les autres objets du lot',
   expect((await page.request.put(path, { headers, data: {
     operationId: randomUUID(), draftScope: before.draftScope, expectedGeneration: generation, expectedToken: token, mode: 'facilitator',
   } })).status()).toBe(200);
-  await button(page, 'Sélectionner 3 objets').click();
   await button(page, 'Verrouiller 2 objets').click();
-  await expect(page.getByText('Le propriétaire doit lever le verrou d’animation dans les propriétés de l’objet.', { exact: true })).toBeVisible();
+  await expect.poll(async () => (await scene()).objects.map(item => item.locked)).toEqual([true, true, true]);
   expect(commands).toHaveLength(1);
-  expect((await scene()).objects.map(item => item.locked)).toEqual([false, true, false]);
+  expect(commands[0].items.map(item => item.objectId)).toEqual([before.objects[0].id, before.objects[2].id]);
   expect((await (await page.request.get(path, { headers })).json()).mode).toBe('facilitator');
+  await openFacilitation(page, 'Déverrouiller des objets');
+  await button(page, 'Déverrouiller 3 objets').click();
+  await expect.poll(async () => (await scene()).objects.map(item => item.locked)).toEqual([false, false, false]);
+  expect((await (await page.request.get(path, { headers })).json()).mode).toBe('open');
 });
 
-test('un ajout pendant l’appui demande de sélectionner à nouveau le lot', async ({ page, browser, baseURL }) => {
+test('un ajout pendant l’appui demande de verrouiller à nouveau', async ({ page, browser, baseURL }) => {
   const { id, commands } = await start(page);
   const context = await browser.newContext({ baseURL });
   try {
     const other = await context.newPage();
     const email = await registerByApi(other, 'Ajout en parallèle');
     await grantByApi(page, id, email, 'editor');
-    await join(other, id, { member: true });
-    const select = button(page, 'Sélectionner 4 objets');
+    await join(other, id, { owner: false });
+      const select = button(page, 'Verrouiller 3 objets');
     await select.scrollIntoViewIfNeeded();
     const box = await select.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -144,10 +168,9 @@ test('un ajout pendant l’appui demande de sélectionner à nouveau le lot', as
     await other.getByTestId('board-canvas').dblclick({ position: { x: 140, y: 170 } });
     await expect(other.getByTestId('canvas-text-editor')).toBeFocused();
     await other.keyboard.press('Escape');
-    await expect(button(page, 'Sélectionner 5 objets')).toBeVisible();
+    await expect(button(page, 'Verrouiller 4 objets')).toBeVisible();
     await page.mouse.up();
-    await expect(button(page, 'Sélectionner 5 objets')).toBeEnabled();
-    await expect(button(page, 'Verrouiller 4 objets')).toHaveCount(0);
+    await expect(button(page, 'Verrouiller 4 objets')).toBeEnabled();
     expect(commands).toHaveLength(0);
   } finally { await context.close(); }
 });
@@ -160,9 +183,8 @@ test('la création reçue avant le prochain dessin empêche de verrouiller un lo
     const other = await peer.newPage();
     const email = await registerByApi(other, 'Ajout pendant la confirmation');
     await grantByApi(page, id, email, 'editor');
-    await join(other, id, { member: true });
-    await button(page, 'Sélectionner 4 objets').click();
-    const lock = button(page, 'Verrouiller 4 objets');
+    await join(other, id, { owner: false });
+      const lock = button(page, 'Verrouiller 4 objets');
     await lock.scrollIntoViewIfNeeded();
     const box = await lock.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -188,7 +210,7 @@ test('la création reçue avant le prochain dessin empêche de verrouiller un lo
       await received;
       await page.mouse.up();
     } finally { await page.evaluate(() => window.resumeWorkshopPainting()); }
-    await expect(button(page, 'Sélectionner 5 objets')).toBeEnabled();
+    await expect(button(page, 'Verrouiller 5 objets')).toBeEnabled();
     expect(commands).toHaveLength(0);
     expect((await scene()).objects.filter(item => item.locked)).toHaveLength(0);
   } finally { await peer.close(); }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseLockTypes, grantByApi, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const palette = page => page.getByRole('group', { name: 'Prolonger la liaison', exact: true });
@@ -358,10 +358,8 @@ async function undoLockAndPair(page) {
   await button(palette(page), 'Rectangle').click();
   const [, , target, connector] = await read(2);
   expect(connector).toMatchObject({ type: 'connector', fromId: note.id, toId: target.id });
-  await openFacilitation(page, 'Verrouillage');
-  await page.getByRole('group', { name: 'Objets à sélectionner', exact: true })
-    .getByRole('checkbox', { name: 'Post-it', exact: true }).uncheck();
-  await button(page, 'Sélectionner 2 objets').click();
+  await openFacilitation(page, 'Verrouiller des objets');
+  await chooseLockTypes(page.getByRole('dialog', { name: 'Verrouiller des objets', exact: true }), ['Textes', 'Formes']);
   await button(page, 'Verrouiller 2 objets').click();
   expect(await read(4)).toEqual([note, { ...paragraph, locked: true }, { ...target, locked: true }, connector]);
   const undo = button(page, 'Annuler (Ctrl+Z)');

@@ -16,7 +16,7 @@
   box-shadow: 0 1px 3px #1a28354a, 0 10px 24px #1a283533;
   font-size: 13px;
   font-weight: 650;
-  pointer-events: none;
+  white-space: nowrap;
 }
 
 .workshop-live-timer time {
@@ -27,6 +27,31 @@
 .workshop-live-timer[data-finished="true"] {
   background: #b93545;
   color: #fff;
+}
+
+.workshop-live-timer[data-finished="true"] > svg:first-child { animation: workshop-timer-shake .5s ease-in-out 4; }
+
+.workshop-live-timer__open {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.workshop-live-timer__open:hover, .workshop-live-timer[data-open] .workshop-live-timer__open { background: #ffffff1f; }
+.workshop-live-timer__open:focus-visible { outline: 3px solid var(--selection); outline-offset: 2px; }
+
+@keyframes workshop-timer-shake {
+  0%, 100% { rotate: 0deg; }
+  25% { rotate: -16deg; }
+  75% { rotate: 16deg; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workshop-live-timer[data-finished="true"] > svg:first-child { animation: none; }
 }
 
 .is-presenting .workshop-live-timer { top: max(16px, env(safe-area-inset-top, 0px)); left: 16px; translate: none; }
