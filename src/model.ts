@@ -698,6 +698,8 @@ export interface CanvasProps {
   onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize' | { keyboardShapeResize: BoardObject }) => boolean | void;
   getStickySizeForDoubleClick?: () => StickyGeometry | undefined;
   canReuseStickyPaper?: () => boolean;
+  /** Un invité pose ses post-it au-dessus d’une zone en grille, sans entrer dans son rangement. */
+  freeNotesOverGrids?: boolean;
   stickyResizeRevision?: number;
   textResizeRevision?: number;
   textResizeBusy?: boolean;

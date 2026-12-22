@@ -3508,7 +3508,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     previousObjects.current = next;
     const activeEdit = editing.current;
     if (activeEdit && !activeEdit.connectorLabel && (lineObject(activeEdit.object) || activeEdit.object.type === 'card')
-      && !hasEditableTextTarget(activeEdit.object)) stopEditing(false);
+      && !hasEditableTextTarget(activeEdit.object)) {
+      if (activeEdit.value !== (activeEdit.object.text ?? '')) props.onDraftKept?.(activeEdit.value);
+      stopEditing(false);
+    }
     if (props.objects.length && !initialViewEstablished.current && dimensions.current.width) {
       initialViewEstablished.current = true;
       const command = current.current.cameraCommand;
@@ -4705,12 +4708,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function gridAreaAt(point: Vector) {
+    const { notePermissions, freeNotesOverGrids = Boolean(notePermissions) } = current.current;
     const objects = orderedObjects.current;
     for (let index = objects.length - 1; index >= 0; index -= 1) {
       const object = objects[index];
       // A visitor can only create a free note. Never preview or request membership in a grid.
       if (isGridArea(object) && contains(bounds(object), point)) {
-        return current.current.notePermissions && !object.locked ? undefined : object;
+        return freeNotesOverGrids && !object.locked ? undefined : object;
       }
     }
   }

@@ -1,5 +1,5 @@
 import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, DoorOpen, Ellipsis, Expand, Frame, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
-  Pencil, Redo2, Scissors, StickyNote, Trash2, Type, Undo2, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
+  Pencil, Redo2, Scissors, Spline, StickyNote, Trash2, Type, Undo2, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { isWorkshopShapeTool } from '../../server/workshop-tools.mjs';
@@ -22,6 +22,7 @@ import { visitorVoting } from '../facilitation/voting-api';
 import VotingBar from '../facilitation/VotingBar';
 import { readGridPreferences, visibleGridSpacing } from '../grid-settings';
 import type { BoardObject, CameraCommand, CanvasContextRequest, CanvasPlacementSurface, Point, ShapeKind, Tool } from '../model';
+import { visitorConnectorObject } from '../visitor-connector';
 import { shapeOptions } from '../shape-options';
 import { defaultStickyDimensions } from '../sticky-appearance';
 import ObjectBar, { BarGroup } from '../object-bar/ObjectBar';
@@ -34,6 +35,7 @@ import { visitorView } from './scene';
 import type { VisitorEditing } from './use-visitor-edits';
 import { useVisitorGestures } from './use-visitor-gestures';
 import type { VisitorVisit } from './use-visitor-visit';
+import VisitorLinkDialog, { canBeLinked } from './VisitorLinkDialog';
 import VisitorNameDialog from './VisitorNameDialog';
 import VisitorObjectBar from './VisitorObjectBar';
 import VisitorReader, { isReadable, readingLabels } from './VisitorReader';
@@ -97,6 +99,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const [barMenu, setBarMenu] = useState<{ id: 'help' | 'visitor' | 'more'; anchor: HTMLButtonElement }>();
   const [context, setContext] = useState<CanvasContextRequest & { anchor?: HTMLButtonElement }>();
   const [dialog, setDialog] = useState<Dialog>();
+  const [linkFrom, setLinkFrom] = useState<BoardObject>();
   const [reader, setReader] = useState<{ id: string; trigger: HTMLElement | null }>();
   const [commentTarget, setCommentTarget] = useState<VisitorCommentTarget>();
   const [touch, setTouch] = useState(false);
@@ -225,10 +228,12 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
 
   function objectActions(): BoardContextAction[] {
     const connectorLine = selected && isConnectionLine(selected) && writable;
+    const linkable = selected && writable && tools?.shapes && canBeLinked(selected) ? selected : undefined;
     return [
       ...(isReadable(selected) ? [{ group: 'Contenu', label: readingLabels[selected.type].open, icon: <BookOpen size={16}/>,
         run: () => read(selected, canvasArea.current?.querySelector('canvas[tabindex="0"]') ?? null) }] : []),
       ...(commentable ? [{ group: 'Contenu', label: 'Commenter la note', icon: <MessageSquare size={16}/>, run: () => { setReader(undefined); setCommentTarget(commentable); } }] : []),
+      ...(linkable ? [{ group: 'Contenu', label: 'Relier à un autre objet', icon: <Spline size={16}/>, run: () => setLinkFrom(linkable) }] : []),
       ...(connectorLine ? [{ group: 'Contenu', label: 'Modifier le libellé', icon: <Type size={16}/>, run: () => setLabelRequest({ object: selected }) }] : []),
       ...(writable ? [
         { group: 'Ordre', label: 'Mettre au premier plan', icon: <Layers size={16}/>, shortcut: 'Control+] Meta+]', run: () => gestures.arrangeSelection('front') },
@@ -272,7 +277,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   useLayoutEffect(() => {
     shortcut.current = event => {
       const { key, code, altKey, shiftKey, repeat, target } = event;
-      if (event.defaultPrevented || event.isComposing || dialog || opened || inDialog(target) || editsField(target)) return;
+      if (event.defaultPrevented || event.isComposing || dialog || linkFrom || opened || inDialog(target) || editsField(target)) return;
       const act = (run?: () => unknown, once = true) => {
         event.preventDefault();
         if (!repeat || !once) run?.();
@@ -337,7 +342,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   useLayoutEffect(() => {
     clipboard.current = event => {
       const { target, clipboardData: data } = event;
-      if (!data || !canEdit || dialog || opened || inDialog(target) || editsField(target) || blocksCanvasShortcuts(target)) return;
+      if (!data || !canEdit || dialog || linkFrom || opened || inDialog(target) || editsField(target) || blocksCanvasShortcuts(target)) return;
       const area = canvasArea.current?.getBoundingClientRect();
       const handled = event.type === 'paste' ? gestures.paste(data, viewCenter.current, { x: area ? area.left + area.width / 2 : 8, y: area ? area.top + area.height / 2 : 8 })
         : window.getSelection()?.isCollapsed !== false && gestures.copy(data, event.type === 'cut');
@@ -427,6 +432,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           voting={voting.joined && voting.round ? { press: voting.press, accepts: object => acceptsVote(voting.round!, object) } : undefined} voteMarks={voteMarks}
           workshopCreation={{ drawing: tools?.drawing ?? false, shapes: tools?.shapes ?? false, allows: allowed }}
           brushPresets={brushes} assistedDrawing={assistedDrawing} areaBatches={canEdit}
+          getStickySizeForDoubleClick={gestures.stickySize} canReuseStickyPaper={() => canEdit} freeNotesOverGrids
           stickyResizeRevision={canEdit ? snapshot.revision : undefined} textResizeRevision={canEdit ? snapshot.revision : undefined}
           onSelection={setSelectedIds} onToolChange={next => { if (allowed(next)) setTool(next); }}
           onOperation={gestures.operation} onOperations={gestures.operations} onEraseStrokes={gestures.erase} onDeleteSelection={() => gestures.remove()}
@@ -515,6 +521,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     {opened && isReadable(opened) && <VisitorReader key={opened.id} object={opened} trigger={reader.trigger} close={() => setReader(undefined)}/>}
     {gestures.areaRemoval && <AreaRemovalDialog {...gestures.areaRemoval} onClose={() => { gestures.cancelRemoval(); focusCanvas(); }}
       onRemove={content => { gestures.remove(selection, content); focusCanvas(); }}/>}
+    {linkFrom && canEdit && <VisitorLinkDialog from={linkFrom} objects={editing.objects.filter(object => editing.editable.has(object.id) && canBeLinked(object))}
+      connect={to => { gestures.create([{ ...visitorConnectorObject(crypto.randomUUID(), linkFrom, { x: 0, y: 0 }, to), ...connector.style }]); }}
+      close={() => { setLinkFrom(undefined); focusCanvas(); }}/>}
     {dialog === 'shortcuts' && <VisitorShortcuts tools={tools} close={() => setDialog(undefined)}/>}
     {dialog === 'name' && <VisitorNameDialog identity={identity} rename={rename} close={() => setDialog(undefined)}/>}
   </div>;

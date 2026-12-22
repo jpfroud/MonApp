@@ -26,7 +26,7 @@ import { AlignControl, TextControls } from '../object-bar/TextControls';
 import { stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions } from '../sticky-appearance';
 import { stickyTagKey } from '../sticky-tags';
 import { layoutTable, tableRange } from '../table-style';
-import type { VisitorPatch } from './edits';
+import { visitorEditLimit, type VisitorPatch } from './edits';
 import type { VisitorEditing } from './use-visitor-edits';
 import type { VisitorGestures } from './use-visitor-gestures';
 
@@ -63,11 +63,25 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
   report: (message: string) => void;
 }) {
   const object = selection[0];
+  const editsOf = (patchOf: (object: BoardObject) => VisitorPatch | undefined, targets: readonly BoardObject[]) => targets.flatMap(target => {
+    const patch = patchOf(target);
+    return patch && Object.keys(patch).length ? [{ id: crypto.randomUUID(), kind: 'update' as const, objectId: target.id, patch }] : [];
+  });
   const change = (patchOf: (object: BoardObject) => VisitorPatch | undefined, targets = selection) => {
-    editing.submit(targets.flatMap(target => {
-      const patch = patchOf(target);
-      return patch && Object.keys(patch).length ? [{ id: crypto.randomUUID(), kind: 'update' as const, objectId: target.id, patch }] : [];
-    }));
+    const edits = editsOf(patchOf, targets);
+    const { w, h } = targets.length === 1 && targets[0].type === 'sticky' && edits[0]?.patch || {};
+    editing.submit(edits, w !== undefined && h !== undefined ? { accept: () => gestures.rememberSize({ w, h }) } : undefined);
+  };
+  /** La liste se recalcule sur la version du serveur : une étiquette posée au même moment par quelqu’un d’autre reste. */
+  const changeTags = (tagsOf: (note: BoardObject) => string[] | undefined, targets = selection) => {
+    for (let index = 0; index < targets.length; index += visitorEditLimit) {
+      const ids = new Set(targets.slice(index, index + visitorEditLimit).map(({ id }) => id));
+      const edits = (current: readonly BoardObject[]) => editsOf(note => {
+        const next = tagsOf(note);
+        return next && { tags: next };
+      }, current.filter(({ id }) => ids.has(id)));
+      editing.submit(edits(targets), { rebase: edits });
+    }
   };
   const update = (patch: VisitorPatch) => change(() => patch);
   const ink = (target: BoardObject) => labelInkAppearance(target, boardBackgrounds[background]);
@@ -99,15 +113,16 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
       <TagPicker notes={[...selection]} available={() => [...tags]} pending={false} error={undefined} open={() => {}} close={() => {}}
         change={(name, remove, accept) => {
           const key = stickyTagKey(name);
-          change(note => tagged(note, key) !== true && remove ? undefined
-            : { tags: [...(note.tags ?? []).filter(tag => stickyTagKey(tag) !== key), ...(remove ? [] : [name])] });
+          changeTags(note => Boolean(tagged(note, key)) !== remove ? undefined
+            : [...(note.tags ?? []).filter(tag => stickyTagKey(tag) !== key), ...(remove ? [] : [name])]);
           accept?.();
           return true;
         }}
         changeEverywhere={(name, next, accept) => {
           const key = stickyTagKey(name);
-          change(target => ({ tags: [...new Map((target.tags ?? []).flatMap(tag => stickyTagKey(tag) !== key ? [tag] : next === null ? [] : [next])
-            .map(tag => [stickyTagKey(tag), tag])).values()] }), objects.filter(target => target.type === 'sticky' && editing.editable.has(target.id) && tagged(target, key)));
+          changeTags(target => tagged(target, key) ? [...new Map((target.tags ?? []).flatMap(tag => stickyTagKey(tag) !== key ? [tag] : next === null ? [] : [next])
+            .map(tag => [stickyTagKey(tag), tag])).values()] : undefined,
+            objects.filter(target => target.type === 'sticky' && editing.editable.has(target.id) && tagged(target, key)));
           accept();
           return true;
         }}/>

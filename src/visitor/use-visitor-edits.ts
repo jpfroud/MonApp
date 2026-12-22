@@ -22,6 +22,8 @@ interface Entry {
   /** Figée au premier envoi : une reprise après une réponse perdue renvoie exactement la même demande. */
   request?: object;
   receipt?: VisitorEditReceipt;
+  /** Appelée quand le serveur a enregistré le geste. */
+  accept?: () => void;
   attempts: number;
   rereads: number;
   settle?: (result: CanvasRichTextResult) => void;
@@ -145,6 +147,13 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
           setNotice({ text: rebased });
           return drainRef.current();
         }
+        if (!rebased.length) {
+          // Quelqu’un a déjà obtenu le résultat demandé : il n’y a rien à enregistrer.
+          state.entries = state.entries.filter(item => item !== entry);
+          entry.settle?.(true);
+          publish();
+          return drainRef.current();
+        }
         entry.edits = rebased;
         const built = visitorEditOperations(entry.edits, base, ids);
         if ('unavailable' in built) {
@@ -169,6 +178,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
       const receipt = await visitorRequest<VisitorEditReceipt>('/notes', 'POST', entry.request, controller.signal, board.linkId, entry.scope);
       if (!state.entries.includes(entry)) return;
       entry.receipt = receipt;
+      entry.accept?.();
       state.receiptHeads = { revision: receipt.revision, heads: receipt.history };
       entry.settle?.(true);
       entry.settle = undefined;
@@ -268,7 +278,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
 
   const sceneRef = useRef(scene);
   useLayoutEffect(() => { sceneRef.current = scene; });
-  const enqueue = useCallback((kind: EntryKind, edits: VisitorEdit[], extra: Pick<Entry, 'settle' | 'rebase' | 'draft'> = {}) => {
+  const enqueue = useCallback((kind: EntryKind, edits: VisitorEdit[], extra: Pick<Entry, 'settle' | 'rebase' | 'draft' | 'accept'> = {}) => {
     const { snapshot: board, connection: peer } = live.current;
     if (!board?.contribution?.edits?.writable || !peer?.writable || peer.linkId !== board.linkId) return false;
     runtime.current.entries.push({ id: crypto.randomUUID(), kind, scope: peer.scope,
@@ -279,7 +289,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     return true;
   }, [publish]);
 
-  const submit = useCallback((edits: readonly VisitorEdit[], { whole = false, ...extra }: Pick<Entry, 'rebase' | 'draft'> & { whole?: boolean } = {}) => {
+  const submit = useCallback((edits: readonly VisitorEdit[], { whole = false, ...extra }: Pick<Entry, 'rebase' | 'draft' | 'accept'> & { whole?: boolean } = {}) => {
     const texts = new Map(sceneRef.current.objects.map(({ id, text }) => [id, text ?? null]));
     const merged = new Map<string, VisitorEdit>();
     for (const edit of edits) {

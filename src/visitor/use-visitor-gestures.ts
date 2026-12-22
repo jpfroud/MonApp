@@ -41,6 +41,8 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
   const [externalPaste, setExternalPaste] = useState<{ plan: ExternalBoardPaste; point: Point; anchor: Point }>();
   const [openedCells, setOpenedCells] = useState<TableCellSelection | null>(null);
   const [reading, setReading] = useState(false);
+  /** Dernière taille de post-it enregistrée pendant la visite : le prochain post-it la reprend, comme pour un membre. */
+  const confirmedSize = useRef<Pick<BoardObject, 'w' | 'h'>>(undefined);
   const cells = openedCells && selection.length === 1 && selection[0].id === openedCells.id ? openedCells : null;
 
   function send(gesture: VisitorGesture) {
@@ -67,9 +69,15 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
     return create([object], object.type === 'text' ? 'type' : undefined);
   }
 
-  function operation(next: BoardOperation) {
-    return next.kind === 'create' ? send(creationGesture(objects, [next.object])) : editing.submit([next]);
+  function rememberSize({ w, h }: Pick<BoardObject, 'w' | 'h'>) {
+    confirmedSize.current = { w, h };
   }
+
+  const operation: CanvasProps['onOperation'] = (next, intent) => {
+    if (next.kind === 'create') return send(creationGesture(objects, [next.object]));
+    const note = intent === 'sticky-resize' && next.kind === 'update' && objects.find(({ id }) => id === next.objectId);
+    return editing.submit([next], note ? { accept: () => rememberSize({ ...note, ...next.patch }) } : undefined);
+  };
 
   function operations(next: BoardOperation[], whole = false) {
     const created = next.flatMap(item => item.kind === 'create' ? [item.object] : []);
@@ -248,7 +256,7 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
   const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells };
   return { create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, canPaste: kept !== undefined,
     pasteKept: (point: Point) => { if (kept) place(kept.objects, kept.formats, point); }, placeCopy, importImages, arrangeSelection, growMindMap, changeTable,
-    duplicate: () => place(withContent(), editing.formats), tableCells, setOpenedCells,
+    duplicate: () => place(withContent(), editing.formats), stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,
     areaRemoval, cancelRemoval: () => setAreaRemoval(undefined), externalPaste, applyExternalPaste, closeExternalPaste: () => setExternalPaste(undefined) };
 }
 export type VisitorGestures = ReturnType<typeof useVisitorGestures>;

@@ -42,7 +42,7 @@ export default function ColorPanel({ value, transparent, automatic, disabled, ch
   disabled?: boolean;
   choose: (value: string) => void;
 }) {
-  const { palette, busy, message, save } = useAccountColorPalette(!disabled);
+  const { available, palette, busy, message, save } = useAccountColorPalette(!disabled);
   const colors = palette?.colors ?? [];
   const [managing, setManaging] = useState(false);
   const [managed, setManaged] = useState<string>();
@@ -95,12 +95,12 @@ export default function ColorPanel({ value, transparent, automatic, disabled, ch
       <button type="button" aria-pressed={automatic.active} disabled={disabled} onClick={automatic.choose}>
         <span className="color-swatch color-swatch--auto" aria-hidden="true">A</span>{automatic.label}</button>
     </div>}
-    <div className="color-panel__own" role="group" aria-label="Mes couleurs">
+    <div className="color-panel__own" role="group" aria-label={available ? 'Mes couleurs' : 'Autre couleur'}>
       <div className="color-panel__heading">
-        <strong>Mes couleurs</strong>
+        <strong>{available ? 'Mes couleurs' : 'Autre couleur'}</strong>
         {colors.length > 0 && <button type="button" aria-label="Gérer mes couleurs" title="Modifier ou retirer une couleur" aria-pressed={managing}
           disabled={disabled || busy} onClick={() => { setManaging(current => !current); setManaged(undefined); }}><Pencil size={14} aria-hidden="true"/></button>}
-        <button ref={add} type="button" aria-label="Couleur personnalisée" title={full ? 'Choisir une autre couleur' : 'Ajouter à mes couleurs'}
+        <button ref={add} type="button" aria-label="Couleur personnalisée" title={full || !available ? 'Choisir une autre couleur' : 'Ajouter à mes couleurs'}
           disabled={disabled} onClick={() => setEditing({})}><Plus size={16} aria-hidden="true"/></button>
       </div>
       {colors.length > 0 && <div className="color-panel__grid" onKeyDown={navigateChoiceGrid}>

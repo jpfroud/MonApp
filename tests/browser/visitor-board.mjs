@@ -5,6 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect } from '@playwright/test';
+import { WebSocket } from 'ws';
 import { temporaryDatabase } from '../product/support.mjs';
 import { registerByApi } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
@@ -19,6 +20,8 @@ export const visitorNotesPath = '/api/visitors/notes';
 export async function visitorBoard(browser, { objects = [], textFormats = [], gridAreas = [], v13Styles = false, name = 'Atelier ouvert', viewport = { width: 1440, height: 900 }, startView = { x: 0, y: 0, zoom: 1 } } = {}) {
   const [key, cert, database] = await Promise.all([readFile(join(visitorCertificates, 'server.key')), readFile(join(visitorCertificates, 'server.pem')), temporaryDatabase()]);
   const contexts = [];
+  const members = [];
+  const retired = [];
   const hooks = { intercept: undefined };
   /** Le serveur traite la prochaine commande d’un invité, mais sa réponse se coupe avant d’arriver. */
   function loseNextReply() {
@@ -52,12 +55,23 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
   const tls = createServer({ key, cert }, (request, response) => {
     if (!hooks.intercept?.(request, response)) app.server.emit('request', request, response);
   });
-  tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+  /** Liaisons en direct des invités, dans l’ordre : couper l’une d’elles simule une panne de réseau. */
+  const liveSockets = [];
+  tls.on('upgrade', (request, socket, head) => {
+    if (request.url.startsWith('/api/visitors/live')) liveSockets.push(socket);
+    app.server.emit('upgrade', request, socket, head);
+  });
   const listening = once(tls, 'listening');
   tls.listen(0, '127.0.0.1');
   await listening;
   const origin = `https://127.0.0.1:${tls.address().port}`;
   app = makeVisitorApp(origin, database.path, { v13Styles });
+  /** Une autre version du serveur prend le relais sur les mêmes données, avec d’autres réglages. */
+  function switchServer(options) {
+    const previous = app;
+    app = makeVisitorApp(origin, database.path, options);
+    retired.push(previous.close());
+  }
 
   async function open(options = {}) {
     const context = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', viewport, ...options });
@@ -65,9 +79,10 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
     return context.newPage();
   }
   async function close() {
+    for (const socket of members) socket.terminate();
     await Promise.all(contexts.map(context => context.close()));
     tls.closeAllConnections();
-    await Promise.all([new Promise(resolve => tls.close(resolve)), app.close()]);
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app.close(), ...retired]);
     await database.close();
   }
 
@@ -106,8 +121,34 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
     const { token, link: { id } } = await response.json();
     return { id, address: `/visiteur#visiteur=${token}${options.role === 'read' ? '' : '&contribution=1'}` };
   }
+  /** Une personne membre qui écrit au moment voulu, sans page à piloter : `write(objectId, patch)`, `erase`, `restore`. */
+  async function member() {
+    const cookie = (await owner.context().cookies(origin)).map(({ name, value }) => `${name}=${value}`).join('; ');
+    const socket = new WebSocket(`${origin.replace('https', 'wss')}${boardPath}/live?account=${user.id}`, {
+      headers: { Cookie: cookie, Origin: origin }, rejectUnauthorized: false });
+    members.push(socket);
+    const answers = new Map();
+    const { draftScope } = await new Promise((resolve, reject) => {
+      socket.on('error', reject);
+      socket.on('message', raw => {
+        const message = JSON.parse(raw.toString());
+        if (message.type === 'snapshot') resolve(message);
+        // L’auteur relit sa propre opération dans la diffusion, seule ou dans un lot.
+        for (const { op } of message.type === 'ops' ? message.operations : [message]) answers.get(op?.id ?? message.opId)?.(message);
+      });
+    });
+    const send = operation => new Promise((resolve, reject) => {
+      const id = newId();
+      answers.set(id, answer => answer.type === 'error' ? reject(new Error(answer.code)) : resolve(answer));
+      socket.send(JSON.stringify({ type: 'op', draftScope, op: { id, ...operation } }));
+    });
+    const erase = objectId => send({ kind: 'delete', objectId });
+    return { write: (objectId, patch) => send({ kind: 'update', objectId, patch }), create: object => send({ kind: 'create', object }), erase,
+      /** Même identifiant, nouvel objet : ce que laisse une suppression annulée. */
+      async replace(object) { await erase(object.id); await send({ kind: 'create', object }); } };
+  }
   const revoke = linkId => owner.request.delete(`${boardPath}/visitor-link/${linkId}`, { headers });
-  return { origin, hooks, loseNextReply, holdNextWrite, owner, headers, boardId, boardPath, open, close, scene, savedLabel, link, revoke, watchWrites };
+  return { origin, hooks, liveSockets, loseNextReply, holdNextWrite, switchServer, member, owner, headers, boardId, boardPath, open, close, scene, savedLabel, link, revoke, watchWrites };
 }
 
 /** Un téléphone tactile : la page des invités y reprend les barres compactes des membres. */
@@ -137,12 +178,12 @@ export async function canvasStage(page) {
     click: (x, y, options) => page.mouse.click(at(x, y).x, at(x, y).y, options),
     dblclick: (x, y) => page.mouse.dblclick(at(x, y).x, at(x, y).y),
     async drag(from, to) { await grab(from, to); await page.mouse.up(); },
-    /** Couleur réellement peinte à un point du tableau. */
+    /** Couleur réellement peinte à un point du tableau, ou 0 entre deux dessins. */
     painted: (x, y) => canvas.evaluate((element, point) => {
       const { width, height } = element.getBoundingClientRect();
-      const [r, g, b] = element.getContext('2d').getImageData(Math.floor((width / 2 + point.x) * element.width / width),
+      const [r, g, b, alpha] = element.getContext('2d').getImageData(Math.floor((width / 2 + point.x) * element.width / width),
         Math.floor((height / 2 + point.y) * element.height / height), 1, 1).data;
-      return '#' + [r, g, b].map(channel => channel.toString(16).padStart(2, '0')).join('');
+      return alpha && '#' + [r, g, b].map(channel => channel.toString(16).padStart(2, '0')).join('');
     }, { x, y }) };
 }
 
