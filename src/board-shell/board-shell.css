@@ -173,6 +173,9 @@
 .tool-button:is([aria-pressed='true'], [data-open]):enabled { background: var(--selection); color: #fff; }
 .tool-button:focus-visible { outline-color: #a5c4ff; outline-offset: -2px; }
 .tool-button:disabled { opacity: .4; }
+.tool-button[data-draggable] { touch-action: none; user-select: none; }
+.tool-button[data-draggable]:active { cursor: grabbing; }
+.tool-button[data-draggable]:active::after { display: none; }
 .tool-panel-host { display: flex; min-height: 0; max-height: calc(100% - var(--tool-panel-top, 0px)); align-self: flex-start; margin-top: var(--tool-panel-top, 0px); pointer-events: none; }
 .tool-panel-host:empty { display: none; }
 
@@ -252,7 +255,8 @@
 .canvas-empty h2 { color: #34495a; font-size: 22px; letter-spacing: -.03em; }
 .canvas-empty p { font-size: 14px; text-wrap: balance; }
 .canvas-area[data-dark='true'] .canvas-empty, .canvas-area[data-dark='true'] .canvas-empty h2 { color: #e2e9f2; }
-.canvas-area:has(> .placement-preview, .monapp-canvas .placement-preview) .canvas-empty { visibility: hidden; }
+/* Pendant un glisser, rien ne cache l’endroit où l’objet va se poser. */
+.canvas-area:has(> .placement-preview, .monapp-canvas .placement-preview) :is(.canvas-empty, .monapp-canvas__selection-toolbar) { visibility: hidden; }
 
 /* Mode concentration : le logo, les outils et le bouton de sortie restent. */
 .is-canvas-only :is(.board-actions, .board-presence, .side-panel-column, .board-identity > :not(.home-mark), .board-navigation > :not(.focus-mode-button), .board-fit),
@@ -281,7 +285,7 @@
 
 /* Petits écrans : les outils passent en bas, leurs panneaux au-dessus. */
 @media (max-width: 839px) {
-  .board-app { --shell-gap: 8px; --shell-bar: 46px; --board-side-panel-width: min(360px, calc(100vw - 16px)); }
+  .board-app { --shell-gap: 8px; --shell-bar: 46px; --tool-size: 44px; --board-side-panel-width: min(360px, calc(100vw - 16px)); }
   .board-header { gap: 6px; }
   .board-title button { max-width: 26vw; }
   .board-title:not(:has(button)) { max-width: 30vw; }
@@ -303,7 +307,6 @@
   .side-panel-column { inset: var(--shell-top) var(--shell-gap) var(--shell-gap); z-index: 6; justify-content: flex-end; }
 }
 @media (max-width: 420px) {
-  .board-app { --tool-size: 38px; }
   .board-identity:has(.board-access-mode) { gap: 0; }
   .board-identity:has(.board-access-mode) .board-title { min-width: 0; max-width: 20vw; padding-inline: 6px 0; }
   .board-identity:has(.board-access-mode) .connection-status { flex: none; }
