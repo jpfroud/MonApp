@@ -63,7 +63,7 @@ function publicSequence(boardId, frames) {
   return { version, frames: frames.map(({ id, omitted }) => ({ id, omitted })) };
 }
 
-export function createPresentationSequences(db, { requireBoard, requireWriteBoard, transaction }) {
+export function createPresentationSequences(db, { requireBoard, requireWriteBoard, canFacilitate, transaction }) {
   const liveFrames = `FROM board_objects
     WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame'
     ORDER BY created_revision, id LIMIT ${frameLimit + 1}`;
@@ -154,7 +154,9 @@ export function createPresentationSequences(db, { requireBoard, requireWriteBoar
     },
     set(boardId, userId, { expectedVersion, draftScope, frames }, principal) {
       return transaction(() => {
-        requireWriteBoard(boardId, userId, draftScope, principal);
+        if (!canFacilitate(requireWriteBoard(boardId, userId, draftScope, principal), userId)) {
+          throw new RequestError(403, 'presentation_sequence_facilitator_required', 'Seules les personnes qui animent le tableau changent l’ordre de présentation.');
+        }
         const live = readLiveFrames(boardId);
         const current = publicSequence(boardId, currentFrames(boardId, live));
         if (current.version !== expectedVersion) {

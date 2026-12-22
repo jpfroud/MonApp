@@ -71,7 +71,7 @@ function touchesOutlineTarget(state, operation) {
 }
 
 export function createSharedPresentations({ send, distribute, verifyEditor, editorScope, flushOperations, readDeck, isLiveRootFrame,
-  resolveOutlineTarget = () => null, canReceiveOutlineTarget = () => false },
+  requireFreeView, resolveOutlineTarget = () => null, canReceiveOutlineTarget = () => false },
   { now = () => performance.now() } = {}) {
   function verifyCommentAuthority(state) {
     if (!commentsAvailable(state)) return true;
@@ -292,6 +292,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     if (current) throw new RequestError(409, 'shared_presentation_active', 'Une présentation est déjà en cours sur ce tableau.');
     if (room.privateRoundActive) throw new RequestError(409, 'shared_presentation_private', 'La présentation est suspendue pendant l’atelier privé.');
     if (room.breakoutSession) throw new RequestError(409, 'shared_presentation_breakout_active', 'Terminez les groupes d’atelier avant de lancer la présentation commune.');
+    requireFreeView(client);
     if (!room.sharedPresentationBudget || time - room.sharedPresentationBudget.since >= 1_000) {
       room.sharedPresentationBudget = { since: time, attempts: 0 };
     }

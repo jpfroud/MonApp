@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { packPrivateNote, privateNoteStyleInput, privateNoteText, unpackPrivateNote } from '../../server/private-note-style.mjs';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
 const plain = { w: 160, h: 160, color: '#fff1a5', round: false };
 const secret = 'Réorganiser l’accueil des visiteurs';
@@ -23,6 +23,7 @@ async function fixture(t) {
   }
   return {
     database, owner, author, editor, viewer, path, boardId: board.id, send,
+    animate: person => designate(app.url, board.id, owner, person),
     round: (user, body) => send(user, `${path}/private-workshop`, body ? 'POST' : 'GET', body),
     async listen(user) {
       const live = connectBoard(app.url, board.id, user.cookie);
@@ -67,6 +68,7 @@ test('the style envelope is invisible, compact, impossible to type and safe to m
 test('nobody else receives the text, the style or the author of a private note before the reveal', { timeout: 20_000 }, async t => {
   const f = await fixture(t);
   const others = [f.owner, f.editor, f.viewer];
+  await f.animate(f.author);
   const watched = await Promise.all(others.map(f.listen));
   const mine = await f.listen(f.author);
   // Avant la manche : un curseur, une vue et un laser ordinaires circulent.
@@ -265,6 +267,7 @@ test('the private mode waits for the end of a vote, as a vote waits for the end 
   const vote = body => f.send(f.owner, `${f.path}/voting`, 'POST', body, { 'X-MonApp-Account': f.owner.id });
   const session = { action: 'start', id: randomUUID(), name: 'Priorités', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null };
   assert.equal((await vote(session)).status, 200);
+  await f.animate(f.editor);
   const refused = await f.round(f.editor, start());
   assert.deepEqual([refused.status, refused.data.code], [409, 'private_voting_open']);
   assert.equal((await f.round(f.owner)).data.round, null);

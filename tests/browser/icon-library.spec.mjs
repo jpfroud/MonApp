@@ -218,7 +218,7 @@ test('Entrée pose une seule fois la première icône dès qu’elle arrive, jam
   } finally { await context.close(); }
 });
 
-test('quand l’animateur retire les images, une icône du panneau encore ouvert ne se pose pas et la page dit pourquoi', async ({ browser, baseURL, page }) => {
+test('quand l’animateur retire les images, le panneau des icônes encore ouvert se ferme et la page dit pourquoi', async ({ browser, baseURL, page }) => {
   const context = await browser.newContext({ baseURL });
   try {
     const editor = await context.newPage();
@@ -234,7 +234,7 @@ test('quand l’animateur retire les images, une icône du panneau encore ouvert
       data: { draftScope: (await scene()).draftScope, expectedVersion: 0, active: true, images: false, drawing: true } });
     expect(limited.status()).toBe(200);
     await expect(button(editor, 'Icônes')).toHaveCount(0);
-    await button(grid(editor, 'Courantes'), 'Étoile').click();
+    await expect(grid(editor, 'Courantes')).toHaveCount(0);
     await expect(editor.getByText('L’animateur a retiré cet outil pendant l’atelier.', { exact: true })).toBeVisible();
     expect((await scene()).objects).toEqual([]);
   } finally { await context.close(); }

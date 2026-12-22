@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
-import { createBoardByApi, grantByApi, openFacilitation, registerByApi, setCanvasWheelMode } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, openWorkshopEntry, registerByApi, setCanvasWheelMode } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const results = panel => panel.getByRole('region', { name: 'Résultats de l’activité', exact: true });
@@ -9,10 +9,10 @@ const publication = panel => panel.getByRole('group', { name: 'Publication des r
 
 test.use({ serviceWorkers: 'block' });
 
-async function openActivities(view, boardId) {
+async function openActivities(view, boardId, open = openFacilitation) {
   await view.goto(`/?board=${boardId}`);
   await expect(view.locator('#connection-status')).toContainText('En direct');
-  await openFacilitation(view, 'Activités');
+  await open(view, 'Activités');
   return view.getByRole('region', { name: 'Activités', exact: true });
 }
 
@@ -70,7 +70,7 @@ test('a facilitator publishes a closed rating as a grid and as notes for board r
     const boardPath = `/api/boards/${boardId}`;
     const activityPath = `${boardPath}/activities`;
     const prompt = 'Le prochain jalon est-il assez clair ?';
-    const [ownerPanel, readerPanel] = await Promise.all([openActivities(page, boardId), openActivities(reader, boardId)]);
+    const [ownerPanel, readerPanel] = await Promise.all([openActivities(page, boardId), openActivities(reader, boardId, openWorkshopEntry)]);
 
     await button(ownerPanel, 'Créer une activité').click();
     await ownerPanel.getByRole('combobox', { name: 'Type d’activité', exact: true }).selectOption('scale');

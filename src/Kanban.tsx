@@ -59,7 +59,8 @@ export default function Kanban({ objects, members, canEdit, openCard, addCard, u
   members: Member[];
   canEdit: boolean;
   openCard: (id: string) => void;
-  addCard: (status: CardStatus) => void;
+  /** Absent quand l’animation a retiré les cartes. */
+  addCard?: (status: CardStatus) => void;
   update: (id: string, patch: CardUpdate) => boolean;
 }) {
   const [query, setQuery] = useState('');
@@ -156,7 +157,7 @@ export default function Kanban({ objects, members, canEdit, openCard, addCard, u
           {columns[status].length > limits[status] && <button className="text-button" type="button" onClick={() => setLimits(previous => ({ ...previous, [status]: previous[status] + pageSize }))}>Afficher les cartes suivantes</button>}
           {!columns[status].length && <p className="kanban-empty">Aucune carte</p>}
         </div>
-        {canEdit && <button className="button button-secondary" type="button" aria-label={`Ajouter une carte · ${cardStatusLabels[status]}`} onClick={() => addCard(status)}>Ajouter une carte</button>}
+        {canEdit && addCard && <button className="button button-secondary" type="button" aria-label={`Ajouter une carte · ${cardStatusLabels[status]}`} onClick={() => addCard(status)}>Ajouter une carte</button>}
       </section>)}
     </div>
   </div>;
