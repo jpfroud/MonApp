@@ -1,4 +1,12 @@
 # Plan actif et passage de relais
+## 22 décembre 2026 · Lot 06 livré, lots 02 et 07 en cours
+
+**Lot 06 (`725150a`).** Vote anonyme sur les objets, sans changement de schéma ([ADR-0003](../adr/0003-votes-sur-les-objets.md)). Session parente : réglage, barre et résultats regardés à 1440 px, clics rapprochés essayés ; `voting` et `facilitator-lock` rejoués, 23 scénarios réussis.
+
+**Lot 02.** Il reste 24 fichiers au départ de la cinquième sous-session. Passe complète en cours sur `c83e60d`, visiteurs compris.
+
+**Décision du propriétaire, 22 décembre.** Afficher les résultats d’un vote même à un ou deux votants, avec un avertissement (remplace le seuil de trois). Confié à la sous-session du lot 07, avec des clics de vote parfois perdus juste après le lancement : 2 essais sur 16 environ, cause non établie.
+
 ## 22 décembre 2026 · Lot 05 livré, lots 02 et 06 en cours
 
 **Lot 05 (`e2cbfd8`).** Minuteur, verrouillage et outils des participants sous « Animer ». Session parente : menu et minuteur regardés à 1440 px ; `workshop-live-timer`, `workshop-timer-pause`, `workshop-tools`, `workshop-lock-families`, `board` et `facilitator-lock` rejoués, 72 scénarios réussis.
