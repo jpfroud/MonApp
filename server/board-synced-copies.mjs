@@ -214,14 +214,16 @@ export function validateSyncedTableEditText(expectedText, text) {
   }
 }
 
-export function syncedCopyContent(raw, drawings = false, framePatterns = false) {
+export function syncedCopyContent(raw, drawings = false, framePatterns = false, tableStyles = false) {
   try {
     const original = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!isRecord(original)) return null;
     const diagram = drawings && diagramType(original.type);
     if (!sourceTypes.has(original.type) && !diagram) return null;
     if (original.type === 'frame' && ![original.w, original.h].every(value => Number.isFinite(value) && value > 0 && value <= 1e6)) return null;
-    const visible = diagram ? [...contentFields, ...(original.type === 'pen' ? ['points'] : lineFields)] : contentFields;
+    // Les fonds et les fusions d’un tableau sont dans `points` : seuls les lecteurs qui les attendent les reçoivent.
+    const styled = tableStyles && original.type === 'table' && original.points?.length;
+    const visible = diagram || styled ? [...contentFields, ...(original.type === 'pen' || styled ? ['points'] : lineFields)] : contentFields;
     const fields = Object.fromEntries(visible.filter(key => Object.hasOwn(original, key)).map(key => [key, original[key]]));
     if (original.type === 'frame' && original.frameTitleHidden === true) delete fields.text;
     const { id, x, y, w, h, ...content } = boardObjectInput({

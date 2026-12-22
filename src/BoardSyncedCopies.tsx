@@ -161,7 +161,9 @@ function copyContent(value: SyncedCopyContent, frameVersion: FrameProjectionVers
     if (hasTableFormats && (value.type !== 'table' || !richText || frameVersion < 7)) return;
     const tableTextFormats = hasTableFormats ? readSyncedTableCellFormats(value.tableTextFormats, appearance.text, frameVersion >= 9) : undefined;
     const stickySketch = hasSketch ? normalizeStickySketch(value.stickySketch) : undefined;
-    return { ...appearance, type: value.type, ...(tableTextFormats && { tableTextFormats }), ...(stickySketch && { stickySketch }) };
+    const points = value.type === 'table' && value.points !== undefined ? copyPoints(value.points) : undefined;
+    if (value.type === 'table' && value.points !== undefined && !points) return;
+    return { ...appearance, type: value.type, ...(points && { points }), ...(tableTextFormats && { tableTextFormats }), ...(stickySketch && { stickySketch }) };
   }
   const linePattern = frameVersion >= 4 ? value.linePattern : undefined;
   if (linePattern !== undefined && !linePatterns.has(linePattern)) return;
@@ -282,7 +284,7 @@ function readCopies(payload: CopiesResponse, previousIds: ReadonlySet<string>, p
         comparedFrames.set(content, { before: existing, result });
       }
     } else if (existing && existing.type !== 'frame' && content.type !== 'frame'
-      && sameAppearance(existing, content) && sameTextFormat(existing.textFormat, content.textFormat)
+      && sameAppearance(existing, content) && samePoints(existing.points, content.points) && sameTextFormat(existing.textFormat, content.textFormat)
       && (existing.stickySketch === content.stickySketch || JSON.stringify(existing.stickySketch) === JSON.stringify(content.stickySketch))
       && (existing.tableTextFormats === content.tableTextFormats
         || JSON.stringify(existing.tableTextFormats) === JSON.stringify(content.tableTextFormats))) result = existing;

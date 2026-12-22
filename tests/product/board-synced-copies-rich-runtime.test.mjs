@@ -52,10 +52,10 @@ async function fixture(t) {
   });
   service = await startServer(database.path, { secureCookies: false, staticDir: null });
 
-  async function call(actor, path, { method = 'GET', body, pin = actor.id, tag, status = 200, code } = {}) {
+  async function call(actor, path, { method = 'GET', body, pin = actor.id, tag, status = 200, code, headers } = {}) {
     const response = await fetch(service.url + path, {
       method, signal: AbortSignal.timeout(5_000), headers: {
-        Cookie: actor.cookie, ...(pin && { 'X-MonApp-Account': pin }), ...(tag && { 'If-None-Match': tag }),
+        Cookie: actor.cookie, ...headers, ...(pin && { 'X-MonApp-Account': pin }), ...(tag && { 'If-None-Match': tag }),
         ...(method !== 'GET' && { Origin: service.url }), ...(body !== undefined && { 'Content-Type': 'application/json' }),
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
@@ -219,6 +219,28 @@ test('each supported structured copy updates from its live original without chan
   assertNeutral(restored, privateValues);
   await f.call(reader, copiesPath(target), { status: 404, code: 'board_not_found' });
   assert.deepEqual((await f.call(owner, copiesPath(target))).data, surviving);
+});
+
+test('a linked table keeps the cell colors and merges of its original', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.actor('Nora Couleurs');
+  const [source, target] = await Promise.all([f.board(owner, 'Origine colorée'), f.board(owner, 'Copie colorée')]);
+  const writer = await f.observe(owner, source);
+  const { data: { draftScope } } = await f.call(owner, boardPath(target));
+  const points = [{ x: 100 * 256 + 255, y: 0xff0000 }, { x: 0, y: -102 }];
+  const object = sourceObject('table', tableText('Budget'), { points });
+  await commit(writer, { kind: 'create', object });
+  await link(f, owner, source, target, object, draftScope);
+  const headers = { 'X-MonApp-Projection': 'compact', 'X-MonApp-Frame-Projection': '9', 'X-MonApp-Synced-Text-Formats': '1' };
+  const read = (tag, options) => f.call(owner, copiesPath(target), { headers, tag, ...options });
+  const first = await read();
+  assert.deepEqual(first.data.materials.map(({ content }) => content.points), [points]);
+  await read(first.tag, { status: 304 });
+  await commit(writer, { kind: 'update', objectId: object.id, patch: { points: points.slice(0, 1) } });
+  const next = await read(first.tag);
+  assert.deepEqual(next.data.materials[0].content.points, points.slice(0, 1), 'a color change alone reaches the copy');
+  const older = await f.call(owner, copiesPath(target));
+  assert.equal(Object.hasOwn(older.data.copies[0].content, 'points'), false);
 });
 
 test('legacy table text stays readable and invalid structured envelopes remain unprojected', { timeout: 15_000 }, async t => {

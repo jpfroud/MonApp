@@ -187,7 +187,7 @@ export interface SyncedFramePreview {
   tableTextFormats?: readonly { index: number; cells: readonly SyncedFrameCellTextFormat[] }[];
 }
 export type SyncedCopyContent = SyncedDisplayFields & ({ type: SyncedPortableType; textFormat?: BoardLabelTextFormat;
-  tableTextFormats?: readonly SyncedFrameCellTextFormat[]; stickySketch?: StickySketch }
+  tableTextFormats?: readonly SyncedFrameCellTextFormat[]; stickySketch?: StickySketch; points?: Point[] }
   | { type: 'frame'; framePreview: SyncedFramePreview; linePattern?: LinePattern });
 export interface SyncedCopySource { boardId: string; objectId: string }
 

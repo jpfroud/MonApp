@@ -6758,7 +6758,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (!originsWithContent.has(key)) {
               const raw = boardSyncedCopies.sourcePayload(sourceBoardId, sourceObjectId, generation);
               const original = raw ? JSON.parse(raw) : null;
-              const content = syncedCopyContent(original, false, framePatterns);
+              const content = syncedCopyContent(original, false, framePatterns, includeScalarSketches);
               const frame = content?.type === 'frame' && frameVersion ? projectFrame(sourceBoardId, original) : null;
               const projected = content?.type === 'frame'
                 ? (frame ? { ...content, framePreview: frame.preview } : null) : content;
