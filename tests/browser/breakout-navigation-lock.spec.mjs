@@ -188,7 +188,7 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     await canvas(editor).press('Alt+ArrowDown');
     await expect(assigned).toHaveClass('is-selected');
     await canvas(editor).press('Alt+KeyD');
-    await expect(editor.getByTestId('canvas-object-announcement')).toHaveText('Cadre · ' + first.text);
+    await expect(editor.getByTestId('canvas-object-announcement')).toHaveText('Zone · ' + first.text);
     await expect(canvas(editor)).toBeFocused();
     expect(viewFits(wire.latest(), first, initialScreen)).toBe(true);
     await canvas(editor).press('Escape');

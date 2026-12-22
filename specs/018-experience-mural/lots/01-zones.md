@@ -45,4 +45,24 @@
 
 ## Résultat
 
-À remplir par la sous-session.
+**Fait.** Les sept points sont dans le navigateur. Fonctions pures dans `src/frame-layout.ts` et `src/board-areas.ts`, geste dans `src/Canvas.tsx`, historique et suppression dans `src/App.tsx`, fenêtre dans `src/board-shell/AreaRemovalDialog.tsx`. S’y ajoutent :
+
+- le regroupement de notes accepte celles d’une zone libre, et son annulation rend chaque note à la sienne ;
+- un post-it ou un texte garde son étape du plan de présentation quand une zone libre le prend ;
+- une zone recréée reprend les objets qu’elle entoure, même si leur suppression est sortie du journal (100 entrées) ; un objet dont la zone a disparu reste sur le tableau, sans zone ;
+- le titre des zones n’est plus rogné et le volet du plan n’est plus écrasé à 1280 × 720.
+
+**Contrôles passés.** `pnpm check`, `pnpm build`, suite produit : 1 948 tests, 1 890 réussis, 0 échec, 58 ignorés (déjà avant le lot). Parcours : `area-content` (10, dont second navigateur, serveur sans `areaBatches`, retour de 233 objets et zone de 600 : 16,7 ms par image, médiane et 95e centile, sur ce poste) et les huit parcours à adapter. Relecture indépendante du diff : deux constats bloquants et quatre importants, corrigés et testés, sauf le collage enrichi, corrigé sans parcours dédié.
+
+**Écarts restants.**
+
+- Au-delà de 200 objets, « Zone et son contenu » supprime un par un. L’annulation rend tout en une étape, mais un refus au milieu peut laisser une suppression partielle.
+- Redimensionner un objet ordinaire ne change pas sa zone. Une zone collée ou dupliquée ne prend les objets déjà présents qu’à son prochain déplacement.
+- Une copie enrichie glissée avec Alt dans une autre zone n’y entre pas : le serveur la compare à sa source.
+- Une zone en grille n’a jamais de zone parente : elle ne suit pas la zone libre où elle est posée. La zone créée par un regroupement naît à la racine.
+- Avec une sélection mêlée, « Zone seule » ne supprime que les zones ; la fenêtre le dit.
+- Une annulation demandée avant l’accusé du serveur est ignorée. Une zone épinglée qui entre dans une zone non épinglée quitte encore le plan.
+- Les commandes d’ordre des plans et l’aperçu des copies liées ignorent les niveaux. Les pages importées gardent un titre de 14.
+- Des textes affichés disent encore « cadre » (regroupement, présentation, export CSV, messages du serveur).
+- Sans parcours navigateur : forme reliée créée dans une zone, geste avec `Ctrl`, ordre de peinture dans chaque export. Les règles sont testées côté produit, sauf l’ordre dans les exports Visio et PowerPoint.
+- Parcours touchés seulement pour un libellé, rouges à l’identique avant le lot (ils visent l’ancienne interface), donc au lot 02 : `breakout-navigation-lock`, `canvas-container-navigation`, `pictogram-picker`, `wireframe-components`. Aussi rouges : `zone-palette`, `note-clusters`, `note-color-clusters`, `canvas-clusters-direct`.

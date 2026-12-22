@@ -314,8 +314,8 @@ test('per-level navigation exposes visible descendants through a hidden frame in
     const announcement = member.getByTestId('canvas-object-announcement');
     await canvas.press('Alt+KeyN');
     await expect(announcement).toHaveText('Navigation par niveau.');
-    for (const [key, expected] of [['Alt+Home', 'Cadre · Cadre de synthèse'], ['Alt+End', 'Note · Post-it du groupe'],
-      ['Alt+ArrowRight', 'Cadre · Cadre de synthèse']]) {
+    for (const [key, expected] of [['Alt+Home', 'Zone · Cadre de synthèse'], ['Alt+End', 'Note · Post-it du groupe'],
+      ['Alt+ArrowRight', 'Zone · Cadre de synthèse']]) {
       await canvas.press(key);
       await canvas.press('Alt+KeyD');
       await expect(announcement).toHaveText(expected);
@@ -337,7 +337,7 @@ test('per-level navigation exposes visible descendants through a hidden frame in
     await expect(announcement).toHaveText('Navigation à plat.');
     await canvas.press('Alt+KeyH');
     await canvas.press('Alt+KeyD');
-    await expect(announcement).toHaveText('Cadre · Cadre de synthèse');
+    await expect(announcement).toHaveText('Zone · Cadre de synthèse');
     await canvas.press('Alt+End');
     await canvas.press('Alt+KeyD');
     await expect(announcement).toHaveText('Note · Autre post-it de synthèse');
