@@ -22,8 +22,7 @@ test('the organization owner downloads the filtered audit without applying a new
   expect(renamed.ok()).toBe(true);
 
   await page.goto('/');
-  await manageOrganization(page, organization.id);
-  await page.getByText('Journal d’audit', { exact: true }).click();
+  await manageOrganization(page, organization.id, 'Journal d’audit');
   const actions = page.getByRole('list', { name: 'Actions de l’organisation', exact: true });
   await expect(actions.getByText('Tableau créé', { exact: true })).toBeVisible();
   await expect(actions.getByText('Tableau renommé', { exact: true })).toBeVisible();

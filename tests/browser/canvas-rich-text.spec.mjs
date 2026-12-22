@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, chooseContextCommand, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
+import { armTool, chooseContextCommand, createBoardByApi, expectBoardFocused, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const editor = page => page.getByTestId('canvas-text-editor');
 const canvas = page => page.getByTestId('board-canvas');
@@ -397,7 +397,7 @@ for (const type of ['sticky', 'text', 'rect', 'ellipse']) {
       await expect(address).toHaveCount(0);
       await expect(linkButton).not.toHaveAttribute('aria-disabled', 'true');
       await linkButton.press('Escape');
-      await expect(canvas(page)).toBeFocused();
+      await expectBoardFocused(page);
       await expect(panel).toHaveCount(0);
       await button(page, 'Annuler (Ctrl+Z)').click();
       await expect.poll(published).toEqual(linked);

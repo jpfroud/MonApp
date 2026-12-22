@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { register, registerByApi, showObjectProperties } from './support.mjs';
-import { searchContents } from './home-support.mjs';
+import { openSpaceMenu, searchContents } from './home-support.mjs';
 
 test('library content search limits results to readable boards and opens the exact object or comment', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -68,9 +68,14 @@ test('open library and search clear their results if the browser now uses anothe
     await page.bringToFront();
     await page.goto('/');
     const boards = page.locator('.board-grid');
-    const options = page.locator('.home-workspace select option');
+    async function expectSpaces(names) {
+      const menu = await openSpaceMenu(page);
+      await expect(menu.getByRole('menuitemradio')).toHaveText(names);
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+    }
     await expect(boards).toContainText('Atlas Boréal');
-    await expect(options).toHaveText(['Tous les espaces', 'Équipe Atlas Boréal']);
+    await expectSpaces(['Tous les espaces', 'Équipe Atlas Boréal']);
 
     const search = await searchContents(page, 'Atlas');
     const results = search.getByRole('list', { name: 'Résultats de recherche' });
@@ -84,7 +89,7 @@ test('open library and search clear their results if the browser now uses anothe
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     for (const response of await Promise.all(refreshed)) expect(response.status()).toBe(403);
     await expect(boards).toHaveCount(0);
-    await expect(options).toHaveText(['Tous les espaces']);
+    await expectSpaces(['Tous les espaces']);
     await expect(search).toHaveCount(0);
     await expect(results).toHaveCount(0);
 
@@ -97,6 +102,6 @@ test('open library and search clear their results if the browser now uses anothe
     await page.reload();
     await expect(boards).toContainText('Atlas Austral');
     await expect(boards).not.toContainText('Atlas Boréal');
-    await expect(options).toHaveText(['Tous les espaces', 'Équipe Atlas Austral']);
+    await expectSpaces(['Tous les espaces', 'Équipe Atlas Austral']);
   } finally { await otherContext.close(); }
 });

@@ -179,8 +179,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await openFacilitation(page, 'Outils des participants');
     await expect(button(editor, 'Dessiner (P)')).toBeVisible();
     await expect(check(form, 'Dessin')).not.toBeChecked();
-    await canvas.focus();
-    await editor.keyboard.press('p');
+    await armTool(editor, 'p');
     await editor.mouse.move(start.x, start.y);
     await editor.mouse.down();
     await editor.mouse.move(start.x + 18, start.y + 29, { steps: 4 });

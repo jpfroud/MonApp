@@ -1,83 +1,111 @@
 import type { BoardObject } from './model';
 import { frameContentSelection } from './frame-layout.ts';
+import { pageTiles, tileSide, type PageArea } from './pdf-page-tiles.ts';
 import { frameRootFrames } from '../server/frame-hierarchy.mjs';
 
-type PageArea = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type PageRenderer = (
   objects: BoardObject[],
-  area?: PageArea,
-  referenceScene?: readonly BoardObject[],
+  area: PageArea,
+  referenceScene: readonly BoardObject[],
+  maxSide: number,
 ) => Promise<{ image: Blob; width: number; height: number }>;
+type Page = { area: PageArea; title?: string; render: (area: PageArea, maxSide: number) => ReturnType<PageRenderer> };
 
 const pageLimit = 30;
 const imageBudgetMiB = 48;
+// La plus grande image que Mural exporte, 14 000 pixels de côté, partagée entre les pages du document.
+const documentPixels = 14_000 ** 2;
+const singleImage = tileSide ** 2;
+// Au-delà, les lecteurs de PDF refusent la page.
+const longestSide = 14_400;
 
-export async function renderBoardPdf(objects: BoardObject[], renderPage?: PageRenderer, orderedFrames?: readonly Pick<BoardObject, 'id'>[]): Promise<Blob> {
-  const actualFrames = frameRootFrames(objects);
-  let frames = actualFrames;
-  if (orderedFrames) {
-    const remaining = new Map(actualFrames.map(frame => [frame.id, frame]));
-    frames = [];
-    for (const { id } of orderedFrames) {
-      const frame = remaining.get(id);
-      if (!frame) continue;
-      frames.push(frame);
-      remaining.delete(id);
-    }
-  }
-  if (!frames.length && actualFrames.length) throw new Error('Aucune zone incluse dans la présentation à exporter.');
-  if (frames.length > pageLimit) throw new Error(`Réduisez le tableau à ${pageLimit} zones pour l’export PDF.`);
+class ImageBudgetError extends Error {}
 
-  const areas: (PageArea | undefined)[] = frames.length
-    ? frames.map(({ x, y, w, h }) => ({ x, y, w, h }))
-    : [undefined];
-  const render = renderPage ?? (await import('./Canvas')).renderBoardPage;
-  return encodeBoardPdf(areas.map(area => () => render(objects, area)));
+/** Tout le contenu du tableau sur une seule page, qu’il soit rangé dans une zone ou non. */
+export async function renderBoardPdf(objects: BoardObject[], area: PageArea, renderPage: PageRenderer): Promise<Blob> {
+  return encodeBoardPdf([{ area, render: (tile, side) => renderPage(objects, tile, objects, side) }]);
 }
 
-export async function renderSelectedFramesPdf(objects: BoardObject[], selection: readonly Pick<BoardObject, 'id'>[], renderPage?: PageRenderer): Promise<Blob> {
-  const available = new Map(objects.filter(object => object.type === 'frame' && object.w > 0 && object.h > 0).map(frame => [frame.id, frame]));
-  const frames: BoardObject[] = [];
-  for (const { id } of selection) {
-    const frame = available.get(id);
-    if (!frame) continue;
-    frames.push(frame);
-    available.delete(id);
+/** Une page par zone, dans l’ordre de la présentation. Le contenu posé hors des zones n’y figure pas : `outsideFrames` le signale. */
+export async function renderFramesPdf(objects: BoardObject[], renderPage: PageRenderer, orderedFrames?: readonly Pick<BoardObject, 'id'>[]): Promise<Blob> {
+  const frames = framePages(objects, orderedFrames);
+  if (!frames.length) {
+    throw new Error(frameRootFrames(objects).length ? 'Aucune zone incluse dans la présentation à exporter.' : 'Ce tableau n’a pas de zone à exporter.');
   }
+  if (frames.length > pageLimit) throw new Error(`Réduisez le tableau à ${pageLimit} zones pour l’export PDF.`);
+  return encodeBoardPdf(frames.map(({ x, y, w, h, text }) => ({
+    area: { x, y, w, h }, title: text, render: (tile, side) => renderPage(objects, tile, objects, side),
+  })));
+}
+
+export async function renderSelectedFramesPdf(objects: BoardObject[], selection: readonly Pick<BoardObject, 'id'>[], renderPage: PageRenderer): Promise<Blob> {
+  const frames = known(objects.filter(object => object.type === 'frame' && object.w > 0 && object.h > 0), selection);
   if (!frames.length) throw new Error('Sélectionnez au moins une zone pour l’export PDF.');
   if (frames.length > pageLimit) throw new Error(`Sélectionnez au plus ${pageLimit} zones pour l’export PDF.`);
-
-  const render = renderPage ?? (await import('./Canvas')).renderBoardPage;
-  return encodeBoardPdf(frames.map(({ id, x, y, w, h }) => () => render(frameContentSelection(objects, [id]), { x, y, w, h }, objects)));
+  return encodeBoardPdf(frames.map(({ id, x, y, w, h, text }) => {
+    const content = frameContentSelection(objects, [id]);
+    return { area: { x, y, w, h }, title: text, render: (tile, side) => renderPage(content, tile, objects, side) };
+  }));
 }
 
-async function encodeBoardPdf(pages: Array<() => ReturnType<PageRenderer>>): Promise<Blob> {
+export function framePages(objects: readonly BoardObject[], orderedFrames?: readonly Pick<BoardObject, 'id'>[]): BoardObject[] {
+  const frames = frameRootFrames(objects);
+  return orderedFrames ? known(frames, orderedFrames) : frames;
+}
+
+function known(frames: readonly BoardObject[], order: readonly Pick<BoardObject, 'id'>[]) {
+  const remaining = new Map(frames.map(frame => [frame.id, frame]));
+  return order.flatMap(({ id }) => {
+    const frame = remaining.get(id);
+    remaining.delete(id);
+    return frame ?? [];
+  });
+}
+
+async function encodeBoardPdf(pages: readonly Page[]): Promise<Blob> {
+  for (let pixels = documentPixels / pages.length; ; pixels /= 4) {
+    try { return await encodePages(pages, Math.max(pixels, singleImage)); }
+    catch (error) {
+      // Des photos sur tout le tableau : le même document, un peu moins fin, plutôt qu’aucun document.
+      if (!(error instanceof ImageBudgetError) || pixels <= singleImage) throw error;
+    }
+  }
+}
+
+async function encodePages(pages: readonly Page[], pixels: number): Promise<Blob> {
   const { jsPDF } = await import('jspdf');
   let pdf: InstanceType<typeof jsPDF> | undefined;
   let bytes = 0;
-  for (const render of pages) {
-    const { image, width, height } = await render();
-    if (image.type !== 'image/jpeg' || image.size === 0 ||
-      !Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
-      throw new Error('Le rendu d’une page PDF est indisponible.');
-    }
-    bytes += image.size;
-    if (bytes > imageBudgetMiB * 1024 ** 2) {
-      throw new Error(`Les images de l’export PDF dépassent ${imageBudgetMiB} Mio. Réduisez le nombre de zones ou leur contenu.`);
-    }
+  for (const [index, { area, title, render }] of pages.entries()) {
+    const page = pageTiles(area, pixels);
+    let ratio = 0;
+    for (const [position, tile] of page.tiles.entries()) {
+      const { image, width, height } = await render(tile.area, Math.max(tile.width, tile.height));
+      if (image.type !== 'image/jpeg' || image.size === 0 ||
+        !Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+        throw new Error('Le rendu d’une page PDF est indisponible.');
+      }
+      bytes += image.size;
+      if (bytes > imageBudgetMiB * 1024 ** 2) {
+        throw new ImageBudgetError(`Les images de l’export PDF dépassent ${imageBudgetMiB} Mio. Réduisez le nombre de zones ou leur contenu.`);
+      }
 
-    // Set the page size at 96 pixels per inch and embed the original JPEG bytes.
-    const pageWidth = width * 72 / 96;
-    const pageHeight = height * 72 / 96;
-    const format = [pageWidth, pageHeight];
-    const orientation = pageWidth > pageHeight ? 'landscape' : 'portrait';
-    if (pdf) {
-      pdf.addPage(format, orientation);
-    } else {
-      pdf = new jsPDF({ unit: 'pt', format, orientation, putOnlyUsedFonts: true });
+      const whole = page.tiles.length === 1 ? { width, height } : page;
+      if (!position) {
+        // Set the page size at 96 pixels per inch and embed the original JPEG bytes.
+        ratio = Math.min(72 / 96, longestSide / whole.width, longestSide / whole.height);
+        const format = [whole.width * ratio, whole.height * ratio];
+        const orientation = format[0] > format[1] ? 'landscape' : 'portrait';
+        if (pdf) pdf.addPage(format, orientation);
+        else pdf = new jsPDF({ unit: 'pt', format, orientation, putOnlyUsedFonts: true });
+        // Le titre d’une zone s’écrit au-dessus de son bord, donc hors de sa page : le signet le garde.
+        if (title?.trim()) pdf.outline.add(null, title.trim(), { pageNumber: index + 1 });
+      }
+      const place = page.tiles.length === 1 ? { x: 0, y: 0, ...whole } : tile;
+      // Sans nom, jsPDF compare la première moitié des fichiers et confondrait deux images identiques en haut.
+      pdf!.addImage(new Uint8Array(await image.arrayBuffer()), 'JPEG', place.x * ratio, place.y * ratio,
+        place.width * ratio, place.height * ratio, `page-${index}-${position}`, 'NONE');
     }
-    pdf.addImage(new Uint8Array(await image.arrayBuffer()), 'JPEG', 0, 0, pageWidth, pageHeight, undefined, 'NONE');
   }
-
   return pdf!.output('blob');
 }
