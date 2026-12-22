@@ -1,3 +1,21 @@
+/* La coquille du tableau superpose ses barres au canevas ; cette vue les range l’une à côté de l’autre. */
+.board-app.diagram-frame-viewer {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.diagram-frame-viewer .diagram-frame-viewer__workspace,
+.diagram-frame-viewer .canvas-area {
+  position: relative;
+  inset: auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.diagram-frame-viewer .diagram-frame-viewer__workspace {
+  display: grid;
+}
+
 .diagram-frame-viewer__header {
   display: flex;
   align-items: center;
