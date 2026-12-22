@@ -6,11 +6,23 @@ test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
 
 const names = ['Un', 'Deux', 'Trois', 'Quatre', 'Cinq', 'Six', 'Sept'];
 
+/** Couleur affichée à un point de l’écran. */
+async function pixel(page, [x, y]) {
+  const shot = await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } });
+  return page.evaluate(async bytes => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
+    const context = new OffscreenCanvas(1, 1).getContext('2d');
+    context.drawImage(image, 0, 0);
+    return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+  }, [...shot]);
+}
+
 /** Sept post-it rangés sur trois colonnes, dans une grille qui tient à l’écran. */
-async function gridBoard(page, { x, y, w, size }) {
+async function gridBoard(page, { x, y, w, size, fills = {} }) {
   await registerByApi(page, 'Camille');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const notes = names.map((text, index) => ({ id: randomUUID(), type: 'sticky', text, x: index * 200 - 700, y: 0, w: size, h: size }));
+  const notes = names.map((text, index) => ({ id: randomUUID(), type: 'sticky', text, x: index * 200 - 700, y: 0, w: size, h: size,
+    ...(fills[text] && { fill: fills[text] }) }));
   const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Grille de recette', objects: notes } })).json();
   const path = `/api/boards/${board.id}`;
   const read = async () => {
@@ -113,6 +125,36 @@ test.describe('sur un écran large', () => {
     await expectOrder(...names.slice(1));
     await undo();
     await expectOrder(...names);
+  });
+
+  test('sans attendre le serveur, la grille se resserre puis rend sa place au post-it qui revient', async ({ page }) => {
+    const { id, expectOrder, point, select, undo } = await gridBoard(page, { ...area, fills: { Deux: '#ff0000', Trois: '#0000ff', Quatre: '#00ff00' } });
+    const held = [];
+    let holding = false;
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      const server = socket.connectToServer();
+      server.onMessage(wire => { if (holding) held.push(() => socket.send(wire)); else socket.send(wire); });
+    });
+    const release = () => { holding = false; for (const send of held.splice(0)) send(); };
+    await openAtStartView(page, id);
+    const [second, third] = await Promise.all(['Deux', 'Trois'].map(async text => { const [left, top] = await point(text); return [left - 70, top - 70]; }));
+    const main = color => ['rouge', 'vert', 'bleu'][color.indexOf(Math.max(...color))];
+    const seen = async () => [main(await pixel(page, second)), main(await pixel(page, third))];
+
+    await select('Deux');
+    holding = true;
+    await page.keyboard.press('Delete');
+    await expect.poll(seen).toEqual(['bleu', 'vert']);
+    release();
+    await expectOrder('Un', 'Trois', 'Quatre', 'Cinq', 'Six', 'Sept');
+    await expect.poll(seen).toEqual(['bleu', 'vert']);
+
+    holding = true;
+    await undo();
+    await expect.poll(seen).toEqual(['rouge', 'bleu']);
+    release();
+    await expectOrder(...names);
+    await expect.poll(seen).toEqual(['rouge', 'bleu']);
   });
 
   test('un serveur ancien garde sa consigne et ses post-it', async ({ page }) => {

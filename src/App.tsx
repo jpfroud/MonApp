@@ -208,7 +208,7 @@ import { AreaRemovalDialog } from './board-shell/AreaRemovalDialog';
 import { areaLayoutPlan, type AreaLayoutPlan } from './area-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
-import { followRecreatedNotes, gridOfNote, gridPlaces, orderGridReturns } from './grid-note-history';
+import { followRecreatedNotes, gridOfNote, gridPlaces, orderGridReturns, pendingGridLayout } from './grid-note-history';
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 import { orderGridCutObjects } from '../server/board-grid-cut-order.mjs';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
@@ -2332,7 +2332,7 @@ const emptyPrototypeScene: PrototypeScene = { epoch: 0, incarnations: new Map() 
 type BoardScene = { objects: BoardObject[]; positionChanges?: ScenePositionChanges; prototype?: PrototypeScene;
   textBackgrounds?: ReadonlyMap<string, string>;
   richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>; tableTextFormats?: ReadonlyMap<string, BoardCellTextFormat>;
-  observedRevision?: number };
+  gridPreview?: GridAreaPreview; observedRevision?: number };
 
 function finishRichTextWrite(state: SyncState, result?: RichTextReceipt | RichTextConflict, { retainAttempt = false } = {}) {
   const write = state.richTextWrite;
@@ -4634,7 +4634,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       sync.publishedTableTextFormats = sync.tableTextFormats;
       sync.publishedTextBackgrounds = sync.textBackgrounds;
       setScene({ ...projection, prototype: prototypeProjection.current, richTextFormats: sync.richTextFormats,
-        tableTextFormats: sync.tableTextFormats, textBackgrounds: sync.textBackgrounds, observedRevision: sync.revision });
+        tableTextFormats: sync.tableTextFormats, textBackgrounds: sync.textBackgrounds,
+        gridPreview: pendingGridLayout(sync.pending.values(), sync.objects, projection.objects), observedRevision: sync.revision });
     }
     sync.framesDirty = false;
   }, [sync]);
@@ -16529,7 +16530,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           gridAreaControls={gridAreaAvailable && scene.observedRevision !== undefined
             ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling,
               createNote: sync.gridAreaNoteCreation, roundNotes: sync.gridAreaRoundNotes, noteAppearance: sync.gridAreaNoteAppearance } : undefined}
-          gridAreaPreview={pendingGridPreview}
+          gridAreaPreview={pendingGridPreview ?? scene.gridPreview}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove} onTextFinished={publishScene}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
           objectDragCopies={sync.objectDragCopies}

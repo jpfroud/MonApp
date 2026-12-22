@@ -1,6 +1,6 @@
 import type { BoardObject, BoardOperation } from './model';
-import type { GridPlace } from '../server/grid-area-settle.mjs';
-import { isGridArea, type GridAreaObject, type GridAreaPlan } from './grid-area.ts';
+import { settleGridArea, type GridPlace } from '../server/grid-area-settle.mjs';
+import { isGridArea, type GridAreaObject, type GridAreaPlan, type GridAreaPreview } from './grid-area.ts';
 
 type ReadObject = (id: string) => BoardObject | undefined;
 
@@ -42,4 +42,30 @@ export function followRecreatedNotes(plan: GridAreaPlan, created: ReadonlyMap<st
     return { ...note, expectedCreatedRevision: revision };
   });
   return notes.every((note, index) => note === plan.notes[index]) ? plan : { ...plan, notes };
+}
+
+/**
+ * Rangement que le serveur va rendre pour les suppressions et les retours encore en route : l’auteur le voit sans attendre,
+ * et un post-it qui revient ne recouvre pas celui qui avait pris sa place.
+ */
+export function pendingGridLayout(pending: Iterable<BoardOperation>, confirmed: ReadonlyMap<string, BoardObject>,
+  shown: readonly BoardObject[]): GridAreaPreview | undefined {
+  const grids = new Map<string, GridAreaObject>();
+  const places = new Map<string, GridPlace>();
+  const read = (id: string) => confirmed.get(id);
+  for (const operation of pending) {
+    if (operation.kind === 'update') continue;
+    const grid = gridOfNote(operation.kind === 'create' ? operation.object : read(operation.objectId), read);
+    if (!grid) continue;
+    grids.set(grid.id, grid);
+    if (operation.kind === 'create' && operation.gridPlace) places.set(operation.object.id, operation.gridPlace);
+  }
+  if (!grids.size) return undefined;
+  const preview = new Map<string, Partial<Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>>();
+  for (const grid of grids.values()) {
+    const { patch, moves } = settleGridArea(grid, shown.filter(object => object.frameParentId === grid.id), places);
+    if (patch) preview.set(grid.id, { h: patch.h });
+    for (const { id, x, y } of moves) preview.set(id, { x, y });
+  }
+  return preview;
 }
