@@ -4289,7 +4289,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => {
     if (!privateRoundActive) return;
     setToolPanel(null);
-    setSelectedIds([]);
+    // Désélectionner fermerait les propriétés, et perdrait ce qui s’y écrit : une cellule, une date, un lien.
+    const writing = cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
+      || document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
+    if (!writing) setSelectedIds([]);
   }, [privateRoundActive]);
   useEffect(() => {
     if (privateRoundActive && tool !== 'sticky' && tool !== 'hand') setTool('select');

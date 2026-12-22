@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { openBoardHistory, openBoardSearch, openFacilitation, registerByApi } from './support.mjs';
+import { openBoardHistory, openBoardSearch, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -19,7 +19,7 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
 test.use({ trace: 'off', screenshot: 'off' });
 test.skip(!certificates, 'Certificats TLS jetables requis.');
 
-async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 1440, height: 900 } }) {
+async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 1440, height: 900 } }, extraObjects = []) {
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
   const contexts = [];
@@ -59,7 +59,7 @@ async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 
   const headers = { 'X-MonApp-Account': user.id, Origin: origin };
   const imported = await owner.page.request.post('/api/boards/import', { headers, data: { name: 'Réflexion privée', objects: [
     { id: randomUUID(), type: 'frame', text: 'Idées', x: -400, y: -120, w: 800, h: 420 },
-    { id: randomUUID(), type: 'sticky', text: 'Déjà là', x: -380, y: -100, w: 160, h: 160, color: '#cfeee0' }] } });
+    { id: randomUUID(), type: 'sticky', text: 'Déjà là', x: -380, y: -100, w: 160, h: 160, color: '#cfeee0' }, ...extraObjects] } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
   const path = `/api/boards/${board.id}`;
@@ -114,9 +114,9 @@ async function revealAll(page) {
   await button(page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
 }
 
-async function withWorkshop(browser, size, run) {
+async function withWorkshop(browser, size, run, extraObjects) {
   const cleanup = [];
-  try { await run(await openWorkshop(browser, cleanup, size)); }
+  try { await run(await openWorkshop(browser, cleanup, size, extraObjects)); }
   finally { for (const close of cleanup.reverse()) await close(); }
 }
 
@@ -503,6 +503,53 @@ test('starting a round never takes the text someone is typing', async ({ browser
     expect(await shared()).toHaveLength(3);
     for (const view of [owner, reader]) for (const text of await view.received()) expect(text).not.toContain('Refusé');
   });
+});
+
+test('a table cell and a visitor’s note survive the start of a round while someone writes them', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const table = { id: randomUUID(), type: 'table', text: `monapp-table/1\n${JSON.stringify([['Idée', 'Coût'], ['Accueil', '']])}`, x: 460, y: -100, w: 320, h: 160, color: '#ffffff' };
+  await withWorkshop(browser, undefined, async ({ owner, member, visitor, read }) => {
+    const texts = async type => (await read(owner)).objects.filter(object => object.type === type).map(object => object.text);
+    const editor = visitor.page.getByTestId('canvas-text-editor');
+    const write = async (x, y, text) => {
+      await button(visitor.page, 'Post-it').tap();
+      await visitor.page.touchscreen.tap(x, y);
+      await expect(editor).toBeFocused();
+      await visitor.page.keyboard.type(text);
+    };
+    await write(120, 560, 'Avant la pause');
+    await member.page.evaluate(id => { location.hash = `object=${id}`; }, table.id);
+    await showObjectProperties(member.page);
+    const cell = member.page.getByRole('textbox', { name: 'Cellule B2', exact: true });
+    await cell.fill('12 jours');
+    await startRound(owner.page);
+
+    // Les propriétés restent ouvertes sur la cellule, qui s’enregistre pendant la manche.
+    await expect(bar(member.page)).toBeVisible();
+    await expect(cell).toBeFocused();
+    await member.page.keyboard.type(' de travail');
+    await button(member.page, 'Enregistrer les cellules').click();
+    await expect.poll(async () => (await texts('table'))[0]).toContain('12 jours de travail');
+
+    // La contribution du visiteur attend la fin : fermer son champ lui laisse le texte à copier.
+    await expect(editor).toHaveJSProperty('readOnly', true);
+    await visitor.page.keyboard.press('Escape');
+    await expect(visitor.page.getByLabel('Texte non enregistré')).toHaveValue('Avant la pause');
+    await button(visitor.page, 'Fermer le brouillon').tap();
+    await revealAll(owner.page);
+    await expect(bar(visitor.page)).toHaveCount(0);
+
+    // Laissé ouvert, il reprend où il en était.
+    await write(260, 560, 'Pendant ');
+    await startRound(owner.page);
+    await expect(editor).toHaveJSProperty('readOnly', true);
+    await revealAll(owner.page);
+    await expect(editor).toBeEditable();
+    await expect(editor).toHaveValue('Pendant ');
+    await visitor.page.keyboard.type('puis après');
+    await visitor.page.keyboard.press('Escape');
+    await expect.poll(() => texts('sticky')).toContain('Pendant puis après');
+  }, [table]);
 });
 
 test('notes refused after a series, a removal or an undo are kept once, or not at all', async ({ browser }) => {

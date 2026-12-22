@@ -5693,7 +5693,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   /** Quitte la saisie en gardant le texte. Un brouillon que l’on ne peut plus enregistrer reste abandonnable. */
   function leaveEditing() {
-    stopEditing(current.current.canEdit || !editing.current?.rich, { explicit: true });
+    const { canEdit, notePermissions } = current.current;
+    const active = editing.current;
+    // Contribution en pause : le champ se ferme sans pouvoir enregistrer, son texte reste à copier.
+    if (active?.rich && !canEdit && active.value !== (active.object.text ?? '')) notePermissions?.preserveDraft(active.value);
+    stopEditing(canEdit || !active?.rich, { explicit: true });
   }
 
   function stopEditing(save: boolean, { explicit = false, afterSave }: { explicit?: boolean; afterSave?: () => void } = {}) {
