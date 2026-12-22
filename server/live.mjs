@@ -4,6 +4,7 @@ import { createBoardCalls } from './board-calls.mjs';
 import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-shape.mjs';
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
+import { createFollowControl, createFollowRoom, focusRequestInterval } from './follow-control.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
 import { stickyClearBatchInput, stickyClearBatchType } from './sticky-clear.mjs';
@@ -33,7 +34,6 @@ const cursorChatBusyInterval = 1000;
 const cursorChatBusyNotice = JSON.stringify({
   type: 'error', code: 'cursor_chat_busy', message: 'Le chat du curseur est ouvert dans un autre onglet.',
 });
-const focusRequestInterval = 5_000;
 const reactionInterval = 800;
 const reactionCountReadsPerSecond = 8;
 const reactionKinds = new Set(['approve', 'love', 'laugh', 'surprise', 'think', 'celebrate']);
@@ -208,6 +208,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.objectRichFontBatches && { objectRichFontBatches: true }),
       ...(client.connectionStyleBatches && { connectionStyleBatches: true }),
       ...(client.layerStepBatches && { layerStepBatches: true }),
+      ...(client.followControls && { followControls: true }),
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
       ...(client.tableIndependentCopyPrincipal && client.tableIndependentCopyBatches && { tableIndependentCopyBatches: true }),
       prototypeBranchAnd: true,
@@ -599,21 +600,25 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function unfollow(client) {
-    if (!client.following) return;
-    const followers = client.room.followers.get(client.following);
+    const { room, following: userId } = client;
+    if (!userId) return;
+    const followers = room.followers.get(userId);
     followers?.delete(client);
-    if (!followers?.size) client.room.followers.delete(client.following);
+    if (!followers?.size) room.followers.delete(userId);
     client.following = null;
+    followControl.followersChanged(client, userId);
   }
 
-  function endFollowing(room, userId) {
+  function endFollowing(room, userId, reason) {
     const followers = room.followers.get(userId);
     if (!followers) return;
     room.followers.delete(userId);
     const message = JSON.stringify({ type: 'follow-ended', userId });
+    const explained = reason ? JSON.stringify({ type: 'follow-ended', userId, reason }) : message;
     for (const follower of followers) {
       follower.following = null;
-      send(follower, message);
+      send(follower, follower.followControls ? explained : message);
+      followControl.followersChanged(follower, userId);
     }
   }
 
@@ -657,6 +662,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
     followers.add(client);
     client.following = userId;
+    followControl.followersChanged(client, userId);
     const view = room.privateRoundActive ? undefined : latestView(room, userId);
     if (view) send(client, JSON.stringify({ type: 'follow-view', userId, view }), true);
   }
@@ -672,27 +678,6 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     client.viewSequence = ++client.room.viewSequence;
     const userId = client.session.user.id;
     if (client.room.followers.has(userId)) client.room.dirtyViews.add(userId);
-  }
-
-  function requestFocus(client, target, time) {
-    requireEditor(client);
-    const { room, session: { user } } = client;
-    if (room.privateRoundActive) throw new RequestError(409, 'focus_paused', 'Le suivi de vue reprend à la fin du mode privé.');
-    const userId = target === undefined ? undefined : identifier(target);
-    if (userId === user.id || userId !== undefined && !room.clientsByUser.has(userId)) {
-      throw new RequestError(404, 'participant_not_found', 'Ce participant n’est pas disponible sur le tableau.');
-    }
-    const previous = room.focusRequests.get(user.id);
-    if (previous !== undefined && time - previous < focusRequestInterval) {
-      throw new RequestError(429, 'focus_rate_limited', 'Attendez avant d’envoyer une autre invitation à suivre votre vue.');
-    }
-    room.focusRequests.set(user.id, time);
-    const message = JSON.stringify({ type: 'focus-request', userId: user.id, name: user.name });
-    if (userId !== undefined) {
-      for (const tab of room.clientsByUser.get(userId)) send(tab, message, true);
-    } else {
-      for (const tab of room.clients) if (tab.session.user.id !== user.id) send(tab, message, true);
-    }
   }
 
   function receiveReaction(client, kind, time) {
@@ -959,8 +944,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     });
   }
 
+  const followControl = createFollowControl({ send, refreshCursorChat(client) {
+    if (followControl.cursorHidden(client)) client.room.cursorChat?.clear(client);
+    sendCursorChatPolicy(client);
+  } });
+
   function sendCursorChatPolicy(client, publish = send) {
-    const epoch = canEdit(client.role) && !client.room.privateRoundActive ? randomUUID() : null;
+    const epoch = canEdit(client.role) && !client.room.privateRoundActive && !followControl.cursorHidden(client) ? randomUUID() : null;
     client.cursorChatEpoch = epoch;
     publish(client, JSON.stringify({ type: 'cursor-chat-policy', epoch }));
   }
@@ -991,7 +981,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           || (organizationSsoActive && client.ssoLease && client.ssoLease.validUntil <= proofNow)) continue;
       const previous = peers.get(client.session.user.id);
       if (!previous || previous.changedAt < client.presence.changedAt) {
-        peers.set(client.session.user.id, client.presence);
+        peers.set(client.session.user.id, followControl.cursorHidden(client)
+          ? { ...client.presence, x: 0, y: 0, active: false } : client.presence);
       }
     }
     const presence = Array.from(peers.values(), ({ changedAt, ...peer }) => ({
@@ -1002,11 +993,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   function flushPresence() {
     for (const room of rooms.values()) {
+      followControl.flush(room);
       flushViews(room);
       if (room.cursorChat) {
         const time = Date.now();
         const frame = room.cursorChat.flush(performance.now(), client => (
           !room.privateRoundActive && !client.closed && client.session.expiresAt > time && canEdit(client.role)
+          && !followControl.cursorHidden(client)
         ));
         if (room.cursorChat.idle) room.cursorChat = undefined;
         if (frame) broadcast(room, frame, true);
@@ -1449,7 +1442,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (client.callsEnabled && callTypes.has(input.type)) return calls.handle(client, input, raw.length);
       if (input.type === 'view') return updateView(client, input.view);
       if (input.type === 'follow') return follow(client, input.userId);
-      if (input.type === 'focus-request') return requestFocus(client, input.userId, time);
+      if (input.type === 'focus-request') {
+        requireEditor(client);
+        return followControl.requestFocus(client, input, time);
+      }
+      if (input.type === 'follow-release') return endFollowing(client.room, client.session.user.id, 'released');
+      if (input.type === 'follow-hold') return followControl.setHold(client, input.active);
+      if (input.type === 'cursor-policy') return followControl.setCursorPolicy(client, input.animatorsOnly);
       if (input.type === 'reaction') return receiveReaction(client, input.kind, time);
       if (input.type === 'sticky-reactions-watch' && client.stickyReactions) {
         if (raw.length > 256 || Object.keys(input).length !== 2) throw invalid('Abonnement aux réactions invalide.');
@@ -1624,7 +1623,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), operations: [], operationBytes: 0,
           privateRoundActive: snapshot.privateRoundActive,
           reactions: new Map(), reactionTimes: new Map(),
-          followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(),
+          followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(),
         };
         rooms.set(boardId, room);
       }
@@ -1650,6 +1649,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const stickyClearBatches = url.searchParams.getAll('stickyClearBatches');
       const stickyStyleBatches = url.searchParams.getAll('stickyStyleBatches');
       const layerStepBatches = url.searchParams.getAll('layerStepBatches');
+      const followControls = url.searchParams.getAll('followControls');
       const tableIndependentCopies = url.searchParams.getAll('tableIndependentCopies');
       const tableIndependentCopyBatches = url.searchParams.getAll('tableIndependentCopyBatches');
       const canUseWorkshopTools = accounts.length === 1 && workshopTools.length === 1 && workshopTools[0] === '1';
@@ -1745,6 +1745,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         stickyClearBatches: lists && links && stickyClearBatches.length === 1 && stickyClearBatches[0] === '1',
         stickyStyleBatches: accounts.length === 1 && stickyStyleBatches.length === 1 && stickyStyleBatches[0] === '1',
         layerStepBatches: accounts.length === 1 && layerStepBatches.length === 1 && layerStepBatches[0] === '1',
+        followControls: followControls.length === 1 && followControls[0] === '1',
         tableIndependentCopyBatches: accounts.length === 1 && tableIndependentCopyBatches.length === 1 && tableIndependentCopyBatches[0] === '1',
         tableIndependentCopyPrincipal: cellLists && cellLinks && tableIndependentCopies.length === 1 && tableIndependentCopies[0] === '1'
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
@@ -1816,6 +1817,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (ssoLease) setSsoLease(client, ssoLease);
       sendSnapshot(client, snapshot);
       sendCursorChatPolicy(client);
+      followControl.attach(client);
       calls?.attach(client);
       if (room.sharedPresentation) presentations.attach(client);
       if (room.breakoutSession) breakouts.attach(client);
