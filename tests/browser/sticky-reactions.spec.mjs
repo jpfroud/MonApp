@@ -371,6 +371,16 @@ test('survoler une réaction nomme les personnes sans ajouter la sienne, au clav
     await readerCanvas.hover({ position: await approvalChip(readerCanvas) });
     await expect(names(reader)).toHaveText('👍 Karim Petit et Malo Origine');
     await expect(readerCanvas).not.toHaveCSS('cursor', 'pointer');
+    const { user: author } = await (await page.request.get('/api/auth/me')).json();
+    const authorReacts = async present => {
+      const headers = { 'X-MonApp-Account': author.id };
+      const { createdRevision } = await (await page.request.get(`${reactionPath}?revision=0`, { headers })).json();
+      expect((await page.request.put(reactionPath, { headers, data: { kind: 'approve', createdRevision, present } })).status()).toBe(200);
+    };
+    await authorReacts(false);
+    await expect(names(reader), 'un nom retiré quitte la bulle sans bouger le pointeur').toHaveText('👍 Karim Petit');
+    await authorReacts(true);
+    await expect(names(reader)).toHaveText('👍 Karim Petit et Malo Origine');
     await readerCanvas.hover({ position: { x: 300, y: 200 } });
     await expect(names(reader)).toHaveCount(0);
     expect(writes).toEqual([]);

@@ -10,6 +10,8 @@ Les images importées depuis l’app sont intégrées au tableau. L’applicatio
 
 Le serveur regroupe par défaut les modifications WebSocket individuelles de texte ou de position des notes à la racine dans les salles d’au moins 24 connexions. Il suspend le regroupement pendant une présentation partagée, un atelier privé ou une session en sous-groupes. Il vérifie la session, les droits et la preuve SSO requise pour chaque écriture. SQLite garde `WAL/FULL` et le serveur confirme les opérations après la validation de la transaction. Pour revenir aux écritures unitaires, définir `MONAPP_CANVAS_WRITE_BATCHING=0` et redémarrer le service. Retirer cette variable puis redémarrer rétablit le regroupement sans migration.
 
+Les membres d’un tableau voient qui a réagi à un post-it. `MONAPP_STICKY_REACTION_NAMES=0` retire ces noms au prochain démarrage ; les réactions et leurs nombres restent.
+
 ## Installer le paquet de livraison
 
 Vérifier l’inventaire SHA-256 de `monapp-production`, puis installer ses dépendances avec `pnpm install --prod --frozen-lockfile --ignore-scripts`. Le paquet contient `dist`, `server`, les scripts de sauvegarde et de contrôle du retour arrière ainsi que les fichiers pnpm. Lancer la CLI avec `NODE_ENV=production`, `MONAPP_DB` sur le volume persistant et l’écoute sur l’interface privée du proxy. Le contrôle `runtime-package` de la CI vérifie le paquet depuis un dossier vierge, le lance et exerce les scripts livrés.
