@@ -100,6 +100,8 @@ import { cardDependencyRejection, cardDependencySchema, createCardDependencies, 
 import { cardMirrorRejection, cardMirrorSchema, createCardMirrors, isCardMirrorRejection, validateCardMirrorArchive } from './card-mirrors.mjs';
 import { commentFollowSchema, createCommentFollows } from './comment-follows.mjs';
 import { changedComment, commentRevisionSchema, deletedComment } from './comment-revisions.mjs';
+import { createContentLibrary } from './content-library.mjs';
+import { createScenePlacements } from './scene-placement.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
@@ -4188,6 +4190,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
+  // Garder un contenu demande le droit de le copier, comme le presse-papiers : tout rôle, sauf si la classification réserve la copie.
+  function requireLibraryCopy(boardId, userId, principal) {
+    const board = requireBoardWithSso(boardId, userId, undefined, principal);
+    if (replicationRestricted(board)) {
+      throw new RequestError(403, 'board_replication_restricted', 'La classification réserve la copie de contenu au propriétaire du tableau.');
+    }
+    return { organizationId: board.organization_id ?? null };
+  }
+
   function requireReplication(board) {
     if (replicationRestricted(board)) {
       throw new RequestError(403, 'board_replication_restricted', 'La classification réserve l’accès aux fichiers au propriétaire du tableau.');
@@ -5848,6 +5859,35 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
     spaceRoster: spaceGroupGrants.roster, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
   });
+  const scenePlacements = createScenePlacements({
+    db, sceneLimit: sceneExpansionLimit, transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
+    privateRound: boardId => privateWorkshop.isActive(boardId),
+    withGridPermits: (boardId, ids, write) => gridAreas.withPermits(boardId, ids, write),
+    requireBoard: (boardId, userId, principal) => requireBoardWithSso(boardId, userId, canEdit, principal),
+    requireWriteBoard(boardId, userId, scope, principal) {
+      requireCurrentSession(userId, principal.sessionHash, Date.now());
+      return requireWriteBoardWithSso(boardId, userId, scope, principal);
+    },
+    requireUnreferenced(boardId, targets, referenced) {
+      const objects = targets.map(({ object }) => object);
+      const objectIds = objects.map(({ id }) => id);
+      const ids = JSON.stringify(objectIds);
+      requireIndependentCopyGroups(boardId, objects, referenced);
+      if (gridCutProtectedMetadata.get({ boardId, targets: ids, protectReactions: 1 }) || clusterComment.get(boardId, ids)
+        || externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 1 })
+        || outlinedObject.get(boardId, ids) || voting.concerns(boardId, objectIds)
+        || targets.some(({ object, generation }) => linkedStep.get(boardId, object.id, generation)
+          || visitorComments.has(boardId, object.id, generation))) throw referenced();
+    },
+    tables: {
+      read: (boardId, { id, text }, generation) => ({ ...tableFields.read(boardId, id, generation, text), format: boardRichCells.read(boardId, id, generation) }),
+      write: (boardId, object, generation, { format, ...layout }) => writeTableCellSidecars(boardId, object, generation, layout, format),
+      remove(boardId, objectId, generation) {
+        boardRichCells.write(boardId, objectId, generation, null);
+        tableFields.write(boardId, objectId, generation, '', null);
+      },
+    },
+  });
 
   return {
     isDatabaseReady() {
@@ -5869,6 +5909,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.close();
     },
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
+    contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso, recordBoardEvent }),
+    scenePlacements,
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {
       return transaction(() => {
