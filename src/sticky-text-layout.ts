@@ -6,6 +6,8 @@ import { roundedSticky } from './sticky-appearance.ts';
 export const stickyTextFont = '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
 
 export const stickyTextLeading = 1.24;
+/** Une ligne prend au plus cette part du côté de la note : un mot seul garde la taille des notes voisines au lieu de remplir la sienne. */
+const largestLine = 1 / 5;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const characterWrappingScripts = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Yi}]+$/u;
 let measureContext: CanvasRenderingContext2D | null | undefined;
@@ -43,10 +45,10 @@ export function stickyTextBox(object: BoardObject, tag = stickyTagBadge(object))
   return { padding, paddingTop, width, height: Math.max(0, bottom - paddingTop) };
 }
 
-export function fitStickyTextSize(text: string, width: number, height: number, size: number | undefined,
+export function fitStickyTextSize(text: string, note: { w: number; h: number; fontSize?: number }, width: number, height: number,
   wrap: (size: number, breakWords: boolean) => { complete: boolean; breaksWord?: boolean }) {
-  const maxSize = Math.min(96, width * 0.56, height * 0.58);
-  if (size !== undefined) return size;
+  if (note.fontSize !== undefined) return note.fontSize;
+  const maxSize = Math.min(96, Math.min(note.w, note.h) * largestLine / stickyTextLeading, width * 0.56, height * 0.58);
   if (!text.trim() || maxSize <= 4) return Math.min(32, maxSize);
 
   function largestFit(low: number, high: number, breakWords: boolean) {
@@ -130,7 +132,7 @@ export function stickyTextLayout(object: BoardObject, text = object.text ?? ''):
     return wrapLines(paragraphs, width, Math.max(1, Math.floor(height / leading)), breakWords, value =>
       context?.measureText(value.replaceAll('\t', '    ')).width ?? [...value].length * size * 0.55);
   };
-  const size = fitStickyTextSize(text, width, height, object.fontSize, wrap);
+  const size = fitStickyTextSize(text, object, width, height, wrap);
   const leading = size * stickyTextLeading;
   const { lines, complete } = size > 0 && width > 0 && height > 0 ? wrap(size) : { lines: [], complete: false };
   const metrics = size > 0 ? context?.measureText('Égj') : undefined;

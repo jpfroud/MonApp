@@ -115,3 +115,58 @@ test('placements fit an authorized frame and fail without a partial lot if it is
   assert.throws(() => place(plan, 'table', { ...frame, w: 40 }), /zone.*petit/iu);
   assert.throws(() => place(plan, 'cell-notes', { ...frame, w: 40 }), /zone.*petit/iu);
 });
+
+const capture = 'Coucou, voici un texte\nQui est sur plusieurs lignes\nEt de 3';
+
+test('three plain lines give two notes above one, all the same size, without a per-cell choice', () => {
+  const plan = prepareExternalBoardPaste(capture);
+  assert.deepEqual(plan.modes.map(mode => mode.kind), ['table', 'row-notes', 'paragraphs', 'block']);
+  assert.deepEqual(plan.refused, []);
+  assert.equal(plan.preview, 'Coucou, voici un texte · Qui est sur plusieurs lignes · Et de 3');
+  const { objects } = place(plan, 'row-notes');
+  assert.deepEqual(objects.map(note => note.text), capture.split('\n'));
+  assert.deepEqual(objects.map(({ x, y, w, h }) => [x, y, w, h]),
+    [[-172, -172, 160, 160], [12, -172, 160, 160], [-172, 12, 160, 160]]);
+  assert.equal(option(prepareExternalBoardPaste(`${capture}\r\n\r\n`), 'block').text, capture);
+});
+
+test('ten and fifty lines keep every line in reading order, whatever the blank lines between them', () => {
+  for (const [length, columns] of [[10, 4], [50, 8]]) {
+    const lines = Array.from({ length }, (_, index) => `Idée ${index + 1}`);
+    const plan = prepareExternalBoardPaste(lines.join('\n\n'));
+    const { objects } = place(plan, 'row-notes');
+    assert.deepEqual(objects.map(note => note.text), lines);
+    assert.equal(new Set(objects.map(note => note.x)).size, columns);
+    assert.deepEqual(place(plan, 'paragraphs').objects.map(text => text.text), lines);
+    // Une ligne vide reste une rangée du tableau : dix idées espacées en font dix-neuf, cinquante n'y tiennent plus.
+    assert.equal(option(plan, 'table')?.rows, length === 10 ? 19 : undefined);
+  }
+});
+
+test('a table can keep its first pasted row as data, unless the extra header row does not fit', () => {
+  const table = option(prepareExternalBoardPaste('Sujet\tOrdre\nIdée\t2'), 'table');
+  assert.deepEqual(parseTableText(table.text), [['Sujet', 'Ordre'], ['Idée', '2']]);
+  assert.equal(table.unheaded.rows, 3);
+  assert.deepEqual(parseTableText(table.unheaded.text), [['Colonne 1', 'Colonne 2'], ['Sujet', 'Ordre'], ['Idée', '2']]);
+  const full = option(prepareExternalBoardPaste(Array.from({ length: 24 }, (_, index) => String(index)).join('\n')), 'table');
+  assert.equal(full.rows, 24);
+  assert.equal(full.unheaded, undefined);
+});
+
+test('a format the text exceeds is announced with its reason instead of silently missing', () => {
+  const reasons = (text, spreadsheet) => Object.fromEntries(prepareExternalBoardPaste(text, spreadsheet).refused.map(({ kind, reason }) => [kind, reason]));
+  const lines = (length, text = 'a') => Array.from({ length }, () => text).join('\n');
+  assert.deepEqual(reasons(lines(25)), { table: '24 lignes et 10 colonnes au plus' });
+  assert.deepEqual(Object.keys(reasons(lines(101))), ['table', 'row-notes', 'paragraphs']);
+  assert.deepEqual(reasons(`${'a'.repeat(601)}\nb`), { 'row-notes': '600 caractères au plus par post-it' });
+  assert.match(reasons(`${'a'.repeat(1025)}\tb`).table, /trop long/u);
+  assert.match(reasons(`${'a'.repeat(601)}\tb`)['cell-notes'], /600 caractères/u);
+  assert.match(reasons(lines(51, 'a\tb'))['cell-notes'], /50 lignes et 100 colonnes/u);
+  assert.match(reasons(Array.from({ length: 9 }, () => Array(12).fill('a').join('\t')).join('\n'))['cell-notes'], /100 post-it/u);
+  assert.match(reasons(lines(3, 'a'.repeat(4000))).block, /8\s192 caractères/u);
+  assert.deepEqual(reasons('A\tB\n"Cellule inachevée\tB'), Object.fromEntries(['table', 'cell-notes', 'row-notes', 'paragraphs']
+    .map(kind => [kind, 'Guillemets mal placés dans le texte'])));
+  // Une seule colonne de tableur n'a rien à répartir par cellule.
+  const plan = prepareExternalBoardPaste('A\r\nB\r\n', { kind: 'range' });
+  assert.deepEqual([...plan.modes, ...plan.refused].map(({ kind }) => kind), ['table', 'row-notes', 'paragraphs', 'block']);
+});
