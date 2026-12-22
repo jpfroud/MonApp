@@ -49,6 +49,8 @@ export default function VotingBar({ voting, objects, touch, shown, openResults, 
   const moveFocus = useRef(false);
   // La barre change de forme : ses fenêtres se ferment et le clavier ne reste pas sur un bouton devenu un autre.
   useEffect(() => {
+    const { activeElement } = document;
+    if ((listAnchor || closeAnchor) && (activeElement === document.body || activeElement?.closest('.facilitation-window'))) moveFocus.current = true;
     setListAnchor(null);
     setCloseAnchor(null);
     if (moveFocus.current) bar.current?.focus({ preventScroll: true });
@@ -90,15 +92,16 @@ export default function VotingBar({ voting, objects, touch, shown, openResults, 
     {closing}
     {listAnchor && <FacilitationWindow anchor={listAnchor} title="Mes votes" align="center" close={restore => { setListAnchor(null); if (restore) listAnchor.focus(); }}><VotingList objects={objects} voting={voting}/></FacilitationWindow>}
   </section>;
-  if (shown) return <section key="shown" className="voting-bar" data-wide={(openResults || shown.withheld) && true} aria-label="Résultat du vote">
+  const unconfirmed = ended?.unconfirmed && (!shown || shown.id === ended.id) && '. Vos derniers votes n’ont pas pu être confirmés.';
+  if (shown) return <section key="shown" ref={bar} tabIndex={-1} className="voting-bar" data-wide={(openResults || shown.withheld) && true} aria-label="Résultat du vote">
     <VoteIcon size={20} aria-hidden="true"/>
-    <p role="status"><strong>{shown.name}</strong><span>Vote terminé · {voterCount(shown.voters)}{shown.withheld && ' : trop peu pour un résultat anonyme'}</span></p>
+    <p role="status"><strong>{shown.name}</strong><span>Vote terminé · {voterCount(shown.voters)}{shown.withheld && ' : trop peu pour un résultat anonyme'}{unconfirmed}</span></p>
     <div>{openResults && <button type="button" className="voting-bar__quiet" onClick={() => openResults(shown.id)}>Résultats</button>}
       <button type="button" className="voting-bar__main" onClick={hideResults}>Masquer les votes</button></div>
   </section>;
-  if (ended && openResults) return <section key="ended" className="voting-bar" aria-label="Vote terminé">
+  if (ended && openResults) return <section key="ended" ref={bar} tabIndex={-1} className="voting-bar" aria-label="Vote terminé">
     <VoteIcon size={20} aria-hidden="true"/>
-    <p role="status"><strong>{ended.name}</strong><span>Vote terminé</span></p>
+    <p role="status"><strong>{ended.name}</strong><span>Vote terminé{unconfirmed}</span></p>
     <div><button type="button" className="voting-bar__main" onClick={() => openResults(ended.id)}>Voir les résultats</button>
       <button type="button" className="voting-bar__quiet voting-bar__icon" aria-label="Fermer" onClick={voting.dismissEnded}><X size={18} aria-hidden="true"/></button></div>
   </section>;

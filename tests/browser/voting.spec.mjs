@@ -275,9 +275,44 @@ test('a locked area under a text receives votes, an interrupted vote leaves late
     await expect(bar(member).getByRole('alert')).toHaveCount(0, { timeout: 20_000 });
     await expect(bar(member)).toContainText('1 vote restant');
     const { active } = await (await owner.request.get(`${path}/voting`, { headers: account })).json();
+
+    // Une réponse perdue après l’enregistrement ne compte pas deux fois et ne perd pas le vote.
+    let lost = 0;
+    const loseAnswer = async route => {
+      if (route.request().method() !== 'POST' || lost > 0) return route.continue();
+      lost += 1;
+      await route.fetch();
+      await route.abort();
+    };
+    await member.route('**/voting', loseAnswer);
+    await press(member, area);
+    await expect(bar(member)).toContainText('Tous vos votes sont placés');
+    await expect.poll(() => lost).toBe(1);
+    await expect(bar(member).getByRole('alert')).toHaveCount(0, { timeout: 20_000 });
+    await member.unroute('**/voting', loseAnswer);
     await member.reload();
     await button(bar(member), 'Reprendre').click();
-    await expect(mark(member, area)).toHaveText('2');
+    await expect(mark(member, area)).toHaveText('3');
+
+    // Un serveur qui refuse les envois mais répond aux lectures ne reçoit pas de rafale.
+    const sends = [];
+    let reads = 0;
+    const saturated = route => {
+      if (route.request().method() === 'POST') {
+        sends.push(Date.now());
+        return route.fulfill({ status: 429, json: { code: 'rate_limited', message: 'Trop de demandes.' } });
+      }
+      if (sends.length) reads += 1;
+      return route.continue();
+    };
+    await member.route('**/voting', saturated);
+    await member.keyboard.down('Shift');
+    await press(member, area);
+    await member.keyboard.up('Shift');
+    await expect.poll(() => reads, { timeout: 20_000 }).toBeGreaterThanOrEqual(4);
+    expect(sends.length).toBeGreaterThan(1);
+    expect(sends.length).toBeLessThanOrEqual(4);
+    for (let index = 1; index < sends.length; index += 1) expect(sends[index] - sends[index - 1]).toBeGreaterThanOrEqual(900);
 
     // Une fenêtre ouverte sur un vote ne se rouvre pas sur le suivant.
     await button(bar(owner), 'Terminer').click();
@@ -285,6 +320,9 @@ test('a locked area under a text receives votes, an interrupted vote leaves late
     await expect(button(closing, 'Continuer')).toBeFocused();
     const act = data => owner.request.post(`${path}/voting`, { headers: account, data });
     expect((await act({ action: 'close', id: active.id })).status()).toBe(200);
+    await expect(closing).toHaveCount(0);
+    await expect(owner.getByRole('region', { name: 'Vote terminé', exact: true })).toBeFocused();
+    await expect(member.getByRole('region', { name: 'Vote terminé', exact: true })).toContainText('n’ont pas pu être confirmés');
     expect((await act({ action: 'start', id: randomUUID(), name: 'Second tour', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null })).status()).toBe(200);
     await expect(bar(owner)).toContainText('Second tour');
     await expect(closing).toHaveCount(0);
