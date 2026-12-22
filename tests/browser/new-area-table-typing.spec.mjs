@@ -70,6 +70,31 @@ test('Annuler, sans avoir rien écrit, retire le tableau à peine posé ; après
   await expect.poll(async () => (await firstCells()).length).toBe(1);
 });
 
+test('Ctrl+F depuis un titre ou une cellule ouverts ouvre la recherche du tableau et garde ce qui est écrit', async ({ page }) => {
+  const { texts, firstCells } = await open(page);
+  const search = page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+  await page.keyboard.press('n');
+  await page.mouse.click(700, 420);
+  await expect(title(page)).toBeFocused();
+  await page.keyboard.type('Idée');
+  await page.keyboard.press('Control+f');
+  await expect(search).toBeFocused();
+  await expect(title(page)).toHaveCount(0);
+  await expect.poll(texts).toEqual(['Idée']);
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await page.getByTestId('board-canvas').press('Control+z');
+  await expect.poll(texts).toEqual(['']);
+
+  await button(page, 'Tableaux et zones').click();
+  await button(panel(page), 'Tableau').click();
+  await expect(cell(page)).toBeFocused();
+  await page.keyboard.type('note');
+  await page.keyboard.press('Control+f');
+  await expect(search).toBeFocused();
+  await expect.poll(async () => (await firstCells()).at(-1)?.[0]).toBe('note');
+});
+
 test('une zone en grille posée alors qu’une note est choisie : la frappe ne va pas à la note', async ({ page }) => {
   const network = await slowReceipts(page);
   const { texts } = await open(page);

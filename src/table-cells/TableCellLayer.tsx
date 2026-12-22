@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import type { BoardObject } from '../model';
 import { tableCellLimit } from '../table';
 import { layoutTable, neighbourCell, nextCell, tableRange, type TableCell } from '../table-style';
+import { searchesFromBoardText } from '../typing/typed-keys';
 import type { TableCellsControl } from './table-cells-model';
 import './table-cells.css';
 
@@ -83,6 +84,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   };
 
   function press(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (searchesFromBoardText(event)) return;
     event.stopPropagation();
     if (event.nativeEvent.isComposing || !selection || !chosen || !cell) return;
     const { key, shiftKey } = event;

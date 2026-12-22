@@ -56,6 +56,12 @@ export function typedAhead(text: string | undefined, event: PressedKey & { repea
   return Array.from(key).length === 1 ? text + key : text;
 }
 
+/** Ctrl+F depuis un texte ouvert sur le tableau : la recherche du navigateur n’y trouverait rien. */
+export function searchesFromBoardText({ target, key, altKey, ctrlKey, metaKey, shiftKey }: Pick<KeyboardEvent, 'target' | 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>) {
+  return ctrlKey !== metaKey && !altKey && !shiftKey && key.toLowerCase() === 'f'
+    && target instanceof Element && target.matches('.monapp-canvas__editor, .table-cells__field');
+}
+
 /** Aller d’objet en objet au clavier : le champ invisible ferait parler un lecteur d’écran à chaque pas. */
 export function browsesByKey({ key, altKey }: Pick<PressedKey, 'key' | 'altKey'>) {
   return key === 'Tab' || altKey && /^(?:Arrow|Home$|End$)/u.test(key);
