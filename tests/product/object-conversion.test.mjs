@@ -460,15 +460,16 @@ test('workshop restrictions and dependent or specialized shape objects refuse co
     active, expectedVersion, draftScope: owner.snapshot.draftScope, images: true, drawing: true, shapes: false,
   });
   assert.equal((await policy(true, 0)).status, 200);
-  const undo = intent(after, note, null, { target: 'rect', previousId: first.requestId });
-  assert.equal((await f.convert(f.editor, undo)).data.code, 'workshop_tool_restricted');
+  assert.equal((await f.convert(f.editor, intent(after, note, null, { target: 'rect' }))).data.code, 'workshop_tool_restricted');
   assert.equal((await f.convert(f.editor, intent(after, peer))).data.code, 'workshop_tool_restricted');
   assert.equal((await f.convert(f.editor, intent(after, peer, null, { target: 'text' }))).data.code, 'workshop_tool_restricted');
+  assert.equal((await f.convert(f.editor, intent(after, peer, null, { target: 'text', previousId: first.requestId }))).data.code, 'object_conversion_changed');
   assert.equal((await f.scene(f.editor)).revision, after.revision);
-  assert.equal((await policy(false, 1)).status, 200);
-  await appliedConversion(f, f.editor, undo);
+  // Annuler ne demande aucun outil : la preuve de la première conversion remet l’objet tel qu’il était.
+  await appliedConversion(f, f.editor, intent(after, note, null, { target: 'rect', previousId: first.requestId }));
   const restored = await f.scene(f.editor);
   assert.deepEqual(restored.objects, before.objects);
+  assert.equal((await policy(false, 1)).status, 200);
   await appliedConversion(f, f.editor, intent(restored, child));
   const converted = (await f.scene(f.editor)).objects.find(candidate => candidate.id === child.id);
   assert.deepEqual([converted.type, converted.frameParentId], ['sticky', frame.id]);

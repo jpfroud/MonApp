@@ -253,6 +253,11 @@ async function createGrid(page, scene) {
 }
 
 test('a snap near the grid edge preserves the pointed area and a drawn round sticky stays round', async ({ page }) => {
+  const late = [];
+  let holding = false;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    socket.connectToServer().onMessage(message => { if (holding) late.push(() => socket.send(message)); else socket.send(message); });
+  });
   const { id, scene } = await open(page);
   const { area, grid, center } = await createGrid(page, scene);
   expect(area.x).toBe(-90);
@@ -271,9 +276,15 @@ test('a snap near the grid edge preserves the pointed area and a drawn round sti
   await expect(editor(page)).toBeFocused();
   await editor(page).press('Escape');
   await expect.poll(async () => (await scene()).objects.find(item => item.type === 'sticky')).toMatchObject({ frameParentId: area.id });
+  // La réponse du serveur tarde : la note annulée n’attend déjà plus la frappe, et N reprend l’outil.
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+  holding = true;
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(grid).toMatchObject({ gridArea: { noteIds: [] } });
   await surface(page).press('n');
+  await expect(palette(page)).toBeVisible();
+  holding = false;
+  for (const send of late.splice(0)) send();
   await button(palette(page), 'Rond').click();
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();

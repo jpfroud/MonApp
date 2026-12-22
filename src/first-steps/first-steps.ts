@@ -10,9 +10,9 @@ export type GuideView = { x: number; y: number; zoom: number };
 const newBoardAge = 10 * 60_000;
 const isStep = (value: unknown): value is StepId => stepIds.includes(value as StepId);
 
-/** Seul le propriétaire renomme ; un atelier peut avoir retiré les formes et les images. */
-export function guideSteps({ canName, canIllustrate }: { canName: boolean; canIllustrate: boolean }): StepId[] {
-  return stepIds.filter(id => (id !== 'name' || canName) && (id !== 'shape' || canIllustrate));
+/** Seul le propriétaire renomme ; un atelier peut avoir retiré les post-it, les formes et les images. */
+export function guideSteps({ canName, canNote, canIllustrate }: { canName: boolean; canNote: boolean; canIllustrate: boolean }): StepId[] {
+  return stepIds.filter(id => (id !== 'name' || canName) && (id !== 'note' || canNote) && (id !== 'shape' || canIllustrate));
 }
 
 /** Étape suivante encore à faire, sinon la fin. */

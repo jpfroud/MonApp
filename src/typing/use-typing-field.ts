@@ -105,7 +105,8 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       if (!id) return;
       flushSync(() => setWaiting(id));
       const input = field.current;
-      if (!input || editing()) return;
+      // Ce rendu peut aussi ouvrir un panneau demandé juste avant : il garde le clavier qu’il vient de prendre.
+      if (!input || editing() || document.activeElement !== canvas.current) return;
       input.focus({ preventScroll: true });
       input.setSelectionRange(input.value.length, input.value.length);
     };

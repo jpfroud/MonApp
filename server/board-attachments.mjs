@@ -153,7 +153,7 @@ const summary = row => ({
 });
 
 export function createBoardAttachments(db, { requireBoard, requireWriteBoard, requireReplication = () => {}, transaction, now = Date.now,
-  boardUnderRetentionHold = () => '0',
+  boardUnderRetentionHold = () => '0', requireUpload = () => {},
 }) {
   const columns = 'id, uploader_id, name, media_type, byte_length, digest, blob_id, version, created_at, deleted_at, undo_until';
   const statement = Object.fromEntries(Object.entries({
@@ -266,6 +266,7 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
           if (prior.deleted_at !== null) throw conflict('attachment_removed', 'Ce fichier a été retiré.');
           return { file: summary(prior), changed: false };
         }
+        requireUpload(boardId, userId);
         const time = now();
         statement.purgeBoardRemoved.run(boardId, time);
         checkCapacity(boardId, 1, data.length, time);

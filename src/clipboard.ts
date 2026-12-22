@@ -261,6 +261,10 @@ type CopyOptions = { restoreExternalFrameParents?: boolean };
 
 export { clipboardSelectionCenter };
 
+/** Pour chaque objet créé, celui qu’il double. */
+export type CopySources = ReadonlyMap<string, string>;
+const copySources = (ids: ReadonlyMap<string, string>): CopySources => new Map([...ids].map(([source, copy]) => [copy, source]));
+
 export function copyObjects(selection: BoardObject[], point?: Point, options?: CopyOptions): BoardObject[] {
   withinObjectLimit(selection.length);
   return copySelectionObjects(selection, point, options).objects;
@@ -269,11 +273,13 @@ export function copyObjects(selection: BoardObject[], point?: Point, options?: C
 /** Refait à la même place une création annulée. `ids` donne la copie de chaque original, dont l’ordre peut changer. */
 export function recreateObjects(selection: BoardObject[]) {
   withinObjectLimit(selection.length);
-  return copySelectionObjects(selection, clipboardSelectionCenter(selection), { restoreExternalFrameParents: true });
+  const { objects, ids } = copySelectionObjects(selection, clipboardSelectionCenter(selection), { restoreExternalFrameParents: true });
+  return { objects, ids, sources: copySources(ids) };
 }
 
-export function copyClipboardScene(scene: ClipboardScene, point?: Point, options?: CopyOptions & ClipboardFormatOptions): ClipboardScene {
-  return copySceneWithIds(scene, point, options).scene;
+export function copyClipboardScene(scene: ClipboardScene, point?: Point, options?: CopyOptions & ClipboardFormatOptions): ClipboardScene & { sources: CopySources } {
+  const { scene: copied, ids } = copySceneWithIds(scene, point, options);
+  return { ...copied, sources: copySources(ids) };
 }
 
 /** La copie, avec l’identifiant donné à chaque objet d’origine : ce qui s’attache à l’objet hors de la scène peut le suivre. */

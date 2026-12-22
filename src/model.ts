@@ -7,6 +7,7 @@ import type { ReactNode, Ref, RefObject } from 'react';
 import type { BrushPresets } from './brush-settings';
 import type { CardDates, CardDetails, CardFields } from './card-fields';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
+import type { TimerSound } from './facilitation/timer-sound';
 import type { MindMapRelation } from './mind-map';
 import type { BoardBackground } from './board-background';
 import type { BoardTag, BoardTagRegistry, BoardTagsChange } from './board-tags';
@@ -79,6 +80,8 @@ export interface Member {
   directRole?: Role | null;
   inheritedRole?: Exclude<Role, 'owner'> | null;
   groupRole?: Exclude<Role, 'owner'>;
+  /** Éditeur que le propriétaire a désigné pour animer avec lui. */
+  facilitator?: true;
 }
 
 export interface Point { x: number; y: number }
@@ -358,10 +361,13 @@ export interface WorkshopTimerState {
   durationSeconds: number;
   serverNow: number;
   pausedRemainingMs?: number;
+  sound?: TimerSound;
 }
 
 export interface Snapshot {
   board: BoardSummary;
+  /** Le serveur connaît les animateurs désignés, une case par outil, le son commun et le départ volontaire. */
+  facilitation?: true;
   objects: BoardObject[];
   members: Member[];
   comments: Comment[];
@@ -379,6 +385,7 @@ export interface Snapshot {
   objectActivity?: true;
   imageCropActions?: true;
   pictogramColors?: true;
+  iconLibrary?: true;
   connectorAttachmentActions?: true;
   activityAudience?: boolean;
   audienceQuizRanking?: boolean;

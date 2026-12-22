@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { TimerSound } from './facilitation/timer-sound';
 import { getApiError } from './model';
 
 export interface TimerState {
@@ -9,6 +10,8 @@ export interface TimerState {
   timerToken?: string;
   pausedRemainingMs?: number;
   pauseToken?: string;
+  /** Son commun ; absent, le carillon. */
+  sound?: TimerSound;
 }
 
 export interface VoteState {
@@ -26,14 +29,15 @@ export interface WorkshopState {
 }
 
 export type WorkshopAction =
-  | { action: 'timer-start'; durationSeconds: number }
+  | { action: 'timer-start'; durationSeconds: number; expectedPhaseToken?: string | null }
+  | { action: 'timer-sound'; sound: TimerSound }
   | { action: 'timer-extend'; expectedEndsAt: number; expectedTimerToken?: string }
   | { action: 'timer-pause'; expectedEndsAt: number; expectedTimerToken: string }
   | { action: 'timer-resume'; expectedPauseToken: string }
-  | { action: 'timer-stop' }
+  | { action: 'timer-stop'; expectedPhaseToken?: string | null }
   | { action: 'vote-start'; title: string; options: string[] }
   | { action: 'vote-cast'; optionId: string }
-  | { action: 'vote-close' };
+  | { action: 'vote-close'; expectedVoteId?: string };
 
 interface WorkshopSession {
   abort: AbortController;

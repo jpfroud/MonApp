@@ -2795,6 +2795,44 @@ test('visitor history is private, durable and compensates only the visitor’s o
   assert.deepEqual(await history(), finalHistory);
 });
 
+test('a contributing visitor follows the tools kept for the participants', { timeout: 15_000 }, async t => {
+  const f = await guestConnectorFixture(t);
+  const guest = await f.issue('contribute');
+  const { ready } = await f.connect(guest);
+  const { draftScope } = await f.member();
+  let expectedVersion = 0;
+  async function hide(hidden) {
+    const changed = await f.memberCall('/workshop/tools?participantTools=1', { method: 'PATCH', body: { expectedVersion, draftScope, active: true, hidden } });
+    assert.equal(changed.status, 200, changed.data?.code);
+    expectedVersion = changed.data.workshopTools.version;
+  }
+  const view = async () => (await f.get(guest)).data;
+  const attempts = {
+    sticky: { body: () => ({ id: randomUUID(), kind: 'create', object: note(randomUUID()) }), headers: {} },
+    text: { body: () => ({ id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'text', text: 'Titre', x: 10, y: 20, w: 200, h: 60 } }), headers: freeTextHeader },
+    shapes: { body: () => ({ id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'rect', x: 40, y: 260, w: 140, h: 90, stroke: '#243e52', fill: '#ffffffff' } }), headers: { 'X-MonApp-Visitor-Basic-Shapes': '1' } },
+  };
+  for (const tool of Object.keys(attempts)) {
+    await hide([tool]);
+    assert.deepEqual((await view()).contribution.hiddenTools, [tool], 'la page du visiteur sait quoi masquer');
+    const before = (await view()).revision;
+    for (const [name, { body, headers }] of Object.entries(attempts)) {
+      const reply = await f.post(guest, ready.scope, body(), headers);
+      if (name === tool) assert.equal(reply.data.code, 'workshop_tool_restricted', name);
+      else assert.equal(reply.status, 200, `${name} : ${reply.data?.code}`);
+    }
+    assert.equal((await view()).revision, before + 2, 'seules les créations permises sont écrites');
+  }
+  // Relier deux objets se fait avec l’outil Formes.
+  await hide(['shapes']);
+  const seen = await view();
+  const link = f.command(f.anchor(seen, f.from), f.anchor(seen, f.to));
+  assert.equal((await f.post(guest, ready.scope, link)).data.code, 'workshop_tool_restricted');
+  await hide([]);
+  assert.equal((await view()).contribution.hiddenTools, undefined);
+  assert.equal((await f.post(guest, ready.scope, link)).status, 200, 'le même geste passe dès que l’outil revient');
+});
+
 test('a guest is told that a grid note stays in place, and keeps contributing', { timeout: 15_000 }, async t => {
   const f = await guestConnectorFixture(t);
   const ownerScene = (await f.memberCall()).data;

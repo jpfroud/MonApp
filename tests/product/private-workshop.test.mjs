@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
 async function fixture(t) {
   const database = await temporaryDatabase();
@@ -30,6 +30,7 @@ async function fixture(t) {
 
   return {
     database, owner, editor, observer, outsider, board, share,
+    animate: person => designate(app.url, id, owner, person),
     boardCopy: (user, id) => request(app.url, `/api/boards/${id}`, { cookie: user.cookie }),
     listed: async user => (await request(app.url, '/api/boards', { cookie: user.cookie })).data.boards.find(item => item.id === id),
     workshop: (user, body) => board(user, '/private-workshop', body),
@@ -42,7 +43,7 @@ const start = (options = {}) => ({ action: 'start', anonymous: true, allowOthers
 const note = (roundId, noteId, text) => ({ action: 'save-note', roundId, noteId, text, x: 40, y: 80 });
 
 test('only authors see pending contributions and public batches preserve revision and anonymity', { timeout: 15_000 }, async (t) => {
-  const { owner, editor, observer, outsider, board, boardCopy, listed, share, workshop, socket } = await fixture(t);
+  const { owner, editor, observer, outsider, animate, board, boardCopy, listed, share, workshop, socket } = await fixture(t);
   assert.equal((await workshop(outsider)).status, 404);
   assert.equal((await workshop(observer, start())).status, 403);
   const listener = socket(observer);
@@ -54,6 +55,10 @@ test('only authors see pending contributions and public batches preserve revisio
   assert.equal(initial.revision, 0);
   assert.equal(initial.privateRoundActive, false);
 
+  assert.equal((await workshop(editor)).data.permissions.canStart, false);
+  assert.equal((await workshop(editor, start())).status, 403, 'modifier le tableau ne suffit pas pour lancer une manche');
+  await animate(editor);
+  assert.equal((await workshop(editor)).data.permissions.canStart, true);
   const started = await workshop(editor, start());
   assert.equal(started.status, 200);
   const roundId = started.data.round.id;
@@ -119,7 +124,7 @@ test('only authors see pending contributions and public batches preserve revisio
 });
 
 test('workshop permissions, revocation and archival preserve private note lifecycle after restart', { timeout: 15_000 }, async (t) => {
-  const { database, owner, editor, observer, board, share, workshop, restart } = await fixture(t);
+  const { database, owner, editor, observer, animate, board, share, workshop, restart } = await fixture(t);
   const started = await workshop(owner, start({ anonymous: false, allowOthersToClose: true }));
   const roundId = started.data.round.id;
   await workshop(editor, note(roundId, 'editor-kept', 'À publier'));
@@ -144,6 +149,7 @@ test('workshop permissions, revocation and archival preserve private note lifecy
   assert.equal(entry.userId, editor.id);
   assert.equal(entry.authorName, editor.name);
 
+  await animate(editor);
   const next = await workshop(editor, start());
   assert.equal(next.status, 200);
   const nextId = next.data.round.id;

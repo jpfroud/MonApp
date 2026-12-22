@@ -4,11 +4,11 @@ import { choosePaletteCommand, grantByApi, registerByApi, showObjectProperties, 
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 
-/** Retient les images de la page : l’état reçu du serveur n’est plus affiché, jusqu’à `releaseFixtureFrames`. */
+/** Retient les images de la page : l’état reçu du serveur n’est plus affiché, jusqu’à `releaseFrames`. Une image demandée juste avant la fin compte aussi. */
 const holdFrames = page => page.evaluate(() => {
   const schedule = window.requestAnimationFrame.bind(window);
   const delayed = [];
-  window.requestAnimationFrame = callback => schedule(() => delayed.push(callback));
+  window.requestAnimationFrame = callback => -delayed.push(callback);
   window.releaseFixtureFrames = () => {
     window.requestAnimationFrame = schedule;
     delayed.forEach(callback => schedule(callback));

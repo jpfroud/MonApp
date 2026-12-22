@@ -184,7 +184,7 @@ export function createFacilitatorLocks(db) {
     },
     requireMutable(boardId, objectId) {
       if (active.get(boardId, objectId)) {
-        throw new RequestError(409, 'object_locked', 'Seul le propriétaire du tableau peut lever ce verrou.');
+        throw new RequestError(409, 'object_locked', 'Seules les personnes qui animent le tableau peuvent lever ce verrou.');
       }
     },
     listV3(boardId, after, bounds) {

@@ -1,22 +1,43 @@
 import { Minus, Pause, Play, Plus, Square, Volume2 } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { WorkshopLiveDeadline } from './LiveTimer';
 import { useWorkshop, type TimerState, type WorkshopAction } from '../use-workshop';
 import { clockLabel, stepDuration, timerMaximumSeconds } from './clock';
-import { playTimerSound, readTimerSound, saveTimerSound, timerSounds, type TimerSound } from './timer-sound';
+import { playTimerSound, readTimerMuted, readTimerSound, saveTimerMuted, saveTimerSound, timerSounds, type TimerSound } from './timer-sound';
 
 const extensionSeconds = 60;
 
-function SoundField() {
-  const [sound, setSound] = useState(readTimerSound);
+/** Son commun que l’animation choisit, ou choix de l’appareil face à un serveur qui ne le partage pas. */
+function SoundField({ common, save }: { common?: TimerSound; save?: (sound: TimerSound) => Promise<boolean> }) {
+  const [own, setOwn] = useState(readTimerSound);
+  const [draft, setDraft] = useState<TimerSound>();
+  const wanted = useRef<TimerSound>(undefined);
   const hint = useId();
+  const sound = draft ?? common ?? own;
+
+  /** Au clavier, chaque flèche change de son : les choix s’enregistrent l’un après l’autre, sans désactiver la liste, qui perdrait le focus. */
+  async function share(next: TimerSound, write: (sound: TimerSound) => Promise<boolean>) {
+    const saving = Boolean(wanted.current);
+    wanted.current = next;
+    setDraft(next);
+    if (saving) return;
+    let saved: TimerSound;
+    do saved = wanted.current; while (await write(saved) && saved !== wanted.current);
+    wanted.current = undefined;
+    setDraft(undefined);
+  }
+
   return <div className="facilitation-field">
     <label className="facilitation-sound"><span>Son de fin</span>
-      <select value={sound} aria-describedby={hint} onChange={event => {
+      <select value={sound} aria-label="Son de fin" aria-describedby={hint} aria-busy={draft !== undefined} onChange={event => {
         const next = event.target.value as TimerSound;
-        setSound(next);
-        saveTimerSound(next);
         void playTimerSound(next);
+        if (save) {
+          void share(next, save);
+          return;
+        }
+        setOwn(next);
+        saveTimerSound(next);
       }}>
         {Object.entries(timerSounds).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
         <option value="none">Aucun</option>
@@ -24,13 +45,21 @@ function SoundField() {
       <button type="button" className="facilitation-icon" aria-label="Écouter le son" data-tooltip="Écouter le son" disabled={sound === 'none'}
         onClick={() => void playTimerSound(sound)}><Volume2 size={17} aria-hidden="true"/></button>
     </label>
-    <p className="field-hint" id={hint}>Sur cet appareil. Chacun choisit le sien en cliquant sur le minuteur.</p>
+    <p className="field-hint" id={hint}>{save ? 'Le même pour tout le monde.' : 'Sur cet appareil. Chacun choisit le sien en cliquant sur le minuteur.'}</p>
   </div>;
+}
+
+function MuteField() {
+  const [muted, setMuted] = useState(readTimerMuted);
+  return <label className="facilitation-check"><input type="checkbox" checked={muted} onChange={event => {
+    setMuted(event.target.checked);
+    saveTimerMuted(event.target.checked);
+  }}/>Couper le son sur cet appareil</label>;
 }
 
 type Perform = (action: WorkshopAction) => Promise<boolean>;
 
-function DurationForm({ initial, busy, start }: { initial: number; busy: boolean; start: (seconds: number) => void }) {
+function DurationForm({ initial, busy, sound, start }: { initial: number; busy: boolean; sound: ReactNode; start: (seconds: number) => void }) {
   const [minutes, setMinutes] = useState(String(Math.floor(initial / 60)));
   const [seconds, setSeconds] = useState(String(initial % 60).padStart(2, '0'));
   const first = useRef<HTMLInputElement>(null);
@@ -65,19 +94,20 @@ function DurationForm({ initial, busy, start }: { initial: number; busy: boolean
         onClick={() => set(value * 60)}>{value} min</button>)}
     </div>
     {total > timerMaximumSeconds && <p className="form-error" role="alert">Deux heures au plus.</p>}
-    <SoundField/>
+    {sound}
     <button type="submit" className="button button-primary" disabled={!valid || busy}><Play size={16} aria-hidden="true"/> Démarrer le minuteur</button>
   </form>;
 }
 
-function OwnerTimer({ timer, canPause, busy, perform, close }: {
-  timer: TimerState; canPause: boolean; busy: boolean; perform: Perform; close: () => void;
+function OwnerTimer({ timer, live, shared, canPause, busy, perform, close }: {
+  timer: TimerState; live: WorkshopLiveDeadline | null; shared: boolean; canPause: boolean; busy: boolean; perform: Perform; close: () => void;
 }) {
   const [now, setNow] = useState(() => performance.now());
   const [ended, setEnded] = useState(false);
   const previousEnd = useRef<number | null>(null);
   const paused = timer.endsAt === null && Boolean(timer.pausedRemainingMs);
-  const deadline = timer.deadline ?? null;
+  // La même échéance que l’horloge du haut : les deux affichages changent de seconde ensemble.
+  const deadline = live && 'deadline' in live && live.endsAt === timer.endsAt ? live.deadline : timer.deadline ?? null;
 
   useLayoutEffect(() => {
     const current = performance.now();
@@ -90,15 +120,17 @@ function OwnerTimer({ timer, canPause, busy, perform, close }: {
     }
     setEnded(false);
     previousEnd.current = deadline;
+    let scheduled = 0;
     const update = () => {
+      window.clearTimeout(scheduled);
       const current = performance.now();
-      const counted = (value: number) => Math.max(0, Math.ceil((deadline - value) / 1_000));
-      setNow(previous => counted(previous) === counted(current) ? previous : current);
+      setNow(current);
+      if (deadline > current) scheduled = window.setTimeout(update, Math.ceil((deadline - current) % 1_000) || 1_000);
     };
-    const ticker = window.setInterval(update, 250);
+    update();
     document.addEventListener('visibilitychange', update);
     return () => {
-      window.clearInterval(ticker);
+      window.clearTimeout(scheduled);
       document.removeEventListener('visibilitychange', update);
     };
   }, [deadline, paused]);
@@ -109,6 +141,10 @@ function OwnerTimer({ timer, canPause, busy, perform, close }: {
   const finished = !paused && (ended || (deadline !== null && !running));
   const { endsAt, timerToken, pauseToken } = timer;
   const tooLong = timer.durationSeconds + extensionSeconds > timerMaximumSeconds;
+  // Phase affichée : le serveur refuse une commande qui en viserait une autre, lancée entre-temps par quelqu’un d’autre.
+  const seen = shared ? { expectedPhaseToken: pauseToken ?? timerToken ?? null } : {};
+  const sound = shared ? <><SoundField common={timer.sound ?? 'chime'} save={next => perform({ action: 'timer-sound', sound: next })}/><MuteField/></>
+    : <SoundField/>;
 
   return <>
     {(running || paused || finished) && <div className="facilitation-clock" data-finished={finished || undefined}>
@@ -128,31 +164,35 @@ function OwnerTimer({ timer, canPause, busy, perform, close }: {
           <Play size={16} aria-hidden="true"/> Reprendre</button>}
       </div>
       {tooLong && <p className="field-hint">Un minuteur dure deux heures au plus.</p>}
-      <SoundField/>
+      {sound}
       <button type="button" className="button button-secondary facilitation-stop" disabled={busy}
-        onClick={() => void perform({ action: 'timer-stop' }).then(done => { if (done) close(); })}>
+        onClick={() => void perform({ action: 'timer-stop', ...seen }).then(done => { if (done) close(); })}>
         <Square size={15} aria-hidden="true"/> Arrêter le minuteur</button>
-    </> : <DurationForm initial={timer.durationSeconds || 300} busy={busy}
-      start={durationSeconds => void perform({ action: 'timer-start', durationSeconds }).then(done => { if (done) close(); })}/>}
+    </> : <DurationForm initial={timer.durationSeconds || 300} busy={busy} sound={sound}
+      start={durationSeconds => void perform({ action: 'timer-start', durationSeconds, ...seen }).then(done => { if (done) close(); })}/>}
   </>;
 }
 
-function OwnerTimerCard({ boardId, accountId, close }: { boardId: string; accountId: string; close: () => void }) {
+function OwnerTimerCard({ boardId, accountId, live, shared, close }: {
+  boardId: string; accountId: string; live: WorkshopLiveDeadline | null; shared: boolean; close: () => void;
+}) {
   const { snapshot, syncError, actionError, busy, perform, refresh } = useWorkshop(boardId, accountId);
   return <>
     {!snapshot && !syncError && <p className="field-hint" role="status">Lecture du minuteur…</p>}
     {syncError && <p className="field-hint" role="status">{snapshot ? 'La synchronisation est interrompue.' : 'Le minuteur est indisponible.'}{' '}
       <button type="button" className="text-button" onClick={refresh}>Réessayer</button></p>}
-    {snapshot && <OwnerTimer timer={snapshot.timer} canPause={snapshot.timerPauseSupported === true} busy={busy} perform={perform} close={close}/>}
+    {snapshot && <OwnerTimer timer={snapshot.timer} live={live} shared={shared} canPause={snapshot.timerPauseSupported === true} busy={busy} perform={perform} close={close}/>}
     {actionError && <p className="form-error" role="alert">{actionError}</p>}
   </>;
 }
 
-/** Réglages du minuteur. Les participants n’y trouvent que le son de leur appareil : seul le propriétaire le commande. */
-export default function TimerCard({ owner, live, ...session }: { owner: boolean; live: WorkshopLiveDeadline | null; boardId: string; accountId: string; close: () => void }) {
-  if (owner) return <OwnerTimerCard {...session}/>;
+/** Réglages du minuteur. Les participants n’y trouvent que le son de leur appareil. `shared` : le serveur partage le son. */
+export default function TimerCard({ facilitator, live, ...session }: {
+  facilitator: boolean; live: WorkshopLiveDeadline | null; shared: boolean; boardId: string; accountId: string; close: () => void;
+}) {
+  if (facilitator) return <OwnerTimerCard live={live} {...session}/>;
   return <>
     <p className="field-hint">{live ? 'L’animation commande ce minuteur.' : 'L’animation n’a pas lancé de minuteur.'}</p>
-    <SoundField/>
+    {session.shared ? <MuteField/> : <SoundField/>}
   </>;
 }
