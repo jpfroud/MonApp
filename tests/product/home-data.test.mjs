@@ -61,6 +61,11 @@ test('the board list names the last content author, not who renamed the board', 
   await live.next(message => message.type === 'op' || message.type === 'ops');
   assert.deepEqual((await listed()).lastEditor, { id: editor.id, name: user.name });
 
+  for (const [method, body] of [['PATCH', { name: 'Détourné' }], ['DELETE']]) {
+    const refused = await request(app.url, `/api/boards/${id}`, { cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': editor.id } });
+    assert.deepEqual([refused.status, refused.data.code], [403, 'board_account_changed']);
+  }
+
   await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal((await call(owner, `/api/boards/${id}`, 'PATCH', { name: 'Atelier de rentrée' })).status, 200);
   assert.equal((await listed()).lastEditor, undefined);

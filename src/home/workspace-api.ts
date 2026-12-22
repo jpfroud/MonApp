@@ -50,10 +50,12 @@ export function useCollection<T>(path: string | null, key: string, accountId: st
       if (!Array.isArray(data[key])) throw new Error('La liste est indisponible.');
       if (!read.signal.aborted) setState({ path, accountId, items: data[key], error: '', denied: false });
     }).catch((error: unknown) => {
-      if (!read.signal.aborted) setState({ path, accountId, items: null,
-        error: error instanceof Error ? error.message : 'La liste est indisponible.',
-        denied: error instanceof ApiError && [401, 403, 404].includes(error.status),
-      });
+      if (read.signal.aborted) return;
+      const denied = error instanceof ApiError && [401, 403, 404].includes(error.status);
+      // Un accès retiré vide la liste ; une panne garde la dernière connue, et les saisies ouvertes à côté.
+      setState(previous => ({ path, accountId, denied,
+        items: !denied && previous?.path === path && previous.accountId === accountId ? previous.items : null,
+        error: error instanceof Error ? error.message : 'La liste est indisponible.' }));
     });
   }, [path, key, accountId]);
 

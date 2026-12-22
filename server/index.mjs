@@ -1699,12 +1699,12 @@ export function createMonAppServer({
           response.off('close', disconnected);
         }
       }
-      case undefined:
+      case undefined: {
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
+          throw new RequestError(403, 'board_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        }
         if (method === 'GET') {
-          const pins = request.headersDistinct['x-monapp-account'];
-          if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
-            throw new RequestError(403, 'board_account_changed', 'Rouvrez le tableau avec le compte actif.');
-          }
           const metadataOnly = url.searchParams.get('metadata') === '1';
           const includeMembers = !metadataOnly || url.searchParams.get('members') !== '0';
           const snapshot = store.snapshot(boardId, user.id, { metadataOnly, includeMembers },
@@ -1732,6 +1732,7 @@ export function createMonAppServer({
           return json(response, 200, { ok: true });
         }
         break;
+      }
       case 'share': {
         const principal = organizationMemberPrincipal(request, user, hash);
         if (method === 'POST' && !itemId) {

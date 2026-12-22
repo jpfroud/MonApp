@@ -8,7 +8,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : 'Un
 
 type CreateBoardProps = {
   request: ApiRequest; accountId: string; rooms: readonly Room[] | null; roomId?: string; restoreFocus?: HTMLElement | null;
-  mayLeave?: () => boolean; close: () => void; openBoard: (id: string) => void;
+  mayLeave?: () => boolean; close: () => void; /** Rend `false` si l’ouverture est refusée. */ openBoard: (id: string) => boolean | void;
 };
 
 /** Création par nom et emplacement. */
@@ -17,36 +17,48 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, restoreFo
   const [chosen, setChosen] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [created, setCreated] = useState('');
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const available = rooms?.filter(room => room.canCreate) ?? [];
   const wanted = chosen ?? roomId ?? '';
   const place = available.some(room => room.id === wanted) ? wanted : '';
+  // Le salon attendu manque : le tableau ne part pas ailleurs sans un choix explicite.
+  const missing = Boolean(roomId) && chosen === undefined && rooms !== null && !place;
   const several = new Set(available.map(room => room.organizationId)).size > 1;
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const title = String(new FormData(event.currentTarget).get('name') ?? '').trim();
-    if (busy || !title || mayLeave?.() === false) return;
+    if (busy || missing || !title || mayLeave?.() === false) return;
     setBusy(true);
     setError('');
     try {
       const { board } = await request<{ board: BoardSummary }>('/boards', 'POST', { name: title, ...(place && { spaceId: place }) },
         AbortSignal.timeout(15_000), { 'X-MonApp-Account': accountId });
-      openBoard(board.id);
+      if (!mounted.current) return;
+      if (openBoard(board.id) === false) setCreated(board.id);
     } catch (failure) { setError(message(failure)); }
     finally { setBusy(false); }
   }
 
-  return <Dialog title="Nouveau tableau" icon="boards" initialFocus={name} restoreFocus={restoreFocus} onClose={close}>
+  if (created) return <Dialog title="Nouveau tableau" icon="boards" restoreFocus={restoreFocus} onClose={close}>
+    <p role="status">Votre tableau est créé. Des modifications de celui-ci restent à enregistrer avant de le quitter.</p>
+    <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>Rester ici</button>
+      <button type="button" className="button button-primary" onClick={() => { openBoard(created); }}>Ouvrir le nouveau tableau</button></div>
+  </Dialog>;
+  return <Dialog title="Nouveau tableau" icon="boards" initialFocus={name} restoreFocus={restoreFocus} dismissible={!busy} onClose={close}>
     <form className="stack-form" onSubmit={create}>
       <label>Nom du tableau<input name="name" ref={name} required maxLength={120} placeholder="Atelier produit" autoComplete="off"/></label>
-      <label>Emplacement<select value={place} disabled={!rooms || busy} onChange={event => setChosen(event.currentTarget.value)}>
+      <label>Emplacement<select value={missing ? 'missing' : place} disabled={!rooms || busy} onChange={event => setChosen(event.currentTarget.value)}>
+        {missing && <option value="missing" disabled>Choisir un emplacement</option>}
         <option value="">Tableaux personnels</option>
         {available.map(room => <option key={room.id} value={room.id}>{several ? `${room.name} · ${room.organizationName}` : room.name}</option>)}
       </select></label>
-      <p className="field-hint">{place ? 'Les membres du salon y auront accès.' : 'Vous seul y aurez accès, jusqu’à ce que vous le partagiez.'}</p>
+      <p className="field-hint">{missing ? 'Le salon actuel n’est pas disponible pour créer un tableau.' : place ? 'Les membres du salon y auront accès.' : 'Vous seul y aurez accès, jusqu’à ce que vous le partagiez.'}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>Annuler</button>
-        <button className="button button-primary" disabled={busy || !rooms}>{busy ? 'Création…' : 'Créer le tableau'}</button></div>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button>
+        <button className="button button-primary" disabled={busy || !rooms || missing}>{busy ? 'Création…' : 'Créer le tableau'}</button></div>
     </form>
   </Dialog>;
 }

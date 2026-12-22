@@ -180,9 +180,11 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     });
     expect(started.status()).toBe(200);
 
+    // L’accueil lit un tableau pour dessiner sa tuile ; la page de participation, elle, n’en lit jamais aucun.
+    const participating = () => new URL(page.url()).searchParams.has('atelier');
     let boardSnapshots = 0;
     let boardSockets = 0;
-    page.on('request', request => { if (new URL(request.url()).pathname === boardPath) boardSnapshots++; });
+    page.on('request', request => { if (participating() && new URL(request.url()).pathname === boardPath) boardSnapshots++; });
     page.on('websocket', socket => { if (new URL(socket.url()).pathname === `${boardPath}/live`) boardSockets++; });
     await page.setViewportSize({ width: 390, height: 844 });
     const destination = `${origin}/?atelier=${boardId}`;

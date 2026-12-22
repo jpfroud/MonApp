@@ -1041,6 +1041,7 @@ function LibraryBoardDialog({ kind, boardId, trigger, user, close, changed }: {
   const [data, setData] = useState<Snapshot | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const transferred = useRef(false);
   const [moving, setMoving] = useState(false);
   const [moveModule, moveLoadError] = useBoardModule(kind === 'move', loadBoardSpaceMove);
   const path = `/boards/${encodeURIComponent(boardId)}`;
@@ -1058,16 +1059,14 @@ function LibraryBoardDialog({ kind, boardId, trigger, user, close, changed }: {
   </Dialog>;
   const { board, members } = data;
   const setBoard = (next: BoardSummary) => setData(current => current && { ...current, board: { ...current.board, ...next } });
-  if (kind === 'share') return <>
-    <ShareDialog board={board} accountId={user.id} members={members} memberReadFailed={false} canShare={board.role === 'owner'}
+  if (kind === 'share') return <ShareDialog board={board} accountId={user.id} members={members} memberReadFailed={false} canShare={board.role === 'owner'}
       allowVisitorLinks={Boolean(data.visitorLinks)} allowVisitorContribution={data.visitorContribution === true} visitorAccessRevision={0}
-      directGrants={data.directGrants ?? true} accessRequestRevision={0} close={() => { close(); changed(''); trigger.focus({ preventScroll: true }); }}
-      onMembers={next => setData(current => current && { ...current, members: next })} onBoard={setBoard} notify={setMessage}/>
-    <p className="sr-only" role="status">{message}</p>
-  </>;
-  if (kind === 'details') return <BoardDetailsDialog board={board} ownerName={members.find(member => member.userId === board.ownerId)?.name}
+      directGrants={data.directGrants ?? true} accessRequestRevision={0} close={() => { close(); changed(transferred.current ? 'Propriété transférée. Vous avez le rôle éditeur.' : ''); trigger.focus({ preventScroll: true }); }}
+      onMembers={next => setData(current => current && { ...current, members: next })} notify={setMessage} message={message}
+      onBoard={next => { transferred.current ||= board.role === 'owner' && next.role !== 'owner'; setBoard(next); }}/>;
+  if (kind === 'details') return <BoardDetailsDialog board={board} accountId={user.id} ownerName={members.find(member => member.userId === board.ownerId)?.name}
     canEdit={board.role === 'owner' || board.role === 'editor'} trigger={trigger} close={close} onSaved={() => changed('Informations du tableau enregistrées.')}/>;
-  if (kind === 'archive') return <ArchiveDialog board={board} close={() => { close(); trigger.focus({ preventScroll: true }); }}
+  if (kind === 'archive') return <ArchiveDialog board={board} accountId={user.id} close={() => { close(); trigger.focus({ preventScroll: true }); }}
     onArchive={() => { close(); changed('Tableau archivé.'); }} canArchive={() => true}/>;
   const Move = moveModule?.default;
   return <Dialog title={title} icon="boards" restoreFocus={trigger} dismissible={!moving} onClose={close}>
@@ -1091,6 +1090,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     : lastHomePlace?.accountId === user.id ? lastHomePlace.place : { view: 'home', organizationId: '' });
   const [openings] = useState(() => readOpenings(user.id));
   const listed = useRef(false);
+  const loadFailed = useRef(false);
   const { organizations, rooms: allRooms, roomError, refreshRooms, addRoom } = useWorkspaces(user.id);
   const organization = organizations.items?.find(item => item.id === place.organizationId);
   const rooms = allRooms?.filter(room => !organization || room.organizationId === organization.id) ?? null;
@@ -1184,7 +1184,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     setLoadAttempt(value => value + 1);
     window.scrollTo({ top: 0 });
   }, []);
-  const openRoom = (room: Room) => go('room', { roomId: room.id });
+  const openRoom = (room: Room) => go('room', { roomId: room.id, organizationId: place.organizationId && room.organizationId });
   useEffect(() => {
     lastHomePlace = { accountId: user.id, place: place.view === 'search' ? { view: 'home', organizationId: place.organizationId } : place };
   }, [place, user.id]);
@@ -1212,6 +1212,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         if (controller.signal.aborted) return;
         setCanDownloadArchiveBatch(nativeArchiveBatch === true);
         listed.current = true;
+        if (loadFailed.current) { loadFailed.current = false; setError(''); }
         setBoards(boards);
         setCardAction(current => {
           if (!current) return null;
@@ -1234,6 +1235,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
           }
           setCardAction(null);
         }
+        loadFailed.current = true;
         setError(errorText(error));
       });
     return () => controller.abort();
@@ -1497,7 +1499,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       menuOpen={cardMenu?.boardId === board.id} open={event => activateBoard(event, board.id)} toggleFavorite={() => void toggleFavorite(board)}
       toggleMenu={trigger => setCardAction(current => current?.kind === 'menu' && current.boardId === board.id
         ? null : { kind: 'menu', boardId: board.id, trigger })} select={() => chooseBoard(board.id)}/>
-    {cardMenu?.boardId === board.id && <BoardContextMenu anchor={cardMenu.trigger} align="end" label={`Actions de « ${board.name} »`} close={closeCardMenu}
+    {cardMenu?.boardId === board.id && <BoardContextMenu anchor={cardMenu.trigger} align="end" downward label={`Actions de « ${board.name} »`} close={closeCardMenu}
       actions={cardActions(board, cardMenu.trigger)}/>}
   </li>)}</ul>;
 
@@ -1514,6 +1516,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       ? { label: 'Vérifier mon identité d’organisation', icon: <Link2 size={16}/>, disabled: nativeImporting, run: () => setIdentityVerificationTrigger(homeMenu.trigger) }
       : { label: 'Associer une identité d’organisation', icon: <Link2 size={16}/>, run: () => setIdentityTrigger(homeMenu.trigger) }] : []),
     { label: 'Gérer mes sessions', icon: <Settings size={16}/>, run: () => setSessionsTrigger(homeMenu.trigger) },
+    ...(compact ? [{ label: 'Aide', icon: <CircleQuestionMark size={16}/>, run: () => setHelpTrigger(homeMenu.trigger) }] : []),
     { group: 'Session', label: 'Se déconnecter', icon: <LogOut size={16}/>, run: () => {
       archiveBatch.current?.abort();
       void logout().catch(error => setError(errorText(error)));
@@ -16636,7 +16639,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         </div>
       </form>
     </Dialog>}
-    {dialog === 'details' && <BoardDetailsDialog board={board} ownerName={members.find(member => member.userId === board.ownerId)?.name}
+    {dialog === 'details' && <BoardDetailsDialog board={board} accountId={user.id} ownerName={members.find(member => member.userId === board.ownerId)?.name}
       canEdit={editorRole} trigger={boardOptionsButton.current} close={() => setDialog(null)} onSaved={next => {
         setBoard(current => current.updatedAt > next.updatedAt ? current : { ...current, name: next.name, description: next.description, status: next.status, updatedAt: next.updatedAt });
         setNotice('Informations du tableau enregistrées.');
@@ -16673,7 +16676,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         : coverLoadError ? <p className="form-error" role="alert">Le gestionnaire de couverture n’a pas pu être chargé.</p>
           : <p className="field-hint" role="status">Chargement de la couverture…</p>}
     </Dialog>}
-    {dialog === 'archive' && <ArchiveDialog board={board} close={() => setDialog(null)} onArchive={openLibrary} canArchive={canLeave}/>}
+    {dialog === 'archive' && <ArchiveDialog board={board} accountId={user.id} close={() => setDialog(null)} onArchive={openLibrary} canArchive={canLeave}/>}
     {dialog === 'preview-version' && selectedVersion && board.role === 'owner' && !loggingOut && <Dialog title={selectedVersion.name} icon="history" wide restoreFocus={versionPreviewButton.current} onClose={() => setDialog(null)}>
       {VersionPreview ? <VersionPreview Canvas={Canvas} boardId={board.id} accountId={user.id} versionId={selectedVersion.id} describe={objectLabel} request={request}
         comparison={{ available: hasVersionComparisonAccess(), liveRevision: revision,
@@ -17873,7 +17876,8 @@ function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, fo
 }
 
 function ShareDialog({ board, accountId, members, memberReadFailed, canShare, allowVisitorLinks, allowVisitorContribution, visitorAccessRevision,
-  directGrants, accessRequestRevision, close, onMembers, onBoard, notify }: {
+  directGrants, accessRequestRevision, close, onMembers, onBoard, notify, message }: {
+  /** Retour affiché dans la fenêtre, quand rien d’autre ne le montre. */ message?: string;
   board: BoardSummary; accountId: string; members?: Member[]; memberReadFailed: boolean; canShare: boolean;
   allowVisitorLinks: boolean; allowVisitorContribution: boolean; visitorAccessRevision: number; directGrants: boolean; accessRequestRevision: number;
   close: () => void; onMembers: (members: Member[]) => void; onBoard: (board: BoardSummary) => void; notify: (message: string) => void;
@@ -18059,11 +18063,12 @@ function ShareDialog({ board, accountId, members, memberReadFailed, canShare, al
       </details>
     </>}
     {error && <p className="form-error" role="alert">{error}</p>}
+    {message !== undefined && <p className="field-hint" role="status">{message}</p>}
     <div className="dialog-actions"><button type="button" className="button button-primary" onClick={close}>Terminé</button></div>
   </Dialog>;
 }
 
-function BoardDetailsDialog({ board, ownerName, canEdit, trigger, close, onSaved }: { board: BoardSummary; ownerName?: string; canEdit: boolean; trigger: HTMLElement | null; close: () => void; onSaved: (board: BoardSummary) => void }) {
+function BoardDetailsDialog({ board, accountId, ownerName, canEdit, trigger, close, onSaved }: { board: BoardSummary; accountId: string; ownerName?: string; canEdit: boolean; trigger: HTMLElement | null; close: () => void; onSaved: (board: BoardSummary) => void }) {
   const [draftDescription, setDraftDescription] = useState<string>();
   const [draftStatus, setDraftStatus] = useState<BoardStatus | null>();
   const [busy, setBusy] = useState(false);
@@ -18079,7 +18084,7 @@ function BoardDetailsDialog({ board, ownerName, canEdit, trigger, close, onSaved
     try {
       const { board: updated } = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(board.id)}`, 'PATCH', {
         ...(descriptionChanged && { description }), ...(statusChanged && { status: draftStatus }),
-      });
+      }, undefined, { 'X-MonApp-Account': accountId });
       onSaved(updated);
       close();
     } catch (failure) { setError(errorText(failure)); }
@@ -18162,14 +18167,14 @@ function RenameDialog({ board, close, onBoard, accountId, restoreFocus }: {
     </form></Dialog>;
 }
 
-function ArchiveDialog({ board, close, onArchive, canArchive }: { board: BoardSummary; close: () => void; onArchive: () => void; canArchive: () => boolean }) {
+function ArchiveDialog({ board, accountId, close, onArchive, canArchive }: { board: BoardSummary; accountId: string; close: () => void; onArchive: () => void; canArchive: () => boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function archive() {
     if (!canArchive()) { setError('Attendez la synchronisation avant d’archiver le tableau.'); return; }
     setBusy(true);
     setError('');
-    try { await request(`/boards/${encodeURIComponent(board.id)}`, 'DELETE'); onArchive(); }
+    try { await request(`/boards/${encodeURIComponent(board.id)}`, 'DELETE', undefined, undefined, { 'X-MonApp-Account': accountId }); onArchive(); }
     catch (error) { setError(errorText(error)); }
     finally { setBusy(false); }
   }

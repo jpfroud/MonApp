@@ -31,6 +31,7 @@ async function fixture(t) {
   return {
     database, owner, editor, observer, outsider, board, share,
     boardCopy: (user, id) => request(app.url, `/api/boards/${id}`, { cookie: user.cookie }),
+    listed: async user => (await request(app.url, '/api/boards', { cookie: user.cookie })).data.boards.find(item => item.id === id),
     workshop: (user, body) => board(user, '/private-workshop', body),
     socket: (user) => connectBoard(app.url, id, user.cookie),
     async restart() { await app.close(); app = await startServer(database.path); },
@@ -41,7 +42,7 @@ const start = (options = {}) => ({ action: 'start', anonymous: true, allowOthers
 const note = (roundId, noteId, text) => ({ action: 'save-note', roundId, noteId, text, x: 40, y: 80 });
 
 test('only authors see pending contributions and public batches preserve revision and anonymity', { timeout: 15_000 }, async (t) => {
-  const { owner, editor, observer, outsider, board, boardCopy, share, workshop, socket } = await fixture(t);
+  const { owner, editor, observer, outsider, board, boardCopy, listed, share, workshop, socket } = await fixture(t);
   assert.equal((await workshop(outsider)).status, 404);
   assert.equal((await workshop(observer, start())).status, 403);
   const listener = socket(observer);
@@ -91,11 +92,13 @@ test('only authors see pending contributions and public batches preserve revisio
   assert.equal(setting.data.round.allowSelfReveal, true);
   const first = await workshop(editor, { action: 'reveal-own', roundId });
   assert.deepEqual(first.data.notes, []);
+  assert.equal((await listed(observer)).lastEditor, undefined, 'la liste ne lève pas l’anonymat');
   assert.equal((await workshop(editor, note(roundId, 'editor-1', 'Rejouée'))).data.code, 'private_note_closed');
   assert.equal((await workshop(editor, { action: 'reveal-own', roundId })).status, 200);
   await share(observer, 'viewer');
   const closed = await workshop(owner, { action: 'close', roundId });
   assert.equal(closed.data.round, null);
+  assert.equal((await listed(observer)).lastEditor, undefined);
   await listener.next(({ type, revision }) => type === 'op' && revision === 3);
   await listener.next(({ type, active }) => type === 'private-workshop-changed' && !active);
   const publicFrames = frames.filter(({ type }) => type === 'ops');

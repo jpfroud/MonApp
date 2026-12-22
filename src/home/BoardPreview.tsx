@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BoardSummary } from '../model';
 import { readBoardPreview, type PreviewState } from './board-previews';
+import { useRevalidation } from './workspace-api';
 
 /** Couverture choisie, sinon image du contenu lue quand la tuile approche de l’écran. */
 export default function BoardPreview({ board, accountId, coverUrl }: { board: BoardSummary; accountId: string; coverUrl?: string }) {
   const frame = useRef<HTMLSpanElement>(null);
   const [failedCover, setFailedCover] = useState<string>();
   const [state, setState] = useState<PreviewState>();
+  const [attempt, setAttempt] = useState(0);
+  const failed = state?.failed === true;
+  useRevalidation(useCallback(() => { if (failed) setAttempt(value => value + 1); }, [failed]));
   const showCover = Boolean(coverUrl) && failedCover !== coverUrl;
   const { id, updatedAt } = board;
 
@@ -23,7 +27,7 @@ export default function BoardPreview({ board, accountId, coverUrl }: { board: Bo
     }, { rootMargin: '160px' });
     observer.observe(element);
     return () => { observer.disconnect(); controller.abort(); };
-  }, [accountId, id, showCover, updatedAt]);
+  }, [accountId, attempt, id, showCover, updatedAt]);
 
   const image = showCover ? coverUrl : state?.url;
   return <span ref={frame} className="board-thumbnail" aria-hidden="true" data-background={board.background}

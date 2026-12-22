@@ -15,7 +15,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [07 Mode privé](lots/07-mode-prive.md) | T16 | 06 | à faire |
 | [08 Personnes, commentaires, recherche](lots/08-personnes-commentaires-recherche.md) | T17, T18 | 03 | à faire |
 | [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | à faire |
-| [10 Accueil](lots/10-accueil.md) | T20 | | en cours |
+| [10 Accueil](lots/10-accueil.md) | T20 | | livré |
 | [11 Visiteur](lots/11-visiteur.md) | T21 | 01, 03 | à faire |
 | [13 Couleur des étiquettes](lots/13-couleur-etiquettes.md) | T28 | 04 | à faire, accord du propriétaire pour un champ nouveau |
 | [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | à faire, puis arrêt pour la recette du propriétaire |
@@ -53,7 +53,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 
 ## Tranche 4 · Accueil et visiteur
 
-- [ ] T20 Accueil, salons, recherche, création
+- [x] T20 Accueil, salons, recherche, création
 - [ ] T21 Visiteur dans la même coquille
 
 ## Clôture

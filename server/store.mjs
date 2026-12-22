@@ -941,7 +941,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     boardsByUser: boardList(),
     ...(ssoRegistry && { ssoBoardsByUser: boardList(` AND ${organizationSsoBoardVisibility('b.id', '?')}`) }),
     revisionAuthor: `SELECT u.id, u.name FROM board_operations o JOIN users u ON u.id = o.user_id
-      WHERE o.board_id = ? AND o.revision = ? AND o.created_at = ?`,
+      WHERE o.board_id = ? AND o.revision = ? AND o.created_at = ? AND NOT EXISTS (SELECT 1
+        FROM private_workshop_anonymous_operations a WHERE a.board_id = o.board_id AND a.revision = o.revision)`,
     boardByUser: `SELECT b.*, m.role, s.draft_scope, l.organization_id, l.space_id FROM boards b ${boardMemberJoins}
       LEFT JOIN board_draft_scopes s ON s.board_id = m.board_id AND s.user_id = m.user_id
       WHERE b.id = ? AND m.user_id = ? AND ${activeBoardAccess}`,
@@ -6289,7 +6290,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return rows.map(row => {
           const catalog = labels.get(row.organization_id);
           const label = classificationWithFloor(catalog?.get(row.classification_label_id) ?? null, catalog?.get(row.classification_floor_id));
-          // La dernière écriture date le tableau : un nouveau nom ou un visiteur ne désigne aucun auteur.
+          // La dernière écriture date le tableau : un nouveau nom, un visiteur ou une manche anonyme ne désigne aucun auteur.
           const author = statement.revisionAuthor.get(row.id, row.revision, row.updated_at);
           return { ...boardSummary(row, label), favorite: Boolean(row.favorite),
             ...(author && { lastEditor: { id: author.id, name: author.name } }) };

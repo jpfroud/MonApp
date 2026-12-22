@@ -1,9 +1,9 @@
 import type { BoardSummary, Snapshot } from '../model';
 
-export type PreviewState = { url?: string };
+export type PreviewState = { url?: string; failed?: boolean };
 const width = 480;
 const height = 300;
-const limits = { kept: 120, objects: 1200, svgBytes: 6_000_000, simultaneous: 2 };
+const limits = { kept: 120, objects: 1200, svgBytes: 6_000_000, simultaneous: 2, bytes: 4_000_000 };
 
 /** Images du compte connecté, gardées en mémoire et jetées au changement de compte. */
 let owner: string | undefined;
@@ -65,7 +65,22 @@ async function paint(svg: Blob): Promise<Blob | null> {
   } finally { URL.revokeObjectURL(source); }
 }
 
-/** Dessine le contenu d’un tableau ; sans adresse, il est vide, trop lourd ou illisible. */
+/** Lit une réponse jusqu’à une limite ; au-delà, la lecture s’arrête. */
+async function readLimited(response: Response): Promise<string | null> {
+  if (!response.body) return null;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  for (let bytes = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > limits.bytes) { await reader.cancel(); return null; }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
+/** Dessine le contenu d’un tableau ; sans adresse, il est vide ou trop lourd, et `failed` signale une lecture à reprendre. */
 export async function readBoardPreview(accountId: string, board: Pick<BoardSummary, 'id' | 'updatedAt'>, signal: AbortSignal): Promise<PreviewState> {
   if (owner !== accountId) { clearBoardPreviews(); owner = accountId; }
   const key = `${board.id} ${board.updatedAt}`;
@@ -76,8 +91,9 @@ export async function readBoardPreview(accountId: string, board: Pick<BoardSumma
     signal.throwIfAborted();
     const response = await fetch(`/api/boards/${encodeURIComponent(board.id)}`, { credentials: 'same-origin',
       headers: { 'X-MonApp-Account': accountId }, signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]) });
-    if (!response.ok) return {};
-    const { objects } = await response.json() as Snapshot;
+    if (!response.ok) return { failed: true };
+    const text = await readLimited(response);
+    const { objects } = (text === null ? { objects: [] } : JSON.parse(text)) as Pick<Snapshot, 'objects'>;
     let state: PreviewState = {};
     if (objects.length > 0 && objects.length <= limits.objects) {
       const { renderBoardSvg } = await import('../board-svg');
@@ -91,5 +107,5 @@ export async function readBoardPreview(accountId: string, board: Pick<BoardSumma
     }
     remember(key, state);
     return state;
-  } catch { return {}; } finally { endTurn(); }
+  } catch { return { failed: true }; } finally { endTurn(); }
 }
