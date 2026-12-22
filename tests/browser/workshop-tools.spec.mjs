@@ -176,8 +176,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await openFacilitation(page, 'Outils des participants');
     await expect(button(editor, 'Dessiner (P)')).toBeVisible();
     await expect(check(form, 'Dessin')).not.toBeChecked();
-    await canvas.focus();
-    await editor.keyboard.press('p');
+    await armTool(editor, 'p');
     await editor.mouse.move(start.x, start.y);
     await editor.mouse.down();
     await editor.mouse.move(start.x + 18, start.y + 29, { steps: 4 });
@@ -225,10 +224,16 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     await canvas.focus();
     await editor.keyboard.press('r');
     await editor.keyboard.press('l');
-    await editor.keyboard.down('c');
+    await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+    // Sans connecteur à tenir, C ne sert plus qu’au mode commentaire.
+    for (const armed of ['true', 'false']) {
+      await editor.keyboard.down('c');
+      await expect(button(editor, 'Commentaire (C)')).toHaveAttribute('aria-pressed', armed);
+      await editor.keyboard.up('c');
+      await expect(button(editor, 'Commentaire (C)')).toHaveAttribute('aria-pressed', armed);
+    }
     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
     await expect(canvas).toHaveCSS('cursor', 'default');
-    await editor.keyboard.up('c');
     await canvas.press('Control+Alt+KeyR');
     await canvas.press('Control+Alt+KeyO');
     await canvas.press('Control+Alt+KeyL');

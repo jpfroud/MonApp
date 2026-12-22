@@ -4,7 +4,7 @@ import { chooseContextCommand, commentOption, contextCommand, openFacilitation }
 
 test.use({ viewport, reducedMotion: 'reduce' });
 
-test('l’outil Commentaire et le clic droit dans le vide posent un repère à cet endroit, vu par tous', async ({ page, browser, baseURL }) => {
+test('la tuile Commentaire et le clic droit dans le vide posent un repère à cet endroit, vu par tous', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
   try {
     const other = await context.newPage();
@@ -377,6 +377,59 @@ test('la carte suit la vue et reste dans l’écran ; le volet passe d’un fil 
   await page.keyboard.type('Vu');
   await page.keyboard.press('Enter');
   await expect(pin(page, far)).toHaveAccessibleName('Ouvrir le fil de Camille Martin : 2 messages');
+});
+
+test('le champ d’une réponse garde son Annuler ; ailleurs sur la carte et dans le volet, Annuler agit sur le tableau', async ({ page }) => {
+  const { path, note, post, open } = await workshop(page);
+  const thread = await post(page, { text: 'À trancher', position: { x: -60, y: 170 } });
+  const other = await post(page, { text: 'À relire', position: { x: 60, y: 170 } });
+  await open(page);
+  const kept = async () => (await (await page.request.get(path)).json()).objects.some(({ id }) => id === note.id);
+  const select = async () => {
+    const at = await screenPoint(page, { x: note.x + 60, y: note.y + 70 });
+    await page.mouse.click(at.x, at.y);
+    await expect(page.locator('.monapp-canvas__selection-toolbar[data-positioned]')).toBeVisible();
+  };
+  const remove = async () => {
+    await select();
+    await page.keyboard.press('Delete');
+    await expect.poll(kept).toBe(false);
+  };
+  const type = async scope => {
+    await expect(answer(scope)).toBeFocused();
+    await page.keyboard.type('Merci');
+    await expect(answer(scope)).toHaveValue('Merci');
+    await page.keyboard.press('Control+z');
+    await expect(answer(scope)).not.toHaveValue('Merci');
+    expect(await kept()).toBe(false);
+  };
+
+  // Une touche seule frappée sur la carte ne touche ni à l’objet sélectionné, ni à l’outil.
+  await select();
+  await pin(page, thread).click();
+  const next = button(card(page), 'Fil suivant');
+  await next.press('Delete');
+  await next.press('t');
+  await expect(button(page, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+  await button(card(page), 'Fermer').click();
+
+  await remove();
+  await pin(page, thread).click();
+  await type(card(page));
+  await next.press('Control+z');
+  await expect.poll(kept).toBe(true);
+  await expect(card(page)).toBeVisible();
+  await button(card(page), 'Fermer').click();
+
+  await remove();
+  await button(page, 'Commentaires').click();
+  await button(panel(page).locator(`[data-thread-id="${other.id}"]`), 'Répondre').click();
+  await type(panel(page));
+  const tab = panel(page).getByRole('tab', { name: 'Ouverts 2', exact: true });
+  await tab.press('t');
+  await expect(button(page, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+  await tab.press('Control+z');
+  await expect.poll(kept).toBe(true);
 });
 
 test('sur téléphone, la carte tient en bas, découvre son repère et le fil se déplace depuis ⋮', async ({ browser, baseURL }) => {

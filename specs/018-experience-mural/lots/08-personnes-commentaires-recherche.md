@@ -33,6 +33,7 @@
 - Un commentaire se pose sur un objet ou à un point libre. Le point tient dans `comments.object_id`, sous la forme `canvas-point_<x>_<y>` ; aucun changement de schéma. L’API l’expose en `position` et laisse `objectId` vide. L’image `856a63a` montre ce commentaire dans son volet, sans place, et sait y répondre. Négocié par `commentPlaces`.
 - Déplacer un fil : son auteur ou un éditeur, avec la version attendue ; les réponses suivent.
 - Bulle sur le canevas avec les initiales ; un clic ouvre le fil sur place, avec réponse, coche et ⋮.
+- Mode commentaire : icône après Texte ou touche C. Aperçu du fil au survol et au clavier. Fil précédent et suivant sur la carte, dans l’ordre du volet.
 
 **C. Recherche** (`SearchPanel`)
 
@@ -51,22 +52,38 @@
 | Le masquage des curseurs vit avec la salle et tombe trente secondes après le départ de la dernière personne qui anime | L’enregistrer avec le tableau | Aucun changement de schéma ; personne ne reste masqué sans personne pour lever le réglage | `cursorPolicyGrace` dans `server/follow-control.mjs` |
 | Le laser reste visible quand les curseurs sont masqués | Le masquer aussi | Montrer au laser est un geste voulu | `cursorHidden` à tester aussi pour les traits de laser |
 | Le volet Personnes montre nom, rôle et présence, jamais une adresse ni une activité | Montrer l’adresse aux propriétaires | Mural n’en dit rien ; les accès détaillés sont dans « Partager » | `panelPeople` dans `App.tsx` |
+| Le survol d’une réaction de post-it nomme les personnes à tout membre du tableau | Garder les seuls compteurs, comme le voulait la spec 016 | Mural le montre. Les noms ne partent qu’à la demande, jamais pendant un mode privé, et la palette prévient avant de réagir | `MONAPP_STICKY_REACTION_NAMES=0` ferme l’annonce et la lecture, sans changer le code |
+| Un post-it révélé sans auteur garde ses nombres, sans aucun nom | Nommer comme ailleurs | Dans un petit groupe, la seule personne absente des réactions serait celle qui a écrit | `anonymousNote` dans `server/sticky-reactions.mjs` |
+| Une personne partie, suspendue ou devenue lectrice est comptée, pas nommée | Nommer tous ceux qui ont réagi | Elle ne pourrait plus retirer sa réaction | Jointure `board_members` de la requête `names`, même fichier |
 | Les visiteurs ne sont ni rassemblés ni comptés ici | Les inclure | Leur canal est à part et son option reste fermée | Lot 11 |
+| Une pastille par fil, au bord droit de son objet ; plusieurs fils s’y empilent | Une pastille par objet, comme avant ; la pastille au point exact du clic sur l’objet | Chaque fil se lit et se déplace seul. Un point propre à l’objet demanderait une colonne | `layoutCommentPins` dans `src/board-panels/comment-pin-layout.ts` |
+| Le vide d’une zone est un point libre : le fil ne suit pas la zone | Attacher le fil à la zone | Le clic désigne un endroit, pas la zone entière ; un clic sur le bord ou le titre de la zone l’y attache | `aimComment` dans `src/Canvas.tsx` |
+| C bref, sans tracé ni sélection, passe au mode commentaire ; C tenu avec un tracé relie toujours | Retirer la liaison tenue ; décider selon la durée de l’appui | Mural réserve C au commentaire, l’application avait déjà la liaison. Seule l’absence de tracé compte, sans seuil de temps | `toggleCommentTool` dans `src/Canvas.tsx` |
+| Avec un objet sélectionné, C ne change rien, pour un commentateur aussi ; l’icône reste possible | Commenter aussitôt l’objet sélectionné | La touche servira à écrire dans l’objet (gestes directs) | Condition `selectedIds.length` de `toggleCommentTool` et du raccourci de `src/App.tsx` |
+| L’outil rend la sélection dès que la bulle s’ouvre | Rester en mode commentaire | Même règle que les autres outils de création | Effet qui suit `useBoardComments` dans `src/App.tsx` |
+| Entrée envoie un commentaire, Maj+Entrée va à la ligne ; Échap ferme et garde le texte en brouillon | Envoyer avec un bouton seulement | Geste de Mural, sans perte de saisie | `sendWithEnter` dans `src/board-panels/CommentForm.tsx` |
+| L’aperçu d’un fil s’ouvre après un quart de seconde de survol, ou aussitôt au clavier ; un clic dessus ouvre le fil | Garder l’infobulle du navigateur ; ouvrir la carte au survol | Note de version Mural du 3 décembre 2026. Traverser une pastille n’affiche rien | `previewDelay` dans `src/board-panels/CommentPins.tsx` |
+| Depuis le volet et la carte, les touches seules sont retenues ; Annuler, Copier et Rechercher agissent sur le tableau. Un champ garde son propre Annuler | Tout retenir | Même règle que le volet Personnes | `blockShortcuts` dans `src/App.tsx`, `data-block-canvas-shortcuts` dans `CommentCard.tsx` |
+| Au toucher, une pastille se tient un instant avant de se glisser et ⋮ propose « Déplacer » | Glisser aussitôt | Un balayage ne doit pas déplacer un fil | `touchHold` dans `src/board-panels/CommentPins.tsx` |
+| Déplacer un fil n’entre pas dans l’historique d’annulation | L’y ajouter | L’historique ne porte que les objets du tableau ; le fil se replace d’un glisser | Aucune donnée à reprendre |
 
 ## Résultat
 
 | Tranche | État | Preuves |
 |---|---|---|
 | A. Personnes, suivi, rassemblement, curseurs (T17) | livrée | `people-follow` (8 parcours à deux ou trois comptes), `board:723`, `canvas-remote-presence`, `tests/product/follow-control.test.mjs` |
-| B. Commentaires (moitié de T18) | en cours | |
+| Noms au survol d’une réaction de post-it | livrée | `sticky-reactions` sous les trois moteurs, `sticky-reactions.test.mjs`, `sticky-reaction-names-access.test.mjs` |
+| B. Commentaires (moitié de T18) | livrée | `canvas-comment-threads` (9 parcours), `comment-mode` (6), `comment-preview` (3), `canvas-comment-pins`, `comment-follows`, `comment-revisions` ; `tests/product/comment-places.test.mjs` (dont la lecture par l’image `856a63a`), `tests/product/comment-threads.test.mjs` |
 | C. Recherche et remplacement (moitié de T18) | en cours | |
 
-**Défauts trouvés en chemin et corrigés** : un clic pendant qu’une vue guidée bougeait déplaçait l’objet pour tout le monde ; un diagramme ouvert laissait le curseur figé chez les autres ; un éditeur qui rechargeait pendant une retenue n’était pas rassemblé.
+**Défauts trouvés en chemin et corrigés** : un clic pendant qu’une vue guidée bougeait déplaçait l’objet pour tout le monde ; un diagramme ouvert laissait le curseur figé chez les autres ; un éditeur qui rechargeait pendant une retenue n’était pas rassemblé ; une proposition reçue au retour de la connexion disparaissait ; un éditeur guidé pouvait mettre fin à la retenue en lançant une présentation commune.
 
 **À valider par le propriétaire à la recette**
 
 - « Prendre la main » n’offre aucune sortie aux personnes guidées, comme Mural.
 - Un éditeur ne peut plus rassembler les autres : il propose sa vue, et seule la personne qui anime rassemble.
+- Les réactions déjà posées sur un post-it l’ont été sans que les noms soient visibles. Elles deviennent signées à la mise en service ; la base ne garde pas leur date, elles ne peuvent donc pas être traitées à part. Une page ouverte avant la mise à jour ne prévient pas que les réactions sont signées.
 - Mural ne décrit pas le contenu de son volet Personnes. Celui-ci montre nom, rôle et présence.
+- La pastille d’un objet se tient à son bord, et non à l’endroit cliqué ; un fil posé dans le vide d’une zone ne suit pas la zone.
 
 **Reste** : les visiteurs ne sont ni rassemblés ni comptés (lot 11) ; ouvrir ces commandes aux animateurs qui ne sont pas propriétaires (lot 14, `canAnimate`).

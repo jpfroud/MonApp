@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import AxeBuilder from '@axe-core/playwright';
 import { expect } from '@playwright/test';
 import { grantByApi, openAtStartView, registerByApi } from './support.mjs';
 
@@ -55,6 +56,11 @@ export async function expectTip(view, comment, point) {
     const box = await pin(view, comment).boundingBox();
     return box ? Math.max(Math.abs(box.x - expected.x), Math.abs(box.y + box.height - expected.y)) : Infinity;
   }).toBeLessThanOrEqual(1.5);
+}
+
+export async function expectAccessible(view) {
+  const { violations } = await new AxeBuilder({ page: view }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) }))).toEqual([]);
 }
 
 export async function drag(view, source, to) {

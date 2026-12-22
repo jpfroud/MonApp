@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { connectBoard } from '../product/support.mjs';
 import { registerByApi, showBoardOptionsGroup } from './support.mjs';
-import { chooseOrganization, manageOrganization } from './home-support.mjs';
+import { chooseOrganization, expectNoAdministration, manageOrganization, openAdminSection } from './home-support.mjs';
 
 const discoveryTitle = 'Détection des informations';
 const boardDialogTitle = 'Classification du tableau';
@@ -22,8 +22,9 @@ async function json(response, status = 200) {
 
 async function openOrganization(page, organizationId) {
   await page.goto('/');
-  await manageOrganization(page, organizationId);
+  await chooseOrganization(page, organizationId);
   await expect(button(page.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
+  await manageOrganization(page, undefined, 'Données et classification');
 }
 
 test('organization owners maintain private discovery rules and analyse contents with a board write scope', async ({ page, browser, baseURL }) => {
@@ -48,9 +49,7 @@ test('organization owners maintain private discovery rules and analyse contents 
     const scanPath = `/api/boards/${board.id}/data-discovery`;
 
     await openOrganization(page, organization.id);
-    const admin = page.locator('details.organization-discovery');
-    const summary = admin.getByText(discoveryTitle, { exact: true });
-    await summary.click();
+    const admin = page.getByRole('region', { name: discoveryTitle, exact: true });
     await expect(admin.getByText('Aucune règle définie.', { exact: true })).toBeVisible();
     await button(admin, 'Ajouter une règle').click();
     const name = admin.getByRole('textbox', { name: 'Nom de la règle', exact: true });
@@ -68,9 +67,9 @@ test('organization owners maintain private discovery rules and analyse contents 
     await expect(admin.getByText('Règles enregistrées.', { exact: true })).toBeVisible();
     const { discovery } = await json(await page.request.get(adminPath, { headers: pin(owner) }));
     expect(discovery).toEqual({ version: 1, rules: [{ id: expect.any(String), name: ruleName, phrases: [phrase], objectTypes: ['sticky'] }] });
-    await summary.click();
+    await openAdminSection(page, 'Membres');
     await expect(name).toBeHidden();
-    await summary.click();
+    await openAdminSection(page, 'Données et classification');
     await expect(name).toHaveValue(ruleName);
     await expect(field).toHaveValue(phrase);
     await expect(notes).toBeChecked();
@@ -80,7 +79,7 @@ test('organization owners maintain private discovery rules and analyse contents 
     await editorPage.goto('/');
     await chooseOrganization(editorPage, organization.id);
     await expect(button(editorPage.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
-    await expect(button(editorPage, 'Gérer l’organisation')).toHaveCount(0);
+    await expectNoAdministration(editorPage);
     await expect(editorPage.getByText(discoveryTitle, { exact: true })).toHaveCount(0);
     const forbidden = await editorPage.request.get(adminPath, { headers: pin(editor) });
     expect(forbidden.status()).toBe(403);

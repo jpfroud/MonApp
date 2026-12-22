@@ -83,6 +83,12 @@ export interface BoardView extends Point { zoom: number }
 export interface PresenterNote { text: string | null; version: string | null; frameRevision: number }
 export type ReactionKind = 'approve' | 'love' | 'laugh' | 'surprise' | 'think' | 'celebrate';
 export type StickyReactionCount = { kind: ReactionKind; count: number };
+/** Réaction peinte sous le pointeur ; sa boîte est en coordonnées de la fenêtre. */
+export type StickyReactionHover = StickyReactionCount & {
+  objectId: string;
+  observedRevision: number;
+  box: { x: number; y: number; width: number; height: number };
+};
 export type StickyReactionCounts = ReadonlyMap<string, readonly StickyReactionCount[]>;
 export type StickyReactionCountMessage = { type: 'sticky-reaction-counts-changed' | 'sticky-reaction-counts-retry'; watchId: string }
   | { type: 'sticky-reaction-counts'; watchId: string; notes: { objectId: string; reactions: StickyReactionCount[] }[] };
@@ -492,7 +498,7 @@ export interface TableIndependentCopyReceipt {
 }
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
@@ -626,13 +632,23 @@ export type CanvasPlacement = {
   refusal: string;
   create: (origin: Point) => boolean;
 };
+type PlaceOnCanvas<Target> = (target: Target, position: { clientX: number; clientY: number } | undefined, commit: boolean) =>
+  (Point & { width: number; height: number }) | undefined;
+/** Dernier post-it et dernier texte choisis dans leur panneau. */
+export type LastPaletteChoices = { sticky?: StickyGeometry & { color: string }; text?: 'heading' | 'paragraph' };
 export type CanvasPlacementSurface = {
-  place: (target: CanvasPlacement, position: { clientX: number; clientY: number } | undefined, commit: boolean) =>
-    (Point & { width: number; height: number }) | undefined;
+  place: PlaceOnCanvas<CanvasPlacement>;
+  /** Un post-it ou un texte, sans passer par son panneau. */
+  placeSticky: PlaceOnCanvas<NonNullable<LastPaletteChoices['sticky']>>;
+  placeText: PlaceOnCanvas<NonNullable<LastPaletteChoices['text']>>;
+  /** Téléphone : pose la note au centre, s’en approche et ouvre le clavier dans le geste même. */
+  writeSticky: (choice: NonNullable<LastPaletteChoices['sticky']>) => void;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
   /** Rectangle de l’objet sur le tableau, liaison comprise. */
   bounds: (id: string) => NonNullable<CameraCommand['bounds']> | undefined;
+  /** Écrit cette touche dans l’objet sélectionné ; faux si elle n’est pas un caractère ou si rien ne peut la recevoir. */
+  write: (event: KeyboardEvent) => boolean;
 };
 
 export interface CanvasProps {
@@ -648,6 +664,8 @@ export interface CanvasProps {
   onPlaceComment?: (place: CommentPlace) => void;
   stickyReactionCounts?: StickyReactionCounts;
   stickyReactionAction?: { observedRevision: number; activate: (objectId: string, kind: ReactionKind, observedRevision: number) => void };
+  /** Reçoit la réaction survolée, puis `null` quand le pointeur la quitte. */
+  stickyReactionNames?: { observedRevision: number; show: (target: StickyReactionHover | null) => void };
   reportStickyReactionViewport?: (objectIds: readonly string[]) => void;
   noteEditorLabels?: ReadonlyMap<string, string>;
   objects: BoardObject[];
@@ -799,6 +817,9 @@ export interface CanvasProps {
   toolPanelFooter?: ReactNode;
   onToolPanelClose?: (restoreFocus?: boolean) => void;
   placement?: Ref<CanvasPlacementSurface>;
+  onPaletteChoice?: (choice: LastPaletteChoices) => void;
+  /** Annuler demandé dans un texte ouvert où rien n’a changé : revient sur le geste d’avant. */
+  onUndo?: () => void;
   onToggleStickyLock?: () => void;
   onFacilitatorLock?: () => void;
   onNavigateToObject?: (objectId: string, scoped?: { announcement?: string }) => void | boolean;

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { expectBoardFocused, grantByApi, registerByApi } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const editor = page => page.getByTestId('canvas-text-editor');
@@ -250,7 +250,7 @@ test('retrying after a late neighbor receipt reopens the existing sticky note wi
 
   // The host committed both notes. Only the editor's receipt for the neighbor is held.
   await expect(field).toHaveCount(0, { timeout: 12_000 });
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   expect(await snapshot(page, board)).toEqual(confirmed);
   release();
 

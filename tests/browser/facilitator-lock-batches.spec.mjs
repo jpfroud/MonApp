@@ -39,6 +39,7 @@ async function fixture(page, types = ['sticky', 'text'], ordinary = -1) {
     if (isBatch(new URL(request.url()))) calls.push({ method: request.method(), data: request.postDataJSON() });
   });
   async function check(delta, modes) {
+    await expect.poll(async () => (await read()).revision).toBe(before.revision + delta);
     const current = await read();
     expect(current.revision).toBe(before.revision + delta);
     expect(current.objects).toEqual(before.objects.map((object, i) => ({ ...object, locked: modes[i] !== 'open' })));

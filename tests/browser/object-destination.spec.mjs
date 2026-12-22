@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, contextCommand, grantByApi, openBoardSearch, register, registerByApi, share, showObjectProperties, undoReady } from './support.mjs';
+import { chooseContextCommand, contextCommand, expectBoardFocused, grantByApi, openBoardSearch, register, registerByApi, share, showObjectProperties, undoReady } from './support.mjs';
 
 test('a board object stores a deliberate external link and its reader follows it in a separate tab', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -114,7 +114,7 @@ test('a focused modifiable object opens its link editor by Control or Command pl
     await dialog.getByRole('button', { name: 'Enregistrer le lien' }).click();
     const readBoard = actor => actor.request.get(`/api/boards/${board.id}`).then(response => response.json());
     await expect.poll(async () => (await readBoard(page)).objects.find(item => item.id === object.id)?.linkUrl).toBe(destination);
-    await expect(canvas).toBeFocused();
+    await expectBoardFocused(page);
     await canvas.press('Meta+Alt+KeyK');
     await expect(input).toHaveValue(destination);
     await input.press('Escape');
@@ -209,7 +209,7 @@ test('native text and shape offer their associated link directly with concurrent
     await dialog(page).getByRole('button', { name: 'Relire le lien' }).click();
     await expect(input(page)).toHaveValue(remote);
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('board-canvas')).toBeFocused();
+    await expectBoardFocused(page);
 
     await Promise.all([view(page, shape), view(editor, shape), view(reader, shape)]);
     await offers(reader, add, 0);
@@ -282,4 +282,35 @@ test('a resynchronized board closes a link draft after a removal and restoration
     expect(after.revision).toBe(before.revision + 2);
     expect(after.objects[0].linkUrl ?? null).toBeNull();
   } finally { await context.close(); }
+});
+
+test('a menu opened right after saving a link stays open when the next frame comes late', async ({ page }) => {
+  await registerByApi(page, 'Image tardive');
+  const note = { id: randomUUID(), type: 'sticky', x: -95, y: -70, w: 190, h: 140, text: 'Référence' };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Lien puis menu', objects: [note] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  await page.addInitScript(() => {
+    const nextFrame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => nextFrame(time => {
+      if (window.lateFrames) setTimeout(() => callback(performance.now()), 600);
+      else callback(time);
+    });
+  });
+  await page.goto(`/?board=${board.id}#object=${note.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await canvas.press('Shift+F10');
+  await (await contextCommand(menu, 'Lien associé')).click();
+  const dialog = page.getByRole('dialog', { name: 'Lien du post-it', exact: true });
+  await dialog.getByRole('textbox', { name: 'Lien associé' }).fill('https://links.example.test/fiche');
+  await page.evaluate(() => { window.lateFrames = true; });
+  await dialog.getByRole('button', { name: 'Enregistrer le lien' }).click();
+  await expect(dialog).toHaveCount(0);
+  await canvas.press('Shift+F10');
+  await expect(menu).toBeVisible();
+  // Cette image est demandée après celles de l’enregistrement : à son arrivée, toutes sont passées.
+  await page.evaluate(() => new Promise(resolve => { requestAnimationFrame(resolve); }));
+  await expect(menu).toBeVisible();
 });

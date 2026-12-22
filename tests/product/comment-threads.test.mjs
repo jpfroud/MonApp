@@ -95,15 +95,19 @@ test('pins stay in the view, outside the bars and apart, and none is lost when t
   assert.deepEqual(narrow, { x: 8, y: 8 });
 });
 
-test('a card opens to the right of its pin, else to the left, and never leaves the free area', () => {
+test('a card opens to the right of its pin, else to the left, below or above, and never leaves the free area', () => {
   const free = { x: 70, y: 70, width: 900, height: 600 };
   const card = { width: 324, height: 260 };
   assert.deepEqual(commentCardSpot({ x: 300, y: 200 }, 36, card, free), { x: 344, y: 192 });
   assert.deepEqual(commentCardSpot({ x: 800, y: 200 }, 36, card, free), { x: 468, y: 192 });
   assert.deepEqual(commentCardSpot({ x: 300, y: 640 }, 36, card, free), { x: 344, y: 402 }, 'the card slides up instead of leaving at the bottom');
   assert.deepEqual(commentCardSpot({ x: 300, y: 0 }, 36, card, free), { x: 344, y: 78 });
-  // Trop étroit pour les deux côtés : elle recouvre la pastille plutôt que de sortir.
-  assert.deepEqual(commentCardSpot({ x: 250, y: 200 }, 36, card, { ...free, width: 400 }), { x: 138, y: 192 });
+  assert.deepEqual(commentCardSpot({ x: 8, y: 640 }, 36, card, free), { x: 78, y: 402 }, 'a pin under the toolbar keeps its card on the right');
+  // Trop étroit pour les deux côtés : dessous, sinon dessus.
+  const narrow = { ...free, width: 400 };
+  assert.deepEqual(commentCardSpot({ x: 250, y: 200 }, 36, card, narrow), { x: 106, y: 244 });
+  assert.deepEqual(commentCardSpot({ x: 250, y: 500 }, 36, card, narrow), { x: 106, y: 232 });
+  // Trop petit partout : elle recouvre la pastille plutôt que de sortir.
   assert.deepEqual(commentCardSpot({ x: 100, y: 100 }, 36, { width: 324, height: 900 }, { ...free, width: 200 }), { x: 78, y: 78 });
 });
 

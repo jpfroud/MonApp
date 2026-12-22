@@ -29,4 +29,21 @@ test('les actions et les raccourcis se lisent par catégorie, dans l’ordre des
   await expect(shortcuts.getByRole('heading', { level: 3 })).toHaveText(['Outils', 'Ajouter', 'Sélectionner', 'Modifier', 'Se déplacer et zoomer',
     'Parcourir au clavier et avec un lecteur d’écran']);
   await page.screenshot({ path: test.info().outputPath('raccourcis.png') });
+
+  // C a deux usages : tenue, elle relie ; un simple appui passe au mode commentaire.
+  const row = label => shortcuts.getByText(label, { exact: true }).locator('..');
+  await expect(row('Commentaire, sans objet sélectionné').locator('kbd')).toHaveText('C');
+  await expect(row('Relier plusieurs objets à la suite').locator('kbd')).toHaveText('Maintenir C et glisser');
+  await page.keyboard.press('Escape');
+  await expect(shortcuts).toHaveCount(0);
+  await page.keyboard.press('Control+/');
+  await search.fill('commentaire');
+  await actions.getByRole('button', { name: 'Commentaire', exact: true }).click();
+  await expect(actions).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Commentaire (C)', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // L’outil armé survit à une fenêtre, comme les autres.
+  await page.getByTestId('board-canvas').press('?');
+  await page.keyboard.press('Escape');
+  await expect(shortcuts).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Commentaire (C)', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { encodeBoardChart } from '../../server/board-chart.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { chooseContextCommand, contextCommand, grantByApi, redoReady, registerByApi, undoReady } from './support.mjs';
+import { chooseContextCommand, contextCommand, expectBoardFocused, grantByApi, redoReady, registerByApi, undoReady } from './support.mjs';
 
 const toolbar = (page, locked = false) => page.getByRole('group', {
   name: locked ? 'Actions de la note verrouillée' : 'Mise en forme de la sélection', exact: true,
@@ -111,7 +111,7 @@ test('dragging the toolbar handle previews, cancels and drops a note into a fram
     await page.keyboard.press('Escape');
   } finally { await page.mouse.up(); }
   await expect.poll(pixel).toEqual(empty);
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   await expect(handle).toBeVisible();
   expect(await scene(page, boardId)).toEqual(before);
 
@@ -269,7 +269,7 @@ for (const width of [390, 1280]) {
     await expect.poll(() => placed(page, boardId, sticky)).toMatchObject({ x: sticky.x, y: sticky.y });
     await button(quick, 'Déplacer la note').click();
     await button(page, 'Annuler le déplacement').click();
-    await expect(canvas).toBeFocused();
+    await expectBoardFocused(page);
     await button(quick, 'Déplacer la note').click();
     const destination = { x: 48, y: 137 };
     await at(canvas, destination);
@@ -309,7 +309,7 @@ for (const width of [390, 1280]) {
     await expect(item(page, 'Copier le lien')).toBeVisible();
     for (let level = 0; level < 2; level++) await page.keyboard.press('Escape');
     await expect(selectionMenu(page)).toHaveCount(0);
-    await expect(canvas).toBeFocused();
+    await expectBoardFocused(page);
   });
 }
 
@@ -585,7 +585,7 @@ test('facilitator lock from the note menu and keyboard verifies the target and r
     await expect(await command(page, animators)).toBeVisible();
     for (let level = 0; level < 2; level++) await page.keyboard.press('Escape');
     await expect(selectionMenu(page)).toHaveCount(0);
-    await expect(canvas).toBeFocused();
+    await expectBoardFocused(page);
     await expectState(0, []);
 
     await at(canvas, center(sticky), 'right');
