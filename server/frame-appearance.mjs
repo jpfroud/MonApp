@@ -21,7 +21,9 @@ export function frameOutlineDash(pattern, strokeWidth) {
 }
 
 export function frameTitleBox(object, fontSize) {
-  return { x: object.x + 8, y: object.y - fontSize - 8, width: Math.max(0, object.w - 16), height: fontSize + 4 };
+  // Une ligne entière : sinon les jambages d’un grand titre sont rognés.
+  const height = Math.max(fontSize + 4, Math.floor(fontSize * 1.35));
+  return { x: object.x + 8, y: object.y - height - 4, width: Math.max(0, object.w - 16), height };
 }
 
 export function omitDefaultFrameAppearance(object) {

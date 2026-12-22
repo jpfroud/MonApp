@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { expectedDownloadFilename, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { expectedDownloadFilename, grantByApi, registerByApi, selectFromSearch, showObjectProperties } from './support.mjs';
 
 test.use({ acceptDownloads: true });
 
@@ -50,8 +50,7 @@ test('a reader exports only the selected frame branch as a cropped JPEG from pro
     await reader.goto(`/?board=${board.id}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     const original = await scene();
-    const outline = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
-    await button(outline, `${frame.text} Cadre`).click();
+    await selectFromSearch(reader, `${frame.text} Zone`);
     const properties = await showObjectProperties(reader, 'Exporter la zone');
     const bytes = await download(button(properties, command));
     const image = await reader.evaluate(async encoded => {

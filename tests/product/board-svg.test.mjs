@@ -77,7 +77,7 @@ test('SVG draws the frame first, then layers, keeping shape geometry and styles'
     object('ellipse', 'circle', { w: 80, h: 40, fill: 'rgb(10, 20, 30)' }),
     object('sticky', 'sticky', { text: 'Note jaune', fill: '#fff1a5', layer: 1 }),
   ]).text();
-  assert.match(svg, /viewBox="-32 -106 264 288"/);
+  assert.match(svg, /viewBox="-32 -125 264 307"/);
   assert.ok(svg.indexOf('Cadre</tspan>') < svg.indexOf('<polygon'));
   assert.ok(svg.indexOf('<polygon') < svg.indexOf('<ellipse'));
   assert.ok(svg.indexOf('Note jaune</tspan>') < svg.indexOf('Carte supérieure</tspan>'));

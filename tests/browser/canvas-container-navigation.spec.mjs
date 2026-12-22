@@ -76,7 +76,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
       const canvas = page.getByTestId('board-canvas');
       const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
       const announce = page.getByTestId('canvas-object-announcement');
-      const labels = { frame: 'Cadre', sticky: 'Note', text: 'Texte', rect: 'Rectangle arrondi' };
+      const labels = { frame: 'Zone', sticky: 'Note', text: 'Texte', rect: 'Rectangle arrondi' };
       const row = object => plan.getByRole('button', { name: new RegExp('^' + object.text + ' ' + labels[object.type] + '(?:$| )', 'u') });
       async function selected(object) {
         await canvas.press('Alt+KeyD');
@@ -235,7 +235,7 @@ test('flat and per-level navigation preserve the reading order for a reader on a
     const announcement = reader.getByTestId('canvas-object-announcement');
     async function selected(shortcut, target) {
       for (const key of shortcut ? [shortcut, 'Alt+KeyD'] : ['Alt+KeyD']) await canvas.press(key);
-      await expect(announcement).toHaveText(`${target.type === 'frame' ? 'Cadre' : 'Note'} · ${target.text}`);
+      await expect(announcement).toHaveText(`${target.type === 'frame' ? 'Zone' : 'Note'} · ${target.text}`);
       await expect(canvas).toBeFocused();
     }
 

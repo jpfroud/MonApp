@@ -95,7 +95,8 @@
 }
 .presentation-outline-panel-body {
   display: flex;
-  flex: 1 1 0;
+  /* Le volet prend la hauteur de son contenu : une base nulle l’écraserait. */
+  flex: 1 1 auto;
   flex-direction: column;
   padding: 10px 12px 12px;
 }

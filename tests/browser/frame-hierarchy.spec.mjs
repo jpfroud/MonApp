@@ -106,12 +106,13 @@ test('canvas dragging nests frames, moves their contents together and allows a C
     return { revision: board.revision, root: board.objects.find(object => object.id === root.id), leaf: board.objects.find(object => object.id === leaf.id) };
   };
 
+  // Saisir sous le bord : le bord lui-même redimensionne une zone déjà sélectionnée.
   async function drag(frame, destination, revision, ctrl = false) {
     const { from, to } = await canvas.evaluate((node, { frame, destination, view }) => {
       const rect = node.getBoundingClientRect();
       const screen = ({ x, y }) => ({
         x: rect.left + node.clientWidth / 2 + (x + frame.w / 2 - view.x) * view.zoom,
-        y: rect.top + node.clientHeight / 2 + (y + 2 - view.y) * view.zoom,
+        y: rect.top + node.clientHeight / 2 + (y + 14 - view.y) * view.zoom,
       });
       return { from: screen(frame), to: screen(destination) };
     }, { frame, destination, view });
@@ -139,11 +140,11 @@ test('canvas dragging nests frames, moves their contents together and allows a C
   expect(nested.leaf.frameParentId).toBe(root.id);
   expect(nested.root).toEqual(root);
 
-  // The child's toolbar must not intercept the next pointerdown on the parent's top edge.
+  // The child's toolbar must not intercept the next pointerdown near the parent's top edge.
   await expect.poll(() => canvas.evaluate((node, { frame, view }) => {
     const rect = node.getBoundingClientRect();
     const x = rect.left + node.clientWidth / 2 + (frame.x + frame.w / 2 - view.x) * view.zoom;
-    const y = rect.top + node.clientHeight / 2 + (frame.y + 2 - view.y) * view.zoom;
+    const y = rect.top + node.clientHeight / 2 + (frame.y + 14 - view.y) * view.zoom;
     return document.elementFromPoint(x, y) === node;
   }, { frame: nested.root, view })).toBe(true);
   const beforeParentDrag = sent.length;

@@ -244,8 +244,8 @@ test('adds free and grid areas at the canvas context point while keeping the rea
     }
     await rightAt(editorBoard.canvas, editorBoard.view(), points[0]);
     await action(boardActions(page), labels[0]).press('Enter');
-    await expect.poll(() => frameAt('Cadre')).toMatchObject({ w: 560, h: 340 });
-    const free = await frameAt('Cadre');
+    await expect.poll(() => frameAt('Zone')).toMatchObject({ w: 560, h: 340 });
+    const free = await frameAt('Zone');
     expect(Math.abs(free.x - points[0].x)).toBeLessThanOrEqual(1);
     expect(Math.abs(free.y - points[0].y)).toBeLessThanOrEqual(1);
     expect(free.gridArea).toBeUndefined();
@@ -282,7 +282,7 @@ test('background area commands require the entire rectangle inside a fixed canva
   const { canvas, view } = await openBoard(page, boardId);
   const before = await snapshot(page, boardId);
   const options = [
-    { label: 'Ajouter une zone libre', title: 'Cadre', x: -440, y: -260, w: 560, h: 340,
+    { label: 'Ajouter une zone libre', title: 'Zone', x: -440, y: -260, w: 560, h: 340,
       error: 'Choisissez un point dans la zone visible pour ajouter la zone libre.' },
     { label: 'Ajouter une zone en grille', title: 'Zone en grille', x: 75, y: 140, w: 420, h: 80,
       error: 'Choisissez un emplacement où toute la zone en grille tient dans le canevas.' },

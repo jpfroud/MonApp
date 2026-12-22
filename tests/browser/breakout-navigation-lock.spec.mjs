@@ -62,7 +62,7 @@ async function openFromOutline(page, frame) {
     if (await tabs.isVisible()) await button(tabs, 'Rechercher').click();
     else await openBoardSearch(page);
   }
-  await plan.getByRole('button', { name: `${frame.text} Cadre`, exact: true }).click();
+  await plan.getByRole('button', { name: `${frame.text} Zone`, exact: true }).click();
   const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
   await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(frame.text);
 }
@@ -178,8 +178,8 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     expect(readerWire.sessions).toEqual([]);
 
     const plan = editor.getByRole('complementary', { name: 'Rechercher', exact: true });
-    const assigned = plan.getByRole('button', { name: first.text + ' Cadre', exact: true });
-    const outside = plan.getByRole('button', { name: second.text + ' Cadre', exact: true });
+    const assigned = plan.getByRole('button', { name: first.text + ' Zone', exact: true });
+    const outside = plan.getByRole('button', { name: second.text + ' Zone', exact: true });
     await canvas(editor).press('Alt+End');
     await expect(assigned).toHaveClass('is-selected');
     await expect(outside).not.toHaveClass('is-selected');
