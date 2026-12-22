@@ -4884,6 +4884,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     hasComments: visitorComments.has,
     isReferenced: (boardId, ids) => [clusterComment, clusterLocalSyncedCopies].some(kept => kept.get(boardId, JSON.stringify(ids))),
     isLinkedStep: (boardId, objectId, generation) => Boolean(linkedStep.get(boardId, objectId, generation)),
+    hasCellRules: (boardId, { id, text }, generation) => tableFields.read(boardId, id, generation, text).fields !== null
+      || Boolean(boardRichCells.read(boardId, id, generation)),
     areaAround, areaHolds, managedByGrid, gridAreaManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired: gridAreaPermitRequired,
   });
   const visitorLinks = createVisitorLinks(db, {

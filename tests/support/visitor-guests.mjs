@@ -116,11 +116,12 @@ export async function visitorServer(t, { v13Styles = false } = {}) {
         }
       };
       const { draftScope } = await next(({ type }) => type === 'snapshot');
-      return { frames, next, async write(objectId, patch) {
+      return { frames, next, draftScope, async write(objectId, patch, expected = {}, type = 'op') {
         const id = randomUUID();
-        ws.send(JSON.stringify({ type: 'op', draftScope, op: { id, kind: 'update', objectId, patch } }));
-        const { type, code } = await next(frame => (frame.op?.id ?? frame.opId) === id || frame.operations?.some(({ op }) => op.id === id));
-        assert.notEqual(type, 'error', code);
+        ws.send(JSON.stringify({ type, draftScope, op: { id, objectId, ...(patch && { kind: 'update', patch }), ...expected } }));
+        const answer = await next(frame => (frame.op?.id ?? frame.opId) === id || frame.operations?.some(({ op }) => op.id === id));
+        assert.notEqual(answer.type, 'error', answer.code);
+        return answer;
       } };
     },
     async scene(owner, boardId) { return (await call(`/api/boards/${boardId}`, owner)).data; },

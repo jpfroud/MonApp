@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { serializeTableText } from '../../server/table-text.mjs';
+import { accepted, create, pixel, sticky, visitorBoardPath, visitorServer, visitorWorkshop as workshop } from '../support/visitor-guests.mjs';
+
+const frame = (x, y, extra = {}) => ({ id: randomUUID(), type: 'frame', x, y, w: 640, h: 400, text: 'Zone', ...extra });
+const shape = (x, y, extra = {}) => ({ id: randomUUID(), type: 'rect', x, y, w: 200, h: 120, text: '', ...extra });
+const picture = (url, extra = {}) => ({ id: randomUUID(), type: 'image', x: 0, y: 900, w: 72, h: 72, text: '', url, ...extra });
+
+/** Un atelier, ses commandes de membre et un contrôle commun : un refus ne laisse aucune trace. */
+async function stage(t, objects, options) {
+  const data = await workshop(t, objects, options);
+  const { server, owner, boardId, scene, guest } = data;
+  const path = `/api/boards/${boardId}`;
+  const member = async (suffix, method, body) => {
+    const response = await server.call(path + suffix, { ...owner, method, body });
+    assert.ok(response.status < 300, `${suffix} : ${JSON.stringify(response.data)}`);
+    return response.data;
+  };
+  const refused = async (response, expected, label = expected) => {
+    const { revision } = await scene();
+    const { status, data: body } = await response();
+    if (typeof expected === 'number') assert.equal(status, expected, `${label} : ${JSON.stringify(body)}`);
+    else assert.equal(body?.code, expected, `${label} : ${status} ${JSON.stringify(body)}`);
+    assert.equal((await scene()).revision, revision, label);
+  };
+  return { ...data, path, member, refused, remove: async ({ id }) => ({ kind: 'delete', objectId: id, createdRevision: await guest.generation(id) }) };
+}
+
+async function holdByFacilitator({ server, owner, path, member, scene }, id) {
+  const { data: lock } = await server.call(`${path}/object-lock/${id}`, owner);
+  await member(`/object-lock/${id}`, 'PUT', { operationId: randomUUID(), draftScope: (await scene()).draftScope,
+    expectedGeneration: lock.generation, expectedToken: null, mode: 'facilitator' });
+}
+
+test('undo and redo meet the same protections as a first write', async t => {
+  const [note, held, tiled, area] = [sticky(0, 0), sticky(300, 0), sticky(600, 0), frame(0, 1200)];
+  const board = await stage(t, [note, held, tiled, area]);
+  const { guest, server, owner, boardId, member, refused, scene, current, update } = board;
+  const live = await server.member(owner, boardId);
+
+  const moved = await accepted(guest.edit([await update(note, { x: 40 })]));
+  await live.write(note.id, { locked: true });
+  await refused(() => guest.history('undo', moved.history.undo), 'visitor_history_conflict', 'objet verrouillé depuis');
+  assert.equal((await current(note.id)).x, 40);
+
+  const recolored = await accepted(guest.edit([await update(held, { color: '#8ce99a' })]));
+  const back = await accepted(guest.history('undo', recolored.history.undo));
+  await holdByFacilitator(board, held.id);
+  await refused(() => guest.history('redo', back.history.redo), 'visitor_history_conflict', 'verrou d’animateur posé depuis');
+
+  const placed = await accepted(guest.edit([await update(tiled, { x: 640 })]));
+  const { x, y, w, h } = await current(tiled.id);
+  const { draftScope, revision } = await scene();
+  await member('/grid-areas', 'POST', { id: randomUUID(), draftScope, observedRevision: revision,
+    areas: [{ id: randomUUID(), expected: null, next: { x: 900, y: 400, w: 320, text: 'Classées', noteIds: [tiled.id] } }],
+    notes: [{ id: tiled.id, expected: { x, y, w, h, parentId: null } }] });
+  await refused(() => guest.history('undo', placed.history.undo), 'visitor_history_conflict', 'case d’un tableau');
+
+  const created = await accepted(guest.edit([create(sticky(0, 600))]));
+  await member('/private-workshop', 'POST', { action: 'start', anonymous: false, allowOthersToClose: false });
+  await refused(() => guest.history('undo', created.history.undo), 'visitor_private_workshop', 'atelier privé');
+});
+
+test('a guest cannot remove or carry away what is locked, linked or arranged in a grid', async t => {
+  const area = frame(0, 0);
+  const [locked, inside, source, tiled] = [sticky(1000, 0), sticky(40, 60, { frameParentId: area.id }), sticky(1000, 400), sticky(1000, 800)];
+  const { guest, server, owner, boardId, member, refused, scene, update, remove, current } = await stage(t, [area, locked, inside, source, tiled]);
+  const live = await server.member(owner, boardId);
+  const [lockedRemoval, move, tiledRemoval] = [await remove(locked), await update(area, { x: 30 }), await remove(tiled)];
+  const wholeMove = [move, await update(inside, { x: 70 })];
+  await live.write(locked.id, { locked: true });
+  await refused(() => guest.edit([lockedRemoval]), 'object_locked', 'objet verrouillé');
+  await live.write(inside.id, { locked: true });
+  await refused(() => guest.edit(wholeMove), 'object_locked', 'zone et contenu verrouillé');
+  await refused(() => guest.edit([move]), 'object_locked', 'zone seule, contenu verrouillé');
+  await live.write(inside.id, { locked: false });
+  await refused(() => guest.edit([move]), 'frame_move_incomplete', 'zone sans son contenu');
+
+  const { draftScope } = await scene();
+  await member('/synced-copies', 'POST', { id: randomUUID(), sourceBoardId: boardId, sourceObjectId: source.id, draftScope, x: 1400, y: 400 });
+  const copy = (await scene()).objects.find(object => object.x === 1400 && object.y === 400);
+  const copyRevision = server.database().prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(boardId, copy.id).created_revision;
+  await refused(() => guest.edit([{ kind: 'delete', objectId: copy.id, createdRevision: copyRevision }]), 'synced_copy_read_only', 'copie liée');
+
+  const { x, y, w, h } = tiled;
+  const gridId = randomUUID();
+  await member('/grid-areas', 'POST', { id: randomUUID(), draftScope, observedRevision: (await scene()).revision,
+    areas: [{ id: gridId, expected: null, next: { x: 2000, y: 0, w: 320, text: 'Classées', noteIds: [tiled.id] } }],
+    notes: [{ id: tiled.id, expected: { x, y, w, h, parentId: null } }] });
+  await refused(() => guest.edit([tiledRemoval]), 'grid_area_managed', 'suppression d’une case');
+
+  // Le navigateur propose une zone ; une zone verrouillée ou un tableau ne reçoivent rien d’un visiteur.
+  await live.write(area.id, { locked: true });
+  const grid = await current(gridId);
+  const [first, second] = [sticky(300, 100, { frameParentId: area.id }), sticky(grid.x + 20, grid.y + 60, { w: 40, h: 40, frameParentId: gridId })];
+  await accepted(guest.edit([create(first), create(second)]));
+  for (const { id } of [first, second]) assert.equal((await current(id)).frameParentId, undefined);
+  await accepted(guest.edit([await update(first, { x: 310 }, { frameParentId: area.id })]));
+  assert.equal((await current(first.id)).frameParentId, undefined);
+});
+
+test('a line only reattaches to an object the guest may use', async t => {
+  const [from, to, locked, source] = [sticky(0, 0), sticky(400, 0), sticky(800, 0, { locked: true }), sticky(1200, 0)];
+  const line = { id: randomUUID(), type: 'connector', x: 160, y: 80, w: 240, h: 20, fromId: from.id, toId: to.id, color: '#223344' };
+  const other = { ...line, id: randomUUID() };
+  const { guest, member, boardId, refused, scene, update, current } = await stage(t, [from, to, locked, source, line, other]);
+  await member('/synced-copies', 'POST', { id: randomUUID(), sourceBoardId: boardId, sourceObjectId: source.id, draftScope: (await scene()).draftScope, x: 1600, y: 0 });
+  const copy = (await scene()).objects.find(({ x }) => x === 1600);
+  for (const [label, id, code] of [['verrouillé', locked.id, 'object_locked'], ['absent', randomUUID(), 'visitor_connector_anchor_unavailable'],
+    ['autre connecteur', other.id, 'visitor_connector_anchor_unavailable'], ['copie liée', copy.id, 'synced_copy_read_only']]) {
+    await refused(async () => guest.edit([await update(line, { toId: id })]), code, label);
+    await refused(async () => guest.edit([await update(line, { fromId: id })]), code, label);
+  }
+  await accepted(guest.edit([await update(line, { toId: source.id })]));
+  assert.equal((await current(line.id)).toId, source.id);
+});
+
+test('malformed or oversized values are refused before anything is written', async t => {
+  const note = sticky(0, 0);
+  const { guest, server, refused, update, path, owner, scene } = await stage(t, [note]);
+  const change = await update(note, { x: 5 });
+  const nested = depth => JSON.parse(`${'['.repeat(depth)}${']'.repeat(depth)}`);
+  const hidden = JSON.parse(`{"__proto__": {"locked": false}, "x": 5}`);
+  const exact = `${pixel.slice(0, 22)}${'A'.repeat(750_000 - 22)}`;
+  for (const [label, operations, status] of [
+    ['état attendu imbriqué', [{ ...change, expected: { x: nested(5) } }], 400],
+    ['état attendu très imbriqué', [{ ...change, expected: { x: nested(3_000) } }], 400],
+    ['valeur très imbriquée', [{ ...change, patch: { x: nested(3_000) } }], 400],
+    ['__proto__ dans une modification', [{ ...change, patch: hidden, expected: { ...hidden, x: 0 } }], 403],
+    ['__proto__ dans une création', [create(Object.assign(JSON.parse('{"__proto__": {"locked": true}}'), sticky(0, 0)))], 403],
+    ['image SVG', [create(picture('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4='))], 400],
+    ['image au-delà de la limite', [create(picture(`${exact}AAAA`))], 400],
+    ['tracé sans point', [create({ id: randomUUID(), type: 'pen', x: 0, y: 0, w: 10, h: 10, color: '#223344', strokeWidth: 2.5, points: [{ x: 'a' }] })], 400],
+  ]) await refused(() => guest.edit(operations), status, label);
+  await accepted(guest.edit([create(picture(exact))]));
+
+  const { draftScope } = await scene();
+  assert.equal((await server.call(`${path}/appearance/canvas-bounds`, { ...owner, method: 'PATCH',
+    body: { expectedVersion: 0, draftScope, bounds: { width: 4000, height: 4000 } } })).status, 200);
+  const pen = points => create({ id: randomUUID(), type: 'pen', x: 1000, y: 1000, w: 10, h: 10, color: '#223344', strokeWidth: 2.5, points });
+  await refused(() => guest.edit([pen([{ x: 0, y: 0 }, { x: 5000, y: 0 }])]), 'visitor_edit_bounds', 'point hors du canevas');
+  await accepted(guest.edit([pen([{ x: 0, y: 0 }, { x: 10, y: 10 }])]));
+  const turned = extra => create(shape(1790, 0, { w: 200, h: 200, ...extra }));
+  await refused(() => guest.edit([turned({ rotation: 45, rotationActive: true })]), 'visitor_edit_bounds', 'coin tourné hors du canevas');
+  await accepted(guest.edit([turned()]));
+  await accepted(guest.edit([create(shape(1800, 400, { w: 200, h: 200, rotation: 180, rotationActive: true }))]));
+});
+
+test('a session, a link and a continuity only open their own board, and for their own time', async t => {
+  const note = sticky(0, 0);
+  const { guest, server, owner, link, refused, update, scene, boardId } = await stage(t, [note]);
+  const operations = [await update(note, { x: 5 })];
+  const peer = await server.guest(link);
+  const elsewhere = await server.board(owner, 'Autre tableau', [sticky(0, 0)]);
+  const stranger = await server.guest(await server.link(owner, elsewhere));
+  const command = (extra = {}) => ({ id: randomUUID(), kind: 'edit', operations, ...extra });
+  await refused(() => guest.post(command(), { 'X-MonApp-Visit-Scope': peer.headers['X-MonApp-Visit-Scope'] }), 401, 'continuité d’un autre visiteur');
+  await refused(() => stranger.post(command()), 404, 'session d’un autre tableau, son propre lien');
+  await refused(() => stranger.post(command(), { 'X-MonApp-Visit': link.id }), 401, 'session d’un autre tableau, ce lien');
+  // Sans visite valable, un envoi lourd n’est même pas lu.
+  const heavy = { id: randomUUID(), kind: 'edit', operations: [create(sticky(0, 0, { text: 'a'.repeat(1100 * 1024) }))] };
+  await refused(() => server.call('/api/visitors/notes', { method: 'POST', body: heavy, headers: guest.headers }), 401, 'envoi lourd sans session');
+  await refused(() => guest.post(heavy), 413, 'envoi lourd avec session');
+
+  const once = command();
+  const written = await accepted(guest.post(once));
+  await refused(() => guest.post({ id: once.id, kind: 'undo', edit: true, targetOperationId: written.history.undo }), 'visitor_operation_conflict', 'même identifiant, autre commande');
+
+  const database = server.database();
+  t.after(() => database.close());
+  database.prepare('UPDATE board_visitor_links SET created_at = created_at - 7200000, expires_at = expires_at - 7200000 WHERE id = ?').run(link.id);
+  await refused(() => guest.history('undo', written.history.undo), 'visitor_access_unavailable', 'lien arrivé à son terme');
+  assert.equal((await server.call(visitorBoardPath, { cookie: guest.cookie, headers: guest.headers })).status, 401);
+  assert.equal((await scene()).objects[0].x, 5);
+  assert.ok(boardId);
+});
+
+test('a reading visit can neither vote nor comment, whatever continuity it sends', async t => {
+  const server = await visitorServer(t);
+  const owner = await server.account('Membre de recette');
+  const note = sticky(0, 0);
+  const boardId = await server.board(owner, 'Lecture seule', [note]);
+  const link = await server.link(owner, boardId, null);
+  const reader = await server.guest(link);
+  assert.match(reader.headers['X-MonApp-Visit-Scope'], /^[a-f0-9]{64}$/u);
+  const { revision } = await server.scene(owner, boardId);
+  const send = (path, body) => server.call(path, { cookie: reader.cookie, method: 'POST', body, headers: reader.headers });
+  const vote = await send('/api/visitors/voting', { action: 'vote', id: randomUUID(), objectId: note.id, count: 1 });
+  assert.ok([400, 401, 403].includes(vote.status), JSON.stringify(vote.data));
+  assert.equal((await server.call('/api/visitors/voting', { cookie: reader.cookie, headers: reader.headers })).status, 401);
+  const comment = await send('/api/visitors/comments', { id: randomUUID(), objectId: note.id, expectedCreatedRevision: -1, body: 'Bonjour' });
+  assert.ok([400, 401, 403].includes(comment.status), JSON.stringify(comment.data));
+  assert.equal((await reader.edit([create(sticky(0, 0))])).data.code, 'visitor_read_only');
+  assert.equal((await server.scene(owner, boardId)).revision, revision);
+});
+
+test('typed columns and formatted cells survive whatever a guest does to their table', async t => {
+  const area = frame(0, 0);
+  const text = serializeTableText([['Projet', 'Montant'], ['Îlot', '1,25']]);
+  const [table, plain] = [40, 900].map(x => ({ id: randomUUID(), type: 'table', x, y: 60, w: 400, h: 200, text, ...(x === 40 && { frameParentId: area.id }) }));
+  const { guest, server, owner, boardId, refused, update, remove, current } = await stage(t, [area, table, plain]);
+  const live = await server.member(owner, boardId, '&richText=1&richTextCells=1&tableFields=1&tableRowLayout=1');
+  const database = server.database();
+  t.after(() => database.close());
+  const row = objectId => database.prepare(`SELECT f.created_revision, f.fields FROM board_table_fields f JOIN board_objects o
+    ON o.board_id = f.board_id AND o.id = f.object_id AND o.created_revision = f.created_revision WHERE f.board_id = ? AND f.object_id = ?`).get(boardId, objectId);
+  const type = async object => {
+    const generation = database.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(boardId, object.id).created_revision;
+    const fields = ['text', 'decimal'].map(kind => ({ id: randomUUID(), kind }));
+    const rowLayout = { ids: [randomUUID()], edges: [] };
+    const { text: basis } = await current(object.id);
+    const { revision } = await live.write(object.id, { text: basis, tableFields: fields, tableRowLayout: rowLayout },
+      { expectedText: basis, expectedTableFields: { generation, fields: null } });
+    return { generation, fields, rowLayout, revision };
+  };
+
+  // Un invité a écrit dans une grille ordinaire ; une personne membre type ensuite ses colonnes.
+  const filled = await accepted(guest.edit([await update(plain, { text: serializeTableText([['Projet', 'Montant'], ['Îlot', '2,5']]) })]));
+  await type(plain);
+  await refused(() => guest.history('undo', filled.history.undo), 'visitor_history_conflict', 'reprise d’une cellule depuis typée');
+
+  const { fields } = await type(table);
+  const cell = serializeTableText([['Projet', 'Montant'], ['Îlot', '3,5']]);
+  await refused(async () => guest.edit([await update(table, { text: cell })]), 'visitor_table_cells', 'cellule typée');
+  await accepted(guest.edit([await update(table, { x: 60 })]));
+  const removed = await accepted(guest.edit([await remove(table)]));
+  // Une personne membre retire la zone entre-temps : la grille revient avec ses types, à la racine du tableau.
+  await live.write(area.id, undefined, { kind: 'delete' });
+  await accepted(guest.history('undo', removed.history.undo));
+  assert.deepEqual(JSON.parse(row(table.id).fields), fields);
+  const { frameParentId, ...back } = await current(table.id);
+  assert.deepEqual([frameParentId, back.text, back.x], [undefined, text, 60]);
+
+  const generation = row(table.id).created_revision;
+  const { ids } = JSON.parse(database.prepare('SELECT layout FROM board_table_row_layouts WHERE board_id = ? AND object_id = ?').get(boardId, table.id).layout);
+  await live.write(table.id, undefined, { observedRevision: (await server.scene(owner, boardId)).revision,
+    expectedTableFields: { generation, fields, rowLayout: { ids, edges: [] } }, rowId: ids[0], columnId: fields[0].id,
+    expectedText: 'Îlot', expectedTextFormat: null, text: 'Total', textFormat: { version: 1, label: { basis: 'Total', runs: [{ start: 0, end: 5, bold: true }] } } }, 'op-rich-cell');
+  await refused(async () => guest.edit([await remove(table)]), 'rich_cell_edit_required', 'cellules mises en forme');
+  await accepted(guest.edit([await update(table, { x: 80 })]));
+  assert.equal(database.prepare('SELECT count(*) AS cells FROM board_rich_table_cells WHERE board_id = ? AND object_id = ?').get(boardId, table.id).cells, 1);
+});

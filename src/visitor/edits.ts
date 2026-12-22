@@ -105,6 +105,8 @@ const messages = new Map(Object.entries({
   visitor_private_workshop: 'La contribution par lien reprend à la fin de l’atelier privé.',
   visitor_board_full: 'Ce tableau a atteint la taille prévue pour ses visiteurs. Supprimez du contenu, puis recommencez.',
   visitor_link_full: 'Ce lien a enregistré tout ce qu’il pouvait. Demandez un nouveau lien à la personne qui partage le tableau.',
+  visitor_table_cells: 'Les colonnes ou les cellules de ce tableau ont un format : elles se modifient avec un compte.',
+  rich_cell_edit_required: 'Ce tableau contient des cellules mises en forme : il reste en place pendant votre visite.',
   visitor_edit_unrecoverable: 'Supprimez moins d’objets à la fois : au-delà, la suppression ne pourrait pas être annulée.',
   visitor_history_conflict: 'Cette action ne peut plus être reprise : un objet a changé depuis.',
   visitor_rich_text_read_only: 'Ce texte contient un lien : seul son style peut changer pendant la visite.',

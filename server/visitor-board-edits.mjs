@@ -27,6 +27,7 @@ const refusedField = () => new RequestError(403, 'visitor_edit_refused', 'Cette 
 const changed = () => new RequestError(409, 'visitor_edit_changed', 'Un objet a changé depuis votre dernière lecture.');
 const missing = () => new RequestError(404, 'visitor_edit_unavailable', 'Cet objet n’est plus sur le tableau.');
 const protectedObject = () => new RequestError(409, 'visitor_edit_protected', 'Cet objet est protégé pendant votre visite.');
+const tableCellsHeld = () => new RequestError(409, 'visitor_table_cells', 'Les colonnes ou les cellules de ce tableau ont un format : elles se modifient avec un compte.');
 const boardFull = () => new RequestError(409, 'visitor_board_full', 'Ce tableau a atteint la taille prévue pour ses visiteurs.');
 const historyConflict = () => new RequestError(409, 'visitor_history_conflict', 'Un objet a changé depuis cette contribution.');
 
@@ -166,7 +167,7 @@ export function isVisitorEditable(object) {
 }
 
 export function createVisitorEdits({ db, objectById, updateRevision, writeSceneOperation, revisionTime, boardRichText, deletedObjects,
-  facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools, hasComments, isReferenced, isLinkedStep,
+  facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools, hasComments, isReferenced, isLinkedStep, hasCellRules,
   areaAround, areaHolds, managedByGrid, gridAreaManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired }) {
   // Le type du champ désigne l’index partiel des groupes : sans lui, chaque recherche relit tout le tableau.
   const groupTaken = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
@@ -182,6 +183,9 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const row = objectById.get(boardId, objectId);
     return row && !row.deleted ? { object: JSON.parse(row.payload), createdRevision: row.created_revision } : undefined;
   }
+
+  /** Colonnes typées ou cellules mises en forme : la page d’un invité ne les connaît pas et les effacerait en écrivant. */
+  const holdsCells = (boardId, object, createdRevision) => object.type === 'table' && hasCellRules(boardId, object, createdRevision);
 
   function target(boardId, objectId, createdRevision) {
     const found = live(boardId, objectId);
@@ -313,8 +317,9 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     }
     if (groupId && (recovery || shared.has(groupId))) object.groupId = groupId;
     if (frameParentId && areaHolds(boardId, frameParentId, object)) object.frameParentId = frameParentId;
+    // L’objet sort de la corbeille, identique : une grille retrouve ses colonnes typées même si sa zone a disparu depuis.
     const written = commit(session, revision, { id, kind: 'create', object }, revision, null,
-      frameParentId && recovery ? { restoredFrameParents: new Set([frameParentId]) } : undefined, format);
+      recovery ? { verifiedRecovery: true, ...(frameParentId && { restoredFrameParents: new Set([frameParentId]) }) } : undefined, format);
     // Le style par passage est gardé avec la création : l’annuler puis la rétablir le rend.
     return !format || recovery ? written
       : { ...written, operation: { ...written.operation, visitorFormat: boardRichText.read(boardId, object.id, revision) ?? null } };
@@ -324,6 +329,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const { id: boardId } = session;
     const moves = visitorGeometryFields.some(field => has(patch, field));
     if (moves && (object.gridArea || managedByGrid(boardId, object))) throw gridAreaManaged();
+    if (has(patch, 'text') && holdsCells(boardId, object, createdRevision)) throw tableCellsHeld();
     const next = { ...object, ...patch };
     if (moves && !fits(boardId, next) && fits(boardId, object)) throw outside();
     for (const field of ['fromId', 'toId']) if (patch[field] && patch[field] !== object[field]) requireAnchor(boardId, patch[field]);
@@ -481,7 +487,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const object = target(boardId, objectId, createdRevision);
     if (source.kind === 'create') {
       const format = boardRichText.read(boardId, objectId, createdRevision) ?? null;
-      if (signature(object) !== signature(source.object) || signature(format) !== signature(source.visitorFormat ?? null)) throw historyConflict();
+      if (signature(object) !== signature(source.object) || signature(format) !== signature(source.visitorFormat ?? null)
+        || holdsCells(boardId, object, createdRevision)) throw historyConflict();
       return remove(session, revision, id, object, createdRevision, { ownCreation: true });
     }
     if (source.visitorText) {
@@ -491,7 +498,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const { frameParentId: enteredArea, ...written } = source.patch;
     const { frameParentId: leftArea, ...previous } = before;
     const [expected, patch, area] = kind === 'undo' ? [written, previous, leftArea] : [previous, written, enteredArea];
-    if (Object.entries(expected).some(([field, value]) => !holds(object, field, value))) throw historyConflict();
+    if (Object.entries(expected).some(([field, value]) => !holds(object, field, value))
+      || has(patch, 'text') && holdsCells(boardId, object, createdRevision)) throw historyConflict();
     return update(session, revision, id, object, createdRevision, patch, area);
   }
 
