@@ -8,7 +8,7 @@ Elle coordonne et ne développe pas. Un message du propriétaire passe avant tou
 
 1. Lire le haut de `docs/plans/current.md` et le tableau des lots de `specs/018-experience-mural/tasks.md`. Ne pas ouvrir `src/App.tsx`, `src/Canvas.tsx` ni `server/store.mjs`.
 2. S’abonner à la [PR nº 5](https://github.com/jpfroud/MonApp/pull/5) (`subscribe_pr_activity`). Une seule session à la fois en reçoit les événements.
-3. Ouvrir une sous-session par lot prêt avec `create_session` : `source_url` de ce dépôt, `source_revision` et `outcome_branch` à `codex/canevif-suite-v3`, titre `Canevif · lot NN · …`, sans `effort` ni `model`. Deux lots en parallèle au plus, jamais deux qui réécrivent la même partie de l’interface.
+3. Ouvrir une sous-session par lot prêt avec `create_session` : `source_url` de ce dépôt, `source_revision` et `outcome_branch` à `codex/canevif-suite-v3`, titre `Canevif · lot NN · …`, `effort` à `max` (demande du propriétaire, 22 décembre 2026), sans `model`. Deux lots en parallèle au plus, jamais deux qui réécrivent la même partie de l’interface.
 4. La consigne tient en quelques lignes : le fichier du lot, cette page, l’identifiant de la session parente (`get_session` sans argument) et ce qui a changé depuis. Tout le reste est dans le dépôt.
 5. Terminer son tour. La sous-session rend compte par `send_message`. Une fin normale peut rester muette : prévoir un rappel `send_later` toutes les deux heures, puis lire `get_session` et le dernier résultat (`list_events`, `kinds: ["result"]`).
 6. Au retour : vérifier le commit poussé, le résultat inscrit dans le fichier du lot et une capture ou un test au choix. Si le lot est bon, archiver la sous-session (`archive_session`), le propriétaire l’a demandé ; sinon, lui renvoyer une correction précise.
