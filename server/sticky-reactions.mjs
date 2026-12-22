@@ -3,6 +3,7 @@ import { identifier, invalid, RequestError } from './validation.mjs';
 const kinds = ['approve', 'love', 'laugh', 'surprise', 'think', 'celebrate'];
 const maxReactionsPerNote = 8192;
 const maxVisibleNotes = 120;
+const maxNamesPerKind = 20;
 export const stickyReactionCountsMessageLimit = 20 * 1024;
 
 export const stickyReactionsSchema = `
@@ -52,6 +53,12 @@ export function stickyReactionCountsInput(input) {
 export function createStickyReactions(db) {
   const counts = db.prepare(`SELECT kind, COUNT(*) AS count, MAX(user_id = ?) AS mine FROM board_sticky_reactions
     WHERE board_id = ? AND object_id = ? AND created_revision = ? GROUP BY kind ORDER BY kind`);
+  // Les autres personnes, en nombre borné : le compte dit combien d’entre elles manquent.
+  const names = db.prepare(`SELECT kind, name FROM (
+      SELECT r.kind, u.name, ROW_NUMBER() OVER (PARTITION BY r.kind ORDER BY u.name COLLATE NOCASE, u.id) AS position
+      FROM board_sticky_reactions r JOIN users u ON u.id = r.user_id
+      WHERE r.board_id = ? AND r.object_id = ? AND r.created_revision = ? AND r.user_id <> ?
+    ) WHERE position <= ${maxNamesPerKind} ORDER BY kind, position`);
   const item = db.prepare(`SELECT 1 FROM board_sticky_reactions
     WHERE board_id = ? AND object_id = ? AND created_revision = ? AND user_id = ? AND kind = ?`);
   const insert = db.prepare(`INSERT INTO board_sticky_reactions (board_id, object_id, created_revision, user_id, kind)
@@ -68,9 +75,11 @@ export function createStickyReactions(db) {
         WHERE c.board_id = n.board_id AND c.id = n.id AND c.revision = n.created_revision)
     GROUP BY n.id, r.kind ORDER BY n.id, r.kind`);
 
-  function read(boardId, objectId, createdRevision, userId, writable) {
+  function read(boardId, objectId, createdRevision, userId, writable, named = false) {
+    const people = named ? names.all(boardId, objectId, createdRevision, userId) : [];
     const reactions = counts.all(userId, boardId, objectId, createdRevision).map(({ kind, count, mine }) => ({
-      kind, count, ...(writable && { mine: Boolean(mine) }),
+      kind, count, ...((writable || named) && { mine: Boolean(mine) }),
+      ...(named && { names: people.filter(person => person.kind === kind).map(person => person.name) }),
     }));
     return { createdRevision, writable, reactions };
   }

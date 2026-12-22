@@ -235,6 +235,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.objectDragCopies && { objectDragCopies: true }),
       ...(client.stickySketchClipboard && { stickySketchClipboard: true }),
       ...(client.stickyReactions && { stickyReactions: true }),
+      ...(client.stickyReactions && client.stickyReactionNames && { stickyReactionNames: true }),
       ...(client.stickyReactionCountsPrincipal && { stickyReactionCounts: true, stickyReactionToggle: true }),
       ...(client.nativeObjectEditors && { nativeObjectEditors: true }),
       ...(client.nativeObjectInformation && { nativeObjectInformation: true }),
@@ -1707,6 +1708,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const presentationOutlineFrameFocus = url.searchParams.getAll('presentationOutlineFrameFocus');
       const presentationOutlineFrameVeil = url.searchParams.getAll('presentationOutlineFrameVeil');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
+      const stickyReactionNames = url.searchParams.getAll('stickyReactionNames');
       const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
       const noteEditors = url.searchParams.getAll('noteEditors');
       const nativeObjectEditors = url.searchParams.getAll('nativeObjectEditors');
@@ -1793,6 +1795,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         objectShapeParagraphs: canConvertShapes && canConvertToShapes && lists && links
           && objectShapeParagraphs.length === 1 && objectShapeParagraphs[0] === '1',
         stickyReactions: accounts.length === 1 && stickyReactions.length === 1 && stickyReactions[0] === '1',
+        stickyReactionNames: accounts.length === 1 && stickyReactionNames.length === 1 && stickyReactionNames[0] === '1',
         stickyReactionCountsPrincipal: accounts.length === 1 && stickyReactionCounts.length === 1 && stickyReactionCounts[0] === '1'
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         noteEditors: accounts.length === 1 && noteEditors.length === 1 && noteEditors[0] === '1',

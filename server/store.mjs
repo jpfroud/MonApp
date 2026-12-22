@@ -5926,11 +5926,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           return stickyReactions.readView(boardId, objectIds, observedRevision);
         }, 'DEFERRED');
       },
-      read(boardId, userId, principal, objectId, observedRevision) {
+      read(boardId, userId, principal, objectId, observedRevision, named) {
         return transaction(() => {
           const { board, generation } = readStickyReactionTarget(boardId, userId, principal, objectId, false);
           if (observedRevision < generation || observedRevision > board.revision) throw objectReplaced();
-          return stickyReactions.read(boardId, objectId, generation, userId, canComment(board.role));
+          return stickyReactions.read(boardId, objectId, generation, userId, canComment(board.role), named);
         }, 'DEFERRED');
       },
       toggle(boardId, userId, principal, objectId, { kind, observedRevision }) {
