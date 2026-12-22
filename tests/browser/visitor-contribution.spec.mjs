@@ -549,7 +549,8 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await expect.poll(guestScene).toEqual(beforeKeyboard);
 
     await expect(field).toHaveCount(0);
-    await guestCanvas.click({ position: pointInside(rememberedNote) });
+    // Dans la marge : cette note est déjà choisie, un clic sur son texte y placerait le curseur.
+    await guestCanvas.click({ position: local(rememberedNote.x + rememberedNote.w / 2, rememberedNote.y + 12) });
     const sizeButton = button(guest, 'Taille du post-it');
     await expect(sizeButton).toBeEnabled();
     const toolbarBeforePan = await sizeButton.boundingBox();
