@@ -5798,14 +5798,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireCurrentSession(userId, principal.sessionHash, Date.now());
       return requireWriteBoardWithSso(boardId, userId, scope, principal);
     },
-    requireUnreferenced(boardId, targets) {
+    requireUnreferenced(boardId, targets, referenced) {
       const objects = targets.map(({ object }) => object);
-      const ids = JSON.stringify(objects.map(({ id }) => id));
-      requireIndependentCopyGroups(boardId, objects);
-      if (gridCutProtectedMetadata.get({ boardId, targets: ids, protectReactions: 0 }) || clusterComment.get(boardId, ids)
+      const objectIds = objects.map(({ id }) => id);
+      const ids = JSON.stringify(objectIds);
+      requireIndependentCopyGroups(boardId, objects, referenced);
+      if (gridCutProtectedMetadata.get({ boardId, targets: ids, protectReactions: 1 }) || clusterComment.get(boardId, ids)
         || externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 1 })
+        || outlinedObject.get(boardId, ids) || voting.concerns(boardId, objectIds)
         || targets.some(({ object, generation }) => linkedStep.get(boardId, object.id, generation)
-          || visitorComments.has(boardId, object.id, generation))) throw richCopyReferenced();
+          || visitorComments.has(boardId, object.id, generation))) throw referenced();
     },
     tables: {
       read: (boardId, { id, text }, generation) => ({ ...tableFields.read(boardId, id, generation, text), format: boardRichCells.read(boardId, id, generation) }),

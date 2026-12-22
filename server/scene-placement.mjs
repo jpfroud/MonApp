@@ -17,6 +17,8 @@ const digest = value => createHash('sha256').update(signature(value)).digest('he
 const operationId = (id, index) => index ? digest(['scene-placement', id, index]) : id;
 const conflict = () => new RequestError(409, 'scene_placement_conflict', 'Cette tentative désigne une autre pose. Recommencez depuis la bibliothèque.');
 const changed = () => new RequestError(409, 'scene_placement_changed', 'Ce contenu a changé depuis sa pose. Il reste sur le tableau.');
+const referenced = () => new RequestError(409, 'scene_placement_referenced',
+  'Ce contenu porte un commentaire, une réaction, un vote, un lien ou une étape de présentation. Il reste sur le tableau.');
 
 const blank = value => value == null || value === '' || value === false || (Array.isArray(value) && !value.length);
 
@@ -151,7 +153,7 @@ export function createScenePlacements({
       if (object.gridArea) gridIds.push(objectId, ...object.gridArea.noteIds);
       targets.push({ object, generation: current.created_revision });
     }
-    requireUnreferenced(board.id, targets);
+    requireUnreferenced(board.id, targets, referenced);
     const commits = writeAll(board, userId, gridIds, targets.toReversed().map(({ object, generation }, index) => {
       // Mise en forme et colonnes partent avant l’objet : rien d’elles ne reste après lui.
       if (object.type === 'table') tables.remove(board.id, object.id, generation);

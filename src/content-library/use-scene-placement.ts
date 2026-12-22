@@ -63,8 +63,11 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
     const { boardId, accountId, scope, notify, settled, setUndoHistory, setRedoHistory } = host.current;
     const { id, draftScope, previousId, scene, history } = current;
     const allowed = scope();
-    // Les droits ont été donnés de nouveau : l’ancienne demande ne désigne plus rien.
-    if (allowed !== draftScope) return Boolean(allowed);
+    if (allowed !== draftScope) {
+      // Retirés puis rendus, les droits ne valent plus pour une demande faite avant.
+      if (allowed) notify('Vos droits sur ce tableau ont changé. Recommencez ce geste.');
+      return Boolean(allowed);
+    }
     if (previousId) await settled(scene.objects.map(object => object.id));
     const body = previousId ? { action: 'undo', id, draftScope, previousId } : { action: 'place', id, draftScope, scene };
     for (let left = 2; left > 0 && !signal.aborted; left -= 1) {

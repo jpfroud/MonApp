@@ -18,7 +18,9 @@ export function fullContent() {
   const title = make('text', { x: 0, y: -70, w: 320, h: 44, text: 'Plan du mois', fontSize: 28 });
   const shape = make('rect', { x: 700, y: 0, text: 'Début', shape: 'diamond', groupId: 'groupe-1' });
   const ellipse = make('ellipse', { x: 980, y: 0, text: 'Fin', groupId: 'groupe-1' });
-  const connector = make('connector', { x: 780, y: 80, w: 280, h: 0, fromId: shape.id, toId: ellipse.id, text: 'puis', color: '#3355aa' });
+  // Accroché au bas de la première forme et au haut de la seconde.
+  const connector = make('connector', { x: 780, y: 80, w: 280, h: 0, fromId: shape.id, toId: ellipse.id, text: 'puis', color: '#3355aa',
+    points: [{ x: 0, y: 0 }, { x: 280, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }] });
   const drawing = make('pen', { x: 700, y: 220, w: 100, h: 60, points: [{ x: 0, y: 0 }, { x: 40, y: 60 }, { x: 100, y: 10 }], color: '#aa3355', strokeWidth: 3 });
   const root = make('rect', { x: 0, y: 520, w: 180, h: 64, text: 'Sujet', mindMapParentId: null });
   const branch = make('rect', { x: 260, y: 520, w: 180, h: 64, text: 'Idée', mindMapParentId: root.id });

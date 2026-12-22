@@ -11709,6 +11709,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => {
     if ((dialog === 'sticky-batch' || dialog === 'note-cluster') && (!editorRole || accessLost || loggingOut || presenting)) setDialog(null);
     if (dialog === 'wireframe' && (!canEdit || presenting || !workshopShapesAllowed)) setDialog(null);
+    if (dialog === 'library-save' && (accessLost || loggingOut || presenting || privateRoundActive)) setDialog(null);
     if (boardDiagramDialog && (!canEdit || presenting || privateRoundActive || !workshopShapesAllowed)) setDialog(null);
     if (dialog === 'word-document' && !canInsertWordDocument) {
       setDialog(null);
@@ -14494,8 +14495,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           return;
         }
         const copy = copyLibraryScene(content, { x: x + choice.w / 2, y: y + choice.h / 2 }, { above: projectObjects(sync) });
+        // Une zone en grille n’entre dans aucune autre zone.
         const grids = new Set(copy.gridAreas?.map(({ objectId }) => objectId));
-        placeScene({ ...copy, objects: placeInAreas(copy.objects).map(object => grids.has(object.id) ? { ...object, frameParentId: null } : object) });
+        placeScene({ ...copy, objects: placeInAreas(copy.objects).map((object, index) => grids.has(object.id) ? copy.objects[index] : object) });
       }).catch(error => setNotice(libraryMessage(error)));
       setToolPanel(null);
       focusBoardSurface();
@@ -17565,7 +17567,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       close={closeProtection} complete={message => { setNotice(message); closeProtection(); }}
       render={(content, busy) => <Dialog title="Verrou d’animation" icon="shield" onClose={closeProtection} dismissible={!busy}
         restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}>{content}</Dialog>}/>}
-    {dialog === 'library-save' && librarySave && canSaveToLibrary && <SaveToLibrary accountId={user.id} boardId={board.id} suggestion={librarySave.suggestion}
+    {dialog === 'library-save' && librarySave && !accessLost && !loggingOut && <SaveToLibrary accountId={user.id} boardId={board.id} suggestion={librarySave.suggestion}
       omitted={librarySave.omitted} capture={() => captureScene(() => libraryContent(librarySave.ids).saved, {
         settled: id => objectSettled(sync, id), object: id => getProjectedObject(sync, id), tableFields: currentTableFields,
         formats: () => ({ texts: sync.richTextFormats, cells: sync.tableTextFormats }) })}

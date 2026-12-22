@@ -192,13 +192,33 @@ test('l’annulation retire un contenu inchangé, même après des gestes eux-m�
   assert.deepEqual(await texts(f), ['Étranger']);
 });
 
-test('l’annulation garde un contenu verrouillé, commenté ou relié à un autre objet', async t => {
+test('l’annulation garde un contenu verrouillé, ou auquel quelqu’un a ajouté quelque chose', async t => {
   const f = await launch(t);
-  const comments = `/api/boards/${f.board}/comments`;
+  const path = `/api/boards/${f.board}`;
+  const attempt = async (...request) => {
+    const { status, data } = await f.ask(f.owner, ...request);
+    assert.ok(status < 300, JSON.stringify(data));
+    return data;
+  };
+  const vote = randomUUID();
   for (const [attach, status, code] of [
     [(own, object) => own.change({ kind: 'update', objectId: object.id, patch: { locked: true } }), 409, 'object_locked'],
-    [(own, object) => f.ask(f.owner, comments, 'POST', { text: 'À garder', objectId: object.id }), 409, 'rich_copy_referenced'],
-    [(own, object) => own.change({ kind: 'create', object: { id: randomUUID(), type: 'connector', x: 0, y: 0, w: 50, h: 0, fromId: object.id } }), 409, 'rich_copy_referenced'],
+    [(own, object) => attempt(`${path}/comments`, 'POST', { text: 'À garder', objectId: object.id }), 409, 'scene_placement_referenced'],
+    [(own, object) => own.change({ kind: 'create', object: { id: randomUUID(), type: 'connector', x: 0, y: 0, w: 50, h: 0, fromId: object.id } }), 409, 'scene_placement_referenced'],
+    [async (own, object) => {
+      const reactions = `${path}/sticky-reactions/${object.id}`;
+      const { createdRevision } = await attempt(`${reactions}?revision=${own.revision}`);
+      return attempt(reactions, 'PUT', { createdRevision, kind: 'approve', present: true });
+    }, 409, 'scene_placement_referenced'],
+    [async ({ draftScope, revision }, object) => {
+      const { outline } = await attempt(`${path}/presentation-outline`);
+      return attempt(`${path}/presentation-outline`, 'PATCH',
+        { action: 'add', objectId: object.id, expectedVersion: outline.version, draftScope, observedRevision: revision });
+    }, 409, 'scene_placement_referenced'],
+    [async (own, object) => {
+      await attempt(`${path}/voting`, 'POST', { action: 'start', id: vote, name: 'Priorités', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null });
+      return attempt(`${path}/voting`, 'POST', { action: 'vote', id: vote, expectedVersion: 0, votes: [object.id] });
+    }, 409, 'scene_placement_referenced'],
   ]) {
     const object = note(randomUUID());
     const own = await placed(f, [object, note('Voisin', { x: 300 })]);
@@ -265,7 +285,7 @@ test('un contenu déposé dans une zone y entre ; sans elle, il reste où il est
   assert.deepEqual([inside, outside, refused, gone].map(({ id }) => objects.get(id).frameParentId ?? null), [zone.id, null, null, null]);
   assert.deepEqual([objects.get(outside.id).x, objects.get(gone.id).y], [900, 260]);
   // La zone garde ce que d’autres y ont posé : son propre retrait attend.
-  denied(await own.undo(), 409, 'rich_copy_referenced');
+  denied(await own.undo(), 409, 'scene_placement_referenced');
 });
 
 test('une demande de pose mal formée ne change rien', async t => {

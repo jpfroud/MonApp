@@ -99,6 +99,8 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
   const lifetime = useRef<AbortController>(undefined);
   const clicked = useRef<string>(undefined);
   const menuButton = useRef<HTMLButtonElement>(undefined);
+  /** Contenu qui recevra le clavier une fois la fenêtre refermée. */
+  const returnTo = useRef<{ id?: string }>(undefined);
   const pose = useRef(place);
   useLayoutEffect(() => { pose.current = place; });
 
@@ -125,8 +127,13 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
   };
   const focusTile = (id?: string) => {
     const tiles = [...grid.current?.querySelectorAll<HTMLButtonElement>('[data-library-item]') ?? []];
-    (tiles.find(tile => tile.dataset.libraryItem === id) ?? tiles[0] ?? search.current)?.focus();
+    (tiles.find(tile => tile.dataset.libraryItem === id) ?? tiles[0] ?? search.current ?? grid.current?.closest<HTMLElement>('.tool-panel'))?.focus();
   };
+  useEffect(() => {
+    if (dialog || !returnTo.current) return;
+    focusTile(returnTo.current.id);
+    returnTo.current = undefined;
+  });
   const leaveDialog = () => {
     setDialog(undefined);
     menuButton.current?.focus({ preventScroll: true });
@@ -161,8 +168,8 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
       if (!isGone(failure)) throw failure;
       gone(item.id);
     }
+    returnTo.current = item;
     setDialog(undefined);
-    window.requestAnimationFrame(() => focusTile(item.id));
   }
 
   async function remove(item: LibraryItem) {
@@ -171,9 +178,9 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
     try { await removeLibraryItem(accountId, item.id, lifetime.current!.signal); }
     catch (failure) { if (!isGone(failure)) throw failure; }
     gone(item.id);
-    setDialog(undefined);
     setAnnouncement(`« ${item.name} » retiré de votre bibliothèque.`);
-    window.requestAnimationFrame(() => focusTile(next?.id));
+    returnTo.current = { id: next?.id };
+    setDialog(undefined);
   }
 
   const margin = preview ? preview.choice.margin * preview.width / preview.choice.w : 0;
