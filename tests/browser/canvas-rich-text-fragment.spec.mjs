@@ -9,6 +9,23 @@ async function selectRange(editor, start, end) {
   await editor.press('Shift');
 }
 
+/** Souligne le passage depuis la barre d’objet, puis referme le panneau. */
+async function underline(page, pressed = true) {
+  await withUnderline(page, async mark => {
+    await mark.click();
+    await expect(mark).toHaveAttribute('aria-pressed', String(pressed));
+  });
+}
+
+async function withUnderline(page, use) {
+  const bar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  await bar.getByRole('button', { name: 'Format du texte', exact: true }).click();
+  const panel = bar.getByRole('group', { name: 'Format du texte', exact: true });
+  await use(panel.getByRole('button', { name: 'Souligner', exact: true }));
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+}
+
 test('a fragment copied from a post-it keeps its selected styles in another post-it', async ({ browserName, page, context, baseURL }) => {
   test.skip(browserName !== 'chromium', 'Le test utilise les permissions de presse-papiers de Chromium.');
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin });
@@ -26,15 +43,14 @@ test('a fragment copied from a post-it keeps its selected styles in another post
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const canvas = page.getByTestId('board-canvas');
   const editor = page.getByTestId('canvas-text-editor');
-  const finish = page.getByRole('button', { name: 'Terminer', exact: true });
   const selected = 'texte souligne';
   await canvas.dblclick({ position: { x: 230, y: 205 } });
   await editor.fill(`Avant ${selected} apres`);
   await selectRange(editor, 6, 6 + selected.length);
-  await page.getByRole('button', { name: 'Souligner', exact: true }).click();
+  await underline(page);
   await selectRange(editor, 6, 6 + selected.length);
   await editor.press('ControlOrMeta+c');
-  await finish.click();
+  await editor.press('Escape');
   await expect(editor).toHaveCount(0);
 
   await canvas.dblclick({ position: { x: 510, y: 270 } });
@@ -43,7 +59,7 @@ test('a fragment copied from a post-it keeps its selected styles in another post
   await editor.press('ControlOrMeta+v');
   const text = `Cible : ${selected}`;
   await expect(editor).toHaveValue(text);
-  await finish.click();
+  await editor.press('Escape');
   await expect(editor).toHaveCount(0);
   await expect.poll(() => formats.find(format => format?.label.basis === text)?.label.runs).toEqual([
     { start: 8, end: text.length, underline: true },
@@ -113,10 +129,16 @@ test('classification protects selected text and clears a copied style held by th
     const editor = member.getByTestId('canvas-text-editor');
     await editor.fill('Exemple synthétique');
     await selectRange(editor, 0, 7);
-    const applyStyle = member.getByRole('button', { name: 'Appliquer le style du texte', exact: true });
-    await expect(applyStyle).toBeDisabled();
+    await underline(member);
     await editor.press('ControlOrMeta+Alt+c');
-    await expect(applyStyle).toBeEnabled();
+    await expect(member.getByText('Style du texte copié.', { exact: true })).toBeVisible();
+    const applyCopiedStyle = async applied => {
+      await selectRange(editor, 8, 19);
+      await editor.press('ControlOrMeta+Alt+v');
+      await withUnderline(member, mark => expect(mark).toHaveAttribute('aria-pressed', String(applied)));
+    };
+    await applyCopiedStyle(true);
+    await underline(member, false);
     const boardPath = `/api/boards/${board.id}`;
     async function classify(labelId) {
       const { draftScope } = await json(await page.request.get(boardPath, { headers }));
@@ -129,7 +151,7 @@ test('classification protects selected text and clears a copied style held by th
     const boardLabel = member.getByRole('banner').locator('.board-classification');
     await classify(restricted.id);
     await expect(boardLabel).toHaveText('Restreint');
-    await expect(applyStyle).toHaveCount(0);
+    await applyCopiedStyle(false);
     for (const type of ['copy', 'cut']) {
       const observed = await editor.evaluate((input, name) => {
         const data = new DataTransfer();
@@ -144,11 +166,9 @@ test('classification protects selected text and clears a copied style held by th
     await expect(member.getByText('La classification réserve la copie du contenu au propriétaire du tableau.', { exact: true })).toBeVisible();
     await classify(ordinary.id);
     await expect(boardLabel).toHaveText('Interne');
-    await expect(applyStyle).toBeDisabled();
+    await applyCopiedStyle(false);
 
-    await selectRange(editor, 0, 7);
-    await member.getByRole('button', { name: 'Souligner', exact: true }).click();
-    await member.getByRole('button', { name: 'Terminer', exact: true }).click();
+    await editor.press('Escape');
     await expect(editor).toHaveCount(0);
     async function readArchive() {
       return json(await page.request.get(`${boardPath}/native-archive`, { headers: {

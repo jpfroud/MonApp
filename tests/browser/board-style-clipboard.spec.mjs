@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, contextCommand, grantByApi, openCommandPalette, registerByApi } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, openCommandPalette, registerByApi, showObjectProperties } from './support.mjs';
 
 const copiedStyle = { textColor: '#492177', fontSize: 29, fontWeight: 'bold', fontStyle: 'italic', textAlign: 'right', opacity: 0.46,
   fill: '#b565ce', stroke: '#613883', strokeWidth: 4 };
@@ -79,7 +79,7 @@ test('style copied from Properties and applied by shortcut uses one live batch t
     const commits = observe(reader, path, 'framereceived', type => type === 'op' || type === 'ops');
     await Promise.all([open(editor, board.id), open(reader, board.id)]);
     await selectShape(reader, rectangle);
-    const readerPanel = properties(reader);
+    const readerPanel = await showObjectProperties(reader);
     await expect(readerPanel.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(rectangle.text);
     await liveFormat(readerPanel, originalStyle);
     await expect(button(readerPanel, 'Copier le style')).toHaveCount(0);
@@ -87,7 +87,7 @@ test('style copied from Properties and applied by shortcut uses one live batch t
     await expect(readerPanel.getByLabel('Remplissage', { exact: true })).toBeDisabled();
 
     await selectShape(editor, source);
-    const panel = properties(editor);
+    const panel = await showObjectProperties(editor);
     await expect(panel.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(source.text);
     await panel.locator('summary').filter({ hasText: 'Apparence et format du texte' }).click();
     await button(panel, 'Copier le style').click();
@@ -148,6 +148,7 @@ test('style copied from Properties and applied by shortcut uses one live batch t
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect(reader.locator('.zoom-percent')).toHaveText('100%');
     await selectShape(reader, rectangle);
+    await showObjectProperties(reader);
     await liveFormat(readerPanel, copiedStyle);
     await expect(readerPanel.getByRole('combobox', { name: 'Forme', exact: true })).toHaveValue('diamond');
     expect(await read()).toEqual({ revision: before.revision + 6, objects: staged });
@@ -191,11 +192,10 @@ test('connection style is copied from the selection menu and applied by keyboard
     const commits = observe(reader, f.path, 'framereceived', type => type === 'ops' || type === 'op');
     await Promise.all([open(editor, f.board.id), open(reader, f.board.id)]);
     await selectShape(reader, f.free);
+    await showObjectProperties(reader, 'Apparence et format du texte');
     await expect(button(properties(reader), 'Copier le style')).toHaveCount(0);
     await selectShape(editor, f.source);
-    const panel = properties(editor);
-    const appearance = panel.locator('details:not([open]) > summary').filter({ hasText: 'Apparence et format du texte' });
-    if (await appearance.isVisible()) await appearance.click();
+    const panel = await showObjectProperties(editor, 'Apparence et format du texte');
     await expect(button(panel, 'Copier le style')).toBeVisible();
     const menu = await rightConnection(editor, f.source);
     await chooseContextCommand(menu, 'Copier le style');
@@ -259,6 +259,7 @@ test('connection style transfer disappears without the negotiated capability whi
   const writes = observe(page, f.path, 'framesent', type => type.startsWith('op'));
   await open(page, f.board.id);
   await selectShape(page, f.source);
+  await showObjectProperties(page, 'Apparence et format du texte');
   await expect(button(properties(page), 'Copier le style')).toHaveCount(0);
   await expect(button(properties(page), 'Couleur du trait')).toBeEnabled();
   const menu = await rightConnection(page, f.source);

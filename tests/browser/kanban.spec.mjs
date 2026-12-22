@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register, share, showBoardOptionsGroup } from './support.mjs';
+import { register, share, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 test('Kanban edits a shared card with keyboard and drag, preserves undo and opens its canvas object', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -51,7 +51,8 @@ test('Kanban edits a shared card with keyboard and drag, preserves undo and open
     await expect.poll(stored).toMatchObject({ cardStatus: 'done', cardPriority: 'high', cardDueDate: '2026-12-18', x: legacy.x, y: legacy.y });
     await title.click();
     await expect(owner).toHaveCount(0);
-    const property = page.getByRole('complementary', { name: 'Propriétés' });
+    const property = await showObjectProperties(page);
+    await expect(property.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(legacy.text);
     await expect(property.getByRole('combobox', { name: 'État', exact: true })).toHaveValue('done');
     await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
     await expect.poll(stored).toMatchObject({ cardStatus: 'doing', cardPriority: 'high', cardDueDate: '2026-12-18' });

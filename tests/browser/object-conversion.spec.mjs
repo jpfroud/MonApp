@@ -3,6 +3,30 @@ import { expect, test } from '@playwright/test';
 import { chooseContextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
+const objectBar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+const typeTrigger = page => button(objectBar(page), 'Changer de type');
+const typeChoice = (page, name) => objectBar(page).getByRole('menuitem', { name, exact: true });
+
+async function openTypes(page, input = 'click') {
+  if (input === 'keyboard') await typeTrigger(page).press('Enter');
+  else await typeTrigger(page).click();
+  await expect(typeTrigger(page)).toHaveAttribute('aria-expanded', 'true');
+}
+
+async function convertTo(page, name, input) {
+  await openTypes(page, input);
+  if (input === 'keyboard') await typeChoice(page, name).press('Enter');
+  else await typeChoice(page, name).click();
+}
+
+async function expectTypes(page, names) {
+  await openTypes(page, 'keyboard');
+  for (const name of ['Post-it', 'Paragraphe', 'Rectangle', 'Ellipse']) {
+    await expect(typeChoice(page, name)).toHaveCount(names.includes(name) ? 1 : 0);
+  }
+  await page.keyboard.press('Escape');
+  await expect(typeTrigger(page)).toHaveAttribute('aria-expanded', 'false');
+}
 
 test('a paragraph becomes a sticky in place with its styling and conversation intact', async ({ browser, baseURL, page }) => {
   const memberContext = await browser.newContext({ baseURL });
@@ -44,7 +68,7 @@ test('a paragraph becomes a sticky in place with its styling and conversation in
     const [memberView, ownerView] = await Promise.all([open(member), open(page)]);
     await memberView.canvas.click({ position: memberView.point });
     const toolbar = member.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-    await button(toolbar, 'Convertir en post-it').click();
+    await convertTo(member, 'Post-it');
     await expect(button(toolbar, 'Déplacer la note')).toBeVisible();
     const sticky = { ...before.objects[0], type: 'sticky', textColor: object.color, fill: '#fff1a5' };
     await expect.poll(async () => (await scene()).objects).toEqual([sticky]);
@@ -65,15 +89,13 @@ test('a paragraph becomes a sticky in place with its styling and conversation in
     await expect.poll(async () => (await scene()).objects).toEqual([sticky]);
     await undo.click();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
-    await memberView.canvas.click({ button: 'right', position: memberView.point });
-    const menu = member.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-    await menu.getByRole('menuitem', { name: 'Convertir en post-it', exact: true }).click();
+    await convertTo(member, 'Post-it', 'keyboard');
     await expect.poll(async () => (await scene()).objects).toEqual([sticky]);
     expect((await readArchive()).textFormats).toEqual([{ objectId: object.id, format }]);
   } finally { await memberContext.close(); }
 });
 
-test('a sticky becomes a paragraph from the context menu and history restores its exact appearance', async ({ page }) => {
+test('a sticky becomes a paragraph from the object bar and history restores its exact appearance', async ({ page }) => {
   await registerByApi(page, 'Malo post-it');
   const note = { id: randomUUID(), type: 'sticky', text: 'Repère à transformer', color: '#fce27d',
     shape: 'ellipse', fontSize: 24, tags: [], x: -110, y: -70, w: 230, h: 140 };
@@ -92,19 +114,15 @@ test('a sticky becomes a paragraph from the context menu and history restores it
   const canvas = page.getByTestId('board-canvas');
   const bounds = await canvas.boundingBox();
   const point = { x: bounds.width / 2 + note.x + note.w / 2, y: bounds.height / 2 + note.y + note.h / 2 };
-  await canvas.click({ button: 'right', position: point });
-  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-  await menu.getByRole('menuitem', { name: 'Convertir en paragraphe', exact: true }).click();
-  await expect(button(page, 'Convertir en post-it')).toBeVisible();
+  await canvas.click({ position: point });
+  await convertTo(page, 'Paragraphe');
+  await expectTypes(page, ['Post-it', 'Rectangle', 'Ellipse']);
   await expect.poll(async () => (await scene()).objects).toEqual([paragraph]);
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
-  const more = button(page, 'Plus d’actions pour la note');
-  await more.press('Enter');
-  await expect(menu.getByRole('menuitem', { name: 'Convertir en paragraphe', exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expectTypes(page, ['Paragraphe', 'Rectangle', 'Ellipse']);
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
-  await expect(button(page, 'Convertir en post-it')).toBeVisible();
+  await expectTypes(page, ['Post-it', 'Rectangle', 'Ellipse']);
   await expect.poll(async () => (await scene()).objects).toEqual([paragraph]);
   await canvas.focus();
   await page.keyboard.press('Control+d');
@@ -148,34 +166,16 @@ for (const [type, target] of [['rect', 'sticky'], ['ellipse', 'sticky'], ['rect'
     const canvas = page.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
     const point = { x: bounds.width / 2 + object.x + object.w / 2, y: bounds.height / 2 + object.y + object.h / 2 };
-    const action = target === 'sticky' ? 'Convertir en post-it' : 'Convertir en paragraphe';
-    const other = target === 'sticky' ? 'Convertir en paragraphe' : 'Convertir en post-it';
-    if (type === 'rect') {
-      await canvas.click({ position: point });
-      await expect(button(page, other)).toBeVisible();
-      await button(page, action).click();
-    } else {
-      await canvas.click({ button: 'right', position: point });
-      const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-      await expect(menu.getByRole('menuitem', { name: other, exact: true })).toBeVisible();
-      await menu.getByRole('menuitem', { name: action, exact: true }).click();
-    }
-    if (target === 'sticky') {
-      await button(page, 'Plus d’actions pour la note').press('Enter');
-      const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-      await expect(menu.getByRole('menuitem', { name: 'Convertir en forme', exact: true })).toBeVisible();
-      await expect(menu.getByRole('menuitem', { name: other, exact: true })).toBeVisible();
-      await page.keyboard.press('Escape');
-    } else {
-      await expect(button(page, 'Convertir en forme')).toBeVisible();
-      await expect(button(page, other)).toBeVisible();
-    }
+    await canvas.click({ position: point });
+    await expectTypes(page, ['Post-it', 'Paragraphe']);
+    await convertTo(page, target === 'sticky' ? 'Post-it' : 'Paragraphe', type === 'rect' ? 'click' : 'keyboard');
+    await expectTypes(page, [target === 'sticky' ? 'Paragraphe' : 'Post-it', 'Rectangle', 'Ellipse']);
     await expect.poll(async () => (await scene()).objects).toEqual([converted]);
     expect((await scene()).revision).toBe(before.revision + 1);
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Annuler (Ctrl+Z)').click();
-    await expect(button(page, action)).toBeVisible();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+    await expectTypes(page, ['Post-it', 'Paragraphe']);
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual([converted]);
@@ -188,7 +188,7 @@ for (const [type, target] of [['rect', 'sticky'], ['ellipse', 'sticky'], ['rect'
 }
 
 for (const [source, target] of [['text', 'rect'], ['sticky', 'ellipse']]) {
-  test(`a ${source} can become a ${target} through the two-choice menu and revert exactly`, async ({ page }) => {
+  test(`a ${source} can become a ${target} through the type menu and revert exactly`, async ({ page }) => {
     await registerByApi(page, 'Malo conversion');
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const text = 'Repère à transformer';
@@ -219,34 +219,20 @@ for (const [source, target] of [['text', 'rect'], ['sticky', 'ellipse']]) {
     const canvas = page.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
     const point = { x: bounds.width / 2 + object.x + object.w / 2, y: bounds.height / 2 + object.y + object.h / 2 };
-    if (source === 'text') {
-      await canvas.click({ position: point });
-      await expect(button(page, 'Convertir en post-it')).toBeVisible();
-      const trigger = button(page, 'Convertir en forme');
-      await trigger.click();
-      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    } else {
-      await canvas.click({ button: 'right', position: point });
-      const actions = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-      await expect(actions.getByRole('menuitem', { name: 'Convertir en paragraphe', exact: true })).toBeVisible();
-      await actions.getByRole('menuitem', { name: 'Convertir en forme', exact: true }).click();
+    await canvas.click({ position: point });
+    await openTypes(page);
+    const chooser = page.getByRole('menu', { name: 'Changer de type', exact: true });
+    for (const name of [source === 'text' ? 'Post-it' : 'Paragraphe', 'Rectangle', 'Ellipse']) {
+      await expect(chooser.getByRole('menuitem', { name, exact: true })).toBeVisible();
     }
-    const chooser = page.getByRole('menu', { name: 'Convertir en forme', exact: true });
-    await expect(chooser.getByRole('menuitem', { name: 'Rectangle', exact: true })).toBeVisible();
-    await expect(chooser.getByRole('menuitem', { name: 'Ellipse', exact: true })).toBeVisible();
     await chooser.getByRole('menuitem', { name: target === 'rect' ? 'Rectangle' : 'Ellipse', exact: true }).click();
-    await expect(button(page, 'Convertir en post-it')).toBeVisible();
+    await expectTypes(page, ['Post-it', 'Paragraphe']);
     await expect.poll(async () => (await scene()).objects).toEqual([expected]);
     const archive = async () => (await page.request.get(path + '/native-archive', { headers })).json();
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
-    if (source === 'sticky') {
-      await button(page, 'Plus d’actions pour la note').press('Enter');
-      const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-      await expect(menu.getByRole('menuitem', { name: 'Convertir en forme', exact: true })).toBeVisible();
-      await page.keyboard.press('Escape');
-    } else await expect(button(page, 'Convertir en forme')).toBeVisible();
+    await expectTypes(page, [source === 'text' ? 'Post-it' : 'Paragraphe', 'Rectangle', 'Ellipse']);
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual([expected]);

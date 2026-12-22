@@ -5,7 +5,7 @@ test('leaving the board after editing saves an automatic version beside named ve
   await register(page, 'Louise Caron');
   const boardId = await makeBoard(page, 'Versions de l’atelier');
   await armTool(page, 'n');
-  await page.getByTestId('board-canvas').click({ position: { x: 185, y: 145 } });
+  await page.getByTestId('board-canvas').click({ position: { x: 640, y: 300 } });
   const editor = page.getByTestId('canvas-text-editor');
   await editor.fill('Repère de l’atelier');
   await editor.press('Control+Enter');

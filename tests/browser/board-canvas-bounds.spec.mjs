@@ -4,13 +4,18 @@ import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } fro
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const reveal = 'Voir hors limites';
-const returnToBounds = 'Revenir aux limites du canevas';
 
 async function openAppearance(page) {
   await button(page, 'Options du tableau').click();
   await showBoardOptionsGroup(page, 'Affichage');
   await button(page, 'Apparence du tableau').click();
   return page.getByRole('dialog', { name: 'Apparence du tableau', exact: true });
+}
+
+async function closeOptions(page) {
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#board-options-panel')).toHaveCount(0);
 }
 
 async function openBoard(page, boardId) {
@@ -55,15 +60,20 @@ test('a shared canvas is bounded for a reader and its older objects remain reach
     await grantByApi(page, board.id, email, 'viewer');
     const [, view] = await Promise.all([openBoard(page, board.id), openBoard(viewer, board.id)]);
     const initialScene = await (await page.request.get(boardPath)).json();
-    await expect(button(viewer, reveal)).toHaveCount(0);
+    const display = await showBoardOptionsGroup(viewer, 'Affichage');
+    await expect(button(display, 'Afficher la grille')).toBeVisible();
+    await expect(button(display, reveal)).toHaveCount(0);
 
     const modal = await openAppearance(page);
     await modal.getByRole('combobox', { name: 'Mode du canevas', exact: true }).selectOption('bounded');
     await modal.getByRole('spinbutton', { name: 'Largeur du canevas', exact: true }).fill('420');
     await modal.getByRole('spinbutton', { name: 'Hauteur du canevas', exact: true }).fill('360');
     await button(modal, 'Enregistrer les dimensions').click();
-    await expect(button(viewer, reveal)).toBeVisible();
-    await expect(viewer.getByText('420 × 360', { exact: true })).toBeVisible();
+    await expect(button(display, reveal)).toHaveAttribute('aria-pressed', 'false');
+    await button(display, 'Apparence du tableau').click();
+    const liveAppearance = viewer.getByRole('dialog', { name: 'Apparence du tableau', exact: true });
+    await expect(liveAppearance.getByText('Canevas borné · 420 × 360', { exact: true })).toBeVisible();
+    await button(liveAppearance, 'Fermer').click();
     await button(modal, 'Fermer').click();
 
     await button(viewer, 'Tout afficher (0)').click();
@@ -78,11 +88,14 @@ test('a shared canvas is bounded for a reader and its older objects remain reach
     await expect.poll(() => view()?.x).toBeCloseTo(0, 3);
     await expect.poll(() => view()?.y).toBeCloseTo(0, 3);
 
-    await button(viewer, reveal).click();
-    await expect(button(viewer, returnToBounds)).toBeVisible();
+    await showBoardOptionsGroup(viewer, 'Affichage');
+    await button(display, reveal).click();
+    await expect(button(display, reveal)).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(() => view()?.x).toBeGreaterThan(800);
-    await button(viewer, returnToBounds).click();
+    await button(display, reveal).click();
+    await expect(button(display, reveal)).toHaveAttribute('aria-pressed', 'false');
     await expect.poll(() => view()?.x).toBeCloseTo(0, 3);
+    await closeOptions(viewer);
     await openBoardSearch(viewer);
     await viewer.locator('.outline-list').getByRole('button', { name: /^Post-it distant/u }).click();
     await expect.poll(() => view()?.x).toBeGreaterThan(1800);
@@ -90,13 +103,17 @@ test('a shared canvas is bounded for a reader and its older objects remain reach
     await canvas.press('Alt+Digit2');
     await expect.poll(() => view()?.zoom).toBeGreaterThan(zoomBeforeSelection);
     await expect.poll(() => view()?.x).toBeGreaterThan(1800);
-    await expect(button(viewer, returnToBounds)).toBeVisible();
+    await showBoardOptionsGroup(viewer, 'Affichage');
+    await expect(button(display, reveal)).toHaveAttribute('aria-pressed', 'true');
 
     const laterScene = await (await page.request.get(boardPath)).json();
     expect(laterScene.revision).toBe(initialScene.revision);
     expect(laterScene.objects).toEqual(initialScene.objects);
     await viewer.reload();
-    await expect(button(viewer, reveal)).toBeVisible();
+    await expect(viewer.locator('#connection-status')).toContainText('En direct');
+    await showBoardOptionsGroup(viewer, 'Affichage');
+    await expect(button(display, reveal)).toHaveAttribute('aria-pressed', 'false');
+    await closeOptions(viewer);
     const readerAppearance = await openAppearance(viewer);
     await expect(readerAppearance.getByText('Canevas borné · 420 × 360', { exact: true })).toBeVisible();
     await expect(button(readerAppearance, 'Enregistrer les dimensions')).toHaveCount(0);

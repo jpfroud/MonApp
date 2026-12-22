@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import {
   grantByApi, makeBoard, openBoardSearch, openCommandPalette, register,
-  registerByApi, registerByApi as registerFresh, share, showBoardOptionsGroup,
+  registerByApi, registerByApi as registerFresh, selectFromSearch, share, showBoardOptionsGroup, showObjectProperties,
 } from './support.mjs';
 
 test('keyboard-built mind-map branches stay attached when a node moves and through export', async ({ page, browser, baseURL }, testInfo) => {
@@ -40,7 +40,8 @@ test('keyboard-built mind-map branches stay attached when a node moves and throu
     await page.keyboard.insertText('Besoins');
     const childText = 'Retours équipe\nBesoins';
     await expect(field).toHaveValue(childText);
-    await expect(page.getByRole('group', { name: 'Mise en forme du texte', exact: true })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })
+      .getByRole('button', { name: 'Format du texte', exact: true })).toBeVisible();
     await field.press('Enter');
     await expect(field).toBeFocused();
     await expect(field).toHaveValue('');
@@ -61,6 +62,7 @@ test('keyboard-built mind-map branches stay attached when a node moves and throu
     expect(root.mindMapParentId).toBeNull();
     expect(child.mindMapParentId).toBe(root.id);
     expect(sibling.mindMapParentId).toBe(root.id);
+    await openBoardSearch(reader);
     await expect(reader.locator('.outline-list').getByRole('button', { name: /Retours équipe Besoins/ })).toBeVisible();
 
     await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
@@ -99,7 +101,7 @@ test('keyboard-built mind-map branches stay attached when a node moves and throu
     const rootCenter = point(root.x + root.w / 2, root.y + root.h / 2);
     const movedCenter = point(child.x + 45 + child.w / 2, child.y + 30 + child.h / 2);
     expect(ownerBranches).toContain(`M ${rootCenter} L ${movedCenter}`);
-    await reader.locator('.outline-list').getByRole('button', { name: /Retours équipe Besoins/ }).click();
+    await selectFromSearch(reader, /Retours équipe Besoins/, { properties: true });
     await expect(reader.getByLabel('Position horizontale', { exact: true })).toHaveValue(String(Math.round((child.x + 45) * 10) / 10));
     expect(branches(await svgFrom(reader, 'carte-lecteur.svg'))).toEqual(ownerBranches);
     await page.reload();
@@ -128,12 +130,13 @@ test('mind-map nodes expose independent fill, contour and text sizes without alt
   const boardPath = `/api/boards/${id}`;
   const read = async () => (await (await page.request.get(boardPath)).json()).objects;
   const button = (where, name) => where.getByRole('button', { name, exact: true });
-  const toolbar = view => view.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  const toolbar = view => view.getByRole('group', { name: /^(?:Mise en forme|Commandes) de la sélection$/u });
   const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
   async function select(view, object) {
     await view.getByTestId('board-canvas').press('Control+f');
     await view.getByRole('searchbox', { name: 'Rechercher un objet', exact: true }).fill(object.text);
     await view.getByRole('complementary', { name: 'Rechercher', exact: true }).getByRole('button', { name: new RegExp(`^${object.text}`) }).click();
+    await showObjectProperties(view);
     await expect(properties(view).getByRole('textbox', { name: 'Texte' })).toHaveValue(object.text);
   }
   async function change(patch, before) {
@@ -155,7 +158,6 @@ test('mind-map nodes expose independent fill, contour and text sizes without alt
     const contour = button(toolbar(page), 'Couleur du contour');
     await fill.press('Enter');
     const fillPanel = toolbar(page).getByRole('group', { name: 'Couleur de remplissage', exact: true });
-    await button(fillPanel, 'Plus de couleurs').click();
     await button(fillPanel, 'Appliquer la couleur Glacier').click();
     await expect(fill).toBeFocused();
     expected = await change({ fill: '#b7e5f4' }, expected);
@@ -171,25 +173,25 @@ test('mind-map nodes expose independent fill, contour and text sizes without alt
     const size = toolbar(page).getByRole('spinbutton', { name: 'Taille du texte du nœud' });
     await expect(size).toHaveValue('17');
     await button(toolbar(page), 'Augmenter la taille du texte').click();
-    expected = await change({ fontSize: 19 }, expected);
+    expected = await change({ fontSize: 24 }, expected);
     await button(toolbar(page), 'Réduire la taille du texte').click();
-    expected = await change({ fontSize: 17 }, expected);
+    expected = await change({ fontSize: 16 }, expected);
     await size.fill('31');
     await size.press('Enter');
     expected = await change({ fontSize: 31 }, expected);
-    await button(toolbar(page), 'Mettre la sélection en gras').click();
+    await button(toolbar(page), 'Gras').click();
     expected = await change({ fontWeight: 'bold' }, expected);
     await expect(button(toolbar(page), 'Format du texte')).toBeVisible();
-    await expect(button(toolbar(page), 'Épaisseur du contour et opacité')).toBeVisible();
+    await expect(button(toolbar(page), 'Épaisseur du contour')).toBeVisible();
 
     // Undo and redo each edit, including the original implicit font size as its effective 17 units.
     const original = rootBefore.map(object => object.id === root.id ? { ...object, fontSize: 17, fontWeight: 'normal' } : object);
-    for (const patch of [{ fontWeight: 'normal' }, { fontSize: 17 }, { fontSize: 19 }, { fontSize: 17 }, { stroke: root.stroke }, { fill: root.fill }]) {
+    for (const patch of [{ fontWeight: 'normal' }, { fontSize: 16 }, { fontSize: 24 }, { fontSize: 17 }, { stroke: root.stroke }, { fill: root.fill }]) {
       await button(page, 'Annuler (Ctrl+Z)').click();
       expected = await change(patch, expected);
     }
     expect(expected).toEqual(original);
-    for (const patch of [{ fill: '#b7e5f4' }, { stroke: '#234567' }, { fontSize: 19 }, { fontSize: 17 }, { fontSize: 31 }, { fontWeight: 'bold' }]) {
+    for (const patch of [{ fill: '#b7e5f4' }, { stroke: '#234567' }, { fontSize: 24 }, { fontSize: 16 }, { fontSize: 31 }, { fontWeight: 'bold' }]) {
       await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
       expected = await change(patch, expected);
     }
@@ -248,12 +250,11 @@ test.describe('mind-map node formatting on a phone', () => {
     const contour = button(toolbar, 'Couleur du contour');
     await contour.tap();
     const palette = toolbar.getByRole('group', { name: 'Couleur du contour', exact: true });
-    await button(palette, 'Plus de couleurs').tap();
     await button(palette, 'Appliquer la couleur Iris').tap();
     const getNode = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects[0];
     await expect.poll(getNode).toEqual({ ...node, stroke: '#b7c2ef' });
     await button(toolbar, 'Réduire la taille du texte').tap();
-    await expect.poll(getNode).toEqual({ ...node, stroke: '#b7c2ef', fontSize: 15 });
+    await expect.poll(getNode).toEqual({ ...node, stroke: '#b7c2ef', fontSize: 16 });
     const bounds = await toolbar.boundingBox();
     expect(bounds.x).toBeGreaterThanOrEqual(-1);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(391);
@@ -306,6 +307,7 @@ test('readers fold branches locally and reveal the updated descendant through it
     async function select(view, label) {
       await openBoardSearch(view);
       await row(view, label).click();
+      await showObjectProperties(view);
       await expect(horizontal(view)).toBeVisible();
     }
     async function exportSvg(filename) {
@@ -343,6 +345,7 @@ test('readers fold branches locally and reveal the updated descendant through it
     await expect(row(reader, /Questions/)).toBeVisible();
     await expect(row(reader, /Décisions/)).toBeVisible();
     await expect(row(reader, /Hypothèses|Exemple chiffré|Suivi distinct|Lien vers le détail/)).toHaveCount(0);
+    await openBoardSearch(page);
     await expect(row(page, /Exemple chiffré/)).toBeVisible();
     await expect(row(page, /Suivi distinct/)).toBeVisible();
     await button(reader, 'Commentaires').click();
@@ -362,6 +365,7 @@ test('readers fold branches locally and reveal the updated descendant through it
     await expect(row(reader, /Lien vers le détail/)).toBeVisible();
     await expect(row(reader, /Suivi distinct/)).toHaveCount(0);
     await row(reader, /Exemple chiffré/).click();
+    await showObjectProperties(reader);
     await expect(horizontal(reader)).toHaveValue(String(nextX));
     await expect(button(reader, 'Replier la branche')).toHaveCount(0);
     await reader.reload();
@@ -387,9 +391,9 @@ test('keyboard movement translates a frame and a locally hidden mind-map descend
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const outline = page.getByRole('complementary', { name: 'Rechercher', exact: true });
   const button = name => page.getByRole('button', { name, exact: true });
-  await outline.getByRole('button', { name: /Branche du cadre/ }).click();
+  await selectFromSearch(page, /Branche du cadre/, { properties: true });
   await button('Replier la branche').press('Enter');
-  await button('Rechercher').click();
+  await openBoardSearch(page);
   await expect(outline.getByRole('button', { name: /Détail du cadre/ })).toHaveCount(0);
   await outline.getByRole('button', { name: /Cadre à déplacer/ }).click();
   await page.getByTestId('board-canvas').press('Shift+ArrowRight');
@@ -399,7 +403,7 @@ test('keyboard movement translates a frame and a locally hidden mind-map descend
     const { objects } = await response.json();
     return [frame, branch, leaf].map(source => objects.find(object => object.id === source.id)?.x);
   }).toEqual([frame.x + 10, branch.x + 10, leaf.x + 10]);
-  await button('Rechercher').click();
+  await openBoardSearch(page);
   await expect(outline.getByRole('button', { name: /Détail du cadre/ })).toHaveCount(0);
 });
 
@@ -477,7 +481,8 @@ test('successive keyboard movements calculate from the immediately preceding loc
   });
   await page.goto(`/?board=${board.id}#object=${object.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(object.text);
+  await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
+  await expect((await showObjectProperties(page)).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(object.text);
   const canvas = page.getByTestId('board-canvas');
   const handled = await canvas.evaluate(surface => {
     surface.focus();

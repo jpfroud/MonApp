@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardHistory, registerByApi, setCanvasWheelMode } from './support.mjs';
+import { chooseContextCommand, grantByApi, openBoardHistory, registerByApi, setCanvasWheelMode } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const panel = page => page.getByRole('complementary', { name: 'Commentaires', exact: true });
@@ -270,14 +270,14 @@ test('les pastilles réapparaissent au relâchement d’un pincement déjà affi
   await expect(trigger).toHaveAttribute('tabindex', '0');
 });
 
-test('à 390 px, la pastille reste accessible à côté de la commande Rechercher', async ({ page }, testInfo) => {
+test('à 390 px, la pastille reste accessible à côté de la commande Tout afficher', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await registerByApi(page, 'Camille Vue compacte');
   const { board, path, first } = await fixture(page);
   const comment = await postComment(page, path, 'Relire cette fiche de préparation.', first);
   const canvas = await open(page, board);
   await setCanvasWheelMode(page, 'trackpad');
-  const search = button(page, 'Rechercher');
+  const search = button(page, 'Tout afficher (0)');
   const trigger = pin(page, first);
   await expect(search).toBeVisible();
   await expect(trigger).toBeVisible();
@@ -316,7 +316,7 @@ test('consulter le fil d’un autre objet préserve la cible du brouillon', asyn
   const canvas = await open(page, board);
   const point = await noteCenter(canvas, first);
   await page.mouse.click(point.x, point.y, { button: 'right' });
-  await page.getByRole('menuitem', { name: 'Commentaire', exact: true }).click();
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Commentaire');
   const compose = panel(page).getByRole('textbox', { name: 'Commentaire', exact: true });
   await expect(compose).toBeFocused();
   const draft = 'Les documents d’accueil sont prêts.';

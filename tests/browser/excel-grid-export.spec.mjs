@@ -5,7 +5,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { parseTableText, serializeTableText } from '../../server/table-text.mjs';
 import { portableTableFields } from '../../server/table-field-data.mjs';
 import { applyTableFormulas, parseTableFormula } from '../../server/table-formula.mjs';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const properties = tab => tab.getByRole('region', { name: 'Données du tableau', exact: true });
@@ -45,6 +45,7 @@ test('Excel exports the visible account’s full grid and round-trips draft valu
     await Promise.all([page.goto(url), reader.goto(url)]);
     for (const actor of [page, reader]) {
       await expect(actor.locator('#connection-status')).toContainText('En direct');
+      await showObjectProperties(actor);
       await expect(properties(actor).getByRole('columnheader', { name: /^B\s*Décimal$/u })).toBeVisible();
     }
     const edit = properties(page);

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, registerByApi } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
+const selectionMenu = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
 const note = (text, geometry) => ({ id: randomUUID(), type: 'sticky', text, w: 100, h: 50, ...geometry });
 
 async function openBoard(page, objects) {
@@ -13,6 +14,14 @@ async function openBoard(page, objects) {
   await expect(page.locator('#connection-status')).toHaveText('En direct');
   await page.getByTestId('board-canvas').press('Control+a');
   return id;
+}
+
+async function showSelectionProperties(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(selectionMenu(page), 'Propriétés');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties).toBeVisible();
+  return properties;
 }
 
 async function snapshot(page, id) {
@@ -36,7 +45,7 @@ test('all four packing commands produce the expected layout and are undone actio
   };
   const initial = objects.map(({ x, y }) => [x, y]);
   const byType = [[10, 0], [10, 98], [134, 0], [74, 98]];
-  const properties = await showObjectProperties(page);
+  const properties = await showSelectionProperties(page);
   const actions = properties.getByRole('group', { name: 'Ranger la sélection', exact: true });
   for (const [label, expected] of [
     ['Ranger en rangée', [[158, 0], [10, 0], [74, 0], [282, 0]]],
@@ -60,7 +69,7 @@ test('all four packing commands produce the expected layout and are undone actio
   expect(await currentPositions()).toEqual(byType);
 });
 
-test('packing is available from the selection toolbar and context menu without opening Properties', async ({ page }) => {
+test('packing is available from the selection toolbar by keyboard and pointer without opening Properties', async ({ page }) => {
   await registerByApi(page, 'Anne Rangement direct');
   const first = note('A', { x: -180, y: -70 });
   const second = note('B', { x: -10, y: 30 });
@@ -68,7 +77,6 @@ test('packing is available from the selection toolbar and context menu without o
   const before = await snapshot(page, board);
   const canvas = page.getByTestId('board-canvas');
   const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-  if (await properties.isVisible()) await button(properties, 'Fermer le volet').click();
   await expect(properties).toHaveCount(0);
   const trigger = button(page, 'Ranger la sélection');
   await trigger.press('Enter', { timeout: 5000 });
@@ -81,11 +89,14 @@ test('packing is available from the selection toolbar and context menu without o
   await expect(trigger).toBeFocused();
 
   await canvas.press('Shift+F10');
-  const context = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-  await context.getByRole('menuitem', { name: 'Ranger la sélection', exact: true }).press('Enter');
+  const context = selectionMenu(page);
+  await expect(context).toBeVisible();
+  await expect(context.getByRole('menuitem', { name: 'Ranger la sélection', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(context).toHaveCount(0);
+  await trigger.click();
   await expect(choices.first()).toHaveText('Ranger en rangée');
-  await expect(choices.first()).toBeFocused();
-  await page.keyboard.press('Enter');
+  await choices.first().click();
   await expect(menu).toHaveCount(0);
   await expect(properties).toHaveCount(0);
   await expect.poll(() => snapshot(page, board)).toMatchObject({
@@ -105,12 +116,12 @@ test('alignment and spacing are accessible on the canvas and undo as a single ac
   const before = await snapshot(page, board);
   const canvas = page.getByTestId('board-canvas');
   const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-  if (await properties.isVisible()) await button(properties, 'Fermer le volet').click();
   await expect(properties).toHaveCount(0);
   const trigger = button(page, 'Aligner la sélection');
   await trigger.press('Enter', { timeout: 5000 });
   const alignment = page.getByRole('menu', { name: 'Aligner la sélection', exact: true });
-  await expect(alignment.getByRole('group', { name: 'Horizontal', exact: true }).getByRole('menuitem')).toHaveCount(4);
+  await expect(alignment.getByRole('menuitem')).toHaveText(['Aligner à gauche', 'Aligner au centre', 'Aligner à droite', 'Espacer horizontalement',
+    'Aligner en haut', 'Aligner au milieu', 'Aligner en bas', 'Espacer verticalement']);
   await alignment.getByRole('menuitem', { name: 'Aligner en haut', exact: true }).press('Enter');
   await expect(trigger).toBeFocused();
   await expect.poll(() => snapshot(page, board)).toMatchObject({
@@ -118,9 +129,7 @@ test('alignment and spacing are accessible on the canvas and undo as a single ac
   });
   await canvas.press('Control+z');
   await expect.poll(() => snapshot(page, board)).toMatchObject({ objects: before.objects });
-  await canvas.press('Shift+F10');
-  const context = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-  await context.getByRole('menuitem', { name: 'Aligner la sélection', exact: true }).press('Enter');
+  await trigger.click();
   await alignment.getByRole('menuitem', { name: 'Espacer horizontalement', exact: true }).press('Enter');
   await expect(properties).toHaveCount(0);
   await expect.poll(() => snapshot(page, board)).toMatchObject({
@@ -138,7 +147,7 @@ test('packing moves a populated frame without detaching its contents or rewritin
   const link = note('Trajet', { type: 'connector', x: 45, y: 25, fromId: outside.id, toId: child.id });
   const board = await openBoard(page, [outside, frame, child, link]);
   const before = await snapshot(page, board);
-  const properties = await showObjectProperties(page);
+  const properties = await showSelectionProperties(page);
   await button(properties, 'Ranger en rangée').click();
   const arranged = before.objects.map(object => [frame.id, child.id].includes(object.id)
     ? { ...object, x: object.x - 176, y: object.y - 80 } : object);
@@ -148,7 +157,7 @@ test('packing moves a populated frame without detaching its contents or rewritin
 
   const lockedBoard = await openBoard(page, [outside, frame, { ...child, locked: true }]);
   const lockedBefore = await snapshot(page, lockedBoard);
-  await showObjectProperties(page);
+  await showSelectionProperties(page);
   const controls = properties.getByRole('group', { name: 'Ranger la sélection', exact: true });
   await expect(controls.getByRole('button')).toHaveCount(4);
   for (const control of await controls.getByRole('button').all()) await expect(control).toBeDisabled();

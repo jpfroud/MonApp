@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardChart } from '../../server/board-chart.mjs';
 import { serializeTableText } from '../../src/table.ts';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties, expectedDownloadFilename } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const chartDialog = view => view.getByRole('dialog', { name: 'Graphique', exact: true });
@@ -11,7 +11,6 @@ const titleField = scope => scope.getByRole('textbox', { name: 'Titre du graphiq
 const kindField = scope => scope.getByRole('combobox', { name: 'Type de graphique', exact: true });
 const labelField = (scope, index) => scope.getByRole('textbox', { name: `Catégorie ${index}`, exact: true });
 const valueField = (scope, index) => scope.getByRole('textbox', { name: `Valeur ${index}`, exact: true });
-const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
 
 async function openBoard(view, boardId, objectId) {
   await view.goto(`/?board=${boardId}${objectId ? `#object=${objectId}` : ''}`);
@@ -90,7 +89,7 @@ test('a placed chart shares signed values with a reader and preserves safe porta
     expect(decodeBoardChart(object.text)).toEqual(expectedChart);
 
     await openBoard(reader, boardId, object.id);
-    await button(properties(reader), 'Lire le graphique').click();
+    await button(await showObjectProperties(reader), 'Lire le graphique').click();
     const readonly = chartDialog(reader);
     await expect(readonly.getByRole('heading', { name: title, exact: true })).toBeVisible();
     const preview = readonly.getByRole('region', { name: 'Aperçu du graphique', exact: true });
@@ -134,7 +133,7 @@ test('grid conversion rejects an invalid column before making an independent cha
   const { board } = await imported.json();
   const before = await snapshot(page, board.id);
   await openBoard(page, board.id, grid.id);
-  await button(properties(page), 'Créer un graphique depuis la grille').click();
+  await button(await showObjectProperties(page), 'Créer un graphique depuis la grille').click();
   const converter = page.getByRole('dialog', { name: 'Graphique depuis la grille', exact: true });
   await expect(converter.getByRole('checkbox', { name: 'La première ligne contient les en-têtes', exact: true })).toBeChecked();
   const categories = converter.getByRole('combobox', { name: 'Colonne des catégories', exact: true });

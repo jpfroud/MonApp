@@ -134,7 +134,7 @@ test('canvas export shortcuts open only the shared catalog and respect replicati
       await reader.keyboard.press('Escape');
       await expect(canvas(reader)).toBeFocused();
     }
-    await panel(reader).getByRole('textbox', { name: 'Texte', exact: true }).press('Control+KeyE');
+    await (await showObjectProperties(reader)).getByRole('textbox', { name: 'Texte', exact: true }).press('Control+KeyE');
     await expect(exportDialog).toHaveCount(0);
 
     await canvas(reader).press('Control+KeyE');
@@ -169,8 +169,8 @@ test('a reader downloads a standalone nested SVG and a PDF in frame selection or
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect(reader.locator('.zoom-percent')).toHaveText('100%');
     await selectAt(reader, nested.x + 14, nested.y - 10);
-    await expect(panel(reader).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(nested.text);
     await showObjectProperties(reader, 'Exporter la zone');
+    await expect(panel(reader).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(nested.text);
     await expect(button(panel(reader), pdfCommand)).toBeEnabled();
     const svg = await download(reader, button(panel(reader), svgCommand), testInfo.outputPath('cadre-selection.svg'));
     expect(svg.name).toBe(expectedDownloadFilename(`${nested.text}.svg`, browserName));

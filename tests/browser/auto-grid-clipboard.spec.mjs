@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { contextCommand, createBoardByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, contextCommand, createBoardByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
@@ -45,7 +45,30 @@ async function fixture(page, { withFree = false, withPrototype = false } = {}) {
 async function open(page, id, objectId) {
   await page.goto(`/?board=${id}${objectId ? '#object=' + objectId : ''}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  if (objectId) await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
+  if (objectId) {
+    const properties = await showObjectProperties(page, 'Disposition et position');
+    await expect(properties.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
+    await button(properties, 'Fermer le volet').click();
+    await expect(properties).toHaveCount(0);
+  }
+}
+
+async function showSelectionProperties(page) {
+  await page.mouse.move(720, 30);
+  await canvas(page).press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+}
+
+// Le centrage vise la surface que les barres laissent libre, pas le milieu du canevas.
+async function freeCentreOffset(page) {
+  return page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const canvas = box('[data-testid="board-canvas"]');
+    const left = Math.ceil(box('.board-toolbar').right);
+    const top = box('.board-header').bottom;
+    const bottom = box('.board-bottom').top;
+    return { x: (left + canvas.right) / 2 - (canvas.left + canvas.right) / 2, y: (top + bottom) / 2 - (canvas.top + canvas.bottom) / 2 };
+  });
 }
 
 async function copy(page) {
@@ -85,7 +108,7 @@ test('duplicating only the frame creates an empty independent grid with exact un
   await open(page, f.source, f.frame.id);
   const before = await archive(page, f.source, f.owner);
   await canvas(page).press('Shift+F10');
-  await page.getByRole('menuitem', { name: 'Dupliquer la zone sans son contenu', exact: true }).click({ timeout: 5000 });
+  await (await contextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Dupliquer la zone sans son contenu')).click({ timeout: 5000 });
   await expect.poll(async () => (await archive(page, f.source, f.owner)).gridAreas.length).toBe(2);
   const duplicate = await archive(page, f.source, f.owner);
   expect(duplicate.objects.filter(object => before.objects.some(source => source.id === object.id))).toEqual(before.objects);
@@ -248,8 +271,9 @@ test('cut waits for the clipboard, then undo and redo only affect the original g
   });
   try {
     await open(page, f.source, f.frame.id);
-    await expect.poll(() => view?.zoom === startView.zoom && Math.abs(view.x - startView.x) < 0.001
-      && Math.abs(view.y - startView.y) < 0.001).toBe(true);
+    const offset = await freeCentreOffset(page);
+    await expect.poll(() => view?.zoom === startView.zoom && Math.abs(view.x + offset.x - startView.x) < 0.001
+      && Math.abs(view.y + offset.y - startView.y) < 0.001).toBe(true);
     const surface = canvas(page);
     const bounds = await surface.boundingBox();
     expect(bounds).toBeTruthy();
@@ -257,6 +281,7 @@ test('cut waits for the clipboard, then undo and redo only affect the original g
       x: bounds.width / 2 + (f.free.x + f.free.w / 2 - view.x) * view.zoom,
       y: bounds.height / 2 + (f.free.y + f.free.h / 2 - view.y) * view.zoom,
     } });
+    await showSelectionProperties(page);
     await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
     await page.evaluate(() => {
       Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: text => window.holdGridCutClipboard(text) });
@@ -330,8 +355,9 @@ test('undo cut restores the original grid and its prototype target before its ho
     });
   });
   await open(page, f.source, f.frame.id);
-  await expect.poll(() => view?.zoom === startView.zoom && Math.abs(view.x - startView.x) < 0.001
-    && Math.abs(view.y - startView.y) < 0.001).toBe(true);
+  const offset = await freeCentreOffset(page);
+  await expect.poll(() => view?.zoom === startView.zoom && Math.abs(view.x + offset.x - startView.x) < 0.001
+    && Math.abs(view.y + offset.y - startView.y) < 0.001).toBe(true);
   const surface = canvas(page);
   const bounds = await surface.boundingBox();
   expect(bounds).toBeTruthy();
@@ -339,6 +365,7 @@ test('undo cut restores the original grid and its prototype target before its ho
     x: bounds.width / 2 + (f.target.x + f.target.w / 2 - view.x) * view.zoom,
     y: bounds.height / 2 + (f.target.y - 12 - view.y) * view.zoom,
   } });
+  await showSelectionProperties(page);
   await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
   await page.evaluate(() => {
     Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async () => {} });

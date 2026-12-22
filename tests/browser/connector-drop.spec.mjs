@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const palette = page => page.getByRole('group', { name: 'Prolonger la liaison', exact: true });
@@ -159,7 +159,7 @@ test('C propose le style du départ, crée une paire annulable et permet d’enc
   const [, target, connector] = (await snapshot()).objects;
   expect(target).toMatchObject({ type: 'rect', text: '', fill: shape.fill, stroke: shape.stroke, strokeWidth: 3,
     w: shape.w, h: shape.h, fontWeight: 'bold' });
-  expect(Math.abs(target.x + target.w / 2 - 160)).toBeLessThanOrEqual(1);
+  expect(Math.abs(target.x - 160)).toBeLessThanOrEqual(1);
   expect(Math.abs(target.y + target.h / 2)).toBeLessThanOrEqual(1);
   expect(connector).toMatchObject({ type: 'connector', fromId: shape.id, toId: target.id, lineAnchors: 'outline' });
   await drag(90, 165);
@@ -256,7 +256,8 @@ test('la modification du départ et la lecture seule retirent la proposition san
     await expect(menu).toBeVisible();
     await grantByApi(page, id, email, 'viewer');
     await expect(menu).toHaveCount(0);
-    await expect(button(editor, 'Formes et connecteurs')).toBeDisabled();
+    await expect(editor.locator('.board-access-mode')).toHaveText('Lecture seule');
+    await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
     expect((await snapshot()).objects).toEqual([{ ...shape, text: 'Modifié' }]);
   } finally { await live?.close(); await peer.close(); }
 });
@@ -357,8 +358,7 @@ async function undoLockAndPair(page) {
   await button(palette(page), 'Rectangle').click();
   const [, , target, connector] = await read(2);
   expect(connector).toMatchObject({ type: 'connector', fromId: note.id, toId: target.id });
-  await button(page, 'Atelier').click();
-  await page.getByText('Verrouillage par type', { exact: true }).click();
+  await openFacilitation(page, 'Verrouillage');
   await page.getByRole('group', { name: 'Objets à sélectionner', exact: true })
     .getByRole('checkbox', { name: 'Post-it', exact: true }).uncheck();
   await button(page, 'Sélectionner 2 objets').click();

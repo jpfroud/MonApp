@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { chooseLibraryImport, createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseLibraryImport, createBoardByApi, grantByApi, registerByApi, selectFromSearch, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const diagram = 'mindmap\n  root((Atelier))\n    Hypothèses & besoins\n      Risques\n    décision[Décision]';
@@ -122,7 +122,7 @@ test('mindmap insertion is one undoable change and the remapped nodes keep nativ
     expect(restored.every(object => inserted.every(original => original.id !== object.id))).toBe(true);
     expect((await snapshot(reader, id)).revision).toBe(initial.revision + 12);
 
-    await page.locator('.outline-list').getByRole('button', { name: /^Atelier/u }).click();
+    await selectFromSearch(page, /^Atelier/u, { properties: true });
     const add = button(page, 'Ajouter un enfant');
     await add.focus();
     await page.keyboard.press('Space');

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { expectedDownloadFilename, grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { expectedDownloadFilename, grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5R2LQAAAAASUVORK5CYII=';
 const boardName = 'Image de recette';
@@ -18,6 +18,7 @@ async function json(response, status = 200) {
 
 async function waitForBoard(page) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   await expect(section(page)).toBeVisible();
 }
 
@@ -109,6 +110,7 @@ test('image descriptions are readable and export accessible names or explicit de
     await expect(describedItem).toBeVisible();
     await describedItem.focus();
     await describedItem.press('Enter');
+    await showObjectProperties(reader);
     await expectReader(reader, description);
 
     const informative = await exportedImage(owner, browserName);

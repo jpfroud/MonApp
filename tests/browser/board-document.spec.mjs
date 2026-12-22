@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument, encodeBoardDocument } from '../../server/board-document.mjs';
-import { createBoardByApi, expectedDownloadFilename, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, expectedDownloadFilename, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const dialogFor = view => view.getByRole('dialog', { name: 'Document', exact: true });
@@ -22,7 +22,7 @@ async function openBoard(view, boardId, objectId) {
 }
 
 async function openDocument(view, label = 'Modifier le document') {
-  const properties = view.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const properties = await showObjectProperties(view);
   await button(properties, label).click();
   const dialog = dialogFor(view);
   await expect(dialog).toBeVisible();

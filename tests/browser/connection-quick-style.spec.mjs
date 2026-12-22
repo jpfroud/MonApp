@@ -5,8 +5,8 @@ import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const toolbar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-const appearance = 'Apparence du connecteur';
-const labelFormat = 'Format du libellé';
+const anyBar = page => page.locator('.object-bar');
+const choice = (where, name) => where.getByRole('menuitemradio', { name, exact: true });
 
 async function fixture(page) {
   await registerByApi(page, 'Style des connexions');
@@ -29,7 +29,7 @@ async function openSelection(page, boardId, object) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(`/?board=${boardId}#object=${object.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(object.text);
+  await expect((await showObjectProperties(page)).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(object.text);
 }
 
 test('connector properties keep stroke and locking accessible and group advanced controls on demand', async ({ page, browser, baseURL }) => {
@@ -78,7 +78,7 @@ test('connector properties keep stroke and locking accessible and group advanced
     await expect.poll(read).toEqual({ ...baseline, locked: true });
     await expect(lock).toBeChecked();
     await expect(stroke).toBeDisabled();
-    await expect(button(toolbar(page), 'Couleur du trait')).toHaveCount(0);
+    await expect(button(anyBar(page), 'Couleur du trait')).toHaveCount(0);
     await lock.click();
     await expect.poll(async () => Boolean((await read()).locked)).toBe(false);
     await expect(lock).not.toBeChecked();
@@ -154,7 +154,10 @@ test('connector selection updates each appearance field without changing its att
     await grantByApi(page, boardId, await registerByApi(reader, 'Lectrice des connexions'), 'viewer');
     await openSelection(page, boardId, line);
     await openSelection(reader, boardId, line);
-    await expect(button(toolbar(reader), appearance)).toHaveCount(0);
+    for (const name of ['Trajet', 'Épaisseur du trait', 'Style du trait', 'Couleur du trait']) {
+      await expect(button(toolbar(page), name)).toBeVisible();
+      await expect(button(anyBar(reader), name)).toHaveCount(0);
+    }
     const read = async () => (await (await reader.request.get(`/api/boards/${boardId}`)).json()).objects;
     let expected = await read();
     const baseline = expected;
@@ -177,30 +180,34 @@ test('connector selection updates each appearance field without changing its att
     const controls = toolbar(page);
     const stroke = button(controls, 'Couleur du trait');
     const ink = button(controls, 'Couleur du texte');
-    const styleTrigger = button(controls, appearance);
-    const stylePanel = controls.getByRole('group', { name: appearance, exact: true });
-    const labelTrigger = button(controls, labelFormat);
-    const labelPanel = controls.getByRole('group', { name: labelFormat, exact: true });
+    const pick = async (menu, name) => {
+      await button(controls, menu).press('Enter');
+      await choice(controls.getByRole('menu', { name: menu, exact: true }), name).press('Enter');
+    };
     await stroke.press('Enter');
-    await expect(controls.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(8);
-    await button(controls, 'Plus de couleurs').press('Enter');
-    await expect(controls.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(24);
+    await expect(controls.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(48);
     await apply({ stroke: '#b7e5f4' }, () => button(controls, 'Appliquer la couleur Glacier').press('Enter'));
     await expect(stroke).toBeFocused();
     await stroke.press('Enter');
     await button(controls, 'Couleur personnalisée').press('Enter');
     await controls.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#345');
-    await button(controls, 'Mémoriser dans mes couleurs').click();
+    await apply({ stroke: '#334455' }, () => button(controls, 'Ajouter').click());
+    await stroke.press('Enter');
     const personal = controls.getByRole('group', { name: 'Mes couleurs', exact: true });
-    await expect(button(personal, 'Appliquer ma couleur #334455')).toBeVisible();
+    await expect(button(personal, 'Appliquer ma couleur #334455')).toHaveAttribute('aria-pressed', 'true');
+    await apply({ stroke: '#b7e5f4' }, () => button(controls, 'Appliquer la couleur Glacier').click());
+    await stroke.press('Enter');
     await apply({ stroke: '#334455' }, () => button(personal, 'Appliquer ma couleur #334455').click());
 
-    await styleTrigger.press('Enter');
-    const route = stylePanel.getByRole('combobox', { name: 'Trajet', exact: true });
-    await expect(route).toBeFocused();
+    await button(controls, 'Trajet').press('Enter');
+    const straight = choice(controls, 'Direct');
+    await expect(straight).toHaveAttribute('aria-checked', 'true');
+    await expect(straight).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(button(controls, 'Trajet')).toBeFocused();
     const rapid = wire.writes.length;
-    await route.selectOption('elbow');
-    await stylePanel.getByRole('combobox', { name: 'Trait', exact: true }).selectOption('dashed');
+    await pick('Trajet', 'À angle droit');
+    await pick('Style du trait', 'Tirets');
     const independent = [{ lineRoute: 'elbow' }, { linePattern: 'dashed' }];
     await expect.poll(() => wire.writes.length).toBe(rapid + independent.length);
     expect(wire.writes.slice(rapid).map(op => op.patch)).toEqual(independent);
@@ -210,31 +217,32 @@ test('connector selection updates each appearance field without changing its att
       expected = expected.map(object => object.id === line.id ? { ...object, ...patch } : object);
     }
     await expect.poll(read).toEqual(expected);
-    await apply({ lineStartArrow: 'arrow' }, () => stylePanel.getByRole('combobox', { name: 'Flèche au départ', exact: true }).selectOption('arrow'));
-    await apply({ lineEndArrow: 'none' }, () => stylePanel.getByRole('combobox', { name: 'Flèche à l’arrivée', exact: true }).selectOption('none'));
-    const thickness = stylePanel.getByRole('spinbutton', { name: 'Épaisseur du trait', exact: true });
-    await apply({ strokeWidth: 5.5 }, async () => { await thickness.fill('5.5'); await thickness.press('Enter'); });
+    await apply({ lineStartArrow: 'arrow' }, () => pick('Départ du trait', 'Flèche'));
+    await apply({ lineEndArrow: 'none' }, () => pick('Arrivée du trait', 'Sans flèche'));
+    const thickness = button(controls, 'Épaisseur du trait');
+    await apply({ strokeWidth: 8 }, () => pick('Épaisseur du trait', '8 px'));
     await expect(thickness).toBeFocused();
-    await thickness.fill('18');
-    await thickness.press('Escape');
-    await expect(styleTrigger).toBeFocused();
-    await expect(stylePanel).toHaveCount(0);
+    await thickness.press('Enter');
+    await expect(choice(controls, '8 px')).toHaveAttribute('aria-checked', 'true');
+    await choice(controls, '16 px').focus();
+    await page.keyboard.press('Escape');
+    await expect(thickness).toBeFocused();
+    await expect(choice(controls, '16 px')).toHaveCount(0);
     expect(await read()).toEqual(expected);
 
-    await labelTrigger.press('Enter');
-    const size = labelPanel.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
+    const size = controls.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
     await apply({ fontSize: 24 }, async () => { await size.fill('24'); await size.press('Enter'); });
-    await apply({ fontWeight: 'bold' }, () => button(labelPanel, 'Gras').click());
-    await apply({ fontStyle: 'italic' }, () => button(labelPanel, 'Italique').click());
+    await apply({ fontWeight: 'bold' }, () => button(controls, 'Gras').click());
+    await button(controls, 'Format du texte').press('Enter');
+    await apply({ fontStyle: 'italic' }, () => button(controls, 'Italique').click());
     await ink.press('Enter');
-    await expect(labelPanel).toHaveCount(0);
+    await expect(button(controls, 'Italique')).toHaveCount(0);
     await button(controls, 'Couleur personnalisée').press('Enter');
     await controls.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#551144');
-    await apply({ textColor: '#551144' }, () => button(controls, 'Appliquer').click());
+    await apply({ textColor: '#551144' }, () => button(controls, 'Ajouter').click());
     await expect(ink).toBeFocused();
 
-    await labelTrigger.press('Enter');
-    await button(labelPanel, 'Modifier le libellé').click();
+    await button(controls, 'Modifier le libellé').click();
     const editor = page.getByTestId('canvas-text-editor');
     await expect(editor).toBeFocused();
     await expect(editor).toHaveValue(line.text);
@@ -250,8 +258,10 @@ test('connector selection updates each appearance field without changing its att
     }
     expect(await read()).toEqual(baseline);
     await openSelection(page, boardId, locked);
-    await expect(button(toolbar(page), appearance)).toHaveCount(0);
-    await expect(button(toolbar(page), labelFormat)).toHaveCount(0);
+    await expect(button(page, 'Déverrouiller l’objet')).toBeVisible();
+    for (const name of ['Trajet', 'Épaisseur du trait', 'Style du trait', 'Couleur du trait', 'Format du texte', 'Modifier le libellé']) {
+      await expect(button(anyBar(page), name)).toHaveCount(0);
+    }
   } finally { await context.close(); }
 });
 
@@ -272,21 +282,23 @@ test('connector controls fit a narrow tactile canvas and edit an existing standa
     expect(box).toBeTruthy();
     await canvas.tap({ position: { x: box.width / 2, y: box.height / 2 } });
     const controls = toolbar(page);
-    const trigger = button(controls, appearance);
+    const trigger = button(controls, 'Trajet');
     await expect(trigger).toBeVisible();
     await trigger.tap();
-    const panel = controls.getByRole('group', { name: appearance, exact: true });
-    const route = panel.getByRole('combobox', { name: 'Trajet', exact: true });
-    await expect(route).toBeVisible();
-    const bounds = await controls.boundingBox();
-    expect(bounds.x).toBeGreaterThanOrEqual(0);
-    expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
-    expect(bounds.y + bounds.height).toBeLessThanOrEqual(640);
-    await route.selectOption('curve');
+    const panel = controls.getByRole('menu', { name: 'Trajet', exact: true });
+    await expect(choice(panel, 'Courbe')).toBeVisible();
+    for (const target of [controls, panel]) {
+      const bounds = await target.boundingBox();
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(640);
+    }
+    await choice(panel, 'Courbe').tap();
     await expect.poll(async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects[0].lineRoute).toBe('curve');
+    await trigger.tap();
+    await expect(choice(panel, 'Courbe')).toHaveAttribute('aria-checked', 'true');
     await button(controls, 'Couleur du trait').tap();
     await expect(panel).toHaveCount(0);
-    await button(controls, 'Plus de couleurs').tap();
     await button(controls, 'Appliquer la couleur Glacier').tap();
     await expect.poll(async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects[0].stroke).toBe('#b7e5f4');
   } finally { await context.close(); }
@@ -310,15 +322,14 @@ test('workshop creation restrictions preserve existing connector styling while t
     });
     expect(policy.ok()).toBe(true);
     await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
-    const styleTrigger = button(toolbar(editor), appearance);
+    const styleTrigger = button(toolbar(editor), 'Style du trait');
     await expect(styleTrigger).toBeVisible();
     await styleTrigger.press('Enter');
-    await toolbar(editor).getByRole('group', { name: appearance, exact: true })
-      .getByRole('combobox', { name: 'Trait', exact: true }).selectOption('dotted');
+    await choice(toolbar(editor).getByRole('menu', { name: 'Style du trait', exact: true }), 'Pointillé').press('Enter');
     await expect.poll(async () => (await (await page.request.get(path)).json()).objects.find(object => object.id === line.id))
       .toEqual({ ...before.objects.find(object => object.id === line.id), linePattern: 'dotted' });
     await grantByApi(page, boardId, email, 'viewer');
-    await expect(styleTrigger).toHaveCount(0);
-    await expect(button(toolbar(editor), 'Couleur du trait')).toHaveCount(0);
+    await expect(button(anyBar(editor), 'Style du trait')).toHaveCount(0);
+    await expect(button(anyBar(editor), 'Couleur du trait')).toHaveCount(0);
   } finally { await context.close(); }
 });

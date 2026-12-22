@@ -171,8 +171,9 @@ test('holding H temporarily replaces the current tool and cancels without changi
   await page.goto(`/?board=${id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const canvas = page.getByTestId('board-canvas');
-  const help = page.getByRole('button', { name: 'Raccourcis clavier' });
+  const help = page.getByRole('button', { name: 'Aide', exact: true });
   await help.click();
+  await page.getByRole('menu', { name: 'Aide', exact: true }).getByRole('menuitem', { name: 'Raccourcis clavier', exact: true }).click();
   await expect(page.getByText('Maintenir H et survoler')).toBeVisible();
   await page.keyboard.press('Escape');
   await canvas.press('h');
@@ -240,7 +241,8 @@ for (const held of [false, true]) {
     await expect(connector).toHaveAttribute('aria-pressed', 'true');
     if (held) {
       await page.keyboard.down('h');
-      await expect(connector).toHaveAttribute('aria-pressed', 'false');
+      await expect(connector).toBeVisible();
+      await expect(connector).not.toHaveAttribute('aria-pressed', 'true');
       await expect.poll(() => sent.at(-1)).toBe('laser');
       await page.keyboard.up('c');
       await expect(canvas).toHaveCSS('cursor', 'crosshair');
@@ -350,7 +352,8 @@ test('an editor loses the temporary laser when access is reduced to reading', as
     await expect(canvas).toHaveCSS('cursor', 'grab');
     await canvas.hover({ position: { x: 200, y: 180 } });
     await editor.keyboard.up('h');
-    await editor.getByRole('button', { name: 'Raccourcis clavier' }).click();
+    await editor.getByRole('button', { name: 'Aide', exact: true }).click();
+    await editor.getByRole('menu', { name: 'Aide', exact: true }).getByRole('menuitem', { name: 'Raccourcis clavier', exact: true }).click();
     await expect(editor.getByRole('dialog', { name: 'Raccourcis clavier' })).toBeVisible();
     await expect(editor.getByText('Maintenir H et survoler')).toHaveCount(0);
     expect(sent.slice(count)).not.toContain('laser');

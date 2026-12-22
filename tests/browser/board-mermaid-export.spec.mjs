@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { parseMermaidFlowchart } from '../../src/mermaid-flowchart.ts';
 import {
   chooseLibraryImport, createBoardByApi, grantByApi, openBoardSearch, openCommandPalette,
-  registerByApi, showBoardOptionsGroup,
+  registerByApi, showBoardOptionsGroup, showObjectProperties,
 } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -103,7 +103,6 @@ function mindMapNode(text, x, y, parent = null, shape = 'rounded-rectangle') {
 }
 
 async function downloadMermaid(view, fromPalette = false) {
-  await button(view, 'Options du tableau').click();
   let activate = () => button(view, exportLabel).press('Enter');
   if (fromPalette) {
     await openCommandPalette(view);
@@ -193,6 +192,7 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
     const outline = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
     await openBoardSearch(reader);
     await outline.getByRole('button', { name: /^Critères/u }).click();
+    await showObjectProperties(reader);
     await button(reader, 'Replier la branche').press('Enter');
     const expand = button(reader, 'Déplier la branche (1 nœud masqué)');
     await expect(expand).toHaveAttribute('aria-expanded', 'false');
@@ -325,7 +325,9 @@ test('a live replication restriction removes mindmap export from the reader but 
     await showBoardOptionsGroup(reader, 'Exporter');
     await expect(reader.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
     await expect(button(reader, exportLabel)).toHaveCount(0);
-    await button(reader, 'Retour aux options du tableau').click();
+    await reader.keyboard.press('Escape');
+    await reader.keyboard.press('Escape');
+    await expect(reader.locator('#board-options-panel')).toHaveCount(0);
     await openCommandPalette(reader);
     const search = reader.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
     await search.fill(exportLabel);

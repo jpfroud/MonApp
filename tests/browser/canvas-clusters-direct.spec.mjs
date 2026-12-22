@@ -29,8 +29,12 @@ async function snapshot(page, id) {
 async function directMenu(page, canvas, context = false) {
   if (context) {
     await canvas.press('Shift+F10');
-    await page.getByRole('menu', { name: 'Actions de la s\u00e9lection' }).getByRole('menuitem', { name: 'Ranger la s\u00e9lection' }).press('Enter');
-  } else await button(page, 'Ranger la s\u00e9lection').press('Enter');
+    const actions = page.getByRole('menu', { name: 'Actions de la s\u00e9lection' });
+    await expect(actions).toBeVisible();
+    await actions.press('Escape');
+    await expect(actions).toHaveCount(0);
+  }
+  await button(page, 'Ranger la s\u00e9lection').press('Enter');
   return page.getByRole('menu', { name: 'Ranger la s\u00e9lection', exact: true });
 }
 
@@ -95,7 +99,7 @@ test('mixed selections and readers do not expose clustering actions', async ({ p
     await grantByApi(page, id, readerEmail, 'viewer');
     const canvas = await open(page, id);
     const menu = await directMenu(page, canvas);
-    await expect(menu.getByRole('group', { name: 'Regrouper en cadres' })).toHaveCount(0);
+    await expect(menu.getByRole('menuitem', { name: /^Regrouper/u })).toHaveCount(0);
     await expect(menu.getByRole('menuitem')).toHaveCount(4);
     await open(reader, id);
     await expect(button(reader, 'Ranger la s\u00e9lection')).toHaveCount(0);

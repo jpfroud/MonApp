@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, openBoardSearch, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, selectFromSearch } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const outline = view => view.getByRole('region', { name: 'Plan du diagramme', exact: true });
@@ -35,9 +35,7 @@ async function boardState(view, endpoint) {
 }
 
 async function openDiagram(view, scene) {
-  await openBoardSearch(view, 'keyboard');
-  const plan = view.getByRole('complementary', { name: 'Rechercher', exact: true });
-  await plan.getByRole('button').filter({ hasText: scene.root.text }).press('Enter');
+  await selectFromSearch(view, scene.root.text, { properties: true, input: 'keyboard' });
   await button(view, 'Ouvrir le diagramme').press('Enter');
   await expect(viewport(view)).toBeVisible();
 }

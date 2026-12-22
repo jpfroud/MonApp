@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { openBoardSearch, register, share, showBoardOptionsGroup } from './support.mjs';
+import { openBoardSearch, register, selectFromSearch, share, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 async function exportedLabel(view, label) {
   await view.getByRole('button', { name: 'Options du tableau', exact: true }).click();
@@ -34,6 +34,11 @@ test('a connection label edits on the canvas, follows its linked ends and remain
     const { board } = await created.json();
     const path = `/api/boards/${board.id}`;
     const url = `/?board=${board.id}`;
+    let camera;
+    page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+      const frame = JSON.parse(String(payload));
+      if (frame.type === 'view') camera = frame.view;
+    }));
     await page.goto(url);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await share(page, email, 'viewer');
@@ -44,7 +49,11 @@ test('a connection label edits on the canvas, follows its linked ends and remain
     const canvas = page.getByTestId('board-canvas');
     const box = await canvas.boundingBox();
     expect(box).toBeTruthy();
-    await canvas.dblclick({ position: { x: box.width / 2, y: box.height / 2 } });
+    const middle = () => camera && {
+      x: Math.round(box.width / 2 + (line.x + line.w / 2 - camera.x) * camera.zoom),
+      y: Math.round(box.height / 2 + (line.y - camera.y) * camera.zoom),
+    };
+    await canvas.dblclick({ position: middle() });
     const inline = page.getByTestId('canvas-text-editor');
     await expect(inline).toBeFocused();
     const label = 'Contrôle requis';
@@ -70,15 +79,14 @@ test('a connection label edits on the canvas, follows its linked ends and remain
     const before = await exportedLabel(reader, label);
     expect(before).not.toBeNull();
 
-    await openBoardSearch(page);
-    await page.locator('.outline-list').getByRole('button', { name: /^Validation finale/ }).click();
+    await selectFromSearch(page, /^Validation finale/, { properties: true });
     const position = page.getByRole('spinbutton', { name: 'Position horizontale' });
     await position.fill('760');
     await position.blur();
     await expect.poll(async () => (await state(reader)).find(object => object.id === to.id).x).toBe(760);
     await openBoardSearch(reader);
     await reader.getByRole('searchbox', { name: 'Rechercher un objet' }).fill('');
-    await reader.locator('.outline-list').getByRole('button', { name: /^Validation finale/ }).click();
+    await selectFromSearch(reader, /^Validation finale/, { properties: true });
     await expect(reader.getByRole('spinbutton', { name: 'Position horizontale' })).toHaveValue('760');
     const after = await exportedLabel(reader, label);
     expect(after).not.toBeNull();
@@ -91,6 +99,7 @@ test('a connection label edits on the canvas, follows its linked ends and remain
     const found = await reader.request.post('/api/search', { data: { query: 'controle requis' } });
     expect(await found.json()).toMatchObject({ results: [{ kind: 'object', sourceId: line.id }] });
     await reader.goto(`${url}#object=${line.id}`);
+    await showObjectProperties(reader);
     await expect(text).toHaveValue(label);
   } finally { await context.close(); }
 });

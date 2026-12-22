@@ -1,11 +1,30 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, createBoardByApi, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { armTool, chooseContextCommand, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const editor = page => page.getByTestId('canvas-text-editor');
 const canvas = page => page.getByTestId('board-canvas');
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const live = page => expect(page.locator('#connection-status')).toContainText('En direct');
+
+const objectBar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+const formatPanel = page => objectBar(page).getByRole('group', { name: 'Format du texte', exact: true });
+
+/** Commande du panneau « Format du texte », ouvert au besoin. */
+async function textFormat(page, name) {
+  const panel = formatPanel(page);
+  if (!await panel.isVisible()) await button(objectBar(page), 'Format du texte').click();
+  return button(panel, name);
+}
+
+/** Échap referme un panneau ouvert, puis termine la saisie en gardant le texte. */
+async function finishEditing(page) {
+  if (await formatPanel(page).isVisible()) {
+    await page.keyboard.press('Escape');
+    await expect(formatPanel(page)).toHaveCount(0);
+  }
+  await editor(page).press('Escape');
+}
 
 async function receiveRichText(page, boardId) {
   const messages = [];
@@ -60,6 +79,18 @@ async function selectFragment(field, value, fragment) {
   return { start, end };
 }
 
+const settledFrames = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+async function chooseInk(page, label) {
+  await button(objectBar(page), 'Couleur du texte').click();
+  await button(objectBar(page).getByRole('group', { name: 'Couleur du texte', exact: true }), `Appliquer la couleur ${label}`).click();
+}
+
+async function editFromMenu(page) {
+  await canvas(page).press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Modifier le texte');
+}
+
 async function publishedObject(page, boardId, type, text) {
   async function find() {
     const response = await page.request.get(`/api/boards/${boardId}`);
@@ -101,52 +132,39 @@ test('a selected sticky formats its whole label without opening the editor', asy
     const published = () => messages.filter(message => message.op?.objectId === note.id).at(-1)?.textFormat?.label;
     await Promise.all([page.goto(`/?board=${board.id}#object=${note.id}`), reader.goto(`/?board=${board.id}#object=${note.id}`)]);
     await Promise.all([live(page), live(reader)]);
-    const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-    await button(properties, 'Fermer le volet').click();
+    await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
     await expect(button(reader, 'Format du texte')).toHaveCount(0);
-    const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    const selection = objectBar(page);
     const format = button(selection, 'Format du texte');
-    const panel = selection.getByRole('group', { name: 'Mise en forme du texte', exact: true });
+    const panel = formatPanel(page);
     await format.press('Enter');
-    const family = panel.getByRole('combobox', { name: 'Police', exact: true });
-    await expect(family).toBeFocused();
+    const families = panel.getByRole('group', { name: 'Police', exact: true });
+    await expect(button(families, 'Sans sérif')).toBeFocused();
+    await expect(button(families, 'Sans sérif')).toHaveAttribute('aria-pressed', 'true');
     expect(await revision()).toBe(initialRevision);
     await expect(editor(page)).toHaveCount(0);
-    await expect(button(panel, 'Terminer')).toHaveCount(0);
     const menuBox = await panel.boundingBox();
     expect(menuBox.x).toBeGreaterThanOrEqual(0);
     expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(390);
-    await family.selectOption({ label: 'Sérif' });
+    const serif = button(families, 'Sérif');
+    await serif.press('Enter');
     await expect.poll(() => delayed.length).toBe(1);
-    await expect(family).toHaveAttribute('aria-disabled', 'true');
-    expect(await family.evaluate(select => select.disabled)).toBe(false);
-    await expect(family).toBeFocused();
-    await family.evaluate(select => {
-      const root = select.closest('#root');
-      for (const type of ['keydown', 'pointerdown']) {
-        root.addEventListener(type, event => {
-          if (event.target === select) select.setAttribute(`data-${type}-blocked`, String(event.defaultPrevented));
-        }, { once: true });
-      }
-    });
-    await family.press('Space');
-    await expect(family).toHaveAttribute('data-keydown-blocked', 'true');
-    const familyBox = await family.boundingBox();
-    await page.mouse.click(familyBox.x + familyBox.width / 2, familyBox.y + familyBox.height / 2);
-    await expect(family).toHaveAttribute('data-pointerdown-blocked', 'true');
-    await family.press('Tab');
-    const ink = panel.getByRole('combobox', { name: 'Couleur du texte', exact: true });
-    await expect(ink).toBeFocused();
-    await ink.press('Escape');
+    await expect(serif).toBeFocused();
+    const underline = button(panel, 'Souligner');
+    // La commande suivante attend la confirmation, puis part une seule fois.
+    await underline.press('Enter');
+    await settledFrames(page);
+    expect(await revision()).toBe(initialRevision + 1);
+    expect(published()?.runs).toEqual([{ start: 0, end: noteText.length, family: 'serif' }]);
+    await underline.press('Escape');
     await expect(format).toBeFocused();
     await expect(panel).toHaveCount(0);
     delay = false;
     delayed.forEach(release => release());
+    await expect.poll(() => published()?.runs).toEqual([{ start: 0, end: noteText.length, family: 'serif', underline: true }]);
+    expect(await revision()).toBe(initialRevision + 2);
     await format.press('Enter');
-    await expect(family).not.toHaveAttribute('aria-disabled', 'true');
-    await expect.poll(() => published()?.runs?.[0]?.family).toBe('serif');
-    const underline = button(panel, 'Souligner');
-    await underline.click();
+    await expect(serif).toHaveAttribute('aria-pressed', 'true');
     await expect(underline).toHaveAttribute('aria-pressed', 'true');
     await button(panel, 'Barrer').click();
     await expect(button(panel, 'Barrer')).toHaveAttribute('aria-pressed', 'true');
@@ -158,8 +176,11 @@ test('a selected sticky formats its whole label without opening the editor', asy
       list: [{ start: 0, kind: 'bullet', depth: 1 }],
     };
     await expect.poll(published).toEqual(beforeInk);
-    await panel.getByRole('combobox', { name: 'Couleur du texte', exact: true }).selectOption({ label: 'Bleu' });
-    await expect.poll(() => published()?.runs?.[0]?.color).toBe('#174b86');
+    // Une encre commune à tout le libellé reste sur le post-it, à côté du texte enrichi.
+    await button(panel, 'Appliquer la couleur Bleu').click();
+    const storedInk = async () => (await (await page.request.get(boardPath)).json()).objects[0].textColor;
+    await expect.poll(storedInk).toBe('#174b86');
+    expect(published()).toEqual(beforeInk);
     expect(await revision()).toBe(initialRevision + 5);
     await expect(editor(page)).toHaveCount(0);
     if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('format-depuis-selection.png') });
@@ -167,21 +188,22 @@ test('a selected sticky formats its whole label without opening the editor', asy
     await expect(format).toBeFocused();
     await expect(panel).toHaveCount(0);
     await button(page, 'Annuler (Ctrl+Z)').click();
-    await expect.poll(published).toEqual(beforeInk);
-    expect(await revision()).toBe(initialRevision + 6);
+    await expect.poll(revision).toBe(initialRevision + 6);
+    expect(await storedInk()).not.toBe('#174b86');
+    expect(published()).toEqual(beforeInk);
     await publishedObject(page, board.id, 'sticky', noteText);
-    await format.press('Enter');
-    await button(panel, 'Modifier le texte').click();
+    await editFromMenu(page);
     const text = editor(page);
     await expect(text).toBeFocused();
+    await text.press('Control+a');
     await expect.poll(() => text.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe(noteText);
-    await expect(button(page, 'Lien du texte')).toBeVisible();
-    await expect(button(page, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(selection, 'Lien du texte')).toBeVisible();
+    await expect(await textFormat(page, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
   } finally { await reader.close(); }
 });
 
 for (const example of [
-  { name: 'an empty sticky focuses the text editor entry', text: '' },
+  { name: 'an empty sticky only offers the styles kept by the note', text: '' },
   { name: 'an oversized whole-note list offers feedback without writing', text: Array.from({ length: 65 }, (_, i) => `Ligne ${i + 1}`).join('\n') },
 ]) {
   test(example.name, async ({ page }) => {
@@ -196,20 +218,21 @@ for (const example of [
     await page.goto(`/?board=${board.id}#object=${note.id}`);
     await live(page);
     await button(page, 'Format du texte').press('Enter');
-    const panel = page.getByRole('group', { name: 'Mise en forme du texte', exact: true });
+    const panel = formatPanel(page);
     if (example.text) {
       await button(panel, 'Liste à puces').click();
-      await expect(panel.getByRole('status')).toHaveText('Ce changement ne peut pas conserver la structure de la liste.');
+      await expect(page.getByRole('status').filter({ hasText: 'Ce changement ne peut pas conserver la structure de la liste.' })).toBeVisible();
       await expect(button(panel, 'Liste à puces')).toHaveAttribute('aria-pressed', 'false');
       await expect(editor(page)).toHaveCount(0);
     } else {
-      for (const element of [panel.getByRole('combobox', { name: 'Police' }), panel.getByRole('combobox', { name: 'Couleur du texte' }),
-        button(panel, 'Souligner'), button(panel, 'Barrer')]) {
-        expect(await element.evaluate(control => control.disabled)).toBe(true);
-      }
-      const edit = button(panel, 'Modifier le texte');
-      await expect(edit).toBeFocused();
-      await edit.press('Enter');
+      await expect(button(panel, 'Italique')).toBeVisible();
+      await expect(panel.locator('button:focus')).toHaveCount(1);
+      for (const name of ['Souligner', 'Barrer', 'Liste à puces', 'Liste numérotée']) await expect(button(panel, name)).toHaveCount(0);
+      await expect(panel.getByRole('group', { name: 'Police', exact: true })).toHaveCount(0);
+      await expect(button(objectBar(page), 'Lien du texte')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+      await editFromMenu(page);
       await expect(editor(page)).toBeFocused();
     }
     expect(await revision()).toBe(before);
@@ -238,10 +261,10 @@ test('whole-note formatting rejects a concurrent format and closes when editing 
         } else downstream.send(raw);
       });
     });
+    const received = await receiveRichText(page, board.id);
     const open = async view => {
       await view.goto(`/?board=${board.id}#object=${note.id}`);
       await live(view);
-      await button(view.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Fermer le volet').click();
       await button(view, 'Format du texte').press('Enter');
     };
     await Promise.all([open(page), open(member)]);
@@ -256,22 +279,24 @@ test('whole-note formatting rejects a concurrent format and closes when editing 
     await expect(button(member, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
     await expect(button(member, 'Barrer')).toHaveAttribute('aria-pressed', 'false');
     expect(await snapshot()).toMatchObject({ revision: before.revision + 1, objects: before.objects });
-    await button(member, 'Lien du texte').click();
+    await button(objectBar(member), 'Lien du texte').click();
     const address = member.getByRole('textbox', { name: 'Adresse du lien', exact: true });
     await address.fill('https://example.test/decisions');
     await button(page, 'Barrer').click();
-    await expect(button(member, 'Barrer')).toHaveAttribute('aria-pressed', 'true');
-    await button(member, 'Appliquer le lien').click();
-    await expect(member.getByRole('group', { name: 'Mise en forme du texte', exact: true }).getByRole('alert')).toHaveText('La sélection ou le texte a changé. Sélectionnez de nouveau le passage.');
-    expect(await snapshot()).toMatchObject({ revision: before.revision + 2, objects: before.objects });
-    await address.press('Escape');
+    await expect.poll(() => snapshot()).toMatchObject({ revision: before.revision + 2, objects: before.objects });
+    await expect.poll(() => received.at(-1)?.textFormat?.label.runs).toEqual([{ start: 0, end: note.text.length, underline: true, strikethrough: true }]);
+    await button(member, 'Appliquer').click();
     await expect(address).toHaveCount(0);
-    await button(member, 'Souligner').focus();
+    // Le lien s’ajoute à la mise en forme confirmée entre-temps, sans la remplacer.
+    await expect.poll(() => received.at(-1)?.textFormat?.label.runs).toEqual([{ start: 0, end: note.text.length, underline: true, strikethrough: true,
+      link: 'https://example.test/decisions' }]);
+    expect(await snapshot()).toMatchObject({ revision: before.revision + 3, objects: before.objects });
+    await (await textFormat(member, 'Souligner')).focus();
     await grantByApi(page, board.id, email, 'viewer');
     await expect(button(member, 'Format du texte')).toHaveCount(0);
     await expect(button(member, 'Souligner')).toHaveCount(0);
     await expect(canvas(member)).toBeFocused();
-    expect(await snapshot()).toMatchObject({ revision: before.revision + 2, objects: before.objects });
+    expect(await snapshot()).toMatchObject({ revision: before.revision + 3, objects: before.objects });
   } finally { await member.close(); }
 });
 
@@ -308,54 +333,57 @@ for (const type of ['sticky', 'text', 'rect', 'ellipse']) {
       const published = () => messages.filter(message => message.op?.objectId === object.id).at(-1)?.textFormat?.label;
       await Promise.all([page.goto(`/?board=${board.id}#object=${object.id}`), reader.goto(`/?board=${board.id}#object=${object.id}`)]);
       await Promise.all([live(page), live(reader)]);
-      const props = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-      await button(props, 'Fermer le volet').click();
-      const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+      await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
+      const selection = objectBar(page);
       const trigger = button(selection, 'Format du texte');
-      const panel = selection.getByRole('group', { name: 'Mise en forme du texte', exact: true });
+      const panel = formatPanel(page);
       await trigger.press('Enter');
       await expect(editor(page)).toHaveCount(0);
       await expect(button(reader, 'Format du texte')).toHaveCount(0);
-      const family = panel.getByRole('combobox', { name: 'Police' });
-      await expect(family).toBeFocused();
-      await family.selectOption('serif');
+      await expect(button(panel, 'Sans sérif')).toBeFocused();
+      await button(panel, 'Sérif').press('Enter');
       await expect.poll(() => published()?.runs?.[0]?.family).toBe('serif');
-      await expect(family).not.toHaveAttribute('aria-disabled', 'true');
+      await expect(button(panel, 'Sérif')).toHaveAttribute('aria-pressed', 'true');
       await button(panel, 'Souligner').click();
       await expect(button(panel, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
       await button(panel, 'Liste à puces').click();
       await expect(button(panel, 'Liste à puces')).toHaveAttribute('aria-pressed', 'true');
-      const ink = panel.getByRole('combobox', { name: 'Couleur du texte', exact: true });
-      await ink.selectOption({ label: 'Bleu' });
-      const color = type === 'text' ? '#aad0ff' : '#174b86';
+      await expect.poll(() => published()?.list).toEqual([{ start: 0, kind: 'bullet', depth: 1 }]);
+      // La couleur reste sur l’objet tant qu’aucun passage n’en porte une.
+      const color = { sticky: '#174b86', text: '#cbdcfa' }[type] ?? '#174b86';
+      if (type === 'sticky') await button(panel, 'Appliquer la couleur Bleu').click();
+      else await chooseInk(page, type === 'text' ? 'Bleu' : 'Marine');
+      const storedColor = { textColor: color };
+      await expect.poll(() => page.request.get(path).then(response => response.json())).toMatchObject({ objects: [storedColor] });
       const originalLabel = {
         basis: text,
-        runs: [{ start: 0, end: text.length, family: 'serif', underline: true, color }],
+        runs: [{ start: 0, end: text.length, family: 'serif', underline: true }],
         list: [{ start: 0, kind: 'bullet', depth: 1 }],
       };
       await expect.poll(published).toEqual(originalLabel);
-      const linkButton = button(panel, 'Lien du texte');
+      const linkButton = button(selection, 'Lien du texte');
+      const linkPanel = selection.getByRole('group', { name: 'Lien du texte', exact: true });
       await expect(linkButton).not.toHaveAttribute('aria-disabled', 'true');
       await linkButton.click();
-      const address = panel.getByRole('textbox', { name: 'Adresse du lien', exact: true });
+      const address = linkPanel.getByRole('textbox', { name: 'Adresse du lien', exact: true });
       await expect(address).toBeFocused();
-      const bounds = await panel.boundingBox();
+      const bounds = await linkPanel.boundingBox();
       expect(bounds.x).toBeGreaterThanOrEqual(0);
       expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
       await address.fill('javascript:alert(1)');
-      await button(panel, 'Appliquer le lien').click();
-      await expect(panel.getByRole('alert')).toHaveText('Saisissez une adresse HTTP ou HTTPS complète.');
+      await button(linkPanel, 'Appliquer').click();
+      await expect(linkPanel.getByRole('alert')).toHaveText('Saisissez une adresse HTTP ou HTTPS complète.');
       const link = 'https://example.test/decisions';
       await address.fill(link);
       delayLink = true;
-      await button(panel, 'Appliquer le lien').click();
+      await address.press('Enter');
       const linked = { ...originalLabel, runs: [{ ...originalLabel.runs[0], link }] };
       await expect.poll(published).toEqual(linked);
       await expect.poll(() => pendingFrames.length).toBe(1);
       await expect(address).toHaveValue(link);
       await expect(address).toHaveAttribute('readonly', '');
       await expect(address).toBeFocused();
-      await expect(button(panel, 'Appliquer le lien')).toBeDisabled();
+      await expect(button(linkPanel, 'Appliquer')).toBeDisabled();
       delayLink = false;
       pendingFrames.forEach(release => release());
       await expect(address).toHaveCount(0);
@@ -364,20 +392,23 @@ for (const type of ['sticky', 'text', 'rect', 'ellipse']) {
 
       await linkButton.click();
       await expect(address).toHaveValue(link);
-      await button(panel, 'Retirer le lien').click();
+      await button(linkPanel, 'Retirer le lien').click();
       await expect.poll(published).toEqual(originalLabel);
       await expect(address).toHaveCount(0);
       await expect(linkButton).not.toHaveAttribute('aria-disabled', 'true');
       await linkButton.press('Escape');
-      await expect(trigger).toBeFocused();
+      await expect(canvas(page)).toBeFocused();
       await expect(panel).toHaveCount(0);
       await button(page, 'Annuler (Ctrl+Z)').click();
       await expect.poll(published).toEqual(linked);
-      await expect.poll(() => page.request.get(path).then(response => response.json())).toMatchObject({ objects: [expect.objectContaining({ id: object.id, text })] });
+      await expect.poll(() => page.request.get(path).then(response => response.json())).toMatchObject({ objects: [expect.objectContaining({ id: object.id, text, ...storedColor })] });
       await trigger.press('Enter');
       if (type === 'rect' && testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('format-direct-forme.png') });
-      await button(panel, 'Modifier le texte').click();
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+      await editFromMenu(page);
       await expect(editor(page)).toBeFocused();
+      await editor(page).press('Control+a');
       await expect.poll(() => editor(page).evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe(text);
     } finally { await reader.close(); }
   });
@@ -409,18 +440,16 @@ test('revoking editing rights closes a pending whole-label link without replayin
     const entry = `/?board=${board.id}#object=${object.id}`;
     await Promise.all([page.goto(entry), member.goto(`/?board=${board.id}`)]);
     await Promise.all([live(page), live(member)]);
-    const plan = member.getByRole('complementary', { name: 'Rechercher', exact: true });
+    const plan = await openBoardSearch(member);
     await plan.getByRole('searchbox', { name: 'Rechercher un objet' }).fill(object.text);
     await plan.getByRole('button', { name: new RegExp(`^${object.text}`) }).click();
-    await button(member.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Fermer le volet').click();
-    const target = member.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-    await button(target, 'Format du texte').click();
-    const panel = target.getByRole('group', { name: 'Mise en forme du texte', exact: true });
-    await button(panel, 'Lien du texte').click();
+    const target = objectBar(member);
+    await button(target, 'Lien du texte').click();
+    const panel = target.getByRole('group', { name: 'Lien du texte', exact: true });
     const address = panel.getByRole('textbox', { name: 'Adresse du lien', exact: true });
     const url = 'https://example.test/decisions';
     await address.fill(url);
-    await button(panel, 'Appliquer le lien').click();
+    await button(panel, 'Appliquer').click();
     await expect.poll(() => messages.find(message => message.op?.objectId === object.id)?.textFormat?.label.runs?.[0]?.link).toBe(url);
     await expect.poll(() => held.length).toBe(1);
     await expect(address).toHaveAttribute('readonly', '');
@@ -437,9 +466,7 @@ test('revoking editing rights closes a pending whole-label link without replayin
     await grantByApi(page, board.id, email, 'editor');
     await member.goto(entry);
     await live(member);
-    await button(member.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Fermer le volet').click();
-    await button(target, 'Format du texte').click();
-    await button(panel, 'Lien du texte').click();
+    await button(target, 'Lien du texte').click();
     await expect(address).toHaveValue(url);
     await expect(address).toBeEnabled();
     expect((await (await page.request.get(path)).json()).revision).toBe(before + 1);
@@ -463,11 +490,11 @@ test('a sticky and a text selection keep their rich styles in the live reader an
     const noteText = 'C’est quand même pas mal';
     await canvas(page).dblclick({ position: { x: 265, y: 205 } });
     const noteRange = await selectFragment(editor(page), noteText, 'même');
-    await page.getByRole('combobox', { name: 'Police', exact: true }).selectOption({ label: 'Sérif' });
-    await button(page, 'Souligner').click();
-    await button(page, 'Barrer').click();
+    await (await textFormat(page, 'Sérif')).click();
+    await (await textFormat(page, 'Souligner')).click();
+    await (await textFormat(page, 'Barrer')).click();
     if (capture) await page.screenshot({ path: testInfo.outputPath('mise-en-forme.png') });
-    await button(page, 'Terminer').click();
+    await finishEditing(page);
     await expect(editor(page)).toHaveCount(0);
     const note = await publishedObject(page, boardId, 'sticky', noteText);
     const noteFormat = { version: 1, label: { basis: noteText, runs: [
@@ -481,9 +508,9 @@ test('a sticky and a text selection keep their rich styles in the live reader an
     await armTool(page, 't');
     await canvas(page).click({ position: { x: 500, y: 330 } });
     const textRange = await selectFragment(editor(page), freeText, fragment);
-    await page.getByRole('combobox', { name: 'Police', exact: true }).selectOption({ label: 'Monospace' });
-    await button(page, 'Souligner').click();
-    await button(page, 'Terminer').click();
+    await (await textFormat(page, 'Monospace')).click();
+    await (await textFormat(page, 'Souligner')).click();
+    await finishEditing(page);
     await expect(editor(page)).toHaveCount(0);
     const label = await publishedObject(page, boardId, 'text', freeText);
     const labelFormat = { version: 1, label: { basis: freeText, runs: [{ ...textRange, family: 'mono', underline: true }] } };
@@ -540,7 +567,7 @@ test('a concurrent plain edit keeps the formatted draft local until its author d
 
     await canvas(page).dblclick({ position });
     await selectFragment(editor(page), original, 'atelier');
-    await button(page, 'Souligner').click();
+    await (await textFormat(page, 'Souligner')).click();
     const competingText = 'Lancement confirmé';
     await collaborator.evaluate(async ({ account, boardId, draftScope, objectId, text }) => {
       const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -560,14 +587,16 @@ test('a concurrent plain edit keeps the formatted draft local until its author d
     }, { account, boardId, draftScope: snapshot.draftScope, objectId: note.id, text: competingText });
     await publishedObject(page, boardId, 'sticky', competingText);
 
-    await button(page, 'Terminer').click();
+    await finishEditing(page);
     await expect(editor(page)).toHaveValue(original);
     await expect(page.getByText('Le texte ou sa mise en forme a changé. Relisez la version actuelle.', { exact: true })).toBeVisible();
-    const home = page.locator('.breadcrumb-home');
+    const home = button(page, 'Mes tableaux');
     await home.click();
     await expect(editor(page)).toHaveValue(original);
     await expect(page).toHaveURL(new RegExp(`board=${boardId}`));
+    // La version a changé : son auteur abandonne le brouillon.
     await editor(page).press('Escape');
+    await expect(editor(page)).toHaveCount(0);
     await home.click();
     await expect(page.locator('#create-board')).toBeVisible();
   } finally {
@@ -605,8 +634,8 @@ test('ordered items keep three levels, continuation and counters after live conf
     await canvas(page).dblclick({ position });
     const field = editor(page);
     await selectFragment(field, initial, initial);
-    await button(page, 'Liste numérotée').click();
-    await expect(button(page, 'Liste numérotée')).toHaveAttribute('aria-pressed', 'true');
+    await (await textFormat(page, 'Liste numérotée')).click();
+    await expect(await textFormat(page, 'Liste numérotée')).toHaveAttribute('aria-pressed', 'true');
     await setCaret(field, initial.indexOf('Beta'));
     await field.press('Tab');
     await expect(field).toBeFocused();
@@ -626,7 +655,7 @@ test('ordered items keep three levels, continuation and counters after live conf
     await field.press('Shift+Tab');
     const text = `${initial}\nDétail\nSuite`;
     await expect(field).toHaveValue(text);
-    await button(page, 'Terminer').click();
+    await finishEditing(page);
     await expect(field).toHaveCount(0);
 
     const note = await publishedObject(page, boardId, 'sticky', text);
@@ -665,13 +694,13 @@ test('typed and pasted bullet markers become editable list structure on a free t
   await page.goto(`/?board=${boardId}`);
   await live(page);
   await armTool(page, 't');
-  await canvas(page).click({ position: { x: 280, y: 240 } });
+  await canvas(page).click({ position: { x: 560, y: 240 } });
   const field = editor(page);
   await expect(field).toBeFocused();
   await field.press('-');
   await field.press('Space');
   await expect(field).toHaveValue('');
-  await expect(button(page, 'Liste à puces')).toHaveAttribute('aria-pressed', 'true');
+  await expect(await textFormat(page, 'Liste à puces')).toHaveAttribute('aria-pressed', 'true');
 
   const paste = text => field.evaluate((input, value) => {
     const data = new DataTransfer();
@@ -686,7 +715,7 @@ test('typed and pasted bullet markers become editable list structure on a free t
   expect(await paste('- **Première**\n- _Seconde_')).toBe(true);
   const text = 'Première\nSeconde';
   await expect(field).toHaveValue(text);
-  await button(page, 'Terminer').click();
+  await finishEditing(page);
   await expect(field).toHaveCount(0);
   const object = await publishedObject(page, boardId, 'text', text);
   await expect.poll(() => messages.find(message => message.op?.objectId === object.id)?.textFormat?.label).toEqual({
@@ -748,7 +777,7 @@ test('pasting Markdown into an existing title or paragraph keeps safe links and 
     return event.defaultPrevented;
   }, data);
   const save = async () => {
-    await button(page, 'Terminer').click();
+    await finishEditing(page);
     await expect(field).toHaveCount(0);
   };
   const formatFor = (object, basis) => messages.find(message => message.op?.objectId === object.id
@@ -785,12 +814,14 @@ test('pasting Markdown into an existing title or paragraph keeps safe links and 
   await expect(field).toHaveValue(nativeText);
   await save();
   await expect.poll(() => formatFor(paragraph, nativeText)).toEqual({ basis: nativeText, runs: [nativeRun] });
-  const published = { revision: original.revision + 3, objects: [{ ...title, text: 'Sommaire' }, { ...paragraph, text: nativeText }] };
+  // Chaque saisie ajuste aussi la hauteur du texte, dans la même étape d’historique.
+  const published = { revision: original.revision + 6,
+    objects: [{ ...title, text: 'Sommaire', h: 45 }, { ...paragraph, text: nativeText, h: 98 }] };
   await expect.poll(scene).toEqual(published);
   const beforeUndo = messages.length;
   await button(page, 'Annuler (Ctrl+Z)').click();
-  await expect.poll(scene).toEqual({ revision: published.revision + 1,
-    objects: [{ ...title, text: 'Sommaire' }, { ...paragraph, text: edited }] });
+  await expect.poll(scene).toEqual({ revision: published.revision + 2,
+    objects: [{ ...title, text: 'Sommaire', h: 45 }, { ...paragraph, text: edited, h: 160 }] });
   await expect.poll(() => messages.slice(beforeUndo).find(message => message.op?.objectId === paragraph.id)?.textFormat?.label?.runs)
     .toEqual([{ start: 6, end: 11, italic: true, link: guide }]);
 });
@@ -804,18 +835,20 @@ test('composition keeps its text and a keyboard line-break event starts the next
   await canvas(page).dblclick({ position: { x: 265, y: 205 } });
   const field = editor(page);
   await expect(field).toBeFocused();
-  await button(page, 'Liste à puces').click();
+  await (await textFormat(page, 'Liste à puces')).click();
   const keyDuringComposition = await field.evaluate(input => {
     input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
     const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', isComposing: true });
     input.dispatchEvent(event);
+    input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape', isComposing: true }));
     return event.defaultPrevented;
   });
   expect(keyDuringComposition).toBe(false);
-  await expect(button(page, 'Terminer')).toBeDisabled();
+  await expect(field).toBeFocused();
+  await expect(button(objectBar(page), 'Format du texte')).toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.insertText('Café');
   await field.evaluate(input => input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'Café' })));
-  await expect(button(page, 'Terminer')).toBeEnabled();
+  await expect(button(objectBar(page), 'Format du texte')).not.toHaveAttribute('aria-disabled', 'true');
   await expect(field).toHaveValue('Café');
 
   await setCaret(field, 'Café'.length);
@@ -828,9 +861,9 @@ test('composition keeps its text and a keyboard line-break event starts the next
     input.dispatchEvent(new InputEvent('input', options));
   });
   await expect(field).toHaveValue('Café\n');
-  await expect(button(page, 'Liste à puces')).toHaveAttribute('aria-pressed', 'true');
+  await expect(await textFormat(page, 'Liste à puces')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.insertText('Suite');
-  await button(page, 'Terminer').click();
+  await finishEditing(page);
   const object = await publishedObject(page, boardId, 'sticky', 'Café\nSuite');
   await expect.poll(() => messages.find(message => message.op?.objectId === object.id)?.textFormat?.label.list).toEqual([
     { start: 0, kind: 'bullet', depth: 1 }, { start: 'Café\n'.length, kind: 'bullet', depth: 1 },
@@ -853,16 +886,15 @@ test('automatic note controls use the painted size of a nested list for manual m
   await page.goto(`/?board=${board.id}#object=${note.id}`);
   await live(page);
   const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-  await button(selection, 'Format du texte').click();
-  await button(selection, 'Modifier le texte').click();
+  await editFromMenu(page);
   const field = editor(page);
   await expect(field).toBeFocused();
   await field.press('Control+a');
   await expect.poll(() => field.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe(noteText);
-  await button(page, 'Liste numérotée').click();
+  await (await textFormat(page, 'Liste numérotée')).click();
   await setCaret(field, noteText.indexOf('Bravo'));
   await field.press('Tab');
-  await button(page, 'Terminer').click();
+  await finishEditing(page);
   await expect(field).toHaveCount(0);
   await expect.poll(() => messages.find(message => message.op?.objectId === note.id)?.textFormat?.label.list)
     .toEqual([{ start: 0, depth: 1, kind: 'ordered' }, { start: 6, depth: 2, kind: 'ordered' }]);
@@ -873,7 +905,7 @@ test('automatic note controls use the painted size of a nested list for manual m
     return markers.length;
   }).toBe(2);
   const control = selection.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true });
-  await expect(control).toHaveAttribute('placeholder', String(size));
+  await expect(control).toHaveAttribute('placeholder', 'Auto');
   await showObjectProperties(page, 'Apparence et format du texte');
   const mode = page.getByRole('combobox', { name: 'Mode de taille du texte' });
   await mode.selectOption('manual');
@@ -881,5 +913,6 @@ test('automatic note controls use the painted size of a nested list for manual m
   await mode.selectOption('auto');
   await expect(control).toHaveValue('');
   await button(selection, 'Augmenter la taille du texte').click();
-  await expect(control).toHaveValue(String(size + 2));
+  const step = [8, 16, 24, 36, 48, 60, 72, 96, 128].find(value => value > size + 0.5);
+  await expect(control).toHaveValue(String(step));
 });

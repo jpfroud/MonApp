@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const ordinary = view => view.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
@@ -60,12 +60,12 @@ test('board-wide sticky unlock previews without writing and keeps facilitator lo
     await expect(editor.locator('#connection-status')).toContainText('En direct');
     const canvas = editor.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
-    const position = { x: bounds.width / 2 + note.x + 25, y: bounds.height / 2 + note.y + 35 };
+    const position = { x: bounds.width / 2 + 20, y: bounds.height / 2 + 80 };
     const unlockLabel = 'Déverrouiller tous les post-it';
     const dialog = editor.getByRole('dialog', { name: unlockLabel, exact: true });
     async function openPreview() {
       await canvas.click({ button: 'right', position });
-      const menu = editor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+      const menu = editor.getByRole('menu', { name: 'Actions du tableau', exact: true });
       await menu.getByRole('menuitem', { name: unlockLabel, exact: true }).click();
       await expect(dialog.getByText('2 post-it à déverrouiller.', { exact: true })).toBeVisible();
       await expect(dialog.getByText(/^1 post-it .*verrou d’animation\.$/u)).toBeVisible();
@@ -129,8 +129,8 @@ test('board-wide sticky unlock recovers its history after two lost confirmations
   const bounds = await canvas.boundingBox();
   const unlockLabel = 'Déverrouiller tous les post-it';
   const dialog = page.getByRole('dialog', { name: unlockLabel, exact: true });
-  await canvas.click({ button: 'right', position: { x: bounds.width / 2 + note.x + 25, y: bounds.height / 2 + note.y + 35 } });
-  await page.getByRole('menu', { name: 'Actions de la sélection', exact: true })
+  await canvas.click({ button: 'right', position: { x: bounds.width / 2 + 130, y: bounds.height / 2 + 100 } });
+  await page.getByRole('menu', { name: 'Actions du tableau', exact: true })
     .getByRole('menuitem', { name: unlockLabel, exact: true }).click();
   await expect(dialog.getByText('1 post-it à déverrouiller.', { exact: true })).toBeVisible();
   await button(dialog, 'Confirmer le déverrouillage').click();
@@ -185,7 +185,10 @@ async function selectionFixture(page, types, { locked, legacy } = {}) {
   const bounds = await canvas.boundingBox();
   const position = index => ({ x: bounds.width / 2 + objects[index].x + 60, y: bounds.height / 2 + objects[index].y + 60 });
   await canvas.press('Control+Shift+a');
-  await expect(page.getByRole('complementary', { name: 'Propriétés' }).getByText(types.length + ' objets', { exact: true })).toBeVisible();
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await canvas.press('Shift+F10');
+  await chooseContextCommand(menu, 'Propriétés');
+  await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByText(types.length + ' objets', { exact: true })).toBeVisible();
   const read = async () => (await page.request.get(path)).json();
   const before = await read();
   const check = async (delta, states) => {
@@ -194,7 +197,7 @@ async function selectionFixture(page, types, { locked, legacy } = {}) {
       return { revision, objects };
     }).toEqual({ revision: before.revision + delta, objects: before.objects.map((object, i) => ({ ...object, locked: states[i] })) });
   };
-  return { canvas, position, check, path, before, commands, menu: page.getByRole('menu', { name: 'Actions de la sélection', exact: true }) };
+  return { canvas, position, check, path, before, commands, menu };
 }
 
 test('mixed selection locks round-trip through the toolbar, right-click menu and keyboard', async ({ page }, testInfo) => {
@@ -212,14 +215,14 @@ test('mixed selection locks round-trip through the toolbar, right-click menu and
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
   await check(9, closed);
   await canvas.click({ position: position(0), button: 'right' });
-  await menu.getByRole('menuitem', { name: unlockSelection, exact: true }).click();
+  await chooseContextCommand(menu, 'Déverrouiller');
   await check(13, open);
   await expect(button(page, lockSelection)).toBeVisible();
   await canvas.press('Meta+Shift+l');
   await check(17, closed);
   await expect(button(page, unlockSelection)).toBeVisible();
   await canvas.press('Shift+F10');
-  await menu.getByRole('menuitem', { name: unlockSelection, exact: true }).press('Enter');
+  await (await contextCommand(menu, 'Déverrouiller')).press('Enter');
   await check(21, open);
   expect(commands).toHaveLength(6);
   expect(commands.every(command => command.selection === true && command.items.length === 4)).toBe(true);
@@ -249,16 +252,19 @@ test('mixed selection locks use the original intent if a peer locks the selectio
 
 test('mixed selection locks require the negotiated capability and leave legacy note batches available', async ({ page }) => {
   const { canvas, menu, position, check, commands } = await selectionFixture(page, ['sticky', 'text', 'sticky'], { legacy: true });
-  await expect(button(page, lockSelection)).toHaveCount(0);
+  await expect(button(page, lockSelection)).toBeVisible();
   await canvas.press('Shift+F10');
-  await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitem', { name: lockSelection, exact: true })).toHaveCount(0);
+  await expect(await contextCommand(menu, 'Verrouiller')).toBeVisible();
   await page.keyboard.press('Escape');
   await canvas.press('Meta+Shift+l');
-  await check(0, [false, false, false]);
+  await check(3, [true, true, true]);
+  expect(commands).toHaveLength(0);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await check(6, [false, false, false]);
+  expect(commands).toHaveLength(0);
   await canvas.click({ position: position(1), modifiers: ['Control'] });
   await button(page, 'Verrouiller les post-it').click();
-  await check(2, [true, false, true]);
+  await check(8, [true, false, true]);
   expect(commands).toHaveLength(1);
   expect(commands[0]).not.toHaveProperty('selection');
 });
@@ -276,7 +282,7 @@ test('selection locks confirm a lost receipt after deselection without changing 
   const confirm = button(page, 'Confirmer le changement de verrou');
   await expect(confirm).toBeVisible();
   expect(statuses).toEqual([201, 200]);
-  await check(1, [false, false]);
+  await check(1, [true, true]);
   await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
   await canvas.press('Escape');
   await expect(button(page, lockSelection)).toHaveCount(0);
@@ -285,7 +291,7 @@ test('selection locks confirm a lost receipt after deselection without changing 
   await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
   expect(statuses).toEqual([201, 200, 200]);
   expect(commands).toEqual([commands[0], commands[0], commands[0]]);
-  await check(1, [false, false]);
+  await check(1, [true, true]);
   await button(page, 'Annuler (Ctrl+Z)').click();
   await check(2, [false, true]);
 });
@@ -491,8 +497,9 @@ test('Ctrl+A immediately excludes newly locked notes while canvas painting is de
     await canvas.press('Control+a');
   } finally { await page.evaluate(() => window.resumeLockPainting()); }
   await expect(button(page, lockSelection)).toBeVisible();
-  const properties = await showObjectProperties(page);
-  await expect(properties.getByText('2 objets', { exact: true })).toBeVisible();
+  await canvas.press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+  await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByText('2 objets', { exact: true })).toBeVisible();
   await button(page, lockSelection).click();
   await check(4, [true, true, true, true]);
   await button(page, unlockSelection).click();
@@ -525,7 +532,7 @@ test('ordinary sticky lock batches work from the shortcut, toolbar and menu and 
   const { revision, objects } = await read();
   await canvas.click({ position });
   await canvas.press('Meta+Shift+l');
-  await expect.poll(lockState).toEqual([false, false, true]);
+  await expect.poll(lockState).toEqual([true, true, true]);
   expect((await read()).revision).toBe(revision + 1);
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(lockState).toEqual([false, true, true]);
@@ -540,7 +547,7 @@ test('ordinary sticky lock batches work from the shortcut, toolbar and menu and 
 
   await canvas.press('Shift+F10');
   const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-  await menu.getByRole('menuitem', { name: 'Déverrouiller les post-it', exact: true }).click();
+  await chooseContextCommand(menu, 'Déverrouiller');
   await expect.poll(lockState).toEqual([false, false, true]);
   expect((await read()).objects).toEqual(objects.map(object =>
     object.groupId === groupId ? { ...object, locked: false } : object));
@@ -686,6 +693,7 @@ test('only the owner manages the protected lock and rereads it after a conflict 
     await page.goto(boardPath + note.id);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     const live = await ownerConnection;
+    await showObjectProperties(page, actionSection);
     await heldReadStarted;
     const movement = live.waitForEvent('framereceived', ({ payload }) => {
       if (typeof payload !== 'string') return false;
@@ -840,8 +848,8 @@ test('an editor unlocks only after acknowledgement and never projects a rejected
     const boardUrl = '/?board=' + boardId + '#object=' + note.id;
     await Promise.all([page, editor].map(view => view.goto(boardUrl)));
     for (const view of [page, editor]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await firstCheck;
     await Promise.all([page, editor].map(view => showObjectProperties(view, actionSection)));
+    await firstCheck;
     const lockedLabel = editor.getByText('Objet verrouillé', { exact: true });
     await expect(ordinary(editor)).toBeChecked();
     await expect(ordinary(editor)).toBeDisabled();
@@ -1000,10 +1008,12 @@ test('a facilitator can protect standalone text and ellipses across both editors
     const boardPath = '/?board=' + boardId + '#object=';
     await Promise.all([page, editor].map(view => view.goto(boardPath + text.id)));
     for (const view of [page, editor]) await expect(view.locator('#connection-status')).toContainText('En direct');
+    await Promise.all([page, editor].map(view => showObjectProperties(view)));
 
     for (const target of [text, ellipse]) {
       for (const view of [page, editor]) {
         await view.evaluate(id => { window.location.hash = new URLSearchParams({ object: id }).toString(); }, target.id);
+        await showObjectProperties(view, target.type === 'text' ? 'Disposition et position' : undefined);
         await expect(view.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toHaveValue(String(target.x));
       }
       await expect(button(page, placeLabel)).toBeEnabled();
@@ -1021,6 +1031,7 @@ test('a facilitator can protect standalone text and ellipses across both editors
     }
 
     await page.evaluate(id => { window.location.hash = new URLSearchParams({ object: id }).toString(); }, framed.id);
+    await showObjectProperties(page, 'Disposition et position');
     await expect(page.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toHaveValue(String(framed.x));
     await expect(button(page, placeLabel)).toHaveCount(0);
     await expect(ordinary(page)).toBeEnabled();

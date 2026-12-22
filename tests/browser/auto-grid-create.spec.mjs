@@ -36,6 +36,20 @@ async function canvasPoint(canvas, { x, y }, view = startView) {
   return { x: box.x + box.width / 2 + (x - view.x) * view.zoom, y: box.y + box.height / 2 + (y - view.y) * view.zoom };
 }
 
+// Le centrage vise la surface que les barres et le volet laissent libre, pas le milieu du canevas.
+async function freeCentreOffset(page) {
+  return page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const canvas = box('[data-testid="board-canvas"]');
+    const left = Math.ceil(box('.board-toolbar').right);
+    const panel = box('.side-panel-column');
+    const right = panel.width ? Math.floor(panel.left) : canvas.right;
+    const top = box('.board-header').bottom;
+    const bottom = box('.board-bottom').top;
+    return { x: (left + right) / 2 - (canvas.left + canvas.right) / 2, y: (top + bottom) / 2 - (canvas.top + canvas.bottom) / 2 };
+  });
+}
+
 async function openSelectionProperties(page, canvas) {
   await canvas.press('Shift+F10');
   await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
@@ -52,8 +66,8 @@ test('a centered note shortcut obeys the grid layout and lock in the same path a
   const boardId = await createBoardByApi(page, 'Format de post-it en grille');
   expect((await page.request.put(`/api/boards/${boardId}/start-view`, { data: startView })).status()).toBe(200);
   const { canvas } = await openBoard(page, boardId);
-  await button(page, 'Ajouter').click();
-  await page.getByRole('menuitem', { name: 'Zone en grille', exact: true }).click();
+  await button(page, 'Tableaux et zones').click();
+  await button(page, 'Zone en grille').click();
   const readGrid = async () => (await scene(page, boardId)).objects.find(item => item.gridArea?.version === 1);
   await expect.poll(readGrid).toMatchObject({ gridArea: { noteIds: [] } });
   const area = await readGrid();
@@ -97,17 +111,20 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     const [{ canvas, view }] = await Promise.all([openBoard(page, boardId), openBoard(reader, boardId)]);
     expect((await scene(reader, boardId)).board.role).toBe('viewer');
 
-    await button(page, 'Ajouter').click();
-    await page.getByRole('menuitem', { name: 'Zone en grille', exact: true }).click();
+    await button(page, 'Tableaux et zones').click();
+    await button(page, 'Zone en grille').click();
     const readGrid = async () => (await scene(reader, boardId)).objects.find(item => item.gridArea?.version === 1);
     await expect.poll(readGrid).toMatchObject({ type: 'frame', w: 420, h: 80, gridArea: { version: 1, noteIds: [] } });
     const grid = await readGrid();
+    const offset = await freeCentreOffset(page);
+    await expect.poll(() => view().x).toBeCloseTo(grid.x + grid.w / 2 - offset.x, 1);
+    await expect.poll(() => view().y).toBeCloseTo(grid.y + grid.h / 2 - offset.y, 1);
     const click = { x: grid.x + 300, y: grid.y + 43 };
-    await doubleClickAt(page, canvas, click);
+    await doubleClickAt(page, canvas, click, view());
     const field = editor(page);
     await expect(field, 'Un double-clic dans la grille vide doit ouvrir le nouvel éditeur de post-it').toBeFocused();
     await expect(field).toHaveValue('');
-    const slot = await canvasPoint(canvas, { x: grid.x + 20, y: grid.y + 20 });
+    const slot = await canvasPoint(canvas, { x: grid.x + 20, y: grid.y + 20 }, view());
     const box = await field.boundingBox();
     expect(box).toBeTruthy();
     expect(Math.max(Math.abs(box.x - slot.x), Math.abs(box.y - slot.y)), 'L’éditeur doit s’ouvrir au premier emplacement de la grille').toBeLessThanOrEqual(2);
@@ -133,7 +150,7 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     await expect(readerText).not.toBeEditable();
 
     const confirmed = await scene(reader, boardId);
-    await doubleClickAt(page, canvas, { x: note.x + note.w / 2, y: note.y + note.h / 2 });
+    await doubleClickAt(page, canvas, { x: note.x + note.w / 2, y: note.y + note.h / 2 }, view());
     await expect(field).toBeFocused();
     await expect(field).toHaveValue(text);
     await field.press('Escape');
@@ -142,7 +159,7 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     expect({ revision: afterEditGesture.revision, objects: afterEditGesture.objects }).toEqual({ revision: confirmed.revision, objects: confirmed.objects });
 
     await canvas.press('Escape');
-    const resizePoint = await canvasPoint(canvas, { x: grid.x + 270, y: grid.y + note.h + 38 });
+    const resizePoint = await canvasPoint(canvas, { x: grid.x + 270, y: grid.y + note.h + 38 }, view());
     expect(await canvas.evaluate((surface, coord) => document.elementFromPoint(coord.x, coord.y) === surface, resizePoint)).toBe(true);
     await page.mouse.click(resizePoint.x, resizePoint.y);
     await openSelectionProperties(page, canvas);
@@ -177,7 +194,7 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     await expect.poll(readGrid).toMatchObject({ x: grid.x, y: grid.y, w: 320, gridArea: { version: 1, noteIds: [note.id] } });
     expect(await readNotes()).toEqual([note]);
 
-    await doubleClickAt(page, canvas, { x: -40, y: 382 });
+    await doubleClickAt(page, canvas, { x: -40, y: 382 }, view());
     await expect(field).toBeFocused();
     await expect(field).toHaveValue('');
     const outsideText = 'Idée libre hors de la grille';
@@ -193,13 +210,14 @@ test('double-click creates a sticky at the grid slot, while an existing note and
 
     await openBoardSearch(page);
     await page.locator('.outline-list').getByRole('button', { name: /^Zone en grille/ }).click();
-    const lock = page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
+    const lockedOffset = await freeCentreOffset(page);
+    const lock = (await showObjectProperties(page)).getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
     await lock.click();
     await expect.poll(readGrid).toMatchObject({ locked: true });
     await expect(lock).toBeChecked();
     const locked = await scene(reader, boardId);
     const lockedGrid = await readGrid();
-    await expect.poll(() => view().y).toBeCloseTo(lockedGrid.y + lockedGrid.h / 2, 1);
+    await expect.poll(() => view().y).toBeCloseTo(lockedGrid.y + lockedGrid.h / 2 - lockedOffset.y, 1);
     await doubleClickAt(page, canvas, click, view());
     await expect(field).toHaveCount(0);
     const afterLockedGesture = await scene(reader, boardId);

@@ -5,11 +5,22 @@ import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs'
 
 const viewport = { width: 1440, height: 900 };
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const toolbar = page => page.getByRole('group', { name: 'Mise en forme du texte', exact: true });
+const toolbar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+const formatPanel = page => toolbar(page).getByRole('group', { name: 'Format du texte', exact: true });
 const editor = page => page.getByTestId('canvas-text-editor');
 const startView = { x: 0, y: 0, zoom: 1 };
 
 test.use({ viewport, reducedMotion: 'reduce', serviceWorkers: 'block' });
+
+/** Règle une marque depuis « Format du texte », puis referme le panneau et rend la main au texte. */
+async function toggleFormat(page, name) {
+  await button(toolbar(page), 'Format du texte').click();
+  const mark = button(formatPanel(page), name);
+  await mark.click();
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(formatPanel(page)).toHaveCount(0);
+}
 
 async function seedBoard(page, name, objects) {
   await registerByApi(page, 'Anne Libellés');
@@ -86,20 +97,19 @@ test('a member edits rich rectangle and ellipse labels that a reader actually se
     const destination = 'https://example.test/guide-forme';
     const rectField = await editLabel(page, rect);
     const guide = await selectPassage(rectField, rect.text, 'guide');
-    await button(toolbar(page), 'Italique').click();
+    await toggleFormat(page, 'Italique');
     await button(toolbar(page), 'Lien du texte').click();
     await page.getByRole('textbox', { name: 'Adresse du lien', exact: true }).fill(destination);
-    await button(page, 'Appliquer le lien').click();
-    await button(toolbar(page), 'Terminer').click();
+    await button(toolbar(page), 'Appliquer').click();
+    await expect(page.getByRole('textbox', { name: 'Adresse du lien', exact: true })).toHaveCount(0);
+    await rectField.press('Escape');
     await expect(rectField).toHaveCount(0);
 
     const ellipseField = await editLabel(page, ellipse);
     const bilan = await selectPassage(ellipseField, ellipse.text, 'bilan');
     await button(toolbar(page), 'Gras').click();
-    const bullet = button(toolbar(page), 'Liste à puces');
-    await bullet.click();
-    await expect(bullet).toHaveAttribute('aria-pressed', 'true');
-    await button(toolbar(page), 'Terminer').click();
+    await toggleFormat(page, 'Liste à puces');
+    await ellipseField.press('Escape');
     await expect(ellipseField).toHaveCount(0);
 
     const persisted = await archive(page, board);
@@ -162,7 +172,8 @@ test('mind-map Tab and Enter wait for the rich label confirmation before creatin
 
   async function createAfterConfirmation(sourceId, text, key, expectedCount) {
     const range = await selectPassage(field, text, text);
-    await button(toolbar(page), 'Souligner').click();
+    await toggleFormat(page, 'Souligner');
+    await expect(field).toBeFocused();
     const expectedFormat = { version: 1, label: { basis: text, runs: [{ ...range, underline: true }] } };
     const before = await archive(page, board);
     gate = { objectId: sourceId, frames: [], released: false };

@@ -317,7 +317,7 @@ test('background area commands require the entire rectangle inside a fixed canva
   const { canvas, view } = await openBoard(page, boardId);
   const before = await snapshot(page, boardId);
   const options = [
-    { label: 'Ajouter une zone', title: 'Cadre', x: -440, y: -260, w: 560, h: 340,
+    { label: 'Ajouter une zone', title: 'Zone', x: -440, y: -260, w: 560, h: 340,
       error: 'Choisissez un point dans la zone visible pour ajouter la zone libre.' },
     { label: 'Ajouter une zone en grille', title: 'Zone en grille', x: 75, y: 140, w: 420, h: 80,
       error: 'Choisissez un emplacement où toute la zone en grille tient dans le canevas.' },
@@ -1782,7 +1782,7 @@ test('a reader browses visible object types and can announce the focused selecti
     await expect(live).toHaveText('Note · Note du parcours');
     await expect(objectActions(reader)).toHaveCount(0);
     await expect(canvas).toBeFocused();
-    await canvas.click({ button: 'right' });
+    await canvas.click({ button: 'right', position: await positionAt(canvas, view(), { x: note.x + note.w / 2, y: note.y + note.h / 2 }) });
     await expect(objectActions(reader)).toBeVisible();
     await expect(await contextCommand(objectActions(reader), 'Activité de l’objet')).toBeVisible();
     await expect(menuAnnouncement).toHaveCount(0);

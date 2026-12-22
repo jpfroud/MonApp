@@ -6,6 +6,30 @@ import { grantByApi, registerByApi } from './support.mjs';
 test.use({ serviceWorkers: 'block' });
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
+const objectBar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+const typeTrigger = page => button(objectBar(page), 'Changer de type');
+const typeChoice = (page, name) => objectBar(page).getByRole('menuitem', { name, exact: true });
+
+async function openTypes(page, input = 'click') {
+  if (input === 'keyboard') await typeTrigger(page).press('Enter');
+  else await typeTrigger(page).click();
+  await expect(typeTrigger(page)).toHaveAttribute('aria-expanded', 'true');
+}
+
+async function convertTo(page, name, input) {
+  await openTypes(page, input);
+  if (input === 'keyboard') await typeChoice(page, name).press('Enter');
+  else await typeChoice(page, name).click();
+}
+
+async function expectTypes(page, names) {
+  await openTypes(page, 'keyboard');
+  for (const name of ['Post-it', 'Paragraphe', 'Rectangle', 'Ellipse']) {
+    await expect(typeChoice(page, name)).toHaveCount(names.includes(name) ? 1 : 0);
+  }
+  await page.keyboard.press('Escape');
+  await expect(typeTrigger(page)).toHaveAttribute('aria-expanded', 'false');
+}
 
 async function retryFixture(page, owner = page) {
   await registerByApi(owner, 'Noa reprise');
@@ -23,7 +47,7 @@ async function retryFixture(page, owner = page) {
   const open = async () => {
     await page.goto('/?board=' + board.id + '#object=' + shape.id);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Convertir en paragraphe').click();
+    await convertTo(page, 'Paragraphe');
   };
   return { path, scene, before, open, grant, confirm: button(page, 'Confirmer la conversion'),
     undo: button(page, 'Annuler (Ctrl+Z)'), redo: button(page, 'Rétablir (Ctrl+Maj+Z)') };
@@ -45,7 +69,7 @@ test('a lost conversion receipt can be confirmed after the type changes, includi
     await run();
     const offset = index * 3;
     await expect.poll(() => statuses.length).toBe(offset + 2);
-    await expect(button(page, index === 1 ? 'Convertir en paragraphe' : 'Convertir en forme')).toBeVisible();
+    await expectTypes(page, index === 1 ? ['Post-it', 'Paragraphe'] : ['Post-it', 'Rectangle', 'Ellipse']);
     const committed = await scene();
     expect(committed.revision).toBe(before.revision + index + 1);
     if (index === 1) expect(committed.objects).toEqual(before.objects);
@@ -61,7 +85,7 @@ test('a lost conversion receipt can be confirmed after the type changes, includi
     if (index) expect(requests[offset].previousId).toBe(requests[offset - 1].requestId);
     expect(await scene()).toEqual(committed);
   }
-  await button(page, 'Convertir en post-it').click();
+  await convertTo(page, 'Post-it');
   await expect.poll(async () => (await scene()).objects[0].type).toBe('sticky');
 });
 
@@ -88,7 +112,7 @@ test('a conversion receipt from a replaced socket needs explicit confirmation on
   });
   try {
     await open();
-    await expect(button(page, 'Convertir en forme')).toBeVisible();
+    await expectTypes(page, ['Post-it', 'Rectangle', 'Ellipse']);
     await firstSocket.close({ code: 4001, reason: 'Changement de connexion' });
     await expect.poll(() => scopes).toHaveLength(2);
     expect(scopes[1]).toBe(scopes[0]);
@@ -119,13 +143,14 @@ test('withdrawing edit access discards a pending conversion and a new lease cann
     await open();
     await expect(confirm).toBeEnabled();
     await grant('viewer');
-    await expect(page.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeVisible();
+    await expect(page.locator('.board-access-mode')).toHaveText('Lecture seule');
+    await expect(typeTrigger(page)).toHaveCount(0);
     await expect(confirm).toHaveCount(0);
     await grant('editor');
-    await expect(button(page, 'Convertir en post-it')).toBeVisible();
+    await expectTypes(page, ['Post-it', 'Rectangle', 'Ellipse']);
     await expect(confirm).toHaveCount(0);
     await expect(undo).toBeDisabled();
-    await button(page, 'Convertir en post-it').click();
+    await convertTo(page, 'Post-it');
     await expect.poll(async () => (await scene()).revision).toBe(before.revision + 2);
     expect(requests).toHaveLength(3);
     expect(requests[2].requestId).not.toBe(requests[0].requestId);

@@ -28,7 +28,7 @@ test('the first board supports zoom, direct note creation and drag without chang
   const editor = page.getByTestId('canvas-text-editor');
   await expect(editor).toBeFocused();
   await page.keyboard.type('Première note');
-  await page.mouse.click(point.x - 50, point.y - 30);
+  await page.mouse.click(point.x - 150, point.y - 100);
   await expect.poll(() => boardObjects(page, boardId)).toMatchObject([{ type: 'sticky', text: 'Première note' }]);
   const notes = await boardObjects(page, boardId);
   expect(notes).toHaveLength(1);

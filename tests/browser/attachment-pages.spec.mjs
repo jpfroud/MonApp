@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const fileName = 'Pages de recette.pdf';
 const filesTitle = 'Fichiers du tableau';
@@ -300,6 +300,7 @@ test.describe('attachment page recovery after a connection loss', () => {
     expect(after.revision).toBe(committed.revision);
     expect(after.objects).toEqual(committed.objects);
     await expect(retry).toBeHidden();
-    await expect(page.locator('.properties-panel').getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue('Page 1');
+    const properties = await showObjectProperties(page);
+    await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue('Page 1');
   });
 });

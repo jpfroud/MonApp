@@ -23,29 +23,36 @@ for (const width of [390, 1440]) {
     const panel = menu(page);
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect(panel.getByRole('button')).toHaveText([
-      'Navigation du canevas', 'Palette de commandes', 'Historique', 'Gérer le tableau', 'Affichage',
-      'Insérer et importer', 'Vues et présentation', 'Accès et collaboration', 'Exporter', 'Se déconnecter',
+      'Rechercher dans le tableauCtrl+F', 'Dupliquer', 'Exporter', 'Insérer et importer', 'Informations du tableau', 'Affichage',
+      'Navigation', 'Vues et présentation', 'Accès et collaboration', 'Discussion du tableau', 'Historique', 'Renommer', 'Archiver',
     ]);
-    await expect(button(panel, 'Navigation du canevas')).toBeFocused();
+    await expect(button(panel, 'Rechercher dans le tableau')).toBeFocused();
     await page.keyboard.press('n');
-    await expect(button(page, 'Post-it (N)')).toHaveAttribute('aria-pressed', 'false');
+    await expect(button(page, 'Post-it (N)')).toHaveAttribute('aria-expanded', 'false');
     const bounds = await panel.boundingBox();
     expect(bounds).toBeTruthy();
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(844);
 
-    await showBoardOptionsGroup(page, 'Gérer le tableau', 'keyboard');
-    await expect(button(panel, back)).toBeFocused();
-    await expect(button(panel, 'Renommer')).toBeVisible();
-    await expect(button(panel, 'Exporter')).toHaveCount(0);
+    await showBoardOptionsGroup(page, 'Insérer et importer', 'keyboard');
+    await expect(button(panel, 'Fichiers du tableau')).toBeFocused();
+    await expect(button(panel, 'Importer un CSV')).toBeVisible();
+    await expect(button(panel, 'Exporter')).toBeVisible({ visible: width !== 390 });
+    const flyout = await panel.locator('.board-menu__flyout').boundingBox();
+    expect(flyout.x).toBeGreaterThanOrEqual(0);
+    expect(flyout.x + flyout.width).toBeLessThanOrEqual(width);
+    expect(flyout.y + flyout.height).toBeLessThanOrEqual(844);
     await page.keyboard.press('Escape');
     await expect(panel).toHaveAttribute('aria-label', name);
-    await expect(button(panel, 'Gérer le tableau')).toBeFocused();
+    await expect(button(panel, 'Insérer et importer')).toBeFocused();
 
     await showBoardOptionsGroup(page, 'Affichage', 'keyboard');
-    await page.keyboard.press('Tab');
     await expect(button(panel, 'Apparence du tableau')).toBeFocused();
+    if (width === 390) {
+      await page.keyboard.press('Shift+Tab');
+      await expect(button(panel, back)).toBeFocused();
+    }
     await page.keyboard.press('Escape');
     await expect(button(panel, 'Affichage')).toBeFocused();
     await page.keyboard.press('Escape');
@@ -53,7 +60,11 @@ for (const width of [390, 1440]) {
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await expect(trigger).toBeFocused();
     await page.keyboard.press('n');
-    await expect(button(page, 'Post-it (N)')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(page, 'Post-it (N)')).toHaveAttribute('aria-expanded', 'true');
+
+    const account = width === 390 ? 'Plus de commandes' : 'Mon compte';
+    await button(page, account).press('Enter');
+    await expect(page.getByRole('menu', { name: account, exact: true }).getByRole('menuitem', { name: 'Se déconnecter', exact: true })).toBeVisible();
   });
 }
 
@@ -69,6 +80,7 @@ test('a reader can open the groups while owner and editor actions remain absent'
 
     await button(reader, name).click();
     const panel = await showBoardOptionsGroup(reader, 'Gérer le tableau');
+    await expect(button(panel, 'Informations du tableau')).toBeVisible();
     await expect(button(panel, 'Renommer')).toHaveCount(0);
     await expect(button(panel, 'Archiver')).toHaveCount(0);
     await showBoardOptionsGroup(reader, 'Insérer et importer');

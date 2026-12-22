@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openCommandPalette, register } from './support.mjs';
+import { openBoardSearch, openCommandPalette, register, showObjectProperties } from './support.mjs';
 
 function stroke(y, options = {}) {
   return {
@@ -36,6 +36,11 @@ test('eraser removes touched pen and highlighter strokes with one undo and leave
     expect(response.ok()).toBe(true);
     return response.json();
   };
+  let camera;
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    const frame = JSON.parse(String(payload));
+    if (frame.type === 'view') camera = frame.view;
+  }));
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await page.getByRole('button', { name: /^Niveau de zoom/ }).click();
@@ -45,9 +50,9 @@ test('eraser removes touched pen and highlighter strokes with one undo and leave
   const canvas = page.getByTestId('board-canvas');
   const bounds = await canvas.boundingBox();
   expect(bounds).toBeTruthy();
-  // Reset centers the imported fixture at scale 1. The viewport stays fixed after deletion.
-  const centerX = (Math.min(...objects.map(object => object.x)) + Math.max(...objects.map(object => object.x + object.w))) / 2;
-  const centerY = (Math.min(...objects.map(object => object.y)) + Math.max(...objects.map(object => object.y + object.h))) / 2;
+  await expect.poll(() => camera?.zoom).toBe(1);
+  // La vue reste fixe après les suppressions.
+  const { x: centerX, y: centerY } = camera;
   const move = (x, y) => page.mouse.move(bounds.x + bounds.width / 2 + x - centerX, bounds.y + bounds.height / 2 + y - centerY);
   const dragAcrossStrokes = async () => {
     await move(0, -80);
@@ -55,9 +60,11 @@ test('eraser removes touched pen and highlighter strokes with one undo and leave
     await move(0, 145);
   };
 
-  await page.getByRole('button', { name: 'Choisir un outil de dessin' }).click();
-  await page.getByRole('dialog', { name: 'Dessin à main levée' }).getByRole('button', { name: 'Gomme', exact: true }).click();
-  await expect(page.locator('.board-lens')).toHaveText('Gomme');
+  await page.getByRole('button', { name: 'Dessiner (P)', exact: true }).click();
+  const drawBar = page.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
+  const eraser = drawBar.getByRole('button', { name: 'Gomme', exact: true });
+  await eraser.click();
+  await expect(eraser).toHaveAttribute('aria-pressed', 'true');
   await move(dot.x, dot.y);
   await page.mouse.down();
   await page.mouse.up();
@@ -66,9 +73,9 @@ test('eraser removes touched pen and highlighter strokes with one undo and leave
   expect(byId((await snapshot()).objects)).toEqual(byId(afterDot));
 
   await canvas.press('v');
-  await expect(page.locator('.board-lens')).toHaveCount(0);
+  await expect(drawBar).toHaveCount(0);
   await canvas.press('e');
-  await expect(page.locator('.board-lens')).toHaveText('Gomme');
+  await expect(eraser).toHaveAttribute('aria-pressed', 'true');
   await canvas.evaluate(element => {
     element.addEventListener('pointerdown', event => { element.dataset.eraserTestPointer = String(event.pointerId); }, { once: true });
   });
@@ -79,13 +86,18 @@ test('eraser removes touched pen and highlighter strokes with one undo and leave
     element.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId, pointerType: 'mouse' }));
   });
   await page.mouse.up();
+  await canvas.press('v');
+  const search = await openBoardSearch(page);
   await expect(page.locator('.outline-list').getByRole('button', { name: /^Tracé/ })).toHaveCount(4);
   expect((await snapshot()).revision).toBe(original.revision + 1);
+  await search.getByRole('button', { name: 'Fermer le volet', exact: true }).click();
+  await expect(search).toHaveCount(0);
 
   await openCommandPalette(page);
   const palette = page.getByRole('dialog', { name: 'Palette de commandes' });
   await palette.getByRole('searchbox', { name: 'Rechercher une commande' }).fill('gomme');
   await palette.getByRole('button', { name: 'Gomme', exact: true }).click();
+  await expect(eraser).toHaveAttribute('aria-pressed', 'true');
   await dragAcrossStrokes();
   await page.mouse.up();
   const kept = afterDot.filter(object => object.id !== pen.id && object.id !== highlight.id);
@@ -102,7 +114,9 @@ test('eraser removes touched pen and highlighter strokes with one undo and leave
   await move(20, 137);
   await page.mouse.down();
   await page.mouse.up();
-  await expect(page.getByRole('complementary', { name: 'Propriétés' })).toBeVisible();
+  await drawBar.getByRole('button', { name: 'Terminer le dessin', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Actions (Ctrl+/)', exact: true })).toBeVisible();
+  await showObjectProperties(page);
   await expect(page.locator('.property-object')).toContainText('Rectangle');
   expect((await snapshot()).revision).toBe(original.revision + 7);
   await page.reload();

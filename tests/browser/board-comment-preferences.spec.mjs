@@ -5,7 +5,7 @@ const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 const comments = view => view.getByRole('complementary', { name: 'Commentaires', exact: true });
 const thread = (view, text) => comments(view).locator('.comment-thread').filter({ has: view.getByText(text, { exact: true }) });
 const followAll = dialog => dialog.getByRole('checkbox', { name: 'Suivre tous les fils du tableau', exact: true });
-const activityButton = view => view.getByRole('button', { name: /^Activité(?:$| \()/u });
+const accountButton = view => view.getByRole('button', { name: /^Mon compte(?:$| \()/u });
 
 async function openBoard(view, boardId) {
   await view.goto(`/?board=${boardId}`);
@@ -82,8 +82,10 @@ test('board-wide comment notifications follow the viewer across tabs and respect
 
     const first = await publish('Choisir les dates des ateliers.');
     await observer.bringToFront();
-    await expect(activityButton(observer)).toHaveAccessibleName('Activité (1 notification non lue)');
-    await activityButton(observer).click();
+    await expect(accountButton(observer)).toHaveAccessibleName('Mon compte (1 notification non lue)');
+    await accountButton(observer).click();
+    await observer.getByRole('menu', { name: 'Mon compte', exact: true })
+      .getByRole('menuitem', { name: 'Activité (1 notification non lue)', exact: true }).click();
     const activity = observer.getByRole('dialog', { name: 'Activité', exact: true });
     await expect(activity.getByText(`${author} a ouvert un fil sur un tableau que vous suivez`, { exact: true })).toBeVisible();
     await expect(activity.getByText(first.text, { exact: true })).toBeVisible();
@@ -104,7 +106,7 @@ test('board-wide comment notifications follow the viewer across tabs and respect
     ]);
 
     const second = await publish('Relire le budget de lancement.');
-    await expect(activityButton(observer)).toHaveAccessibleName('Activité (2 notifications non lues)');
+    await expect(accountButton(observer)).toHaveAccessibleName('Mon compte (2 notifications non lues)');
     await expect(button(thread(observer, second.text), 'Ne plus suivre le fil')).toHaveAttribute('aria-pressed', 'true');
     const notified = await inboxState();
     expect(notified.notifications.map(({ kind, commentId }) => ({ kind, commentId }))).toEqual([

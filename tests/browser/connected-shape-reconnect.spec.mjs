@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardSearch, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, selectFromSearch } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const creationType = 'op-batch-connected-shape';
 const deleteType = 'op-batch-delete';
+const drop = { x: 59, y: 150, target: 'same', line: { route: 'elbow', endArrow: 'arrow', side: 's' } };
 
 test.use({ serviceWorkers: 'block' });
 
@@ -86,10 +87,7 @@ test('a connected shape resumes its original guarded batch after disconnect and 
     expect(scope).toBeTruthy();
     expect(snapshots[0]).toMatchObject({ connection: 1, revision: before.revision, role: 'editor' });
 
-    await openBoardSearch(editor, 'keyboard');
-    const plan = editor.getByRole('complementary', { name: 'Rechercher', exact: true });
-    await plan.getByRole('button').filter({ hasText: source.text }).press('Enter');
-    const properties = editor.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const properties = await selectFromSearch(editor, source.text, { properties: true, input: 'keyboard' });
     const text = properties.getByRole('textbox', { name: 'Texte', exact: true });
     await expect(text).toHaveValue(source.text);
     await properties.locator('summary').filter({ hasText: /^Formes connectées$/u }).press('Enter');
@@ -105,14 +103,14 @@ test('a connected shape resumes its original guarded batch after disconnect and 
     expect(first).toMatchObject({
       type: creationType,
       draftScope: scope,
-      connectedShape: { sourceId: source.id, sourceRevision: before.revision, direction: 'down' },
+      connectedShape: { sourceId: source.id, sourceRevision: before.revision, drop },
     });
     const [shapeOperation, linkOperation] = first.operations;
     const shape = shapeOperation.object;
     const link = linkOperation.object;
     expect(shapeOperation).toMatchObject({ kind: 'create', object: { type: 'ellipse', x: 0, y: 150, w: 118, h: 70 } });
     expect(linkOperation).toMatchObject({ kind: 'create', object: {
-      type: 'connector', fromId: source.id, toId: shape.id, lineAnchors: 'outline', lineEndArrow: 'arrow',
+      type: 'connector', fromId: source.id, toId: shape.id, lineRoute: 'elbow', lineAnchors: 'outline', lineEndArrow: 'arrow',
     } });
     expect(observed[0].map(({ op, revision, userId }) => ({ opId: op.id, objectId: op.object.id, revision, userId }))).toEqual([
       { opId: shapeOperation.id, objectId: shape.id, revision: before.revision + 1, userId: actor.id },
@@ -161,7 +159,7 @@ test('a connected shape resumes its original guarded batch after disconnect and 
     expect(writes[3]).toMatchObject({ connection: 2, message: {
       type: creationType,
       draftScope: scope,
-      connectedShape: { sourceId: source.id, direction: 'down' },
+      connectedShape: { sourceId: source.id, drop },
     } });
     expect(redone.id).not.toBe(first.id);
     expect(redone.operations).toHaveLength(2);
@@ -169,7 +167,7 @@ test('a connected shape resumes its original guarded batch after disconnect and 
     expect(newShape.id).not.toBe(shape.id);
     expect(newLink.id).not.toBe(link.id);
     expect(newShape).toMatchObject({ type: 'ellipse', x: 0, y: 150, w: 118, h: 70 });
-    expect(newLink).toMatchObject({ fromId: source.id, toId: newShape.id, lineAnchors: 'outline', lineEndArrow: 'arrow' });
+    expect(newLink).toMatchObject({ fromId: source.id, toId: newShape.id, lineRoute: 'elbow', lineAnchors: 'outline', lineEndArrow: 'arrow' });
     expect(observed[2].map(({ op, revision }) => ({ objectId: op.object.id, revision }))).toEqual([
       { objectId: newShape.id, revision: before.revision + 5 },
       { objectId: newLink.id, revision: before.revision + 6 },

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openFacilitation, registerByApi } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const groups = page => page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
@@ -224,6 +224,7 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
 
     await editor.goto(`/?board=${board.id}#object=${firstRoom.id}`);
     await expect(editor.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(editor);
     const lock = editor.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
     await lock.click();
     const locked = await waitRevision(31);

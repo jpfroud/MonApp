@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const titleField = scope => scope.getByRole('textbox', { name: 'Titre du document', exact: true });
@@ -10,7 +10,7 @@ const paragraphField = scope => scope.getByRole('textbox', { name: 'Texte du blo
 async function openDocument(page, url, readOnly = false) {
   await page.goto(url);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const properties = await showObjectProperties(page);
   await button(properties, readOnly ? 'Lire le document' : 'Modifier le document').click();
   const dialog = page.getByRole('dialog', { name: 'Document', exact: true });
   await expect(dialog).toBeVisible();

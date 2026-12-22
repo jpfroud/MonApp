@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 import { visioExportSelection } from './fixtures/visio-export.mjs';
-import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { chooseLibraryImport, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const exportLabel = 'Exporter la sélection en Visio';
@@ -112,7 +112,7 @@ test('Visio selection stays private and reimports as editable shapes and attache
     expect(svgBefore).toBeTruthy();
     await page.goto('/?board=' + imported.id + '#object=' + a.id);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    const position = page.getByRole('complementary', { name: 'Propriétés', exact: true })
+    const position = (await showObjectProperties(page))
       .getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await expect(position).toBeEditable();
     const nextX = Math.round(a.x + 45);
@@ -175,7 +175,7 @@ test.describe('Visio module loading', () => {
       await button(page, 'Quitter la présentation').click();
       await expect(page.getByRole('main')).toHaveAccessibleName('Tableau ' + name);
       await page.evaluate(id => { location.hash = 'object=' + id; }, shape.id);
-      await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })
+      await expect((await showObjectProperties(page))
         .getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(shape.text);
       await button(page, 'Options du tableau').click();
       await showBoardOptionsGroup(page, 'Exporter');

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, chooseLibraryImport } from './support.mjs';
+import { grantByApi, registerByApi, chooseLibraryImport, showObjectProperties } from './support.mjs';
 
 const boardName = 'Préparation de la livraison';
 const importPath = '/api/boards/import';
@@ -7,7 +7,7 @@ const actorName = 'Équipe cliente';
 const updatedActor = 'Équipe cliente et qualité';
 const diagram = `sequenceDiagram
 actor Client as ${actorName}
-actor Service recettes
+actor Service as Service recettes
 Client->>Service: Préparer la livraison
 Service-->>Client: Confirmer le délai
 Service->>Service: Consigner le résultat
@@ -118,6 +118,11 @@ test('a sequence preview opens one editable private board after retrying a lost 
     const actorUrl = `/?board=${id}#object=${actor.id}`;
     await Promise.all([page.goto(actorUrl), reader.goto(actorUrl)]);
     await Promise.all([page, reader].map(tab => expect(tab.locator('#connection-status')).toContainText('En direct')));
+    for (const tab of [page, reader]) {
+      await tab.bringToFront();
+      await expect(tab.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
+      await showObjectProperties(tab);
+    }
     await page.bringToFront();
     const ownerText = propertiesText(page);
     const readerText = propertiesText(reader);
@@ -128,6 +133,8 @@ test('a sequence preview opens one editable private board after retrying a lost 
     await expect(readerText).toHaveValue(updatedActor);
 
     await reader.reload();
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(reader);
     await expect(readerText).toHaveValue(updatedActor);
     const reloaded = await reader.request.get(boardPath);
     expect(reloaded.status()).toBe(200);
