@@ -5,7 +5,8 @@ import { openAtStartView, registerByApi } from './support.mjs';
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
 // Celle du texte peint. Une autre police déplacerait le texte au début de la saisie, mais seulement sur un ordinateur où les deux diffèrent.
-const paintedFont = 'Inter, "Segoe UI", sans-serif';
+// Firefox rend ce nom sans guillemets.
+const paintedFont = /^Inter, ("Segoe UI"|Segoe UI), sans-serif$/u;
 
 for (const [size, zoom] of [[14, 1], [40, 1], [20, 0.5]]) test(`le titre d’une zone reste en place pendant sa saisie (${size} à ${zoom * 100} %)`, async ({ page }) => {
   const fontSize = size * zoom;
