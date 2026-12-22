@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { chooseContextCommand, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, expectBoardFocused, registerByApi, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const commentsPath = '/api/visitors/comments';
@@ -142,7 +142,7 @@ test('a guest reconnects to an open thread and a delayed page cannot survive los
     await expect(composer).toHaveValue('');
     await composer.press('Escape');
     await expect(thread).toHaveCount(0);
-    await expect(canvas).toBeFocused();
+    await expectBoardFocused(guest);
     await canvas.press('Shift+F10');
     await guest.getByRole('menu').getByRole('menuitem', { name: 'Commenter la note', exact: true }).click();
     await expect(thread.getByText(saved, { exact: true })).toBeVisible();
@@ -412,7 +412,7 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
     await expect(ownerThread.getByText(text, { exact: true })).toHaveCount(1);
 
     await button(writerThread, 'Fermer les commentaires').click();
-    await expect(writer.getByTestId('board-canvas')).toBeFocused();
+    await expectBoardFocused(writer);
     await writer.getByTestId('board-canvas').press('Shift+F10');
     await writer.getByRole('menu').getByRole('menuitem', { name: 'Commenter la note', exact: true }).click();
     await expect(writerThread.getByText(text, { exact: true })).toBeVisible();

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, contextCommand, grantByApi, openBoardSearch, register, registerByApi, share, showObjectProperties, undoReady } from './support.mjs';
+import { chooseContextCommand, contextCommand, expectBoardFocused, grantByApi, openBoardSearch, register, registerByApi, share, showObjectProperties, undoReady } from './support.mjs';
 
 test('a board object stores a deliberate external link and its reader follows it in a separate tab', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -114,7 +114,7 @@ test('a focused modifiable object opens its link editor by Control or Command pl
     await dialog.getByRole('button', { name: 'Enregistrer le lien' }).click();
     const readBoard = actor => actor.request.get(`/api/boards/${board.id}`).then(response => response.json());
     await expect.poll(async () => (await readBoard(page)).objects.find(item => item.id === object.id)?.linkUrl).toBe(destination);
-    await expect(canvas).toBeFocused();
+    await expectBoardFocused(page);
     await canvas.press('Meta+Alt+KeyK');
     await expect(input).toHaveValue(destination);
     await input.press('Escape');
@@ -209,7 +209,7 @@ test('native text and shape offer their associated link directly with concurrent
     await dialog(page).getByRole('button', { name: 'Relire le lien' }).click();
     await expect(input(page)).toHaveValue(remote);
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('board-canvas')).toBeFocused();
+    await expectBoardFocused(page);
 
     await Promise.all([view(page, shape), view(editor, shape), view(reader, shape)]);
     await offers(reader, add, 0);

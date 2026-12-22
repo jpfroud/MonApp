@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, openCommandPalette, registerByApi } from './support.mjs';
+import { createBoardByApi, expectBoardFocused, grantByApi, openCommandPalette, registerByApi } from './support.mjs';
 
 const add = page => page.getByRole('toolbar', { name: 'Outils de tableau', exact: true })
   .getByRole('button', { name: 'Plus d’outils', exact: true });
@@ -90,7 +90,8 @@ test('Add exposes native object tools alongside the vertical dock, above the com
       await choice().press('Enter');
       await expect(choice()).toHaveCount(0);
       await expect(menu(page)).toHaveCount(0);
-      if (type !== 'document') await expect(canvas(page)).toBeFocused();
+      if (type === 'card') await expectBoardFocused(page);
+      if (type === 'table') await expect(page.getByTestId('table-cell-editor')).toBeFocused();
       await expect.poll(async () => (await snapshot(reader, boardId)).objects).toHaveLength(index + 1);
       const placed = (await snapshot(reader, boardId)).objects.find(object => object.type === type);
       expect(placed).toBeTruthy();
