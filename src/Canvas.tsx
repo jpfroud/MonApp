@@ -1827,7 +1827,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     return {
       left: clamp(point.x - width / 2, 8, Math.max(8, area.width - width - 8)),
       top: clamp(point.y - height / 2, 8, Math.max(8, area.height - height - 8)),
-      width, height, fontSize, padding: 5,
+      width, height, fontFamily: BOARD_FONT, fontSize, padding: 5,
       fontWeight: label.weight, fontStyle: label.italic, textAlign: 'center', color: label.color,
       backgroundColor: connectionLabelBackground, outlineColor: SELECTED,
     };
@@ -1849,6 +1849,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     height: Math.max(bpmn || matchCanvas ? 1 : 30, (title?.height ?? box.height) * viewport.zoom),
     ...(bpmn || matchCanvas ? { minWidth: 0, minHeight: 0 } : {}),
     padding: title ? 0 : matchCanvas ? inset * viewport.zoom : clamp(inset * viewport.zoom, bpmn ? 0 : 3, 35),
+    fontFamily: BOARD_FONT,
     fontSize: matchCanvas ? Math.max(1, fontSize * viewport.zoom) : clamp(fontSize * viewport.zoom, 11, 72),
     ...(matchCanvas && { lineHeight: `${Math.max(1, (title?.height ?? fontSize * 1.35) * viewport.zoom)}px` }),
     fontWeight,

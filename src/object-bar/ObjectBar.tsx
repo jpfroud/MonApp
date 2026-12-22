@@ -20,6 +20,8 @@ type Bar = {
   /** Rend la main au texte en cours de saisie, sinon au canevas. */
   leave: () => void;
   hold: (command: HeldCommand) => void;
+  /** Une écriture vient de partir ou d’aboutir sans que l’écran, en retard d’une image, ne le montre. */
+  unsettled: () => boolean;
   /** Annonce une commande retenue que le dernier état ne permet plus. */
   drop: () => void;
 };
@@ -54,7 +56,7 @@ type Readiness = {
  */
 export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => void,
   { busy, disabled = false, endsText = false, view = false }: Readiness & { view?: boolean }) {
-  const { owner, hold } = useObjectBar();
+  const { owner, hold, unsettled } = useObjectBar();
   const editing = useContext(TextEditingContext);
   // Sans `busy`, la commande ne dépend d’aucun enregistrement : elle n’attend que la fin de la saisie.
   const ready = (unsettled: boolean) => !disabled && !(endsText && editing) && (busy === undefined || !busy && !unsettled);
@@ -62,7 +64,7 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => voi
   latest.current = { run, ready };
   return (...args: Args) => {
     const typing = endsText ? editing : undefined;
-    if (!busy && !typing) { run(...args); return; }
+    if (!typing && (busy === undefined || !busy && !unsettled())) { run(...args); return; }
     hold({ owner, view, ready: unsettled => latest.current.ready(unsettled), run: () => latest.current.run(...args) });
     typing?.commit();
   };
@@ -116,10 +118,12 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
   const target = JSON.stringify([owner, kind]);
   const [held, setHeld] = useState<readonly HeldCommand[]>([]);
   const hold = useCallback((command: HeldCommand) => setHeld(commands => [...commands, command]), []);
-  const waiting = useRef({ held, onDrop });
-  waiting.current = { held, onDrop };
+  const waiting = useRef({ held, onDrop, unsettled });
+  waiting.current = { held, onDrop, unsettled };
   const drop = useCallback(() => waiting.current.onDrop?.(), []);
-  const context = useMemo<Bar>(() => ({ owner: target, open, host, show, close, leave, hold, drop }), [target, open, host, show, close, leave, hold, drop]);
+  const lagging = useCallback(() => Boolean(waiting.current.unsettled?.()), []);
+  const context = useMemo<Bar>(() => ({ owner: target, open, host, show, close, leave, hold, unsettled: lagging, drop }),
+    [target, open, host, show, close, leave, hold, lagging, drop]);
 
   const release = (commands: readonly HeldCommand[]) => {
     const others = (current: readonly HeldCommand[]) => current.filter(command => !commands.includes(command));
@@ -134,9 +138,13 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
     if (lost.length) {
       release(lost);
       if (lost.some(command => !command.view)) drop();
-    } else if (next.ready(Boolean(unsettled?.()))) {
+    } else if (next.ready(lagging())) {
       release([next]);
       next.run();
+    } else if (next.ready(false)) {
+      // Seul l’écran est en retard : revoir la commande à l’image suivante, même si elle n’apporte aucun changement.
+      const frame = requestAnimationFrame(() => setHeld(commands => [...commands]));
+      return () => cancelAnimationFrame(frame);
     }
   });
   useEffect(() => {
@@ -509,8 +517,8 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
       className={inline ? 'object-bar__icons' : 'object-bar__menu'} onKeyDown={moveInMenu}>
       {inline ? choices.map(choice => <button key={choice.label} type="button" className="object-bar__button" role="menuitemradio" tabIndex={-1}
         aria-label={choice.label} aria-checked={choice.checked ?? false} data-tooltip={choice.text ?? choice.label} disabled={choice.disabled}
-        {...press(() => { done(); if (busy) choose(choice.label); else choice.run(); }, choice.disabled)}>{choice.icon}</button>)
-        : <ChoiceList choices={busy ? choices.map(choice => ({ ...choice, run: () => choose(choice.label) })) : choices} done={done}/>}
+        {...press(() => { done(); if (busy === undefined) choice.run(); else choose(choice.label); }, choice.disabled)}>{choice.icon}</button>)
+        : <ChoiceList choices={busy === undefined ? choices : choices.map(choice => ({ ...choice, run: () => choose(choice.label) }))} done={done}/>}
     </PanelSurface>}
   </>;
 }
