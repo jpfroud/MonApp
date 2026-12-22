@@ -22,6 +22,7 @@
 .person__row[aria-expanded='true'] .person__chevron { rotate: 180deg; }
 .person__card { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 10px 12px 51px; }
 .person__card p { flex-basis: 100%; margin: 0; color: #3f5263; font-size: 13px; }
+.person__animator { display: flex; min-height: 34px; flex-basis: 100%; align-items: center; gap: 9px; color: #233442; font-size: 13px; font-weight: 600; }
 .people-panel .person__note { color: #7a5310; font-size: 13px; }
 .people-panel > .person__note { margin-top: -6px; }
 .person__card .button { min-height: 34px; padding-inline: 11px; font-size: 13px; }
@@ -45,6 +46,6 @@
   .person__card .button { min-height: 44px; }
 }
 @media (pointer: coarse) {
-  .person__card .button, .people-panel__call, .people-panel__invite, .follow-banner .button { min-height: 44px; }
+  .person__card .button, .person__animator, .people-panel__call, .people-panel__invite, .follow-banner .button { min-height: 44px; }
   .follow-banner__people { min-height: 44px; align-items: center; }
 }

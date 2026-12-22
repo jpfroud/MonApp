@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { scimSchemas } from '../../server/scim-protocol.mjs';
 import { createStore } from '../../server/store.mjs';
+import { votingAction } from '../../server/voting.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
 const address = () => `${randomUUID()}@example.test`;
@@ -402,4 +403,48 @@ test('SCIM PATCH and DELETE reconcile all linked boards atomically and refresh l
       'scim.group.created', 'scim.group.updated', 'scim.group.updated', 'scim.group.deleted',
     ]);
   } finally { db.close(); }
+});
+
+test('an access held through a space or a group is explained, never left silently', async t => {
+  const f = await fixture(t);
+  const { owner, organization, space } = f;
+  const member = f.member('Membre de recette');
+  const group = f.group('Communication', [member]);
+  const board = f.board('Départs de recette');
+  const leave = () => f.store.leaveBoard(board.id, member.id);
+  const role = () => f.store.boards(member.id).find(({ id }) => id === board.id)?.role;
+  const animates = () => f.store.canFacilitate(board.id, member.id);
+  const inherited = message => ({ code: 'board_inherited_access', message });
+
+  f.store.grant(board.id, owner.id, member.email, 'editor');
+  f.grant(board, group, 'editor', null);
+  f.store.changeFacilitator(board.id, owner.id, member.id, true);
+  assert.throws(leave, inherited(/groupe de votre organisation/));
+  assert.equal(f.store.membership(board.id, member.id).canLeave, false);
+  assert.deepEqual([role(), animates()], ['editor', true], 'un refus ne change rien');
+  const vote = { action: 'start', id: randomUUID(), name: 'Titre confidentiel', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null };
+  for (const input of [vote, { action: 'close', id: vote.id }, { action: 'delete', id: vote.id }]) f.store.voting.change(board.id, member.id, votingAction(input));
+  f.store.revoke(board.id, owner.id, member.email);
+  assert.deepEqual([role(), animates()], ['editor', false], 'le groupe garde l’accès, pas le rôle d’animateur');
+  f.grant(board, group, null, 'editor');
+  assert.equal(role(), undefined);
+
+  f.store.organizations.changeSpaceMember(space.id, owner.id, member.id, 'viewer');
+  f.store.grant(board.id, owner.id, member.email, 'editor');
+  assert.throws(leave, inherited(/salon/));
+  assert.equal(role(), 'editor');
+  f.store.organizations.changeSpaceMember(space.id, owner.id, member.id, null);
+  assert.equal(f.store.membership(board.id, member.id).canLeave, true);
+  leave();
+  assert.equal(role(), undefined);
+  assert.throws(leave, { code: 'board_not_found' });
+
+  const { events } = f.store.organizationAudit.list(organization.id, owner.id, { cursor: null, limit: 100 });
+  const changes = events.filter(({ type }) => type.startsWith('board.member') || type.startsWith('board.facilitator'))
+    .map(({ type, actorId, subjectId, previousRole, role: next }) => [type, actorId, subjectId, previousRole, next]);
+  assert.deepEqual(changes[0], ['board.member.role_changed', member.id, member.id, 'editor', null], 'le départ est signé par la personne partie');
+  assert.ok(changes.some(([type, actorId, subjectId]) => type === 'board.facilitator.added' && actorId === owner.id && subjectId === member.id));
+  const deletions = events.filter(({ type }) => type === 'board.voting.deleted');
+  assert.deepEqual(deletions.map(({ actorId, boardId }) => [actorId, boardId]), [[member.id, board.id]]);
+  assert.doesNotMatch(JSON.stringify(deletions), /confidentiel/, 'le titre du vote ne va pas au journal');
 });

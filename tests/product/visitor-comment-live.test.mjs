@@ -38,6 +38,7 @@ async function fixture(t) {
     organizationSsoActive: true,
     presentationSequences: {},
     liveAdmission: () => ({ snapshot: { board: { id: boardId, role: 'viewer' }, objects: [], revision: 0 } }),
+    canFacilitate: () => false,
     canWatchMemberVisitorComments(board, account, principal, candidate) {
       assert.equal(board, boardId);
       assert.equal(account, member.user.id);

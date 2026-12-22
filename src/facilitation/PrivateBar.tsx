@@ -24,7 +24,7 @@ export function PrivateSetup({ mode, active, canStart, blocked, started }: {
       <input type="checkbox" role="switch" checked={round.allowSelfReveal} disabled={busy} onChange={event => void mode.perform({ action: 'settings', allowSelfReveal: event.target.checked })}/></label>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </div> : <p className="field-hint" role="status">Connexion au mode privé…</p>;
-  if (blocked || !canStart) return <p className="field-hint">{blocked ?? 'Une personne qui modifie le tableau peut lancer le mode privé.'}</p>;
+  if (blocked || !canStart) return <p className="field-hint">{blocked ?? 'Reconnectez-vous au tableau pour lancer le mode privé.'}</p>;
   return <form className="facilitation-form" aria-busy={busy} onSubmit={event => {
     event.preventDefault();
     void mode.perform({ action: 'start', anonymous: !authors, allowOthersToClose: othersClose, allowSelfReveal: ownReveal }).then(done => { if (done) started(); });

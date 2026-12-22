@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { account, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
 const titles = { 'X-MonApp-Outline-Titles': '1' };
 const instructions = { 'X-MonApp-Outline-Instructions': '1' };
@@ -35,6 +35,7 @@ async function fixture(t) {
   const path = boardPath + '/presentation-outline';
   await Promise.all([[editor, 'editor'], [viewer, 'viewer']].map(([actor, role]) =>
     result(call(owner, boardPath + '/share', 'POST', { email: actor.email, role }), 200)));
+  await designate(app.url, board.id, owner, editor);
   const read = (actor, headers) => call(actor, path, 'GET', undefined, headers);
   const scene = actor => result(call(actor, boardPath), 200);
   const editorScene = await scene(editor);

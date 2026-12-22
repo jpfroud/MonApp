@@ -8389,7 +8389,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }}
       />
       <span className="sr-only" role="status">{suggestion && 'Tab pour choisir une arrivée ou garder la liaison libre. Échap pour abandonner.'}</span>
-      {suggestion && surface.current && <ConnectorDropPalette source={suggestion.draft.source} screen={suggestion.screen}
+      {suggestion && surface.current && <ConnectorDropPalette source={suggestion.draft.source} stickies={props.workshopCreation?.allows('sticky') !== false} screen={suggestion.screen}
         canvas={surface.current} choose={chooseSuggestion} close={closeSuggestion}/>}
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
       {(chosenTool === 'text' || props.toolPanel === 'text') && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink

@@ -15,12 +15,16 @@ export type ShortcutRights = {
   style: boolean;
   clearNotes: boolean;
   lock: boolean;
+  /** Outils que l’animation laisse aux participants. */
+  notes: boolean;
+  text: boolean;
+  mindMaps: boolean;
   shapes: boolean;
   images: boolean;
   drawing: boolean;
   laser: boolean;
   chat: boolean;
-  /** Le verrou d’animateur appartient au propriétaire. */
+  /** Le verrou d’animateur appartient à qui anime. */
   animatorLock: boolean;
 };
 export type Shortcut = {
@@ -67,13 +71,13 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
         can.laser && { label: 'Pointer au laser', keys: 'Maintenir `H` et survoler', also: 'montrer' },
       ]) },
     { id: 'add', title: 'Ajouter', shortcuts: listed([
-      can.edit && { label: 'Post-it à l’endroit voulu', keys: 'Double-clic dans le vide', also: 'note' },
+      can.edit && can.notes && { label: 'Post-it à l’endroit voulu', keys: 'Double-clic dans le vide', also: 'note' },
       ...(!can.board ? [] : [
-        can.edit && { label: 'Post-it carré', keys: '`Ctrl` + `Alt` + `N`', also: 'note' },
-        can.edit && { label: 'Post-it large', keys: '`Ctrl` + `Alt` + `M`', also: 'note rectangle' },
-        can.edit && { label: 'Post-it rond', keys: '`Ctrl` + `Alt` + `X`', also: 'note' },
-        add && { label: 'Titre', keys: '`Ctrl` + `Alt` + `H`', also: 'texte' },
-        add && { label: 'Paragraphe', keys: '`Ctrl` + `Alt` + `T`', also: 'texte' },
+        can.edit && can.notes && { label: 'Post-it carré', keys: '`Ctrl` + `Alt` + `N`', also: 'note' },
+        can.edit && can.notes && { label: 'Post-it large', keys: '`Ctrl` + `Alt` + `M`', also: 'note rectangle' },
+        can.edit && can.notes && { label: 'Post-it rond', keys: '`Ctrl` + `Alt` + `X`', also: 'note' },
+        add && can.text && { label: 'Titre', keys: '`Ctrl` + `Alt` + `H`', also: 'texte' },
+        add && can.text && { label: 'Paragraphe', keys: '`Ctrl` + `Alt` + `T`', also: 'texte' },
         add && can.shapes && { label: 'Rectangle', keys: '`Ctrl` + `Alt` + `R`', also: 'forme' },
         add && can.shapes && { label: 'Ellipse', keys: '`Ctrl` + `Alt` + `O`', also: 'forme cercle' },
         add && can.shapes && { label: 'Ligne', keys: '`Ctrl` + `Alt` + `L`', also: 'trait' },
@@ -86,9 +90,9 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
       can.edit && { label: 'Écrire dans l’objet sélectionné', keys: 'La première lettre, ou `Entrée`', also: 'modifier texte' },
       add && { label: 'Gras, italique, souligné', keys: '`Mod` + `B`, `I` ou `U`', also: 'mise en forme' },
       add && { label: 'Commencer une liste', keys: '`-` ou `1.` puis `Espace`', also: 'puces numéros' },
-      add && { label: 'Post-it suivant, à la fin du texte', keys: '`Tab`', also: 'note' },
-      add && { label: 'Carte mentale : sous-idée', keys: '`Tab`', also: 'branche enfant' },
-      add && { label: 'Carte mentale : idée au même niveau', keys: '`Entrée`', also: 'branche' },
+      add && can.notes && { label: 'Post-it suivant, à la fin du texte', keys: '`Tab`', also: 'note' },
+      add && can.mindMaps && { label: 'Carte mentale : sous-idée', keys: '`Tab`', also: 'branche enfant' },
+      add && can.mindMaps && { label: 'Carte mentale : idée au même niveau', keys: '`Entrée`', also: 'branche' },
       can.edit && { label: 'Terminer', keys: '`Échap` ou `Mod` + `Entrée`', also: 'valider finir' },
     ]) },
     { id: 'select', title: 'Sélectionner', shortcuts: listed([
@@ -116,7 +120,7 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
       can.board && { label: 'Mettre à l’arrière-plan', keys: '`Mod` + `[` ou `Mod` + `Maj` + `↓`', also: 'derrière ordre' },
       can.board && { label: 'Ajouter ou modifier un lien', keys: '`Mod` + `Alt` + `K`', also: 'url adresse' },
       can.lock && { label: 'Verrouiller ou déverrouiller', keys: '`Mod` + `Maj` + `L`', also: 'bloquer cadenas' },
-      can.animatorLock && { label: 'Verrou d’animateur', keys: '`Mod` + `Maj` + `S`', also: 'bloquer cadenas propriétaire' },
+      can.animatorLock && { label: 'Verrou d’animateur', keys: '`Mod` + `Maj` + `S`', also: 'bloquer cadenas animation' },
       can.clearNotes && { label: 'Vider les post-it sélectionnés', keys: '`Mod` + `Retour arrière`', also: 'effacer texte' },
       { label: 'Supprimer', keys: '`Suppr` ou `Retour arrière`', also: 'effacer' },
     ]) },

@@ -120,6 +120,10 @@ async function fixture(t, { groupCallRuntime } = {}) {
     assert.equal(redeemed.data.board.role, role);
   }
 
+  async function animate(person) {
+    assert.equal((await call(`${path}/facilitators/${person.id}`, { actor: owner, method: 'PUT', body: { facilitator: true } })).status, 200);
+  }
+
   async function live(actor, boardPath = path) {
     const endpoint = new URL(`${url.replace(/^http/u, 'ws')}${boardPath}/live`);
     endpoint.searchParams.set('account', actor.id);
@@ -165,7 +169,7 @@ async function fixture(t, { groupCallRuntime } = {}) {
 
   const workshop = (actor, body, options) => call(`${path}/private-workshop`, { actor, body, ...options });
   const nextCutoff = async () => cutoffs[0] ?? (await once(events, 'cutoff', { signal: AbortSignal.timeout(4_000) }))[0];
-  return { owner, boardId, account, grant, live, workshop, opens, cutoffs, nextCutoff, observedDisconnect, call,
+  return { owner, boardId, account, grant, animate, live, workshop, opens, cutoffs, nextCutoff, observedDisconnect, call,
     revoke: actor => call(`${path}/share?email=${encodeURIComponent(actor.email)}`, { actor: owner, method: 'DELETE' }) };
 }
 
@@ -474,6 +478,7 @@ test('an editor revoked during cutoff cannot write the round after confirmation'
   const f = await fixture(t);
   const editor = await f.account('Éditeur fixture');
   await f.grant(editor, 'editor');
+  await f.animate(editor);
   const host = await startCall(f);
   const opening = f.workshop(editor, startRound);
   const cutoff = await f.nextCutoff();

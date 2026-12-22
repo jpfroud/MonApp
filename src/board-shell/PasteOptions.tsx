@@ -86,7 +86,7 @@ export default function PasteOptions({ plan, error, restoreFocus, choose, close 
             <input type="checkbox" role="switch" checked={headers || !unheaded} disabled={!unheaded}
               aria-describedby={unheaded ? undefined : `${id}-${kind}`} onChange={event => setHeaders(event.target.checked)}/>
           </label>}
-          <button type="button" className="button button-secondary" ref={kind === plan.modes[0].kind ? first : undefined} disabled={!mode}
+          <button type="button" className="button button-secondary" ref={kind === plan.modes[0]?.kind ? first : undefined} disabled={!mode}
             aria-describedby={`${id}-${kind}`} onClick={() => { if (mode) pick(mode); }}>
             {kind === 'row-notes' && cells ? 'Un post-it par ligne' : action}</button>
         </li>;

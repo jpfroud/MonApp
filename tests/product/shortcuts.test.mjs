@@ -8,7 +8,8 @@ registerHooks({ resolve(specifier, context, next) {
 const { findShortcuts, shortcutSections } = await import('../../src/help/shortcuts.ts');
 const { keyName } = await import('../../src/help/key-names.ts');
 
-const everything = { edit: true, voting: false, board: true, notesOnly: false, copy: true, style: true, clearNotes: true, lock: true, shapes: true, images: true, drawing: true, laser: true,
+const everything = { edit: true, voting: false, board: true, notesOnly: false, copy: true, style: true, clearNotes: true, lock: true, notes: true, text: true, mindMaps: true, shapes: true, images: true,
+  drawing: true, laser: true,
   chat: true, animatorLock: true };
 const nothing = Object.fromEntries(Object.keys(everything).map(right => [right, false]));
 const reader = { ...nothing, board: true, copy: true };
@@ -78,6 +79,13 @@ test('what a workshop removed leaves the list with it', () => {
     assert.ok(!list.includes(label), label);
   }
   assert.ok(list.includes('Titre'));
+
+  const without = right => labels(shortcutSections({ ...everything, [right]: false }, viewTools));
+  for (const [right, removed] of [
+    ['notes', ['Post-it à l’endroit voulu', 'Post-it carré', 'Post-it large', 'Post-it rond', 'Post-it suivant, à la fin du texte']],
+    ['text', ['Titre', 'Paragraphe']],
+    ['mindMaps', ['Carte mentale : sous-idée', 'Carte mentale : idée au même niveau']],
+  ]) assert.deepEqual(labels(shortcutSections(everything, viewTools)).filter(label => !without(right).includes(label)), removed, right);
 });
 
 test('a word finds an action by its name, its synonyms, its section or its keys', () => {
