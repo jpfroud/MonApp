@@ -8037,7 +8037,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               if (applyListChange(result)) { event.preventDefault(); return; }
               if (result && key !== 'Tab') { event.preventDefault(); return; }
               if (result && key === 'Tab' && !shiftKey) {
-                const next = richToolbar.current?.querySelector<HTMLButtonElement>('.monapp-rich-text-toolbar__lists button:not(:disabled)');
+                const next = barEditsText ? selectionToolbar.current?.querySelector<HTMLButtonElement>('.object-bar__button:not([aria-disabled="true"])')
+                  : richToolbar.current?.querySelector<HTMLButtonElement>('.monapp-rich-text-toolbar__lists button:not(:disabled)');
                 if (next) { event.preventDefault(); next.focus({ preventScroll: true }); return; }
                 return;
               }
