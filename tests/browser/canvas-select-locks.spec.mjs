@@ -133,3 +133,28 @@ test('Ctrl and Command toggle complete groups and extend a marquee without impli
   expect(after.revision).toBe(before.revision);
   expect(after.objects).toEqual(before.objects);
 });
+
+test('un survol en attente ne referme pas le sous-menu ouvert au clavier', async ({ page }) => {
+  await registerByApi(page, 'Lou Menu');
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Sous-menu au clavier',
+    objects: [{ id: randomUUID(), type: 'sticky', text: 'Consigne', x: 0, y: 0, w: 160, h: 160 }] } });
+  expect(imported.status()).toBe(201);
+  await page.goto(`/?board=${(await imported.json()).board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await selectFromSearch(page, /Consigne/);
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  const folder = menu.getByRole('menuitem', { name: 'Organiser', exact: true });
+  // Le survol et la touche partent dans la même tâche : le délai du survol est encore en attente.
+  await folder.evaluate(element => {
+    const link = [...element.closest('[role=menu]').querySelectorAll('button')].find(button => button.getAttribute('aria-label') === 'Copier le lien');
+    link.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+    element.focus();
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+  });
+  const submenu = menu.getByRole('menu', { name: 'Organiser', exact: true });
+  await expect(submenu).toBeVisible();
+  // Au-delà des 260 ms du survol.
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 400)));
+  await expect(submenu).toBeVisible();
+});

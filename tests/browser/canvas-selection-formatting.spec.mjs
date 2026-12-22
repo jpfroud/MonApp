@@ -223,8 +223,11 @@ test('formatting follows the painted selection and stays out of inline editing a
   await page.mouse.move(origin.x, origin.y);
   await page.mouse.down();
   await page.mouse.move(origin.x + shift.x, origin.y + shift.y, { steps: 6 });
-  await expect(toolbar).toBeHidden();
+  const dimmed = page.locator('[data-dimmed]').filter({ has: toolbar });
+  await expect(dimmed).toHaveCount(1);
+  await expect(toolbar).toHaveCSS('pointer-events', 'none');
   await page.mouse.up();
+  await expect(dimmed).toHaveCount(0);
   await expect(toolbar).toBeVisible();
   await expect(place).toBeDisabled();
   // Les autres commandes restent accessibles pendant l’enregistrement.

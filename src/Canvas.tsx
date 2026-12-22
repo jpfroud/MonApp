@@ -3665,7 +3665,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     for (const control of controls) if (control) observer.observe(control);
     measure();
     return () => observer.disconnect();
-  }, [selectionToolbarKey, hasCommentPins, edit?.rich?.session, props.selectionToolbarTopBoundary, props.selectionToolbarRightBoundary, props.selectionToolbarBottomBoundary, props.selectionToolbarSideBoundary]);
+  }, [selectionToolbarKey, hasCommentPins, edit?.rich?.session, props.selectionToolbarTopBoundary, props.selectionToolbarRightBoundary, props.selectionToolbarBottomBoundary, props.selectionToolbarSideBoundary, props.selectionToolbarBars]);
 
   useEffect(() => {
     if (interaction.current?.kind === 'erase' && (props.tool !== 'eraser' || !props.canEdit)) {

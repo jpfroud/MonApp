@@ -3725,6 +3725,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const boardToolbar = useRef<HTMLDivElement>(null);
   const bottomBars = useRef<HTMLDivElement>(null);
   const sidePanelColumn = useRef<HTMLDivElement>(null);
+  const [canvasBars, setCanvasBars] = useState<{ bottom: HTMLElement | null; side: HTMLElement | null }>({ bottom: null, side: null });
+  // Le canevas est monté avant ces barres : il doit être prévenu lorsqu’elles arrivent ou sont remplacées.
+  useLayoutEffect(() => {
+    const bottom = bottomBars.current;
+    const side = boardToolbar.current;
+    setCanvasBars(previous => previous.bottom === bottom && previous.side === side ? previous : { bottom, side });
+  });
   const toolPanelHost = useRef<HTMLDivElement>(null);
   const canvasPlacement = useRef<CanvasPlacementSurface>(null);
   const [diagramSession, setDiagramSession] = useState<DiagramSession | null>(null);
@@ -14736,7 +14743,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
   const barControls = selectionToolbarEnabled && (!boardContext || boardContext.anchor) ? selectionControls() : undefined;
   const selectionToolbar = barControls && <ObjectBar focusCanvas={focusBoardSurface} request={barRequest}
-    label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection' : 'Mise en forme de la sélection'}
+    label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection'
+      : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
     owner={JSON.stringify([board.id, sync.draftScope, selectedIds, selected?.type, allLocked, mindMapBranchFormatting?.request])}>{barControls}</ObjectBar>;
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
 
@@ -15315,6 +15323,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           selectionToolbarTopBoundary={headerBars}
           selectionToolbarRightBoundary={compactBoard ? undefined : sidePanelColumn}
           selectionToolbarBottomBoundary={bottomBars}
+          selectionToolbarBars={canvasBars}
           selectionToolbarSideBoundary={compactBoard ? undefined : boardToolbar}
           wheelMode={canvasWheelMode} dragPans={canvasDragPans} touchPans={compactBoard}
           keyboardPan={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}

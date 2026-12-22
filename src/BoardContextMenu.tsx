@@ -121,6 +121,8 @@ function MenuItems({ actions, finish }: { actions: BoardContextAction[]; finish:
         }} onKeyDown={event => {
           if (event.key !== 'ArrowRight') return;
           event.preventDefault();
+          // Un survol encore en attente refermerait le sous-menu ouvert au clavier.
+          window.clearTimeout(hover.current);
           setOpen({ label: action.label, focus: true });
         }}>{content}<i className="board-context-menu__chevron" aria-hidden="true"/></button>
         {expanded && <Submenu label={action.label} actions={action.submenu} focus={open.focus} trigger={() => triggers.current.get(action.label)}
