@@ -30,7 +30,7 @@ import { areaMemberLimit, areaUpdates, createArea, frameDropParent, frameLayoutG
 import { boardAreaScene } from './board-areas';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
-import { frameAppearance, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
+import { frameAppearance, frameOutlineDash, frameTitleBox, newFrameTitle } from '../server/frame-appearance.mjs';
 import { isShapeRotationTarget, rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
@@ -1345,7 +1345,7 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   if (type === 'chart') return { ...object, text: encodeBoardChart(blankBoardChart()) };
   if (type === 'ellipse') return { ...object, shape: 'ellipse', ...creationShapeStyle };
   if (type === 'rect') return { ...object, ...(shape && { shape }), ...creationShapeStyle };
-  if (type === 'frame') return { ...object, text: 'Cadre' };
+  if (type === 'frame') return { ...object, text: 'Zone', ...newFrameTitle };
   if (type === 'card') return { ...object, text: 'Carte' };
   return object;
 }
@@ -5017,7 +5017,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function moveSelection(ids: string[], dx: number, dy: number, prepared?: ReturnType<typeof frameMoveSelection>,
-    nesting?: { frame: BoardObject; parentId: string | null }, observations?: Map<string, CanvasNoteObservation>) {
+    nesting?: { frame: BoardObject; parentId: string | null }, observations?: Map<string, CanvasNoteObservation>, keepParent = false) {
     const { onOperation, onOperations, layoutObjects, notePermissions } = current.current;
     if (ids.some(id => {
       const object = objectsById.current.get(id);
@@ -5026,8 +5026,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return current.current.onInteractionError?.('Déplacez la zone ou ses post-it individuellement.');
     }
     const area = prepared ? undefined : observeAreaDrag(ids);
-    if (area?.ok && (area.drag.objects.some(object => object.type === 'frame') || resolveAreaDrag(area.drag, dx, dy).parents.size)) {
-      return dropArea({ ids, drag: area.drag }, dx, dy, false);
+    if (area?.ok && (area.drag.objects.some(object => object.type === 'frame') || resolveAreaDrag(area.drag, dx, dy, keepParent).parents.size)) {
+      return dropArea({ ids, drag: area.drag }, dx, dy, keepParent);
     }
     const layout = notePermissions ? undefined : prepared ?? prepareFrameMove(ids);
     if (layout) {
@@ -7038,7 +7038,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         const frame = action.nestingFrame;
         const nesting = frame && autoParent ? { frame, parentId: frameDropParent(previousObjects.current,
           frame, { ...frame, x: frame.x + dx, y: frame.y + dy })?.id ?? null } : undefined;
-        moveSelection(action.ids, dx, dy, action.frameLayout, nesting, action.observations);
+        moveSelection(action.ids, dx, dy, action.frameLayout, nesting, action.observations, !autoParent);
       }
       current.current.onMoveFinished?.();
     } else if (action.kind === 'resize') {

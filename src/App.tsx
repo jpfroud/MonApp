@@ -6918,7 +6918,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const eligible = note?.type === 'sticky'
       || (outlineParagraphs && note?.type === 'text' && note.mindMapParentId === undefined)
       || (outlineFrames && note?.type === 'frame' && !note.gridArea && note.w > 0 && note.h > 0);
-    if (!note || !eligible || note.opacity === 0 || note.groupId || (note.frameParentId ?? undefined) !== parentId || linkedCopyIds.has(id)
+    if (!note || !eligible || note.opacity === 0 || note.groupId || (note.type === 'frame' ? (note.frameParentId ?? undefined) !== parentId : inGridArea(note)) || linkedCopyIds.has(id)
       || note.prototypeTargetId || note.prototypeBranch || note.prototypeControl) return;
     if (remoteOutline && (note.w <= 0 || note.h <= 0
       || (declaredCanvasBounds && !canvasBoundsContainTarget(declaredCanvasBounds, rotatedShapeBounds(note))))) return;
@@ -9032,7 +9032,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           setNotice('Agrandissez le canevas pour rétablir cet objet relié.');
           return;
         }
-        operations = pair.map(object => newOperation({ kind: 'create', object }));
+        operations = (areaGestures.current ? placeInAreas(pair) : pair).map(object => newOperation({ kind: 'create', object }));
       } catch (error) { setNotice(errorText(error)); return; }
     } else if (creationBatch) {
       const objects = replayed.map(operation => operation.object);
@@ -12146,7 +12146,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canClusterNotes = canEdit && status === 'live' && !presenting && !navigationFrame && !noteClusterBusy &&
     selectedIds.length >= 2 && selectedIds.length <= maximumClusterNotes && selectedIds.every(id => {
       const object = getProjectedObject(sync, id);
-      return object?.type === 'sticky' && !object.locked && object.frameParentId == null && object.groupId == null && !sync.pendingByObject.has(id);
+      return object?.type === 'sticky' && !object.locked && !inGridArea(object) && object.groupId == null && !sync.pendingByObject.has(id);
     });
   const noteSelection = canReplicateSelection && (panel === 'properties' || dialog === 'commands')
     ? confirmedSummaryNotes(sync, selectedIds) : undefined;
@@ -13739,7 +13739,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function supportsConversion(object: BoardObject | undefined): object is ConversionObject {
     return canEdit && sync.objectTypeConversions && sync.ready && sync.writeAllowed && !privateRoundActive && !navigationFrame
-      && isConvertibleBoardObject(object) && !linkedCopyIds.has(object.id)
+      && isConvertibleBoardObject(object) && !linkedCopyIds.has(object.id) && !isGridArea(sync.objects.get(object.frameParentId ?? ''))
       && (!isConversionShapeType(object.type) || (sync.objectShapeConversions && sync.richTextLists && sync.richTextLinks && workshopShapesAllowed));
   }
 
@@ -13819,7 +13819,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   /** Objets que le serveur sait verrouiller en une seule écriture. */
   function canLockTogether(objects: readonly BoardObject[]) {
     if (!canPlaceNote || breakoutSession || objects.length !== selectedIds.length || objects.length < 2 || objects.length > stickyLockBatchLimit
-      || objects.some(object => linkedCopyIds.has(object.id) || mindMapView.hidden.has(object.id))) return false;
+      || objects.some(object => linkedCopyIds.has(object.id) || mindMapView.hidden.has(object.id) || inGridArea(object))) return false;
     if (objects.every(object => object.type === 'sticky')) return sync.stickyLockBatches;
     return sync.selectionLockBatches && status === 'live' && !presentationOpen && !sharedPresentation && !presentationOffer
       && objects.every(object => isSelectionLockTarget(object, canvasBounds?.bounds));
@@ -15720,7 +15720,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             </div>}
           </fieldset> : selected && selected.rotationActive !== true && !isGridArea(selected) && presentationFrames.some(frame => !isGridArea(frame))
             ? <FrameParentControl key={`frame-parent:${selected.id}`} object={selected} objects={objects} frames={presentationFrames}
-              editable={canEdit && !selected.locked} update={frameParentId => updateObject({ frameParentId })}/> : null}
+              limit={sync.areaBatches ? areaMemberLimit : undefined} editable={canEdit && !selected.locked} update={frameParentId => updateObject({ frameParentId })}/> : null}
           prototypeTarget={selected && selected.rotationActive !== true && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected)
             && (presentationFrames.length > 0 || selected.prototypeTargetId || selected.prototypeBranch) ? <PrototypeLinkControl
             key={JSON.stringify([selected.id, board.role, sync.draftScope])} object={selected} confirmed={sync.objects.get(selected.id)}
@@ -16620,16 +16620,16 @@ function frameChoiceLabel(frame: BoardObject, index = -1) {
   return frame.text?.trim().replace(/\s+/gu, ' ').slice(0, 120) || (index >= 0 ? `Cadre ${index + 1}` : 'Cadre');
 }
 
-function FrameParentControl({ object, objects, frames, editable, update }: {
-  object: BoardObject; objects: BoardObject[]; frames: BoardObject[]; editable: boolean; update: (frameId: string | null) => boolean;
+function FrameParentControl({ object, objects, frames, limit, editable, update }: {
+  object: BoardObject; objects: BoardObject[]; frames: BoardObject[]; limit?: number; editable: boolean; update: (frameId: string | null) => boolean;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const parent = object.frameParentId ? frames.find(frame => frame.id === object.frameParentId) : undefined;
-  const parents = open && editable ? frameParentCandidates(objects, object.id) : [];
+  const parents = open && editable ? frameParentCandidates(objects, object.id, limit) : [];
   return <fieldset className="frame-parent-control">
-    <legend>Cadre parent</legend>
-    {open && editable ? <select aria-label="Cadre parent" autoFocus value={parent?.id ?? ''} onChange={event => {
+    <legend>Zone parente</legend>
+    {open && editable ? <select aria-label="Zone parente" autoFocus value={parent?.id ?? ''} onChange={event => {
       if (update(event.currentTarget.value || null)) {
         setOpen(false);
         requestAnimationFrame(() => trigger.current?.focus());
@@ -16641,11 +16641,11 @@ function FrameParentControl({ object, objects, frames, editable, update }: {
         requestAnimationFrame(() => trigger.current?.focus());
       }
     }}>
-      <option value="">Sans cadre parent</option>
+      <option value="">Sans zone parente</option>
       {parents.map((frame, index) => <option key={frame.id} value={frame.id}>{frameChoiceLabel(frame, index)}</option>)}
     </select> : <>
-      <span>{parent ? frameChoiceLabel(parent, frames.indexOf(parent)) : 'Sans cadre parent'}</span>
-      {editable && <button type="button" ref={trigger} className="button button-secondary" onClick={() => setOpen(true)}>Modifier le cadre parent</button>}
+      <span>{parent ? frameChoiceLabel(parent, frames.indexOf(parent)) : 'Sans zone parente'}</span>
+      {editable && <button type="button" ref={trigger} className="button button-secondary" onClick={() => setOpen(true)}>Modifier la zone parente</button>}
     </>}
   </fieldset>;
 }

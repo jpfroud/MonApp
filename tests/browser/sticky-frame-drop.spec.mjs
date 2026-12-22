@@ -265,7 +265,8 @@ test('a sticky joins a frame on drop, travels with it, then detaches and can be 
     const movedFrame = await expectPosition(reader, board, frame.id, frame.x + 55, frame.y + 38);
     const carried = await expectPosition(reader, board, note.id, attached.x + movedFrame.x - frame.x, attached.y + movedFrame.y - frame.y);
     expect(carried.frameParentId).toBe(frame.id);
-    expect((await scene(reader, board)).objects.get(overlay.id)).toEqual(original.objects.get(overlay.id));
+    expect((await scene(reader, board)).objects.get(overlay.id), 'une note déjà posée dans la zone part avec elle')
+      .toEqual({ ...original.objects.get(overlay.id), x: overlay.x + 55, y: overlay.y + 38, frameParentId: frame.id });
     await expect(horizontal(reader)).toHaveValue(String(Math.round(carried.x * 10) / 10));
 
     await drag(page, canvas, centre(carried), centre(note));
@@ -386,7 +387,9 @@ test('cancelled motion restores the visible note and a partial inner drop joins 
   await page.mouse.down();
   try {
     await page.mouse.move(end.x, end.y, { steps: 6 });
-    await expect.poll(async () => (await pixelColors())[1]).toEqual(noteColor);
+    // La note prise par la zone extérieure bleuit : #bde9e1 sous un voile #2f66e8 à 38 %.
+    await expect.poll(async () => (await pixelColors())[1].map((channel, index) => Math.abs(channel - [135, 183, 228, 255][index]) <= 3))
+      .toEqual([true, true, true, true]);
     expect((await pixelColors())[0]).not.toEqual(noteColor);
     expect(await scene(page, board)).toEqual(initial);
     await canvas.evaluate(surface => {
@@ -472,8 +475,8 @@ test('a group drops into the larger available frame when an overlapping smaller 
   const full = object('frame', 'Petit cadre plein', 345, -1200, 280, 1560);
   const roomy = object('frame', 'Grand cadre disponible', 295, -1300, 445, 1770);
   const witness = object('sticky', 'Post-it indépendant', 695, 325, 82, 50);
-  const occupants = Array.from({ length: 199 }, (_, index) => object('sticky', 'Occupant',
-    355 + index % 7 * 24, -1105 + Math.floor(index / 7) * 20, 17, 14, { frameParentId: full.id }));
+  const occupants = Array.from({ length: 599 }, (_, index) => object('sticky', 'Occupant',
+    355 + index % 11 * 24, -1105 + Math.floor(index / 11) * 20, 17, 14, { frameParentId: full.id }));
   const board = await importBoard(page, [note, rectangle, witness, full, roomy, ...occupants]);
   let batchError;
   page.on('websocket', socket => {
@@ -485,7 +488,7 @@ test('a group drops into the larger available frame when an overlapping smaller 
   });
   const canvas = await openBoard(page, board);
   const before = await scene(page, board);
-  expect([...before.objects.values()].filter(item => item.frameParentId === full.id)).toHaveLength(199);
+  expect([...before.objects.values()].filter(item => item.frameParentId === full.id)).toHaveLength(599);
   expect([...before.objects.values()].filter(item => item.frameParentId === roomy.id)).toHaveLength(0);
 
   const dx = 300;

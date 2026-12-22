@@ -33,7 +33,7 @@ import { nativeArchiveBatchBytes, nativeArchiveBatchForbidden, nativeArchiveBatc
 import { layoutGridArea } from './grid-area-layout.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
 import { createGridAreaStore, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, withoutGridArea } from './grid-area-store.mjs';
-import { frameAppearance, omitDefaultFrameAppearance } from './frame-appearance.mjs';
+import { frameAppearance, newFrameTitle, omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { gridCutDependencies } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, nativeGridAreasFromObjects, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { anchoredConnector, connectedShapePair, isConnectedShapeSource, isConnectorDropSource } from './connected-shape.mjs';
@@ -2178,7 +2178,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const gridArea = { version: 1, noteIds };
       resultingAreas.set(id, state);
       if (expected === null) {
-        operations.push({ id: randomUUID(), kind: 'create', object: { ...boardObjectInput({ id, type: 'frame', ...geometry }), gridArea } });
+        operations.push({ id: randomUUID(), kind: 'create', object: { ...boardObjectInput({ id, type: 'frame', ...newFrameTitle, ...geometry }), gridArea } });
       } else if (signature(state) !== signature(expected)) {
         operations.push({ id: randomUUID(), kind: 'update', objectId: id, patch: { ...geometry, gridArea } });
       }
@@ -3450,6 +3450,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const row = statement.objectById.get(boardId, id);
       if (!row || row.deleted) throw noteClusterChanged();
       const object = JSON.parse(row.payload);
+      if (managedByGrid(boardId, object)) throw gridAreaManaged();
       return { object, anchor: { id, generation: row.created_revision, x: object.x, y: object.y, w: object.w, h: object.h,
         parentId: object.frameParentId ?? null, groupId: object.groupId ?? null, type: object.type, locked: Boolean(object.locked) } };
     });
@@ -3462,11 +3463,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       throw new RequestError(409, 'parent_area_workshop', 'Terminez la présentation ou les sous-groupes pour modifier cette zone.');
     }
     const selection = clusterSelection(boardId, noteIds);
+    const selected = new Set(noteIds);
     let members = selection.length;
     for (const { object, anchor } of selection) {
       checkMember(object, anchor.generation);
       // Include even empty branches so neither tokens nor receipts cross over to the legacy command.
       anchor.descendants = frameHierarchy.parentAreaDescendants(boardId, object);
+      if (anchor.descendants.some(({ id }) => selected.has(id))) throw noteClusterChanged();
       members += anchor.descendants.length;
       if (members > maximumClusterNotes) {
         throw new RequestError(409, 'frame_hierarchy_limit', `Choisissez jusqu’à ${maximumClusterNotes} objets à la fois.`);
@@ -3503,20 +3506,23 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return { selection, binding, outline };
   }
 
-  function clusterUpdates(selection, nextParent) {
+  function clusterUpdates(selection, parentFor) {
     return selection.map(({ anchor }) => operationInput({ id: randomUUID(), kind: 'update', objectId: anchor.id,
-      patch: { frameParentId: nextParent }, expectedFrameLayout: { x: anchor.x, y: anchor.y, parentId: anchor.parentId } }));
+      patch: { frameParentId: parentFor(anchor.id) }, expectedFrameLayout: { x: anchor.x, y: anchor.y, parentId: anchor.parentId } }));
   }
 
-  function saveClusterAction(board, userId, action, input, frame, selection, operations, parentArea = input.parentArea) {
+  function saveClusterAction(board, userId, action, input, frame, selection, operations, parentArea = input.parentArea, previousParents = {}) {
     const result = writeOperationBatch(board, userId, operations, `note-cluster-${input.requestId}`, input.draftScope);
     if (result.rejection) return result;
     if (result.duplicate) throw noteClusterChanged();
     const { revisions } = result;
     const receipt = { requestId: input.requestId, frameId: frame.id, firstRevision: revisions[0], lastRevision: revisions.at(-1) };
-    const parentId = action === 'undo' ? null : frame.id;
+    const undone = action === 'undo';
+    // Zone d’où vient chaque objet, pour l’y rendre à l’annulation.
+    const parents = Object.fromEntries(selection.flatMap(({ anchor }) => !undone && anchor.parentId !== null ? [[anchor.id, anchor.parentId]] : []));
     noteClusterReceipts.record(board.id, userId, action, input, { action, draftScope: input.draftScope, frame, receipt, parentArea,
-      notes: selection.map(({ anchor }) => ({ ...anchor, parentId })) });
+      ...(Object.keys(parents).length && { parents }),
+      notes: selection.map(({ anchor }) => ({ ...anchor, parentId: undone ? previousParents[anchor.id] ?? null : frame.id })) });
     return { receipt, commits: clusterCommits(operations, userId, revisions[0]), parentArea };
   }
 
@@ -7414,7 +7420,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const { selection, binding, outline } = prepareManualCluster(boardId, userId, sessionHash, input, authorization, principal, contextBlocked);
         noteClusterReceipts.verify(time, input.previewToken, binding);
         const frame = manualClusterFrame(boardId, selection, input.requestId, input.title, input.parentArea);
-        const operations = [{ id: randomUUID(), kind: 'create', object: frame }, ...clusterUpdates(selection, frame.id)];
+        const operations = [{ id: randomUUID(), kind: 'create', object: frame }, ...clusterUpdates(selection, () => frame.id)];
         const saved = saveClusterAction(board, userId, 'apply', input, frame, selection, operations);
         if (outline && !saved.rejection) outline.append(saved.receipt.firstRevision);
         return saved;
@@ -7448,14 +7454,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (clusterObjectsReferenced(boardId, [frame.id])) {
             throw new RequestError(409, 'note_cluster_referenced', 'Le cadre est utilisé par un lien, un connecteur ou un commentaire. Retirez cette référence avant d’annuler le regroupement.');
           }
-          const operations = [...clusterUpdates(selection, null), { id: randomUUID(), kind: 'delete', objectId: frame.id,
+          const operations = [...clusterUpdates(selection, id => previous.parents?.[id] ?? null), { id: randomUUID(), kind: 'delete', objectId: frame.id,
             expectedCreatedRevision: row.created_revision }];
-          return saveClusterAction(board, userId, direction, input, frame, selection, operations, previous.parentArea);
+          return saveClusterAction(board, userId, direction, input, frame, selection, operations, previous.parentArea, previous.parents);
         }
 
         if (statement.objectById.get(boardId, input.requestId)) throw noteClusterChanged();
         const frame = manualClusterFrame(boardId, selection, input.requestId, previous.frame.text, previous.parentArea);
-        const operations = [{ id: randomUUID(), kind: 'create', object: frame }, ...clusterUpdates(selection, frame.id)];
+        const operations = [{ id: randomUUID(), kind: 'create', object: frame }, ...clusterUpdates(selection, () => frame.id)];
         return saveClusterAction(board, userId, direction, input, frame, selection, operations, previous.parentArea);
       });
       if (result.rejection) throw result.rejection;

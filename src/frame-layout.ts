@@ -97,7 +97,7 @@ export function frameContentSelection(objects: readonly BoardObject[], ids: read
   }
   // Une ligne tenue par deux objets de la zone n’a pas de zone parente, mais elle en fait partie pour le lecteur.
   if (content.size) for (const object of objects) {
-    if (isTiedLine(object) && content.has(object.fromId!) && content.has(object.toId!)) included.add(object.id);
+    if (object.frameParentId == null && isTiedLine(object) && content.has(object.fromId!) && content.has(object.toId!)) included.add(object.id);
   }
   return objects.filter(object => included.has(object.id));
 }
@@ -249,11 +249,12 @@ export function parentAreaRoots(members: readonly BoardObject[]): BoardObject[] 
   const roots: BoardObject[] = [];
   for (const object of members) {
     if (object.locked || object.rotationActive || object.gridArea) return;
-    if (object.frameParentId != null) {
-      const current = ancestry(index, object);
-      if (!current || current.depth >= depthLimit) return;
-      continue;
+    // Une zone qui tient déjà la sélection n’en fait pas partie : ses objets deviennent les racines de la nouvelle.
+    let depth = 0;
+    for (let parent = index.objects.get(object.frameParentId ?? ''); parent; parent = index.objects.get(parent.frameParentId ?? '')) {
+      if (parent.type !== 'frame' || ++depth >= depthLimit) return;
     }
+    if (depth) continue;
     if (!['frame', 'sticky', 'text', 'rect', 'ellipse', 'image'].includes(object.type)
       || object.groupId != null || object.fromId != null || object.toId != null || Object.hasOwn(object, 'mindMapParentId')
       || object.opacity === 0 || object.w <= 0 || object.h <= 0) return;

@@ -17,7 +17,8 @@ test('la sélection d’une zone retient seulement les racines, y compris si un 
     assert.deepEqual(parentAreaRoots(branch.objects), [frame, free]);
   }
   assert.equal(parentAreaRoots([frame, ...contents]), undefined);
-  assert.equal(parentAreaRoots([free, contents[1], member(4, 'text')]), undefined);
+  const held = [free, contents[1], member(4, 'text')];
+  assert.deepEqual(parentAreaRoots(held), held, 'un objet garde sa place de racine quand sa zone n’est pas choisie');
 });
 
 test('la zone réserve une place et un niveau pour son cadre', () => {

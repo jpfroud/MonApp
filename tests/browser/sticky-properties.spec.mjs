@@ -31,17 +31,17 @@ test('note properties keep frequent controls first and fold parent and prototype
     for (const props of [owner, readOnly]) {
       await expect(props.getByRole('textbox', { name: 'Texte', ...exact })).toHaveValue(note.text);
       await expect(props.getByRole('spinbutton', { name: 'Largeur', ...exact })).toBeHidden();
-      await expect(props.getByRole('group', { name: 'Cadre parent', ...exact })).toBeHidden();
+      await expect(props.getByRole('group', { name: 'Zone parente', ...exact })).toBeHidden();
       expect(await props.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     }
     await expect(owner.getByRole('group', { name: 'Interaction du prototype', ...exact })).toBeHidden();
     await page.bringToFront();
     const layout = owner.locator('summary').getByText('Disposition et position', exact);
     await layout.press('Enter');
-    const changeParent = button(owner, 'Modifier le cadre parent');
+    const changeParent = button(owner, 'Modifier la zone parente');
     await expect(changeParent).toBeVisible();
     await changeParent.press('Enter');
-    const parent = owner.getByRole('combobox', { name: 'Cadre parent', ...exact });
+    const parent = owner.getByRole('combobox', { name: 'Zone parente', ...exact });
     await expect(parent).toBeFocused();
     await parent.press('Escape');
     await expect(changeParent).toBeFocused();
@@ -49,7 +49,7 @@ test('note properties keep frequent controls first and fold parent and prototype
     await expect(owner.getByRole('combobox', { name: 'Écran cible du prototype', ...exact })).toBeVisible();
     await reader.bringToFront();
     await showObjectProperties(reader, 'Disposition et position');
-    await expect(readOnly.getByRole('group', { name: 'Cadre parent', ...exact })).toBeVisible();
-    await expect(button(readOnly, 'Modifier le cadre parent')).toHaveCount(0);
+    await expect(readOnly.getByRole('group', { name: 'Zone parente', ...exact })).toBeVisible();
+    await expect(button(readOnly, 'Modifier la zone parente')).toHaveCount(0);
   } finally { await context.close(); }
 });

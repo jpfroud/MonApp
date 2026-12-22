@@ -188,8 +188,8 @@ test('un retrait reçu avant l’aperçu ne peut pas exclure en silence un enfan
     await canvas(peer).click({ position: pos });
     const properties = await showObjectProperties(peer, 'Disposition et position');
     await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(note.text);
-    await button(properties, 'Modifier le cadre parent').click();
-    await peer.getByRole('combobox', { name: 'Cadre parent' }).selectOption('');
+    await button(properties, 'Modifier la zone parente').click();
+    await peer.getByRole('combobox', { name: 'Zone parente' }).selectOption('');
     await expect.poll(async () => (await scene()).revision).toBe(before.revision + 1);
     const edited = await scene();
     expect(edited.objects.find(item => item.id === note.id).frameParentId).toBeNull();

@@ -123,7 +123,7 @@ test('one commit preserves mixed pins and hidden metadata, replays once and requ
   const preview = await f.preview(input);
   assert.deepEqual(Object.keys(preview).sort(), ['addToOutline', 'frame', 'members', 'nestedStepCount', 'noteCount', 'token']);
   assert.equal(preview.addToOutline, true);
-  assert.equal(preview.nestedStepCount, 3);
+  assert.equal(preview.nestedStepCount, 1, 'only an area moves under the new one, notes keep their place');
   assert.doesNotMatch(JSON.stringify(preview), /Consigne|Titre|hidden|outside/u);
   assert.deepEqual(await f.scene(), before);
   const confirmation = { ...input, previewToken: preview.token };
@@ -137,11 +137,11 @@ test('one commit preserves mixed pins and hidden metadata, replays once and requ
   assert.deepEqual(packets.map(p => p.type), ['ops', 'presentation-outline-changed']);
   assert.equal(packets[0].operations.length, 4);
   assert.deepEqual(packets[1], { type: 'presentation-outline-changed' });
-  assert.deepEqual((await read()).steps, [original.steps[1], { id: input.requestId, generation: receipt.firstRevision, kind: 'frame' }]);
+  assert.deepEqual((await read()).steps, [original.steps[0], original.steps[1], original.steps[4], { id: input.requestId, generation: receipt.firstRevision, kind: 'frame' }]);
   const tree = await read({ ...outlineHeaders, 'X-MonApp-Outline-Nesting': '1' });
-  assert.deepEqual(tree.steps, [original.steps[1], { id: input.requestId, generation: receipt.firstRevision, kind: 'frame' },
+  assert.deepEqual(tree.steps, [original.steps[0], original.steps[1], original.steps[4], { id: input.requestId, generation: receipt.firstRevision, kind: 'frame' },
     { ...original.steps[3], parentId: input.requestId }]);
-  assert.deepEqual((await read({})).steps, [original.steps[1]]);
+  assert.deepEqual((await read({})).steps.map(step => step.id), ['outside', 'sticky']);
   const { addToOutline, ...plain } = confirmation;
   await status(cluster(plain), 409, 'note_cluster_request_changed');
   const undo = { draftScope: input.draftScope, requestId: randomUUID(), previousRequestId: input.requestId, direction: 'undo' };
@@ -158,7 +158,7 @@ test('one commit preserves mixed pins and hidden metadata, replays once and requ
   await watcher.flush();
   await status(cluster(redo, '/history'), 200);
   assert.deepEqual((await watcher.flush()).map(p => p.type), ['ops', 'presentation-outline-changed']);
-  assert.deepEqual((await read()).steps, [original.steps[1], original.steps[2]]);
+  assert.deepEqual((await read()).steps, original.steps.filter(step => step.id !== 'frame'));
   assert.ok((await f.scene()).objects.some(o => o.id === redo.requestId && o.type === 'frame'));
 });
 
@@ -217,7 +217,7 @@ test('an outline failure rolls back the frame, its roots, permits, receipt and n
     sql.exec('DROP TRIGGER fail_pin');
   } finally { sql.close(); }
   await status(cluster(confirmation), 201);
-  assert.equal((await f.read()).steps[0].id, input.requestId);
+  assert.equal((await f.read()).steps.at(-1).id, input.requestId);
 });
 
 async function convert(f, id, target, previousId) {

@@ -1,5 +1,8 @@
 export const frameAppearanceProperties = ['fill', 'stroke', 'strokeWidth', 'linePattern', 'fontSize', 'frameTitleHidden'];
 
+/** Titre d’une zone que l’on crée. Les zones déjà enregistrées sans taille gardent 14. */
+export const newFrameTitle = Object.freeze({ fontSize: 24, fontWeight: 'bold' });
+
 export function frameAppearance(object) {
   return {
     fill: object.fill ?? '#ffffffc9',

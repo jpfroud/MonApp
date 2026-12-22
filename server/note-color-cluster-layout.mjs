@@ -27,8 +27,8 @@ function classifyNotes(notes) {
   const ids = new Set();
   for (const candidate of notes) {
     const note = requireRecord(candidate);
-    if (note.type !== 'sticky' || note.frameParentId != null || note.groupId != null) {
-      throw invalid('Sélectionnez des notes à la racine du tableau et hors des groupes existants.');
+    if (note.type !== 'sticky' || note.groupId != null) {
+      throw invalid('Sélectionnez des notes hors des groupes existants.');
     }
     const { id, x, y, w, h, locked, fill } = boardObjectInput({ id: note.id, type: 'sticky', x: note.x, y: note.y, w: note.w, h: note.h,
       ...(note.locked !== undefined && { locked: note.locked }), fill: note.fill ?? note.color ?? defaultFill });
@@ -37,7 +37,7 @@ function classifyNotes(notes) {
     ids.add(id);
     const key = colorKey(fill);
     if (!byColor.has(key)) byColor.set(key, []);
-    byColor.get(key).push({ id, x, y, w, h });
+    byColor.get(key).push({ id, x, y, w, h, parentId: note.frameParentId ?? null });
   }
   if (byColor.size < 2 || byColor.size > maximumColors) {
     throw invalid(`Sélectionnez des notes de 2 à ${maximumColors} couleurs.`);
@@ -81,7 +81,7 @@ export function planNoteColorClusters(notes, options) {
   for (const { group: { color }, frame, placements: members } of placements) {
     groups.push({ color, frame, noteCount: members.length });
     for (const { note, x, y } of members) {
-      groupedNotes.push({ id: note.id, x, y, parentId: frame.id, color, before: { x: note.x, y: note.y, parentId: null } });
+      groupedNotes.push({ id: note.id, x, y, parentId: frame.id, color, before: { x: note.x, y: note.y, parentId: note.parentId } });
     }
   }
   return { groups, notes: groupedNotes };

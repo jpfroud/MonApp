@@ -1,3 +1,4 @@
+import { newFrameTitle } from './frame-appearance.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, RequestError, requireRecord, requiredText } from './validation.mjs';
 
 export const maximumClusterNotes = 199;
@@ -21,13 +22,13 @@ export function planNoteCluster(notes, options) {
   for (const candidate of notes) {
     const note = requireRecord(candidate);
     if (parentArea) {
-      if (!parentAreaTypes.has(note.type) || note.frameParentId != null || note.groupId != null
+      if (!parentAreaTypes.has(note.type) || note.groupId != null
         || note.fromId || note.toId || Object.hasOwn(note, 'mindMapParentId') || note.rotationActive || note.gridArea
         || note.opacity === 0 || note.w <= 0 || note.h <= 0) {
         throw invalid('Sélectionnez des objets visibles et autonomes ou des cadres libres.');
       }
-    } else if (note.type !== 'sticky' || note.frameParentId != null || note.groupId != null) {
-      throw invalid('Sélectionnez des notes à la racine du tableau et hors des groupes existants.');
+    } else if (note.type !== 'sticky' || note.groupId != null) {
+      throw invalid('Sélectionnez des notes hors des groupes existants.');
     }
     const { id: noteId, x, y, w, h, locked } = boardObjectInput({
       id: note.id, type: note.type, x: note.x, y: note.y, w: note.w, h: note.h,
@@ -36,7 +37,7 @@ export function planNoteCluster(notes, options) {
     if (locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
     if (ids.has(noteId)) throw invalid('Le cadre et les notes doivent avoir des identifiants distincts.');
     ids.add(noteId);
-    positions.push({ id: noteId, x, y, parentId: null });
+    positions.push({ id: noteId, x, y, parentId: note.frameParentId ?? null });
 
     // Notes are rendered as axis-aligned rectangles even when a stored rotation is present.
     left = Math.min(left, x);
@@ -49,6 +50,6 @@ export function planNoteCluster(notes, options) {
   const y = coordinate(top - frameMargin);
   const w = coordinate(right + frameMargin) - x;
   const h = coordinate(bottom + frameMargin) - y;
-  const frame = boardObjectInput({ id, type: 'frame', x, y, w, h, text });
+  const frame = boardObjectInput({ id, type: 'frame', x, y, w, h, text, ...newFrameTitle });
   return { frame, notes: positions };
 }

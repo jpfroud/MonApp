@@ -38,10 +38,10 @@ test('a nested frame and its contents move and undo together while presentation 
       openObject(reader, id, note.id, 'Disposition et position'),
     ]);
     await expect(horizontal(reader)).toBeDisabled();
-    await expect(button(reader, 'Modifier le cadre parent')).toHaveCount(0);
+    await expect(button(reader, 'Modifier la zone parente')).toHaveCount(0);
 
-    await button(page, 'Modifier le cadre parent').click();
-    const chooseParent = page.getByRole('combobox', { name: 'Cadre parent', exact: true });
+    await button(page, 'Modifier la zone parente').click();
+    const chooseParent = page.getByRole('combobox', { name: 'Zone parente', exact: true });
     await expect(chooseParent).toBeFocused();
     await chooseParent.selectOption(outer.id);
     await expect(chooseParent).toHaveCount(0);
@@ -94,7 +94,7 @@ test('canvas dragging nests frames, moves their contents together and allows a C
     socket.on('framesent', ({ payload }) => {
       const message = JSON.parse(payload.toString());
       if (message.type === 'view') view = message.view;
-      if (message.type === 'op' || message.type === 'op-batch') sent.push(message);
+      if (message.type === 'op' || message.type === 'op-batch-area') sent.push(message);
     });
   });
   await page.goto(`/?board=${id}`);
@@ -153,7 +153,7 @@ test('canvas dragging nests frames, moves their contents together and allows a C
   expect(moved.leaf).toMatchObject({ x: nested.leaf.x + dx, y: nested.leaf.y + dy, frameParentId: root.id });
   const parentGesture = sent.slice(beforeParentDrag);
   expect(parentGesture).toHaveLength(1);
-  expect(parentGesture[0].type).toBe('op-batch');
+  expect(parentGesture[0].type).toBe('op-batch-area');
   expect(new Set(parentGesture[0].operations.map(operation => operation.objectId))).toEqual(new Set([root.id, leaf.id]));
 
   const detached = await drag(moved.leaf, leaf, 4);

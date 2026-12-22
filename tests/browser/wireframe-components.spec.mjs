@@ -157,8 +157,8 @@ test('wireframe components are native and a grouped insertion undoes together be
     const readControl = async () => (await snapshot(reader, board.id)).objects.find(object => object.id === control.id);
     await expect.poll(readControl).toMatchObject({ text: caption, x: position[0][1], y: position[1][1] });
     if ((await readControl()).frameParentId !== phone.id) {
-      await button(properties(page), 'Modifier le cadre parent').click();
-      await properties(page).getByRole('combobox', { name: 'Cadre parent', exact: true }).selectOption(phone.id);
+      await button(properties(page), 'Modifier la zone parente').click();
+      await properties(page).getByRole('combobox', { name: 'Zone parente', exact: true }).selectOption(phone.id);
     }
     await properties(page).getByRole('combobox', { name: 'Écran cible du prototype', exact: true }).selectOption(destination.id);
     await expect.poll(readControl).toMatchObject({ frameParentId: phone.id, prototypeTargetId: destination.id });
