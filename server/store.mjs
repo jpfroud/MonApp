@@ -96,6 +96,7 @@ import { cardDependencyRejection, cardDependencySchema, createCardDependencies, 
 import { cardMirrorRejection, cardMirrorSchema, createCardMirrors, isCardMirrorRejection, validateCardMirrorArchive } from './card-mirrors.mjs';
 import { commentFollowSchema, createCommentFollows } from './comment-follows.mjs';
 import { changedComment, commentRevisionSchema, deletedComment } from './comment-revisions.mjs';
+import { createContentLibrary } from './content-library.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
@@ -4156,6 +4157,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
+  // Garder un contenu demande le droit de le copier, comme le presse-papiers : tout rôle, sauf si la classification réserve la copie.
+  function requireLibraryCopy(boardId, userId, principal) {
+    const board = requireBoardWithSso(boardId, userId, undefined, principal);
+    if (replicationRestricted(board)) {
+      throw new RequestError(403, 'board_replication_restricted', 'La classification réserve la copie de contenu au propriétaire du tableau.');
+    }
+    return { organizationId: board.organization_id ?? null };
+  }
+
   function requireReplication(board) {
     if (replicationRestricted(board)) {
       throw new RequestError(403, 'board_replication_restricted', 'La classification réserve l’accès aux fichiers au propriétaire du tableau.');
@@ -5761,6 +5771,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.close();
     },
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
+    contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso }),
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight,
     directoryGroups(organizationId, userId, cursor, principal) {
       return transaction(() => {

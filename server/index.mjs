@@ -40,6 +40,7 @@ import { syncedTablePresentationInput } from './board-synced-table-presentations
 import { resolveSyncedCellLink, syncedCellLinkInput, syncedCopyInput, syncedCopyNavigationCursor, syncedTableEditBodyLimit, syncedTableEditInput } from './board-synced-copies.mjs';
 import { createBoardVersionCaptureExecutor } from './board-version-capture.mjs';
 import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
+import { answerContentLibrary, isContentLibraryPath } from './content-library-http.mjs';
 import { deletedObjectRestoreInput, historyFilter } from './deleted-objects.mjs';
 import { createObjectActivityRateLimit, objectActivityQuery } from './object-activity.mjs';
 import { documentSuggestionBodyLimit, documentSuggestionInput } from './document-suggestions.mjs';
@@ -973,6 +974,10 @@ export function createMonAppServer({
       if (method === 'GET') return json(response, 200, store.accountColorPalette.read(user.id, hash));
       const input = await readJson(request, false, 1024);
       return json(response, 200, store.accountColorPalette.replace(user.id, hash, input));
+    }
+    if (isContentLibraryPath(path)) {
+      return answerContentLibrary({ request, response, url, user, hash, library: store.contentLibrary, json, readJson, segment,
+        principal: organizationMemberPrincipal(request, user, hash, { requireAccountPin: true }) });
     }
     if (path === '/api/auth/sessions' && method === 'GET') {
       return json(response, 200, store.sessions(user.id, hash, sessionQuery(url.searchParams)));

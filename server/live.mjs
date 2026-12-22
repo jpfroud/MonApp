@@ -187,6 +187,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       stickyTagBatches: true,
       stickyAppearanceBatches: true,
       connectorAttachmentActions: true, diagramMoves: true, documentMerges: true,
+      contentLibrary: true,
       imageCropActions: true,
       ...(client.pictogramColorPrincipal && { pictogramColors: true }),
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
