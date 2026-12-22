@@ -14,8 +14,8 @@ function invitationLink(token: string) {
 }
 
 /** Inviter dans l’espace : créer un lien, puis le copier. */
-export default function InviteDialog({ organization, accountId, restoreFocus, created, close }: {
-  organization: Organization; accountId: string; restoreFocus?: HTMLElement | null; created?: () => void; close: () => void;
+export default function InviteDialog({ organization, accountId, restoreFocus, close }: {
+  organization: Organization; accountId: string; restoreFocus?: HTMLElement | null; close: () => void;
 }) {
   const action = useAction();
   const [invitation, setInvitation] = useState<Invitation | null>(null);
@@ -51,7 +51,7 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cr
     <div className="dialog-actions">
       <button ref={create} type="button" className={`button ${invitation ? 'button-secondary' : 'button-primary'}`} disabled={action.busy} onClick={() => void action.run(
         signal => request<Invitation>(`${organizationsPath}/${encodeURIComponent(organization.id)}/invites`, signal, 'POST', {}, { 'X-MonApp-Account': accountId }),
-        result => { setInvitation(result); setCopyStatus(''); created?.(); },
+        result => { setInvitation(result); setCopyStatus(''); },
       )}>{invitation ? 'Créer un autre lien' : 'Créer un lien d’invitation'}</button>
       {invitation && <button ref={copy} type="button" className="button button-primary" onClick={() => void copyLink()}>Copier le lien</button>}
     </div>

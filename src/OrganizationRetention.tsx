@@ -193,7 +193,7 @@ function RetentionContent({ path, request, onVerifyIdentity }: Props) {
     {needsProof && onVerifyIdentity && <button className="button button-secondary workspace-fit" type="button"
       onClick={event => onVerifyIdentity(event.currentTarget)}>Vérifier mon identité</button>}
     {page && <div className="organization-retention-inventory" aria-busy={activity !== null}>
-      <h4 ref={heading} tabIndex={-1}>Tableaux à conserver</h4>
+      <h3 ref={heading} tabIndex={-1}>Tableaux à conserver</h3>
       {!page.boards.length && <p className="workspace-help">Aucune archive ni tableau sous gel.</p>}
       {!!page.boards.length && <ul ref={inventory} role="list" aria-label="Archives et tableaux sous gel">
         {page.boards.map(board => {

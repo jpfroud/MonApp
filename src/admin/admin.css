@@ -6,7 +6,7 @@
 .admin-block { display: grid; min-width: 0; gap: 10px; padding: 20px 22px 22px; border: 1px solid var(--home-line); border-radius: 14px; background: #fff; }
 .admin-block > h2 { font-size: 16.5px; letter-spacing: -.02em; }
 .admin-block > h2:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 4px; border-radius: 3px; }
-.admin-block h4 { margin: 0; font-size: 14px; }
+.admin-block h3 { margin: 0; font-size: 14px; }
 .admin-block .workspace-details-content { margin-top: 0; }
 .admin-block .workspace-details { background: #fafbfc; }
 .admin-block .workspace-help, .admin-block .workspace-error { font-size: 13.5px; line-height: 1.5; }

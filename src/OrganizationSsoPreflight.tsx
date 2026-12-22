@@ -110,14 +110,14 @@ export default function OrganizationSsoPreflight({ path, request, onVerifyIdenti
           <div><dt>Installation</dt><dd>{installationLabels[report.installation.status]}</dd></div>
           <div><dt>Retour arrière</dt><dd>{rollbackLabels[report.rollback.status]}</dd></div>
         </dl>
-        <h4>Accès concernés</h4>
+        <h3>Accès concernés</h3>
         <dl className="workspace-sso-facts">
           {countKeys.map(key => <div key={key}><dt>{countLabels[key]}</dt><dd>{report.scope[key]}</dd></div>)}
           <div><dt>Liens invités des tableaux</dt><dd>Réservés aux tableaux personnels</dd></div>
           <div><dt>Service SCIM</dt><dd>{scimLabels[report.scope.scimService]}</dd></div>
         </dl>
         {report.blockers.length > 0 && <>
-          <h4>Étapes à préparer</h4>
+          <h3>Étapes à préparer</h3>
           <ul className="workspace-help workspace-sso-steps">
             {report.blockers.map(code => <li key={code}>{blockerLabels[code]}</li>)}
           </ul>

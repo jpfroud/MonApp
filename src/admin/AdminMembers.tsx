@@ -35,7 +35,7 @@ const order: Record<SortKey, (a: AdminMember, b: AdminMember) => number> = {
   boards: (a, b) => (a.boards?.active ?? 0) - (b.boards?.active ?? 0),
   status: (a, b) => Number(a.suspended ?? false) - Number(b.suspended ?? false),
 };
-const people = (count: number) => `${count} ${count === 1 ? 'membre' : 'membres'}`;
+const people = (count: number) => `${count} ${count < 2 ? 'membre' : 'membres'}`;
 
 function hasRole(member: AdminMember, filter: RoleFilter) {
   if (filter === 'all') return true;

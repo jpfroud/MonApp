@@ -18,7 +18,7 @@ export async function request<T>(path: string, signal: AbortSignal, method = 'GE
   if (!response.ok || (response.status !== 204 && !data)) {
     const code = data !== null && typeof data === 'object' && 'code' in data && typeof data.code === 'string' ? data.code : undefined;
     throw new ApiError(response.status, response.status < 500 && !response.ok
-      ? getApiError(data, 'Cette action est indisponible.') : 'Le service des salons est indisponible.', code);
+      ? getApiError(data, 'Cette action est indisponible.') : 'Le service est indisponible pour le moment.', code);
   }
   return data as T;
 }
