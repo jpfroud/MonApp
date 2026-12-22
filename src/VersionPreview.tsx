@@ -3,6 +3,7 @@ import type { BoardCellTextFormat, BoardLabelTextFormat } from '../server/board-
 import type { TableFieldArchive } from '../server/table-field-data.mjs';
 import { isBoardBackground, type BoardBackground } from './board-background';
 import { defaultBrushPresets } from './brush-settings';
+import type { TagColors } from './board-tags';
 import type BoardCanvas from './Canvas';
 import type { ApiRequest, BoardObject, BoardVersion, CameraCommand, Presence } from './model';
 import { fieldKindLabels, parseTableText } from './table';
@@ -199,12 +200,14 @@ interface CommonProps extends PreviewIdentity {
   Canvas: typeof BoardCanvas;
   describe: (object: BoardObject) => string;
   versionEmbeds?: boolean;
+  /** Couleurs actuelles des étiquettes : une version ne garde que leurs noms. */
+  tagColors?: TagColors;
 }
 
 type Props = CommonProps & ({ versionId: string; onRestore: () => void; comparison: VersionComparisonAccess; replayId?: never }
   | { replayId: string; versionId?: never; onRestore?: never; comparison?: never });
 
-function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, request, describe, onRestore, versionEmbeds, comparison }: Props) {
+function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, request, describe, onRestore, versionEmbeds, comparison, tagColors }: Props) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState('');
   const [checkError, setCheckError] = useState(false);
@@ -429,7 +432,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
       <div className="version-preview-canvas" role="region" aria-label="Canevas de la version">
         <Canvas objects={objects} selectedIds={selected} tool="hand" peers={peers} canEdit={false} brushPresets={defaultBrushPresets}
           onSelection={setSelected} onToolChange={idle} onOperation={idle} onPresence={idle} cameraCommand={camera} showCursors={false}
-          background={background} richTextFormats={richTextFormats} onManualNavigate={playback?.playing ? pause : undefined}/>
+          background={background} richTextFormats={richTextFormats} tagColors={tagColors} onManualNavigate={playback?.playing ? pause : undefined}/>
       </div>
       <section className="version-preview-outline" aria-label="Objets de la version">
         <label>Rechercher dans la version<input type="search" value={query} onChange={event => setQuery(event.currentTarget.value)}/></label>

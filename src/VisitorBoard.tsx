@@ -12,6 +12,7 @@ import { gridColorName } from './color-grid';
 import { VisitorColorPalette } from './SelectionColorSwatches';
 import VisitorConnectorPicker from './VisitorConnectorPicker';
 import VisitorConnectorStyleActions from './VisitorConnectorStyleActions';
+import { readTagColors } from './board-tags';
 import StickyTags from './StickyTags';
 import { stickyTagKey } from './sticky-tags';
 import { stickyBorderInk, type StickyFormat } from './sticky-appearance';
@@ -449,6 +450,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const textFormats = snapshot?.textFormats;
   const richTextFormats = useMemo(() => textFormats?.length
     ? new Map(textFormats.map(({ objectId, format }) => [objectId, format])) : undefined, [textFormats]);
+  const tagColors = useMemo(() => readTagColors(snapshot?.tagColors), [snapshot]);
   const openedObject = snapshot && readTarget && snapshot.board.id === readTarget.boardId && snapshot.linkId === readTarget.linkId
     ? findReadable(withoutCovered(snapshot.objects, covered.hidden), readTarget.id) : undefined;
   const commentRead = useRef({ connection, snapshotRead });
@@ -962,7 +964,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         </div><a href="/" className="button button-secondary">Mes tableaux</a>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void leave()}>Fermer la visite</button></header>
       <main ref={canvasArea} aria-label={`Tableau ${snapshot.board.name}`} onKeyDown={onCanvasShortcut}>
-        <Canvas objects={visibleObjects} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} background={snapshot.board.background}
+        <Canvas objects={visibleObjects} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} background={snapshot.board.background} tagColors={tagColors}
           richTextFormats={richTextFormats} richTextScope={richTextScope} richTextLists={Boolean(richTextScope)}
           beginRichText={notes.beginRichText}
           appendSticky={snapshot.contribution?.noteRichText && !commentTarget && !openedObject

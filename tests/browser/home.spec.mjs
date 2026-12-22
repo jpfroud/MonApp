@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test';
 import { chooseLibraryImport, openBoardMenu, registerByApi } from './support.mjs';
 import { chooseAccountCommand, chooseOrganization, openRoom, showHome } from './home-support.mjs';
 
+// Sous WebKit, `route` ne voit pas les demandes d’une page suivie par le service worker.
+test.use({ serviceWorkers: 'block' });
+
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const card = (page, name) => page.locator('.board-card').filter({ has: page.getByText(name, { exact: true }) });
 const create = async (page, path, data) => {

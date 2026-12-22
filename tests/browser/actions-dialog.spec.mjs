@@ -11,7 +11,8 @@ test('les actions et les raccourcis se lisent par catégorie, dans l’ordre des
   await page.keyboard.press('Control+/');
   const actions = page.getByRole('dialog', { name: 'Actions', exact: true });
   const categories = ['Outils', 'Ajouter', 'Organiser', 'Tableau', 'Affichage', 'Collaborer', 'Exporter'];
-  const shown = await actions.getByRole('heading', { level: 3 }).allTextContents();
+  // Lu dans la page : `allTextContents` garde ces titres, et Firefox piloté par Playwright s’arrête quand la recherche les retire.
+  const shown = await actions.evaluate(dialog => [...dialog.querySelectorAll('h3')].map(title => title.textContent));
   expect(shown.filter(name => categories.includes(name))).toEqual(categories);
   expect(new Set(shown).size).toBe(shown.length);
   await page.screenshot({ path: test.info().outputPath('actions.png') });

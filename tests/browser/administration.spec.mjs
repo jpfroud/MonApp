@@ -81,8 +81,17 @@ test('each administration section has its address, keeps drafts and answers the 
     await openAdminSection(page, 'Membres');
     await expect(memberRows(page)).toHaveCount(3);
     await expect(level).toBeHidden();
+    // « Précédent » ferme la boîte avec sa rubrique : cachée mais ouverte, elle bloquerait toute la page.
+    await button(page, 'Modifier les accès de Lina Moreau').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
     await page.goBack();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
     await expect(level).toHaveValue('Ouvert à tous');
+    await openAdminSection(page, 'Membres');
+    await button(page, 'Inviter').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.goBack();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
     await page.goBack();
     await expect(heading(page, 'Vue d’ensemble')).toBeVisible();
     await page.goBack();
@@ -240,10 +249,18 @@ test('the administration works on a phone, with the keyboard, and passes accessi
       await fits();
       await accessible(name);
     }
-    // Entre bureau et téléphone, la table garde ses colonnes : elle ne doit pas pousser la page.
+    // Des salons aux noms longs : la table garde ses colonnes sans pousser la page, puis passe à deux colonnes.
+    for (const name of ['Accompagnement des équipes de terrain', 'Observatoire des usages et des pratiques', 'Programme de transformation numérique']) {
+      const { space } = await json(await page.request.post(`${s.path}/spaces`, { data: { name } }), 201);
+      await json(await page.request.put(`/api/spaces/${space.id}/members/${s.people.lina.id}`, { data: { role: 'commenter' } }));
+    }
+    await openLoadedSection(page, 'Membres');
+    await page.reload();
+    await page.setViewportSize({ width: 1240, height: 844 });
+    await expect(memberRow(page, 'Lina Moreau')).toContainText('Observatoire des usages');
     for (const width of [1240, 1100, 900]) {
       await page.setViewportSize({ width, height: 844 });
-      await openLoadedSection(page, 'Membres');
+      await expect(members(page).getByRole('columnheader')).toHaveCount(width < 1240 ? 2 : 6);
       await fits();
     }
 
@@ -262,7 +279,7 @@ test('the administration works on a phone, with the keyboard, and passes accessi
     await expect(memberRow(page, 'Malo Lefèvre')).toContainText(/Membre · Éditeur\s\(1\)/u);
     await page.getByRole('combobox', { name: 'Trier par', exact: true }).selectOption({ label: 'Tableaux possédés' });
     await expect(memberNames(page).last()).toHaveText('Malo Lefèvre');
-    await button(page, 'Trier en ordre décroissant').click();
+    await button(page, 'Trier en ordre décroissant').press('Enter');
     await expect(memberNames(page).first()).toHaveText('Malo Lefèvre');
     await expect(button(page, 'Trier en ordre croissant')).toBeFocused();
 
@@ -368,15 +385,32 @@ test.describe('server answers', () => {
       await expect(spaceButton(page)).toHaveCount(0);
       arrival.resolve();
       await expect(memberRows(page)).toHaveCount(3);
+      await openLoadedSection(page, 'Journal d’audit');
+      await openLoadedSection(page, 'Membres');
 
       listed = false;
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      const focus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await focus();
       const refusal = page.getByRole('alert').filter({ hasText: 'Cet espace n’est pas accessible avec cette session.' });
       await expect(refusal).toBeVisible();
       await expect(members(page)).toHaveCount(0);
       expect(new URL(page.url()).hash).toBe('');
       await button(refusal, 'Vérifier mon identité').click();
       await expect(page.getByRole('dialog')).toContainText('identité');
+      await page.keyboard.press('Escape');
+
+      // « Précédent » ne ramène pas dans l’espace refusé, et le message part quand l’espace revient.
+      const reads = [];
+      page.on('request', request => { if (request.url().includes(`${s.path}/`)) reads.push(request.url()); });
+      await page.goBack();
+      await expect.poll(() => new URL(page.url()).hash).toBe('');
+      await expect(refusal).toBeVisible();
+      expect(reads).toEqual([]);
+      listed = true;
+      await focus();
+      await expect(refusal).toHaveCount(0);
+      await manageOrganization(page, s.organization.id);
+      await expect(page.getByRole('list', { name: 'Chiffres de l’espace', exact: true })).toBeVisible();
     } finally {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       await s.close();
@@ -389,8 +423,8 @@ test.describe('server answers', () => {
     try {
       const visitors = { mode: 'closed', version: 1, available: true, contributionAvailable: true, allowedLabelIds: [], labels: [{ id: 'interne', name: 'Interne' }] };
       const audience = { enabled: false, version: 1, available: true };
-      let down = false;
-      await page.route(url => /\/(?:visitor-link|activity-audience)-policy$/u.test(url.pathname), route => down ? route.fulfill({ status: 503, json: {} })
+      let down = 0;
+      await page.route(url => /\/(?:visitor-link|activity-audience)-policy$/u.test(url.pathname), route => down ? route.fulfill({ status: down, json: {} })
         : route.fulfill({ json: { policy: route.request().url().endsWith('/visitor-link-policy') ? visitors : audience } }));
       await page.goto(`/#administration=${s.organization.id}&rubrique=partage`);
       const mode = page.getByRole('combobox', { name: 'Accès par lien visiteur' });
@@ -420,17 +454,37 @@ test.describe('server answers', () => {
       await expect(changed).toHaveCount(1);
       await expect(activity).toBeChecked();
 
-      down = true;
+      down = 503;
       await comeBack();
       await expect(page.getByRole('alert')).toHaveCount(2);
       await expect(mode).toHaveValue('contribute');
-      down = false;
+      down = 0;
       await button(page, 'Relire la politique').click();
       await expect(page.getByRole('alert')).toHaveCount(1);
+
+      // Un droit retiré ne laisse aucun réglage à l’écran, à la différence d’une panne.
+      down = 403;
+      await openLoadedSection(page, 'Membres');
+      await openAdminSection(page, 'Partage et visiteurs');
+      await expect(page.getByRole('alert')).toHaveCount(2);
+      await expect(mode).toHaveCount(0);
+      await expect(activity).toHaveCount(0);
     } finally {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       await s.close();
     }
+  });
+
+  test('an unreadable neighbour space does not hide that this one has no room yet', async ({ page }) => {
+    await registerByApi(page, 'Camille Martin');
+    const create = async name => (await json(await page.request.post('/api/organizations', { data: { name } }), 201)).organization;
+    const [empty, neighbour] = [await create('Atelier neuf'), await create('Voisin')];
+    await page.route(`**/api/organizations/${neighbour.id}/spaces`, route => route.fulfill({ status: 503, json: {} }));
+    await page.goto(`/#administration=${empty.id}&rubrique=membres`);
+    await button(page, 'Modifier les accès de Camille Martin').click();
+    const access = page.getByRole('dialog', { name: 'Accès de Camille Martin', exact: true });
+    await expect(access).toContainText('Cet espace n’a pas encore de salon.');
+    await expect(access.getByRole('alert')).toHaveCount(0);
   });
 
   test('several room changes stop at a refusal, keep what is done and finish on a second try', async ({ page, browser, baseURL }) => {
@@ -449,6 +503,8 @@ test.describe('server answers', () => {
       await button(access, 'Enregistrer les accès').dblclick();
       await expect(access.getByRole('alert')).toContainText(/Salon «\sRecherche\s»\s: Le service est indisponible/u);
       expect(writes).toEqual([s.produit.id, s.recherche.id]);
+      // La relecture a montré ce qui est déjà enregistré : seul le reste repart.
+      await expect(memberRow(page, 'Lina Moreau')).toContainText(/Commentateur\s\(1\)/u);
       refusing = false;
       await expect(button(access, 'Enregistrer les accès')).toBeEnabled();
       await button(access, 'Enregistrer les accès').click();
@@ -471,8 +527,28 @@ test('nothing of an account stays on screen or in the address after it leaves', 
     await button(page, 'Créer un lien d’invitation').click();
     await expect(page.getByLabel('Lien d’invitation à usage unique')).toHaveValue(/#organization-invite=/u);
     await registerByApi(page, 'Robin Petit');
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const focus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await focus();
     await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Tout ce qui montre des données du compte se ferme de même. Chaque étape repart du compte arrivé à la précédente.
+    const account = () => button(page, 'Mon compte').click();
+    for (const [name, open, content = '', shown = page.getByRole('dialog', { name, exact: true })] of [
+      ['Tableaux archivés', () => button(page, 'Tableaux archivés').click(), 'Ancien projet'],
+      ['Sessions du compte', async () => { await account(); await page.getByRole('menuitem', { name: 'Gérer mes sessions', exact: true }).click(); }],
+      ['Activité', () => button(page, 'Activité').click()],
+      ['Mon compte', account, '@example.test', page.locator('.home-account-card')],
+    ]) await test.step(name, async () => {
+      const { board } = await json(await page.request.post('/api/boards', { data: { name: 'Ancien projet' } }), 201);
+      await json(await page.request.delete(`/api/boards/${board.id}`));
+      await page.goto('about:blank');
+      await page.goto('/');
+      await open();
+      await expect(shown).toContainText(content);
+      await registerByApi(page, 'Noa Garnier');
+      await focus();
+      await expect(shown).toHaveCount(0);
+    });
 
     const { organization } = await json(await page.request.post('/api/organizations', { data: { name: 'Atelier Robin' } }), 201);
     await page.goto('about:blank');

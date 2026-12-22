@@ -576,9 +576,10 @@ test('a reader link never sends the content of a hidden step, and sends it again
   const owner = await f.account('Lou');
   const own = { cookie: owner.cookie, account: owner.id, headers: { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' } };
   const area = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 600, h: 400, text: 'Budget réservé' };
-  const note = { id: randomUUID(), type: 'sticky', x: 40, y: 80, w: 160, h: 120, text: 'Montant réservé', frameParentId: area.id };
+  const stickyTags = [{ label: 'Chiffre réservé', color: '#d9413b' }];
+  const note = { id: randomUUID(), type: 'sticky', x: 40, y: 80, w: 160, h: 120, text: 'Montant réservé', frameParentId: area.id, tags: [stickyTags[0].label] };
   const open = { id: randomUUID(), type: 'sticky', x: 800, y: 0, w: 160, h: 120, text: 'Contexte' };
-  const imported = await f.call('/api/boards/import', { ...own, method: 'POST', body: { name: 'Revue', objects: [area, note, open] } });
+  const imported = await f.call('/api/boards/import', { ...own, method: 'POST', body: { name: 'Revue', objects: [area, note, open], stickyTags } });
   const path = `/api/boards/${imported.data.board.id}`;
   const scene = (await f.call(path, own)).data;
   const outline = `${path}/presentation-outline`;
@@ -590,14 +591,15 @@ test('a reader link never sends the content of a hidden step, and sends it again
   const { token } = (await issue(f, imported.data.board.id, owner)).data;
   const guest = { cookie: (await redeem(f, token)).cookie };
   const before = (await f.call(visitorBoard, guest)).data;
-  assert.equal(JSON.stringify(before).includes('réservé'), true);
+  assert.equal(JSON.stringify(before).includes('Montant réservé'), true);
+  assert.deepEqual(before.tagColors, stickyTags);
   const cover = action => f.call(`${outline}/covers`, { ...own, method: 'PATCH', body: { action, objectId: area.id, generation, draftScope: scene.draftScope } });
   assert.equal((await cover('hide')).status, 200);
   // La copie déjà lue n’est plus dite à jour : la page du lecteur se vide de ce qui vient d’être masqué.
   const hidden = (await f.call(`${visitorBoard}?version=${before.version}`, guest)).data;
   assert.equal(JSON.stringify(hidden).includes('réservé'), false);
   assert.deepEqual(hidden.objects.map(({ id, type, text }) => [id, type, text]), [[area.id, 'frame', 'Étape masquée'], [open.id, 'sticky', 'Contexte']]);
-  assert.equal(Object.hasOwn(hidden, 'outlineCovers'), false);
+  for (const field of ['outlineCovers', 'tagColors']) assert.equal(Object.hasOwn(hidden, field), false, field);
   assert.equal((await cover('reveal')).status, 200);
   assert.deepEqual((await f.call(visitorBoard, guest)).data.objects, before.objects);
 });

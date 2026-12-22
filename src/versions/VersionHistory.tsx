@@ -4,6 +4,7 @@ import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { isBoardBackground, type BoardBackground } from '../board-background';
 import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
 import NavigationBar from '../board-shell/NavigationBar';
+import type { TagColors } from '../board-tags';
 import { defaultBrushPresets } from '../brush-settings';
 import type BoardCanvas from '../Canvas';
 import { errorText } from '../error-text';
@@ -28,6 +29,8 @@ interface Props {
   request: ApiRequest;
   /** Tableau d’aujourd’hui : dernière position de la frise, et cadrage de départ. */
   live: { objects: BoardObject[]; background: BoardBackground | undefined; textFormats?: ReadonlyMap<string, BoardLabelTextFormat>; view: BoardView };
+  /** Une version garde le nom de ses étiquettes ; leur couleur est celle d’aujourd’hui. */
+  tagColors?: TagColors;
   /** Change quand le serveur annonce une nouvelle liste de versions. */
   refresh: number;
   canRecover: boolean;
@@ -43,7 +46,7 @@ const momentarily = 'La version est momentanément indisponible.';
 const unavailable = (error: unknown) => error !== null && typeof error === 'object' && 'status' in error && error.status === 404;
 
 /** Historique plein écran : une frise en bas, la version choisie en lecture seule, et de quoi en reprendre des objets. */
-export default function VersionHistory({ Canvas, boardId, accountId, request, live, refresh, canRecover, onRecover, onClose, restoreFocus,
+export default function VersionHistory({ Canvas, boardId, accountId, request, live, tagColors, refresh, canRecover, onRecover, onClose, restoreFocus,
   renderSave, renderCopy, renderDetails }: Props) {
   const root = useRef<HTMLDialogElement>(null);
   const slider = useRef<HTMLInputElement>(null);
@@ -222,7 +225,7 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
     <div className="version-history-canvas" role="region" aria-label="Canevas de la version" aria-busy={Boolean(current && !loaded && !contentError)}>
       <Canvas objects={current && contentError ? [] : scene?.objects ?? live.objects} selectedIds={selected} tool={tool} peers={peers} canEdit={false} brushPresets={defaultBrushPresets}
         onSelection={current && loaded ? setSelected : idle} onToolChange={setTool} onOperation={idle} onPresence={idle} cameraCommand={camera} onZoomChange={setZoom} showCursors={false}
-        background={background} richTextFormats={scene ? formats : live.textFormats}/>
+        background={background} richTextFormats={scene ? formats : live.textFormats} tagColors={tagColors}/>
       {contentError ? <p className="version-history-message" role="alert">{contentError} <button type="button" className="text-button" onClick={() => {
         setContentError('');
         setAttempt(value => value + 1);
