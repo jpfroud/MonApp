@@ -35,7 +35,7 @@ test('a reader hears the kind counts and selected text within the active canvas 
     const announcement = reader.getByTestId('canvas-object-announcement');
     await expect(announcement).toHaveAttribute('aria-live', 'polite');
     await canvas.press('Alt+KeyI');
-    await expect(announcement).toHaveText('3 objets accessibles dans cette vue. Cadre (1), Note (1) et Texte (1).');
+    await expect(announcement).toHaveText('3 objets accessibles dans cette vue. Note (1), Texte (1) et Zone (1).');
     await canvas.press('Alt+KeyC');
     await expect(announcement).toHaveText('Aucun objet accessible sélectionné.');
     await canvas.press('Alt+Home');
