@@ -1,6 +1,6 @@
 # Lot 20 · Gestes directs
 
-**But.** Écrire, poser et dessiner sans étape de trop, comme dans Mural. Quatre écarts vus à l’écran par l’audit du 22 décembre 2026, livrés un par un dans cet ordre.
+**But.** Écrire, poser et dessiner sans étape de trop, comme dans Mural. Quatre écarts vus à l’écran par l’audit du 22 décembre 2026, livrés un par un dans cet ordre, puis trois ajouts du même audit : tableau neuf vide, curseur là où l’on clique, Tab après une note déjà écrite.
 
 **Zone du lot.** Clavier sur le canevas, glisser depuis la barre de gauche, barre du bas sur téléphone. Le reste appartient aux autres lots.
 
@@ -12,15 +12,17 @@ Pages de `https://support.mural.co/en/articles/` et du blog, lues le 22 décembr
 |---|---|---|
 | Écrire dans une forme | `working-with-shapes`, 23 février 2026 | « You can immediately add text inside a shape — just click it and start typing. » |
 | Écrire dans un texte | `add-text-to-your-canvas`, 9 juin 2026 | « To add text to your paragraph or heading, simply click the object and start typing. » |
-| Annuler la frappe | [notes de version](https://www.mural.co/blog/product-release-notes-2025), 16 septembre 2025 | « Typing in a selected object no longer blocks undo from returning to its original state. » |
+| Annuler la frappe | [notes de version](https://www.mural.co/blog/product-release-notes-2025), septembre 2025 | « Typing in a selected object no longer blocks undo from returning to its original state. » |
 | Raccourcis d’une lettre | « Keyboard shortcuts (Windows) », 30 septembre 2026 | Seulement `D`, et `H`, `X`, `Z`, `C` maintenus |
-| `+` et `-` | notes de version, 31 décembre 2025 | « Pressing “+” or “–” now zooms in and out even without CMD/CTRL. And if you have something selected on the canvas, zooming will now center on that selection » |
-| Placer le curseur | notes de version, 22 juillet 2025 | « 1 click: Place the cursor exactly where you click. 2 clicks: Select a word. 3 clicks: Select all the text » |
+| `+` et `-` | notes de version, décembre 2025 | « Pressing “+” or “–” now zooms in and out even without CMD/CTRL. And if you have something selected on the canvas, zooming will now center on that selection » |
+| Placer le curseur | notes de version, juillet 2025 | « 1 click: Place the cursor exactly where you click. 2 clicks: Select a word. 3 clicks: Select all the text » |
+| Enchaîner les post-its | `add-a-sticky-note`, 30 mai 2024 | « You can also double-click on an existing sticky note and hit the Tab key on your keyboard to add as many sticky notes as you want in a row. » |
+| Tab dans une liste | `Update-text-formatting`, 9 juin 2026 | « To create a nested list, press Tab. » |
 | Nommer une zone neuve | `create-a-new-area`, 8 août 2023 | « Click or drag and drop a Freeform area or a Grid area onto your canvas. » puis « Type a name for the area. » |
 | Renommer une zone | `Customize-an-area`, 12 mai 2026 | « To rename an area, double-click the title and enter a new name. » |
 | Écrire dans un tableau | `Add-content-to-your-table`, 19 novembre 2025 | « Just click or double-click on a cell and start typing! » |
 | Poser un tableau | `Add-a-table`, 22 octobre 2026 | « Click and drag the table onto your canvas. » « Quickly add a customized table directly to your canvas. » Rien sur le contenu d’un tableau neuf ni sur sa première cellule |
-| Glisser depuis la barre | notes de version, 28 mai 2025 | « You can now add content to your mural faster by dragging objects directly from the left visual thinking tool bar. » « Give it a try: add a sticky note from the tool bar, then drag another one out! » « This quick-add method remembers your last-used object. » |
+| Glisser depuis la barre | notes de version, mai 2025 | « You can now add content to your mural faster by dragging objects directly from the left visual thinking tool bar. » « Give it a try: add a sticky note from the tool bar, then drag another one out! » « This quick-add method remembers your last-used object. » |
 | Post-it au téléphone | `Using-Mural-on-a-mobile-device`, 7 février 2025 | « simply tap the sticky note icon at the bottom of the screen. » « The screen zooms in on the newly added sticky note and opens your keyboard. Tap away to add your thoughts! » |
 | Dessin au téléphone | même page | « Tap the pencil icon in the bottom right corner of the screen. » « Tap Done when you’re done drawing. » |
 | Photo au téléphone | même page | « Tap the camera icon in the bottom right corner of the screen. » « Tap Photo Library to select from existing photos. (Or, tap Take Photo to open your phone’s camera.) » |
@@ -54,12 +56,20 @@ La [référence](../reference-mural.md) dit la même chose : section 2 (« On cl
 
 **4. Téléphone, 390 px.** Toucher « Post-it » ajoute la note, zoome dessus et ouvre le clavier. Dessin et photo sont dans la barre du bas, sans passer par « … ». Les couleurs restent accessibles.
 
+**5. Curseur là où l’on clique.** À la souris, le premier clic choisit l’objet. Le suivant, sur une ligne de texte, y place le curseur. Deux clics prennent le mot, trois tout le texte. Vaut pour une note, un texte, un rectangle ou une ellipse, même tournés. Glisser par le texte déplace toujours l’objet. Verrou, lecture seule, objet privé d’une autre personne : rien ne s’ouvre.
+
+**6. Tab.** Dans une note qui a du texte, Tab l’enregistre et ouvre la suivante, du même style, où que soit le curseur et même si un mot est choisi. Une note vide n’en ajoute pas. Une liste garde Tab pour ses niveaux. Échap puis Tab entre dans la barre de la note.
+
 ## Plan court
 
 1. `src/typing/use-typing-field.ts` : un champ discret prend le curseur quand la souris sélectionne un objet inscriptible. Sans lui, les touches mortes et la saisie composée sont perdues : le canevas n’est pas un champ de texte. Ce champ est l’éditeur lui-même, invisible tant que rien n’est tapé. Branchement dans `Canvas.tsx`, aucun changement dans les commandes envoyées.
 2. Ouvrir le titre ou la première cellule par le chemin existant (`nodeToEdit`, `openNewTable`).
 3. Réutiliser `usePlacementDrag` et `PlacementPreview` sur les boutons de `BoardToolbar` ; ce que pose chaque outil est décrit dans `src/board-shell/quick-place.tsx`.
 4. Barre du téléphone : pose directe de la note (`writeSticky`, `src/typing/use-close-up.ts`), crayon et photo visibles.
+
+5. `src/typing/clicked-text.ts` : passage visé par un, deux ou trois clics. `Canvas.tsx` lui donne la position dans le texte peint.
+6. Tab : une condition en moins dans l’éditeur.
+7. Fenêtre « Raccourcis clavier » : la frappe directe, Tab, Échap et le zoom y figurent.
 
 Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 px, commit local.
 
@@ -69,10 +79,15 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 
 | Choix | Autres options | Raison | Retour en arrière |
 |---|---|---|---|
-| La frappe complète le texte, curseur à la fin | Remplacer tout le texte | L’aide dit « add text ». Une touche par erreur ne détruit rien | `beginEditing(objet, true)` dans `Canvas.tsx` : sélectionner au lieu de placer le curseur |
+| La frappe complète le texte, curseur à la fin | Remplacer tout le texte | L’aide dit « add text ». Une touche par erreur ne détruit rien | `beginEditing(objet, { typed: true })` dans `Canvas.tsx` : sélectionner au lieu de placer le curseur |
 | Avec un objet inscriptible, chiffres et signes (`0 ? / , =`) s’écrivent aussi ; `+` et `-` gardent le zoom | Garder tous ces raccourcis, ou tout écrire | Une note commence souvent par un chiffre. L’aide dit que `+` et `-` zooment même avec un objet sélectionné. Zoomer autour de lui revient au lot 29 | `isTypedKey` dans `src/typing/typed-keys.ts` |
 | Un tableau neuf naît vide, trois lignes et trois colonnes | Garder l’en-tête d’exemple « Nom, Statut, Responsable » | La frappe devait d’abord effacer un exemple. Les tableaux déjà posés ne changent pas | `blankTable` dans `Canvas.tsx` |
+| Un clic à côté des lignes n’ouvre rien ; un double-clic à côté place le curseur à la fin | Tout sélectionner, comme avant | Rien ne s’efface par erreur, et la note reste facile à déplacer | `clickedLabel` dans `Canvas.tsx` |
+| Entrée, le menu et la création choisissent toujours tout le texte ; titre de zone, connecteur et carte aussi, au double-clic | Placer le curseur partout | L’aide ne parle que du clic dans le texte ; un titre se remplace le plus souvent en entier | Même fonction |
+| Au doigt, deux touchers ouvrent la saisie, un seul choisit | Ouvrir au deuxième toucher simple | Le clavier de l’écran ne doit pas surgir pendant qu’on déplace une note | `caretPress` dans `Canvas.tsx` |
+| Tab ajoute la note suivante depuis n’importe où dans le texte | Garder la fin du texte seulement | C’est le geste de l’aide, et le double-clic choisit maintenant un mot. Les specs 001 et 015 sont mises d’accord | Une condition dans l’éditeur de `Canvas.tsx` |
 | Annuler, dans un texte ouvert où rien n’a changé, revient sur le geste d’avant : la zone ou la note à peine posée disparaît | Laisser Annuler au champ, sans effet visible | Tracer une zone puis Ctrl+Z l’annulait avant ce lot : il fallait le garder | `editorChanged` dans `Canvas.tsx` |
+| Une note ou une zone retirée par « Annuler » quitte aussitôt la sélection | Attendre la réponse du serveur | Une lettre tapée juste après s’écrivait dans l’objet en train de disparaître, au lieu de choisir l’outil | `withoutRemoved` dans `App.tsx` |
 | `C`, `H`, `X`, `Z` tapés s’écrivent ; tenus une demi-seconde, ou tenus en appuyant sur le tableau, ils font leur geste | Les réserver toujours au geste | L’aide documente les deux | `holdDelay` dans `src/typing/use-typing-field.ts` |
 | Une ligne ou un connecteur garde double-clic ou Entrée pour son texte | Écrire dès la première lettre | Page de l’aide non lue. Un connecteur neuf reste sélectionné : `C` doit pouvoir en tracer un autre | `writesOnType` dans `Canvas.tsx` |
 | Une zone existante se renomme par double-clic ; un tableau choisi par sa bordure ne reçoit pas la frappe | Écrire dans le titre ou la première cellule | C’est ce que dit l’aide. Cliquer dans une zone la sélectionne : une lettre la renommerait par accident | Même fonction |
@@ -86,6 +101,44 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 | Ordre au téléphone : Post-it, Dessiner, Photo, Texte, Formes, puis le reste sous « … » ; cibles de 44 px | Garder l’ordre du grand écran | Les trois gestes de l’aide restent visibles dès 320 px | `creationTools` dans `App.tsx` |
 | Plusieurs objets, ou un objet hors de la vue : raccourcis inchangés | Écrire dans tous, ou recentrer | L’aide n’en parle pas ; on n’écrit que là où on voit | Même fonction |
 
+## Limites connues
+
+- L’accent d’une touche morte se perd sur la première lettre dans trois cas : objet choisi au clavier, tablette tactile avec clavier physique, curseur resté sur un bouton de la barre. Dès la deuxième lettre, tout est juste.
+- Pendant un tour privé, sa propre note déjà posée est un élément à part, sans champ discret : l’accent d’une touche morte s’y perd aussi sur la première lettre.
+- Une copie liée de carte ne reçoit pas la frappe : son texte se modifie sur l’original.
+- Une zone en grille est confirmée par le serveur. Une lettre tapée avant que son titre s’ouvre garde son effet de raccourci.
+- Au téléphone, une note posée dans une zone en grille ou pendant un tour privé ouvre le clavier, sans zoom.
+- Tableau visiteur : `+` et `-` n’y zooment pas encore, et la barre de la note se réduit au format du texte pendant la saisie. Ces deux points relèvent du lot 11.
+
+## Reste à faire, hors de ce lot
+
+- **Texte visible des autres pendant la frappe.** Mural enregistre au fil de la frappe (notes de version, avril 2025 : « Text in table cells and widgets will now auto-save »). Ici, le texte part à la fin de la saisie. Cela touche l’historique, le mode privé et la charge à 120 personnes : lot à part, après le lot 24.
+- **Zoom centré sur la sélection** avec `+` et `-` : lot 29.
+- **Premier clic sur un tableau** : il choisit tout le tableau, pas une cellule (notes de version, décembre 2025) : lot 31.
+
 ## Résultat
 
-À remplir.
+Livré le 22 décembre 2026 : points 1 à 4 et tableau neuf vide dans `01ecd06c`, curseur, Tab et annulation dans `5c22715e`. Rien ne change côté serveur ni dans les tableaux existants.
+
+| Point | Ce qu’on voit |
+|---|---|
+| Frappe directe | Une note, une forme, un texte, une carte ou un nœud est choisi : la première lettre s’écrit à la fin de son texte, accents et majuscules compris. Sinon, `N`, `T` et les autres choisissent un outil, comme avant. |
+| Zone et tableau neufs | Le titre de la zone est ouvert et la frappe le remplace. Le tableau naît vide, sa première cellule ouverte ; Tab passe à la suivante. |
+| Glisser depuis la barre | Post-it, Texte, Formes, Icônes, Images, Carte mentale et Tableaux se glissent. L’aperçu suit le pointeur ; l’objet posé reçoit aussitôt la frappe. |
+| Téléphone | Toucher « Post-it » pose la note, s’en approche et ouvre le clavier. « Dessiner » et « Photo » sont dans la barre du bas. Pour leur faire place, « Icônes », « Images », « Carte mentale » et « Tableaux et zones » passent sous « Plus d’outils ». |
+| Curseur | Un clic dans le texte d’un objet déjà choisi y place le curseur ; deux prennent le mot, trois tout le texte. |
+| Tab | Dans une note écrite, Tab ouvre la suivante, autant de fois que voulu. |
+| Raccourcis clavier | La liste montre ces gestes. |
+
+### Essais d’autres lots adaptés
+
+La lettre d’un outil s’écrit maintenant dans la note choisie, et un deuxième clic sur son texte place le curseur. Les essais qui comptaient sur l’ancien comportement ont été adaptés ; ce qu’ils vérifient n’a pas changé.
+
+- **Lettre d’un outil après une sélection** : `armTool` (`tests/browser/support.mjs`) désélectionne d’abord.
+- **Focus rendu au tableau** : `expectBoardFocused` accepte le canevas ou le champ discret.
+- **Nouveau choix d’une note déjà choisie** : clic dans sa marge, pas sur son texte.
+- **Barre du téléphone** : les couleurs du post-it et « Icônes » s’ouvrent depuis « Plus d’outils » (`sticky-palette`, `board-options`, `pictogram-picker`).
+
+### Contrôles
+
+À compléter.
