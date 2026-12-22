@@ -2603,6 +2603,7 @@ export function createMonAppServer({
           requirePrincipalSession(request, principal);
           return store.voting.change(boardId, user.id, input, principal);
         });
+        if (input.action === 'start') live.votingStarted(boardId);
         return json(response, 200, snapshot);
       }
       case 'activities': {
