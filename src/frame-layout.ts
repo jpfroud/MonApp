@@ -585,13 +585,7 @@ export function resolveAreaDrag({ scene, objects, picked, roots, moving }: AreaD
   const stillFrames = scene.frames.filter(frame => !moving.has(frame.id));
   for (const unit of roots) {
     if (!unit.eligible) continue;
-    const box = shifted(unit.box!, dx, dy);
-    const current = unit.parentId ? scene.objects.get(unit.parentId) : undefined;
-    const holds = (frame: BoardObject) => holdsUnit(frame, unit, box) && layout.accepts(unit, frame);
-    let target = stillFrames.find(holds);
-    // Un objet déplacé à l’intérieur d’une zone verrouillée y reste.
-    if (current?.locked && holds(current) && (!target || surfaceOf(current) < surfaceOf(target))) target = current;
-    layout.attach(unit, target?.id ?? null);
+    const target = settle(scene, layout, unit, shifted(unit.box!, dx, dy), stillFrames);
     if (!target) continue;
     drop.targetIds.add(target.id);
     for (const member of unit.objects) drop.takenIds.add(member.id);
@@ -606,6 +600,29 @@ export function resolveAreaDrag({ scene, objects, picked, roots, moving }: AreaD
   collectParents(scene, layout, drop.parents);
   drop.crowded = full || layout.isCrowded();
   return drop;
+}
+
+/** Rattache un objet à la plus petite zone qui l’entoure à cette place. */
+function settle(scene: AreaScene, layout: AreaLayout, unit: AreaUnit, box: Placement, frames: readonly BoardObject[]) {
+  const current = unit.parentId ? scene.objects.get(unit.parentId) : undefined;
+  const holds = (frame: BoardObject) => holdsUnit(frame, unit, box) && layout.accepts(unit, frame);
+  let target = frames.find(holds);
+  // Un objet déplacé à l’intérieur d’une zone verrouillée y reste.
+  if (current?.locked && holds(current) && (!target || surfaceOf(current) < surfaceOf(target))) target = current;
+  layout.attach(unit, target?.id ?? null);
+  return target;
+}
+
+/** Zone de chaque objet quand plusieurs changent de taille ensemble. */
+export function resizeMembers(scene: AreaScene, boxes: ReadonlyMap<string, Placement>): Pick<AreaDrop, 'parents' | 'crowded'> {
+  const parents: AreaDrop['parents'] = new Map();
+  const layout = areaLayout(scene);
+  for (const [id, box] of boxes) {
+    const unit = scene.unitOf.get(id);
+    if (unit?.eligible) settle(scene, layout, unit, box, scene.frames);
+  }
+  collectParents(scene, layout, parents);
+  return { parents, crowded: layout.isCrowded() };
 }
 
 function collectParents(scene: AreaScene, layout: AreaLayout, parents: Map<string, string | null>) {

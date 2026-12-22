@@ -1,13 +1,15 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type Ref } from 'react';
-import { largestSpacing, spacingAxes, type SpacingAxis } from './selection-spacing';
+import { spacingAxes, spacingStep, type SpacingAxis } from './selection-spacing';
 import './spacing-sliders.css';
 
 export type SpacingGaps = Partial<Record<SpacingAxis, number>>;
 /** Pas à ajouter à l’écart en place au moment de l’appui ; l’écran peut encore montrer le précédent. */
 type Change = (axis: SpacingAxis, steps: number) => void;
-type Box = { x: number; y: number; width: number; height: number };
+export type SpacingBoxes = Partial<Record<SpacingAxis, { x: number; y: number; width: number; height: number }>>;
 
 const names = { x: 'Écart entre les colonnes', y: 'Écart entre les rangées' } as const;
+/** L’écart n’a pas de limite ; un curseur doit pourtant en annoncer une. */
+const usualGap = 100 * spacingStep;
 const steps = new Map([['ArrowRight', 1], ['ArrowUp', 1], ['ArrowLeft', -1], ['ArrowDown', -1], ['PageUp', 5], ['PageDown', -5]]);
 
 /** Les traits d’espacement au clavier : un curseur par direction, posé sur le premier intervalle. La souris et le doigt passent au travers. */
@@ -41,11 +43,11 @@ function Slider({ axis, gap, change, leave }: { axis: SpacingAxis; gap: number; 
 
   return <div ref={slider} className="spacing-slider" data-axis={axis} data-value={gap} tabIndex={0} role="slider"
     aria-label={names[axis]} aria-orientation={axis === 'x' ? 'horizontal' : 'vertical'}
-    aria-valuemin={0} aria-valuemax={largestSpacing} aria-valuenow={gap} onKeyDown={press}/>;
+    aria-valuemin={0} aria-valuemax={Math.max(usualGap, gap)} aria-valuenow={gap} onKeyDown={press}/>;
 }
 
 /** Pose les curseurs sur leur intervalle, en pixels d’écran, sans sortir de la partie visible : y placer le focus ne fait pas défiler la page. */
-export function placeSpacingSliders(layer: HTMLElement | null, boxes: Partial<Record<SpacingAxis, Box>>, view: { width: number; height: number }) {
+export function placeSpacingSliders(layer: HTMLElement | null, boxes: SpacingBoxes, view: { width: number; height: number }) {
   for (const slider of layer?.querySelectorAll<HTMLElement>('[data-axis]') ?? []) {
     const box = boxes[slider.dataset.axis as SpacingAxis];
     if (!box) continue;

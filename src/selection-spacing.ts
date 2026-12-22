@@ -9,7 +9,6 @@ type Box = { x: number; y: number; width: number; height: number };
 
 /** L’écart avance de 24 en 24, le pas de la grille du tableau. À zéro, les objets se touchent sans se recouvrir. */
 export const spacingStep = 24;
-export const largestSpacing = 100 * spacingStep;
 
 const sizes = { x: 'w', y: 'h' } as const;
 const tolerance = 1;
@@ -76,8 +75,8 @@ export function draggedGap(bands: readonly SpacingBand[], index: number, distanc
   return snappedGap((line - bands[0].start - filled) / (index + 0.5));
 }
 
-export function snappedGap(gap: number) {
-  return Math.max(0, Math.min(largestSpacing, Math.round(gap / spacingStep) * spacingStep));
+function snappedGap(gap: number) {
+  return Math.max(0, Math.round(gap / spacingStep) * spacingStep);
 }
 
 /** Écart suivant, au clavier : une valeur hors du pas rejoint d’abord le pas voisin. */

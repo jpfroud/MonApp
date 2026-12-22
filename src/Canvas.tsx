@@ -27,7 +27,7 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
 import { framePreviewDrawing, linkedCellLinks, syncedCellFormatMap } from './synced-frame-preview';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
 import { hiddenMembersOfSelectedGroups } from './arrange';
-import { areaMemberLimit, areaUpdates, createArea, frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, prepareAreaDrag, resizeArea, resolveAreaDrag, selectionFrameDropParents, type AreaDrag, type AreaDrop, type AreaScene } from './frame-layout';
+import { areaMemberLimit, areaUpdates, createArea, frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, prepareAreaDrag, resizeArea, resizeMembers, resolveAreaDrag, selectionFrameDropParents, type AreaDrag, type AreaDrop, type AreaScene } from './frame-layout';
 import { boardAreaScene } from './board-areas';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
@@ -81,7 +81,7 @@ import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnecti
   drawLineEnds, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
 import { boxCorner, scaledFromMiddle, scaledSelection, selectionBounds, type SelectionHandle } from './selection-scale';
 import { bandGap, draggedGap, spacedPositions, spacingAxes, spacingGrid, spacingIntervals, spacingLineAt, steppedGap, type SpacingAxis, type SpacingGrid } from './selection-spacing';
-import SpacingSliders, { placeSpacingSliders, type SpacingGaps } from './SpacingSliders';
+import SpacingSliders, { placeSpacingSliders, type SpacingBoxes, type SpacingGaps } from './SpacingSliders';
 import { lineEndPatch, type LineEdge } from './line-end';
 import { applyBoardObjectPatch } from './model';
 import './canvas.css';
@@ -2167,6 +2167,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const spacingLayer = useRef<HTMLDivElement>(null);
   const hoverSpacing = useRef<{ axis: SpacingAxis; index: number }>(undefined);
   const [spacingGaps, setSpacingGaps] = useState<SpacingGaps>({});
+  const spacingBoxes = useRef<SpacingBoxes>({});
+  // Un curseur qui vient d’apparaître n’existait pas au moment du dessin : il se pose ici.
+  useLayoutEffect(() => placeSpacingSliders(spacingLayer.current, spacingBoxes.current, dimensions.current), [spacingGaps]);
   const hasSelectionCorner = Boolean(props.selectionCorner);
   useLayoutEffect(() => { if (hasSelectionCorner) requestDraw(); }, [hasSelectionCorner, props.selectedIds]);
   const minimap = useRef<MinimapHandle>(null);
@@ -6010,7 +6013,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { zoom } = viewport.current;
     const grid = spacingSelection();
     const line = grid && spacingLineAt(grid, point, (touched.current ? 16 : 6) / zoom);
-    return line && { ...line, bands: grid[line.axis].length, ids: current.current.selectedIds };
+    if (!line) return;
+    const { selectedIds } = current.current;
+    // Un objet posé entre ceux de la sélection, ou une réaction, garde son clic ; la zone qui les porte tous reste un fond.
+    const under = hitTest(point);
+    if (under && under.type !== 'frame' && !selectedIds.includes(under.id) || stickyReactionAt(toScreen(point, viewport.current))) return;
+    return { ...line, bands: grid[line.axis].length, ids: selectedIds };
   }
 
   function spacingCurrent({ axis, bands, ids }: Extract<Interaction, { kind: 'spacing' }>) {
@@ -6021,13 +6029,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   /** Curseurs du clavier : posés sur le premier intervalle de chaque direction, avec la valeur en cours. */
   function showSpacing(grid: SpacingGrid | undefined, camera: Viewport) {
     const gaps: SpacingGaps = {};
-    const boxes: Partial<Record<SpacingAxis, Box>> = {};
+    const boxes: SpacingBoxes = {};
     for (const axis of spacingAxes) {
       if (!grid || grid[axis].length < 2) continue;
       gaps[axis] = Math.round(bandGap(grid[axis], 0));
       const [first] = spacingIntervals(grid, axis);
       boxes[axis] = { ...toScreen(first, camera), width: first.width * camera.zoom, height: first.height * camera.zoom };
     }
+    spacingBoxes.current = boxes;
     setSpacingGaps(shown => shown.x === gaps.x && shown.y === gaps.y ? shown : gaps);
     placeSpacingSliders(spacingLayer.current, boxes, dimensions.current);
   }
@@ -6037,9 +6046,24 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (bands && bands.length > 1) changeSpacing(axis, steppedGap(bandGap(bands, 0), steps));
   }
 
+  /** Comme en les glissant, les objets qui changent de zone partent avec les autres, d’un bloc. */
+  function sendAreaChange(areas: AreaScene, { parents, crowded }: Pick<AreaDrop, 'parents' | 'crowded'>, geometry: Parameters<typeof areaUpdates>[2]) {
+    const { onOperation, onOperations, onInteractionError } = current.current;
+    const updates = areaUpdates(areas.objects, parents, geometry);
+    if (!updates.ok) {
+      onInteractionError?.(updates.error.message);
+      return false;
+    }
+    if (crowded) onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
+    const operations: BoardOperation[] = updates.operations.map(operation => ({ id: crypto.randomUUID(), ...operation }));
+    if (operations.length > 1) onOperations?.(operations, true);
+    else onOperation(operations[0]);
+    return true;
+  }
+
   /** Toutes les colonnes ou toutes les rangées prennent cet écart, en une seule annulation. */
   function changeSpacing(axis: SpacingAxis, gap: number) {
-    const { onOperation, onOperations, onInteractionError } = current.current;
+    const { onInteractionError } = current.current;
     const bands = spacingSelection()?.[axis];
     const positions = bands && spacedPositions(bands, axis, gap);
     if (!positions?.size) return;
@@ -6059,13 +6083,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       crowded ||= drop.crowded;
     }
     if (areas && parents.size) {
-      // Comme en les glissant, les objets qui changent de zone partent avec les autres, d’un bloc.
-      const updates = areaUpdates(areas.objects, parents, moved);
-      if (!updates.ok) return onInteractionError?.(updates.error.message);
-      if (crowded) onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
-      const operations: BoardOperation[] = updates.operations.map(operation => ({ id: crypto.randomUUID(), ...operation }));
-      if (operations.length > 1) onOperations?.(operations, true);
-      else if (operations.length) onOperation(operations[0]);
+      if (!sendAreaChange(areas, { parents, crowded }, moved)) return;
     } else sendSeparately([...positions].map(([objectId, position]) => ({ id: crypto.randomUUID(), kind: 'update', objectId, patch: { [axis]: position } })));
     current.current.onMoveFinished?.();
   }
@@ -7532,14 +7550,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   /** Nouvelle taille de plusieurs post-it, en une seule annulation. */
   function resizeStickies({ objects, observedRevision }: Omit<StickyResizeSelection, 'handle'>, boxes: ReturnType<typeof scaledSelection>) {
-    const operations = objects.flatMap((object): BoardOperation[] => {
+    if (objects.some(({ id, w, h }) => boxes.get(id)!.w === w && boxes.get(id)!.h === h)) return;
+    const areas = areaGesturesActive() ? currentAreas() : undefined;
+    const drop = areas && resizeMembers(areas, boxes);
+    if (areas && drop?.parents.size) {
+      if (!sendAreaChange(areas, drop, boxes)) return;
+    } else current.current.onOperations?.(objects.map((object): BoardOperation => {
       const box = boxes.get(object.id)!;
       const patch = Object.fromEntries(Object.entries(box).filter(([field, value]) => object[field as keyof typeof box] !== value));
-      return box.w === object.w && box.h === object.h ? [] : [{ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
-        expectedFrameLayout: { ...frameLayoutGuard(object), stickyResize: { w: object.w, h: object.h, observedRevision } } }];
-    });
-    if (operations.length !== objects.length) return;
-    current.current.onOperations?.(operations);
+      return { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
+        expectedFrameLayout: { ...frameLayoutGuard(object), stickyResize: { w: object.w, h: object.h, observedRevision } } };
+    }));
     current.current.onMoveFinished?.();
   }
 

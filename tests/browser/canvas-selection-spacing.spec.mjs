@@ -49,6 +49,16 @@ async function screenPoint(canvas, x, y) {
   return { x: surface.x + surface.width / 2 + x, y: surface.y + surface.height / 2 + y };
 }
 
+/** Choisit les objets un par un, en évitant leur milieu où un trait peut passer. */
+async function selectNotes(page, canvas, ...objects) {
+  for (const [index, { x, y }] of objects.entries()) {
+    const point = await screenPoint(canvas, x + 60, y + 12);
+    if (index) await page.keyboard.down('Shift');
+    await page.mouse.click(point.x, point.y);
+    if (index) await page.keyboard.up('Shift');
+  }
+}
+
 /** Point d’un trait, pris à mi-hauteur de la première rangée ou à mi-largeur de la première colonne. */
 const secondColumnLine = { x: 26, y: -100 };
 const rowLine = { x: -190, y: -38 };
@@ -207,8 +217,10 @@ test('a finger pulls the line and a second finger cancels the gesture', async ({
 test('only an aligned, unlocked and editable selection offers its gaps', async ({ page, browser, baseURL }) => {
   await registerByApi(page, 'Anne Limites');
   const aligned = [note('A', -250, -150), note('B', -106, -150)];
-  const others = { décalée: note('C', -200, 60), verrouillée: note('D', 38, -150, { locked: true }), diagonale: note('E', 60, 60) };
-  const board = await importedBoard(page, [...aligned, ...Object.values(others)]);
+  const groupId = randomUUID();
+  const others = { décalée: note('C', -200, 60), verrouillée: note('D', 38, -150, { locked: true }), diagonale: note('E', 60, 60),
+    tournée: note('F', -250, 200, { rotation: 30, rotationActive: true }), groupée: note('G', 182, -150, { groupId }) };
+  const board = await importedBoard(page, [...aligned, ...Object.values(others), note('H', 326, -150, { groupId })]);
   const canvas = await openBoard(page, board);
   const click = async (view, surface, { x, y }, modifiers = []) => {
     const point = await screenPoint(surface, x + 60, y + 12);
@@ -279,8 +291,11 @@ test('a note moved by someone else during the gesture cancels it without writing
     await expect(columns(page)).toHaveCount(0);
     expect(sent).toEqual([]);
 
-    // Au clavier aussi : le curseur disparaît, le focus revient au tableau.
+    // La grille revenue, le curseur se pose sur son intervalle sans attendre un geste.
     await peerCanvas.press('Control+z');
+    await expect(columns(page)).toHaveAttribute('aria-valuenow', '24');
+    await expect.poll(async () => { const { width, height } = await columns(page).boundingBox(); return [width, height]; }).toEqual([24, 224]);
+    // Au clavier aussi : le curseur disparaît, le focus revient au tableau.
     await columns(page).focus();
     await peerCanvas.press('Control+Shift+z');
     await expect(columns(page)).toHaveCount(0);
@@ -298,12 +313,7 @@ test('notes spread out of their area leave it, and the area stays in place', asy
   const inside = [0, 1, 2].map(column => note(`Colonne ${column}`, -270 + column * 144, -120, { frameParentId: area.id }));
   const board = await importedBoard(page, [area, ...inside]);
   const canvas = await openBoard(page, board);
-  for (const [index, object] of inside.entries()) {
-    const point = await screenPoint(canvas, object.x + 60, object.y + 12);
-    if (index) await page.keyboard.down('Shift');
-    await page.mouse.click(point.x, point.y);
-    if (index) await page.keyboard.up('Shift');
-  }
+  await selectNotes(page, canvas, ...inside);
   await expect(columns(page)).toHaveAttribute('aria-valuenow', '24');
   const line = await screenPoint(canvas, -138, -70);
   await page.mouse.move(line.x, line.y);
@@ -317,6 +327,128 @@ test('notes spread out of their area leave it, and the area stays in place', asy
   await expect.poll(parents).toEqual([[-300, null], [-270, area.id], [-6, area.id], [258, null]]);
   await canvas.press('Control+z');
   await expect.poll(parents).toEqual([[-300, null], [-270, area.id], [-126, area.id], [18, area.id]]);
+});
+
+test('notes scaled past the edge of their area leave it, and come back in one undo', async ({ page }) => {
+  await registerByApi(page, 'Anne Agrandit');
+  const area = { id: randomUUID(), type: 'frame', text: 'Zone', x: -300, y: -200, w: 460, h: 400 };
+  const inside = [0, 1].map(column => note(`Colonne ${column}`, -270 + column * 144, -170, { frameParentId: area.id }));
+  const board = await importedBoard(page, [area, ...inside]);
+  const canvas = await openBoard(page, board);
+  await selectNotes(page, canvas, ...inside);
+  const pull = async by => {
+    const saved = (await scene(page, board)).objects.find(({ id }) => id === inside[1].id);
+    const grip = await screenPoint(canvas, saved.x + saved.w + 5, saved.y + saved.h + 5);
+    await page.mouse.move(grip.x, grip.y);
+    await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
+    await page.mouse.down();
+    await page.mouse.move(grip.x + by, grip.y + by * 100 / 264, { steps: 4 });
+    await page.mouse.up();
+  };
+  const places = async () => {
+    const saved = new Map((await scene(page, board)).objects.map(object => [object.id, object]));
+    return [area, ...inside].map(({ id }) => [Math.round(saved.get(id).w), saved.get(id).frameParentId ?? null]);
+  };
+  // La seconde note finit d’abord à 126, encore dans la zone, puis à 390, dehors.
+  await pull(132);
+  await expect.poll(places).toEqual([[460, null], [180, area.id], [180, area.id]]);
+  await pull(264);
+  await expect.poll(places).toEqual([[460, null], [300, area.id], [300, null]]);
+  await canvas.press('Control+z');
+  await expect.poll(places).toEqual([[460, null], [180, area.id], [180, area.id]]);
+  await canvas.press('Control+Shift+z');
+  await expect.poll(places).toEqual([[460, null], [300, area.id], [300, null]]);
+  await pull(-396);
+  await expect.poll(places).toEqual([[460, null], [120, area.id], [120, area.id]]);
+});
+
+test('an object lying between two selected ones keeps its click', async ({ page }) => {
+  await registerByApi(page, 'Anne Milieu');
+  const [first, middle, last] = [-250, -106, 38].map((x, index) => note(`Note ${index}`, x, -150));
+  const board = await importedBoard(page, [first, middle, last]);
+  const canvas = await openBoard(page, board);
+  await selectNotes(page, canvas, first, last);
+  await expect(columns(page)).toHaveAttribute('aria-valuenow', '168');
+  const between = await screenPoint(canvas, -46, -100);
+  await page.mouse.move(between.x, between.y);
+  await expect(canvas).not.toHaveCSS('cursor', 'ew-resize');
+  await page.mouse.down();
+  await page.keyboard.down('Control');
+  await page.mouse.move(between.x + 20, between.y + 160, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up('Control');
+  await expectBoxes(page, board, [first, { ...middle, x: middle.x + 20, y: middle.y + 160 }, last]);
+  await expect(columns(page)).toHaveCount(0);
+});
+
+test('a reaction painted between two rows keeps its click', async ({ page }) => {
+  await registerByApi(page, 'Anne Réaction');
+  const [above, below] = [note('Dessus', -60, -150), note('Dessous', -60, -26)];
+  const board = await importedBoard(page, [above, below]);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id };
+  const path = `/api/boards/${board}/sticky-reactions/${above.id}`;
+  const reactions = async () => (await page.request.get(`${path}?revision=0`, { headers })).json();
+  const { createdRevision } = await reactions();
+  expect((await page.request.put(path, { headers, data: { kind: 'approve', createdRevision, present: true } })).status()).toBe(200);
+  const reacted = await reactions();
+  const canvas = await openBoard(page, board);
+  await selectNotes(page, canvas, above, below);
+  await expect(rows(page)).toHaveAttribute('aria-valuenow', '24');
+  // La pastille occupe le début de l’intervalle ; le reste du trait se tire.
+  const [chip, free] = [await screenPoint(canvas, -48, -38), await screenPoint(canvas, 40, -38)];
+  await page.mouse.move(free.x, free.y);
+  await expect(canvas).toHaveCSS('cursor', 'ns-resize');
+  await expect.poll(async () => {
+    await page.mouse.move(chip.x + 2, chip.y);
+    await page.mouse.move(chip.x, chip.y);
+    return canvas.evaluate(surface => getComputedStyle(surface).cursor);
+  }).toBe('pointer');
+  await page.mouse.click(chip.x, chip.y);
+  await expect.poll(reactions).not.toEqual(reacted);
+  await expectBoxes(page, board, [above, below]);
+});
+
+test('a gap wider than usual follows the pointer and the keys from where it is', async ({ page }) => {
+  await registerByApi(page, 'Anne Large');
+  const large = (text, x) => note(text, x, -400, { w: 1600, h: 800 });
+  const [left, right] = [large('Gauche', -4000), large('Droite', 1800)];
+  const board = await importedBoard(page, [left, right]);
+  expect((await page.request.put(`/api/boards/${board}/start-view`, { data: { x: 0, y: 0, zoom: 0.1 } })).status()).toBe(200);
+  const canvas = await openBoard(page, board);
+  await canvas.press('Control+a');
+  await expect(columns(page)).toHaveAttribute('aria-valuenow', '4200');
+  await expect(columns(page)).toHaveAttribute('aria-valuemax', '4200');
+  await columns(page).focus();
+  await page.keyboard.press('ArrowRight');
+  await expectBoxes(page, board, [left, { ...right, x: -2400 + 4224 }]);
+  const line = await screenPoint(canvas, (-2400 + 2112) / 10, 0);
+  await page.mouse.move(line.x, line.y);
+  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+  await page.mouse.down();
+  await page.mouse.move(line.x + 60, line.y, { steps: 3 });
+  await page.mouse.up();
+  await expectBoxes(page, board, [left, { ...right, x: -2400 + 4224 + 1200 }]);
+});
+
+test('up to two hundred objects take a new gap, beyond that no line is offered', async ({ page }) => {
+  await registerByApi(page, 'Anne Nombre');
+  const notes = Array.from({ length: 201 }, (_, index) => ({ ...note('', -430 + index % 17 * 54, -320 + Math.floor(index / 17) * 54), w: 30, h: 30 }));
+  const board = await importedBoard(page, notes);
+  const canvas = await openBoard(page, board);
+  await canvas.press('Control+a');
+  await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })).toBeVisible();
+  await expect(columns(page)).toHaveCount(0);
+  const last = await screenPoint(canvas, notes[200].x + 6, notes[200].y + 6);
+  await page.keyboard.down('Shift');
+  await page.mouse.click(last.x, last.y);
+  await page.keyboard.up('Shift');
+  await expect(columns(page)).toHaveAttribute('aria-valuenow', '24');
+  await columns(page).focus();
+  await page.keyboard.press('ArrowRight');
+  await expectBoxes(page, board, notes.map((object, index) => index === 200 ? object : { ...object, x: object.x + index % 17 * 24 }));
+  await canvas.press('Control+z');
+  await expectBoxes(page, board, notes);
 });
 
 test('moving several loose notes, by drag or by arrow key, is undone in one step', async ({ page }) => {

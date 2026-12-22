@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bandGap, draggedGap, largestSpacing, spacedPositions, spacingGrid, spacingIntervals, spacingLineAt, steppedGap } from '../../src/selection-spacing.ts';
+import { bandGap, draggedGap, spacedPositions, spacingGrid, spacingIntervals, spacingLineAt, steppedGap } from '../../src/selection-spacing.ts';
 
 const note = (id, x, y, w = 160, h = 160) => ({ id, type: 'sticky', x, y, w, h });
 const pasted = [note('a', 100, 100), note('b', 284, 100), note('c', 100, 284)];
@@ -46,7 +46,7 @@ test('a small misalignment left by a mouse move is accepted', () => {
 
 test('the gap follows the pointer in steps of 24 and never goes below zero', () => {
   const { x } = spacingGrid(pasted);
-  assert.deepEqual([0, 5, 12, 36, 48, 60, -200, 1e7].map(distance => draggedGap(x, 0, distance)), [24, 24, 48, 96, 120, 144, 0, largestSpacing]);
+  assert.deepEqual([0, 5, 12, 36, 48, 60, -200, 6000].map(distance => draggedGap(x, 0, distance)), [24, 24, 48, 96, 120, 144, 0, 12_024]);
   // Avec plusieurs colonnes, chaque intervalle précédent s’élargit aussi : le trait tiré reste sous le pointeur.
   const wide = spacingGrid([0, 1, 2, 3].map(column => note(`n${column}`, column * 184, 0))).x;
   for (const [index, distance] of [[0, 36], [1, 108], [2, 180]]) {
@@ -58,8 +58,8 @@ test('the gap follows the pointer in steps of 24 and never goes below zero', () 
 });
 
 test('a keyboard step first joins the nearest multiple of 24', () => {
-  assert.deepEqual([[24, 1], [24, -1], [30, 1], [30, -1], [0, -1], [24, 5], [largestSpacing, 1], [30, -Infinity]].map(([gap, steps]) => steppedGap(gap, steps)),
-    [48, 0, 48, 24, 0, 144, largestSpacing, 0]);
+  assert.deepEqual([[24, 1], [24, -1], [30, 1], [30, -1], [0, -1], [24, 5], [4200, 1], [30, -Infinity]].map(([gap, steps]) => steppedGap(gap, steps)),
+    [48, 0, 48, 24, 0, 144, 4224, 0]);
 });
 
 test('a line is caught near its middle, without covering a small note', () => {
