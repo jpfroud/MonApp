@@ -240,6 +240,12 @@ test('the administration works on a phone, with the keyboard, and passes accessi
       await fits();
       await accessible(name);
     }
+    // Entre bureau et téléphone, la table garde ses colonnes : elle ne doit pas pousser la page.
+    for (const width of [1240, 1100, 900]) {
+      await page.setViewportSize({ width, height: 844 });
+      await openLoadedSection(page, 'Membres');
+      await fits();
+    }
 
     await page.setViewportSize({ width: 390, height: 844 });
     for (const name of Object.keys(sections(page))) {
