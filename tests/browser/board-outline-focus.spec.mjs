@@ -296,7 +296,7 @@ test('compact search returns to the targeted canvas and remembers filters when t
   await expect(type).toHaveValue('sticky');
   await expect(plan(page).locator('.outline-list > li')).toHaveCount(1);
   await button(plan(page), `Afficher ${marker.text} sur le canevas`).click();
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   await expect(plan(page)).toHaveCount(0);
   await canvas.press('Control+f');
   await expect(boardSearch(page)).toBeFocused();

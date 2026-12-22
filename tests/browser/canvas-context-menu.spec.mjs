@@ -616,7 +616,7 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
     await expect.poll(layer).toBeGreaterThan(front.layer);
     await editorBoard.canvas.press('Control+[');
     await expect.poll(layer).toBeLessThan(rear.layer);
-    await expect(editorBoard.canvas).toBeFocused();
+    await expectBoardFocused(page);
     await undoReady(page);
     await editorBoard.canvas.press('Control+z');
     await expect.poll(layer).toBeGreaterThan(front.layer);
@@ -629,7 +629,7 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
     await expect.poll(layer).toBeGreaterThan(front.layer);
     await editorBoard.canvas.press('Control+Shift+ArrowDown');
     await expect.poll(layer).toBeLessThan(rear.layer);
-    await expect(editorBoard.canvas).toBeFocused();
+    await expectBoardFocused(page);
 
     const altGraphWasIgnored = await editorBoard.canvas.evaluate(node => {
       const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, key: ']' });
@@ -1866,7 +1866,7 @@ test('the owner keeps the object keyboard step after navigating with arrows', as
   await bold.focus();
   await expect(bold).toBeFocused();
   await page.keyboard.press('Alt+Equal');
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   await page.keyboard.press('ArrowRight');
   await expect.poll(async () => (await snapshot(page, boardId)).objects.find(object => object.id === movable.id)?.x).toBe(movable.x + 1);
   await canvas.press('Shift+ArrowUp');

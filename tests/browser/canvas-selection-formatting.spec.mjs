@@ -161,7 +161,7 @@ for (const width of [390, 1280]) {
       await expect(swatch).toBeFocused();
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(toolbar).toHaveCount(0);
-      await expect(canvas).toBeFocused();
+      await expectBoardFocused(page);
     }
   });
 }

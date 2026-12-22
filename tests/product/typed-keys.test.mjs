@@ -8,8 +8,9 @@ const press = (key, { code = '', altGraph = false, ...modifiers } = {}) => ({
 });
 
 test('un caractère écrit, une commande ne s’écrit pas', () => {
-  for (const key of ['n', 'N', 'é', 'Ê', '1', '?', '-', '😀', 'क्ष']) assert.equal(isTypedKey(press(key), false), true, key);
-  for (const key of [' ', 'Enter', 'Escape', 'ArrowLeft', 'F5', 'Delete', 'Tab', 'Dead', 'Process', 'Unidentified', 'Shift', '']) {
+  for (const key of ['n', 'N', 'é', 'Ê', '1', '?', '=', '😀', 'क्ष']) assert.equal(isTypedKey(press(key), false), true, key);
+  // « + » et « - » règlent le zoom, même avec un objet sélectionné.
+  for (const key of [' ', '+', '-', 'Enter', 'Escape', 'ArrowLeft', 'F5', 'Delete', 'Tab', 'Dead', 'Process', 'Unidentified', 'Shift', '']) {
     assert.equal(isTypedKey(press(key), false), false, key);
   }
   assert.equal(isTypedKey(press('n', { isComposing: true }), false), false);

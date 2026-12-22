@@ -90,7 +90,8 @@ test('Add exposes native object tools alongside the vertical dock, above the com
       await choice().press('Enter');
       await expect(choice()).toHaveCount(0);
       await expect(menu(page)).toHaveCount(0);
-      if (type !== 'document') await expectBoardFocused(page);
+      if (type === 'card') await expectBoardFocused(page);
+      if (type === 'table') await expect(page.getByTestId('table-cell-editor')).toBeFocused();
       await expect.poll(async () => (await snapshot(reader, boardId)).objects).toHaveLength(index + 1);
       const placed = (await snapshot(reader, boardId)).objects.find(object => object.type === type);
       expect(placed).toBeTruthy();

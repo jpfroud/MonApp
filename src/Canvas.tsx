@@ -67,6 +67,7 @@ import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRich
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices, withOutsideLabel } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
+import { serializeTableText } from './table';
 import { layoutTable, type TableCell } from './table-style';
 import TableCellLayer from './table-cells/TableCellLayer';
 import { restingField } from './typing/typed-keys';
@@ -1367,6 +1368,9 @@ function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Ma
 type StrokeStyle = ReturnType<typeof resolveBrushPreset>;
 type DrawableObjectType = Exclude<ObjectType, 'video'>;
 
+/** Écrit dès la création : un tableau sans texte, comme ceux d’avant, garde son en-tête d’exemple. */
+const blankTable = serializeTableText(Array.from({ length: 3 }, () => ['', '', '']));
+
 function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: Vector, end: Vector, path: Vector[], click: boolean, shape?: ShapeKind, strokeStyle?: StrokeStyle): BoardObject {
   const type = tool === 'highlight' ? 'pen' : tool;
   const box = dragBox(start, end);
@@ -1413,6 +1417,7 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   if (type === 'rect') return { ...object, ...(shape && { shape }), ...creationShapeStyle };
   if (type === 'frame') return { ...object, text: 'Zone', ...newFrameTitle };
   if (type === 'card') return { ...object, text: 'Carte' };
+  if (type === 'table') return { ...object, text: blankTable };
   return object;
 }
 

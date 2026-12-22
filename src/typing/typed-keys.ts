@@ -16,6 +16,8 @@ const modifiers = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsL
 const unfinished = new Set(['', 'Dead', 'Process', 'Unidentified', 'Compose']);
 /** Connecteur, laser, contenu agrandi, loupe : le geste dure tant que la lettre est enfoncée. */
 const heldLetters = new Set(['c', 'h', 'x', 'z']);
+/** Ces deux signes rapprochent et éloignent la vue, même quand un objet est sélectionné. */
+const zoomSigns = new Set(['+', '-']);
 
 export function isModifierKey({ key }: Pick<PressedKey, 'key'>) {
   return modifiers.has(key);
@@ -26,12 +28,12 @@ export function startsComposition({ key, code, altKey }: Pick<PressedKey, 'key' 
   return unfinished.has(key) && !(altKey && altCommands.test(code));
 }
 
-/** Espace n’en fait pas partie : il déplace la vue. */
+/** Première touche d’une saisie. Espace n’en fait pas partie : il déplace la vue. */
 export function isTypedKey(event: PressedKey, mac = /mac/iu.test(navigator.platform)) {
   const { key, altKey, ctrlKey, metaKey } = event;
   // « Enter » ou « F5 » est un nom, toujours en ASCII ; certaines écritures donnent un caractère en plusieurs signes.
   const character = Array.from(key).length === 1 || /[^\x20-\x7e]/u.test(key);
-  if (!character || key === ' ' || metaKey || event.isComposing) return false;
+  if (!character || key === ' ' || zoomSigns.has(key) || metaKey || event.isComposing) return false;
   if (!altKey && !ctrlKey || event.getModifierState('AltGraph')) return true;
   return mac && altKey && !ctrlKey && !altCommands.test(event.code);
 }

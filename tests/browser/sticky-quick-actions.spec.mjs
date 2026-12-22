@@ -309,7 +309,7 @@ for (const width of [390, 1280]) {
     await expect(item(page, 'Copier le lien')).toBeVisible();
     for (let level = 0; level < 2; level++) await page.keyboard.press('Escape');
     await expect(selectionMenu(page)).toHaveCount(0);
-    await expect(canvas).toBeFocused();
+    await expectBoardFocused(page);
   });
 }
 

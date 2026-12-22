@@ -63,6 +63,19 @@ test('une touche morte et une saisie composée commencent dans l’objet, et un 
   await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
 });
 
+test('« + » et « - » règlent le zoom, même quand un objet est sélectionné', async ({ page }) => {
+  const { text, click } = await open(page, [note('zoom')]);
+  const zoom = page.locator('.zoom-percent');
+  await click(60, 100);
+  await expect(waiting(page)).toBeFocused();
+  await page.keyboard.press('+');
+  await expect(zoom).toHaveText('120%');
+  await page.keyboard.press('-');
+  await expect(zoom).toHaveText('100%');
+  await expect(editor(page)).toHaveCount(0);
+  expect(await text('zoom')).toBe('idée ');
+});
+
 test('une forme juste posée reçoit la frappe', async ({ page }) => {
   const { scene } = await open(page, []);
   await button(page, 'Formes et connecteurs').click();

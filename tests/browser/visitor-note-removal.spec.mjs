@@ -292,7 +292,7 @@ test('guest sticky menu opens the existing text, size and color controls without
     await mode.press('Escape');
     await expect(button(page, 'Format du texte du post-it')).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(canvas(page)).toBeFocused();
+    await expectBoardFocused(page);
 
     await canvas(page).press('Shift+F10');
     await page.keyboard.press('d');

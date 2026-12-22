@@ -296,7 +296,7 @@ test('opening sticky details never moves or resizes the toolbar on a desktop', a
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();
     await trigger.press('Escape');
-    await expect(canvas).toBeFocused();
+    await expectBoardFocused(page);
   }
 });
 

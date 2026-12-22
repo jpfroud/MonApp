@@ -46,7 +46,7 @@ test('la première cellule d’un tableau neuf reçoit la frappe, puis Tab passe
   await page.keyboard.type('échéance');
   await expect(cell(page)).toHaveValue('échéance');
   await page.keyboard.press('Escape');
-  await expect.poll(firstCells).toEqual([['note', 'échéance', 'Responsable']]);
+  await expect.poll(firstCells).toEqual([['note', 'échéance', '']]);
 });
 
 test('une zone tracée ou posée en glissant s’ouvre par son titre, et Échap le garde tel quel', async ({ page }) => {
