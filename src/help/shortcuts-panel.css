@@ -1,0 +1,20 @@
+.shortcuts-panel { display: flex; min-height: 0; flex: 1; flex-direction: column; padding-top: 8px; }
+.shortcuts-panel__list { min-height: 0; flex: 1; padding: 0 18px 12px; overflow: auto; scrollbar-width: thin; }
+.shortcuts-panel section { border-top: 1px solid #e6ecf1; }
+.shortcuts-panel section:first-child { border-top: 0; }
+.shortcuts-panel h3 { color: #33475a; font-size: 13px; font-weight: 680; }
+.shortcuts-panel h3:not(:has(button)) { padding: 12px 0 2px; }
+.shortcuts-panel h3 button { display: flex; width: 100%; min-height: 42px; align-items: center; justify-content: space-between; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: start; }
+.shortcuts-panel h3 button:hover { color: var(--selection); }
+.shortcuts-panel h3 button[aria-expanded='true'] svg { rotate: 180deg; }
+.shortcuts-panel section > p { margin: 0 0 6px; color: #5d6f7d; font-size: 12.5px; line-height: 1.45; text-wrap: pretty; }
+.shortcuts-panel dl { margin: 0; padding-bottom: 10px; }
+/* Une touche longue passe sous son action au lieu de l’écraser. */
+.shortcuts-panel dl > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; padding: 6px 0; }
+.shortcuts-panel dt { color: #3d5163; font-size: 13px; line-height: 1.35; }
+.shortcuts-panel dd { margin: 0 0 0 auto; color: #5d6f7d; font-size: 12px; line-height: 24px; text-align: end; }
+.shortcuts-panel kbd { display: inline-block; min-width: 22px; padding: 0 6px; border: 1px solid #ccd7e0; border-bottom-width: 2px; border-radius: 6px; background: #f8fafc; color: #263440; font-family: inherit; font-size: 11.5px; font-weight: 600; line-height: 19px; text-align: center; }
+.shortcuts-panel__none { margin: 18px 0; color: #5d6f7d; font-size: 13px; text-align: center; }
+@media (pointer: coarse) {
+  .shortcuts-panel h3 button { min-height: 46px; }
+}
