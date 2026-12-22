@@ -236,7 +236,8 @@ import { areaLayoutPlan, type AreaLayoutPlan } from './area-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
 import { carriedGridPlan, nextGridPlan } from './grid-area-carry';
-import { changesWholeGrid, followRecreatedNotes, gridOfNote, gridOrderMessage, gridPlaces, orderGridReturns, pendingGridLayout, removesLooseObjects } from './grid-note-history';
+import { changesWholeGrid, followRecreatedNotes, gridOfNote, gridOrderMessage, gridPlaces, orderGridReturns, pendingGridLayout, recreatedGridPlaces, removesLooseObjects } from './grid-note-history';
+import { duplicateIntoGrids, pasteIntoGrid, type GridCopies } from './grid-note-copies';
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 import { orderGridCutObjects } from '../server/board-grid-cut-order.mjs';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
@@ -8979,7 +8980,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           { restoreExternalFrameParents: true, shapeLabels: supportsShapeLabels(sync) }));
       }
       const deletionOrder = richSelectionDeletionOrder(scene.objects, selection.cutGrid || selection.cutSketch || selection.localRecovery);
-      const gridPlace = new Map(entry.undo.flatMap(body => body.kind === 'create' && body.gridPlace ? [[body.object.id, body.gridPlace] as const] : []));
+      const gridPlace = recreatedGridPlaces(direction === 'undo' ? entry.undo : entry.redo, new Map([...sources ?? []].map(([copy, source]) => [source, copy])));
       const operations = creating ? scene.objects.map(object => creationOperation(object, sources, gridPlace.get(object.id)))
         : richSelectionDeleteOperations(deletionOrder, gridSelection ? entry : undefined);
       const expectedDeletions = creating && (gridSelection || selection.kind === 'delete') ? deletionOrder
@@ -8996,7 +8997,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         accept: afterRevision => {
           from(history => history.filter(candidate => candidate !== entry));
           if (direction === 'redo' || sync.historyOrder === order) {
-            const confirmed = { ...entry, order, afterRevision, richSelection: { ...selection, scene } };
+            // Refaites, les copies portent d’autres identifiants : leur place dans une grille les suit.
+            const confirmed = { ...entry, order, afterRevision, richSelection: { ...selection, scene }, ...(sources && { redo: operations.map(bodyOf) }) };
             const nextEntry = gridSelection && creating ? historyForCreationBatch(confirmed, operations, afterRevision) : confirmed;
             to(history => [...history, nextEntry].sort((a, b) => a.order - b.order).slice(-50));
           }
@@ -10210,7 +10212,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       try {
         const recreated = recreateObjects(objects);
         copies = recreated.ids;
-        operations = recreated.objects.map(object => creationOperation(object, recreated.sources));
+        const places = recreatedGridPlaces(replayed, recreated.ids);
+        operations = recreated.objects.map(object => creationOperation(object, recreated.sources, places.get(object.id)));
       } catch (error) { setNotice(errorText(error)); return; }
     }
     const guarded = operations.length === 1 && (entry.afterRevision !== undefined
@@ -10517,7 +10520,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [canEdit, enqueueAtomic, enqueueOperations, selectedIds, sync]);
 
   const createObjects = useCallback((newObjects: BoardObject[], textFormats?: ClipboardScene['textFormats'],
-    gridAreas?: ClipboardScene['gridAreas'], noteDrag?: NoteDragProof, sources?: CopySources, tables?: ClipboardScene['tables']) => {
+    gridAreas?: ClipboardScene['gridAreas'], noteDrag?: NoteDragProof, sources?: CopySources, tables?: ClipboardScene['tables'], gridPlaces?: GridCopies['places']) => {
     if (!canEdit || sync.terminal || !newObjects.length) return false;
     const enriched = noteDrag || textFormats?.length || gridAreas?.length || containsStickySketch(newObjects);
     // Là où la copie complète est impossible, un tableau arrive avec son seul texte, et un message le dit.
@@ -10525,7 +10528,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (plainTables) tables = undefined;
     // Une copie glissée est comparée à sa source, et le contenu d’une grille garde sa place.
     if (!noteDrag && !gridAreas?.length) newObjects = placeInAreas(newObjects);
-    const operations = newObjects.map(object => creationOperation(object, sources));
+    const operations = newObjects.map(object => creationOperation(object, sources, gridPlaces?.get(object.id)));
     const selectCreatedObjects = () => {
       onSelection(newObjects.map(object => object.id));
       setTool('select');
@@ -10540,10 +10543,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         objects: newObjects, textFormats: textFormats ?? [], ...(tables && { tables }), ...(gridAreas?.length && { gridAreas }),
       } } }) });
     }
-    if (!enqueueOperations(operations)) return false;
+    // Rangées ensemble, les copies d’une grille ne la déplacent qu’une fois.
+    if (!(gridPlaces && operations.length > 1 ? enqueueAtomic(operations, true) : enqueueOperations(operations))) return false;
     selectCreatedObjects();
     return true;
-  }, [canEdit, enqueueOperations, onSelection, placeInAreas, sync]);
+  }, [canEdit, enqueueAtomic, enqueueOperations, onSelection, placeInAreas, sync]);
 
   function createTableFromNotes() {
     const access = selectionReplicationAccess();
@@ -11210,7 +11214,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       const portable = selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync);
       const duplicate = copyClipboardScene(portable, undefined, { shapeLabels: supportsShapeLabels(sync) });
-      createObjects(duplicate.objects, duplicate.textFormats, duplicate.gridAreas, undefined, duplicate.sources, duplicate.tables);
+      const ranged = sync.gridNoteEdits && areaGestures.current && !duplicate.gridAreas?.length
+        ? duplicateIntoGrids(duplicate.objects, duplicate.sources, projectObjects(sync)) : undefined;
+      createObjects(ranged?.objects ?? duplicate.objects, duplicate.textFormats, duplicate.gridAreas, undefined, duplicate.sources, duplicate.tables, ranged?.places);
     }
     catch (error) { setNotice(errorText(error)); }
   }, [canEdit, changeTableIndependentCopy, createObjects, duplicateWorkshopShape, getSelection, initialSnapshot.revision, linkedCopyIds, scene.observedRevision,
@@ -11739,7 +11745,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           return true;
         }
         const pasted = copyClipboardScene(selection, point, clipboardOptions);
-        createObjects(pasted.objects, pasted.textFormats, pasted.gridAreas, undefined, pasted.sources, pasted.tables);
+        const ranged = sync.gridNoteEdits && areaGestures.current && !pasted.gridAreas?.length
+          ? pasteIntoGrid(pasted.objects, projectObjects(sync), getSelection().map(({ id }) => id), point, stillCurrent && point) : undefined;
+        createObjects(ranged?.objects ?? pasted.objects, pasted.textFormats, pasted.gridAreas, undefined, pasted.sources, pasted.tables, ranged?.places);
         return true;
       }
       const spreadsheet = readSpreadsheetPaste(text, data.getData('text/html'));
@@ -11797,7 +11805,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(errorText(error));
     }
     return true;
-  }, [canInsertSyncedCopy, createObjects, isCurrentPasteFrame, navigationFrame, pasteWorkshopSelection, readImage, sync, workshopHidden, workshopToolAllowed]);
+  }, [canInsertSyncedCopy, createObjects, getSelection, isCurrentPasteFrame, navigationFrame, pasteWorkshopSelection, readImage, sync, workshopHidden, workshopToolAllowed]);
 
   const authorizeTextLink = useCallback<NonNullable<CanvasProps['authorizeTextLink']>>((objectId, range) => {
     if (accessLost || logoutPending.current || replication.current.revoked || sync.terminal || !checkOrganizationProof.current()) return false;

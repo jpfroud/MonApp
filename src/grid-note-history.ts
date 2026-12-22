@@ -49,6 +49,14 @@ export function orderGridReturns(operations: readonly BoardOperation[]): BoardOp
   return [...operations].sort((left, right) => rank(left) - rank(right));
 }
 
+/** Places demandées par des créations refaites sous d’autres identifiants : `ids` donne, pour chaque objet, celui qui le remplace. */
+export function recreatedGridPlaces(created: readonly ({ kind: 'create'; object: BoardObject; gridPlace?: GridPlace } | { kind: 'update' | 'delete' })[],
+  ids: ReadonlyMap<string, string>): ReadonlyMap<string, GridPlace> {
+  const renamed = (id: string) => ids.get(id) ?? id;
+  return new Map(created.flatMap(body => body.kind === 'create' && body.gridPlace ? [[renamed(body.object.id),
+    { ...body.gridPlace, after: body.gridPlace.after === null ? null : renamed(body.gridPlace.after) }] as const] : []));
+}
+
 /**
  * Une étape de rangement désigne les post-it tels qu’ils étaient. Ceux que cette page a supprimés puis rétablis depuis
  * restent les mêmes pour leur auteur : l’étape vise alors leur création la plus récente.
