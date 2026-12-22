@@ -94,11 +94,16 @@ for (const moment of ['typing', 'dragging']) test(`withdrawing the link while a 
 });
 
 test('a lost reply is sent again with the same command and never duplicates the object', async ({ browser }) => {
-  await visit(browser, { objects: [sticky('Modèle', -80, -80)] }, async ({ board, guest, writes, stage }) => {
+  const model = sticky('Modèle', -80, -80);
+  await visit(browser, { objects: [model] }, async ({ board, guest, writes, object, stage }) => {
+    const member = await board.member();
     const lost = board.loseNextReply();
     await stage.click(0, 0);
     await guest.keyboard.press('Control+d');
     await expect.poll(() => lost.status).toBe(200);
+    // Ce qu’une autre personne change pendant l’attente se voit et reste.
+    await member.write(model.id, { fill: '#bde9e1' });
+    await expect.poll(() => stage.painted(model.x + 14, model.y + 14)).toBe('#bde9e1');
     await button(guest, 'Réessayer l’enregistrement').click();
     await expect(button(guest, 'Réessayer l’enregistrement')).toHaveCount(0);
     expect(writes.length).toBeGreaterThan(1);
@@ -106,6 +111,7 @@ test('a lost reply is sent again with the same command and never duplicates the 
     expect((await board.scene()).objects).toHaveLength(2);
     await stage.canvas.press('Control+z');
     await expect.poll(async () => (await board.scene()).objects.length).toBe(1);
+    expect((await object(model.id)).fill).toBe('#bde9e1');
   });
 });
 
@@ -172,6 +178,17 @@ test('a member’s lock stops the gesture in progress and closes the object to g
     await stage.click(280, 0);
     await expect(button(guest, 'Couleur du post-it')).toBeVisible();
     expect(await object(note.id)).toMatchObject({ text: 'Décision', locked: true });
+
+    // Un menu ouvert suit aussi le verrou : la suppression disparaît, la consultation reste.
+    const free = (await board.scene()).objects.find(({ text }) => text === 'Libre');
+    await guest.keyboard.press('Shift+F10');
+    const menu = guest.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    await expect(menu.getByRole('menuitem', { name: 'Supprimer', exact: true })).toBeVisible();
+    await (await board.member()).write(free.id, { locked: true });
+    await expect(menu.getByRole('menuitem', { name: 'Supprimer', exact: true })).toHaveCount(0);
+    await expect(menu.getByRole('menuitem', { name: 'Zoomer sur la sélection', exact: true })).toBeVisible();
+    await guest.keyboard.press('Escape');
+    await expect(stage.canvas).toBeFocused();
   });
 });
 

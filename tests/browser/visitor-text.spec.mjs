@@ -179,6 +179,9 @@ test('a formatted text survives a lost reply, and undoing inside the field never
     await expect(editor(guest)).toBeFocused();
     await guest.keyboard.press('Control+End');
     await guest.keyboard.insertText(' complété');
+    // Un déplacement du curseur sépare deux frappes que certains navigateurs annulent ensemble.
+    await guest.keyboard.press('ArrowLeft');
+    await guest.keyboard.press('ArrowRight');
     await guest.keyboard.insertText(' deux fois');
     await guest.keyboard.press('Control+z');
     await expect(editor(guest)).toHaveValue('Texte initial complété');

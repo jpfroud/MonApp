@@ -186,3 +186,23 @@ test('an unavailable server keeps the gesture and sends it once the guest asks',
     expect(new Set(writes.map(({ operations }) => JSON.stringify(operations))).size).toBe(1);
   });
 });
+
+test('a colour typed while a new note is being saved stays in its field, and is written once', async ({ browser }) => {
+  await together(browser, {}, async ({ board, guest, writes, stage }) => {
+    const held = board.holdNextWrite();
+    await stage.dblclick(0, 0);
+    await expect(editor(guest)).toBeFocused();
+    await expect.poll(() => held.arrived).toBe(true);
+    await button(guest, 'Couleur du post-it').click();
+    await button(palette(guest), 'Couleur personnalisée').click();
+    const field = palette(guest).getByRole('textbox');
+    await field.fill('#228');
+    held.release();
+    await expect.poll(async () => (await board.scene()).objects.length).toBe(1);
+    await expect(field).toHaveValue('#228');
+    await expect(field).toBeFocused();
+    await field.press('Enter');
+    await expect.poll(async () => (await board.scene()).objects[0].fill).toBe('#222288');
+    expect(writes.map(({ operations }) => operations.map(({ kind }) => kind))).toEqual([['create'], ['update']]);
+  });
+});

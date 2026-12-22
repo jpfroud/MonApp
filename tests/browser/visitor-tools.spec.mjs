@@ -316,7 +316,7 @@ test('two objects can be linked without a pointer, and Escape drops a link being
     await expect(target).toBeFocused();
     await expect(dialog.getByText('Départ : Préparer · Post-it', { exact: true })).toBeVisible();
     // Deux objets de même nom se distinguent, et le départ n’est pas proposé à l’arrivée.
-    expect(await target.getByRole('option').allTextContents()).toEqual(['Choisir un objet', 'Valider · Post-it (1)', 'Valider · Post-it (2)']);
+    await expect(target.getByRole('option')).toHaveText(['Choisir un objet', 'Valider · Post-it (1)', 'Valider · Post-it (2)']);
     await expect(button(dialog, 'Relier')).toBeDisabled();
     await target.selectOption(second.id);
     await button(dialog, 'Relier').press('Enter');
