@@ -221,3 +221,35 @@ test('hiding my cursor clears its location and chat, survives reconnection and k
     expect(await (await page.request.get(path)).json()).toMatchObject({ revision: before.revision, objects: before.objects });
   } finally { await context.close(); }
 });
+
+test('la dernière position d’un geste rapide est transmise, et quitter le tableau annule celle qui attend', async ({ page }) => {
+  await registerByApi(page, 'Anne Geste rapide');
+  const created = await page.request.post('/api/boards/import', { data: {
+    name: 'Geste rapide', objects: [{ id: randomUUID(), type: 'sticky', text: 'Repère', x: -40, y: -70, w: 80, h: 60 }],
+  } });
+  expect(created.status()).toBe(201);
+  const { board } = await created.json();
+  expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBe(true);
+  const positions = [];
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    const message = JSON.parse(String(payload));
+    if (message.type === 'presence') positions.push(message);
+  }));
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const surface = await page.getByTestId('board-canvas').boundingBox();
+  const middle = { x: surface.x + surface.width / 2, y: surface.y + surface.height / 2 };
+  const outside = await page.getByRole('button', { name: 'Options du tableau', exact: true }).boundingBox();
+
+  await page.mouse.move(middle.x - 150, middle.y);
+  await page.mouse.move(middle.x + 100, middle.y);
+  await expect.poll(() => positions.at(-1)).toMatchObject({ active: true, x: 100, y: 0 });
+
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.move(middle.x - 150, middle.y);
+  await page.mouse.move(outside.x + outside.width / 2, outside.y + outside.height / 2);
+  await expect.poll(() => positions.at(-1)).toMatchObject({ active: false });
+  // Posé après le minuteur de la page et pour plus longtemps, celui-ci ne se termine qu’après lui.
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
+  expect(positions.at(-1)).toMatchObject({ active: false });
+});

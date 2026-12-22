@@ -2265,7 +2265,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const lastOverviewPaint = useRef<OverviewPaint | null>(null);
   const cursorInk = useRef<Box | null>(null);
   const space = useRef(false);
-  const lastShare = useRef(-Infinity);
   const initialViewEstablished = useRef(false);
   const editing = useRef<Edit | null>(null);
   const stickyContinuation = useRef<AbortController | null>(null);
@@ -6515,7 +6514,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (usedLaser.current) clearLocalLaser();
           placeEraserCursor();
           canvas.style.cursor = 'grabbing';
-          lastShare.current = -Infinity;
           current.current.onPresence(null);
           manualNavigation();
           stopCameraMotion();
@@ -6971,10 +6969,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       traceLaser(point, action);
       return;
     }
-    if (event.timeStamp - lastShare.current >= 36) {
-      lastShare.current = event.timeStamp;
-      current.current.onPresence(point);
-    }
+    current.current.onPresence(point);
     if (!action || activePointer.current !== event.pointerId) return;
     if (action.kind === 'create' && action.connector) {
       if (!connectorGestureCurrent(action.connector)) {
@@ -7909,7 +7904,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (inspectKey.current !== null) hideObjectPreview();
           refreshResizeCursor(event.currentTarget);
           placeEraserCursor();
-          lastShare.current = -Infinity;
           current.current.onPresence(null);
         }}
         onContextMenu={event => {
