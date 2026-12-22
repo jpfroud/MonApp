@@ -1,0 +1,49 @@
+/** Son de fin du minuteur, propre à chaque navigateur : le serveur n’en garde pas la trace. */
+export const timerSounds = {
+  chime: { label: 'Carillon', notes: [[0, 659], [.22, 784], [.44, 1047]], length: 1.1, wave: 'sine' },
+  bell: { label: 'Cloche', notes: [[0, 523], [0, 1318], [.9, 523], [.9, 1318]], length: 1.6, wave: 'sine' },
+  marimba: { label: 'Marimba', notes: [[0, 392], [.14, 494], [.28, 587], [.42, 784]], length: .45, wave: 'triangle' },
+} as const;
+export type TimerSound = keyof typeof timerSounds | 'none';
+
+const storageKey = 'canevif:timer-sound';
+let chosen: TimerSound | undefined;
+let audio: AudioContext | undefined;
+
+const isTimerSound = (value: unknown): value is TimerSound => value === 'none' || typeof value === 'string' && Object.hasOwn(timerSounds, value);
+
+export function readTimerSound(): TimerSound {
+  try {
+    const stored = localStorage.getItem(storageKey);
+    if (isTimerSound(stored)) return stored;
+  } catch { /* Stockage refusé : le choix ne vaut que pour cette page. */ }
+  return chosen ?? 'chime';
+}
+
+export function saveTimerSound(sound: TimerSound) {
+  chosen = sound;
+  try { localStorage.setItem(storageKey, sound); } catch { /* Même repli que la lecture. */ }
+}
+
+export async function playTimerSound(sound = readTimerSound()) {
+  if (sound === 'none' || typeof AudioContext === 'undefined') return;
+  try {
+    audio ??= new AudioContext();
+    // Sans geste préalable dans la page, le navigateur peut refuser le son ; le message visuel suffit alors.
+    if (audio.state !== 'running') await audio.resume();
+    const { notes, length, wave } = timerSounds[sound];
+    const start = audio.currentTime + .02;
+    for (const [delay, frequency] of notes) {
+      const tone = audio.createOscillator();
+      const volume = audio.createGain();
+      tone.type = wave;
+      tone.frequency.value = frequency;
+      volume.gain.setValueAtTime(0, start + delay);
+      volume.gain.linearRampToValueAtTime(.16, start + delay + .015);
+      volume.gain.exponentialRampToValueAtTime(.0001, start + delay + length);
+      tone.connect(volume).connect(audio.destination);
+      tone.start(start + delay);
+      tone.stop(start + delay + length + .05);
+    }
+  } catch { /* Aucun périphérique audio : rien à signaler. */ }
+}

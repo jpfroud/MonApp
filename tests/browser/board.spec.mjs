@@ -7,7 +7,7 @@ import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import {
   armTool, chooseContextCommand, chooseLibraryImport, grantByApi, makeBoard, openBoardSearch, openFacilitation,
-  register, registerByApi, selectFromSearch, share, showBoardOptionsGroup, showObjectProperties,
+  register, registerByApi, selectFromSearch, setTimerDuration, share, showBoardOptionsGroup, showObjectProperties,
 } from './support.mjs';
 
 async function boardObjects(page, id) {
@@ -182,9 +182,10 @@ test('two participants share a timer and only see vote counts after closure', as
     await expect(audience.locator('#connection-status')).toContainText('En direct');
     await openFacilitation(page, 'Minuteur');
     await openFacilitation(audience, 'Minuteur');
-    await page.getByLabel('Durée (en secondes)').fill('60');
+    await setTimerDuration(page.getByRole('dialog', { name: 'Minuteur', exact: true }), 60);
     await page.getByRole('button', { name: 'Démarrer le minuteur' }).click();
-    await expect(audience.getByLabel('Temps restant')).toBeVisible();
+    await expect(audience.getByRole('timer', { name: 'Temps restant de l’atelier' })).toBeVisible();
+    await page.getByRole('button', { name: 'Régler le minuteur' }).click();
     await page.getByRole('button', { name: 'Arrêter le minuteur' }).click();
     await openFacilitation(page, 'Vote');
     await openFacilitation(audience, 'Vote');

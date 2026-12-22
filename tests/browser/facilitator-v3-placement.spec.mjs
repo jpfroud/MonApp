@@ -124,12 +124,11 @@ test('V3 workshop families protect rectangle and note together and resume a lost
       else await route.continue();
     });
     await open(owner, f.board.id);
-    await openFacilitation(owner, 'Verrouillage');
-    const families = owner.getByRole('group', { name: 'Objets à sélectionner', exact: true });
-    await button(families, 'Sélectionner 3 objets').click();
-    await button(families, 'Verrou d’animation').click();
-    await expect(dialog(owner).locator('dl dd')).toHaveText(['2', '1', '0']);
-    await button(dialog(owner), 'Protéger (2)').click();
+    await openFacilitation(owner, 'Verrouiller des objets');
+    const card = owner.getByRole('dialog', { name: 'Verrouiller des objets', exact: true });
+    await expect(card.getByText('1 objet déjà verrouillé, sans changement.', { exact: true })).toBeVisible();
+    await card.getByRole('radio', { name: 'Seulement les animateurs', exact: true }).check();
+    await button(card, 'Verrouiller 2 objets').click();
     const retry = button(dialog(owner), 'Reprendre la confirmation');
     await expect(retry).toBeVisible();
     await retry.click();

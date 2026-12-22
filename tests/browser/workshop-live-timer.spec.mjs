@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, registerByApi, setTimerDuration } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const timer = page => page.getByRole('timer', { name: 'Temps restant de l’atelier', exact: true });
 const finished = page => page.getByRole('status').filter({ hasText: /^Minuteur de l’atelier terminé$/u });
-const workshop = page => page.getByRole('complementary', { name: 'Minuteur', exact: true });
+const workshop = page => page.getByRole('dialog', { name: 'Minuteur', exact: true });
 const presentation = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
 const currentFrame = page => presentation(page).getByRole('combobox', { name: 'Zone présentée', exact: true });
 
@@ -62,14 +62,15 @@ test('a reading member follows the board timer in a common presentation without 
     expect(denied.status()).toBe(403);
 
     await openFacilitation(page, 'Minuteur');
-    await workshop(page).getByLabel('Durée (en secondes)', { exact: true }).fill('180');
+    await setTimerDuration(workshop(page), 180);
     await button(workshop(page), 'Démarrer le minuteur').click();
     await expect(timer(reader)).toBeVisible();
     await expect(timer(reader)).toHaveText(/^0[0-3]:[0-5]\d$/u);
     expect(readerWire.changes).toHaveLength(1);
     const initial = readerWire.changes[0];
     expectActiveTimer(initial, 180);
-    await button(workshop(page), 'Fermer le volet').click();
+    // La fenêtre se referme d’elle-même : le compte à rebours prend le relais dans la barre du haut.
+    await expect(workshop(page)).toHaveCount(0);
 
     await openFacilitation(page, 'Lancer une présentation commune');
     await expect(currentFrame(page)).toHaveValue(frames[0].id);
@@ -116,7 +117,8 @@ test('a reading member follows the board timer in a common presentation without 
     expectActiveTimer(readerWire.changes.at(-1), 5);
     await expect(finished(reader)).toHaveText('Minuteur de l’atelier terminé');
     await expect(timer(reader)).toHaveText('00:00');
-    await expect(timer(reader)).toHaveCount(0);
+    await expect(reader.locator('.workshop-live-timer')).toContainText('Temps écoulé');
+    await expect(timer(reader)).toHaveCount(0, { timeout: 15_000 });
     await expect(finished(reader)).toHaveCount(0);
     await expect(currentFrame(reader)).toHaveValue(frames[1].id);
 
@@ -152,7 +154,7 @@ test('adding one minute updates a reader without ringing at the original deadlin
     await reader.clock.install();
 
     await openFacilitation(page, 'Minuteur');
-    await workshop(page).getByLabel('Durée (en secondes)', { exact: true }).fill('25');
+    await setTimerDuration(workshop(page), 25);
     const workshopResponse = action => page.waitForResponse(response => new URL(response.url()).pathname === `/api/boards/${boardId}/workshop`
       && response.request().method() === 'POST' && response.request().postDataJSON()?.action === action);
     const [started] = await Promise.all([workshopResponse('timer-start'), button(workshop(page), 'Démarrer le minuteur').click()]);
@@ -163,6 +165,7 @@ test('adding one minute updates a reader without ringing at the original deadlin
     expect(wire.changes).toHaveLength(1);
     const original = wire.changes[0];
     expectActiveTimer(original, 25);
+    await button(page, 'Régler le minuteur').click();
     const [response] = await Promise.all([
       workshopResponse('timer-extend'),
       button(workshop(page), 'Ajouter 1 minute').click(),

@@ -169,16 +169,33 @@ export async function selectFromSearch(view, name, { properties = false, input =
   if (properties) return showObjectProperties(view);
 }
 
-/** Ouvre une carte du menu « Animer » : Minuteur, Mode privé, Vote, Activités, Outils des participants, Verrouillage… */
+/** Réglage du menu « Animer » : Minuteur, Mode privé, Vote, Activités, Outils des participants, Verrouiller des objets… */
 export async function openFacilitation(view, section) {
+  const locking = /des objets$/u.test(section);
   const facilitate = view.getByRole('button', { name: 'Animer', exact: true });
   if (await facilitate.isVisible()) {
     await facilitate.click();
-    await view.getByRole('menu', { name: 'Animer', exact: true }).getByRole('menuitem', { name: section, exact: true }).click();
+    const menu = view.getByRole('menu', { name: 'Animer', exact: true });
+    if (locking) await chooseContextCommand(menu, section, 'Verrouillage');
+    else await menu.getByRole('menuitem', { name: section, exact: true }).click();
   } else {
     await view.getByRole('button', { name: /^Plus de commandes/u }).click();
-    await chooseContextCommand(view.getByRole('menu', { name: 'Plus de commandes', exact: true }), section, 'Animer');
+    const menu = view.getByRole('menu', { name: 'Plus de commandes', exact: true });
+    if (locking) await (await contextCommand(menu, 'Verrouillage', 'Animer')).press('ArrowRight');
+    if (locking) await view.getByRole('menuitem', { name: section, exact: true }).click();
+    else await chooseContextCommand(menu, section, 'Animer');
   }
+}
+
+/** Restreint « Verrouiller des objets » ou « Déverrouiller des objets » à ces types. */
+export async function chooseLockTypes(card, names) {
+  await card.getByRole('radio', { name: 'Seulement certains types', exact: true }).check();
+  for (const name of names) await card.getByRole('checkbox', { name, exact: true }).check();
+}
+
+export async function setTimerDuration(card, seconds) {
+  await card.getByRole('textbox', { name: 'Minutes', exact: true }).fill(String(Math.floor(seconds / 60)));
+  await card.getByRole('textbox', { name: 'Secondes', exact: true }).fill(String(seconds % 60));
 }
 
 /** Ouvre « Activité », rangée dans le menu du compte (ou « Plus de commandes » sur un écran étroit). */
