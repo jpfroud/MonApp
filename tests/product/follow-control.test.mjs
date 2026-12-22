@@ -75,16 +75,17 @@ test('proposer sa vue laisse le choix, rassembler est réservé à la personne q
     await f.refuse(old, { type, active: true, animatorsOnly: true }, 'invalid_request');
   }
 
-  const asked = [host, viewer, old].map(live => live.wait(of('focus-request')));
+  const asked = [host, viewer].map(live => live.wait(of('focus-request')));
   guest.send({ type: 'focus-request', mode: 'ask' });
-  const proposal = { type: 'focus-request', userId: f.editor.id, name: f.editor.name };
-  assert.deepEqual(await Promise.all(asked), [{ ...proposal, mode: 'ask' }, { ...proposal, mode: 'ask' }, proposal]);
+  const proposal = { type: 'focus-request', userId: f.editor.id, name: f.editor.name, mode: 'ask' };
+  assert.deepEqual(await Promise.all(asked), [proposal, proposal]);
 
   const gathered = [guest, viewer, old].map(live => live.wait(of('focus-request')));
   host.send({ type: 'focus-request', mode: 'gather' });
   const summons = { type: 'focus-request', userId: f.owner.id, name: f.owner.name };
   assert.deepEqual(await Promise.all(gathered), [{ ...summons, mode: 'gather' }, { ...summons, mode: 'gather' }, summons]);
   assert.equal(received(viewer, 'focus-request').length, 2, 'les demandes refusées ne sont parvenues à personne');
+  assert.deepEqual(received(old, 'focus-request'), [summons], 'un ancien client suivrait d’office : une simple proposition ne lui parvient pas');
 });
 
 test('la demande d’un ancien client garde son effet pour qui anime et devient une proposition pour les autres', { timeout: 15_000 }, async t => {
@@ -150,6 +151,23 @@ test('la vue retenue atteint aussi les personnes arrivées ensuite, puis se rend
   for (const message of await Promise.all(freed)) assert.deepEqual(message, { type: 'follow-hold', userId: f.owner.id, active: false });
   assert.equal(received(old, 'follow-hold').length, 0, 'un ancien client ne reçoit pas de message inconnu');
   assert.equal(received(viewer, 'follow-ended').length, 0, 'rendre la main n’arrête pas le suivi');
+});
+
+test('pendant une retenue, seule l’animation lance une présentation commune', { timeout: 15_000 }, async t => {
+  const f = await room(t);
+  const [host, guest, viewer] = [await f.open(f.owner), await f.open(f.editor), await f.open(f.reader)];
+  await f.follow(viewer, f.owner.id, host);
+  const held = viewer.wait(of('follow-hold'));
+  host.send({ type: 'follow-hold', active: true });
+  await held;
+  const { draftScope } = guest.snapshot;
+  await f.refuse(guest, { type: 'shared-presentation-start', draftScope }, 'follow_held');
+  assert.equal(received(viewer, 'follow-hold').length, 1, 'la vue reste retenue');
+
+  assert.equal((await f.send(f.owner, `/api/boards/${f.boardId}/facilitators/${f.editor.id}`, 'PUT', { facilitator: true })).status, 200);
+  const freed = viewer.wait(of('follow-hold'));
+  guest.send({ type: 'shared-presentation-start', draftScope });
+  assert.equal((await freed).active, false);
 });
 
 async function refusedQuietly(f, host, viewer) {
@@ -366,6 +384,8 @@ test('une connexion muette rend la vue, et les curseurs reviennent quand plus pe
   assert.deepEqual([guest.presence.x, guest.presence.active, host.presence.x], [0, false, 4]);
   host.closed = true;
   room.clients.delete(host);
+  // Une page plus ancienne n’a pas la commande qui rend les curseurs : elle ne compte pas.
+  room.clients.add(Object.assign(client('ancienne', 'owner'), { followControls: false, room }));
   assert.deepEqual(policies(60_000), [], 'une page rechargée garde le réglage');
   assert.deepEqual(policies(60_001), [['invitee', false]]);
 });

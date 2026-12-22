@@ -341,7 +341,8 @@ test('a setting names known tools only, once each', async t => {
 test('a linked copy follows the tool of its original', async t => {
   const f = await limited(t);
   const [note, shape] = [sample('sticky'), sample('shapes')];
-  for (const object of [note, shape]) await f.accepts(f.live.editor, creation(object));
+  const sketched = { ...sample('sticky'), stickySketch: [[[10, 10], [400, 600]]] };
+  for (const object of [note, shape, sketched]) await f.accepts(f.live.editor, creation(object));
   const link = (actor, live, source) => f.call(actor, '/synced-copies', 'POST', {
     id: randomUUID(), sourceBoardId: f.boardId, sourceObjectId: source.id, draftScope: live.scope, x: 320, y: 240 });
   await f.hide(['shapes']);
@@ -351,6 +352,9 @@ test('a linked copy follows the tool of its original', async t => {
   assert.equal((await link(f.editor, f.live.editor, note)).data.code, refusal);
   assert.equal((await link(f.editor, f.live.editor, shape)).status, 201);
   assert.equal((await link(f.facilitator, f.live.facilitator, note)).status, 201);
+  await f.hide(['drawing']);
+  assert.equal((await link(f.editor, f.live.editor, note)).status, 201);
+  assert.equal((await link(f.editor, f.live.editor, sketched)).data.code, refusal, 'le croquis d’un post-it demande aussi « Dessiner »');
 });
 
 test('importing a file follows its own box', async t => {

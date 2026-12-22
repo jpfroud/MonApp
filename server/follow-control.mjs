@@ -170,8 +170,14 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       const legacy = JSON.stringify(message);
       const current = JSON.stringify({ ...message, mode });
       for (const tab of [...userId === undefined ? room.clients : room.clientsByUser.get(userId)]) {
-        if (userOf(tab).id !== user.id) send(tab, tab.followControls ? current : legacy, true);
+        // Une page plus ancienne suit d’office : elle ne reçoit que le rassemblement, réservé à l’animation.
+        if (userOf(tab).id !== user.id && (tab.followControls || mode === 'gather')) send(tab, tab.followControls ? current : legacy, true);
       }
+    },
+
+    /** Une présentation commune libère la vue : tant que quelqu’un la retient, la lancer revient aux personnes qui animent. */
+    requireFreeView(client) {
+      if (!facilitates(client)) requireFreeGroup(client.room, userOf(client).id);
     },
 
     setHold(client, active, time) {
@@ -220,9 +226,9 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       }
       if (follow.hideCursors) {
         for (const client of room.clients) {
-          if (client.animator) { follow.animatorSeenAt = time; break; }
+          if (client.animator && client.followControls) { follow.animatorSeenAt = time; break; }
         }
-        // Sans personne pour les rendre, les curseurs reviennent ; une page rechargée garde le réglage.
+        // Sans personne pour les rendre, les curseurs reviennent ; une page rechargée garde le réglage, une page plus ancienne n’a pas la commande.
         if (time - follow.animatorSeenAt > cursorPolicyGrace) follow.hideCursors = false;
       }
       if (follow.hideCursors !== follow.cursorsHidden) applyCursorPolicy(room);

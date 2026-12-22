@@ -209,6 +209,7 @@ export function workshopToolRestriction() {
 /** `isIcon` relit le dessin d’une icône : un fichier qui n’en a que l’en-tête reste une image. */
 export function createWorkshopTools(db, { transaction, requireBoard, requireWriteBoard, facilitation, isIcon, now }) {
   const toolOf = object => creationTool(object, isIcon);
+  const toolsOf = object => creationTools(object, toolOf(object));
   // Chaque réglage part à toutes les pages ouvertes.
   const rateLimit = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000,
     message: 'Trop de réglages d’outils à la suite. Réessayez dans un instant.' });
@@ -322,7 +323,7 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
         formatDigest, previousId ?? null).changes === 1;
     },
     isHidden,
-    toolOf,
+    toolsOf,
     requireTool(boardId, userId, tool) {
       if (isHidden(boardId, userId, tool)) throw workshopToolRestriction();
     },
@@ -330,21 +331,21 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
     /** Un visiteur suit les limites des participants ; rien ne l’en dispense. */
     requireVisitorCreation(boardId, object) {
       const hidden = hiddenFromParticipants(boardId);
-      if (creationTools(object, toolOf(object)).some(tool => hidden.includes(tool))) throw workshopToolRestriction();
+      if (toolsOf(object).some(tool => hidden.includes(tool))) throw workshopToolRestriction();
     },
     /**
      * Refuse la création faite avec un outil masqué, sauf pour une personne qui anime, une note privée révélée, un objet
      * supprimé que l’on remet ou un objet que l’on double. `verifiedRepeat` : le serveur vient de le vérifier lui-même.
-     * `usedTool` nomme l’outil quand l’objet ne le dit pas : les pages d’un fichier viennent d’« Importer », une copie liée
-     * de l’outil de son original. Rend vrai si le déclencheur de la base doit être levé : il ne connaît que le propriétaire
+     * `usedTools` nomme les outils quand l’objet ne les dit pas : les pages d’un fichier viennent d’« Importer », une copie
+     * liée des outils de son original. Rend vrai si le déclencheur de la base doit être levé : il ne connaît que le propriétaire
      * et les trois cases d’origine.
      */
-    requireOperation(boardId, userId, operation, { verifiedRepeat = false, revealed = false, usedTool } = {}) {
+    requireOperation(boardId, userId, operation, { verifiedRepeat = false, revealed = false, usedTools } = {}) {
       const created = createdObject(boardId, operation);
       const tool = created && toolOf(created);
       if (!tool || !limitedMember.get(boardId, userId)) return false;
       const state = read(boardId);
-      const tools = usedTool ? [usedTool] : creationTools(created, tool);
+      const tools = usedTools ?? creationTools(created, tool);
       if (tools.some(id => state.hidden.includes(id)) && !verifiedRepeat && !revealed && !facilitation.isDesignated(boardId, userId)
         && !(operation.kind === 'create' && repeatsBoardObject(boardId, operation))) throw workshopToolRestriction();
       return state[legacyKeys.get(tool)] === false;

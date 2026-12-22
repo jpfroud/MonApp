@@ -286,6 +286,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     send: sendGroupEvent, distribute: distributeGroupEvent, flushOperations,
     readDeck: store.presentationSequences.sharedDeck,
     isLiveRootFrame: store.presentationSequences.isLiveRootFrame,
+    requireFreeView: client => followControl.requireFreeView(client),
     canReceiveOutlineTarget(client) {
       return client.presentationOutlineFocus && !client.room.privateRoundActive && !client.room.breakoutSession
         && hasPresentationSession(client) && Boolean(workshopRights(client));
