@@ -208,3 +208,33 @@ test('au survol, au clavier et au téléphone, chaque avatar mène aux mêmes op
     await expect(status(page, 'Émile Relecteur vous propose de suivre sa vue.')).toBeVisible();
   } finally { await room.close(); }
 });
+
+test('un mode privé arrête les suivis, et le volet dit pourquoi', async ({ page, browser, baseURL }) => {
+  const room = await openTogether({ page, browser, baseURL }, [['Lila Lectrice', 'viewer']]);
+  try {
+    const [lila] = room.views;
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const command = async (endpoint, data) => {
+      const response = await page.request.post(`/api/boards/${room.id}/${endpoint}`, { headers: { 'X-MonApp-Account': user.id }, data });
+      expect(response.ok(), await response.text()).toBe(true);
+      return response.json();
+    };
+    await chooseOwn(page, 'Anne Pilote', 'Rassembler les participants ici');
+    await expect(status(lila, 'Vous suivez Anne Pilote')).toBeVisible();
+    await button(page, 'Prendre la main').click();
+    await expect(status(lila, 'Anne Pilote guide votre vue')).toBeVisible();
+
+    const { round } = await command('private-workshop', { action: 'start', anonymous: true, allowOthersToClose: false });
+    await expect(status(lila, 'Anne Pilote guide votre vue'), 'chacun retrouve sa navigation').toHaveCount(0);
+    await expect(status(page, 'suit votre vue')).toHaveCount(0);
+    await button(page.getByRole('banner'), 'Personnes').click();
+    const row = people(page).getByRole('region', { name: 'En ligne', exact: true });
+    await row.getByRole('button', { name: /Lila Lectrice/u }).click();
+    await expect(row).toContainText('Le suivi reprend à la fin du mode privé.');
+    for (const name of ['Suivre sa vue', 'Amener ici']) await expect(button(row, name)).toBeDisabled();
+    await expect(button(people(page), 'Rassembler tout le monde ici')).toBeDisabled();
+    await command('private-workshop', { action: 'close', roundId: round.id });
+    await expect(button(row, 'Amener ici')).toBeEnabled();
+    await expect(row).not.toContainText('mode privé');
+  } finally { await room.close(); }
+});
