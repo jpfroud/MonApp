@@ -39,7 +39,7 @@ import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bo
 import { isLocalImageType, localImageDropBatchLimit } from './board-files';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
-import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips } from './sticky-tag-badge';
+import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, tagChipOutline } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { wheelGesture, type WheelGesture } from './wheel-device';
@@ -1095,15 +1095,22 @@ function drawObject(
     // Vue de loin, une couleur se repère encore quand son nom n’est plus lisible.
     const chips = !editing && isSticky && stickyTagBadgeStyle.height * zoom >= 2 ? stickyTagChips(object, tagColors) : undefined;
     if (chips) {
+      const opacity = context.globalAlpha;
       context.font = `650 ${stickyTagBadgeStyle.size}px ${BOARD_FONT}`;
       context.textAlign = 'left';
       context.textBaseline = 'middle';
+      context.lineWidth = 1;
       for (const chip of chips) {
         if (!tag && chip.fill === stickyTagBadgeStyle.fill) continue;
         roundedRect(context, { x: chip.x, y: chip.y, width: chip.w, height: chip.h }, 5);
         context.fillStyle = chip.fill;
         context.fill();
         if (!tag) continue;
+        roundedRect(context, { x: chip.x + 0.5, y: chip.y + 0.5, width: chip.w - 1, height: chip.h - 1 }, 4.5);
+        context.strokeStyle = chip.ink;
+        context.globalAlpha = opacity * tagChipOutline;
+        context.stroke();
+        context.globalAlpha = opacity;
         context.fillStyle = chip.ink;
         context.fillText(chip.label, chip.x + 7, chip.y + chip.h / 2, chip.labelWidth);
       }

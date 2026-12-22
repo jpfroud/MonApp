@@ -17,7 +17,7 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
 import { deriveMindMapBranches } from './mind-map';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices } from './shape-geometry';
-import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips } from './sticky-tag-badge';
+import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, tagChipOutline } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderInk } from './sticky-appearance.ts';
 import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch.ts';
@@ -375,6 +375,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
     const chips = tag && stickyTagChips(object, scene.tagColors);
     if (chips) for (const chip of chips) {
       content += `<rect ${rect(chip, 5)} fill="${chip.fill}"/>`
+        + `<rect ${rect({ x: chip.x + 0.5, y: chip.y + 0.5, w: chip.w - 1, h: chip.h - 1 }, 4.5)} fill="none" stroke="${chip.ink}" stroke-opacity="${tagChipOutline}"/>`
         + `<text x="${n(chip.x + 7)}" y="${n(chip.y + chip.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${stickyTagBadgeStyle.size}" font-weight="650" fill="${chip.ink}"`
         + ` clip-path="${scene.clip({ x: chip.x + 6, y: chip.y, w: chip.w - 12, h: chip.h })}">${xml(chip.label)}</text>`;
     } else if (tag) {

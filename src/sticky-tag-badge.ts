@@ -24,6 +24,9 @@ export function stickyTagBadge(object: BoardObject) {
 export const tagInk = (color: string) => (colorContrast('#ffffff', color) ?? 0) >= 4.5 ? '#ffffff' : '#000000';
 export const tagChipStyle = (color?: string) => color ? { fill: color, ink: tagInk(color) } : { fill: stickyTagBadgeStyle.fill, ink: stickyTagBadgeStyle.ink };
 
+/** Trait léger, dans l’encre de la puce : une étiquette de la couleur de son post-it s’en détache encore. */
+export const tagChipOutline = 0.2;
+
 const inset = 7;
 const gap = 4;
 
