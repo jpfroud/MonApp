@@ -79,8 +79,8 @@ test('a rotated sticky keeps its sketch, editable text and handle geometry', asy
   const [file] = await Promise.all([page.waitForEvent('download'), button(exports, 'Exporter en SVG').click()]);
   const svg = await readFile(await file.path(), 'utf8');
   expect(svg).toContain('transform="rotate(60 0 -10)"');
-  expect(svg).toContain('>Décisions</tspan>');
-  expect(svg).toContain('>confirmées</tspan>');
+  // À cette taille, le texte tient sur une ou deux lignes selon la police.
+  expect(Array.from(svg.matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/gu), ([, line]) => line).join(' ')).toContain('Décisions confirmées');
   expect(svg).toContain('<path d="M -78 -35.2 L 78 6.8"');
 });
 

@@ -9512,7 +9512,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [pasted, setPasted] = useState<PastedForm>();
   /** Rien n’a été écrit ni mis en forme sur le collage depuis qu’il a été posé. */
   const pasteIntact = useCallback((laid: readonly BoardObject[]) => laid.every(object => !sync.richTextFormats.has(object.id)
-    && !sync.textBackgrounds.has(object.id) && pasteUntouched(object, getProjectedObject(sync, object.id), field => undoneValue(object, field, background))),
+    && !sync.tableTextFormats.has(object.id) && !sync.textBackgrounds.has(object.id) && pasteUntouched(object, getProjectedObject(sync, object.id), field => undoneValue(object, field, background))),
   [background, sync]);
   const showPasted = useCallback((form: Omit<PastedForm, 'objects'>, ids: string[]) => {
     onSelection(ids);

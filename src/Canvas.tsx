@@ -2159,7 +2159,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!element) selectionToolbarBounds.current = undefined;
   }, []);
   const setSelectionCorner = useCallback((element: HTMLDivElement | null) => {
-    if (!element && selectionCorner.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
+    // Le menu du bouton s’ouvre hors du tableau et disparaît avec lui.
+    const focused = selectionCorner.current?.contains(document.activeElement) || selectionCorner.current?.querySelector('[aria-expanded="true"]');
+    if (!element && focused) surface.current?.focus({ preventScroll: true });
     selectionCorner.current = element;
   }, []);
   const spacingLayer = useRef<HTMLDivElement>(null);
@@ -3203,12 +3205,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function positionSelectionCorner(selection: Box | null, camera: Viewport) {
     const corner = selectionCorner.current;
-    if (!corner) return;
+    // Un collage qui change de forme n’est dessiné qu’à l’image suivante. Masqué d’ici là, le bouton perdrait le focus : il garde sa place.
+    if (!corner || !selection) return;
     const { width, height } = dimensions.current;
     const { topInset, bottomInset, leftInset, rightInset } = selectionToolbarSize.current;
     const edge = 8;
     const free = { x: leftInset + edge, y: topInset + edge, width: width - leftInset - rightInset - 2 * edge, height: height - topInset - bottomInset - 2 * edge };
-    const place = selection && selectionCornerPlace({ ...toScreen(selection, camera), width: selection.width * camera.zoom, height: selection.height * camera.zoom },
+    const place = selectionCornerPlace({ ...toScreen(selection, camera), width: selection.width * camera.zoom, height: selection.height * camera.zoom },
       { width: corner.offsetWidth, height: corner.offsetHeight }, free, selectionToolbarBounds.current);
     if (place) corner.style.transform = `translate(${Math.round(place.x)}px, ${Math.round(place.y)}px)`;
     corner.toggleAttribute('data-positioned', Boolean(place));

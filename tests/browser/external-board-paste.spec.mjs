@@ -155,6 +155,7 @@ test('the paste window drives by keyboard, keeps the board shortcuts out and clo
   expect(await paste(format(page, 'Coller en un paragraphe'), 'Derrière la fenêtre')).toBe(false);
   await page.keyboard.press('n');
   await expect(chooser).toBeVisible();
+  await expect(page.locator('.board-toolbar').getByRole('button', { name: 'Sélection (V)', includeHidden: true })).toHaveAttribute('aria-pressed', 'true');
   await chooser.getByRole('button', { name: 'Fermer', exact: true }).click();
   await expect(chooser).toHaveCount(0);
   await expect(canvas).toBeFocused();
@@ -191,6 +192,7 @@ test('the table card can keep the first row as data and a format that does not f
   expect(await paste(canvas, Array.from({ length: 24 }, (_, index) => `Ligne ${index + 1}`).join('\n'))).toBe(true);
   await expect(headers).toBeChecked();
   await expect(headers).toBeDisabled();
+  await expect(headers).toHaveAccessibleDescription('Garde les lignes et les colonnes. Une ligne d’en-têtes en plus n’y tient pas.');
   await page.keyboard.press('Escape');
   expect(await paste(canvas, Array.from({ length: 50 }, (_, index) => `Idée ${index + 1}`).join('\n'))).toBe(true);
   await expect(format(page, 'Coller en tableau')).toBeDisabled();
@@ -221,9 +223,24 @@ test('contextual external paste stays within a small viewport and disappears whe
     const chooser = windowOf(editor);
     await expect(chooser).toBeVisible();
     const bounds = await chooser.boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(680);
     await expect(format(editor, 'Coller en tableau')).toBeFocused();
+    // Les cinq formes s’atteignent en faisant défiler la fenêtre, sans rien couper en largeur.
+    const choices = chooser.getByRole('listitem');
+    await expect(choices).toHaveCount(5);
+    for (const choice of await choices.all()) {
+      const button = choice.getByRole('button');
+      await button.scrollIntoViewIfNeeded();
+      const box = await button.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+      expect(box.y).toBeGreaterThanOrEqual(bounds.y);
+      expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height);
+      await button.click({ trial: true });
+    }
 
     await grantByApi(page, id, email, 'viewer');
     await expect(chooser).toHaveCount(0);
@@ -613,8 +630,12 @@ test('the corner button leaves for good once the paste is edited, by anyone, or 
     await expect(changeButton(page)).toBeVisible();
 
     const [first] = placed;
+    await changeButton(page).click();
+    await expect(form(page, 'Plusieurs post-it')).toBeFocused();
     await writeAs(member, id, { kind: 'update', objectId: first.id, patch: { text: 'Retouché ailleurs' } });
     await expect(changeButton(page)).toHaveCount(0);
+    await expect(changeMenu(page)).toHaveCount(0);
+    await expect(canvasOf(page)).toBeFocused();
     const restored = await writeAs(member, id, { kind: 'update', objectId: first.id, patch: { text: first.text } });
     await expect.poll(async () => (await snapshot(page, id)).revision).toBe(restored);
     await writeAs(member, id, { kind: 'create', object: { id: randomUUID(), type: 'sticky', text: 'Repère', x: 900, y: 0, w: 160, h: 160 } });

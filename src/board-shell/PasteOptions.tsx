@@ -80,11 +80,11 @@ export default function PasteOptions({ plan, error, restoreFocus, choose, close 
         const { action, detail } = cards[kind];
         return <li key={kind} className={`paste-card${mode ? '' : ' is-refused'}`} data-kind={kind}>
           <Drawing kind={kind} headers={headers}/>
-          <p id={`${id}-${kind}`}>{refused.get(kind) ?? detail}</p>
-          {mode?.kind === 'table' && <label className="tool-panel__switch paste-card__switch"
-            title={unheaded ? undefined : 'Une ligne d’en-têtes en plus ne tient pas dans le tableau.'}>
+          <p id={`${id}-${kind}`}>{refused.get(kind) ?? detail}{mode?.kind === 'table' && !unheaded && ' Une ligne d’en-têtes en plus n’y tient pas.'}</p>
+          {mode?.kind === 'table' && <label className="tool-panel__switch paste-card__switch">
             <span>Première ligne comme en-têtes</span>
-            <input type="checkbox" role="switch" checked={headers || !unheaded} disabled={!unheaded} onChange={event => setHeaders(event.target.checked)}/>
+            <input type="checkbox" role="switch" checked={headers || !unheaded} disabled={!unheaded}
+              aria-describedby={unheaded ? undefined : `${id}-${kind}`} onChange={event => setHeaders(event.target.checked)}/>
           </label>}
           <button type="button" className="button button-secondary" ref={kind === plan.modes[0].kind ? first : undefined} disabled={!mode}
             aria-describedby={`${id}-${kind}`} onClick={() => { if (mode) pick(mode); }}>
