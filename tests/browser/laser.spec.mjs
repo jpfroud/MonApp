@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, facilitateByApi, grantByApi, register, registerByApi, share } from './support.mjs';
+import { announcedKeys, shortcutsPanel } from './shortcuts-support.mjs';
 
 function pointRange(points) {
   return {
@@ -174,8 +175,9 @@ test('holding H temporarily replaces the current tool and cancels without changi
   const help = page.getByRole('button', { name: 'Aide', exact: true });
   await help.click();
   await page.getByRole('menu', { name: 'Aide', exact: true }).getByRole('menuitem', { name: 'Raccourcis clavier', exact: true }).click();
-  await expect(page.getByText('Maintenir H et survoler')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(await announcedKeys(page, 'Pointer au laser')).toHaveText('Maintenir H et survoler');
+  await canvas.press('?');
+  await expect(shortcutsPanel(page)).toHaveCount(0);
   await canvas.press('h');
   await expect(canvas).toHaveCSS('cursor', 'grab');
   await canvas.press('Alt+KeyM');
@@ -355,8 +357,8 @@ test('a facilitator loses the temporary laser when access is reduced to reading'
     await editor.keyboard.up('h');
     await editor.getByRole('button', { name: 'Aide', exact: true }).click();
     await editor.getByRole('menu', { name: 'Aide', exact: true }).getByRole('menuitem', { name: 'Raccourcis clavier', exact: true }).click();
-    await expect(editor.getByRole('dialog', { name: 'Raccourcis clavier' })).toBeVisible();
-    await expect(editor.getByText('Maintenir H et survoler')).toHaveCount(0);
+    await expect(await announcedKeys(editor, 'Passer de la flèche à la main, et retour')).toBeVisible();
+    await expect(await announcedKeys(editor, 'Pointer au laser')).toHaveCount(0);
     expect(sent.slice(count)).not.toContain('laser');
     expect((await (await page.request.get(`/api/boards/${id}`)).json()).revision).toBe(0);
   } finally { await context.close(); }
