@@ -85,7 +85,7 @@ test('insert, undo and redo commit contiguous native operations to both accounts
   assert.deepEqual(changed.objects.find(object => object.id === to.id), initial.objects[1]);
   assert.deepEqual(changed.objects.find(object => object.id === receipt.stepId),
     { id: receipt.stepId, type: 'rect', shape: 'rectangle', x: 136, y: 12, w: 64, h: 44,
-      text: 'Étape', fill: '#f0eafa', stroke: '#7051a7' });
+      text: 'Étape', fill: '#ffffff', stroke: '#33404b', strokeWidth: 2, textAlign: 'center' });
   assert.equal(changed.objects.find(object => object.id === connector.id).fromId, receipt.stepId);
   assert.equal(changed.objects.find(object => object.id === connector.id).lineEndArrow, 'arrow');
 

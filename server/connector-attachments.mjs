@@ -33,7 +33,7 @@ export function connectorAttachmentShape(shape) {
 
 export function connectorAttachmentEligible(connector, from, to) {
   return Boolean(connector?.type === 'connector' && connectorRootObject(connector) && !connector.locked && connector.opacity !== 0
-    && !connector.cardDependency && (!connector.points || connector.points.length === 2)
+    && !connector.cardDependency && (!connector.points || connector.points.length === 2 || connector.points.length === 4)
     && connectorAttachmentShape(from) && connectorAttachmentShape(to) && from.id !== to.id
     && connector.fromId === from.id && connector.toId === to.id);
 }
@@ -48,8 +48,12 @@ export function connectorAttachmentPatch(connector, from, to, destination, end) 
   const target = end === 'to' ? destination : to;
   const center = ({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 });
   const anchor = end === 'from' ? 'fromId' : 'toId';
+  const placement = connectorAttachmentBounds(center(source), center(target), Object.hasOwn(connector, 'points'));
+  // Les points 3 et 4 portent les côtés d'attache : l'extrémité déplacée reprend un côté automatique, l'autre garde le sien.
+  if (connector.points?.length === 4) placement.points.push(...connector.points.slice(2)
+    .map((side, index) => index === (end === 'from' ? 0 : 1) ? { x: 0, y: 0 } : side));
   return {
     before: pick(connector, [anchor, ...placementFields]),
-    after: { [anchor]: destination.id, ...connectorAttachmentBounds(center(source), center(target), Object.hasOwn(connector, 'points')) },
+    after: { [anchor]: destination.id, ...placement },
   };
 }

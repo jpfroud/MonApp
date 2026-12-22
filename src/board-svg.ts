@@ -7,7 +7,7 @@ import { textBackgroundInk, textStyle } from './canvas-object-style.ts';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
-import { clearRichCanvasLayouts, preloadRichCanvasFonts, readRichCanvasTextLayout, visitRichCanvasText } from './board-rich-text-canvas.ts';
+import { clearRichCanvasLayouts, plainCanvasBaseline, plainCanvasLines, preloadRichCanvasFonts, readRichCanvasTextLayout, visitRichCanvasText } from './board-rich-text-canvas.ts';
 import { boardRichTextFontFamilies, boardRichTextFontFamily, type BoardRichTextFontFamily } from './board-rich-text-fonts.ts';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
 import { bpmnObjectGeometry, isBpmnShape, type BpmnGeometry } from './bpmn-shape.ts';
@@ -15,7 +15,7 @@ import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block
 import { resolveCardMirror } from './card-mirrors.ts';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionVisualBounds, isConnectionLine, layoutConnectionLabel } from './connection-line';
 import { deriveMindMapBranches } from './mind-map';
-import { shapeLabelArea, shapeVertices } from './shape-geometry';
+import { centersShapeLabel, shapeLabelArea, shapeVertices } from './shape-geometry';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderInk } from './sticky-appearance.ts';
@@ -24,7 +24,7 @@ import { parseTableText } from './table';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
-type Label = { size: number; weight: number; color: string; leading: number; align?: BoardObject['textAlign'] };
+type Label = { size: number; weight: number; color: string; leading: number; align?: BoardObject['textAlign']; centered?: boolean };
 type Scene = {
   include: (box: Box) => void;
   clip: (box: Box, outline?: number | 'ellipse') => string;
@@ -152,31 +152,14 @@ function label(scene: Scene, object: BoardObject, text: string, box: Box, style:
   const align = object.textAlign ?? style.align;
   const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
   const x = n(box.x + (anchor === 'middle' ? box.w / 2 : anchor === 'end' ? box.w : 0));
-  const lines: string[] = [];
   if (scene.measure) scene.measure.font = `${italic} ${style.weight} ${style.size}px ${fontFamily}`;
-  const width = (value: string) => scene.measure?.measureText(value).width ?? [...value].length * style.size * 0.55;
-  // SVG viewers can apply text-before-edge differently to tspans. Position
-  // each line by its alphabetic baseline before clipping to the label box.
-  const ascent = scene.measure?.measureText('Égj').fontBoundingBoxAscent ?? style.size * 0.9;
-  const maxLines = Math.max(1, Math.ceil(box.h / style.leading));
-  for (const paragraph of text.split(/\r\n?|\n/)) {
-    let line = '';
-    for (const word of paragraph.split(/\s+/)) {
-      const candidate = line ? `${line} ${word}` : word;
-      if (line && width(candidate) > box.w) {
-        lines.push(line);
-        line = word;
-        if (lines.length === maxLines) break;
-      } else {
-        line = candidate;
-      }
-    }
-    if (lines.length === maxLines) break;
-    lines.push(line);
-    if (lines.length === maxLines) break;
-  }
-  const spans = lines.map((line, i) => `<tspan x="${x}" y="${n(box.y + ascent + i * style.leading)}">${xml(line)}</tspan>`).join('');
-  return `<text font-family="${fontFamily}" font-size="${n(style.size)}" font-weight="${style.weight}" font-style="${italic}" text-anchor="${anchor}" fill="${style.color}" clip-path="${scene.clip(box)}">${spans}</text>`;
+  const lines = plainCanvasLines(text, { width: box.w, height: box.h }, style.leading,
+    value => scene.measure?.measureText(value).width ?? [...value].length * style.size * 0.55);
+  // SVG viewers can apply text-before-edge differently to tspans: position each line by its alphabetic baseline, as the canvas does.
+  const baseline = box.y + plainCanvasBaseline(style.size, style.leading, scene.measure?.measureText('Égj'))
+    + (style.centered ? Math.max(0, (box.h - lines.length * style.leading) / 2) : 0);
+  const spans = lines.map((line, i) => `<tspan x="${x}" y="${n(baseline + i * style.leading)}">${xml(line.replaceAll('\t', '    '))}</tspan>`).join('');
+  return `<text xml:space="preserve" font-family="${fontFamily}" font-size="${n(style.size)}" font-weight="${style.weight}" font-style="${italic}" text-anchor="${anchor}" fill="${style.color}" clip-path="${scene.clip(box)}">${spans}</text>`;
 }
 
 function stickyLabel(scene: Scene, object: BoardObject, text: string) {
@@ -238,6 +221,7 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
     color: paint(object.textColor, textOnly ? paint(object.color, fallbackInk) : frame ? '#676581' : ink),
     leading: size * 1.35,
     align: bpmnLabel ? 'center' : undefined,
+    centered: centersShapeLabel(object),
   });
 }
 
@@ -255,7 +239,7 @@ function table(scene: Scene, object: BoardObject, stroke: string, strokeWidth: n
   const color = paint(object.textColor, ink);
   const cells = rows.map((row, i) => row.map((text, j) => label(scene, object, text, {
     x: x + j * cellW + padding, y: y + i * cellH + padding, w: cellW - padding * 2, h: cellH - padding * 2,
-  }, { size, weight: object.fontWeight === 'bold' ? 700 : i === 0 ? 675 : 500, color, leading: size * 1.26 })).join('')).join('');
+  }, { size, weight: object.fontWeight === 'bold' ? 700 : i === 0 ? 675 : 500, color, leading: size * 1.35 })).join('')).join('');
   const grid = lines.length ? `<path d="${pathData(lines)}" fill="none" stroke="${stroke}" stroke-width="${n(strokeWidth || 1)}"/>` : '';
   return grid + cells;
 }
@@ -350,13 +334,13 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
     const tag = sticky ? stickyTagBadge(object) : null;
     if (type === 'text' && textBackground) {
       content = `<rect ${rect(object)} fill="${textBackground}"/>`;
-    } else if (type !== 'text') {
-      const fill = paint(object.fill, sticky ? paint(object.color, '#fff1a5') : frame ? '#ffffffc9' : '#fff');
+    } else if (type !== 'text' && (!source || object.fill || object.stroke)) {
+      const fill = source && !object.fill ? 'none' : paint(object.fill, sticky ? paint(object.color, '#fff1a5') : frame ? '#ffffffc9' : '#fff');
       const shadow = (sticky || type === 'card') && object.w >= 55;
       scene.hasShadow ||= shadow;
       const dash = frame && width ? frameOutlineDash(object.linePattern ?? 'solid', strokeWidth) : [];
       const dashAttrs = dash.length ? ` stroke-dasharray="${dash.map(n).join(' ')}"` : '';
-      const attrs = `fill="${fill}"${width ? ` stroke="${stroke}" stroke-width="${width}"${dashAttrs}` : ''}${shadow ? ' filter="url(#board-shadow)"' : ''}`;
+      const attrs = `fill="${fill}"${width && (!source || object.stroke) ? ` stroke="${stroke}" stroke-width="${width}"${dashAttrs}` : ''}${shadow ? ' filter="url(#board-shadow)"' : ''}`;
       if (bpmn) content = bpmnElement(bpmn, fill, stroke, Math.max(0, strokeWidth));
       else content = shape || roundedSticky(object) ? shapeElement(object, attrs) : `<rect ${rect(object, sticky ? 7 : frame ? 8 : 10)} ${attrs}/>`;
     }
@@ -370,7 +354,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
     if (source) {
       const alternative = object.imageAlt === '' ? ' aria-hidden="true"'
         : object.imageAlt ? ` role="img" aria-label="${xml(object.imageAlt)}"` : '';
-      content += `<image ${rect(object)} clip-path="${scene.clip(object, 10)}" preserveAspectRatio="xMidYMid meet" xlink:href="${source}"${alternative}/>`;
+      content += `<image ${rect(object)} preserveAspectRatio="xMidYMid meet" xlink:href="${source}"${alternative}/>`;
     }
     content += type === 'table' ? table(scene, object, stroke, width)
       : objectLabel(scene, object, object.text || (type === 'image' && !source ? 'Image non intégrée' : ''), bpmn?.label, rich, textBackground);

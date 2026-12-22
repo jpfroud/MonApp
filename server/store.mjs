@@ -1928,6 +1928,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           omitDefaultFrameAppearance(next);
           if (next.rotationActive === false) delete next.rotationActive;
           if (resetsFontSize) delete next.fontSize;
+          if (next.fromId === null) delete next.fromId;
+          if (next.toId === null) delete next.toId;
           if (sketch && storedPatch.stickySketch === null) delete next.stickySketch;
           if (stickyFill && storedPatch.fill === null) delete next.fill;
           if (stickyTypography && storedPatch[stickyTypography.field] === null) delete next[stickyTypography.field];

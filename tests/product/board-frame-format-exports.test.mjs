@@ -34,6 +34,9 @@ const scene = [frame, nested, shape, externalAnchor, connector, canonicalCard, m
 const branch = [nested, shape, connector, mirror];
 const bounds = ({ x, y, w, h }) => ({ x, y, w, h });
 
+/** Texte d'un export sans ses retours à la ligne : une petite forme peut couper un mot long. */
+const readableSvg = async svg => (await svg.text()).replace(/<\/tspan><tspan[^>]*>/gu, '');
+
 async function pdfSizes(pdf) {
   assert.equal(pdf.type, 'application/pdf');
   const contents = Buffer.from(await pdf.arrayBuffer()).toString('latin1');
@@ -67,14 +70,14 @@ test('explicit frame PDF selection rejects a selection without usable frames and
 test('fixed SVG viewBox clips to one branch and resolves external endpoints and mirrored labels', async () => {
   const svg = renderBoardSvg(branch, { area: bounds(nested), referenceScene: scene });
   assert.equal(svg.type, 'image/svg+xml');
-  const text = await svg.text();
+  const text = await readableSvg(svg);
   assert.match(text, /width="150" height="166" viewBox="141 245 150 166"/u);
   assert.match(text, /d="M 190 309 L 730 346"[^>]*stroke="#10233a"/u);
   assert.equal((text.match(/Miroir/gu) ?? []).length, 1);
   assert.match(text, />Vert</u);
   assert.doesNotMatch(text, /Cadre ancêtre|Extérieur|Autre cadre|Intrus|#c81e89/u);
 
-  const full = await renderBoardSvg(scene).text();
+  const full = await readableSvg(renderBoardSvg(scene));
   assert.match(full, /Extérieur/u);
   assert.match(full, /Intrus/u);
   assert.match(full, /#c81e89/u);

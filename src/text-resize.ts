@@ -43,3 +43,11 @@ export function resizeText(object: BoardObject, handle: TextGrip, grip: Point, e
     w: size(w, 16, 1e6), h: corner ? size(h, 16, 1e6) : h,
     ...(corner && { fontSize: size(fontSize, 8, 128) }) };
 }
+
+/** Donne à un texte sa nouvelle hauteur ; son bord supérieur reste en place, même pivoté. */
+export function growText(object: BoardObject, h: number): Partial<Pick<BoardObject, 'x' | 'y' | 'h'>> {
+  const radians = shapeRotationDegrees(object) * Math.PI / 180;
+  if (!radians) return { h };
+  const shift = (h - object.h) / 2;
+  return { x: object.x - Math.sin(radians) * shift, y: object.y + (Math.cos(radians) - 1) * shift, h };
+}

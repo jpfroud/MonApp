@@ -1,7 +1,7 @@
 import type { BoardObject, Point } from './model';
 import type { VisitorConnectorStyleTarget } from './visitor-board-api';
 
-export const visitorConnectorColor = '#7051a7';
+export const visitorConnectorColor = '#33404b';
 
 export function sameConnectorStyleTarget(before: VisitorConnectorStyleTarget, current: VisitorConnectorStyleTarget | undefined) {
   return current?.id === before.id && current.scope === before.scope && current.epoch === before.epoch

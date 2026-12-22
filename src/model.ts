@@ -260,9 +260,11 @@ export type ConnectionStyleWitness = { [Field in ConnectionStyleField]?: NonNull
 export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: BoardNoteTextStyle[Field] | null };
 
 type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl' | 'stickySketch'
-  | keyof BoardNoteTextStyle | ConnectionStyleField | 'color' | 'fill' | 'shape' | 'tags' | 'mindMapBranchStyle'>>;
+  | keyof BoardNoteTextStyle | ConnectionStyleField | 'fromId' | 'toId' | 'color' | 'fill' | 'shape' | 'tags' | 'mindMapBranchStyle'>>;
 type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & ConnectionStyleWitness & {
   type?: 'text' | 'sticky' | 'rect' | 'ellipse'; // Authoritative conversion events only.
+  fromId?: string | null; // Null détache l’extrémité.
+  toId?: string | null;
   color?: string | null;
   fill?: string | null;
   shape?: ShapeKind | null;
@@ -380,6 +382,8 @@ export interface Snapshot {
   facilitatorLockV3Placement?: true;
   connectedShapeActions?: boolean;
   connectorDropActions?: boolean;
+  connectorDropLines?: boolean;
+  lineEndRelease?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -649,7 +653,10 @@ export interface CanvasProps {
   selectAllIncludesLocked?: boolean;
   onExitCanvasOnly?: () => void;
   selectionToolbar?: ReactNode;
-  selectionToolbarMove?: { object: BoardObject; place: () => void };
+  /** La barre met aussi en forme le texte en cours de saisie et reste affichée pendant celle-ci. */
+  selectionToolbarEditsText?: boolean;
+  /** Poignée de déplacement ; un clic sans glisser confie l’objet au pointeur, s’il s’y prête. */
+  selectionToolbarMove?: { object: BoardObject; place?: () => void };
   selectionToolbarFocus?: RefObject<CanvasSelectionFocusRequest | null>;
   selectionToolbarTopBoundary?: RefObject<HTMLElement | null>;
   /** Colonne du volet flottant de droite, présente même quand elle est vide. */
@@ -688,10 +695,7 @@ export interface CanvasProps {
   shapeRotationDrag?: { objectId: string; prepare: (source: BoardObject) => {
     current: () => boolean; place: (angle: number) => void;
   } | undefined };
-  connectorAttachmentDrag?: { objectId: string; prepare: (end: 'from' | 'to') => {
-    current: () => boolean; accepts: (candidateId: string) => boolean; place: (destinationId: string) => void;
-  } | undefined };
-  connectorAttachmentPreview?: { source: BoardObject; patch: Partial<BoardObject> };
+  lineEndDrag?: string;
   stickySketchMode?: {
     note: BoardObject;
     saving: boolean;
@@ -712,6 +716,8 @@ export interface CanvasProps {
   toolBeforeConnector?: Tool;
   /** Trajet et extrémité choisis dans le panneau « Formes et connecteurs ». */
   connectorStyle?: Partial<Pick<BoardObject, 'lineRoute' | 'lineEndArrow'>>;
+  /** Affiche les points de connexion autour de l'objet sélectionné. Vrai par défaut. */
+  connectionPoints?: boolean;
   laserOverlay?: LaserOverlay;
   onLaser?: (points: Point[] | null) => void;
   nodeToEdit?: string | null;
@@ -766,8 +772,9 @@ export interface CanvasProps {
 
 export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPatch): BoardObject {
   const { fontSize, textAlign, fontWeight, fontStyle, textColor, color, fill, shape, stroke, strokeWidth, stickySketch, tags,
-    opacity, lineRoute, linePattern, lineStartArrow, lineEndArrow, mindMapBranchStyle, ...fields } = patch;
+    opacity, lineRoute, linePattern, lineStartArrow, lineEndArrow, mindMapBranchStyle, fromId, toId, ...fields } = patch;
   const updated = { ...object, ...fields, ...(fontSize != null && { fontSize }),
+    ...(fromId != null && { fromId }), ...(toId != null && { toId }),
     ...(textAlign != null && { textAlign }), ...(fontWeight != null && { fontWeight }),
     ...(fontStyle != null && { fontStyle }), ...(textColor != null && { textColor }),
     ...(color != null && { color }), ...(fill != null && { fill }), ...(shape != null && { shape }), ...(stroke != null && { stroke }),
@@ -806,6 +813,8 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
   }
   if (object.type === 'line' || object.type === 'arrow' || object.type === 'connector') {
     for (const field of connectionStyleFields) if (patch[field] === null) delete updated[field];
+    if (fromId === null) delete updated.fromId;
+    if (toId === null) delete updated.toId;
   }
   omitDefaultFrameAppearance(updated);
   return updated;

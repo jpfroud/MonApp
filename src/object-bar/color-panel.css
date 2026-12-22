@@ -1,0 +1,79 @@
+/* Palette commune : une grille de pastilles, puis les couleurs du compte. */
+.color-panel { display: grid; box-sizing: border-box; width: 272px; gap: 10px; padding: 12px; }
+.color-panel__grid { display: grid; grid-template-columns: repeat(8, 28px); justify-content: space-between; gap: 4px 3px; }
+.color-swatch {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #1d2a3526;
+  border-radius: 50%;
+  background: var(--swatch, #fff);
+  color: var(--swatch-mark, #1d2a35);
+}
+button.color-swatch:hover { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #b9c7d2; }
+button.color-swatch:focus-visible { outline: 0; box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--selection, #2f66e8); }
+button.color-swatch[aria-pressed='true'] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1d2a35; }
+button.color-swatch:disabled { opacity: .45; }
+.color-swatch--clear { background: linear-gradient(to top left, #fff 47%, #d9413b 48% 52%, #fff 53%); }
+.color-swatch--auto { background: #fff; font-size: 13px; font-weight: 750; }
+.color-panel__special { display: flex; flex-wrap: wrap; gap: 6px; }
+.color-panel__special button { display: flex; min-height: 34px; align-items: center; gap: 8px; padding: 2px 10px 2px 4px; border: 0; border-radius: 17px; background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 580; }
+.color-panel__special button:hover { background: #edf2f6; }
+.color-panel__special button[aria-pressed='true'] { background: #1d2a35; color: #fff; }
+.color-panel__special .color-swatch { width: 24px; height: 24px; color: #1d2a35; }
+.color-panel__own { display: grid; gap: 8px; padding-block-start: 9px; border-block-start: 1px solid #e6ebf0; }
+.color-panel__own p { margin: 0; font-size: 12px; }
+.color-panel__heading { display: flex; align-items: center; gap: 2px; font-size: 12.5px; }
+.color-panel__heading strong { flex: 1; font-weight: 680; }
+.color-panel__heading button { display: grid; width: 30px; height: 30px; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: inherit; }
+.color-panel__heading button:hover { background: #edf2f6; }
+.color-panel__heading button[aria-pressed='true'] { background: #1d2a35; color: #fff; }
+.color-panel__manage { display: flex; align-items: center; gap: 4px; font-size: 12.5px; }
+.color-panel__manage span { flex: 1; font-variant-numeric: tabular-nums; }
+.color-panel__manage button { display: flex; min-height: 30px; align-items: center; gap: 5px; padding: 4px 8px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; font-weight: 600; }
+.color-panel__manage button:hover { background: #edf2f6; }
+
+/* Pastilles des boutons de couleur */
+.color-chip { box-sizing: border-box; display: block; width: 19px; height: 19px; border: 1px solid #1d2a3540; border-radius: 50%; background: var(--swatch, #fff); }
+.color-chip--stroke { border: 4px solid var(--swatch, #8fa0ad); background: transparent; box-shadow: 0 0 0 1px #1d2a3524, inset 0 0 0 1px #1d2a3524; }
+.color-chip--background { border-radius: 5px; }
+.color-chip--none { border: 1px solid #1d2a3540; background: linear-gradient(to top left, #fff 46%, #d9413b 47% 53%, #fff 54%); box-shadow: none; }
+.color-chip--mixed { border: 1px solid #1d2a3540; background: conic-gradient(#f2b61f 25%, #2f66e8 0 50%, #d6478f 0 75%, #2f9e5b 0); box-shadow: none; }
+.color-ink { position: relative; display: grid; place-items: center; }
+.color-ink::after { position: absolute; inset: auto 0 -1px; height: 4px; border-radius: 2px; background: var(--swatch, #2c3f4e); box-shadow: 0 0 0 1px #ffffffd9; content: ''; }
+.color-ink.color-chip--mixed { width: auto; height: auto; border: 0; background: none; }
+.color-ink.color-chip--mixed::after { background: linear-gradient(90deg, #f2b61f 33%, #2f66e8 0 66%, #d6478f 0); }
+
+.object-bar__button[aria-expanded='true'] .color-chip { box-shadow: 0 0 0 1.5px #fff; }
+
+/* Couleur libre */
+.color-editor { display: grid; box-sizing: border-box; width: 272px; gap: 11px; padding: 14px 12px 12px; }
+.color-editor > strong { font-size: 13px; }
+.color-editor__shade {
+  position: relative;
+  height: 148px;
+  border-radius: 8px;
+  background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), var(--editor-hue);
+  cursor: crosshair;
+  touch-action: none;
+}
+.color-editor__shade i { position: absolute; width: 16px; height: 16px; translate: -50% -50%; border: 3px solid #fff; border-radius: 50%; background: var(--editor-color); box-shadow: 0 0 0 1px #1d2a3566; pointer-events: none; }
+.color-editor__hue { width: 100%; height: 14px; margin: 0; appearance: none; border-radius: 7px; background: linear-gradient(to right, red, #ff0 17%, lime 33%, aqua 50%, blue 67%, #f0f 83%, red); }
+.color-editor__hue::-webkit-slider-thumb { width: 18px; height: 18px; appearance: none; border: 3px solid #fff; border-radius: 50%; background: var(--editor-hue); box-shadow: 0 0 0 1px #1d2a3566; }
+.color-editor__hue::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border: 3px solid #fff; border-radius: 50%; background: var(--editor-hue); box-shadow: 0 0 0 1px #1d2a3566; }
+.color-editor__code { display: flex; align-items: center; gap: 9px; font-size: 12.5px; }
+.color-editor__code > span { width: 28px; height: 28px; flex: none; border: 1px solid #1d2a3526; border-radius: 50%; background: var(--editor-color); }
+.color-editor__code label { flex: 1; font-weight: 620; }
+.color-editor__code input { width: 104px; height: 34px; padding-inline: 9px; border: 1px solid #cdd8e1; border-radius: 8px; background: #fff; color: inherit; font: inherit; font-size: 13.5px; }
+.color-editor__code input[aria-invalid='true'] { border-color: #b3333c; }
+.color-editor p { margin: 0; font-size: 12px; }
+.color-editor__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.color-editor__actions .button { min-height: 34px; padding-inline: 13px; font-size: 13px; }
+@media (pointer: coarse) {
+  .color-panel, .color-editor { width: 320px; }
+  .color-panel__grid { grid-template-columns: repeat(8, 34px); }
+  .color-panel__grid .color-swatch { width: 34px; height: 34px; }
+  .color-panel__heading button, .color-panel__manage button { min-width: 40px; min-height: 40px; }
+}

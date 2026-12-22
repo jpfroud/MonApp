@@ -151,7 +151,7 @@ export function operationInput(input, allowStickyBatch = false) {
         const allowFillReset = allowStickyBatch && isRecord(expectedFrameLayout) && Object.hasOwn(expectedFrameLayout, 'stickyFill');
         const allowTypographyReset = allowStickyBatch && isRecord(expectedFrameLayout) && Object.hasOwn(expectedFrameLayout, 'stickyTypography');
         const allowMindMapStyleReset = allowStickyBatch && isRecord(expectedFrameLayout) && Object.hasOwn(expectedFrameLayout, 'mindMapStyle');
-        fields = validateObjectFields(patch, currentTags, { allowFontSizeReset: true, allowSketchReset: true, allowFillReset, allowTypographyReset, allowMindMapStyleReset });
+        fields = validateObjectFields(patch, currentTags, { allowFontSizeReset: true, allowSketchReset: true, allowFillReset, allowTypographyReset, allowMindMapStyleReset, allowLineEndReset: true });
       }
       if (Object.hasOwn(fields, 'mindMapParentId')) throw invalid('Le parent d’un nœud de carte mentale ne peut pas être modifié.');
       if (Object.hasOwn(fields, 'cardDependency')) throw invalid('Une dépendance est définie à la création du connecteur.');
@@ -697,6 +697,7 @@ export function validateCardDateRange({ cardStartDate, cardDueDate }) {
 }
 
 export function validateLineStyleTarget(type, fields) {
+  if ((fields.fromId === null || fields.toId === null) && !lineTypes.has(type)) throw invalid('Seule une ligne peut détacher ses extrémités.');
   const hasLineGeometry = Object.hasOwn(fields, 'lineRoute') || Object.hasOwn(fields, 'lineStartArrow')
     || Object.hasOwn(fields, 'lineEndArrow') || Object.hasOwn(fields, 'lineAnchors');
   const hasPattern = Object.hasOwn(fields, 'linePattern');
@@ -1238,14 +1239,14 @@ const fieldValidators = new Map([
   ['cardAssigneeId', cardAssignee],
 ]);
 
-function validateObjectFields(input, currentTags, { allowFontSizeReset = false, allowSketchReset = false, allowFillReset = false, allowTypographyReset = false, allowMindMapStyleReset = false } = {}) {
+function validateObjectFields(input, currentTags, { allowFontSizeReset = false, allowSketchReset = false, allowFillReset = false, allowTypographyReset = false, allowMindMapStyleReset = false, allowLineEndReset = false } = {}) {
   const fields = {};
   for (const [key, value] of Object.entries(requireRecord(input))) {
     const validate = fieldValidators.get(key);
     if (!validate) throw invalid('Propriété d’objet invalide.');
     if (value === null && (allowFontSizeReset && key === 'fontSize' || allowSketchReset && key === 'stickySketch'
       || allowFillReset && key === 'fill' || allowTypographyReset && stickyTypographyFields.has(key)
-      || allowMindMapStyleReset && mindMapStyleFields.has(key))) fields[key] = null;
+      || allowMindMapStyleReset && mindMapStyleFields.has(key) || allowLineEndReset && (key === 'fromId' || key === 'toId'))) fields[key] = null;
     else fields[key] = key === 'tags' && currentTags ? tagsInput(value, { existing: currentTags }) : validate(value);
   }
   return fields;

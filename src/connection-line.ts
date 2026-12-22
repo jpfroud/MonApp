@@ -1,6 +1,7 @@
 import type { BoardObject, Point } from './model';
 import { rotateShapePoint } from '../server/shape-rotation.mjs';
 import { bpmnObjectGeometry, bpmnOutlineAnchor, type BpmnGeometry } from './bpmn-shape.ts';
+import { connectorSides, sidedConnectorRoute } from './connector-route.ts';
 
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type LabelArea = Box & { center: Point; size: number; padding: number; text: string };
@@ -41,7 +42,7 @@ export function connectionPairKey(from: string, to: string) {
 export function connectionLanePair(object: BoardObject) {
   const { fromId, toId } = object;
   if (object.type !== 'connector' || object.cardDependency || object.lineAnchors !== 'outline' || !fromId || !toId
-    || fromId !== toId && object.lineRoute !== 'curve') return undefined;
+    || fromId !== toId && object.lineRoute !== 'curve' || connectorSides(object)) return undefined;
   return connectionPairKey(fromId, toId);
 }
 
@@ -105,6 +106,8 @@ function outlineAnchor(node: BoardObject, toward: Point, middle = center(node), 
 export function connectionEndpoints(object: BoardObject, objects: ReadonlyMap<string, BoardObject>): readonly [Point, Point, boolean?] {
   const from = object.fromId && objects.get(object.fromId);
   const to = object.toId && objects.get(object.toId);
+  const sided = sidedConnectorRoute(object, from || undefined, to || undefined);
+  if (sided) return [sided.path.points[0], sided.path.points.at(-1)!];
   const outlined = object.lineAnchors === 'outline';
   const fromSymbol = outlined && from ? bpmnObjectGeometry(from) : undefined;
   const toSymbol = from === to ? fromSymbol : outlined && to ? bpmnObjectGeometry(to) : undefined;
@@ -219,7 +222,8 @@ export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<str
   const to = object.toId ? objects.get(object.toId) : undefined;
   const family = from && to && connectionLanePair(object);
   const lane = family ? connectionLanes(objects).get(object.id) : undefined;
-  const separated = lane && from && to ? separatedConnection(from, to, lane) : undefined;
+  const separated: SeparatedRoute | undefined = sidedConnectorRoute(object, from, to)
+    ?? (lane && from && to ? separatedConnection(from, to, lane) : undefined);
   const [start, end, horizontal] = separated
     ? [separated.path.points[0], separated.path.points.at(-1)!, undefined] : connectionEndpoints(object, objects);
   const loop = !separated && from && from === to ? from : undefined;

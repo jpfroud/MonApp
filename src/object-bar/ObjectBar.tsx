@@ -1,0 +1,443 @@
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronDown, Move } from 'lucide-react';
+import { usePressAction } from '../use-press-action';
+import { TextEditingContext } from './text-target';
+import './object-bar.css';
+
+type OpenPanel = { owner: string; id: string; keyboard: boolean };
+type Bar = {
+  owner: string;
+  open?: OpenPanel;
+  host: HTMLElement | null;
+  show: (id: string, keyboard: boolean) => void;
+  close: (restoreFocus?: boolean) => void;
+  /** Rend la main au texte en cours de saisie, sinon au canevas. */
+  leave: () => void;
+};
+
+const BarContext = createContext<Bar | null>(null);
+
+export function useObjectBar() {
+  const bar = useContext(BarContext);
+  if (!bar) throw new Error('Cette commande appartient à la barre d’objet.');
+  return bar;
+}
+
+function isCanvasFocusShortcut(event: globalThis.KeyboardEvent) {
+  return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing
+    && !event.getModifierState('AltGraph') && (event.key === '=' || event.code === 'Equal');
+}
+
+const focusable = ':is(button, input, select, [tabindex="0"]):not(:disabled)';
+
+type Readiness = {
+  /** Une confirmation est attendue : la commande partira ensuite, sans être perdue. */
+  busy?: boolean;
+  disabled?: boolean;
+  /** Termine d’abord la saisie en cours. */
+  endsText?: boolean;
+};
+
+/**
+ * Retient une commande demandée pendant une saisie ou un enregistrement, puis l’exécute une seule fois
+ * à partir de l’état confirmé. Un changement de sélection l’abandonne.
+ */
+export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => void, { busy = false, disabled = false, endsText = false }: Readiness) {
+  const { owner } = useObjectBar();
+  const editing = useContext(TextEditingContext);
+  const [waiting, setWaiting] = useState<{ owner: string; args: Args }>();
+  const latest = useRef(run);
+  latest.current = run;
+  const held = busy || disabled || endsText && Boolean(editing);
+  useEffect(() => {
+    if (!waiting || waiting.owner === owner && held) return;
+    setWaiting(undefined);
+    if (waiting.owner === owner) latest.current(...waiting.args);
+  }, [waiting, held, owner]);
+  useEffect(() => {
+    if (!waiting) return;
+    // Un texte refusé garde son brouillon ouvert : la commande est alors abandonnée.
+    const timer = window.setTimeout(() => setWaiting(undefined), 8000);
+    return () => window.clearTimeout(timer);
+  }, [waiting]);
+  return (...args: Args) => {
+    const typing = endsText ? editing : undefined;
+    if (!busy && !typing) { run(...args); return; }
+    setWaiting({ owner, args });
+    typing?.commit();
+  };
+}
+
+/**
+ * Barre flottante d’une sélection, identique pendant la saisie du texte.
+ * Un seul panneau s’ouvre à la fois, sous son icône, sans déplacer la barre.
+ */
+export default function ObjectBar({ label, description, owner, request, focusCanvas, children }: {
+  label: string;
+  description?: string;
+  /** Identité de la cible : un panneau se ferme lorsqu’elle change. */
+  owner: string;
+  /** Panneau demandé depuis le canevas ou un menu ; il s’ouvre une seule fois. */
+  request?: { id: string; done: () => void };
+  focusCanvas: () => void;
+  children: ReactNode;
+}) {
+  const editing = useContext(TextEditingContext);
+  const bar = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const focused = useRef<HTMLElement | null>(null);
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const [panel, setPanel] = useState<OpenPanel>();
+  const [scrolls, setScrolls] = useState(false);
+  const open = panel?.owner === owner ? panel : undefined;
+  const editor = useRef(editing);
+  editor.current = editing;
+
+  const leave = useCallback(() => {
+    if (editor.current) editor.current.focus();
+    else focusCanvas();
+  }, [focusCanvas]);
+  const close = useCallback((restoreFocus = false) => {
+    if (restoreFocus) {
+      const trigger = row.current?.querySelector<HTMLElement>('[aria-expanded="true"]');
+      const active = document.activeElement;
+      if (!active || active === document.body || bar.current?.contains(active)) trigger?.focus({ preventScroll: true });
+    }
+    setPanel(undefined);
+  }, []);
+  const show = useCallback((id: string, keyboard: boolean) => setPanel({ owner, id, keyboard }), [owner]);
+  const context = useMemo<Bar>(() => ({ owner, open, host, show, close, leave }), [owner, open, host, show, close, leave]);
+
+  useLayoutEffect(() => {
+    if (panel && !open) setPanel(undefined);
+  }, [panel, open]);
+  useLayoutEffect(() => {
+    if (!request) return;
+    setPanel({ owner, id: request.id, keyboard: true });
+    request.done();
+  }, [request, owner]);
+
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !bar.current?.contains(event.target)) setPanel(undefined);
+    };
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      // Une étape interne au panneau se referme seule avant lui.
+      if (event.target instanceof Element && event.target.closest('[data-panel-step]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true);
+      document.removeEventListener('keydown', escape, true);
+    };
+  }, [open, close]);
+
+  // Une commande peut disparaître avec le changement d’un pair : le clavier revient alors au canevas.
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return;
+    focused.current = null;
+    if (document.activeElement === document.body) leave();
+  });
+  useLayoutEffect(() => () => {
+    const control = focused.current;
+    if (control) requestAnimationFrame(() => {
+      if (!control.isConnected && document.activeElement === document.body) focusCanvas();
+    });
+  }, [focusCanvas]);
+
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element) return;
+    // Les infobulles débordent de la barre : elle ne défile que si la place manque réellement.
+    const measure = () => {
+      const available = bar.current?.parentElement?.clientWidth ?? 0;
+      setScrolls(element.scrollWidth > Math.ceil(element.clientWidth) + 1 && available > 0);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, [children]);
+
+  return <BarContext value={context}>
+    <div ref={bar} className="object-bar" role="group" aria-label={label} aria-description={description}
+      onFocus={event => { focused.current = event.target; }}
+      onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focused.current = null;
+      }}
+      onPointerDownCapture={event => {
+        // La poignée part au premier geste : la saisie se termine avant que le canevas ne la reçoive.
+        if (event.target instanceof Element && event.target.closest('[data-selection-toolbar-move]')) editor.current?.commit();
+      }}
+      onMouseDown={event => {
+        const target = event.target instanceof Element ? event.target : null;
+        const active = document.activeElement;
+        // Le canevas ou le texte gardent le clavier : Suppr, les raccourcis et la frappe continuent après un clic.
+        if (!target?.closest('input, select, textarea') && active && !event.currentTarget.contains(active)
+          && active.closest('.monapp-canvas')) event.preventDefault();
+      }}
+      onKeyDown={event => {
+        if (!event.ctrlKey && !event.metaKey && !isCanvasFocusShortcut(event.nativeEvent)) event.stopPropagation();
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          leave();
+        }
+      }}>
+      <div ref={row} className="object-bar__row" data-scrolls={scrolls || undefined}>{children}</div>
+      <div ref={setHost} className="object-bar__panels"/>
+    </div>
+  </BarContext>;
+}
+
+/** Suite de commandes voisines ; un trait fin la sépare de la précédente. */
+export function BarGroup({ label, children }: { label?: string; children: ReactNode }) {
+  return <div className="object-bar__group" role={label ? 'group' : undefined} aria-label={label}>{children}</div>;
+}
+
+type ButtonProps = Readiness & {
+  label: string;
+  hint?: string;
+  icon: ReactNode;
+  text?: string;
+  pressed?: boolean | 'mixed';
+  /** Motif annoncé lorsqu’une commande est momentanément indisponible. */
+  description?: string;
+  className?: string;
+  shortcut?: string;
+  id?: string;
+  ref?: RefObject<HTMLButtonElement | null>;
+};
+
+export function BarAction({ label, hint, icon, text, pressed, expanded, busy, disabled, description, className = '', shortcut, endsText, id, ref, run }: ButtonProps & {
+  /** Fenêtre ouverte par la commande, si elle en a une. */
+  expanded?: boolean;
+  run: () => void;
+}) {
+  const press = usePressAction();
+  const start = useWhenReady(() => run(), { busy, disabled, endsText });
+  return <button ref={ref} id={id} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''} ${className}`.trimEnd()}
+    aria-label={label} aria-pressed={pressed} aria-haspopup={expanded === undefined ? undefined : 'dialog'} aria-expanded={expanded}
+    aria-disabled={disabled || undefined} aria-description={description} aria-keyshortcuts={shortcut}
+    data-tooltip={hint ?? label} {...press(start, disabled)}>
+    {icon}{text && <span>{text}</span>}
+  </button>;
+}
+
+/** Poignée de déplacement : la glisser déplace l’objet, un clic le confie au pointeur. */
+export function MoveHandle({ objectId, label, disabled, run }: { objectId: string; label: string; disabled?: boolean; run: () => void }) {
+  return <button type="button" className="object-bar__button selection-toolbar-move" data-selection-toolbar-move={objectId}
+    aria-label={label} data-tooltip={`${label} (glisser ou cliquer)`} disabled={disabled} onClick={run}><Move size={17} aria-hidden="true"/></button>;
+}
+
+type Placement = 'center' | 'start';
+
+function placePanel(panel: HTMLElement, trigger: HTMLElement, align: Placement) {
+  const bar = trigger.closest<HTMLElement>('.object-bar');
+  const canvas = bar?.closest<HTMLElement>('.monapp-canvas');
+  if (!bar) return;
+  const frame = bar.getBoundingClientRect();
+  const button = trigger.getBoundingClientRect();
+  const outer = canvas?.getBoundingClientRect() ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+  const inset = (side: string) => {
+    const value = Number.parseFloat(getComputedStyle(bar).getPropertyValue(`--object-bar-inset-${side}`));
+    return Number.isFinite(value) ? value : 0;
+  };
+  const edge = 8, gap = 8;
+  const free = { left: outer.left + inset('left') + edge, right: outer.right - inset('right') - edge,
+    top: outer.top + inset('top') + edge, bottom: outer.bottom - inset('bottom') - edge };
+  panel.style.maxHeight = '';
+  const { width, height } = panel.getBoundingClientRect();
+  const below = free.bottom - frame.bottom - gap;
+  const above = frame.top - gap - free.top;
+  const onTop = height > below && above > below;
+  const room = Math.max(120, onTop ? above : below);
+  if (height > room) panel.style.maxHeight = `${Math.floor(room)}px`;
+  const shown = Math.min(height, room);
+  const wanted = align === 'start' ? button.left : button.left + (button.width - width) / 2;
+  const left = Math.max(free.left, Math.min(wanted, free.right - width));
+  panel.style.left = `${Math.round(left - frame.left)}px`;
+  panel.style.top = `${Math.round(onTop ? -gap - shown : frame.height + gap)}px`;
+  panel.dataset.side = onTop ? 'top' : 'bottom';
+}
+
+/** Panneau ancré à son bouton ; il reste dans le tableau quel que soit le déplacement de la barre. */
+export function PanelSurface({ trigger, role = 'group', label, id, className = '', align = 'center', focusSelector, onKeyDown, children }: {
+  trigger: RefObject<HTMLElement | null>;
+  role?: 'group' | 'menu';
+  label: string;
+  id?: string;
+  className?: string;
+  align?: Placement;
+  /** Première commande recevant le clavier ; à défaut, le choix actif ou la première commande. */
+  focusSelector?: string;
+  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  children: ReactNode;
+}) {
+  const { open, host, close } = useObjectBar();
+  const surface = useRef<HTMLDivElement>(null);
+  const keyboard = open?.keyboard;
+
+  useLayoutEffect(() => {
+    const panel = surface.current;
+    const button = trigger.current;
+    if (!panel || !button) return;
+    const place = () => placePanel(panel, button, align);
+    place();
+    const resize = new ResizeObserver(place);
+    resize.observe(panel);
+    const bar = button.closest('.object-bar');
+    if (bar) resize.observe(bar);
+    // La barre suit l’objet et la vue ; le panneau reste dans la zone libre.
+    const moves = new MutationObserver(place);
+    const moving = bar?.parentElement;
+    if (moving) moves.observe(moving, { attributes: true, attributeFilter: ['style'] });
+    window.addEventListener('resize', place);
+    return () => {
+      resize.disconnect();
+      moves.disconnect();
+      window.removeEventListener('resize', place);
+    };
+  }, [align, host, trigger]);
+
+  useLayoutEffect(() => {
+    const panel = surface.current;
+    if (!panel) return;
+    const field = panel.querySelector<HTMLElement>('[data-autofocus]');
+    if (!keyboard) {
+      field?.focus({ preventScroll: true });
+      return;
+    }
+    const target = (focusSelector ? panel.querySelector<HTMLElement>(focusSelector) : field)
+      ?? panel.querySelector<HTMLElement>(`:is([aria-pressed="true"], [aria-checked="true"])${focusable}`)
+      ?? panel.querySelector<HTMLElement>(focusable);
+    target?.focus({ preventScroll: true });
+  }, [keyboard, host]);
+
+  if (!host) return null;
+  return createPortal(<div ref={surface} id={id} className={`object-bar__panel ${className}`.trimEnd()} role={role} aria-label={label}
+    onKeyDown={event => {
+      if (event.key === 'Tab') {
+        const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(focusable)).filter(item => item.offsetParent !== null);
+        const last = event.shiftKey ? items[0] : items.at(-1);
+        // Un menu se quitte d’une seule tabulation ; un panneau, après sa dernière commande.
+        if (role === 'menu' || event.target === last) {
+          event.preventDefault();
+          close(true);
+        }
+        return;
+      }
+      onKeyDown?.(event);
+    }}>{children}</div>, host);
+}
+
+/** Bouton ouvrant un panneau de réglages. */
+export function BarPanel({ id, label, hint, icon, text, pressed, disabled, description, className = '', shortcut, endsText, panelLabel, panelClass, align, focusSelector, children }: ButtonProps & {
+  id: string;
+  panelLabel?: string;
+  panelClass?: string;
+  align?: Placement;
+  focusSelector?: string;
+  children: ReactNode | ((close: (restoreFocus?: boolean) => void) => ReactNode);
+}) {
+  const bar = useObjectBar();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const expanded = bar.open?.id === id && !disabled;
+  const show = useWhenReady((keyboard: boolean) => bar.show(id, keyboard), { disabled, endsText });
+  return <>
+    <button ref={trigger} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''} ${className}`.trimEnd()}
+      aria-label={label} aria-pressed={pressed} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+      aria-disabled={disabled || undefined} aria-description={description} aria-keyshortcuts={shortcut} data-tooltip={hint ?? label}
+      onClick={event => {
+        if (disabled) return;
+        if (expanded) bar.close(true);
+        else show(event.detail === 0);
+      }}>{icon}{text && <span>{text}</span>}</button>
+    {expanded && <PanelSurface id={panelId} trigger={trigger} label={panelLabel ?? label} className={panelClass} align={align} focusSelector={focusSelector}>
+      {typeof children === 'function' ? children(bar.close) : children}
+    </PanelSurface>}
+  </>;
+}
+
+export type BarChoice = {
+  label: string;
+  /** Texte visible lorsque le nom complet serait trop long. */
+  text?: string;
+  icon?: ReactNode;
+  checked?: boolean;
+  shortcut?: string;
+  shortcutText?: string;
+  disabled?: boolean;
+  group?: string;
+  run: () => void;
+};
+
+function moveInMenu(event: KeyboardEvent<HTMLDivElement>) {
+  const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
+  if (!step && event.key !== 'Home' && event.key !== 'End') return;
+  const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+  if (!items.length) return;
+  event.preventDefault();
+  const index = items.findIndex(item => item === document.activeElement);
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + step + items.length) % items.length;
+  items[next].focus({ preventScroll: false });
+}
+
+export function ChoiceList({ choices, done }: { choices: readonly BarChoice[]; done: () => void }) {
+  const press = usePressAction();
+  return choices.map((choice, index) => {
+    const separated = index > 0 && choice.group !== choices[index - 1].group;
+    return <button key={choice.label} type="button" className="object-bar__choice" data-separated={separated || undefined}
+      role={choice.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={choice.checked} aria-label={choice.label}
+      aria-keyshortcuts={choice.shortcut} disabled={choice.disabled} tabIndex={-1}
+      {...press(() => { done(); choice.run(); }, choice.disabled)}>
+      {choice.icon && <span className="object-bar__choice-icon">{choice.icon}</span>}
+      <span className="object-bar__choice-text">{choice.text ?? choice.label}</span>
+      {choice.shortcutText && <kbd>{choice.shortcutText}</kbd>}
+      {choice.checked && <Check className="object-bar__choice-check" size={15} aria-hidden="true"/>}
+    </button>;
+  });
+}
+
+/** Bouton ouvrant une liste de choix ; `inline` les aligne en icônes, comme l’alignement du texte. */
+export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, description, className = '', endsText, menuLabel, inline, align, chevron, choices }: ButtonProps & {
+  id: string;
+  menuLabel?: string;
+  inline?: boolean;
+  align?: Placement;
+  chevron?: boolean;
+  choices: readonly BarChoice[];
+}) {
+  const bar = useObjectBar();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const press = usePressAction();
+  const panelId = useId();
+  const expanded = bar.open?.id === id && !disabled;
+  const show = useWhenReady((keyboard: boolean) => bar.show(id, keyboard), { disabled, endsText });
+  const done = () => bar.close(true);
+  const choose = useWhenReady((name: string) => choices.find(choice => choice.label === name && !choice.disabled)?.run(), { busy, disabled });
+  return <>
+    <button ref={trigger} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''}${chevron ? ' object-bar__button--menu' : ''} ${className}`.trimEnd()}
+      aria-label={label} aria-haspopup="menu" aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} aria-pressed={pressed}
+      aria-disabled={disabled || undefined} aria-description={description} data-tooltip={hint ?? label}
+      onClick={event => {
+        if (disabled) return;
+        if (expanded) done();
+        else show(event.detail === 0);
+      }}>{icon}{text && <span>{text}</span>}{chevron && <ChevronDown size={11} strokeWidth={2.4} aria-hidden="true"/>}</button>
+    {expanded && <PanelSurface id={panelId} role="menu" trigger={trigger} label={menuLabel ?? label} align={align}
+      className={inline ? 'object-bar__icons' : 'object-bar__menu'} onKeyDown={moveInMenu}>
+      {inline ? choices.map(choice => <button key={choice.label} type="button" className="object-bar__button" role="menuitemradio" tabIndex={-1}
+        aria-label={choice.label} aria-checked={choice.checked ?? false} data-tooltip={choice.text ?? choice.label} disabled={choice.disabled}
+        {...press(() => { done(); if (busy) choose(choice.label); else choice.run(); }, choice.disabled)}>{choice.icon}</button>)
+        : <ChoiceList choices={busy ? choices.map(choice => ({ ...choice, run: () => choose(choice.label) })) : choices} done={done}/>}
+    </PanelSurface>}
+  </>;
+}

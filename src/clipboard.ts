@@ -64,7 +64,7 @@ export function detachExternalLinks(selection: BoardObject[], byId: (id: string)
     const y = Math.min(start.y, end.y);
     return {
       ...fields, x, y, w: Math.abs(start.x - end.x), h: Math.abs(start.y - end.y),
-      points: [{ x: start.x - x, y: start.y - y }, { x: end.x - x, y: end.y - y }],
+      points: [{ x: start.x - x, y: start.y - y }, { x: end.x - x, y: end.y - y }, ...(object.points?.slice(2) ?? [])],
       ...(fromId && selected.has(fromId) ? { fromId } : {}),
       ...(toId && selected.has(toId) ? { toId } : {}),
       ...(cardDependency && from && to && isPlanningCard(from) && isPlanningCard(to) && selected.has(from.id) && selected.has(to.id) ? { cardDependency } : {}),

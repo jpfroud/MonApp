@@ -48,3 +48,9 @@ export function shapeLabelArea(object: BoardObject, bpmn?: { x: number; y: numbe
   const box = area ? { x: x + area[0] * w, y: y + area[1] * h, w: area[2] * w, h: area[3] * h } : { x, y, w, h };
   return { box, bounded: Boolean(area) };
 }
+
+/** Le libellé d’une forme se place à mi-hauteur ; un événement ou une passerelle BPMN garde le sien au-dessous. */
+export function centersShapeLabel(object: Pick<BoardObject, 'type' | 'shape'>) {
+  return (object.type === 'rect' || object.type === 'ellipse')
+    && (!isBpmnShape(object.shape) || object.shape === 'bpmn-task' || object.shape === 'bpmn-user-task');
+}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type LockMode = 'open' | 'ordinary' | 'facilitator';
 type LockState = { mode: LockMode; generation: number; token: string | null };
@@ -18,7 +18,7 @@ export type FacilitatorLockTransport = {
 type Reading = { kind: 'verified'; state: LockState } | { kind: 'legacy' } | { kind: 'failure'; message: string };
 type Observation = { transport: FacilitatorLockTransport; locked: boolean; reading: Reading };
 
-function parseLockState(input: unknown): LockState {
+export function parseLockState(input: unknown): LockState {
   if (!input || typeof input !== 'object') throw new Error('L’état du verrou est illisible.');
   const { mode, generation, token } = input as Partial<LockState>;
   if ((mode !== 'open' && mode !== 'ordinary' && mode !== 'facilitator')
@@ -29,16 +29,11 @@ function parseLockState(input: unknown): LockState {
   return { mode, generation, token: token ?? null };
 }
 
-type QuickLock = {
-  current: () => boolean;
-  close: () => void;
-  render: (content: ReactNode, busy: boolean) => ReactNode;
-};
-
-export default function FacilitatorLock({ locked, transport, onOrdinaryLock, quick }: {
+export default function FacilitatorLock({ locked, transport, onOrdinaryLock }: {
   locked: boolean;
   transport: FacilitatorLockTransport;
-} & ({ onOrdinaryLock: (locked: boolean) => void; quick?: never } | { quick: QuickLock; onOrdinaryLock?: never })) {
+  onOrdinaryLock: (locked: boolean) => void;
+}) {
   const request = useRef<AbortController | null>(null);
   const [observation, setObservation] = useState<Observation | null>(null);
   const [confirmation, setConfirmation] = useState<LockState | null>(null);
@@ -78,12 +73,11 @@ export default function FacilitatorLock({ locked, transport, onOrdinaryLock, qui
   const state = reading?.kind === 'verified' ? reading.state : null;
   const current = state && (state.mode !== 'open') === locked ? state : null;
   const action = current?.mode === 'facilitator' ? 'open' : current?.mode === 'open' && !transport.releaseOnly ? 'facilitator' : null;
-  const confirming = action !== null && (quick !== undefined || confirmation === current);
+  const confirming = action !== null && confirmation === current;
   const ordinaryAllowed = !writing && !confirming && (reading?.kind === 'legacy' || (current !== null && current.mode !== 'facilitator'));
 
   async function submit() {
     if (!confirming || !current || !action || writing || request.current) return;
-    if (quick && !quick.current()) { quick.close(); return; }
     const controller = new AbortController();
     request.current = controller;
     setConfirmation(null);
@@ -93,7 +87,6 @@ export default function FacilitatorLock({ locked, transport, onOrdinaryLock, qui
     try {
       await transport.write({ operationId: crypto.randomUUID(), mode: action,
         expectedGeneration: current.generation, expectedToken: current.token }, controller.signal);
-      if (!controller.signal.aborted) quick?.close();
     } catch (failure) {
       if (!controller.signal.aborted) {
         setFeedback(failure instanceof Error ? failure.message : 'La demande n’a pas été confirmée.');
@@ -116,21 +109,6 @@ export default function FacilitatorLock({ locked, transport, onOrdinaryLock, qui
     {feedback && <p className="form-error" role="alert">{feedback}</p>}
   </>;
   const confirmLabel = action === 'facilitator' ? 'Confirmer le verrouillage' : 'Confirmer le déverrouillage';
-
-  if (quick) return quick.render(<>
-    {status}
-    {reading?.kind === 'legacy' && <p role="status">Ce tableau ne prend pas en charge le verrou d’animation.</p>}
-    {current?.mode === 'ordinary' && <p role="status">Cet objet porte un verrou ordinaire.</p>}
-    {confirming && <p>{action === 'facilitator'
-      ? 'Seul le propriétaire du tableau pourra déverrouiller cet objet.'
-      : 'Les personnes autorisées à modifier le tableau pourront à nouveau déplacer cet objet.'}</p>}
-    <div className="dialog-actions">
-      <button className="button button-secondary" type="button" disabled={writing} onClick={quick.close}>Annuler</button>
-      {confirming && !writing && <button className="button button-primary" type="button" autoFocus onClick={() => void submit()}>
-        {confirmLabel}
-      </button>}
-    </div>
-  </>, writing);
 
   return <div className="stack-form">
     {current?.mode !== 'facilitator' && <label className="checkbox-field">

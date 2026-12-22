@@ -10,6 +10,7 @@ export type PendingProtection = {
   preview: Preview;
   change: Change;
 };
+export type ProtectionReceipt = { requestId: string; changed: number; firstRevision: number; lastRevision: number };
 export type ProtectionIntent = {
   size: number;
   v3: boolean;
@@ -17,9 +18,7 @@ export type ProtectionIntent = {
   resume?: PendingProtection;
   current: () => boolean;
   read: (signal: AbortSignal) => Promise<{ preview: Preview }>;
-  write: (change: Change, preview: Preview, signal: AbortSignal) => Promise<{
-    receipt: { requestId: string; changed: number; firstRevision: number; lastRevision: number };
-  }>;
+  write: (change: Change, preview: Preview, signal: AbortSignal) => Promise<{ receipt: ProtectionReceipt }>;
   refused: (failure: unknown) => string | undefined;
 };
 
@@ -29,6 +28,33 @@ function validPreview(preview: Preview, total: number) {
   return preview && typeof preview.version === 'string' && /^[a-f0-9]{64}$/.test(preview.version)
     && [preview.open, preview.ordinary, preview.facilitator].every(value => Number.isSafeInteger(value) && value >= 0)
     && preview.open + preview.ordinary + preview.facilitator === total;
+}
+
+const unreadable = 'Le décompte des verrous est illisible.';
+const affectedBy = (mode: Change['mode'], preview: Preview) => mode === 'facilitator' ? preview.open : preview.facilitator;
+
+async function confirmProtection(intent: ProtectionIntent, change: Change, preview: Preview, signal: AbortSignal) {
+  const count = affectedBy(change.mode, preview);
+  const result = await intent.write(change, preview, AbortSignal.any([signal, AbortSignal.timeout(8000)]));
+  const receipt = result?.receipt;
+  if (receipt?.requestId !== change.requestId || receipt.changed !== count
+    || !Number.isSafeInteger(receipt.firstRevision) || !Number.isSafeInteger(receipt.lastRevision)
+    || receipt.firstRevision <= intent.observedRevision || receipt.lastRevision - receipt.firstRevision + 1 !== count) {
+    throw new Error('Reçu incohérent.');
+  }
+  const plural = count > 1 ? 's' : '';
+  return change.mode === 'facilitator' ? `${count} objet${plural} protégé${plural} pour l’animation.`
+    : `Protection retirée sur ${count} objet${plural}.`;
+}
+
+/** Applique un niveau de verrou sans étape intermédiaire ; « false » si aucun objet n’est concerné. */
+export async function applyProtection(intent: ProtectionIntent, mode: Change['mode'], signal: AbortSignal) {
+  if (!intent.current()) throw new Error(stale);
+  const data = await intent.read(AbortSignal.any([signal, AbortSignal.timeout(6500)]));
+  if (!intent.current()) throw new Error(stale);
+  if (!validPreview(data?.preview, intent.size)) throw new Error(unreadable);
+  if (!affectedBy(mode, data.preview)) return false;
+  return confirmProtection(intent, { mode, version: data.preview.version, requestId: crypto.randomUUID() }, data.preview, signal);
 }
 
 export default function FacilitatorSelection({ intent, complete, close, render }: {
@@ -52,7 +78,7 @@ export default function FacilitatorSelection({ intent, complete, close, render }
         const data = await intent.read(AbortSignal.any([signal, AbortSignal.timeout(6500)]));
         if (signal.aborted) return;
         if (!intent.current()) setError(stale);
-        else if (!validPreview(data?.preview, intent.size)) setError('Le décompte des verrous est illisible.');
+        else if (!validPreview(data?.preview, intent.size)) setError(unreadable);
         else setPreview(data.preview);
       } catch (failure) {
         if (!signal.aborted) setError(intent.refused(failure) ?? 'Impossible de vérifier les verrous. Rouvrez la sélection.');
@@ -69,22 +95,13 @@ export default function FacilitatorSelection({ intent, complete, close, render }
     if (!retry && !intent.current()) { setError(stale); return; }
     // A broadcast can arrive before the HTTP receipt. Only the original request may be replayed.
     const input = retry ?? { mode, version: preview.version, requestId: crypto.randomUUID() };
-    const count = input.mode === 'facilitator' ? preview.open : preview.facilitator;
     const controller = new AbortController();
     flight.current = controller;
     setBusy(true);
     try {
-      const result = await intent.write(input, preview, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]));
+      const message = await confirmProtection(intent, input, preview, controller.signal);
       if (controller.signal.aborted) return;
-      const receipt = result?.receipt;
-      if (receipt?.requestId !== input.requestId || receipt.changed !== count
-        || !Number.isSafeInteger(receipt.firstRevision) || !Number.isSafeInteger(receipt.lastRevision)
-        || receipt.firstRevision <= intent.observedRevision || receipt.lastRevision - receipt.firstRevision + 1 !== count) {
-        throw new Error('Reçu incohérent.');
-      }
-      const plural = count > 1 ? 's' : '';
-      complete(input.mode === 'facilitator' ? `${count} objet${plural} protégé${plural} pour l’animation.`
-        : `Protection retirée sur ${count} objet${plural}.`);
+      complete(message);
     } catch (failure) {
       if (controller.signal.aborted) return;
       const refusal = intent.refused(failure);
@@ -98,7 +115,7 @@ export default function FacilitatorSelection({ intent, complete, close, render }
     }
   }
 
-  const affected = preview && retry ? retry.mode === 'facilitator' ? preview.open : preview.facilitator : 0;
+  const affected = preview && retry ? affectedBy(retry.mode, preview) : 0;
   const warning = error || (!retry && !busy && !intent.current() ? stale : '');
   return render(<div className="facilitator-selection stack-form">
     {warning ? <p role="alert" className="form-error">{warning}</p>

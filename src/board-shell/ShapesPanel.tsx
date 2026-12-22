@@ -1,6 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
-import type { LineArrow, LineRoute } from '../model';
+import type { CanvasProps } from '../model';
 import { shapeSections, type ShapeChoice } from '../shape-options';
 import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
 import { navigateChoiceGrid } from './grid-navigation';
@@ -9,14 +9,14 @@ import PlacementPreview from './PlacementPreview';
 import ShapeIcon from './ShapeIcon';
 import ToolPanel from './ToolPanel';
 
-export type ConnectorChoice = { id: string; label: string; lineRoute: LineRoute; lineEndArrow: LineArrow };
+export type ConnectorChoice = { id: string; label: string; style: NonNullable<CanvasProps['connectorStyle']> };
 export type ShapePanelChoice = ShapeChoice | ConnectorChoice;
 
 export const connectorChoices: readonly ConnectorChoice[] = [
-  { id: 'line', label: 'Ligne', lineRoute: 'straight', lineEndArrow: 'none' },
-  { id: 'arrow', label: 'Flèche droite', lineRoute: 'straight', lineEndArrow: 'arrow' },
-  { id: 'elbow', label: 'Connecteur coudé', lineRoute: 'elbow', lineEndArrow: 'arrow' },
-  { id: 'curve', label: 'Connecteur courbe', lineRoute: 'curve', lineEndArrow: 'arrow' },
+  { id: 'line', label: 'Ligne', style: { lineRoute: 'straight', lineEndArrow: 'none' } },
+  { id: 'arrow', label: 'Flèche droite', style: { lineRoute: 'straight', lineEndArrow: 'arrow' } },
+  { id: 'elbow', label: 'Connecteur coudé', style: { lineRoute: 'elbow', lineEndArrow: 'arrow' } },
+  { id: 'curve', label: 'Connecteur courbe', style: { lineRoute: 'curve', lineEndArrow: 'arrow' } },
 ];
 
 const connectorPaths: Record<string, string> = {
@@ -31,13 +31,14 @@ function ConnectorIcon({ id }: { id: string }) {
   </svg>;
 }
 
-export const isConnectorChoice = (choice: ShapePanelChoice): choice is ConnectorChoice => 'lineRoute' in choice;
+export const isConnectorChoice = (choice: ShapePanelChoice): choice is ConnectorChoice => 'style' in choice;
 
-export default function ShapesPanel({ place, surface, active, close }: {
+export default function ShapesPanel({ place, surface, active, connectionPoints, close }: {
   place: PlaceChoice<ShapePanelChoice>;
   surface: HTMLElement | null;
   /** Connecteur armé : le prochain glisser sur le canevas le trace. */
   active?: string;
+  connectionPoints?: { enabled: boolean; change: (enabled: boolean) => void };
   close: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -67,6 +68,10 @@ export default function ShapesPanel({ place, surface, active, close }: {
       </details>)}
       {!connectors.length && !sections.length && <p className="tool-panel__empty" role="status">Aucune forme trouvée.</p>}
     </div>
+    {connectionPoints && <label className="tool-panel__switch" title="Quatre points entourent l’objet sélectionné : glissez-en un pour tracer un connecteur.">
+      <span>Points de connexion</span>
+      <input type="checkbox" role="switch" checked={connectionPoints.enabled} onChange={event => connectionPoints.change(event.target.checked)}/>
+    </label>}
     <PlacementPreview surface={surface} box={preview} className={previewShape ? 'placement-preview--shape' : 'placement-preview--connector'}>
       {previewShape && <ShapeIcon shape={previewShape.shape} w={previewShape.w} h={previewShape.h}/>}
     </PlacementPreview>

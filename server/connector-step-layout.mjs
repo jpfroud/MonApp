@@ -49,7 +49,7 @@ export function connectorStepReason(connector, from, to) {
     return 'Choisissez un connecteur et deux formes natives ordinaires, à la racine du tableau.';
   }
   if (connector.text !== undefined && connector.text !== '') return 'Les connecteurs étiquetés ne peuvent pas encore recevoir une étape.';
-  if ((connector.lineRoute ?? 'straight') !== 'straight' || (connector.points && connector.points.length !== 2)) {
+  if ((connector.lineRoute ?? 'straight') !== 'straight' || (connector.points && ![2, 4].includes(connector.points.length))) {
     return 'L’insertion est disponible sur une liaison droite, sans coude ni courbe.';
   }
   const position = slot(from, to);
@@ -90,7 +90,7 @@ export function connectorStepPlan(connector, from, to, stepId, upstreamId) {
   if (reason) throw invalid(reason);
   const middle = slot(from, to);
   const step = boardObjectInput({ id: stepId, type: 'rect', shape: 'rectangle', x: middle.x - stepWidth / 2,
-    y: middle.y - stepHeight / 2, w: stepWidth, h: stepHeight, text: 'Étape', fill: '#f0eafa', stroke: '#7051a7' });
+    y: middle.y - stepHeight / 2, w: stepWidth, h: stepHeight, text: 'Étape', fill: '#ffffff', stroke: '#33404b', strokeWidth: 2, textAlign: 'center' });
   const upstream = boardObjectInput({ id: upstreamId, type: 'connector', fromId: from.id, toId: stepId,
     ...connectorAttachmentBounds(center(from), middle, true), ...pick(connector, linkStyle), lineEndArrow: 'none',
     ...(connector.lineStartArrow !== undefined && { lineStartArrow: connector.lineStartArrow }) });

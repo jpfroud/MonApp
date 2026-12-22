@@ -1,5 +1,6 @@
 import { Pipette } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import ColorControl from '../object-bar/ColorControl';
 import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
 import { navigateChoiceGrid } from './grid-navigation';
 import PanelSearch from './PanelSearch';
@@ -49,14 +50,10 @@ function Swatches({ color, change }: { color: string; change: (value: string) =>
 export function PictogramColors({ target, apply }: { target: { url: string }; apply: (next: string) => void }) {
   const { url } = target;
   const catalog = usePictogramCatalog();
-  // Retire controls pressed before a remote edit, including an identical replacement.
-  const [binding, setBinding] = useState({ target, version: 0 });
-  if (binding.target !== target) setBinding({ target, version: binding.version + 1 });
   const match = useMemo(() => catalog?.identifyPictogram(url), [catalog, url]);
   if (!catalog || !match) return null;
-  return <Swatches key={binding.version} color={match.color} change={color => {
-    if (color !== match.color) apply(catalog.pictogramUrl(match.pictogram, color));
-  }}/>;
+  return <ColorControl id="icon-color" label="Couleur du pictogramme" kind="fill" value={match.color}
+    choose={color => apply(catalog.pictogramUrl(match.pictogram, color))}/>;
 }
 
 export default function IconsPanel({ place, surface, close }: {

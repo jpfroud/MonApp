@@ -1,10 +1,24 @@
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Accessibility, Archive, Bell, Boxes, ChartColumn, ChevronDown, CircleQuestionMark, CodeXml, CopyPlus, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
-  FolderInput, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
+import { Accessibility, Archive, Bell, Boxes, ChartColumn, ChevronDown, CircleQuestionMark, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
+  FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
   MousePointer2, Network, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
-  Smile, Star, StickyNote, Table2, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap } from 'lucide-react';
+  Smile, SmilePlus, Square, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
+import AreaControls from './object-bar/AreaControls';
+import ColorControl from './object-bar/ColorControl';
+import { transparentColor } from './object-bar/ColorPanel';
+import ConnectorControls, { type ConnectionAppearancePatch } from './object-bar/ConnectorControls';
+import FontSizeControl, { steppedFontSize } from './object-bar/FontSizeControl';
+import { labelStylePatch, labelTextTarget } from './object-bar/label-target';
+import { WidthControl } from './object-bar/LineControls';
+import LockControl from './object-bar/LockControl';
+import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
+import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, typeIcon } from './object-bar/SelectionControls';
+import TagPicker from './object-bar/TagPicker';
+import { AlignControl, TextControls } from './object-bar/TextControls';
+import { styledTextTarget, type TextTarget } from './object-bar/text-target';
+import { readLockLevel, useLockLevel } from './use-lock-level';
 import BarButton from './board-shell/BarButton';
 import BoardMenu, { type BoardMenuSection } from './board-shell/BoardMenu';
 import BoardTitle from './board-shell/BoardTitle';
@@ -38,7 +52,7 @@ import BoardOwnership from './BoardOwnership';
 import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from './BoardContextMenu';
 import BoardReactions, { reactionChoices, ReactionsPicker } from './BoardReactions';
 import StickyNoteReactions, { StickyReactionPicker } from './StickyNoteReactions';
-import { usePressAction } from './use-press-action';
+import { growText } from './text-resize';
 import { useStickyReactionCounts } from './use-sticky-reaction-counts';
 import { SyncedCopyForm, supportsSyncedCopy, syncedCopyClipboardText, syncedCopyLinkFromClipboard, useSyncedBoardCopies, type SyncedCopyAttempt } from './BoardSyncedCopies';
 import type { BoardClassificationView, BoardDiscoveryResult, ClassificationChange, ScheduledBoardDiscovery } from './BoardClassificationDialog';
@@ -47,13 +61,13 @@ import type { BreakoutAction, BreakoutSession } from './BreakoutFrames';
 import type { DiagramBatchSubmission } from './DiagramBatchImport';
 import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameViewer';
 import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
-import SelectionColorSwatches, { boardColorName, boardColorSwatches as swatches, PropertyColorControl, StickyColorControl } from './SelectionColorSwatches';
+import { boardColorName, boardColorSwatches as swatches, PropertyColorControl } from './SelectionColorSwatches';
 import { AccountColorPaletteProvider } from './AccountColorPalette';
 import CommentMentionField, { type CommentMention } from './CommentMentionField';
 import type { CommentFollowPreferences } from './CommentNotificationPreferences';
 import CommentRevisionActions from './CommentRevisionActions';
 import MemberVisitorNoteComments from './MemberVisitorNoteComments';
-import FacilitatorSelection, { type PendingProtection, type ProtectionIntent } from './FacilitatorSelection';
+import FacilitatorSelection, { applyProtection, type PendingProtection, type ProtectionIntent } from './FacilitatorSelection';
 import FacilitatorLock, { EditorOrdinaryUnlock, type EditorUnlockTransport, type FacilitatorLockTransport } from './FacilitatorLock';
 import type { V3ReleaseTransport } from './FacilitatorV3ReleasePanel';
 import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
@@ -77,7 +91,7 @@ import type { RoomChatDraft } from './RoomChatPanel';
 import type { DocumentSuggestionTransport } from './DocumentSuggestions';
 import type { DocumentMergeAnchor } from './BoardDocumentEditor';
 import type { FrameStageDrafts } from './FrameStage';
-import StickyTags, { StickySelectionTags } from './StickyTags';
+import StickyTags from './StickyTags';
 import type { StickyBatchSubmission } from './StickyBatch';
 import TableEditor, { type TableEditorExpansion, type TableFieldChange, type TableTimelineResizeAnchor } from './TableEditor';
 import type { TableEditorRichCells, TableRichCellCommand, TableRichCellIdentity } from './TableRichCellEditor';
@@ -92,7 +106,6 @@ import { downloadFile, encodeImageCrop, imageFromFile, isLocalImageType, localIm
 import { ImageCropDialog, type ImageCropRect } from './ImageCropDialog';
 import { isImageCropRect } from './image-crop-geometry';
 import { observePictogramCommit, type PictogramSeries } from './pictogram-history';
-import { connectorAttachmentAnchor, connectorAttachmentEligible, connectorAttachmentPatch, connectorAttachmentShape } from '../server/connector-attachments.mjs';
 import { downloadLibraryNativeArchives, libraryArchiveSelectionLimit } from './library-native-archives';
 import { boardSelectionMermaid } from './board-mermaid-export';
 import { boardMindmapSelectionMermaid } from './board-mindmap-mermaid-export';
@@ -116,15 +129,13 @@ import { isConversionShapeType, isConvertibleBoardObject, isShapeConversionSourc
   type ConversionObject } from '../server/board-object-conversion.mjs';
 import { isDragCopySource, noteDragBatchType } from '../server/note-drag.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
-import { applyBoardRichTextSelectionStyle, type BoardRichTextStyleSample } from './board-rich-text-selection';
-import { BoardRichTextToolbar, selectedLabelMark } from './BoardRichTextToolbar';
+import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
-import { toggleBoardRichTextList } from './board-rich-text-list-edit';
 import { chartSearchText, readBoardChart } from './board-chart-view';
 import { boardDocumentPreview } from './board-document-preview';
 import type { BoardClassification, ClassificationLabel } from './board-classification';
 import type { BoardCoverRegion } from './board-cover-region';
-import { bpmnGeometry, isBpmnShape, type BpmnShapeKind } from './bpmn-shape';
+import { isBpmnShape } from './bpmn-shape';
 import { buildBreakoutFrameCopies } from './breakout-frame-copies';
 import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status';
 import { organizeLibraryBoards, type BoardLibraryOwnership, type BoardLibrarySort } from './board-library-results';
@@ -141,11 +152,13 @@ import { effectiveLabelFamilies, selectionRichFontFits, selectionRichFontIntent,
 import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
 import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, copyObjects, detachExternalLinks, matchesClipboardScene,
   readClipboardScene, selectionPlainText, writeClipboardScene, type ClipboardScene } from './clipboard';
-import { connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
+import { connectionEndpoints, connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
+import { lineEndPatch, type LineEdge } from './line-end';
+import { sideMiddle } from './connector-route';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
-import { readCanvasDragPans, readCanvasWheelMode, saveCanvasDragPans, saveCanvasWheelMode } from './canvas-navigation-settings';
+import { readCanvasDragPans, readCanvasWheelMode, readConnectionPoints, saveCanvasDragPans, saveCanvasWheelMode, saveConnectionPoints } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
-import { canonicalFillColor, colorInput, creationInk, labelInkAppearance, memberShapeStyle, objectBodyFill, textStyle } from './canvas-object-style';
+import { canonicalFillColor, canvasInk, colorInput, creationInk, labelInkAppearance, memberShapeStyle, objectBodyFill, textStyle } from './canvas-object-style';
 import { frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
@@ -153,14 +166,13 @@ import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 import { orderGridCutObjects } from '../server/board-grid-cut-order.mjs';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
 import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource, isConnectorDropSource,
-  type ConnectedShapeDirection, type ConnectedShapeGuard } from '../server/connected-shape.mjs';
+  type ConnectedShapeDirection, type ConnectedShapeGuard, type ConnectorDrop } from '../server/connected-shape.mjs';
 import { createMindMapBranch, createMindMapRoot, isMindMapNode, mindMapAncestors, mindMapDescendantCount, projectMindMapView, type MindMapNode, type MindMapRelation } from './mind-map';
 import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
 import PresentationOutline, { type PresentationOutlineState } from './PresentationOutline';
 import { outlineSources } from './outline-branches';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
 import type { OutlineTitleProof } from './OutlineTitleEditor';
-import { shapeVertices } from './shape-geometry';
 import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags';
 import { maximumSummaryNotes } from './note-summary';
 import { parseTableText, tableFromCsv, tableFromNotes } from './table';
@@ -178,15 +190,11 @@ import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOpera
 import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat, type BoardRichTextFamily } from '../server/board-rich-text.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
-import { StickyAppearance } from './StickyAppearance';
-import { ShapeAppearance } from './ShapeAppearance';
-import { ConnectionAppearance, type ConnectionAppearancePatch } from './ConnectionAppearance';
 import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
 import { isCompactBoard, useCompactBoard } from './use-compact-board';
-import { defaultStickyColor, defaultStickyDimensions, nextStickyX, type StickyAppearancePatch } from './sticky-appearance';
+import { defaultStickyColor, defaultStickyDimensions, nextStickyX, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, type StickyAppearancePatch } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
-import { FrameAppearance } from './FrameAppearance';
 import { frameAppearance, frameAppearanceProperties, type FrameAppearance as FrameStyle } from '../server/frame-appearance.mjs';
 import { mindMapBranchStyle, sameMindMapBranchStyle, type MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
@@ -194,8 +202,7 @@ import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs'
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
 type BoardContext = CanvasContextRequest & {
   textSources?: readonly BoardObject[];
-  invalidated?: boolean; shapeTargetSource?: 'text' | 'sticky'; exportImages?: true; arrangement?: 'packing' | 'align' | 'image-size'; textAlignment?: readonly string[];
-  stickyLockTarget?: BoardObject;
+  invalidated?: boolean;
 } & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
 type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; anchor: Point; session: symbol; scope: string; frame?: BoardObject };
@@ -1655,12 +1662,8 @@ type ImageCropSource = { originalUrl: string; pixelWidth: number; pixelHeight: n
 type ImageCropCommand = { proof: string; crop: ImageCropRect; outputUrl: string } | { action: 'undo' | 'redo'; previousId: string };
 type ImageCropReceipt = { requestId: string; objectId: string; generation: number; revision: number; version: number | null;
   action: 'crop' | 'undo' | 'redo' };
-type ConnectorAttachmentEnd = 'from' | 'to';
-type ConnectorAttachmentInput = { action: 'reattach'; connectorId: string; observedRevision: number; end: ConnectorAttachmentEnd;
-  destinationId: string; anchor: string } | { action: 'undo' | 'redo'; previousRequestId: string };
-type ConnectorAttachmentReceipt = { requestId: string; connectorId: string; revision: number };
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-tags' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'shapes' | 'image-crop' | 'connector-attachment' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type NoteTagsDialog = { ids: string[]; scope: string; connection: WebSocket; epoch: number; observedRevision: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
@@ -1683,7 +1686,6 @@ const noteClusterNotice: Record<NoteClusterEndpoint, string> = {
 };
 type ConnectorStepIntent = { action: 'insert'; connectorId: string; observedRevision: number; anchor: string }
   | { action: 'undo' | 'redo'; previousRequestId: string };
-type ConnectorAttachmentPreview = { source: BoardObject; patch: Partial<BoardObject> };
 type ConnectorStepReceipt = { requestId: string; connectorId: string; stepId: string; lastRevision: number };
 type BoardCameraCommand = CameraCommand & { propertyFocusFrom?: Element | null; keepRevealedBounds?: boolean };
 type ConnectorStepAttempt = {
@@ -1705,7 +1707,6 @@ interface HistoryEntry {
   copiedStyle?: true;
   connectedShape?: ConnectedShapeGuard;
   connectorStep?: { requestId: string; draftScope: string };
-  connectorAttachment?: { requestId: string; draftScope: string; connectorId: string };
   stickyLockBatch?: Omit<StickyLockBatchInput, 'requestId' | 'observedRevision'>;
   stickyUnlockAll?: { draftScope: string; requestId: string };
   tableIndependentCopy?: { draftScope: string; requestId: string; objectIds: string[] };
@@ -1909,6 +1910,8 @@ interface SyncState {
   facilitatorLockV3Placement: boolean;
   connectedShapeActions: boolean;
   connectorDropActions: boolean;
+  connectorDropLines: boolean;
+  lineEndRelease: boolean;
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
   stickyFillBatches: boolean;
@@ -1996,6 +1999,8 @@ interface SyncState {
   richTextLocalCreations: Map<string, { operationId: string; revision: number; optimistic: WeakRef<BoardObject> }>;
   awaitingCommit: Set<string>;
   pendingByObject: Map<string, Map<string, BoardOperation>>;
+  /** Contrôles à refaire après chaque confirmation, pour les écritures qui attendent leur tour. */
+  settled: Set<() => void>;
   pendingBatches: Map<string, PendingBatch>;
   batchByOperation: Map<string, string>;
   pendingCompletions: Map<string, PendingCompletion>;
@@ -2035,6 +2040,7 @@ function finishRichTextWrite(state: SyncState, result?: RichTextReceipt | RichTe
   if (!retainAttempt && state.richTextAttempt === write.attempt) state.richTextAttempt = undefined;
   window.clearTimeout(write.timer);
   write.finish(result);
+  noticeSettled(state);
 }
 
 function finishRichCellWrite(state: SyncState, result: RichCellResult) {
@@ -2043,6 +2049,27 @@ function finishRichCellWrite(state: SyncState, result: RichCellResult) {
   state.richCellWrite = undefined;
   window.clearTimeout(write.timer);
   write.finish(result);
+  noticeSettled(state);
+}
+
+function noticeSettled(state: SyncState) {
+  for (const check of [...state.settled]) check();
+}
+
+/** Attend que l’objet n’ait plus de modification à confirmer ; « false » si la confirmation tarde. */
+function objectSettled(state: SyncState, objectId: string) {
+  const busy = () => state.pendingByObject.has(objectId) || Boolean(state.richTextWrite || state.richCellWrite);
+  if (!busy()) return Promise.resolve(true);
+  return new Promise<boolean>(resolve => {
+    const finish = (ready: boolean) => {
+      window.clearTimeout(timeout);
+      state.settled.delete(check);
+      resolve(ready);
+    };
+    const check = () => { if (!busy()) finish(true); };
+    const timeout = window.setTimeout(() => finish(false), 8000);
+    state.settled.add(check);
+  });
 }
 
 function confirmedRichCell(state: SyncState, op: BoardRichCellOperation, fields: TableFieldState | undefined) {
@@ -2172,7 +2199,7 @@ function SelectionMenuButton({ label, expanded, large, onActivate, icon = 'more'
   disabled?: boolean;
 }) {
   const touch = useRef<{ id: number; x: number; y: number; frame?: number; opened?: boolean } | null>(null);
-  return <button type="button" className="selection-formatting__menu" data-touch-target={large || undefined} aria-label={label} title={label}
+  return <button type="button" className="object-bar__button" data-touch-target={large || undefined} aria-label={label} title={label}
     aria-haspopup="menu" aria-expanded={expanded} aria-disabled={disabled || undefined}
     onPointerDown={event => {
       touch.current = !disabled && event.pointerType === 'touch' && event.isPrimary
@@ -2207,309 +2234,6 @@ function SelectionMenuButton({ label, expanded, large, onActivate, icon = 'more'
 function isCanvasFocusShortcut(event: KeyboardEvent) {
   return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing
     && !event.getModifierState('AltGraph') && (event.key === '=' || event.code === 'Equal');
-}
-
-function StickyTextSizeInput({ value, fittedSize, commit, selection = false, mixed = false, busy = false, label }: {
-  value?: number; fittedSize?: number; commit: (size: number) => void; selection?: boolean; mixed?: boolean; busy?: boolean; label?: string;
-}) {
-  const [draft, setDraft] = useState<string>();
-  return <input type="number" className="selection-formatting__font-size" min={8} max={128} step={1} inputMode="numeric"
-    aria-label={label ?? (selection ? 'Taille du texte des post-it sélectionnés' : 'Taille du texte de la note')}
-    title="Saisir une taille de 8 à 128, puis appuyer sur Entrée"
-    readOnly={busy} aria-disabled={busy || undefined}
-    value={draft ?? value ?? ''} placeholder={mixed ? 'Mixte' : fittedSize === undefined ? 'Auto' : String(fittedSize)}
-    onChange={event => setDraft(event.currentTarget.value)}
-    onBlur={() => setDraft(undefined)}
-    onKeyDown={event => {
-      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-      event.preventDefault();
-      const field = event.currentTarget;
-      if (!busy && !event.repeat && field.value && field.reportValidity() && field.valueAsNumber !== value) commit(field.valueAsNumber);
-    }}/>;
-}
-
-function StyleToggle({ kind, pressed, disabled, restricted, change }: {
-  kind: 'bold' | 'italic'; pressed: boolean | 'mixed'; disabled?: boolean; restricted?: boolean; change: () => void;
-}) {
-  const title = kind === 'bold' ? 'Gras' : 'Italique';
-  return <SelectionActionButton className={`selection-formatting__${kind}`} title={restricted ? `${title} — un nœud contient des marques de texte enrichi` : title}
-    label={`Mettre la sélection en ${title.toLowerCase()}`} pressed={pressed} disabled={disabled || restricted} change={change}>{kind === 'bold' ? 'G' : 'I'}</SelectionActionButton>;
-}
-
-function SelectionActionButton({ className, title, label, pressed, disabled, change, children }: {
-  className: string; title?: string; label: string; pressed?: boolean | 'mixed'; disabled?: boolean; change: () => void; children: ReactNode;
-}) {
-  const bindPress = usePressAction();
-  return <button type="button" className={className} title={title ?? label}
-    aria-label={label} aria-pressed={pressed} aria-disabled={disabled || undefined}
-    {...bindPress(change, disabled)}>{children}</button>;
-}
-
-type SelectionTextFormat = {
-  key: string;
-  source: BoardObject;
-  text: string;
-  format: BoardLabelTextFormat | null;
-  ink: { foreground: string; background: string; surface: string };
-  lists: boolean;
-  links: boolean;
-  busy: boolean;
-  report: (message: string) => void;
-  apply: (format: BoardLabelTextFormat | null) => boolean | Promise<boolean>;
-};
-
-function SelectionFormatting({ object, paragraphInk, update, focusCanvas, formatText, labelFormat, selectionFont, textAlignment, textBackgroundControl, noteActions, noteSizeControls, noteAppearance, sketchAction, frameControls, menuAction, noteFills, mindMapColors, typography, selectionKey, connection, mindMapBranch }: {
-  object?: BoardObject;
-  paragraphInk?: string;
-  update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean;
-  focusCanvas: () => void;
-  formatText?: () => void;
-  labelFormat?: SelectionTextFormat;
-  selectionFont?: { target: SelectionRichFont['target']; value: BoardRichTextFamily | ''; pending: boolean; change: (family: BoardRichTextFamily) => void };
-  textAlignment?: ReactNode;
-  textBackgroundControl?: ReactNode;
-  noteActions?: ReactNode;
-  noteSizeControls?: ReactNode;
-  selectionKey: string;
-  connection?: { line: BoardObject; key: string; change: (patch: ConnectionAppearancePatch) => boolean; editLabel: () => void };
-  mindMapBranch?: { line: BoardObject; key: string; request?: number; pending: boolean;
-    change: (patch: Partial<MindMapBranchStyle> | null) => boolean };
-  noteAppearance?: Omit<ComponentProps<typeof StickyAppearance>, 'open' | 'setOpen'>;
-  sketchAction?: ReactNode;
-  frameControls?: ReactNode;
-  menuAction?: ReactNode;
-  typography?: { bold: boolean | 'mixed'; italic: boolean | 'mixed'; pending: boolean; boldRestricted?: boolean; italicRestricted?: boolean;
-    apply: <K extends StickyTypographyField>(field: K, value: NonNullable<BoardObject[K]>) => void };
-  noteFills?: { activeColor: string | null; disabled: boolean; change: (value: string) => void };
-  mindMapColors?: { fill: string | null; stroke: string | null; textColor: string | null; pending: boolean; inkRestricted: boolean;
-    apply: (field: 'fill' | 'stroke' | 'textColor', value: string) => void };
-}) {
-  const fillShape = Boolean(object && isShape(object));
-  const mindMapNode = isMindMapNode(object);
-  const paragraph = object?.type === 'text';
-  const activeColor = canonicalFillColor(object && (object.type === 'sticky' || fillShape) ? objectBodyFill(object)
-    : paragraph ? paragraphInk ?? textStyle(object).textColor : object?.fill ?? object?.color ?? creationInk);
-  const baseMarks = { bold: object?.fontWeight === 'bold', italic: object?.fontStyle === 'italic' };
-  const labelSelection = labelFormat ? { start: 0, end: labelFormat.text.length } : undefined;
-  const bold = typography?.bold ?? (labelFormat && labelSelection
-    ? selectedLabelMark(labelFormat.format, baseMarks, labelSelection, 'bold') : baseMarks.bold);
-  const italic = typography?.italic ?? (labelFormat && labelSelection
-    ? selectedLabelMark(labelFormat.format, baseMarks, labelSelection, 'italic') : baseMarks.italic);
-  function hasLabelMark(mark: 'bold' | 'italic') {
-    return !!labelFormat?.format?.label.runs?.some(run => run[mark] !== undefined);
-  }
-  function toggleLabelMark(mark: 'bold' | 'italic', state: boolean | 'mixed') {
-    if (typography) {
-      if (mark === 'bold') typography.apply('fontWeight', state === true ? 'normal' : 'bold');
-      else typography.apply('fontStyle', state === true ? 'normal' : 'italic');
-    } else if (labelFormat && labelSelection && hasLabelMark(mark)) {
-      if (labelFormat.busy) return;
-      const result = applyBoardRichTextSelectionStyle(labelFormat.text, labelFormat.format, labelSelection, { [mark]: state !== true });
-      if (result.ok) labelFormat.apply(result.format);
-      else labelFormat.report('Ce changement ne peut pas conserver la mise en forme du texte.');
-    } else {
-      update(mark === 'bold' ? { fontWeight: state === true ? 'normal' : 'bold' } : { fontStyle: state === true ? 'normal' : 'italic' });
-    }
-  }
-  const focusedControl = useRef<HTMLElement | null>(null);
-  const controls = useRef<HTMLDivElement>(null);
-  const formatId = useId();
-  const formatTrigger = useRef<HTMLButtonElement>(null);
-  const formatPanel = useRef<HTMLDivElement>(null);
-  type Details = 'color' | 'stroke' | 'ink' | 'appearance' | 'shape-style' | 'format' | 'line-style' | 'line-label' | 'line-ink' | 'branch-color' | 'branch-style';
-  const detailsOwner = JSON.stringify([selectionKey, Boolean(noteFills || mindMapColors || object && !object.locked && (object.type === 'sticky' || fillShape || paragraph)),
-    Boolean(noteAppearance), labelFormat?.key, Boolean(selectionFont), connection?.key, mindMapBranch?.key, mindMapColors?.inkRestricted]);
-  const [details, setDetails] = useState<{ owner: string; kind: Details }>();
-  const branchColorChange = useRef(mindMapBranch?.change);
-  const openDetails = details?.owner === detailsOwner ? details.kind : undefined;
-  const formatOpen = openDetails === 'format';
-  const branchOnly = mindMapBranch?.request !== undefined;
-
-  function showDetails(kind: Details, open: boolean) {
-    setDetails(current => open ? { owner: detailsOwner, kind }
-      : current?.owner === detailsOwner && current.kind === kind ? undefined : current);
-  }
-
-  useLayoutEffect(() => {
-    if (details && !openDetails) setDetails(undefined);
-  }, [details, openDetails]);
-
-  useLayoutEffect(() => {
-    if (mindMapBranch?.request !== undefined) setDetails({ owner: detailsOwner, kind: 'branch-style' });
-  }, [mindMapBranch?.request, detailsOwner]);
-
-  useLayoutEffect(() => {
-    if (!formatOpen) return;
-    const control = formatPanel.current?.querySelector<HTMLElement>(':is(button, select):enabled:not([aria-disabled="true"])');
-    const toolbar = controls.current;
-    (control ?? formatTrigger.current)?.focus({ preventScroll: !toolbar || toolbar.scrollHeight <= toolbar.clientHeight });
-  }, [formatOpen]);
-
-  useEffect(() => {
-    if (!openDetails) return;
-    function closeOutside(event: globalThis.MouseEvent) {
-      if (event.target instanceof Node && !controls.current?.contains(event.target)) setDetails(undefined);
-    }
-    document.addEventListener('click', closeOutside, true);
-    return () => document.removeEventListener('click', closeOutside, true);
-  }, [openDetails]);
-
-  function closeFormat() {
-    showDetails('format', false);
-    formatTrigger.current?.focus({ preventScroll: true });
-  }
-
-  function formatKeys(event: ReactKeyboardEvent) {
-    if (!formatOpen) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeFormat();
-    }
-    if (event.key === 'Tab') {
-      const trigger = formatTrigger.current;
-      requestAnimationFrame(() => {
-        if (!trigger?.isConnected) return;
-        const active = trigger.ownerDocument.activeElement;
-        if (active !== trigger && !formatPanel.current?.contains(active)) showDetails('format', false);
-      });
-    }
-  }
-
-  useLayoutEffect(() => {
-    if (focusedControl.current && !focusedControl.current.isConnected) {
-      focusedControl.current = null;
-      if (document.activeElement === document.body) focusCanvas();
-    }
-  });
-  useLayoutEffect(() => () => {
-    const control = focusedControl.current;
-    if (control) requestAnimationFrame(() => {
-      if (!control.isConnected && document.activeElement === document.body) focusCanvas();
-    });
-  }, [focusCanvas]);
-  const branchControls = mindMapBranch && <Fragment key={mindMapBranch.key}>
-    <StickyColorControl target="stroke" label="Couleur de la liaison de carte mentale"
-      activeColor={canonicalFillColor(mindMapBranch.line.stroke ?? '#438b87')} disabled={mindMapBranch.pending} keepTriggerFocusable
-      open={openDetails === 'branch-color'} setOpen={open => {
-        if (open) branchColorChange.current = mindMapBranch.change;
-        showDetails('branch-color', open);
-      }} onChoose={stroke => branchColorChange.current?.({ stroke })}/>
-    <ConnectionAppearance line={mindMapBranch.line} mode="line" change={mindMapBranch.change} editLabel={() => {}}
-      branchReset={() => mindMapBranch.change(null)} open={openDetails === 'branch-style'} setOpen={open => showDetails('branch-style', open)}/>
-  </Fragment>;
-  return <div ref={controls} className={`selection-formatting selection-formatting--member${noteActions ? ' selection-formatting--note' : ''}${fillShape || paragraph || mindMapColors || connection ? ' selection-formatting--compact-color' : ''}${frameControls ? ' selection-formatting--frame' : ''}`} role="group"
-    aria-label={noteFills || typography || selectionFont || mindMapColors || connection || object && !object.locked ? 'Mise en forme de la sélection' : object ? 'Actions de la note verrouillée' : 'Commandes de la sélection'}
-    aria-description={noteFills?.activeColor === null ? 'Les post-it sélectionnés ont des couleurs de fond différentes.' : undefined}
-    onFocus={event => { focusedControl.current = event.target; }}
-    onBlur={event => {
-      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedControl.current = null;
-    }}
-    onKeyDown={event => {
-    if (!event.ctrlKey && !event.metaKey && !isCanvasFocusShortcut(event.nativeEvent)) event.stopPropagation();
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      focusCanvas();
-    }
-  }}>
-    {branchOnly ? branchControls : <>
-    {noteFills && <StickyColorControl key={selectionKey} multiple activeColor={noteFills.activeColor} disabled={noteFills.disabled}
-      open={openDetails === 'color'} setOpen={open => showDetails('color', open)} onChoose={noteFills.change}/>}
-    {mindMapColors && <>
-      <StickyColorControl key={`${selectionKey}:fill`} multiple target="shape" activeColor={mindMapColors.fill} disabled={mindMapColors.pending}
-        open={openDetails === 'color'} setOpen={open => showDetails('color', open)} onChoose={value => mindMapColors.apply('fill', value)}/>
-      <StickyColorControl key={`${selectionKey}:stroke`} multiple target="stroke" activeColor={mindMapColors.stroke} disabled={mindMapColors.pending}
-        open={openDetails === 'stroke'} setOpen={open => showDetails('stroke', open)} onChoose={value => mindMapColors.apply('stroke', value)}/>
-      <StickyColorControl key={`${selectionKey}:ink`} multiple target="text" activeColor={mindMapColors.textColor}
-        disabled={mindMapColors.pending || mindMapColors.inkRestricted}
-        unavailable={mindMapColors.inkRestricted ? 'Un nœud contient une couleur de texte enrichie.' : undefined}
-        open={openDetails === 'ink'} setOpen={open => showDetails('ink', open)} onChoose={value => mindMapColors.apply('textColor', value)}/>
-    </>}
-    {object && !object.locked && (object.type === 'sticky' || fillShape || paragraph
-      ? <StickyColorControl key={object.id} activeColor={activeColor} target={paragraph ? 'text' : fillShape ? 'shape' : undefined} open={openDetails === 'color'}
-        setOpen={open => showDetails('color', open)} onChoose={value => {
-          if (paragraph && activeColor === canonicalFillColor(value)) return;
-          update(fillShape ? { fill: value } : swatchPatch(object.type, value));
-        }}/>
-      : <SelectionColorSwatches activeColor={activeColor} onChoose={value => update(swatchPatch(object.type, value))}/>)}
-    {mindMapNode && object && !object.locked && <StickyColorControl key={`stroke:${object.id}`} target="stroke"
-      activeColor={canonicalFillColor(object.stroke ?? object.color ?? '#8065e9')}
-      open={openDetails === 'stroke'} setOpen={open => showDetails('stroke', open)}
-      onChoose={stroke => {
-        if (canonicalFillColor(object.stroke ?? object.color ?? '#8065e9') !== stroke) update({ stroke });
-      }}/>}
-    {fillShape && object && !object.locked && <ShapeAppearance key={detailsOwner} shape={object} change={update} showColor={!mindMapNode}
-      open={openDetails === 'shape-style'} setOpen={open => showDetails('shape-style', open)}/>}
-    {branchControls}
-    {connection && <Fragment key={connection.key}>
-      <StickyColorControl target="stroke" label="Couleur du trait" activeColor={canonicalFillColor(connection.line.stroke ?? connection.line.color ?? '#8065e9')}
-        open={openDetails === 'color'} setOpen={open => showDetails('color', open)}
-        onChoose={stroke => {
-          if (canonicalFillColor(connection.line.stroke ?? connection.line.color ?? '#8065e9') !== stroke) connection.change({ stroke });
-        }}/>
-      <ConnectionAppearance line={connection.line} mode="line" change={connection.change} editLabel={connection.editLabel}
-        open={openDetails === 'line-style'} setOpen={open => showDetails('line-style', open)}/>
-      <ConnectionAppearance line={connection.line} mode="label" change={connection.change} editLabel={connection.editLabel}
-        open={openDetails === 'line-label'} setOpen={open => showDetails('line-label', open)}/>
-      <StickyColorControl target="text" activeColor={canonicalFillColor(connectionLabelStyle(connection.line).color)}
-        open={openDetails === 'line-ink'} setOpen={open => showDetails('line-ink', open)}
-        onChoose={textColor => {
-          if (canonicalFillColor(connectionLabelStyle(connection.line).color) !== textColor) connection.change({ textColor });
-        }}/>
-    </Fragment>}
-    {noteAppearance && <StickyAppearance {...noteAppearance} key={detailsOwner}
-      open={openDetails === 'appearance'} setOpen={open => showDetails('appearance', open)}/>}
-    {(selectionFont || typography || object && !object.locked) && <div className="selection-formatting__text">
-      {(formatText || selectionFont) && <button ref={labelFormat || selectionFont ? formatTrigger : undefined} type="button" aria-label="Format du texte"
-        title={selectionFont ? selectionFont.target === 'objects' ? 'Police des textes et formes sélectionnés'
-          : selectionFont.target === 'sticky' ? 'Police des post-it sélectionnés' : 'Police des nœuds sélectionnés' : 'Police, styles, listes et liens'}
-        aria-expanded={labelFormat || selectionFont ? formatOpen : undefined}
-        aria-controls={formatOpen ? formatId : undefined} onKeyDown={formatKeys}
-        onClick={labelFormat || selectionFont ? () => formatOpen ? closeFormat() : showDetails('format', true) : () => { setDetails(undefined); formatText?.(); }}>
-        <Icon name="text" size={16}/>
-      </button>}
-      {(typography || object && !object.locked) && <Fragment>
-        <StyleToggle kind="bold" pressed={bold} disabled={typography?.pending || (hasLabelMark('bold') && labelFormat?.busy)}
-          restricted={typography?.boldRestricted} change={() => toggleLabelMark('bold', bold)}/>
-        <StyleToggle kind="italic" pressed={italic} disabled={typography?.pending || (hasLabelMark('italic') && labelFormat?.busy)}
-          restricted={typography?.italicRestricted} change={() => toggleLabelMark('italic', italic)}/>
-      </Fragment>}
-      {textAlignment}
-    </div>}
-    {selectionFont && formatOpen && <div ref={formatPanel} id={formatId} className="selection-text-format" onKeyDown={formatKeys}>
-      <div className="monapp-rich-text-toolbar" role="group"
-        aria-label={selectionFont.target === 'objects' ? 'Format du texte des objets sélectionnés'
-          : selectionFont.target === 'sticky' ? 'Format du texte des post-it sélectionnés' : 'Format du texte des nœuds sélectionnés'}>
-        <select aria-label="Police" title="Police" value={selectionFont.value} disabled={selectionFont.pending} onChange={event => {
-          const value = event.currentTarget.value;
-          if (value === 'sans' || value === 'serif' || value === 'mono') selectionFont.change(value);
-        }}>
-          <option value="" disabled>Mixte</option><option value="sans">Sans sérif</option><option value="serif">Sérif</option><option value="mono">Monospace</option>
-        </select>
-      </div>
-    </div>}
-    {labelFormat && formatOpen && formatText && <div ref={formatPanel} id={formatId} className="selection-text-format" onKeyDown={formatKeys}>
-      <BoardRichTextToolbar text={labelFormat.text} format={labelFormat.format}
-        selection={{ start: 0, end: labelFormat.text.length }} disabled={labelFormat.busy}
-        textInk={labelFormat.ink} listEnabled={labelFormat.lists} onChange={labelFormat.apply}
-        linkContext={labelFormat.source} onLinkChange={labelFormat.links ? (previous, next) =>
-          previous.text === labelFormat.text && sameRichTextFormat(previous.format, labelFormat.format) && labelFormat.apply(next) : undefined}
-        onListChange={kind => {
-          if (!labelFormat.text) return;
-          const next = toggleBoardRichTextList(labelFormat.text, labelFormat.format,
-            { start: 0, end: labelFormat.text.length }, kind);
-          if (!next.ok) return 'Ce changement ne peut pas conserver la structure de la liste.';
-          labelFormat.apply(next.format);
-        }} editSelection={() => { showDetails('format', false); formatText(); }}/>
-    </div>}
-    {textBackgroundControl}
-    {noteSizeControls && <div className="selection-formatting__note-size" role="group" aria-label="Taille du texte">{noteSizeControls}</div>}
-    {noteActions && <div className="selection-formatting__note-actions">{noteActions}</div>}
-    {sketchAction}
-    {frameControls}
-    {menuAction}
-    </>}
-  </div>;
 }
 
 function foldSearch(value: string) {
@@ -2879,6 +2603,7 @@ function finishPending(state: SyncState, opId: string, revision?: number, messag
   pending?.delete(opId);
   if (!pending?.size) state.pendingByObject.delete(id);
   state.pending.delete(opId);
+  noticeSettled(state);
   state.awaitingCommit.delete(opId);
   state.draftStatus.delete(opId);
   state.recovered.delete(opId);
@@ -2937,6 +2662,11 @@ function pendingLayerStep(state: SyncState) {
   for (const batch of state.pendingBatches.values()) if (batch.layerStep) return batch.layerStep;
 }
 
+/** Une version antérieure du serveur ne sait pas reprendre le trait dessiné : elle pose son lien habituel. */
+function supportedConnectorDrop(state: SyncState, { line, ...drop }: ConnectorDrop): ConnectorDrop {
+  return state.connectorDropLines && line ? { ...drop, line } : drop;
+}
+
 function rejectBatch(state: SyncState, id: string, message?: string, code?: string) {
   const batch = state.pendingBatches.get(id);
   if (!batch) return;
@@ -2967,6 +2697,7 @@ function clearPending(state: SyncState) {
   state.recovered.clear();
   state.formulaDrafts.clear();
   state.relationDrafts.clear();
+  noticeSettled(state);
   for (const { completion, prototype } of interrupted) completion.reject?.(prototype
     ? prototypeWriteInterrupted : 'Les droits d’édition du document ont changé. Votre brouillon est conservé.');
 }
@@ -3218,7 +2949,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   }
   const defaultColor = previous.type === 'sticky' ? objectBodyFill(previous) : '#bde9e1';
   const copiedStyle = styleBackground === undefined ? null : copyBoardObjectStyle(previous, styleBackground);
-  const defaults: Partial<BoardObject> = {
+  const defaults: Partial<BoardObject | Extract<BoardOperation, { kind: 'update' }>['patch']> = {
     text: '', color: defaultColor, fill: isShape(previous) ? objectBodyFill(previous) : defaultColor, stroke: previous.color ?? '#8065e9',
     fontSize: defaultFontSize(previous), rotation: 0, layer: 0, groupId: null, locked: false, shape: shapeOf(previous), opacity: 1,
     strokeWidth: previous.type === 'sticky' ? 1 : isShape(previous) ? 1.8 : 2.5, textColor: defaultTextColor(previous),
@@ -3226,7 +2957,8 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     linkUrl: null, cardAssigneeId: null, tags: [], frameParentId: null, prototypeTargetId: null, prototypeBranch: null,
     ...defaultCardFields,
     ...(previous.type === 'frame' && frameAppearance(previous)),
-    ...(isConnectionLine(previous) && connectionStyle(previous)),
+    ...(isConnectionLine(previous) && { ...connectionStyle(previous), fromId: null, toId: null, lineAnchors: 'center',
+      points: [{ x: 0, y: 0 }, { x: previous.w, y: previous.h }] }),
     ...(copiedStyle?.kind !== 'sticky' ? copiedStyle : null),
   };
   const patch = {} as Extract<BoardOperation, { kind: 'update' }>['patch'];
@@ -3343,6 +3075,26 @@ function replayOperation(body: OperationBody, members: Member[]): BoardOperation
     return newOperation({ ...body, patch: { ...body.patch, cardAssigneeId: null } });
   }
   return newOperation(body);
+}
+
+/** La hauteur d’un texte suit son contenu : l’annulation d’un redimensionnement part de sa hauteur actuelle. */
+function replayTextResize(operation: BoardOperation, state: SyncState): BoardOperation {
+  const guard = operation.kind === 'update' ? operation.expectedFrameLayout : undefined;
+  if (operation.kind !== 'update' || !guard?.textResize) return operation;
+  const current = state.objects.get(operation.objectId);
+  const { textResize } = guard;
+  if (!current || current.h === textResize.h || current.w !== textResize.w || (current.fontSize ?? null) !== textResize.fontSize) return operation;
+  const { x, y, h } = operation.patch;
+  return { ...operation, patch: { ...operation.patch, ...(x !== undefined && { x: x + current.x - guard.x }),
+    ...(y !== undefined && { y: y + current.y - guard.y }), ...(h !== undefined && { h: h * current.h / textResize.h }) },
+    expectedFrameLayout: { ...guard, x: current.x, y: current.y, textResize: { ...textResize, h: current.h } } };
+}
+
+/** Ce changement peut modifier le nombre de lignes d’un texte sans avoir fixé sa hauteur. */
+function reflowsText(operation: BoardOperation) {
+  if (operation.kind === 'create') return operation.object.type === 'text' && Boolean(operation.object.text);
+  if (operation.kind !== 'update' || operation.patch.h !== undefined) return false;
+  return (['text', 'fontSize', 'fontWeight', 'fontStyle', 'w'] as const).some(field => operation.patch[field] !== undefined);
 }
 
 function connectionStyleHistory(entry: HistoryEntry, revision: number): HistoryEntry {
@@ -3487,7 +3239,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const tool = temporaryConnector ? 'connector' : chosenTool;
   const [temporaryLaser, setTemporaryLaser] = useState(false);
   const [shape, setShape] = useState<ShapeKind>('rounded-rectangle');
-  const [shapeBeingChanged, setShapeBeingChanged] = useState<BoardObject>();
   const [brushPresets, setBrushPresets] = useState(() => readBrushPresets(user.id));
   const [assistedDrawing, setAssistedDrawing] = useState(false);
   const [nodeToEdit, setNodeToEdit] = useState<string | null>(null);
@@ -3511,7 +3262,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [tableCopyBusy, setTableCopyBusy] = useState(false);
   const tableCopyReply = useRef<(result: TableIndependentCopyReceipt | TableIndependentCopyGroupReceipt | { code: string; message: string }) => void>(() => {});
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
-  const [dialog, setDialog] = useState<DialogMode | 'sticky-unlock-all' | 'facilitator-lock' | 'facilitator-batch' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
+  const [dialog, setDialog] = useState<DialogMode | 'sticky-unlock-all' | 'facilitator-batch' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
   const [canvasStickySketch, setCanvasStickySketch] = useState<{
     note: BoardObject; scope: string; observedRevision: number; connection: WebSocket;
@@ -3521,12 +3272,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [stickySketchSaving, setStickySketchSaving] = useState(false);
   const restoreStickySketchFocus = useRef(false);
   const selectionToolbarFocusRequest = useRef<CanvasSelectionFocusRequest | null>(null);
-  const stickySketchTrigger = useCallback((button: HTMLButtonElement | null) => {
-    if (button && restoreStickySketchFocus.current) {
-      selectionToolbarFocusRequest.current = { target: button, source: button.ownerDocument.activeElement };
-      restoreStickySketchFocus.current = false;
-    }
-  }, []);
   const needsMemberList = dialog === 'share' || dialog === 'details';
   useEffect(() => {
     if (!needsMemberList || memberList || accessLost || loggingOut) return;
@@ -3787,14 +3532,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string; invalidated?: true } | null>(null);
   const quickDestinationInput = useRef<HTMLInputElement>(null);
   const [quickNoteTags, setQuickNoteTags] = useState<NoteTagsDialog>();
-  const quickTagsInput = useRef<HTMLInputElement>(null);
-  const restoreQuickTagsFocus = useRef(false);
-  const quickTagsButton = useCallback((button: HTMLButtonElement | null) => {
-    if (button && restoreQuickTagsFocus.current) {
-      selectionToolbarFocusRequest.current = { target: button, source: button.ownerDocument.activeElement };
-      restoreQuickTagsFocus.current = false;
-    }
-  }, []);
   const noteLockRequest = useRef<AbortController | null>(null);
   const [commentPinFocus, setCommentPinFocus] = useState<{ id: string; trigger: HTMLButtonElement } | null>(null);
   useLayoutEffect(() => {
@@ -3805,6 +3542,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [grid, setGrid] = useState(() => readGridPreferences(user.id));
   const [canvasWheelMode, setCanvasWheelMode] = useState(() => readCanvasWheelMode(user.id));
   const [canvasDragPans, setCanvasDragPans] = useState(() => readCanvasDragPans(user.id));
+  const [connectionPoints, setConnectionPoints] = useState(() => readConnectionPoints(user.id));
   const lastVisibleGrid = useRef<Exclude<GridPreferences['style'], 'none'>>(grid.style === 'lines' ? 'lines' : 'dots');
   const backgroundChanges = useRef(0);
   const [showCursors, setShowCursors] = useState(true);
@@ -3887,7 +3625,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const objectActivityHeading = useRef<HTMLHeadingElement>(null);
   const boardHistoryHeading = useRef<HTMLHeadingElement>(null);
   const [imageCropSupported, setImageCropSupported] = useState(false);
-  const [connectorAttachmentSupported, setConnectorAttachmentSupported] = useState(false);
   const [stickyInformation, setStickyInformation] = useState<StickyInformationTarget>();
   const [stickyInformationResult, setStickyInformationResult] = useState<{ target: StickyInformationTarget; data?: StickyInformation }>();
   const [replaceVisible, showReplace] = useState(false);
@@ -4018,8 +3755,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     objects: objectIndex(initialSnapshot.objects), objectsDirty: false, framesDirty: false,
     positionEdits: new Set(), confirmedPositionObjects: new WeakMap(), publishedObjects: initialSnapshot.objects,
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
-    revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(),
-    editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, facilitatorLockV3Release: false, facilitatorLockV3Placement: false, connectedShapeActions: false, connectorDropActions: false, connectorStepActions: false,
+    revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(), settled: new Set(),
+    editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, facilitatorLockV3Release: false, facilitatorLockV3Placement: false, connectedShapeActions: false, connectorDropActions: false, connectorDropLines: false, lineEndRelease: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
     stickyFillBatches: false, stickyTextSizeBatches: false, stickyTypographyBatches: false, stickyTagBatches: false,
     stickyAppearanceBatches: false, mindMapStyleBatches: false, mindMapRichFontBatches: false, stickyRichFontBatches: false, objectRichFontBatches: false,
@@ -5659,6 +5396,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.facilitatorLockV3Placement = data.facilitatorLockV3Placement === true;
             state.connectedShapeActions = data.connectedShapeActions === true;
             state.connectorDropActions = state.connectedShapeActions && data.connectorDropActions === true;
+            state.connectorDropLines = state.connectorDropActions && data.connectorDropLines === true;
+            state.lineEndRelease = data.lineEndRelease === true;
             state.connectorStepActions = data.connectorStepActions === true;
             state.stickyResizeBatches = data.stickyResizeBatches === true;
             state.stickyFillBatches = data.stickyFillBatches === true;
@@ -5789,8 +5528,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             } else {
               state.textBackgrounds = emptyTextBackgrounds;
             }
-            if (!state.connectorDropActions) for (const [id, batch] of state.pendingBatches) {
-              if (batch.connectedShape && (!state.connectedShapeActions || batch.connectedShape.drop)) {
+            if (!state.connectorDropLines) for (const [id, batch] of state.pendingBatches) {
+              if (batch.connectedShape && (!state.connectedShapeActions || batch.connectedShape.drop
+                && (!state.connectorDropActions || batch.connectedShape.drop.line))) {
                 rejectBatch(state, id);
                 setNotice('Cette version du serveur ne permet pas de prolonger une forme.');
               }
@@ -5829,7 +5569,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             objectActivityCurrent.current = undefined;
             setObjectActivityTarget(undefined);
             setImageCropSupported(data.imageCropActions === true);
-            setConnectorAttachmentSupported(data.connectorAttachmentActions === true);
             setStickyInformation(undefined);
             noteEditorChange.current?.(data.revision);
             backgroundChanges.current++;
@@ -6340,6 +6079,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return () => window.clearTimeout(timer);
   }, [reactions]);
 
+  const textFits = useRef(new Set<string>());
+  const fitTextBox = useRef<(id: string) => void>(() => {});
+  /** Un bloc de texte montre toujours tout son contenu : sa hauteur est recalculée après chaque changement confirmé. */
+  const keepTextFitted = useCallback((id: string) => {
+    if (textFits.current.has(id) || getProjectedObject(sync, id)?.type !== 'text') return;
+    textFits.current.add(id);
+    void Promise.resolve().then(() => objectSettled(sync, id)).then(ready => {
+      textFits.current.delete(id);
+      if (ready) fitTextBox.current(id);
+    });
+  }, [sync]);
+
   const enqueueOperations = useCallback((operations: BoardOperation[], track = true, atomic?: PendingCompletion & {
     stickyClear?: StickyClear; selectionRichFont?: SelectionRichFont; layerStep?: LayerStepCommand; styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; richSelection?: RichSelectionBatch; waitForCommit?: boolean;
   }, single?: PendingCompletion) => {
@@ -6349,6 +6100,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ? !workshopCreationAllowed(op.object.type) || op.object.type === 'image' && !workshopToolAllowed('images')
       : op.kind === 'update' && Object.hasOwn(op.patch, 'url') && getProjectedObject(sync, op.objectId)?.type === 'image' && !workshopToolAllowed('images'))) {
       setNotice(workshopToolUnavailable);
+      return false;
+    }
+    if (!sync.lineEndRelease && operations.some(op => op.kind === 'update' && (op.patch.fromId === null || op.patch.toId === null))) {
+      setNotice('Cette version du serveur ne permet pas de détacher une ligne.');
       return false;
     }
     const stickyClear = atomic?.stickyClear;
@@ -6680,10 +6435,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       void outbox.append(entries).then(() => finishWriting(true), () => finishWriting(false));
     } else dispatchPending();
     refresh();
+    if (kind !== 'create' || operations.length === 1) {
+      for (const operation of operations) if (selectionRichFont || reflowsText(operation)) keepTextFitted(operationObjectId(operation));
+    }
     return true;
-  }, [background, breakoutSession, canEdit, dispatchPending, linkedCopyIds, presentationOffer, presentationOpen, privateRoundActive, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage, workshopCreationAllowed, workshopToolAllowed]);
+  }, [background, breakoutSession, canEdit, dispatchPending, keepTextFitted, linkedCopyIds, presentationOffer, presentationOpen, privateRoundActive, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage, workshopCreationAllowed, workshopToolAllowed]);
 
   const enqueue = useCallback((operation: BoardOperation, track = true) => enqueueOperations([operation], track), [enqueueOperations]);
+  fitTextBox.current = id => {
+    const object = sync.objects.get(id);
+    if (object?.type !== 'text' || !object.text || object.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive) return;
+    const height = canvasModule.fittedTextHeight(object, sync.richTextFormats.get(id));
+    // Un agrandissement par un coin laisse moins d’une unité d’écart.
+    if (Math.abs(height - object.h) > 1) enqueue(newOperation({ kind: 'update', objectId: id, patch: growText(object, height) }), false);
+  };
   const enqueueAtomic = useCallback((operations: BoardOperation[]) => enqueueOperations(operations, true, {}), [enqueueOperations]);
 
   useEffect(() => {
@@ -6870,6 +6635,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
   }, []);
 
+  // Les raccourcis agissent dès l'ouverture du tableau, sans clic préalable.
+  const canvasOpen = status === 'live' && Boolean(canvasModule);
+  useEffect(() => {
+    if (canvasOpen && document.activeElement === document.body) focusBoardSurface();
+  }, [canvasOpen, focusBoardSurface]);
+
   useLayoutEffect(() => {
     if (dialog !== 'presentation-outline' && outlineCanvasFocus.current) {
       outlineCanvasFocus.current = false;
@@ -6912,7 +6683,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     if (opening?.focused && opening.link === linkedObject) return;
     initialObjectOpening.current = linkedObject && linkedObject.generation === undefined
-      ? { link: linkedObject, open: () => selectAndCenter(linkedObject.id, 'properties', undefined, false) }
+      ? { link: linkedObject, open: () => selectAndCenter(linkedObject.id, undefined, undefined, false) }
       : null;
   }, [contentReady, linkedObject, selectAndCenter]);
 
@@ -8072,12 +7843,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       sync.richTextAttempt = attempt;
       sync.richTextWrite = { attempt, timer, finish: result => {
         setRichTextWriting(false);
+        if (typeof result === 'object') keepTextFitted(objectId);
         resolve(typeof result === 'object' ? { ...result, order: attempt.order } : result);
       } };
       try { connection.send(JSON.stringify({ type: 'op-rich-text', draftScope: currentScope, op: attempt.op })); }
       catch { finishRichTextWrite(sync, undefined, { retainAttempt: retry }); }
     });
-  }, [logoutPending, sync]);
+  }, [keepTextFitted, logoutPending, sync]);
 
   const beginRichText = useCallback((draftObjectId: string): NonNullable<CanvasProps['submitRichText']> => {
     const view = richTextView.current;
@@ -8096,6 +7868,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (!await waitForStickyCreation(sync, creationId, waitForCreation)
           || waitForCreation.aborted || sync.draftScope !== draftScope || richTextView.current !== view) return false;
       }
+      // Une couleur choisie pendant la saisie peut encore attendre sa confirmation : le texte part ensuite.
+      if (!await objectSettled(sync, objectId) || waitForCreation?.aborted || sync.draftScope !== draftScope
+        || richTextView.current !== view) return false;
       const creation = sync.richTextLocalCreations.get(objectId);
       const observedRevision = creationId ? (creation?.operationId === creationId ? creation.revision : undefined) : observed;
       if (observedRevision === undefined) return false;
@@ -8965,103 +8740,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [authorizeImageCrop, captureImageCropLease, sync, writeImageCrop]);
 
-  const [connectorAttachmentPending, setConnectorAttachmentPending] = useState<{ scope: string; revision?: number; preview?: ConnectorAttachmentPreview }>();
-  const [connectorAttachmentError, setConnectorAttachmentError] = useState<string>();
-  const connectorAttachmentFlight = useRef<AbortController | null>(null);
-  const connectorAttachmentRetry = useRef<{ key: string; scope: string; requestId: string } | undefined>(undefined);
-  const connectorAttachmentScope = connectorAttachmentSupported && canEdit && canReplicateContent && workshopShapesAllowed && status === 'live'
-    && sync.ready && sync.writeAllowed && !declaredCanvasBounds && !privateRoundActive && !breakoutSession
-    && !presenting && !sharedCanvas && !sharedPresentation && !presentationOffer && !prototypeLink && !coverPicking
-    ? sync.draftScope : undefined;
-  const connectorAttachmentScopeRef = useRef(connectorAttachmentScope);
-  connectorAttachmentScopeRef.current = connectorAttachmentScope;
-  useLayoutEffect(() => () => { connectorAttachmentFlight.current?.abort(); }, [connectorAttachmentScope]);
-  const connectorAttachmentBusy = Boolean(connectorAttachmentPending && connectorAttachmentPending.scope === connectorAttachmentScope
-    && (connectorAttachmentPending.revision === undefined || connectorAttachmentPending.revision > revision));
-  const connectorAttachmentPreview = connectorAttachmentBusy ? connectorAttachmentPending?.preview : undefined;
-  useLayoutEffect(() => {
-    if (connectorAttachmentPending && !connectorAttachmentBusy) setConnectorAttachmentPending(undefined);
-  }, [connectorAttachmentBusy, connectorAttachmentPending]);
-
-  const connectorAttachmentCurrent = useCallback((scope: string, connection: WebSocket) => {
-    const { local, shared, offerId } = diagramPresentation.current;
-    return connectorAttachmentScopeRef.current === scope && sync.draftScope === scope && !sync.terminal && sync.ready && sync.writeAllowed
-      && socket.current === connection && connection.readyState === WebSocket.OPEN && replication.current.allowed
-      && !logoutPending.current && !cursorChatPrivate.current && !liveBreakoutSession.current && !breakoutNavigation.current
-      && !local && !shared && !offerId && !activeDiagram.current && !prototypeReading.current && !coverPickingRef.current
-      && workshopToolAllowed('shapes') && checkOrganizationProof.current();
-  }, [logoutPending, sync, workshopToolAllowed]);
-
-  const writeConnectorAttachment = useCallback(async (connectorId: string, command: ConnectorAttachmentInput,
-    options: { history?: HistoryEntry; preview?: ConnectorAttachmentPreview } = {}) => {
-    const { history, preview } = options;
-    const scope = connectorAttachmentScopeRef.current;
-    const connection = socket.current;
-    if (!scope || !connection || !connectorAttachmentCurrent(scope, connection) || connectorAttachmentFlight.current || connectorAttachmentBusy
-      || (history && ((history.afterRevision ?? 0) > sync.revision || history.connectorAttachment?.draftScope !== scope))) return;
-    const key = JSON.stringify(command);
-    const previous = connectorAttachmentRetry.current;
-    const attempt = previous?.key === key && previous.scope === scope ? previous : { scope, key, requestId: crypto.randomUUID() };
-    connectorAttachmentRetry.current = attempt;
-    const controller = new AbortController();
-    connectorAttachmentFlight.current = controller;
-    const pending = { scope, preview };
-    setConnectorAttachmentPending(pending);
-    setConnectorAttachmentError(undefined);
-    let confirmed = false;
-    const order = ++sync.historyOrder;
-    const current = () => !controller.signal.aborted && connectorAttachmentCurrent(scope, connection);
-    try {
-      for (let retry = true; ; retry = false) {
-        try {
-          const { receipt } = await request<{ receipt: ConnectorAttachmentReceipt }>(`${noteClusterPath}/connector-attachments`, 'POST',
-            { ...command, draftScope: scope, requestId: attempt.requestId },
-            AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': user.id });
-          if (!current()) return;
-          if (receipt?.requestId !== attempt.requestId || receipt.connectorId !== connectorId || !Number.isSafeInteger(receipt.revision)) {
-            throw new Error('Le raccordement n’a pas pu être confirmé.');
-          }
-          connectorAttachmentRetry.current = undefined;
-          confirmed = true;
-          setConnectorAttachmentPending(previous => previous === pending ? { ...pending, revision: receipt.revision } : previous);
-          const entry: HistoryEntry = { order, afterRevision: receipt.revision, undo: [], redo: [], atomic: false,
-            connectorAttachment: { requestId: receipt.requestId, draftScope: scope, connectorId } };
-          if (command.action === 'undo') {
-            setUndoHistory(entries => entries.filter(item => item !== history));
-            if (sync.historyOrder === order) setRedoHistory(entries => [...entries, entry]);
-          } else {
-            setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
-            if (command.action === 'redo') setRedoHistory(entries => entries.filter(item => item !== history));
-            else if (sync.historyOrder === order) setRedoHistory([]);
-          }
-          return true;
-        } catch (error) {
-          if (!current()) return;
-          const definitive = error instanceof ApiRequestError && error.status < 500;
-          if (definitive) {
-            connectorAttachmentRetry.current = undefined;
-            if (history && error.status === 409 && error.details && typeof error.details === 'object' && 'code' in error.details
-              && error.details.code === 'connector_attachment_changed') {
-              const from = command.action === 'undo' ? setUndoHistory : setRedoHistory;
-              from(entries => entries.filter(item => item !== history));
-            }
-          }
-          if (definitive || !retry) {
-            const message = errorText(error);
-            setConnectorAttachmentError(message);
-            setNotice(message);
-            return;
-          }
-        }
-      }
-    } finally {
-      if (connectorAttachmentFlight.current === controller) {
-        connectorAttachmentFlight.current = null;
-        if (!confirmed) setConnectorAttachmentPending(previous => previous === pending ? undefined : previous);
-      }
-    }
-  }, [connectorAttachmentBusy, connectorAttachmentCurrent, noteClusterPath, sync, user.id]);
-
   const sendStickyClear = useCallback((stickyClear: StickyClear, previous?: HistoryEntry) => {
     const restoring = stickyClear.guard.direction === 'restore';
     const from = restoring ? setUndoHistory : setRedoHistory;
@@ -9166,8 +8844,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const entry = undoHistory.at(-1);
     if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
       || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
-      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current || connectorAttachmentFlight.current
-      || connectorAttachmentBusy) return;
+      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
     const tableCopy = tableCopyAttempt.current;
     if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
     if (tableCopyLookup.current) return;
@@ -9193,10 +8870,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (entry.imageCrop) { void changeImageCropHistory(entry, 'undo'); return; }
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
-    if (entry.connectorAttachment) {
-      void writeConnectorAttachment(entry.connectorAttachment.connectorId, { action: 'undo', previousRequestId: entry.connectorAttachment.requestId }, { history: entry });
-      return;
-    }
     if (entry.richText) { void changeRichTextHistory(entry, 'undo'); return; }
     if (entry.richCell) { void changeRichCellHistory(entry, 'undo'); return; }
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'undo'); return; }
@@ -9207,7 +8880,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         : revision !== undefined && entry.undo.some(isStickyStyle) ? stickyStyleHistory(entry, revision) : entry;
       if (sync.historyOrder === order) setRedoHistory(history => [...history, restored]);
     };
-    const operations = entry.undo.map(body => replayOperation(body, members));
+    const operations = entry.undo.map(body => replayTextResize(replayOperation(body, members), sync));
     const guarded = operations.length === 1 && (entry.afterRevision !== undefined
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
     const stickyResize = operations.some(isStickyResize);
@@ -9242,16 +8915,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, sendStickyClear, sendSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
-    connectorAttachmentBusy,
     changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
-    enqueueOperations, members, sync, undoHistory, writeConnectorAttachment]);
+    enqueueOperations, members, sync, undoHistory]);
 
   const performRedo = useCallback(() => {
     const entry = redoHistory.at(-1);
     if (!canEdit || !entry || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
       || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
-      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current || connectorAttachmentFlight.current
-      || connectorAttachmentBusy) return;
+      || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
     const tableCopy = tableCopyAttempt.current;
     if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
     if (tableCopyLookup.current) return;
@@ -9281,10 +8952,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'redo'); return; }
-    if (entry.connectorAttachment) {
-      void writeConnectorAttachment(entry.connectorAttachment.connectorId, { action: 'redo', previousRequestId: entry.connectorAttachment.requestId }, { history: entry });
-      return;
-    }
     if (entry.objectConversion) {
       if ((entry.afterRevision ?? 0) <= sync.revision) {
         void convertSelectedObject(entry.objectConversion.objectId, entry.objectConversion.type, { direction: 'redo', history: entry });
@@ -9299,10 +8966,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (entry.richCell) { void changeRichCellHistory(entry, 'redo'); return; }
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'redo'); return; }
     let redone = { ...entry, order: ++sync.historyOrder };
-    const replayed = entry.redo.map(body => replayOperation(body, members));
+    const replayed = entry.redo.map(body => replayTextResize(replayOperation(body, members), sync));
     let operations = replayed;
     const creationBatch = entry.atomic && replayed.every(operation => operation.kind === 'create');
-    const connectedShape = entry.connectedShape;
+    let connectedShape = entry.connectedShape;
     if (connectedShape) {
       const source = sync.objects.get(connectedShape.sourceId);
       if (!sync.connectedShapeActions || !sync.ready || socket.current?.readyState !== WebSocket.OPEN
@@ -9317,6 +8984,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return;
       }
       try {
+        if (connectedShape.drop) connectedShape = { ...connectedShape, drop: supportedConnectorDrop(sync, connectedShape.drop) };
         const pair = connectedShapePair(source, connectedShape.drop ?? connectedShape.direction, crypto.randomUUID(), crypto.randomUUID());
         const bounds = declaredCanvasBoundsRef.current;
         if (connectedShape.drop && bounds && !canvasBoundsContainTarget(bounds, pair[0])) {
@@ -9366,9 +9034,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, sendStickyClear, sendSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
-    connectorAttachmentBusy,
     changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
-    canReplicateContent, presenting, privateRoundActive, redoHistory, sync, writeConnectorAttachment]);
+    canReplicateContent, presenting, privateRoundActive, redoHistory, sync]);
 
   async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
     const draftScope = sync.draftScope;
@@ -10880,7 +10547,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (event.key === 'Delete' || event.key === 'Backspace') event.preventDefault();
         return;
       }
-      const canvasFocused = isBoardCanvasSurface(event.target);
+      const canvasFocused = isBoardCanvasSurface(event.target) || event.target === document.body;
       if (canvasFocused && event.ctrlKey !== event.metaKey && event.altKey && !event.shiftKey && !event.isComposing
         && !event.getModifierState('AltGraph')) {
         if (event.code === 'Digit0') {
@@ -11007,8 +10674,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => {
     if (chosenTool === 'laser' ? !canLaser : !canEdit && chosenTool !== 'select' && chosenTool !== 'hand') setTool('select');
     if (!workshopCanvasToolVisible(chosenTool, workshopDrawingAllowed, workshopShapesAllowed)) setTool('select');
-    if (!canEdit && dialog === 'shapes') setDialog(null);
-    if (!workshopShapesAllowed && dialog === 'shapes') setDialog(null);
   }, [canEdit, canLaser, chosenTool, dialog, workshopDrawingAllowed, workshopShapesAllowed]);
 
   useEffect(() => {
@@ -11864,9 +11529,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         && privateRoundEpoch.current === round && !cursorChatPrivate.current && workshopToolAllowed('shapes')
         && sync.objects.get(source.id) === source && !sync.pendingByObject.has(source.id);
       if (!current()) return;
-      return { source, current, commit: drop => {
+      return { source, current, commit: drawn => {
         if (!current()) return false;
         try {
+          const drop = supportedConnectorDrop(sync, drawn);
           const pair = connectedShapePair(source, drop, crypto.randomUUID(), crypto.randomUUID());
           const bounds = declaredCanvasBoundsRef.current;
           if (bounds && !canvasBoundsContainTarget(bounds, pair[0])) {
@@ -11893,8 +11559,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const source = sync.objects.get(sourceId);
     if (!isConnectedShapeSource(source) || linkedCopyIds.has(sourceId) || sync.pendingByObject.has(sourceId)) return;
     try {
-      const pair = connectedShapePair(source, direction, crypto.randomUUID(), crypto.randomUUID());
-      const connectedShape = { sourceId, sourceRevision: sync.revision, direction };
+      const side = ({ right: 'e', down: 's', left: 'w', up: 'n' } as const)[direction];
+      const edge = sideMiddle(source, side);
+      const drop: ConnectorDrop | undefined = sync.connectorDropLines && isConnectorDropSource(source) ? {
+        x: edge.x + (side === 'e' ? 80 : side === 'w' ? -80 : 0), y: edge.y + (side === 's' ? 80 : side === 'n' ? -80 : 0),
+        target: 'same', line: { route: connectorChoice.style.lineRoute ?? 'straight', endArrow: connectorChoice.style.lineEndArrow === 'none' ? 'none' : 'arrow', side },
+      } : undefined;
+      const pair = connectedShapePair(source, drop ?? direction, crypto.randomUUID(), crypto.randomUUID());
+      const connectedShape = { sourceId, sourceRevision: sync.revision, ...(drop ? { drop } : { direction }) };
       const scope = sync.draftScope;
       enqueueOperations(pair.map(object => newOperation({ kind: 'create', object })), true, {
         connectedShape,
@@ -11976,16 +11648,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return transport;
   }, [board.id, facilitatorTargetId, facilitatorProof, facilitatorReady, facilitatorScope, facilitatorSocket, releaseOnlyTarget, placementV3Target, canvasBounds?.bounds, user.id]);
   activeFacilitatorTransport.current = facilitatorTransport;
-  const [quickLock, setQuickLock] = useState<{ object: BoardObject; transport: FacilitatorLockTransport } | null>(null);
-  const closeQuickLock = useCallback(() => {
-    setQuickLock(null);
-    setDialog(mode => mode === 'facilitator-lock' ? null : mode);
-  }, []);
-  const quickLockCurrent = quickLock && quickLock.transport === facilitatorTransport && quickLock.object === confirmedFacilitatorSelection
-    && sync.objects.get(quickLock.object.id) === quickLock.object && !breakoutSession && !sharedCanvas;
-  useLayoutEffect(() => {
-    if (quickLock && (dialog !== 'facilitator-lock' || !quickLockCurrent)) closeQuickLock();
-  }, [closeQuickLock, dialog, quickLock, quickLockCurrent]);
+  // Panneau de la barre demandé par un menu ou le canevas ; il s’ouvre une seule fois.
+  const [barRequest, setBarRequest] = useState<{ id: string; done: () => void }>();
+  const openBarPanel = (id: string) => setBarRequest({ id, done: () => setBarRequest(undefined) });
+  const reactionButton = useRef<HTMLButtonElement>(null);
+  const cropButton = useRef<HTMLButtonElement>(null);
+  const labelEdits = useRef<Promise<unknown>>(Promise.resolve());
   const editorLockObject = board.role === 'editor' && isLockReadTarget(selected, sync) && selected.locked ? selected : undefined;
   const confirmedEditorLock = editorLockObject && (panel === 'properties' || editorLockObject.type === 'sticky'
     || (editorLockObject.type === 'ellipse' || editorLockObject.type === 'text' || isV3ReleaseTarget(editorLockObject, sync.facilitatorLockV3Release)) && isSelectionLockTarget(editorLockObject, canvasBounds?.bounds)) && canEdit && status === 'live'
@@ -12402,7 +12070,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && (gridAreaPreview.revision === undefined || revision < gridAreaPreview.revision) ? gridAreaPreview.changes : undefined;
   const gridAreaSettling = gridAreaBusy || pendingGridPreview !== undefined;
   const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || richCellWriting || noteClusterBusy
-    || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting || connectorAttachmentBusy;
+    || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const panelTitles: Record<Panel, string> = { outline: 'Rechercher', 'presentation-outline': 'Plan de présentation',
     properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', 'object-history': 'Activité de l’objet', workshop: workshopTitles[workshopSection] };
@@ -12717,25 +12385,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         || canvasBoundsContainPoint(declaredCanvasBounds, { x: note.x + note.w / 2, y: note.y + note.h / 2 })))
     ? arrangementSelection : undefined;
   const selectionTagsPending = !!selectedTagNotes?.some(note => sync.pendingByObject.has(note.id));
-  const activeTagDialog = dialog === 'sticky-tags' && canEditQuickNoteTags && !!quickNoteTags && quickNoteTags.scope === sync.draftScope
+  const activeTagSession = canEditQuickNoteTags && !!quickNoteTags && quickNoteTags.scope === sync.draftScope
     && quickNoteTags.connection === socket.current && quickNoteTags.epoch === privateRoundEpoch.current
     && quickNoteTags.ids.length === selectedIds.length && quickNoteTags.ids.every((id, index) => id === selectedIds[index]);
-  const quickTagsNote = activeTagDialog && selected?.type === 'sticky' && !selected.locked && selected.opacity !== 0
+  const quickTagsNote = activeTagSession && selected?.type === 'sticky' && !selected.locked && selected.opacity !== 0
     && !linkedCopyIds.has(selected.id) ? selected : undefined;
-  const quickTagsSelection = activeTagDialog && selectedTagNotes ? selectedTagNotes : undefined;
-  const closeQuickNoteTags = useCallback(() => {
-    restoreQuickTagsFocus.current = true;
-    setQuickNoteTags(undefined);
-    setDialog(current => current === 'sticky-tags' ? null : current);
-  }, []);
+  const quickTagsSelection = activeTagSession && selectedTagNotes ? selectedTagNotes : undefined;
+  const closeQuickNoteTags = useCallback(() => setQuickNoteTags(undefined), []);
   useLayoutEffect(() => {
-    if (dialog === 'sticky-tags' && !quickTagsNote && !quickTagsSelection) closeQuickNoteTags();
-    else if (dialog !== 'sticky-tags' && quickNoteTags) setQuickNoteTags(undefined);
-    if (dialog === null && restoreQuickTagsFocus.current) {
-      restoreQuickTagsFocus.current = false;
-      focusBoardSurface();
-    }
-  }, [closeQuickNoteTags, dialog, focusBoardSurface, quickNoteTags, quickTagsNote, quickTagsSelection]);
+    if (quickNoteTags && !quickTagsNote && !quickTagsSelection) setQuickNoteTags(undefined);
+  }, [quickNoteTags, quickTagsNote, quickTagsSelection]);
   const canReadStickyInformation = stickyInformationSupported && noteEditorSurface && !breakoutSession && !sharedCanvas;
   const canReadNativeInformation = nativeInformationSupported && noteEditorSurface && !breakoutSession && !sharedCanvas
     && !navigationFrame && !sharedPresentation && !sharedMode && !presentationOpen && !presentationOffer && !canvasOnlyActive;
@@ -13062,7 +12721,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && liveNotePlacement(placingNote.painted) ? placingNote.painted : undefined;
   const selectionToolbarEnabled = contextMenuEnabled && tool === 'select' && selectedIds.length > 0
     && !notePlacement && !menu && !(compactBoard && (showBoardPanel || chosenToolPanel));
-  const shapeMenuTarget = boardContext?.shapeTargetSource && boardContext.objectId ? getProjectedObject(sync, boardContext.objectId) : undefined;
   const canExportCanvasSelection = canReplicateContent && !presenting && !presentationOpen && !sharedPresentation && !presentationOffer
     && !privateRoundActive && !navigationFrame;
   const layerStepEnabled = contextMenuEnabled && canEdit && status === 'live' && sync.ready && sync.writeAllowed
@@ -13101,8 +12759,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const directClusterAvailable = canPackSelected && canClusterNotes && sync.ready && sync.writeAllowed && !!sync.draftScope
     && !sync.terminal && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer
     && arrangementSelection.every(object => sync.objects.get(object.id) === object);
-  function openDirectNoteCluster(context: BoardContext, mode: ClusterMode) {
-    const sources = context.textSources;
+  function openDirectNoteCluster(sources: readonly BoardObject[] | undefined, mode: ClusterMode) {
     if (!directClusterAvailable || !sources || sources.length !== selectedIds.length
       || selectionContext.current.selectedIds !== selectedIds || selectedIds.some((id, index) =>
         sources[index]?.id !== id || sync.objects.get(id) !== sources[index] || sync.pendingByObject.has(id))) {
@@ -13174,6 +12831,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
   const [protection, setProtection] = useState<ProtectionIntent>();
   const [unconfirmedProtection, setUnconfirmedProtection] = useState<PendingProtection>();
+  const [applyingProtection, setApplyingProtection] = useState(false);
   const protectionScope = contentReady && !accessLost && !loggingOut && canEdit && board.role === 'owner' && status === 'live'
     && facilitatorReady && facilitatorSocket && sync.facilitatorLockBatches && !presentationOpen && !presenting
     && !sharedPresentation && !sharedCanvas && !presentationOffer && !privateRoundActive && !navigationFrame && !breakoutSession
@@ -13200,14 +12858,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } else if (protection && (!protectionScope || dialog !== 'facilitator-batch' || protection.v3 && !sync.facilitatorLockV3Placement)) {
       setProtection(undefined);
       setDialog(mode => mode === 'facilitator-batch' ? null : mode);
-    } else if (unconfirmedProtection && !dialog && protectionScope && !protection
+    } else if (unconfirmedProtection && !dialog && protectionScope && !protection && !applyingProtection
       && (!unconfirmedProtection.v3 || sync.facilitatorLockV3Placement)) {
       openProtection(undefined, unconfirmedProtection);
     }
   });
 
   function openProtection(family?: (object: BoardObject) => boolean, resume?: PendingProtection) {
-    if ((!protectionTargets && !resume) || !protectionScope || !facilitatorSocket || dialog) return;
+    const intent = dialog ? undefined : protectionIntent(family, resume);
+    if (!intent) return;
+    setProtection(intent);
+    setDialog(mode => mode ?? 'facilitator-batch');
+  }
+
+  function protectionIntent(family?: (object: BoardObject) => boolean, resume?: PendingProtection): ProtectionIntent | undefined {
+    if ((!protectionTargets && !resume) || !protectionScope || !facilitatorSocket) return;
     const authorityEpoch = replication.current.epoch;
     const privateEpoch = privateRoundEpoch.current;
     const input = resume?.input ?? {
@@ -13243,7 +12908,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     if (!resume && !current()) { setNotice('La sélection a changé. Rouvrez le verrou d’animation.'); return; }
     if (resume && (input.draftScope !== protectionScope || !authorized())) return;
-    setProtection({
+    return {
       current, resume, v3, size: input.objectIds.length, observedRevision: input.observedRevision,
       read(signal) {
         requireAccess(signal);
@@ -13265,10 +12930,30 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           return failure.message;
         }
       },
-    });
-    setDialog(mode => mode ?? 'facilitator-batch');
+    };
   }
-  const protectSelection = protectionTargets && canPlaceNote ? () => openProtection() : undefined;
+
+  /** Protège ou libère la sélection pour l’animation ; `otherwise` s’exécute si aucun de ses verrous n’est concerné. */
+  async function changeSelectionProtection(mode: 'open' | 'facilitator', otherwise?: () => void) {
+    const intent = applyingProtection ? undefined : protectionIntent();
+    if (!intent) return;
+    let sent = false;
+    setApplyingProtection(true);
+    try {
+      const message = await applyProtection({ ...intent, write: (...change) => { sent = true; return intent.write(...change); } },
+        mode, new AbortController().signal);
+      if (message === false) otherwise?.();
+      else {
+        setUnconfirmedProtection(undefined);
+        setNotice(message);
+      }
+    } catch (failure) {
+      const refusal = intent.refused(failure);
+      // Sans réponse après l’envoi, la demande exacte est reprise par sa confirmation.
+      if (refusal || !sent) setNotice(refusal ?? errorText(failure));
+    } finally { setApplyingProtection(false); }
+  }
+  const [selectionLevel, setSelectionLevel] = useState<{ ids: string[]; level: 'member' | 'facilitator'; seen?: BoardObject[] }>();
   const canFormatStickySelection = canPlaceNote && canReplicateContent && (sync.stickyFillBatches || sync.stickyTextSizeBatches || sync.stickyTypographyBatches
     || sync.stickyAppearanceBatches || sync.stickyRichFontBatches)
     && !breakoutSession && !sharedPresentation && !presentationOffer && lockSelection.length >= 2 && lockSelection.length <= 200
@@ -13426,27 +13111,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     enqueueOperations(operations, true, {});
   }
 
-  const facilitatorLockSource = canPlaceNote && !breakoutSession && facilitatorTransport && confirmedFacilitatorSelection
-    && !mindMapView.hidden.has(confirmedFacilitatorSelection.id) ? confirmedFacilitatorSelection : undefined;
-  const stickyLockChoicesTarget = facilitatorLockSource?.type === 'sticky' && !facilitatorLockSource.locked
-    ? facilitatorLockSource : undefined;
-  const creatingLockNote = canFacilitateLock && !facilitatorCandidate && selected?.type === 'sticky'
-    && sync.pendingByObject.has(selected.id) && isRootFacilitatorLockTarget(selected, sync.facilitatorLockShapes) ? selected : undefined;
-  const lockChoiceNote = facilitatorTarget ?? creatingLockNote;
-  const showStickyLockChoices = canPlaceNote && !breakoutSession && facilitatorReady && facilitatorScope && facilitatorSocket
-    && lockChoiceNote?.type === 'sticky' && !lockChoiceNote.locked && !mindMapView.hidden.has(lockChoiceNote.id);
   const selectionContextValid = !boardContext || (!boardContext.invalidated
-    && (!boardContext.stickyLockTarget || boardContext.stickyLockTarget === stickyLockChoicesTarget)
-    && (!boardContext.shapeTargetSource || (canConvertToShape(shapeMenuTarget) && shapeMenuTarget.type === boardContext.shapeTargetSource))
-    && (!boardContext.exportImages || canExportCanvasSelection)
-    && (boardContext.arrangement !== 'packing' || canPackSelected)
-    && (boardContext.arrangement !== 'align' || canAlignSelected)
-    && (boardContext.arrangement !== 'image-size' || !!sizeableImages?.some(image => image.id === boardContext.objectId
-      && imageSizeChoices(image).length > 0))
-    && (!boardContext.textAlignment || (boardContext.textAlignment.length > 1
-      ? (canStyleNotes && !selectionFormatPending || canFormatMindMapSelection && !mindMapFormatPending) && boardContext.textAlignment.length === selectedIds.length
-        && boardContext.textAlignment.every((id, index) => id === selectedIds[index])
-      : boardContext.objectId === selected?.id && canFormatObjectText(selected)))
     && (boardContext.anchor
     ? selectionToolbarEnabled && boardContext.scope === sync.draftScope && boardContext.frameId === navigationFrame?.id
       && boardContext.selectedIds.length === selectedIds.length && boardContext.selectedIds.every((id, index) =>
@@ -13511,14 +13176,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const placeShape: PlaceChoice<ShapePanelChoice> = (choice, position, commit) => {
     if (isConnectorChoice(choice)) {
-      const { lineRoute, lineEndArrow } = choice;
       if (!position) {
         setConnectorChoice(choice);
         setTool('connector');
         return;
       }
       return canvasPlacement.current?.place({ w: 162, h: 0, refusal: 'Déposez le connecteur à l’intérieur du canevas.',
-        create: origin => createFromPanel({ id: crypto.randomUUID(), type: 'connector', ...origin, w: 162, h: 0, color: creationInk, lineRoute, lineEndArrow }) },
+        create: origin => createFromPanel({ id: crypto.randomUUID(), type: 'connector', ...origin, w: 162, h: 0, color: creationInk, ...choice.style }) },
       position, commit);
     }
     const { shape, w, h } = choice;
@@ -13802,7 +13466,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || note.locked || note.opacity === 0 || !sync.objects.has(note.id) || !checkOrganizationProof.current()) return;
     setQuickNoteTags({ ids: [note.id], scope, connection, epoch: privateRoundEpoch.current,
       observedRevision: scene.observedRevision ?? sync.revision, token: Symbol() });
-    setDialog('sticky-tags');
   }
 
   function writeQuickNoteTags(tags: string[], expectedTags: string[], accept?: () => void) {
@@ -13828,7 +13491,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || selectedTagNotes.some(note => sync.objects.get(note.id) !== note)) return;
     setQuickNoteTags({ ids: [...selectedIds], scope, connection, epoch: privateRoundEpoch.current,
       observedRevision: scene.observedRevision ?? sync.revision, token: Symbol() });
-    setDialog('sticky-tags');
   }
 
   function changeSelectionTags(label: string, remove: boolean, accept?: () => void) {
@@ -13885,13 +13547,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setPanel('comments');
   }
 
-  const openFacilitatorLock = facilitatorTransport && facilitatorLockSource ? () => {
-      if (activeFacilitatorTransport.current !== facilitatorTransport || sync.objects.get(facilitatorLockSource.id) !== facilitatorLockSource
-        || sync.pendingByObject.has(facilitatorLockSource.id)) return;
-      setQuickLock({ object: facilitatorLockSource, transport: facilitatorTransport });
-      setDialog(mode => mode ?? 'facilitator-lock');
-    } : undefined;
-
   async function toggleObjectLock(shown: BoardObject) {
     const target = confirmedProjectedObject(sync, shown);
     const currentSelection = () => selectionContext.current.selectedIds.length === 1 && selectionContext.current.selectedIds[0] === shown.id;
@@ -13916,8 +13571,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const ordinary = observed === true || observed === undefined
         || (typeof observed === 'object' && observed !== null && 'mode' in observed && observed.mode === 'ordinary');
       if (ordinary) updateObject({ locked: false });
-      else if (openFacilitatorLock && typeof observed === 'object' && observed !== null && 'mode' in observed && observed.mode === 'facilitator') {
-        openFacilitatorLock();
+      else if (board.role === 'owner' && typeof observed === 'object' && observed !== null && 'mode' in observed && observed.mode === 'facilitator') {
+        lockLevel.change('open');
       } else {
         setNotice(board.role === 'editor' && observed === false && isV3ReleaseTarget(target, sync.facilitatorLockV3Release) ? 'Seul le propriétaire du tableau peut lever ce verrou d’animation.'
           : 'Le verrou d’animation se gère dans les propriétés.');
@@ -13930,17 +13585,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
-  function openSelectionMenu(anchor: HTMLButtonElement, category?: 'shape' | 'packing' | 'align' | 'image-size' | 'text-alignment' | 'sticky-lock') {
+  function openSelectionMenu(anchor: HTMLButtonElement) {
     if (boardContext?.anchor === anchor) { closeBoardContext(true); return; }
     const selection = getSelection().filter(object => !mindMapView.hidden.has(object.id));
-    const first = category === 'image-size' ? selection.find(image => image.id === selectedIds[0]) : selection[0];
-    if (!first || selection.length !== selectedIds.length
-      || (category === 'shape' && (selection.length !== 1 || !canConvertToShape(first)))
-      || (category === 'sticky-lock' && (first !== stickyLockChoicesTarget || sync.pendingByObject.has(first.id)))
-      || (category === 'packing' && !canPackSelected) || (category === 'align' && !canAlignSelected)
-      || (category === 'image-size' && !imageSizeAvailable)
-      || (category === 'text-alignment' && (selection.length === 1 ? !canFormatObjectText(first)
-        : !(canStyleNotes && !selectionFormatPending || canFormatMindMapSelection && !mindMapFormatPending)))) return;
+    const first = selection[0];
+    if (!first || selection.length !== selectedIds.length) return;
     const view = viewCenter.current;
     const halfWidth = (canvasArea.current?.clientWidth ?? 0) / view.zoom / 2;
     const halfHeight = (canvasArea.current?.clientHeight ?? 0) / view.zoom / 2;
@@ -13961,11 +13610,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setToolPanel(null);
     const bounds = anchor.getBoundingClientRect();
     setBoardContext({ objectId: first.id, point, textSources: selection,
-      clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id,
-      ...(category === 'shape' && canConvertToShape(first) && { shapeTargetSource: first.type }),
-      ...((category === 'packing' || category === 'align' || category === 'image-size') && { arrangement: category }),
-      ...(category === 'text-alignment' && { textAlignment: selectedIds }),
-      ...(category === 'sticky-lock' && { stickyLockTarget: first }) });
+      clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id });
   }
 
   function supportsConversion(object: BoardObject | undefined): object is ConversionObject {
@@ -13977,22 +13622,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function supportsShapeConversion(object: BoardObject | undefined): object is BoardObject & { type: 'text' | 'sticky' } {
     return sync.objectShapeConversionTargets && sync.objectShapeConversions && sync.richTextLists && sync.richTextLinks
       && workshopShapesAllowed && isShapeConversionSource(object) && supportsConversion(object);
-  }
-
-  function canConvertToShape(object: BoardObject | undefined): object is BoardObject & { type: 'text' | 'sticky' } {
-    return supportsShapeConversion(object) && !sync.pendingByObject.has(object.id);
-  }
-
-  function directConversions(object: BoardObject | undefined, surface: 'menu' | 'toolbar') {
-    if (!supportsConversion(object) || (surface === 'menu' && sync.pendingByObject.has(object.id))) return [];
-    const actions = [];
-    if (object.type !== 'sticky') actions.push({ label: 'Convertir en post-it', icon: 'note' as const,
-      run: () => void convertSelectedObject(object.id, object.type, { destination: 'sticky' }) });
-    if (object.type === 'sticky' || (isConversionShapeType(object.type) && sync.objectShapeParagraphs)) {
-      actions.push({ label: 'Convertir en paragraphe', icon: 'text' as const,
-        run: () => void convertSelectedObject(object.id, object.type, { destination: 'text' }) });
-    }
-    return actions;
   }
 
   function supportsRotation(object: BoardObject | undefined): object is RotatableObject {
@@ -14063,15 +13692,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (applyShapeRotation(shape, observedRevision, angle)) closeShapeRotation();
   }
 
+  /** Objets que le serveur sait verrouiller en une seule écriture. */
+  function canLockTogether(objects: readonly BoardObject[]) {
+    if (!canPlaceNote || breakoutSession || objects.length !== selectedIds.length || objects.length < 2 || objects.length > stickyLockBatchLimit
+      || objects.some(object => linkedCopyIds.has(object.id) || mindMapView.hidden.has(object.id))) return false;
+    if (objects.every(object => object.type === 'sticky')) return sync.stickyLockBatches;
+    return sync.selectionLockBatches && status === 'live' && !presentationOpen && !sharedPresentation && !presentationOffer
+      && objects.every(object => isSelectionLockTarget(object, canvasBounds?.bounds));
+  }
+
   function selectionLockAction(objects: BoardObject[], desiredLock?: boolean) {
-    if (!canPlaceNote || breakoutSession || objects.length !== selectedIds.length
-      || objects.length < 2 || objects.length > stickyLockBatchLimit
-      || objects.some(object => linkedCopyIds.has(object.id) || mindMapView.hidden.has(object.id)
-        || sync.objects.get(object.id) !== object || sync.pendingByObject.has(object.id))) return;
+    if (!canLockTogether(objects) || objects.some(object => sync.objects.get(object.id) !== object || sync.pendingByObject.has(object.id))) return;
     const onlyNotes = objects.every(object => object.type === 'sticky');
-    if (!(onlyNotes ? sync.stickyLockBatches : sync.selectionLockBatches)) return;
-    if (!onlyNotes && (status !== 'live' || presentationOpen || sharedPresentation || presentationOffer
-      || objects.some(object => !isSelectionLockTarget(object, canvasBounds?.bounds)))) return;
     const locked = desiredLock ?? !objects.every(object => object.locked);
     if (objects.every(object => Boolean(object.locked) === locked)) return;
     const { revision: observedRevision, draftScope } = sync;
@@ -14093,69 +13725,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function supportsShapeChange(object: BoardObject | undefined): object is BoardObject {
     return Boolean(object && canEdit && workshopShapesAllowed && !privateRoundActive && isShape(object) && !object.locked
       && !linkedCopyIds.has(object.id));
-  }
-
-  function canChangeShape(object: BoardObject | undefined): object is BoardObject {
-    return supportsShapeChange(object) && !sync.pendingByObject.has(object.id);
-  }
-
-  function connectorAttachmentSource(connector?: BoardObject) {
-    if (!connectorAttachmentScope || !connector?.fromId || !connector.toId) return;
-    const from = sync.objects.get(connector.fromId);
-    const to = sync.objects.get(connector.toId);
-    if (!from || !to || !connectorAttachmentEligible(connector, from, to)
-      || [connector, from, to].some(object => sync.objects.get(object.id) !== object || sync.pendingByObject.has(object.id)
-        || linkedCopyIds.has(object.id) || mindMapView.hidden.has(object.id))) return;
-    return { connector, from, to };
-  }
-
-  function connectorAttachmentDestination(id: string, from: BoardObject, to: BoardObject) {
-    const object = sync.objects.get(id);
-    if (!object || object.id === from.id || object.id === to.id || !connectorAttachmentShape(object)
-      || sync.pendingByObject.has(id) || linkedCopyIds.has(id) || mindMapView.hidden.has(id)) return;
-    return object;
-  }
-
-  function prepareConnectorAttachment(connector: BoardObject, end: ConnectorAttachmentEnd) {
-    const source = connectorAttachmentSource(connector);
-    const scope = connectorAttachmentScope;
-    const connection = socket.current;
-    if (!source || !scope || !connection || connectorAttachmentBusy || !connectorAttachmentCurrent(scope, connection)) return;
-    const { from, to } = source;
-    const selection = selectionContext.current;
-    const observedRevision = sync.revision;
-    const confirmedObjects = [connector, from, to];
-    const current = () => selectionContext.current === selection && connectorAttachmentCurrent(scope, connection)
-      && confirmedObjects.every(object => sync.objects.get(object.id) === object && !sync.pendingByObject.has(object.id));
-    const commit = (id: string) => {
-      const destination = current() && connectorAttachmentDestination(id, from, to);
-      if (!destination) return;
-      return writeConnectorAttachment(connector.id, { action: 'reattach', connectorId: connector.id, observedRevision, end,
-        destinationId: destination.id, anchor: connectorAttachmentAnchor(connector, from, to, destination) },
-      { preview: { source: connector, patch: connectorAttachmentPatch(connector, from, to, destination, end).after } });
-    };
-    return { current, accepts: (id: string) => Boolean(connectorAttachmentDestination(id, from, to)),
-      place: (id: string) => { void commit(id); }, commit };
-  }
-
-  const [connectorAttachmentDraft, setConnectorAttachmentDraft] = useState<{ connectorId: string; end: ConnectorAttachmentEnd; destinationId: string }>();
-  const activeAttachment = dialog === 'connector-attachment' && connectorAttachmentDraft?.connectorId === selected?.id
-    ? connectorAttachmentSource(selected) : undefined;
-  const attachmentCandidates = activeAttachment ? objects.filter(object =>
-    connectorAttachmentDestination(object.id, activeAttachment.from, activeAttachment.to)) : [];
-  const closeConnectorAttachment = useCallback(() => {
-    setConnectorAttachmentDraft(undefined);
-    setDialog(mode => mode === 'connector-attachment' ? null : mode);
-  }, []);
-  useLayoutEffect(() => {
-    if (dialog === 'connector-attachment' && !activeAttachment && !connectorAttachmentBusy) closeConnectorAttachment();
-  }, [activeAttachment, closeConnectorAttachment, connectorAttachmentBusy, dialog]);
-
-  function openConnectorAttachment(connector: BoardObject) {
-    if (selected !== connector || connectorAttachmentBusy || !connectorAttachmentSource(connector)) return;
-    setConnectorAttachmentError(undefined);
-    setConnectorAttachmentDraft({ connectorId: connector.id, end: 'to', destinationId: '' });
-    setDialog('connector-attachment');
   }
 
   const canRecolorPictogram = (object: BoardObject) => sync.pictogramColors && canCropImage(object)
@@ -14237,296 +13806,187 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (imageCropTarget && (!activeImageCrop || !authorizeImageCrop(imageCropTarget.lease))) closeImageCrop();
   }, [activeImageCrop, authorizeImageCrop, closeImageCrop, imageCropTarget]);
 
-  function openShapeChange(object: BoardObject) {
-    if (selected !== object || !canChangeShape(object)) return;
-    setShapeBeingChanged(object);
-    setDialog('shapes');
+
+  function menuItem(group: string, label: string, icon: IconName, run: () => void, options?: { danger?: boolean; shortcut?: string; captureOnPress?: boolean }): BoardContextAction {
+    return { group, label, icon: <Icon name={icon} size={16}/>, run, ...options };
+  }
+  function menuFolder(group: string, label: string, icon: IconName, entries: BoardContextAction[]): BoardContextAction[] {
+    return entries.length ? [{ group, label, icon: <Icon name={icon} size={16}/>, submenu: entries }] : [];
   }
 
-  const closeShapeChange = useCallback(() => {
-    setShapeBeingChanged(undefined);
-    setDialog(null);
-    requestAnimationFrame(focusBoardSurface);
-  }, [focusBoardSurface]);
-  const editableShape = dialog === 'shapes' && selected === shapeBeingChanged && canChangeShape(selected) ? selected : undefined;
-  useLayoutEffect(() => {
-    if (!shapeBeingChanged) return;
-    if (dialog !== 'shapes') setShapeBeingChanged(undefined);
-    else if (!editableShape) closeShapeChange();
-  }, [closeShapeChange, dialog, editableShape, shapeBeingChanged]);
-
+  /** Quelques entrées directes ; le reste est rangé par intention, comme dans la barre de l’objet. */
   function contextActions(context: BoardContext): BoardContextAction[] {
-    const selection = context.objectId ? getSelection().filter(object => !mindMapView.hidden.has(object.id)) : [];
-    if (context.objectId) {
-      const target = selection.find(object => object.id === context.objectId);
-      if (!target) return [];
-      const single = selection.length === 1 ? selection[0] : undefined;
-      if (context.stickyLockTarget) {
-        if (!single || single !== context.stickyLockTarget || single !== stickyLockChoicesTarget || !openFacilitatorLock) return [];
-        return [
-          { label: 'Verrouiller la note', icon: <Icon name="lock" size={16}/>, run: () => void toggleObjectLock(single) },
-          { label: 'Verrouiller pour l’animation', icon: <Icon name="shield" size={16}/>, run: openFacilitatorLock },
-        ];
-      }
-      if (context.textAlignment) {
-        if (!canFormatObjectText(single) && !noteAlignments && !canFormatMindMapSelection) return [];
-        const alignment = noteAlignments
-          ? noteAlignments.size === 1 ? noteAlignments.values().next().value : undefined
-          : canFormatMindMapSelection ? commonMindMapStyle('textAlign') : single?.textAlign ?? (single?.type === 'sticky' ? 'center' : 'left');
-        return textAlignmentCommands.map(([textAlign, label]) => ({
-          label, icon: <Icon name={textAlign === alignment ? 'check' : 'alignText'} size={16}/>, checked: textAlign === alignment,
-          run: () => {
-            if (textAlign === alignment) return;
-            if (noteAlignments) applyStickyTypography('textAlign', textAlign);
-            else if (canFormatMindMapSelection) applyMindMapStyle('textAlign', textAlign);
-            else updateObject({ textAlign });
-          },
-        }));
-      }
-      if (context.arrangement === 'packing') {
-        if (!canPackSelected) return [];
-        const actions: BoardContextAction[] = packingCommands.map(([command, label]) => ({
-          label, group: 'Disposition', icon: <Icon name="boards" size={16}/>, run: () => executeArrangement(command),
-        }));
-        if (directClusterAvailable) {
-          const modes: [ClusterMode, string][] = [['color', 'Regrouper par couleur'], ['tag', 'Regrouper par étiquette'],
-            ['author', 'Regrouper par auteur'], ['keyword', 'Regrouper par mots-clés']];
-          actions.push(...modes.map(([mode, label]) => ({ label, group: 'Regrouper en cadres',
-            icon: <Icon name="frame" size={16}/>, run: () => openDirectNoteCluster(context, mode) })));
-        }
-        return actions;
-      }
-      if (context.arrangement === 'align') return canAlignSelected ? selectionAlignmentCommands
-        .filter(([command]) => arrangementUnits > 2 || (command !== 'spread-x' && command !== 'spread-y'))
-        .map(([command, label, group]) => ({ label, group, icon: <Icon name="move" size={16}/>, run: () => executeArrangement(command) })) : [];
-      if (context.arrangement === 'image-size') return imageSizeChoices(target).map(({ label, guard }) => ({
-        label, icon: <Icon name="expand" size={16}/>, run: () => applyImageSize(guard),
-      }));
-      if (context.exportImages) {
-        if (!canExportCanvasSelection) return [];
-        return (['png', 'svg'] as const).map(format => ({ label: `Télécharger en ${format.toUpperCase()}`,
-          icon: <Icon name="download" size={16}/>, run: () => void exportSelectionImage(selection.map(object => object.id), format) }));
-      }
-      if (context.shapeTargetSource) {
-        if (!canConvertToShape(single) || single.type !== context.shapeTargetSource) return [];
-        return ([['rect', 'Rectangle', 'rectangle'], ['ellipse', 'Ellipse', 'ellipse']] as const).map(([shapeTarget, label, icon]) => ({
-          label, icon: <Icon name={icon} size={16}/>, run: () => {
-            focusBoardSurface();
-            void convertSelectedObject(single.id, single.type, { destination: shapeTarget });
-          },
-        }));
-      }
-      const actions: BoardContextAction[] = [];
-      const shortcuts: Record<string, string> = {
-        Copier: 'Control+C Meta+C', Couper: 'Control+X Meta+X', Dupliquer: 'Control+D Meta+D',
-        'Copier le style': 'Control+Alt+C Meta+Alt+C', 'Appliquer le style': 'Control+Alt+V Meta+Alt+V',
-        Grouper: 'Control+G Meta+G', Dissocier: 'Control+Shift+G Meta+Shift+G', Supprimer: 'Delete',
-      };
-      const add = (group: string, label: string, name: IconName, run: () => void, danger?: boolean) => {
-        actions.push({ group, label, icon: <Icon name={name} size={16}/>, run, danger, shortcut: shortcuts[label] });
-      };
-      const sticky = single?.type === 'sticky' ? single : undefined;
-      const writable = canEdit && !selectedSyncedCopy && single && !single.locked;
-      const noteCommands = canEdit && sticky && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id);
-      const showProperties = () => setPanel('properties');
-      if (!canEdit) add('Actions courantes', 'Propriétés', 'settings', showProperties);
-      const gridCut = canEdit && canReplicateContent && sync.gridAreaCutBatches && selection.some(isGridArea)
-        && selection.every(object => !object.locked);
-      if (gridCut || writable && !single.groupId && canReplicateContent && (sticky || (richTextLabel(single) && sync.richTextFormats.has(single.id)))) {
-        add('Actions courantes', 'Couper', 'edit', () => void copyBoardContext(true));
-      }
-      if (canReplicateContent) add('Actions courantes', 'Copier', 'copy', () => void copyBoardContext());
-      if (canEdit) {
-        add('Actions courantes', 'Coller ici', 'copy', () => void pasteBoardContext(context));
-        add('Actions courantes', 'Dupliquer', 'layers', duplicateSelection);
-      }
-      if (canReplicateSelection && selectedIds.length === 1 && styleObject(single)) {
-        add('Actions courantes', 'Copier le style', 'copy', copySelectionStyle);
-      }
-      if (canReplicateSelection && styleClipboard && styleClipboard.scope === currentEditScope
-        && styleClipboard.epoch === replication.current.epoch && selection.some(object => styleObject(object) && !object.locked
-          && (styleClipboard.style.kind === 'connection') === isConnectionLine(object)
-          && (object.type === 'sticky') === (styleClipboard.style.kind === 'sticky'))) {
-        add('Actions courantes', 'Appliquer le style', 'edit', applySelectionStyle);
-      }
-      if (single && canComment) {
-        add('Actions courantes', sticky ? 'Commenter la note' : 'Commenter l’objet', 'comment', () => openObjectComments(single));
-      }
-      const { textSources } = context;
-      const canChangeGroups = textSources && eligibleArrangementSelection && !arrangementPending
-        && selection.length === textSources.length && selection.length === arrangementSelection.length
-        && selection.every((object, index) => object === textSources[index])
-        && arrangementSelection.every(object => !isGridArea(object)
-          && (!object.frameParentId || !isGridArea(sync.objects.get(object.frameParentId))));
-      if (canChangeGroups) {
-        if (arrangementUnits > 1 && arrangementSelection.every(object => object.rotationActive !== true)) {
-          add('Actions courantes', 'Grouper', 'frame', () => executeArrangement('group', textSources));
-        }
-        if (arrangementSelection.some(object => object.groupId)) {
-          add('Actions courantes', 'Dissocier', 'frame', () => executeArrangement('ungroup', textSources));
-        }
-      }
+    if (!context.objectId) return canvasContextActions(context);
+    const selection = getSelection().filter(object => !mindMapView.hidden.has(object.id));
+    const target = selection.find(object => object.id === context.objectId);
+    if (!target) return [];
+    const single = selection.length === 1 ? selection[0] : undefined;
+    const sticky = single?.type === 'sticky' ? single : undefined;
+    const settledSingle = single && !sync.pendingByObject.has(single.id) ? single : undefined;
+    const wholeSelection = selection.length === selectedIds.length;
+    const { textSources } = context;
 
-      if (canEdit) add('Objet', 'Propriétés', 'settings', showProperties);
-      if (single && stickyInformationObject(single.id) && !sync.pendingByObject.has(single.id)) {
-        add('Objet', single.type === 'sticky' ? 'Informations du post-it' : 'Informations de l’objet', 'people', () => openStickyInformation(single.id));
-      }
-      if (single && canReadObjectActivity && objectActivityObject(single.id) && !sync.pendingByObject.has(single.id)) {
-        add('Objet', 'Activité de l’objet', 'history', () => openObjectActivity(single.id));
-      }
-      if (single && context.announceSelection) add('Objet', 'Annoncer la sélection', 'keyboard', context.announceSelection);
-      if (context.enterContainer) add('Objet', context.enterContainer.kind === 'frame' ? 'Entrer dans le cadre' : 'Entrer dans le groupe',
-        'keyboard', context.enterContainer.run);
-      if (context.leaveContainer) add('Objet', 'Sortir du conteneur', 'keyboard', context.leaveContainer);
-      if (areaRoots && selection.length === selectedIds.length) {
-        actions.push({ group: 'Objet', label: 'Créer une zone autour de la sélection', icon: <Icon name="frame" size={16}/>,
-          run: () => openNoteCluster(undefined, areaRoots), captureOnPress: true });
-        if (outlineAreaAvailable) actions.push({ group: 'Objet', label: 'Ajouter au plan de présentation', icon: <Icon name="layers" size={16}/>,
-          run: () => openNoteCluster(undefined, areaRoots, outlineAreaAvailable), captureOnPress: true });
-      }
-      if (canEditOutline && single && presentationOutlineSource(single.id) && !sync.pendingByObject.has(single.id)) {
-        actions.push({ group: 'Objet', label: 'Ajouter au plan de présentation', icon: <Icon name="layers" size={16}/>,
-          run: () => changePresentationOutline('add', single.id), captureOnPress: true });
-      }
-      if (canRotateShape(single)) add('Objet', objectRotationLabel(single), 'redo', () => openShapeRotation(single));
-      for (const { label, icon, run } of directConversions(single, 'menu')) add('Objet', label, icon, run);
-      if (canConvertToShape(single)) add('Objet', 'Convertir en forme', 'rectangle', () => {
-        const { objectId, point, clientX, clientY } = context;
-        setBoardContext({ objectId, point, clientX, clientY, shapeTargetSource: single.type });
-      });
-      add('Objet', 'Ajuster à la sélection', 'expand', () => command('selection', selection.map(object => object.id)));
-      if (canPackSelected) add('Objet', 'Ranger la sélection', 'boards', () => setBoardContext({ ...context, arrangement: 'packing' }));
-      if (canAlignSelected) add('Objet', 'Aligner la sélection', 'move', () => setBoardContext({ ...context, arrangement: 'align' }));
-      if (imageSizeChoices(target).length > 0) {
-        add('Objet', 'Ajuster les images', 'expand', () => setBoardContext({ ...context, arrangement: 'image-size' }));
-      }
-      if (canChangeShape(single)) add('Objet', 'Changer la forme', 'rectangle', () => openShapeChange(single));
-      if (canCropImage(single)) add('Objet', 'Recadrer l’image', 'frame', () => void openImageCrop(single));
-      if (single && connectorAttachmentSource(single) && !connectorAttachmentBusy) {
-        add('Objet', 'Raccorder une extrémité', 'connector', () => openConnectorAttachment(single));
-      }
-      if (canFormatObjectText(single)) {
-        add('Mise en forme', 'Format du texte', 'text', () => setRichTextEditRequest({ id: single.id }));
-      }
-      if (canFormatObjectText(single) || canStyleNotes && !selectionFormatPending || canFormatMindMapSelection && !mindMapFormatPending) {
-        add('Mise en forme', 'Alignement du texte', 'alignText', () => setBoardContext({ ...context, textAlignment: selectedIds }));
-      }
-      if (noteCommands) {
-        if (!sticky.locked && !sticky.groupId && canPlaceNote) add('Actions courantes', 'Déplacer la note', 'move', () => startNotePlacement(sticky));
-        add('Actions courantes', sticky.locked ? 'Déverrouiller la note' : 'Verrouiller la note', sticky.locked ? 'unlock' : 'lock', () => void toggleObjectLock(sticky));
-      }
-      const confirmedSingle = confirmedProjectedObject(sync, single);
-      if (nativeMoveTarget && confirmedSingle && confirmedProjectedObject(sync, nativeMoveTarget) === confirmedSingle
-        && !sync.pendingByObject.has(confirmedSingle.id)) {
-        actions.push({ group: 'Actions courantes', label: 'Déplacer l’objet', icon: <Icon name="move" size={16}/>,
-          captureOnPress: true, run: () => startNotePlacement(nativeMoveTarget) });
-      }
-      if (singleObjectLock && confirmedSingle && confirmedProjectedObject(sync, singleObjectLock) === confirmedSingle
-        && !sync.pendingByObject.has(confirmedSingle.id)) {
-        actions.push({ group: 'Objet', label: objectLockLabel,
-          icon: <Icon name={singleObjectLock.locked && !objectLockNeedsVerification ? 'unlock' : 'lock'} size={16}/>, captureOnPress: true, run: () => void toggleObjectLock(singleObjectLock) });
-      }
-      if (single && openFacilitatorLock && (!sticky || !sticky.locked)) {
-        add('Objet', single.locked ? 'Verrou d’animation' : 'Verrouiller pour l’animation', 'lock', openFacilitatorLock);
-      }
-      if (protectSelection && selection.length === selectedIds.length) {
-        actions.push({ group: 'Objet', label: 'Verrou d’animation', icon: <Icon name="shield" size={16}/>,
-          run: protectSelection, captureOnPress: true });
-      }
-      const locks = selectionLockAction(selection);
-      if (locks) actions.push({ ...locks, group: 'Objet', icon: <Icon name={locks.icon} size={16}/>, captureOnPress: true });
-      if (resumeUnlockAll) add('Objet', 'Reprendre le déverrouillage global', 'unlock', openStickyUnlockAll);
-      else if (target.type === 'sticky' && target.locked && unlockAllScope) add('Objet', 'Déverrouiller tous les post-it', 'unlock', openStickyUnlockAll);
-      if (sticky && stickySketchSource(sticky.id)) {
-        if (canvasStickySketchSource(sticky.id)) add('Objet', 'Dessiner sur le post-it', 'edit', () => openCanvasStickySketch(sticky.id));
-        add('Objet', 'Croquis du post-it', 'edit', () => openStickySketch(sticky.id));
-      }
-      if (canEdit && noteEditorSurface && selection.length <= 200 && (!noteEditorBadges || noteEditorSnapshot)
-        && selection.every(object => object.type === 'sticky' && !object.locked && !linkedCopyIds.has(object.id)
-          && !sync.pendingByObject.has(object.id))) {
-        const show = selection.some(object => !noteEditorLabels?.has(object.id));
-        add('Objet', show ? 'Afficher le dernier éditeur' : 'Masquer le dernier éditeur', 'people',
-          () => void changeNoteEditorBadges(selection.map(object => object.id), show));
-      }
-      if (canEdit && !pendingStep && selection.every(object => !object.locked)) {
-        const { forward, backward } = steps;
-        if (single && forward) add('Ordre', 'Avancer d’un niveau', 'layers', () => executeLayerStep(forward));
-        if (single && backward) add('Ordre', 'Reculer d’un niveau', 'layers', () => executeLayerStep(backward));
-        add('Ordre', 'Mettre au premier plan', 'layers', () => executeArrangement('front'));
-        add('Ordre', 'Mettre à l’arrière-plan', 'layers', () => executeArrangement('back'));
-      }
-      if (selectedTagNotes && !selectionTagsPending) {
-        add('Objet', 'Étiquettes de la sélection', 'tag', openSelectionTags);
-      } else if (sticky && canEditQuickNoteTags && !sticky.locked && sticky.opacity !== 0 && !linkedCopyIds.has(sticky.id)) {
-        add('Mise en forme', 'Étiquettes du post-it', 'tag', () => openQuickNoteTags(sticky));
-      }
-      if (single) {
-        if (sticky && stickyReactionConnection && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id)) {
-          add('Échanges', 'Réactions du post-it', 'spark', () => setStickyReactionTarget({ id: sticky.id, observedRevision: sync.revision }));
-        }
-        if (sticky && allowVisitorNoteComments && !selectedSyncedCopy && !sync.pendingByObject.has(sticky.id)) {
-          add('Échanges', 'Commentaires des invités', 'comment', () => setVisitorCommentObjectId(sticky.id));
-        }
-        if (quickDestinationTarget?.id === single.id) {
-          add('Échanges', single.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé', 'link', () => openQuickDestination(single));
-        }
-        const url = normalizeObjectLink(single.linkUrl);
-        if (url) add('Échanges', 'Ouvrir le lien associé', 'link', () => { window.open(url, '_blank', 'noopener,noreferrer'); });
-      }
-      if (textSources && canCopySelectionText(textSources)) {
-        add('Presse-papiers', 'Copier le texte', 'text', () => void copySelectionText(textSources));
-      }
-      if (writable && single.type === 'frame' && canReplicateSelection && !cursorChatPrivate.current
-        && !sync.pendingByObject.has(single.id) && (!isGridArea(single) || sync.gridAreaCopyBatches && !gridAreaWriting.current)) {
-        add('Presse-papiers', 'Dupliquer le cadre seul', 'layers', () => duplicateFrameShell(single));
-      }
-      if (single) add('Presse-papiers', 'Copier le lien', 'link', () => void copyContextObjectLink(single.id));
-      if (canExportCanvasSelection) add('Export', 'Exporter la sélection en image', 'download', () => setBoardContext({ ...context, exportImages: true }));
-      if (canReplicateContent && selection.every(object => object.type === 'sticky')) {
-        add('Export', 'Exporter les post-it en CSV', 'download', () => void downloadTextCsv(selection, 'post-it'));
-      }
-      if (clearIntent && selection.length === selectedIds.length) {
-        actions.push({ group: 'Suppression', label: 'Vider le contenu', icon: <Icon name="eraser" size={16}/>,
-          run: clearStickyContent, captureOnPress: true, danger: true, shortcut: 'Control+Backspace Meta+Backspace' });
-      }
-      if (canEdit && selection.some(object => !object.locked)) {
-        add('Suppression', 'Supprimer', 'trash', removeSelected, true);
-      }
-      const groupOrder = ['Actions courantes', 'Mise en forme', 'Objet', 'Ordre', 'Échanges', 'Presse-papiers', 'Export', 'Suppression'];
-      return actions.sort((first, second) => groupOrder.indexOf(first.group ?? '') - groupOrder.indexOf(second.group ?? ''));
+    const information: BoardContextAction[] = [];
+    if (settledSingle && stickyInformationObject(settledSingle.id)) {
+      information.push(menuItem('Objet', sticky ? 'Auteur et modifications' : 'Auteur et dimensions', 'people', () => openStickyInformation(settledSingle.id)));
     }
+    if (settledSingle && canReadObjectActivity && objectActivityObject(settledSingle.id)) {
+      information.push(menuItem('Objet', 'Activité de l’objet', 'history', () => openObjectActivity(settledSingle.id)));
+    }
+    if (sticky && settledSingle && allowVisitorNoteComments && !selectedSyncedCopy) {
+      information.push(menuItem('Objet', 'Commentaires des invités', 'comment', () => setVisitorCommentObjectId(sticky.id)));
+    }
+    // En lecture seule, la barre du post-it n’est pas affichée : ses réactions se consultent ici.
+    if (sticky && settledSingle && stickyReactionConnection && !selectedSyncedCopy && !toolbarReactionNote) {
+      information.push(menuItem('Objet', 'Réactions du post-it', 'spark', () => setStickyReactionTarget({ id: sticky.id, observedRevision: sync.revision })));
+    }
+    if (canEdit && noteEditorSurface && selection.length <= 200 && (!noteEditorBadges || noteEditorSnapshot)
+      && selection.every(object => object.type === 'sticky' && !object.locked && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id))) {
+      const show = selection.some(object => !noteEditorLabels?.has(object.id));
+      information.push(menuItem('Objet', show ? 'Afficher le dernier éditeur' : 'Masquer le dernier éditeur', 'people',
+        () => void changeNoteEditorBadges(selection.map(object => object.id), show)));
+    }
+    if (single && context.announceSelection) information.push(menuItem('Objet', 'Annoncer la sélection', 'keyboard', context.announceSelection));
+    information.push(menuItem('Objet', 'Propriétés', 'settings', () => setPanel('properties')));
+
+    const content: BoardContextAction[] = [];
+    if (single && canComment) content.push(menuItem('Contenu', 'Commentaire', 'comment', () => openObjectComments(single)));
+    if (single && quickDestinationTarget?.id === single.id) {
+      content.push(menuItem('Contenu', single.linkUrl ? 'Modifier le lien associé' : 'Lien associé', 'link', () => openQuickDestination(single)));
+    }
+    const link = normalizeObjectLink(single?.linkUrl);
+    if (link) content.push(menuItem('Contenu', 'Ouvrir le lien associé', 'link', () => { window.open(link, '_blank', 'noopener,noreferrer'); }));
+    if (selectedTagNotes && !selectionTagsPending || sticky && canEditQuickNoteTags && !sticky.locked && sticky.opacity !== 0 && !linkedCopyIds.has(sticky.id)) {
+      content.push(menuItem('Contenu', 'Étiquettes', 'tag', () => openBarPanel('tags')));
+    }
+
+    const organization: BoardContextAction[] = [];
+    if (canEdit && !pendingStep && selection.every(object => !object.locked)) {
+      const { forward, backward } = steps;
+      organization.push(menuItem('Ordre', 'Mettre au premier plan', 'layers', () => executeArrangement('front'), { shortcut: 'Control+] Meta+]' }));
+      if (single && forward) organization.push(menuItem('Ordre', 'Avancer d’un niveau', 'layers', () => executeLayerStep(forward)));
+      if (single && backward) organization.push(menuItem('Ordre', 'Reculer d’un niveau', 'layers', () => executeLayerStep(backward)));
+      organization.push(menuItem('Ordre', 'Mettre à l’arrière-plan', 'layers', () => executeArrangement('back'), { shortcut: 'Control+[ Meta+[' }));
+    }
+    const grouping = textSources && eligibleArrangementSelection && !arrangementPending
+      && selection.length === textSources.length && selection.length === arrangementSelection.length
+      && selection.every((object, index) => object === textSources[index])
+      && arrangementSelection.every(object => !isGridArea(object) && (!object.frameParentId || !isGridArea(sync.objects.get(object.frameParentId))));
+    if (grouping && arrangementUnits > 1 && arrangementSelection.every(object => object.rotationActive !== true)) {
+      organization.push(menuItem('Groupe', 'Grouper', 'frame', () => executeArrangement('group', textSources), { shortcut: 'Control+G Meta+G' }));
+    }
+    if (grouping && arrangementSelection.some(object => object.groupId)) {
+      organization.push(menuItem('Groupe', 'Dissocier', 'frame', () => executeArrangement('ungroup', textSources), { shortcut: 'Control+Shift+G Meta+Shift+G' }));
+    }
+    if (canRotateShape(single)) organization.push(menuItem('Position', objectRotationLabel(single), 'redo', () => openShapeRotation(single)));
+    if (single && single === movableLine) organization.push(menuItem('Position', 'Raccorder une extrémité', 'connector', () => openLineEnd(single)));
+    if (context.enterContainer) {
+      organization.push(menuItem('Position', context.enterContainer.kind === 'frame' ? 'Entrer dans la zone' : 'Entrer dans le groupe', 'keyboard', context.enterContainer.run));
+    }
+    if (context.leaveContainer) organization.push(menuItem('Position', 'Sortir du conteneur', 'keyboard', context.leaveContainer));
+    organization.push(menuItem('Position', 'Zoomer sur la sélection', 'expand', () => command('selection', selection.map(object => object.id)), { shortcut: 'Alt+2' }));
+
+    const locks: BoardContextAction[] = [];
+    if (canToggleLock && wholeSelection) {
+      const locked = allLocked;
+      const toggle = menuItem('Contenu', locked ? 'Déverrouiller' : 'Verrouiller', locked ? 'unlock' : 'lock', toggleSelectedLock, { captureOnPress: true });
+      if (chooseLockLevel && !locked) locks.push(...menuFolder('Contenu', 'Verrouiller', 'lock', [
+        menuItem('Verrou', 'Seuls les animateurs peuvent déverrouiller', 'shield', () => chooseLockLevel('facilitator'), { shortcut: 'Control+Shift+S Meta+Shift+S' }),
+        menuItem('Verrou', 'Tout membre peut déverrouiller', 'lock', () => chooseLockLevel('member'), { shortcut: 'Control+Shift+L Meta+Shift+L' }),
+      ]));
+      else locks.push(toggle);
+    }
+
+    const drawing: BoardContextAction[] = [];
+    if (canFormatObjectText(single)) drawing.push(menuItem('Contenu', 'Modifier le texte', 'edit', () => setRichTextEditRequest({ id: single.id })));
+    if (sticky && stickySketchSource(sticky.id)) {
+      drawing.push(canvasStickySketchSource(sticky.id) ? menuItem('Contenu', 'Passer au croquis', 'pen', () => openCanvasStickySketch(sticky.id))
+        : menuItem('Contenu', 'Croquis du post-it', 'pen', () => openStickySketch(sticky.id)));
+    }
+    if (branchNode && mindMapBranchFormatting) drawing.push(menuItem('Contenu', 'Mettre en forme la liaison', 'connector', () => selectMindMapBranch(branchNode.id)));
+
+    const copies: BoardContextAction[] = [];
+    if (canReplicateContent) copies.push(menuItem('Copie', 'Copier', 'copy', () => void copyBoardContext(), { shortcut: 'Control+C Meta+C' }));
+    const gridCut = canEdit && canReplicateContent && sync.gridAreaCutBatches && selection.some(isGridArea) && selection.every(object => !object.locked);
+    const writable = canEdit && !selectedSyncedCopy && single && !single.locked;
+    if (gridCut || writable && !single.groupId && canReplicateContent && (sticky || richTextLabel(single) && sync.richTextFormats.has(single.id))) {
+      copies.push(menuItem('Copie', 'Couper', 'edit', () => void copyBoardContext(true), { shortcut: 'Control+X Meta+X' }));
+    }
+    if (textSources && canCopySelectionText(textSources)) copies.push(menuItem('Copie', 'Copier le texte', 'text', () => void copySelectionText(textSources)));
+    if (canEdit) copies.push(menuItem('Copie', 'Coller ici', 'paste', () => void pasteBoardContext(context)));
+    if (canReplicateSelection && selectedIds.length === 1 && styleObject(single)) {
+      copies.push(menuItem('Style', 'Copier le style', 'copy', copySelectionStyle, { shortcut: 'Control+Alt+C Meta+Alt+C' }));
+    }
+    if (canReplicateSelection && styleClipboard && styleClipboard.scope === currentEditScope
+      && styleClipboard.epoch === replication.current.epoch && selection.some(object => styleObject(object) && !object.locked
+        && (styleClipboard.style.kind === 'connection') === isConnectionLine(object)
+        && (object.type === 'sticky') === (styleClipboard.style.kind === 'sticky'))) {
+      copies.push(menuItem('Style', 'Appliquer le style', 'edit', applySelectionStyle, { shortcut: 'Control+Alt+V Meta+Alt+V' }));
+    }
+    if (writable && single.type === 'frame' && canReplicateSelection && !cursorChatPrivate.current
+      && !sync.pendingByObject.has(single.id) && (!isGridArea(single) || sync.gridAreaCopyBatches && !gridAreaWriting.current)) {
+      copies.push(menuItem('Style', 'Dupliquer la zone sans son contenu', 'layers', () => duplicateFrameShell(single)));
+    }
+
+    const downloads: BoardContextAction[] = [];
+    if (canExportCanvasSelection) for (const format of ['png', 'svg'] as const) {
+      downloads.push(menuItem('Export', `Image ${format.toUpperCase()}`, 'download', () => void exportSelectionImage(selection.map(object => object.id), format)));
+    }
+    if (canReplicateContent && selection.every(object => object.type === 'sticky')) {
+      downloads.push(menuItem('Export', 'Post-it en CSV', 'download', () => void downloadTextCsv(selection, 'post-it')));
+    }
+
+    const destinations: BoardContextAction[] = [];
+    if (areaRoots && wholeSelection) destinations.push(menuItem('Destination', 'Nouvelle zone', 'frame', () => openNoteCluster(undefined, areaRoots), { captureOnPress: true }));
+    if (areaRoots && wholeSelection && outlineAreaAvailable) {
+      destinations.push(menuItem('Destination', 'Plan de présentation', 'layers', () => openNoteCluster(undefined, areaRoots, outlineAreaAvailable), { captureOnPress: true }));
+    } else if (canEditOutline && settledSingle && presentationOutlineSource(settledSingle.id)) {
+      destinations.push(menuItem('Destination', 'Plan de présentation', 'layers', () => changePresentationOutline('add', settledSingle.id), { captureOnPress: true }));
+    }
+
+    return [
+      ...menuFolder('Repères', 'Informations', 'document', information),
+      ...(single ? [menuItem('Repères', 'Copier le lien', 'link', () => void copyContextObjectLink(single.id))] : []),
+      ...menuFolder('Contenu', 'Ajouter du contenu', 'plus', content),
+      ...menuFolder('Contenu', 'Organiser', 'layers', organization),
+      ...locks,
+      ...drawing,
+      ...(canEdit ? [menuItem('Copie', 'Dupliquer', 'duplicate', duplicateSelection, { shortcut: 'Control+D Meta+D' })] : []),
+      ...menuFolder('Copie', 'Copier', 'copy', copies),
+      ...menuFolder('Export', 'Télécharger', 'download', downloads),
+      ...menuFolder('Export', 'Ajouter à', 'frame', destinations),
+      ...(clearIntent && wholeSelection ? [menuItem('Suppression', 'Vider le contenu', 'eraser', clearStickyContent,
+        { captureOnPress: true, danger: true, shortcut: 'Control+Backspace Meta+Backspace' })] : []),
+      ...(canEdit && selection.some(object => !object.locked) ? [menuItem('Suppression', 'Supprimer', 'trash', removeSelected, { danger: true, shortcut: 'Delete' })] : []),
+    ];
+  }
+
+  function canvasContextActions(context: BoardContext): BoardContextAction[] {
     const actions: BoardContextAction[] = [];
-    if (context.leaveContainer) actions.push({ label: 'Sortir du conteneur', icon: <Icon name="keyboard" size={16}/>, run: context.leaveContainer });
-    if (resumeUnlockAll) {
-      actions.push({ label: 'Reprendre le déverrouillage global', icon: <Icon name="unlock" size={16}/>, run: openStickyUnlockAll });
-    }
+    if (context.leaveContainer) actions.push(menuItem('Position', 'Sortir du conteneur', 'keyboard', context.leaveContainer));
     if (canEdit) {
-      actions.push(
-        { label: 'Ajouter une note', icon: <Icon name="note" size={16}/>, run: () => insertContextSticky(context.point) },
-        { label: 'Ajouter un titre', icon: <Icon name="text" size={16}/>, run: () => insertCanvasObject(context.point, 'heading') },
-      );
+      actions.push(menuItem('Ajout', 'Ajouter un post-it', 'note', () => insertContextSticky(context.point)),
+        menuItem('Ajout', 'Ajouter un titre', 'text', () => insertCanvasObject(context.point, 'heading')));
       if (canPlaceNote && !breakoutSession && !sharedPresentation && !presentationOffer) {
-        actions.push({ label: 'Ajouter une zone libre', icon: <Icon name="frame" size={16}/>,
-          run: () => insertCanvasObject(context.point, 'frame') });
-        if (gridAreaAvailable && !gridAreaSettling) actions.push({ label: 'Ajouter une zone en grille', icon: <Icon name="boards" size={16}/>,
-          run: () => createGridArea([], context.point) });
+        actions.push(menuItem('Ajout', 'Ajouter une zone', 'frame', () => insertCanvasObject(context.point, 'frame')));
+        if (gridAreaAvailable && !gridAreaSettling) {
+          actions.push(menuItem('Ajout', 'Ajouter une zone en grille', 'boards', () => createGridArea([], context.point)));
+        }
       }
-      actions.push(
-        { label: 'Coller ici', icon: <Icon name="copy" size={16}/>, run: () => void pasteBoardContext(context) },
-      );
+      actions.push(menuItem('Copie', 'Coller ici', 'paste', () => void pasteBoardContext(context)));
     }
-    actions.push(
-      { label: 'Ajuster au contenu', icon: <Icon name="expand" size={16}/>, run: () => command('fit') },
-      { group: 'Grille personnelle', label: 'Afficher la grille', checked: gridVisible, checkType: 'checkbox',
+    actions.push(menuItem('Affichage', 'Tout afficher', 'expand', () => command('fit'), { shortcut: 'Alt+1' }),
+      { group: 'Affichage', label: 'Afficher la grille', checked: gridVisible, checkType: 'checkbox',
         icon: <Icon name={gridVisible ? 'check' : 'boards'} size={16}/>, run: toggleGrid },
-      { group: 'Grille personnelle', label: 'Aligner les gestes sur la grille', checked: gridVisible && grid.snap, checkType: 'checkbox',
+      { group: 'Affichage', label: 'Aligner sur la grille', checked: gridVisible && grid.snap, checkType: 'checkbox',
         disabled: !gridVisible, icon: <Icon name={gridVisible && grid.snap ? 'check' : 'move'} size={16}/>,
-        run: () => changeGrid({ ...grid, snap: !grid.snap }) },
-    );
+        run: () => changeGrid({ ...grid, snap: !grid.snap }) });
+    if (resumeUnlockAll || unlockAllScope && objects.some(object => object.type === 'sticky' && object.locked)) {
+      actions.push(menuItem('Verrou', resumeUnlockAll ? 'Reprendre le déverrouillage global' : 'Déverrouiller tous les post-it', 'unlock', openStickyUnlockAll));
+    }
     return actions;
   }
 
-  const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
   const formattingTarget = selected && canEdit && !selectedSyncedCopy && (selected.type === 'sticky'
     || !selected.locked && (selected.type === 'text' || isShape(selected))) ? selected : undefined;
   const branchNode = isMindMapNode(selected) && selected.mindMapParentId !== null && !selected.locked && !selectedSyncedCopy
@@ -14565,6 +14025,41 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const toolbarConnection = selected && isConnectionLine(selected) && !selected.cardDependency && !selected.locked && !selectedSyncedCopy
     && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer
     ? selected : undefined;
+  // Les extrémités se tirent sur le canevas ; ce dialogue fait la même chose sans glisser.
+  const movableLine = selectedIds.length === 1 && selected && isConnectionLine(selected) && !selected.cardDependency && !selected.locked
+    && canEdit && workshopShapesAllowed && !linkedCopyIds.has(selected.id) ? selected : undefined;
+  const [lineEndDraft, setLineEndDraft] = useState<{ lineId: string; edge: LineEdge; targetId: string }>();
+  const lineEndSource = dialog === 'line-end' && lineEndDraft?.lineId === movableLine?.id ? movableLine : undefined;
+  const lineEndAnchor = lineEndSource && ((lineEndDraft?.edge === 'from' ? lineEndSource.fromId : lineEndSource.toId) ?? '');
+  const lineEndTargets = lineEndSource && lineEndDraft ? connectableObjects(lineEndSource, lineEndDraft.edge) : [];
+  const closeLineEnd = useCallback(() => {
+    setLineEndDraft(undefined);
+    setDialog(mode => mode === 'line-end' ? null : mode);
+  }, []);
+  useLayoutEffect(() => { if (dialog === 'line-end' && !lineEndSource) closeLineEnd(); }, [closeLineEnd, dialog, lineEndSource]);
+
+  function openLineEnd(line: BoardObject) {
+    setLineEndDraft({ lineId: line.id, edge: 'to', targetId: line.toId ?? '' });
+    setDialog('line-end');
+  }
+
+  function connectableObjects(line: BoardObject, edge: LineEdge) {
+    const other = edge === 'from' ? line.toId : line.fromId;
+    const { x, y } = connectionEndpoints(line, new Map(objects.map(object => [object.id, object])))[edge === 'from' ? 0 : 1];
+    const away = (object: BoardObject) => Math.hypot(object.x + object.w / 2 - x, object.y + object.h / 2 - y);
+    return objects.filter(object => object.id !== other && object.type !== 'pen' && !isConnectionLine(object) && object.opacity !== 0
+      && !mindMapView.hidden.has(object.id)).sort((a, b) => away(a) - away(b)).slice(0, 200);
+  }
+
+  function attachLineEnd(line: BoardObject, edge: LineEdge, targetId: string) {
+    const target = targetId ? getProjectedObject(sync, targetId) : undefined;
+    if (targetId && !target) { setNotice('Cet objet n’est plus sur le tableau.'); return false; }
+    const [from, to] = connectionEndpoints(line, new Map(objects.map(object => [object.id, object])));
+    const end = target ? { x: target.x + target.w / 2, y: target.y + target.h / 2 } : edge === 'from' ? from : to;
+    return enqueue(newOperation({ kind: 'update', objectId: line.id,
+      patch: lineEndPatch(line, { edge, end, fixed: edge === 'from' ? to : from, targetId: target?.id }) }));
+  }
+
   const connectionScope = sync.draftScope;
   const connectionEpoch = connectionSelectionEpoch.current;
   function currentToolbarConnection(source: BoardObject, requireSelectionTool = true) {
@@ -14634,103 +14129,102 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         ...frameLayoutGuard(note), stickyFill: { observedRevision, fill: note.fill ?? null, color: note.color ?? null },
       },
     }));
-    enqueueOperations(operations, true);
+    enqueueOperations(operations, true, {});
   }
 
-  function applyStickySelectionTextSize(fontSize: number | null) {
-    if (!selectionTextSizes || !hasCurrentStickySelection()
-      || selectionTextSizes.size === 1 && selectionTextSizes.has(fontSize ?? undefined)) return;
+  function applyStickySelectionTextSize(size: number | null | ((note: BoardObject) => number)) {
+    if (!selectionTextSizes || !hasCurrentStickySelection()) return;
+    const sizes = lockSelection.map(note => typeof size === 'function' ? size(note) : size);
+    if (lockSelection.every((note, index) => (note.fontSize ?? null) === sizes[index])) return;
     const observedRevision = sync.revision;
-    const operations = lockSelection.map(note => newOperation({
-      kind: 'update', objectId: note.id, patch: { fontSize }, expectedFrameLayout: {
+    const operations = lockSelection.map((note, index) => newOperation({
+      kind: 'update', objectId: note.id, patch: { fontSize: sizes[index] }, expectedFrameLayout: {
         ...frameLayoutGuard(note), stickyTextSize: { observedRevision, fontSize: note.fontSize ?? null },
       },
     }));
     enqueueOperations(operations, true, {});
   }
 
-  const sizeSelectionActions = selectionTextSizes && <>
-    <StickyTextSizeInput key={JSON.stringify(selectedIds)} selection mixed={selectionTextSizes.size > 1} busy={selectionFormatPending}
-      value={selectionTextSizes.size === 1 ? selectionTextSizes.values().next().value : undefined}
-      commit={applyStickySelectionTextSize}/>
-    <button type="button" className="selection-formatting__auto-size" aria-label="Ajuster automatiquement la taille du texte" title="Ajuster automatiquement la taille du texte"
-      aria-pressed={selectionTextSizes.size === 1 && selectionTextSizes.has(undefined)}
-      aria-disabled={selectionFormatPending || undefined}
-      onClick={() => applyStickySelectionTextSize(null)}>Auto</button>
-  </>;
-  const commonMindMapSize = commonMindMapStyle('fontSize');
-  const mindMapSizeActions = mindMapSizesAvailable && <>
-    <SelectionActionButton className="selection-formatting__font-step" label="Réduire la taille du texte"
-      disabled={mindMapFormatPending || mindMapSelection.every(node => textStyle(node).fontSize <= 8)}
-      change={() => applyMindMapStyle('fontSize', node => Math.max(8, textStyle(node).fontSize - 2))}>A−</SelectionActionButton>
-    <StickyTextSizeInput key={`nodes:${JSON.stringify(selectedIds)}`} selection label="Taille du texte des nœuds sélectionnés"
-      value={typeof commonMindMapSize === 'number' ? commonMindMapSize : undefined} mixed={commonMindMapSize === null} busy={mindMapFormatPending}
-      commit={size => applyMindMapStyle('fontSize', size)}/>
-    <SelectionActionButton className="selection-formatting__font-step" label="Augmenter la taille du texte"
-      disabled={mindMapFormatPending || mindMapSelection.every(node => textStyle(node).fontSize >= 128)}
-      change={() => applyMindMapStyle('fontSize', node => Math.min(128, textStyle(node).fontSize + 2))}>A+</SelectionActionButton>
-  </>;
-  const selectionLock = selectionLockAction(lockSelection);
-  const toggleStickyLock = canPlaceNote && !boardContext && !breakoutSession
-    ? toolbarNote ? () => void toggleObjectLock(toolbarNote)
-      : singleObjectLock ? () => void toggleObjectLock(singleObjectLock) : selectionLockAction(lockSelection, !lockSelection.some(note => note.locked))?.run
-    : undefined;
+  const toggleStickyLock = canPlaceNote && !boardContext && !breakoutSession ? () => toggleSelectedLock() : undefined;
   const toolbarSizeTarget = toolbarNote && toolbarNoteSize !== undefined ? toolbarNote
     : formattingTarget && (formattingTarget.type === 'text' || isShape(formattingTarget)) ? formattingTarget : undefined;
-  const toolbarFontSize = toolbarSizeTarget?.type === 'sticky' ? toolbarNoteSize
-    : toolbarSizeTarget ? textStyle(toolbarSizeTarget).fontSize : undefined;
   const labelSizePending = toolbarSizeTarget?.type === 'text'
     && Array.from(sync.pendingByObject.get(toolbarSizeTarget.id)?.values() ?? []).some(isTextResize);
-  const toolbarTextSize = toolbarSizeTarget && toolbarFontSize !== undefined && <>
-    {([-2, 2] as const).map(step => {
-      const label = step > 0 ? 'Augmenter la taille du texte' : 'Réduire la taille du texte';
-      const original = toolbarFontSize;
-      const next = Math.max(8, Math.min(128, original + step));
-      return <Fragment key={step}>
-        <button type="button" aria-label={label} title={label} disabled={step < 0 ? next >= original : next <= original}
-          aria-disabled={labelSizePending || undefined} onClick={() => { if (!labelSizePending) updateObject({ fontSize: next }); }}>A{step > 0 ? '+' : '−'}</button>
-        {step < 0 && <StickyTextSizeInput key={toolbarSizeTarget.id}
-          label={toolbarSizeTarget.type === 'sticky' ? undefined : isMindMapNode(toolbarSizeTarget) ? 'Taille du texte du nœud' : 'Taille du texte'}
-          value={toolbarSizeTarget.type === 'sticky' ? toolbarSizeTarget.fontSize : original} fittedSize={original} busy={labelSizePending}
-          commit={fontSize => updateObject({ fontSize })}/>}
-      </Fragment>;
-    })}
-    {toolbarSizeTarget.type === 'sticky' && <button type="button" className="selection-formatting__auto-size" aria-label="Ajuster automatiquement la taille du texte" title="Ajuster automatiquement la taille du texte"
-      aria-pressed={toolbarSizeTarget.fontSize === undefined} onClick={() => {
-        if (toolbarSizeTarget.fontSize !== undefined) updateObject({ fontSize: null });
-      }}>Auto</button>}
-  </>;
-  const toolbarMoveTarget = toolbarNote && canPlaceNote && !toolbarNote.locked && !toolbarNote.groupId ? toolbarNote : nativeMoveTarget;
-  const toolbarNoteActions = selectionLock
-    ? <Fragment key={JSON.stringify(selectedIds)}>
-      <SelectionActionButton className="icon-button" label={selectionLock.label} change={selectionLock.run}>
-        <Icon name={selectionLock.icon}/>
-      </SelectionActionButton>
-      {protectSelection && <SelectionActionButton className="icon-button" label="Verrou d’animation" change={protectSelection}>
-        <Icon name="shield"/>
-      </SelectionActionButton>}
-    </Fragment>
-    : toolbarNote && <>
-    {toolbarNoteSize !== undefined && <>
-      {canPlaceNote && !toolbarNote.groupId && <button type="button" className="icon-button selection-toolbar-move"
-        data-selection-toolbar-move={toolbarNote.id} aria-label="Déplacer la note" title="Déplacer la note (glisser ou cliquer)"
-        disabled={sync.pendingByObject.has(toolbarNote.id)} onClick={() => startNotePlacement(toolbarNote)}><Icon name="move"/></button>}
-      {quickDestinationTarget?.id === toolbarNote.id && <IconButton icon="link"
-        label={toolbarNote.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'} onClick={() => openQuickDestination(toolbarNote)}/>}
-      {canEditQuickNoteTags && toolbarNote.opacity !== 0 && <button type="button" ref={quickTagsButton}
-        aria-label="Étiquettes du post-it" title="Étiquettes du post-it" aria-haspopup="dialog"
-        onClick={() => openQuickNoteTags(toolbarNote)}><Icon name="tag" size={16}/></button>}
-    </>}
-    <span className="selection-formatting__note-lock">
-      <SelectionActionButton className="icon-button" label={toolbarNote.locked ? 'Déverrouiller la note' : 'Verrouiller la note'}
-        disabled={sync.pendingByObject.has(toolbarNote.id)} change={() => void toggleObjectLock(toolbarNote)}>
-        <Icon name={toolbarNote.locked ? 'unlock' : 'lock'}/>
-      </SelectionActionButton>
-      {showStickyLockChoices && <SelectionMenuButton label="Options de verrouillage du post-it" icon="chevron" disabled={!stickyLockChoicesTarget}
-        expanded={Boolean(stickyLockChoicesTarget && boardContext?.stickyLockTarget === stickyLockChoicesTarget && selectionContextValid)} large={canvasTouchInput}
-        onActivate={anchor => openSelectionMenu(anchor, 'sticky-lock')}/>}
-    </span>
-  </>;
+
+  // Plusieurs objets : la même barre règle ce que tous ont en commun.
+  const groupSelection = selectedIds.length >= 2 && lockSelection.length === selectedIds.length && canPlaceNote && !breakoutSession
+    && status === 'live' && !sharedPresentation && !presentationOffer
+    && lockSelection.every(object => object.opacity !== 0 && !linkedCopyIds.has(object.id) && !mindMapView.hidden.has(object.id)) ? lockSelection : undefined;
+  const formatGroup = groupSelection && groupSelection.length <= 200 && groupSelection.every(object => !object.locked) ? groupSelection : undefined;
+  const groupBusy = Boolean(groupSelection?.some(object => sync.pendingByObject.has(object.id)));
+  function formatObjects(patchFor: (object: BoardObject) => Extract<BoardOperation, { kind: 'update' }>['patch'] | undefined) {
+    if (!formatGroup || selectionContext.current.selectedIds !== selectedIds) return;
+    const operations = formatGroup.flatMap(object => {
+      const patch = patchFor(object);
+      return patch ? [newOperation({ kind: 'update', objectId: object.id, patch })] : [];
+    });
+    if (operations.length) enqueueOperations(operations, true);
+  }
+
+  // Verrou : un clic verrouille ou libère ; le propriétaire choisit en plus qui pourra déverrouiller.
+  const allLocked = lockSelection.length > 0 && lockSelection.every(object => object.locked);
+  const lockTarget = selectedIds.length === 1 && selected && canPlaceNote && !breakoutSession && !selectedSyncedCopy
+    && mindMapBranchFormatting?.request === undefined ? selected : undefined;
+  const ownerLocks = board.role === 'owner' && facilitatorReady && Boolean(facilitatorScope && facilitatorSocket);
+  const hasLockLevels = (object: BoardObject) => isSelectionLockTarget(object, canvasBounds?.bounds)
+    && (isRootFacilitatorLockTarget(object, sync.facilitatorLockShapes) || isV3ReleaseTarget(object, sync.facilitatorLockV3Placement));
+  const lockLevel = useLockLevel({ id: lockTarget?.id, transport: facilitatorTransport, setLocked: locked => updateObject({ locked }), report: setNotice });
+  const groupLockLevels = ownerLocks && groupSelection && sync.facilitatorLockBatches && canLockTogether(groupSelection) && groupSelection.every(hasLockLevels);
+  const chooseLockLevel = lockTarget && ownerLocks && hasLockLevels(lockTarget) ? lockLevel.change
+    : groupLockLevels ? (level: 'member' | 'facilitator') => setSelectionLevel({ ids: selectedIds, level }) : undefined;
+  const canToggleLock = Boolean(lockTarget && !sync.pendingByObject.has(lockTarget.id) || groupSelection && !groupBusy);
+  function toggleSelectedLock() {
+    if (lockTarget) {
+      if (lockTarget.type === 'sticky' || lockTarget === singleObjectLock) void toggleObjectLock(lockTarget);
+      else updateObject({ locked: !lockTarget.locked });
+    } else if (groupSelection) {
+      const locked = !allLocked;
+      const changeOrdinaryLocks = () => {
+        if (canLockTogether(groupSelection)) { selectionLockAction(groupSelection, locked)?.run(); return; }
+        const operations = groupSelection.filter(object => Boolean(object.locked) !== locked)
+          .map(object => newOperation({ kind: 'update', objectId: object.id, patch: { locked } }));
+        if (operations.length) enqueueOperations(operations, true);
+      };
+      if (!locked && groupLockLevels && protectionTargets) void changeSelectionProtection('open', changeOrdinaryLocks);
+      else changeOrdinaryLocks();
+    }
+  }
+  useEffect(() => {
+    if (!selectionLevel) return;
+    if (selectionLevel.ids !== selectedIds) { setSelectionLevel(undefined); return; }
+    // Chaque étape repart d’une sélection confirmée : lever les verrous en place, puis poser celui demandé.
+    if (!protectionTargets || applyingProtection || pendingSelectionLock) return;
+    const { level, seen } = selectionLevel;
+    if (seen && lockSelection.every((object, index) => object === seen[index])) return;
+    if (lockSelection.some(object => object.locked)) {
+      const unlock = () => selectionLockAction(lockSelection, false)?.run();
+      setSelectionLevel({ ...selectionLevel, seen: lockSelection });
+      if (seen) unlock();
+      else void changeSelectionProtection('open', unlock);
+      return;
+    }
+    setSelectionLevel(undefined);
+    if (level === 'facilitator') void changeSelectionProtection('facilitator');
+    else selectionLockAction(lockSelection, true)?.run();
+  });
+  useEffect(() => {
+    if (!selectionLevel) return;
+    const expiry = window.setTimeout(() => {
+      setSelectionLevel(undefined);
+      setNotice('Le verrou n’a pas été confirmé. Vérifiez la sélection avant de réessayer.');
+    }, 10_000);
+    return () => window.clearTimeout(expiry);
+  }, [selectionLevel]);
+
+  // Déplacement : la poignée vaut pour toute sélection ; un simple clic confie un objet seul au pointeur.
+  const placeableTarget = toolbarNote && canPlaceNote && !toolbarNote.locked && !toolbarNote.groupId ? toolbarNote : nativeMoveTarget;
+  const toolbarMoveTarget = placeableTarget ?? (lockTarget && !lockTarget.locked && !isConnectionLine(lockTarget) ? lockTarget
+    : formatGroup?.find(object => !isConnectionLine(object) && object.type !== 'pen') ?? formatGroup?.[0]);
   const selectionMenuLabel = toolbarNote ? 'Plus d’actions pour la note' : 'Plus d’actions pour la sélection';
   const focusToolbarNote = selectedIds.length === 1 && selected?.type === 'sticky' ? selected : undefined;
   const selectedReactionCounts = focusToolbarNote && stickyReactionCounts.get(focusToolbarNote.id);
@@ -14742,161 +14236,362 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const cropToolbarImage = canCropImage(selected) ? selected : undefined;
   const pictogramTarget = cropToolbarImage && canRecolorPictogram(cropToolbarImage)
     && cropToolbarImage.url.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0') ? cropToolbarImage : undefined;
-  const attachmentToolbar = !connectorAttachmentBusy && connectorAttachmentSource(selected);
-  const expectedLabelFormat = formattingTarget ? sync.richTextFormats.get(formattingTarget.id) ?? null : null;
   const labelEditingAvailable = status === 'live' && sync.ready && sync.writeAllowed && socket.current?.readyState === WebSocket.OPEN;
-  const labelFormat = selectedIds.length === 1 && canFormatObjectText(formattingTarget) ? {
-    key: JSON.stringify([formattingTarget.id, formattingTarget.type, richTextScope]),
-    source: formattingTarget,
-    text: normalizeBoardRichTextLines(formattingTarget.text ?? ''),
-    format: expectedLabelFormat,
-    ink: labelInkAppearance(formattingTarget, boardBackgrounds[background],
-      formattingTarget.type === 'text' ? scene.textBackgrounds?.get(formattingTarget.id) : undefined),
-    lists: sync.richTextLists && Boolean(formattingTarget.text),
-    links: sync.richTextLinks,
-    busy: !labelEditingAvailable || richTextWriting || richCellWriting || sync.pendingByObject.has(formattingTarget.id),
-    report: setNotice,
-    apply: (format: BoardLabelTextFormat | null) => {
-      const source = formattingTarget;
-      if (selectionContext.current.selectedIds.length !== 1 || selectionContext.current.selectedIds[0] !== source.id
-        || !canFormatObjectText(source) || !labelEditingAvailable || hasRichTextWork() || !source.text) return false;
-      if (sameRichTextFormat(expectedLabelFormat, format)) return true;
-      return submitRichText(source.id, source.text, expectedLabelFormat, source.text, format).then(result => result === true);
-    },
-  } satisfies SelectionTextFormat : undefined;
-  const selectionToolbar = selectionToolbarEnabled && (focusToolbarNote || formattingTarget || toolbarConnection || toolbarFrame || selectionLock || singleObjectLock || cropToolbarImage || attachmentToolbar
-    || canFormatStickySelection || canFormatMindMapSelection || canChooseObjectFamily || selectedTagNotes || packingAvailable || alignmentAvailable || imageSizeAvailable || canvasTouchInput)
-    && (!boardContext || boardContext.anchor)
-    && <SelectionFormatting object={formattingTarget} paragraphInk={selectedParagraphInk} update={updateObject}
-      focusCanvas={focusBoardSurface} connection={connectionFormatting} mindMapBranch={mindMapBranchFormatting}
-      selectionKey={JSON.stringify([board.id, sync.draftScope, selectedIds])} noteActions={toolbarNoteActions}
-      noteSizeControls={sizeSelectionActions ?? (mindMapSizeActions || toolbarTextSize)}
-      formatText={canFormatObjectText(formattingTarget) ? () => setRichTextEditRequest({ id: formattingTarget.id }) : undefined}
-      labelFormat={labelFormat}
-      selectionFont={canChooseStickyFamily ? { target: 'sticky', value: stickyFamily, pending: selectionFormatPending || Boolean(sync.pending.size), change: applyStickyFamily }
-        : canChooseMindMapFamily ? { target: 'mindMap', value: mindMapFamily, pending: mindMapFormatPending || Boolean(sync.pending.size), change: applyMindMapFamily }
-          : canChooseObjectFamily ? { target: 'objects', value: objectFamily, pending: objectFamilyPending || Boolean(sync.pending.size), change: applyObjectFamily } : undefined}
-      textAlignment={(canFormatObjectText(formattingTarget) || canStyleNotes || canFormatMindMapSelection) && <SelectionMenuButton disabled={selectionFormatPending || mindMapFormatPending} label="Alignement du texte" icon="alignText" large={canvasTouchInput}
-        expanded={Boolean(boardContext?.anchor && boardContext.textAlignment && selectionContextValid)}
-        onActivate={anchor => openSelectionMenu(anchor, 'text-alignment')}/>}
-      textBackgroundControl={textBackgroundTarget && <select className="selection-formatting__text-background"
-        aria-label="Arrière-plan du texte" title="Arrière-plan du texte" value={selectedTextBackground}
-        disabled={sync.pendingByObject.has(textBackgroundTarget.id) || (sync.textBackgrounds.get(textBackgroundTarget.id) ?? '') !== selectedTextBackground}
-        onChange={event => {
-          const value = event.currentTarget.value;
-          if (value === selectedTextBackground || value !== '' && !isTextBackgroundColor(value)
-            || sync.objects.get(textBackgroundTarget.id) !== textBackgroundTarget) return;
-          if ((sync.textBackgrounds.get(textBackgroundTarget.id) ?? '') !== selectedTextBackground) {
-            publishScene();
-            setNotice('L’arrière-plan du texte a changé. Vérifiez la couleur actuelle.');
-            return;
-          }
-          enqueue(newOperation({ kind: 'update', objectId: textBackgroundTarget.id, patch: {}, expectedTextBackground: {
-            observedRevision: scene.observedRevision ?? sync.revision, expectedColor: selectedTextBackground || null, color: value || null,
-          } }));
-        }}>
-        <option value="">Sans arrière-plan</option>
-        {swatches.map(swatch => <option key={swatch.value} value={swatch.value}>{swatch.label}</option>)}
-        {selectedTextBackground && !swatches.some(swatch => swatch.value === selectedTextBackground)
-          && <option value={selectedTextBackground}>{selectedTextBackground}</option>}
-      </select>}
-      typography={canStyleNotes ? { bold: noteStyleState('fontWeight'), italic: noteStyleState('fontStyle'),
-        pending: selectionFormatPending, apply: applyStickyTypography } : canFormatMindMapSelection ? {
-        bold: mindMapToggleState('fontWeight'), italic: mindMapToggleState('fontStyle'), pending: mindMapFormatPending,
-        boldRestricted: mindMapStyleRestricted('fontWeight'), italicRestricted: mindMapStyleRestricted('fontStyle'), apply: applyMindMapStyle,
-      } : undefined}
-      mindMapColors={canFormatMindMapSelection ? { fill: commonMindMapStyle('fill') as string | null,
-        stroke: commonMindMapStyle('stroke') as string | null, textColor: commonMindMapStyle('textColor') as string | null,
-        pending: mindMapFormatPending, inkRestricted: mindMapStyleRestricted('textColor'), apply: applyMindMapStyle } : undefined}
-      noteFills={selectionFills ? { activeColor: selectionFills.size === 1 ? selectionFills.values().next().value ?? null : null,
-        disabled: selectionFormatPending, change: applyStickySelectionFill } : undefined}
-      noteAppearance={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickyAppearance ? {
-        targets: [{ note: toolbarNote, gridManaged: Boolean(selectedGridParent) }], icon: <Icon name="ruler" size={16}/>,
-        pending: sync.pendingByObject.has(toolbarNote.id), change: ([patch]) => changeStickyAppearance(toolbarNote, patch),
-      } : appearanceSelection ? { targets: appearanceSelection, pending: selectionFormatPending, icon: <Icon name="ruler" size={16}/>,
-        change: applyStickySelectionAppearance } : undefined}
-      sketchAction={toolbarNote && !toolbarNote.locked && canPlaceNote && sync.stickySketches &&
-        <button ref={stickySketchTrigger} type="button" className="sticky-sketch-trigger" aria-label="Croquis du post-it"
-          title="Croquis du post-it" aria-haspopup="dialog" disabled={!stickySketchSource(toolbarNote.id)}
-          onClick={() => openStickySketch(toolbarNote.id)}><Icon name="edit" size={16}/></button>}
-      frameControls={toolbarFrame && <FrameAppearance key={`${toolbarFrame.id}:${zoneStyleScope}`} frame={toolbarFrame}
-        icon={<Icon name="settings" size={16}/>} busy={sync.pendingByObject.has(toolbarFrame.id)}
-        change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>}
-      menuAction={<>
-        {selectedTagNotes && <button type="button" className="icon-button" ref={quickTagsButton}
-          aria-label="Étiquettes de la sélection" title="Étiquettes de la sélection" aria-haspopup="dialog"
-          aria-disabled={selectionTagsPending || undefined} onClick={openSelectionTags}><Icon name="tag" size={16}/></button>}
-        {nativeMoveTarget && <button type="button" className="icon-button selection-toolbar-move"
-          data-selection-toolbar-move={nativeMoveTarget.id} aria-label="Déplacer l’objet" title="Déplacer l’objet (glisser ou cliquer)"
-          disabled={sync.pendingByObject.has(nativeMoveTarget.id)} onClick={() => startNotePlacement(nativeMoveTarget)}><Icon name="move"/></button>}
-        {formattingTarget && (formattingTarget.type === 'text' || isShape(formattingTarget)) && canPlaceNote
-          && quickDestinationTarget?.id === formattingTarget.id && <SelectionActionButton className="icon-button"
-            label={formattingTarget.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'}
-            disabled={sync.pendingByObject.has(formattingTarget.id)} change={() => {
-              const source = confirmedProjectedObject(sync, formattingTarget);
-              if (source && selectionContext.current.selectedIds.length === 1 && selectionContext.current.selectedIds[0] === source.id
-                && !sync.pendingByObject.has(source.id) && sync.writeAllowed && !sync.terminal && checkOrganizationProof.current()) openQuickDestination(formattingTarget);
-            }}><Icon name="link"/>
-          </SelectionActionButton>}
-        {singleObjectLock && <SelectionActionButton className="icon-button" label={objectLockLabel}
-          disabled={sync.pendingByObject.has(singleObjectLock.id)} change={() => void toggleObjectLock(singleObjectLock)}>
-          <Icon name={singleObjectLock.locked && !objectLockNeedsVerification ? 'unlock' : 'lock'}/>
-        </SelectionActionButton>}
-        {placementV3Target && openFacilitatorLock && <SelectionActionButton className="icon-button"
-          label="Verrouiller pour l’animation" change={openFacilitatorLock}><Icon name="shield"/></SelectionActionButton>}
-        {focusToolbarNote && <IconButton icon="expand" label="Ajuster à la sélection" className="selection-formatting__fit"
-          onClick={() => {
-            command('selection', [focusToolbarNote.id]);
-            focusBoardSurface();
-          }}/>}
-        {pictogramTarget && <PictogramColors key={pictogramTarget.id} target={pictogramTarget}
-          apply={next => recolorPictogram(pictogramTarget, next)}/>}
-        {cropToolbarImage && <IconButton icon="frame" label="Recadrer l’image"
-          onClick={event => void openImageCrop(cropToolbarImage, event.currentTarget)}/>}
-        {attachmentToolbar && <IconButton icon="connector" label="Raccorder une extrémité"
-          onClick={() => openConnectorAttachment(attachmentToolbar.connector)}/>}
-        {supportsShapeChange(formattingTarget) && <IconButton disabled={transformPending} icon="rectangle" label="Changer la forme"
-          onClick={() => openShapeChange(formattingTarget)}/>}
-        {packingAvailable && <SelectionMenuButton label="Ranger la sélection" icon="boards" large={canvasTouchInput} disabled={!canPackSelected}
-          expanded={Boolean(boardContext?.anchor && boardContext.arrangement === 'packing' && selectionContextValid)}
-          onActivate={anchor => openSelectionMenu(anchor, 'packing')}/>}
-        {alignmentAvailable && <SelectionMenuButton label="Aligner la sélection" icon="move" large={canvasTouchInput} disabled={!canAlignSelected}
-          expanded={Boolean(boardContext?.anchor && boardContext.arrangement === 'align' && selectionContextValid)}
-          onActivate={anchor => openSelectionMenu(anchor, 'align')}/>}
-        {imageSizeAvailable && <SelectionMenuButton label="Ajuster les images" icon="expand" large={canvasTouchInput}
-          expanded={Boolean(boardContext?.anchor && boardContext.arrangement === 'image-size' && selectionContextValid)}
-          onActivate={anchor => openSelectionMenu(anchor, 'image-size')}/>}
-        {!toolbarNote && selectedIds.length === 1 && supportsRotation(formattingTarget) &&
-          <IconButton disabled={transformPending} icon="redo" label={objectRotationLabel(formattingTarget)} onClick={event => openShapeRotation(formattingTarget, event.currentTarget)}/>}
-        {!toolbarNote && selectedIds.length === 1 && directConversions(formattingTarget, 'toolbar').map(({ label, icon, run }) =>
-          <IconButton disabled={transformPending} key={label} icon={icon} label={label} onClick={() => {
-            focusBoardSurface();
-            run();
-          }}/>)}
-        {!toolbarNote && selectedIds.length === 1 && supportsShapeConversion(formattingTarget) &&
-          <SelectionMenuButton disabled={transformPending} label="Convertir en forme" icon="rectangle" large={canvasTouchInput}
-            expanded={Boolean(boardContext?.anchor && boardContext.shapeTargetSource && selectionContextValid)}
-            onActivate={anchor => openSelectionMenu(anchor, 'shape')}/>}
-        {toolbarReactionNote && <button key={toolbarReactionNote.id} className="icon-button"
-          type="button" aria-label="Réactions du post-it" aria-haspopup="dialog"
-          aria-expanded={Boolean(activeStickyReactions?.origin && activeStickyReactions.id === toolbarReactionNote.id)}
-          title={selectedReactionSummary || 'Ajouter une réaction'} aria-description={selectedReactionSummary || undefined}
-          disabled={!toolbarReactionSource || sync.pendingByObject.has(toolbarReactionNote.id)}
-          onClick={event => {
-            const { id } = toolbarReactionNote;
-            if (!toolbarReactionSource || confirmedProjectedObject(sync, toolbarReactionNote) !== toolbarReactionSource
-              || sync.pendingByObject.has(id)) return;
-            setStickyReactionTarget(activeStickyReactions?.origin && activeStickyReactions.id === id ? undefined
-              : { id, observedRevision: scene.observedRevision ?? sync.revision, origin: event.currentTarget });
-          }}>
-          <Icon name="spark" size={16}/>
-        </button>}
-        {(toolbarNote || toolbarFrame || canvasTouchInput) && <SelectionMenuButton label={selectionMenuLabel}
-          expanded={Boolean(boardContext?.anchor && !boardContext.shapeTargetSource && !boardContext.arrangement
-            && !boardContext.textAlignment && !boardContext.stickyLockTarget && selectionContextValid)}
-          large={canvasTouchInput} onActivate={openSelectionMenu}/>}
-      </>}/>;
 
+  /** Recalcule un libellé entier depuis son dernier état confirmé ; les demandes successives s’exécutent dans l’ordre. */
+  function editLabel(source: BoardObject, change: (text: string, format: BoardLabelTextFormat | null) => BoardLabelTextFormat | null | undefined) {
+    const scope = sync.draftScope;
+    const run = async () => {
+      if (!await objectSettled(sync, source.id) || sync.draftScope !== scope) return false;
+      const current = sync.objects.get(source.id);
+      const ids = selectionContext.current.selectedIds;
+      if (ids.length !== 1 || ids[0] !== source.id || !current?.text || current.type !== source.type || current.locked || hasRichTextWork()) return false;
+      const format = sync.richTextFormats.get(source.id) ?? null;
+      const next = change(normalizeBoardRichTextLines(current.text), format);
+      if (next === undefined) return false;
+      return sameRichTextFormat(format, next) || await submitRichText(source.id, current.text, format, current.text, next) === true;
+    };
+    const edit = labelEdits.current.then(run, run);
+    labelEdits.current = edit.catch(() => {});
+    return edit;
+  }
+
+  function wholeLabel(object: BoardObject): TextTarget {
+    const ink = labelInkAppearance(object, boardBackgrounds[background], object.type === 'text' ? scene.textBackgrounds?.get(object.id) : undefined);
+    if (canFormatObjectText(object)) return labelTextTarget({ object, ink, text: normalizeBoardRichTextLines(object.text ?? ''),
+      format: sync.richTextFormats.get(object.id) ?? null, lists: sync.richTextLists, links: sync.richTextLinks,
+      unavailable: !labelEditingAvailable, report: setNotice, edit: change => editLabel(object, change) }, updateObject);
+    return styledTextTarget({ bold: object.fontWeight === 'bold', italic: object.fontStyle === 'italic', color: object.textColor ?? '', ink,
+      apply: patch => updateObject(labelStylePatch(patch)) });
+  }
+
+  function conversionChoices(object: BoardObject): BarChoice[] {
+    if (!supportsConversion(object)) return [];
+    const convert = (label: string, icon: ReactNode, destination: NonNullable<ConversionOptions['destination']>): BarChoice => ({ label, icon, group: 'type', run: () => {
+      focusBoardSurface();
+      void convertSelectedObject(object.id, object.type, { destination });
+    } });
+    return [
+      ...(object.type !== 'sticky' ? [convert('Post-it', <StickyNote size={18} aria-hidden="true"/>, 'sticky')] : []),
+      ...(object.type === 'sticky' || isConversionShapeType(object.type) && sync.objectShapeParagraphs
+        ? [convert('Paragraphe', <Type size={18} aria-hidden="true"/>, 'text')] : []),
+      ...(supportsShapeConversion(object) ? [convert('Rectangle', typeIcon('rectangle', 5, 3), 'rect'), convert('Ellipse', typeIcon('ellipse'), 'ellipse')] : []),
+    ];
+  }
+
+  function stickyFormatChoices(notes: readonly BoardObject[], gridManaged: boolean, apply: (patches: StickyAppearancePatch[]) => void): BarChoice[] {
+    return ([['square', 'Post-it carré', 1, 1], ['rectangle', 'Post-it rectangulaire', 5, 3], ['round', 'Post-it rond', 1, 1]] as const).map(([format, label, w, h]) => {
+      const checked = notes.every(note => stickyFormat(note) === format);
+      const patches = notes.map(note => stickyFormat(note) === format ? { shape: note.shape ?? 'rounded-rectangle' } : stickyFormatPatch(note, format));
+      return { label, group: 'format', checked, icon: typeIcon(format === 'round' ? 'ellipse' : 'rectangle', w, h),
+        disabled: gridManaged && patches.some(patch => 'w' in patch), run: () => { if (!checked) apply(patches); } };
+    });
+  }
+
+  function changeTextBackground(target: BoardObject, value: string) {
+    if (value === selectedTextBackground || value !== '' && !isTextBackgroundColor(value) || sync.objects.get(target.id) !== target) return;
+    if ((sync.textBackgrounds.get(target.id) ?? '') !== selectedTextBackground) {
+      publishScene();
+      setNotice('L’arrière-plan du texte a changé. Vérifiez la couleur actuelle.');
+      return;
+    }
+    enqueue(newOperation({ kind: 'update', objectId: target.id, patch: {}, expectedTextBackground: {
+      observedRevision: scene.observedRevision ?? sync.revision, expectedColor: selectedTextBackground || null, color: value || null,
+    } }));
+  }
+
+  function stickyControls(note: BoardObject) {
+    const pending = sync.pendingByObject.has(note.id);
+    const gridManaged = Boolean(selectedGridParent);
+    const border = stickyBorderEnabled(note);
+    const appearance = canPlaceNote && sync.stickyAppearance;
+    const types = [...(appearance ? stickyFormatChoices([note], gridManaged, ([patch]) => changeStickyAppearance(note, patch)) : []), ...conversionChoices(note)];
+    return <>
+      <TextControls objectId={note.id} whole={wholeLabel(note)}
+        size={<FontSizeControl label="Taille du texte de la note" value={note.fontSize} shown={stickyFontSize(note)} auto change={fontSize => updateObject({ fontSize })}/>}
+        align={<AlignControl value={note.textAlign ?? 'center'} change={textAlign => updateObject({ textAlign })}/>}/>
+      <BarGroup>
+        {appearance && <BarAction label="Bordure du post-it" icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>} pressed={border} busy={pending}
+          run={() => changeStickyAppearance(note, { strokeWidth: border ? 0 : 2 })}/>}
+        <ColorControl id="fill" label="Couleur du post-it" kind="fill" value={canonicalFillColor(objectBodyFill(note))} choose={fill => updateObject({ fill })}/>
+      </BarGroup>
+      <BarGroup>
+        {canEditQuickNoteTags && note.opacity !== 0 && <BarPanel id="tags" label="Étiquettes du post-it" icon={<Tag size={17} aria-hidden="true"/>} endsText
+          className={note.tags?.length ? 'object-bar__button--set' : ''} panelClass="tag-panel">
+          <TagPicker notes={[note]} available={boardTags} pending={false} error={quickNoteTags?.error} open={() => openQuickNoteTags(note)} close={closeQuickNoteTags}
+            change={(label, remove, accept) => {
+              const current = note.tags ?? [];
+              const key = stickyTagKey(label);
+              return writeQuickNoteTags(remove ? current.filter(tag => stickyTagKey(tag) !== key) : [...current, label], current, accept);
+            }}/>
+        </BarPanel>}
+        {reactionControl()}
+      </BarGroup>
+      <BarGroup>
+        {types.length > 0 && <TypeControl choices={types} busy={pending}/>}
+        {appearance && <ResizeControl busy={pending} disabled={gridManaged} description={gridManaged ? 'La zone en grille gère les dimensions.' : undefined}
+          choices={stickySizeOptions.map(([size, label]) => {
+            const { w, h } = stickySize(stickyFormat(note), size);
+            const checked = note.w === w && note.h === h;
+            return { label, checked, run: () => { if (!checked) changeStickyAppearance(note, { w, h }); } };
+          })}/>}
+      </BarGroup>
+    </>;
+  }
+
+  function labelControls(object: BoardObject, size: string) {
+    const label = wholeLabel(object);
+    return <TextControls objectId={object.id} whole={label}
+      size={<FontSizeControl label={size} value={textStyle(object).fontSize} busy={labelSizePending} change={fontSize => { if (fontSize !== null) updateObject({ fontSize }); }}/>}
+      ink={canonicalFillColor(object.type === 'text' && selectedParagraphInk || label.ink?.foreground || canvasInk)}
+      align={<AlignControl value={textStyle(object, isBpmnShape(object.shape)).textAlign} change={textAlign => updateObject({ textAlign })}/>}/>;
+  }
+
+  function textControls(object: BoardObject) {
+    const types = conversionChoices(object);
+    return <>
+      {labelControls(object, 'Taille du texte')}
+      <BarGroup>
+        {textBackgroundTarget && <ColorControl id="text-background" label="Arrière-plan du texte" kind="background" transparent value={selectedTextBackground}
+          busy={sync.pendingByObject.has(textBackgroundTarget.id)} choose={color => changeTextBackground(textBackgroundTarget, color === transparentColor ? '' : color)}/>}
+        {types.length > 0 && <TypeControl choices={types} busy={transformPending}/>}
+      </BarGroup>
+    </>;
+  }
+
+  function shapeControls(object: BoardObject) {
+    return <>
+      {labelControls(object, isMindMapNode(object) ? 'Taille du texte du nœud' : 'Taille du texte')}
+      <BarGroup>
+        <ColorControl id="fill" label="Couleur de remplissage" kind="fill" transparent value={canonicalFillColor(objectBodyFill(object))} choose={fill => updateObject({ fill })}/>
+        <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent value={canonicalFillColor(object.stroke ?? object.color ?? '#8065e9')}
+          choose={stroke => updateObject({ stroke })}/>
+        <WidthControl label="Épaisseur du contour" none value={object.strokeWidth ?? 1.8} change={strokeWidth => updateObject({ strokeWidth })}/>
+      </BarGroup>
+      <BarGroup>{supportsShapeChange(object) && <ShapeControl shape={shapeOf(object)} busy={transformPending} choices={conversionChoices(object)}
+        change={shape => updateObject({ shape })}/>}</BarGroup>
+    </>;
+  }
+
+  function connectorControls({ line, change, editLabel: editText }: NonNullable<typeof connectionFormatting>) {
+    const label = connectionLabelStyle(line);
+    return <>
+      <ConnectorControls line={line} change={change}/>
+      {line.text && <TextControls size={<FontSizeControl label="Taille du texte" value={label.size} change={fontSize => { if (fontSize !== null) change({ fontSize }); }}/>}
+        ink={canonicalFillColor(label.color)} whole={styledTextTarget({ bold: line.fontWeight === 'bold', italic: line.fontStyle === 'italic', color: line.textColor ?? '',
+          apply: patch => change(labelStylePatch(patch)) })}/>}
+      <BarGroup>
+        <BarAction label="Modifier le libellé" icon={<TextCursorInput size={17} aria-hidden="true"/>} run={editText}/>
+      </BarGroup>
+    </>;
+  }
+
+  function drawingControls(object: BoardObject) {
+    return <BarGroup>
+      <ColorControl id="stroke" label="Couleur du trait" kind="stroke" value={canonicalFillColor(object.stroke ?? object.color ?? '#8065e9')}
+        choose={color => updateObject(swatchPatch(object.type, color))}/>
+      <WidthControl label="Épaisseur du trait" value={object.strokeWidth ?? 2.5} change={strokeWidth => updateObject({ strokeWidth })}/>
+    </BarGroup>;
+  }
+
+  function imageControls(image: BoardObject) {
+    return <BarGroup>
+      {pictogramTarget && <PictogramColors key={pictogramTarget.id} target={pictogramTarget} apply={next => recolorPictogram(pictogramTarget, next)}/>}
+      {cropToolbarImage && <BarAction ref={cropButton} label="Recadrer l’image" icon={<Crop size={17} aria-hidden="true"/>} expanded={dialog === 'image-crop'}
+        run={() => void openImageCrop(cropToolbarImage, cropButton.current ?? undefined)}/>}
+      {quickDestinationTarget?.id === image.id && <BarAction label={image.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'} expanded={false}
+        icon={<Link2 size={17} aria-hidden="true"/>} className={image.linkUrl ? 'object-bar__button--set' : ''} busy={sync.pendingByObject.has(image.id)}
+        run={() => openQuickDestination(image)}/>}
+    </BarGroup>;
+  }
+
+  function reactionControl() {
+    if (!toolbarReactionNote) return null;
+    const { id } = toolbarReactionNote;
+    const expanded = Boolean(activeStickyReactions?.origin && activeStickyReactions.id === id);
+    return <BarAction key={id} ref={reactionButton} label="Réactions du post-it" hint={selectedReactionSummary || 'Ajouter une réaction'} description={selectedReactionSummary || undefined}
+      icon={<SmilePlus size={17} aria-hidden="true"/>} expanded={expanded} endsText busy={!toolbarReactionSource || sync.pendingByObject.has(id)} run={() => {
+        if (!toolbarReactionSource || confirmedProjectedObject(sync, toolbarReactionNote) !== toolbarReactionSource || sync.pendingByObject.has(id)) return;
+        setStickyReactionTarget(expanded || !reactionButton.current ? undefined
+          : { id, observedRevision: scene.observedRevision ?? sync.revision, origin: reactionButton.current });
+      }}/>;
+  }
+
+  function arrangementControls() {
+    const reference = imageSizeAvailable ? imageSizeReference : undefined;
+    return <BarGroup>
+      {groupSelection && <FilterControl objects={groupSelection} choose={onSelection}/>}
+      {packingAvailable && <ArrangeControl kind="arrange" commands={packingCommands} busy={!canPackSelected} run={executeArrangement} more={canClusterNotes
+        ? clusterModes.map(([mode, label]) => ({ label, group: 'cluster', icon: <Frame size={17} aria-hidden="true"/>, disabled: !directClusterAvailable && canPackSelected,
+          run: () => openDirectNoteCluster(lockSelection, mode) })) : undefined}/>}
+      {alignmentAvailable && <ArrangeControl kind="align" busy={!canAlignSelected} run={executeArrangement}
+        commands={selectionAlignmentCommands.filter(([command]) => arrangementUnits > 2 || command !== 'spread-x' && command !== 'spread-y')}/>}
+      {reference && <ResizeControl choices={imageSizeChoices(reference).map(({ label, guard }) => ({ label, run: () => applyImageSize(guard) }))}/>}
+    </BarGroup>;
+  }
+
+  function noteGroupControls(notes: BoardObject[]) {
+    const borders = new Set(notes.map(stickyBorderEnabled));
+    const gridManaged = appearanceSelection?.some(note => note.gridManaged) ?? false;
+    const largest = notes.reduce((best, note) => note.w * note.h > best.w * best.h ? note : best);
+    const smallest = notes.reduce((best, note) => note.w * note.h < best.w * best.h ? note : best);
+    // Chaque post-it garde son format : seule la surface devient celle du modèle.
+    const resizeLike = (model: BoardObject) => applyStickySelectionAppearance(notes.map(note => {
+      const { w, h } = stickySize(stickyFormat(note), 'original');
+      const scale = Math.sqrt(model.w * model.h / (w * h));
+      return stickyFormat(note) === stickyFormat(model) ? { w: model.w, h: model.h } : { w: Math.round(w * scale), h: Math.round(h * scale) };
+    }));
+    const several = selectionTextSizes && selectionTextSizes.size > 1;
+    return <>
+      <TextControls whole={canStyleNotes || canChooseStickyFamily ? styledTextTarget({ busy: selectionFormatPending,
+        bold: canStyleNotes ? noteStyleState('fontWeight') : undefined, italic: canStyleNotes ? noteStyleState('fontStyle') : undefined,
+        family: canChooseStickyFamily ? stickyFamily || 'mixed' : undefined,
+        apply: ({ bold, italic, family }) => {
+          if (bold !== undefined) applyStickyTypography('fontWeight', bold ? 'bold' : 'normal');
+          if (italic !== undefined) applyStickyTypography('fontStyle', italic ? 'italic' : 'normal');
+          if (family) applyStickyFamily(family);
+        } }) : undefined}
+        size={selectionTextSizes && <FontSizeControl label="Taille du texte des post-it sélectionnés" auto mixed={several} busy={selectionFormatPending}
+          value={several ? undefined : selectionTextSizes.values().next().value} change={applyStickySelectionTextSize}
+          step={direction => applyStickySelectionTextSize(note => steppedFontSize(stickyFontSize(note), direction))}/>}
+        align={noteAlignments && <AlignControl value={noteAlignments.size === 1 ? noteAlignments.values().next().value ?? null : null} busy={selectionFormatPending}
+          change={textAlign => applyStickyTypography('textAlign', textAlign)}/>}/>
+      <BarGroup>
+        {appearanceSelection && <BarAction label="Bordure des post-it" icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>} busy={selectionFormatPending}
+          pressed={borders.size > 1 ? 'mixed' : borders.has(true)} run={() => applyStickySelectionAppearance(notes.map(() => ({ strokeWidth: borders.has(false) ? 2 : 0 })))}/>}
+        {selectionFills && <ColorControl id="fill" label="Couleur des post-it" kind="fill" busy={selectionFormatPending} choose={applyStickySelectionFill}
+          value={selectionFills.size === 1 ? selectionFills.values().next().value ?? null : null}/>}
+        {selectedTagNotes && <BarPanel id="tags" label="Étiquettes de la sélection" icon={<Tag size={17} aria-hidden="true"/>} panelClass="tag-panel">
+          <TagPicker notes={selectedTagNotes} available={boardTags} pending={selectionTagsPending} error={quickNoteTags?.error} open={openSelectionTags}
+            close={closeQuickNoteTags} change={changeSelectionTags}/>
+        </BarPanel>}
+      </BarGroup>
+      {appearanceSelection && <BarGroup>
+        <TypeControl busy={selectionFormatPending} choices={stickyFormatChoices(notes, gridManaged, applyStickySelectionAppearance)}/>
+        <ResizeControl busy={selectionFormatPending} disabled={gridManaged} description={gridManaged ? 'La zone en grille gère les dimensions.' : undefined} choices={[
+          { label: 'Taille par défaut', run: () => applyStickySelectionAppearance(notes.map(note => stickySize(stickyFormat(note), 'original'))) },
+          { label: 'Comme le plus grand', run: () => resizeLike(largest) },
+          { label: 'Comme le plus petit', run: () => resizeLike(smallest) },
+        ]}/>
+      </BarGroup>}
+    </>;
+  }
+
+  function nodeGroupControls() {
+    const size = commonMindMapStyle('fontSize');
+    const color = commonMindMapStyle('textColor');
+    const restricted = (['fontWeight', 'fontStyle', 'textColor'] as const).some(mindMapStyleRestricted);
+    return <>
+      <TextControls ink={typeof color === 'string' ? color : null} whole={styledTextTarget({ busy: mindMapFormatPending,
+        bold: mindMapStyleRestricted('fontWeight') ? undefined : mindMapToggleState('fontWeight'),
+        italic: mindMapStyleRestricted('fontStyle') ? undefined : mindMapToggleState('fontStyle'),
+        color: mindMapStyleRestricted('textColor') ? undefined : typeof color === 'string' ? color : 'mixed',
+        family: canChooseMindMapFamily ? mindMapFamily || 'mixed' : undefined,
+        apply: ({ bold, italic, color: ink, family }) => {
+          if (bold !== undefined) applyMindMapStyle('fontWeight', bold ? 'bold' : 'normal');
+          if (italic !== undefined) applyMindMapStyle('fontStyle', italic ? 'italic' : 'normal');
+          if (ink) applyMindMapStyle('textColor', ink);
+          if (family) applyMindMapFamily(family);
+        } })} description={restricted ? 'Un nœud contient des marques de texte enrichi : elles se modifient dans son texte.' : undefined}
+        size={mindMapSizesAvailable && <FontSizeControl label="Taille du texte des nœuds sélectionnés" value={typeof size === 'number' ? size : undefined} mixed={size === null}
+          busy={mindMapFormatPending} change={fontSize => { if (fontSize !== null) applyMindMapStyle('fontSize', fontSize); }}
+          step={direction => applyMindMapStyle('fontSize', node => steppedFontSize(textStyle(node).fontSize, direction))}/>}
+        align={<AlignControl value={commonMindMapStyle('textAlign') as 'left' | 'center' | 'right' | null} busy={mindMapFormatPending}
+          change={textAlign => applyMindMapStyle('textAlign', textAlign)}/>}/>
+      <BarGroup>
+        <ColorControl id="fill" label="Couleur de remplissage" kind="fill" busy={mindMapFormatPending} value={commonMindMapStyle('fill') as string | null}
+          choose={fill => applyMindMapStyle('fill', fill)}/>
+        <ColorControl id="stroke" label="Couleur du contour" kind="stroke" busy={mindMapFormatPending} value={commonMindMapStyle('stroke') as string | null}
+          choose={stroke => applyMindMapStyle('stroke', stroke)}/>
+      </BarGroup>
+    </>;
+  }
+
+  /** Réglages partagés d’une sélection d’objets différents. */
+  function mixedGroupControls(objects: BoardObject[]) {
+    const common = <T,>(read: (object: BoardObject) => T) => {
+      const value = read(objects[0]);
+      return objects.every(object => read(object) === value) ? value : null;
+    };
+    const written = objects.every(object => object.type === 'sticky' || object.type === 'text' || isShape(object));
+    const filled = objects.every(object => object.type === 'sticky' || isShape(object));
+    const outlined = objects.every(isShape);
+    const drawn = objects.every(object => object.type === 'pen' || isConnectionLine(object) && !object.cardDependency);
+    const noted = objects.some(object => object.type === 'sticky');
+    const shownSize = (object: BoardObject) => object.type === 'sticky' ? stickyFontSize(object) : textStyle(object).fontSize;
+    const size = common(shownSize);
+    const color = common(object => canonicalFillColor(labelInkAppearance(object, boardBackgrounds[background]).foreground));
+    const bold = common(object => object.fontWeight === 'bold');
+    const italic = common(object => object.fontStyle === 'italic');
+    return <>
+      {written && <TextControls ink={noted ? undefined : color} whole={styledTextTarget({ busy: groupBusy, bold: bold ?? 'mixed', italic: italic ?? 'mixed',
+        color: noted ? undefined : color ?? 'mixed', family: canChooseObjectFamily ? objectFamily || 'mixed' : undefined,
+        apply: patch => {
+          if (patch.family) applyObjectFamily(patch.family);
+          else formatObjects(() => labelStylePatch(patch));
+        } })}
+        size={<FontSizeControl label="Taille du texte" value={size ?? undefined} mixed={size === null} busy={groupBusy}
+          change={fontSize => { if (fontSize !== null) formatObjects(() => ({ fontSize })); }}
+          step={direction => formatObjects(object => ({ fontSize: steppedFontSize(shownSize(object), direction) }))}/>}
+        align={<AlignControl value={common(object => textStyle(object, isBpmnShape(object.shape)).textAlign)} busy={groupBusy}
+          change={textAlign => formatObjects(() => ({ textAlign }))}/>}/>}
+      <BarGroup>
+        {filled && <ColorControl id="fill" label="Couleur de remplissage" kind="fill" busy={groupBusy} value={common(object => canonicalFillColor(objectBodyFill(object)))}
+          choose={fill => formatObjects(() => ({ fill }))}/>}
+        {outlined && <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent busy={groupBusy}
+          value={common(object => canonicalFillColor(object.stroke ?? object.color ?? '#8065e9'))} choose={stroke => formatObjects(() => ({ stroke }))}/>}
+        {outlined && <WidthControl label="Épaisseur du contour" none busy={groupBusy} value={common(object => object.strokeWidth ?? 1.8)}
+          change={strokeWidth => formatObjects(() => ({ strokeWidth }))}/>}
+        {drawn && <ColorControl id="stroke" label="Couleur du trait" kind="stroke" busy={groupBusy}
+          value={common(object => canonicalFillColor(object.stroke ?? object.color ?? '#8065e9'))} choose={stroke => formatObjects(object => swatchPatch(object.type, stroke))}/>}
+        {drawn && <WidthControl label="Épaisseur du trait" busy={groupBusy} value={common(object => object.strokeWidth ?? 2.5)}
+          change={strokeWidth => formatObjects(() => ({ strokeWidth }))}/>}
+      </BarGroup>
+    </>;
+  }
+
+  /** Une même barre, dans le même ordre, pour chaque famille d’objets. */
+  function selectionControls() {
+    if (mindMapBranchFormatting?.request !== undefined) {
+      const { line, change, pending } = mindMapBranchFormatting;
+      return <ConnectorControls line={line} branch={{ reset: () => { change(null); } }} busy={pending} change={patch => change(patch as Partial<MindMapBranchStyle>)}/>;
+    }
+    const lock = lockTarget ? <LockControl locked={Boolean(lockTarget.locked)} toggle={toggleSelectedLock}
+      busy={sync.pendingByObject.has(lockTarget.id) || lockLevel.pending}
+      label={lockTarget.type === 'sticky' ? lockTarget.locked ? 'Déverrouiller la note' : 'Verrouiller la note' : lockTarget === singleObjectLock ? objectLockLabel
+        : `${lockTarget.locked ? 'Déverrouiller' : 'Verrouiller'} ${lockTarget.type === 'frame' ? 'la zone' : 'l’objet'}`}
+      levels={chooseLockLevel && { choose: chooseLockLevel, read: facilitatorTransport && (signal => facilitatorTransport.read(signal).then(readLockLevel)) }}/>
+      : groupSelection && <LockControl locked={allLocked} toggle={toggleSelectedLock} busy={groupBusy || applyingProtection || Boolean(selectionLevel || pendingSelectionLock)}
+        label={`${allLocked ? 'Déverrouiller' : 'Verrouiller'} ${groupSelection.every(object => object.type === 'sticky') ? 'les post-it' : 'la sélection'}`}
+        levels={chooseLockLevel && { choose: chooseLockLevel }}/>;
+    const lead = (toolbarMoveTarget || lock) && <BarGroup key="lead">
+      {toolbarMoveTarget && <MoveHandle objectId={toolbarMoveTarget.id} disabled={selectedIds.some(id => sync.pendingByObject.has(id))}
+        label={selectedIds.length > 1 ? 'Déplacer la sélection' : toolbarMoveTarget.type === 'sticky' ? 'Déplacer la note' : 'Déplacer l’objet'}
+        run={() => { if (placeableTarget) startNotePlacement(placeableTarget); }}/>}
+      {lock}
+    </BarGroup>;
+    const more = canvasTouchInput && <SelectionMenuButton key="more" label={selectionMenuLabel} large onActivate={openSelectionMenu}
+      expanded={Boolean(boardContext?.anchor && selectionContextValid)}/>;
+    const content = selectedIds.length > 1 ? <>
+      {arrangementControls()}
+      {formatGroup && (canFormatStickySelection ? noteGroupControls(formatGroup) : canFormatMindMapSelection ? nodeGroupControls() : mixedGroupControls(formatGroup))}
+    </> : toolbarNote && !toolbarNote.locked ? stickyControls(toolbarNote)
+      : formattingTarget?.type === 'text' ? textControls(formattingTarget)
+        : formattingTarget && isShape(formattingTarget) ? shapeControls(formattingTarget)
+          : connectionFormatting ? connectorControls(connectionFormatting)
+            : toolbarFrame ? <AreaControls frame={toolbarFrame} busy={sync.pendingByObject.has(toolbarFrame.id)}
+              change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>
+              : selected?.type === 'image' && !selected.locked ? imageControls(selected)
+                : selected?.type === 'pen' && lockTarget && !selected.locked ? drawingControls(selected)
+                  : toolbarReactionNote ? <BarGroup>{reactionControl()}</BarGroup> : null;
+    if (!lead && !content && !more) return;
+    return <>{lead}{content}{more}</>;
+  }
+  const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
+  const barControls = selectionToolbarEnabled && (!boardContext || boardContext.anchor) ? selectionControls() : undefined;
+  const selectionToolbar = barControls && <ObjectBar focusCanvas={focusBoardSurface} request={barRequest}
+    label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection' : 'Mise en forme de la sélection'}
+    owner={JSON.stringify([board.id, sync.draftScope, selectedIds, selected?.type, allLocked, mindMapBranchFormatting?.request])}>{barControls}</ObjectBar>;
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
 
   if (diagramProjection) {
@@ -15441,9 +15136,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           shapeRotationDrag={selectedIds.length === 1 && canRotateShape(selected) && !declaredCanvasBounds
             && !dialog && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking
             ? { objectId: selected.id, prepare: prepareShapeRotationDrag } : undefined}
-          connectorAttachmentDrag={attachmentToolbar && !dialog ? { objectId: attachmentToolbar.connector.id,
-            prepare: end => prepareConnectorAttachment(attachmentToolbar.connector, end) } : undefined}
-          connectorAttachmentPreview={connectorAttachmentPreview}
+          lineEndDrag={dialog ? undefined : movableLine?.id}
           stickySketchMode={canvasSketchScope ? {
             note: canvasSketchScope.note, saving: stickySketchSaving,
             isCurrent: () => currentCanvasStickySketch(canvasSketchScope),
@@ -15454,7 +15147,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           notePlacement={notePlacement} onNotePlacementDone={finishNotePlacement}
           onClearStickyContent={clearIntent ? clearStickyContent : undefined}
           onToggleStickyLock={toggleStickyLock}
-          onFacilitatorLock={selectionToolbarEnabled && !boardContext ? protectSelection ?? openFacilitatorLock : undefined}
+          onFacilitatorLock={selectionToolbarEnabled && !boardContext && chooseLockLevel ? () => chooseLockLevel('facilitator') : undefined}
           onCodeRequest={presenting ? undefined : openTextFormat} onDocumentRequest={presenting ? undefined : openTextFormat}
           onChartRequest={presenting ? undefined : openTextFormat} onVideoRequest={presenting ? undefined : openVideo} onInteractionError={setNotice}
           onPresence={presenting ? ignorePresence : handlePresence} onViewCenter={rememberViewCenter} onManualNavigate={() => {
@@ -15468,8 +15161,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           canvasBounds={presenting || sharedCanvas ? undefined : declaredCanvasBounds} showOutsideCanvas={showOutsideCanvas}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
           selectionToolbar={canvasSketchScope ? undefined : selectionToolbar}
-          selectionToolbarMove={toolbarMoveTarget && !sync.pendingByObject.has(toolbarMoveTarget.id) && !canvasSketchScope
-            ? { object: toolbarMoveTarget, place: () => startNotePlacement(toolbarMoveTarget) } : undefined}
+          selectionToolbarEditsText
+          selectionToolbarMove={toolbarMoveTarget && !selectedIds.some(id => sync.pendingByObject.has(id)) && !canvasSketchScope
+            ? { object: toolbarMoveTarget, place: placeableTarget && (() => startNotePlacement(placeableTarget)) } : undefined}
           selectionToolbarFocus={selectionToolbarFocusRequest}
           selectionToolbarTopBoundary={headerBars}
           selectionToolbarRightBoundary={compactBoard ? undefined : sidePanelColumn}
@@ -15487,7 +15181,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onPlaceText={insertCanvasObject}
           toolPanel={toolPanel === 'sticky' || toolPanel === 'text' ? toolPanel : undefined} toolPanelHost={toolPanelHost} onToolPanelClose={closeToolPanel}
           toolPanelFooter={canEdit && <button type="button" className="tool-panel__disclosure" onClick={openStickyBatch}>Ajouter des post-it en série</button>}
-          placement={canvasPlacement} connectorStyle={connectorChoice}
+          placement={canvasPlacement} connectorStyle={connectorChoice.style} connectionPoints={connectionPoints}
           containerNavigationScope={containerNavigationScope}
           onKeyboardNavigationAnnouncement={text => setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }))}
           onSummarizeCanvas={scope => {
@@ -15524,10 +15218,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         </span>
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
-          label={boardContext.exportImages ? 'Exporter la sélection en image' : boardContext.shapeTargetSource ? 'Convertir en forme'
-            : boardContext.arrangement === 'packing' ? 'Ranger la sélection' : boardContext.arrangement === 'align' ? 'Aligner la sélection'
-            : boardContext.textAlignment ? 'Alignement du texte' : boardContext.stickyLockTarget ? 'Options de verrouillage du post-it'
-            : boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
+          label={boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
           actions={availableContextActions} close={closeBoardContext}/>}
         {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <BoardContextMenu
           x={externalPaste.anchor.x} y={externalPaste.anchor.y} label="Collage externe" preview={externalPaste.plan.preview}
@@ -15609,7 +15300,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <BoardToolbar ref={boardToolbar} horizontal={compactBoard} navigation={navigationTools} tools={creationTools}
           more={{ expanded: toolPanel === 'more', toggle: (trigger, keyboard) => toggleToolPanel('more', trigger, keyboard), onOverflow: setOverflowedTools }}/>
         <div className="tool-panel-host" ref={toolPanelHost}>
-          {toolPanel === 'shapes' && <ShapesPanel place={placeShape} surface={canvasArea.current} active={tool === 'connector' ? connectorChoice.id : undefined} close={leaveToolPanel}/>}
+          {toolPanel === 'shapes' && <ShapesPanel place={placeShape} surface={canvasArea.current} active={tool === 'connector' ? connectorChoice.id : undefined} close={leaveToolPanel}
+            connectionPoints={{ enabled: connectionPoints, change: enabled => { setConnectionPoints(enabled); saveConnectionPoints(user.id, enabled); } }}/>}
           {toolPanel === 'icons' && <IconsPanel place={placeIcon} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'images' && <ImagesPanel objects={objects} choose={() => { setToolPanel(null); chooseLocalImage(); }}
             drop={files => { setToolPanel(null); void dropLocalImages(files, getViewCenter()); }} place={placeImage} surface={canvasArea.current} close={leaveToolPanel}/>}
@@ -15816,8 +15508,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
                 aria-disabled={extendingShape} onClick={() => extendShape(selected.id, direction)}>{label}</button>)}
             </div>
           </fieldset> : null}
-          lockControl={dialog === 'facilitator-lock' ? <p role="status">Confirmation du verrou en cours.</p>
-            : facilitatorTransport && selected ? <FacilitatorLock key={selected.id + ':' + facilitatorScope}
+          lockControl={facilitatorTransport && selected ? <FacilitatorLock key={selected.id + ':' + facilitatorScope}
             locked={Boolean(selected.locked)} transport={facilitatorTransport} onOrdinaryLock={locked => updateObject({ locked })}/>
             : editorLockObject ? <EditorOrdinaryUnlock key={editorLockObject.id} transport={editorUnlockTransport}
               pending={sync.pendingByObject.has(editorLockObject.id)} unlock={completion => {
@@ -15969,7 +15660,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           role={board.role} accountId={user.id} privateRevision={privateWorkshopRevision}
           allowActivityAudience={allowActivityAudience && board.role === 'owner'} activityAudienceOrganization={Boolean(board.organizationId)}
           locks={workshopLockChoices ? {
-            read: workshopLockTargets, selected: lockSelection, protect: protectSelection ? openProtection : undefined,
+            read: workshopLockTargets, selected: lockSelection, protect: protectionTargets && canPlaceNote ? openProtection : undefined,
             select: items => {
               setTool('select');
               setPlacingNote(null);
@@ -16245,9 +15936,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       canInsertImages={canEdit && workshopImagesAllowed} canCreateLines={canEdit && workshopShapesAllowed} canReorder={canEdit}
       canTogglePen={canEdit && workshopDrawingAllowed} canLaser={canLaser}
       close={() => setDialog(null)}/>}
-    {editableShape && <ShapePicker current={shapeOf(editableShape)} close={closeShapeChange} select={value => {
-      if (value === shapeOf(editableShape) || updateObject({ shape: value })) closeShapeChange();
-    }}/>}
     {dialog === 'wireframe' && canEdit && !presenting && workshopShapesAllowed && <Dialog title="Composants de maquette" icon="frame"
       restoreFocus={wireframeTrigger.current} onClose={() => setDialog(null)}>
       {wireframeError && <p className="form-error" role="alert">{wireframeError}</p>}
@@ -16257,13 +15945,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       close={closeProtection} complete={message => { setNotice(message); closeProtection(); }}
       render={(content, busy) => <Dialog title="Verrou d’animation" icon="shield" onClose={closeProtection} dismissible={!busy}
         restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}>{content}</Dialog>}/>}
-    {dialog === 'facilitator-lock' && quickLockCurrent && <FacilitatorLock locked={Boolean(quickLock.object.locked)}
-      transport={quickLock.transport} quick={{
-        current: () => activeFacilitatorTransport.current === quickLock.transport && sync.objects.get(quickLock.object.id) === quickLock.object,
-        close: closeQuickLock,
-        render: (content, busy) => <Dialog title="Verrou d’animation" icon="lock" onClose={closeQuickLock} dismissible={!busy}
-          restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}>{content}</Dialog>,
-      }}/>}
     {dialog === 'sticky-unlock-all' && unlockAllScope && <Dialog title="Déverrouiller tous les post-it" icon="unlock"
       dismissible={!unlockAllBusy} onClose={() => setDialog(null)}>
       {unlockAllPreview && <div className="stack-form">
@@ -16349,43 +16030,29 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           restoreFocus={imageCropFocus}>
           <p role={imageCropError ? 'alert' : 'status'}>{imageCropError || 'Chargement de l’image originale…'}</p>
         </Dialog>)}
-    {activeAttachment && connectorAttachmentDraft && <Dialog title="Raccorder une extrémité" icon="connector"
-      onClose={closeConnectorAttachment} dismissible={!connectorAttachmentBusy}
+    {lineEndSource && lineEndDraft && <Dialog title="Raccorder une extrémité" icon="connector" onClose={closeLineEnd}
       restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[data-testid="board-canvas"]')}>
-      <form className="dialog-form" onSubmit={event => {
+      <form className="stack-form" onSubmit={event => {
         event.preventDefault();
-        const change = prepareConnectorAttachment(activeAttachment.connector, connectorAttachmentDraft.end);
-        void change?.commit(connectorAttachmentDraft.destinationId)?.then(saved => { if (saved) closeConnectorAttachment(); });
+        if (attachLineEnd(lineEndSource, lineEndDraft.edge, lineEndDraft.targetId)) closeLineEnd();
       }}>
-        <label>Extrémité<select value={connectorAttachmentDraft.end} disabled={connectorAttachmentBusy}
-          onChange={event => setConnectorAttachmentDraft({ ...connectorAttachmentDraft,
-            end: event.currentTarget.value === 'from' ? 'from' : 'to', destinationId: '' })}>
+        <label>Extrémité<select value={lineEndDraft.edge} onChange={event => {
+          const edge = event.currentTarget.value === 'from' ? 'from' : 'to';
+          setLineEndDraft({ ...lineEndDraft, edge, targetId: (edge === 'from' ? lineEndSource.fromId : lineEndSource.toId) ?? '' });
+        }}>
           <option value="from">Départ</option><option value="to">Arrivée</option>
         </select></label>
-        <label>Nouvelle forme<select value={connectorAttachmentDraft.destinationId} disabled={connectorAttachmentBusy}
-          onChange={event => setConnectorAttachmentDraft({ ...connectorAttachmentDraft, destinationId: event.currentTarget.value })}>
-          <option value="">Sélectionner une forme</option>
-          {attachmentCandidates.map(object => <option value={object.id} key={object.id}>
+        <label>Objet raccordé<select value={lineEndDraft.targetId}
+          onChange={event => setLineEndDraft({ ...lineEndDraft, targetId: event.currentTarget.value })}>
+          <option value="">Aucun, extrémité libre</option>
+          {lineEndTargets.map(object => <option value={object.id} key={object.id}>
             {object.text?.trim() || `${objectLabels[object.type]} (${Math.round(object.x)}, ${Math.round(object.y)})`}
           </option>)}
         </select></label>
-        {connectorAttachmentError && <p role="alert">{connectorAttachmentError}</p>}
         <div className="dialog-actions">
-          <button type="submit" className="button button-primary" disabled={connectorAttachmentBusy || !connectorAttachmentDraft.destinationId}>
-            {connectorAttachmentBusy ? 'Raccordement…' : 'Raccorder'}
-          </button>
+          <button type="submit" className="button button-primary" disabled={lineEndDraft.targetId === lineEndAnchor}>Raccorder</button>
         </div>
       </form>
-    </Dialog>}
-    {quickTagsNote && <Dialog title="Étiquettes du post-it" icon="tag" onClose={closeQuickNoteTags} initialFocus={quickTagsInput}>
-      <StickyTags key={quickTagsNote.id} tags={quickTagsNote.tags ?? []} canEdit available={boardTags} update={writeQuickNoteTags}
-        inputRef={quickTagsInput} showHeading={false}/>
-      {quickNoteTags?.error && <p className="form-error" role="alert">{quickNoteTags.error}</p>}
-    </Dialog>}
-    {quickTagsSelection && <Dialog title="Étiquettes de la sélection" icon="tag" onClose={closeQuickNoteTags} initialFocus={quickTagsInput}>
-      <StickySelectionTags notes={quickTagsSelection} pending={selectionTagsPending} available={boardTags}
-        change={changeSelectionTags} inputRef={quickTagsInput}/>
-      {quickNoteTags?.error && <p className="form-error" role="alert">{quickNoteTags.error}</p>}
     </Dialog>}
     {destinationObject && <Dialog title={destinationObject.type === 'sticky' ? 'Lien du post-it' : 'Lien associé à l’objet'}
       icon="link" onClose={closeQuickDestination} initialFocus={quickDestinationInput}>
@@ -17048,16 +16715,15 @@ function PropertyDisclosure({ enabled, title, children }: { enabled: boolean; ti
   </details> : <>{children}</>;
 }
 
-const textAlignmentCommands = [
-  ['left', 'Aligner le texte à gauche'], ['center', 'Centrer le texte'], ['right', 'Aligner le texte à droite'],
-] as const;
-
 const selectionAlignmentCommands: ReadonlyArray<[Arrangement, string, string]> = [
   ['left', 'Aligner à gauche', 'Horizontal'], ['center', 'Aligner au centre', 'Horizontal'],
   ['right', 'Aligner à droite', 'Horizontal'], ['spread-x', 'Espacer horizontalement', 'Horizontal'],
   ['top', 'Aligner en haut', 'Vertical'], ['middle', 'Aligner au milieu', 'Vertical'],
   ['bottom', 'Aligner en bas', 'Vertical'], ['spread-y', 'Espacer verticalement', 'Vertical'],
 ];
+
+const clusterModes: ReadonlyArray<[ClusterMode, string]> = [['color', 'Regrouper par couleur'], ['tag', 'Regrouper par étiquette'],
+  ['author', 'Regrouper par auteur'], ['keyword', 'Regrouper par mots-clés']];
 
 const packingCommands: ReadonlyArray<[PackingArrangement, string]> = [
   ['pack-row', 'Ranger en rangée'], ['pack-column', 'Ranger en colonne'],
@@ -17111,37 +16777,6 @@ function StyleNumber({ label, value, min, max, step = 1, update }: { label: stri
     if (event.currentTarget.validity.valid && Number.isFinite(next) && next !== value && update(next)) return;
     event.currentTarget.value = String(value);
   }}/></label>;
-}
-
-function BpmnShapePreview({ shape }: { shape: BpmnShapeKind }) {
-  const { body, center, outline, radius, markers, strokeFactor } = bpmnGeometry(shape, { x: 3, y: 2, w: 26, h: 25 });
-  const strokeWidth = 1.4;
-  const diamond = shapeVertices.diamond.map(([x, y]) => `${body.x + x * body.w},${body.y + y * body.h}`).join(' ');
-  return <svg className="bpmn-shape-preview" viewBox="0 0 32 30" width="28" height="26" aria-hidden="true" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-    {outline === 'ellipse' ? <ellipse cx={center.x} cy={center.y} rx={body.w / 2} ry={body.h / 2} strokeWidth={strokeWidth * strokeFactor}/>
-      : outline === 'diamond' ? <polygon points={diamond} strokeWidth={strokeWidth * strokeFactor}/>
-        : <rect x={body.x} y={body.y} width={body.w} height={body.h} rx={radius} strokeWidth={strokeWidth * strokeFactor}/>}
-    {markers.map((marker, index) => marker.kind === 'ellipse'
-      ? <ellipse key={index} cx={marker.cx} cy={marker.cy} rx={marker.rx} ry={marker.ry} strokeWidth={strokeWidth * marker.strokeFactor}/>
-      : <polyline key={index} points={marker.points.map(({ x, y }) => `${x},${y}`).join(' ')} strokeWidth={strokeWidth * marker.strokeFactor}/>)}
-  </svg>;
-}
-
-function ShapePicker({ close, select, current }: { close: () => void; select: (value: ShapeKind) => void; current: ShapeKind }) {
-  const currentOption = useRef<HTMLButtonElement>(null);
-  return <Dialog title="Changer la forme" icon="rectangle" initialFocus={currentOption} onClose={close}>
-    {shapeGroups.map(group => <fieldset className="shape-group" key={group.label}><legend>{group.label}</legend>
-      <div className="shape-options">{group.values.map(value => {
-        const bpmn = isBpmnShape(value);
-        const points = bpmn ? undefined : shapeVertices[value];
-        const clipPath = points && `polygon(${points.map(([x, y]) => `${x * 100}% ${y * 100}%`).join(', ')})`;
-        return <button key={value} type="button" className="button button-secondary" ref={current === value ? currentOption : undefined}
-          aria-pressed={current === value} onClick={() => select(value)}>
-          {bpmn ? <BpmnShapePreview shape={value}/> : <span className={`shape-preview shape-preview-${value}`} style={clipPath ? { clipPath } : undefined} aria-hidden="true"/>}{shapeOptions[value]}
-        </button>;
-      })}</div>
-    </fieldset>)}
-  </Dialog>;
 }
 
 function objectLink(boardId: string, objectId: string) {

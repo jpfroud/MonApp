@@ -1,0 +1,156 @@
+import { useContext, useState, type CSSProperties, type ReactNode } from 'react';
+import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Link2, List, ListOrdered, Strikethrough, Type, Underline } from 'lucide-react';
+import type { BoardRichTextFamily } from '../../server/board-rich-text.mjs';
+import { maxObjectLinkLength, normalizeObjectLink } from '../../server/object-link.mjs';
+import { inkBackdrop, inkChoices, textFamilies, type TextInkAppearance } from '../board-rich-text-marks';
+import { canonicalFillColor } from '../canvas-object-style';
+import { usePressAction } from '../use-press-action';
+import ColorControl from './ColorControl';
+import { BarAction, BarGroup, BarMenu, BarPanel, useObjectBar, useWhenReady } from './ObjectBar';
+import { TextEditingContext, type TextLink, type TextTarget } from './text-target';
+import '../board-rich-text-fonts.css';
+
+const decorations = [
+  { key: 'underline', label: 'Souligner', Icon: Underline },
+  { key: 'italic', label: 'Italique', Icon: Italic },
+  { key: 'strikethrough', label: 'Barrer', Icon: Strikethrough },
+] as const;
+
+const listKinds = [
+  { kind: 'bullet', label: 'Liste à puces', Icon: List },
+  { kind: 'ordered', label: 'Liste numérotée', Icon: ListOrdered },
+] as const;
+
+/** Couleurs de texte lisibles sur le fond de l’objet. */
+function InkRow({ ink, value, disabled, choose }: { ink: TextInkAppearance; value: string | boolean; disabled: boolean; choose: (color: string) => void }) {
+  const press = usePressAction();
+  const backdrop = inkBackdrop(ink.background, ink.surface);
+  const choices = backdrop ? inkChoices(backdrop) : [];
+  if (!choices.length) return null;
+  const current = value === 'mixed' ? undefined : canonicalFillColor(typeof value === 'string' && value ? value : ink.foreground);
+  return <div className="text-format__inks" role="group" aria-label="Couleur du texte">
+    {choices.map(({ label, value: color }) => <button key={label} type="button" className="color-swatch" style={{ '--swatch': color } as CSSProperties}
+      aria-label={`Appliquer la couleur ${label}`} title={label} aria-pressed={current === color} aria-disabled={disabled || undefined}
+      {...press(() => choose(color), disabled)}/>)}
+  </div>;
+}
+
+function FormatPanel({ target, inks, description }: { target: TextTarget; inks: boolean; description?: string }) {
+  const press = usePressAction();
+  const { disabled, busy } = target;
+  const apply = useWhenReady(target.apply, { busy, disabled });
+  const family = target.value('family');
+  const marks = decorations.filter(({ key }) => target.supports(key));
+  const changed = marks.some(({ key }) => target.value(key)) || Boolean(family);
+  return <BarPanel id="text-format" label="Format du texte" icon={<Type size={17} aria-hidden="true"/>} disabled={disabled} description={description}
+    className={changed ? 'object-bar__button--set' : ''} panelClass="text-format">
+    {target.supports('family') && <div className="text-format__fonts" role="group" aria-label="Police">
+      {textFamilies.map(({ value, label }) => {
+        const active = family === value || !family && value === 'sans';
+        return <button key={value} type="button" className={`text-format__font text-format__font--${value}`} aria-pressed={active}
+          aria-disabled={disabled || undefined} {...press(() => apply({ family: value as BoardRichTextFamily }), disabled)}>{label}</button>;
+      })}
+    </div>}
+    {marks.length > 0 && <div className="text-format__marks" role="group" aria-label="Style">
+      {marks.map(({ key, label, Icon }) => {
+        const state = target.value(key);
+        return <button key={key} type="button" className="object-bar__button" aria-label={label} title={label}
+          aria-pressed={state === 'mixed' ? 'mixed' : state === true} aria-disabled={disabled || undefined}
+          {...press(() => apply({ [key]: state !== true }), disabled)}><Icon size={17} aria-hidden="true"/></button>;
+      })}
+    </div>}
+    {target.lists && <div className="text-format__marks" role="group" aria-label="Listes">
+      {listKinds.map(({ kind, label, Icon }) => <button key={kind} type="button" className="object-bar__button" aria-label={label} title={label}
+        aria-pressed={target.lists?.state(kind)} aria-disabled={disabled || undefined}
+        {...press(() => target.lists?.toggle(kind), disabled)}><Icon size={17} aria-hidden="true"/></button>)}
+    </div>}
+    {inks && target.ink && target.supports('color') && <InkRow ink={target.ink} value={target.value('color')} disabled={disabled} choose={color => apply({ color })}/>}
+  </BarPanel>;
+}
+
+function completeAddress(value: string) {
+  const address = value.trim();
+  return normalizeObjectLink(address) ?? (/^[^\s:/?#]+\.[^\s]+$/u.test(address) ? normalizeObjectLink(`https://${address}`) : undefined);
+}
+
+function LinkForm({ link, close }: { link: TextLink; close: () => void }) {
+  const { leave } = useObjectBar();
+  // Le passage observé à l’ouverture reste celui qui reçoit le lien.
+  const [source] = useState(link);
+  const [address, setAddress] = useState(link.address);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function save(remove: boolean) {
+    if (saving) return;
+    const href = remove ? null : completeAddress(address);
+    if (href === undefined) { setError('Saisissez une adresse HTTP ou HTTPS complète.'); return; }
+    setSaving(true);
+    setError('');
+    const refusal = await source.save(href);
+    setSaving(false);
+    if (refusal) { setError(refusal); return; }
+    close();
+    leave();
+  }
+
+  return <form className="text-link" aria-label="Modifier le lien du texte" onSubmit={event => { event.preventDefault(); void save(false); }}>
+    <label>Adresse du lien<input data-autofocus type="text" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://"
+      maxLength={maxObjectLinkLength} readOnly={saving} value={address} onChange={event => { setAddress(event.currentTarget.value); setError(''); }}/></label>
+    {error && <p role="alert">{error}</p>}
+    <div className="text-link__actions">
+      {source.removable && <button type="button" className="button button-secondary" disabled={saving} onClick={() => void save(true)}>Retirer le lien</button>}
+      <button type="submit" className="button button-primary" disabled={saving || !address.trim()}>Appliquer</button>
+    </div>
+  </form>;
+}
+
+export function AlignControl({ value, busy, disabled, change }: {
+  value: 'left' | 'center' | 'right' | null;
+  busy?: boolean;
+  disabled?: boolean;
+  change: (value: 'left' | 'center' | 'right') => void;
+}) {
+  const options = [
+    ['left', 'Aligner le texte à gauche', AlignLeft], ['center', 'Centrer le texte', AlignCenter], ['right', 'Aligner le texte à droite', AlignRight],
+  ] as const;
+  const Current = value === 'left' ? AlignLeft : value === 'right' ? AlignRight : AlignCenter;
+  return <BarMenu id="text-align" label="Alignement du texte" inline icon={<Current size={17} aria-hidden="true"/>} busy={busy} disabled={disabled}
+    choices={options.map(([align, label, Icon]) => ({ label, icon: <Icon size={17} aria-hidden="true"/>, checked: value === align,
+      run: () => { if (value !== align) change(align); } }))}/>;
+}
+
+/** Commandes du texte : elles visent le passage en cours de saisie, sinon tout le libellé. */
+export function TextControls({ objectId, whole, size, ink, align, description }: {
+  objectId?: string;
+  whole?: TextTarget;
+  size?: ReactNode;
+  /** Couleur de base du libellé, nulle si elle varie ; absente, les encres lisibles rejoignent le format du texte. */
+  ink?: string | null;
+  align?: ReactNode;
+  description?: string;
+}) {
+  const editing = useContext(TextEditingContext);
+  const target = editing && editing.objectId === objectId && editing.target ? editing.target : whole;
+  const bold = target?.supports('bold') ? target.value('bold') : undefined;
+  const color = target?.value('color');
+  return <>
+    {size && <BarGroup>{size}</BarGroup>}
+    <BarGroup>
+      {target && (['family', 'underline', 'italic', 'strikethrough'] as const).some(target.supports)
+        && <FormatPanel target={target} inks={ink === undefined} description={description}/>}
+      {target && bold !== undefined && <BarAction label="Gras" shortcut="Control+B Meta+B" icon={<Bold size={17} strokeWidth={2.6} aria-hidden="true"/>}
+        pressed={bold === 'mixed' ? 'mixed' : bold === true} busy={target.busy} disabled={target.disabled} description={description}
+        run={() => target.apply({ bold: bold !== true })}/>}
+      {target?.link && <BarPanel id="text-link" label="Lien du texte" hint={target.link.address ? 'Modifier le lien' : 'Créer un lien'}
+        icon={<Link2 size={17} aria-hidden="true"/>} className={target.link.address ? 'object-bar__button--set' : ''} disabled={target.link.disabled}
+        description={target.link.disabled && !target.disabled ? 'Sélectionnez le texte à lier.' : undefined}>
+        {close => <LinkForm link={target.link!} close={close}/>}
+      </BarPanel>}
+      {target && ink !== undefined && target.supports('color') && <ColorControl id="text-ink" label="Couleur du texte" kind="ink"
+        busy={target.busy} disabled={target.disabled} value={color === 'mixed' ? null : typeof color === 'string' && color ? color : ink}
+        choose={value => target.apply({ color: value })}/>}
+      {align}
+    </BarGroup>
+  </>;
+}

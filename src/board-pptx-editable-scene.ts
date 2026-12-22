@@ -8,6 +8,7 @@ import {
 import { objectBodyFill, orderObjects, textStyle } from './canvas-object-style.ts';
 import { preloadRichCanvasFonts, stickyLabelFontSize } from './board-rich-text-canvas.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList, type BoardRichTextLineBase } from './board-rich-text-layout.ts';
+import { centersShapeLabel } from './shape-geometry.ts';
 import { stickyTextBox } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderEnabled, stickyBorderInk } from './sticky-appearance.ts';
 import { frameContentSelection } from './frame-layout.ts';
@@ -127,7 +128,8 @@ function projectShape(object: BoardObject, frame: BoardObject, linkedCopyIds: Re
   const fontSize = sticky ? stickyLabelFontSize(object, format ?? undefined) : style.fontSize;
   return {
     ...shape, text, textColor, fontSize, textAlign: style.textAlign,
-    ...(sticky && { textInset: stickyTextBox(object).padding, textAnchor: 'center' }),
+    ...(sticky && { textInset: stickyTextBox(object).padding }),
+    ...((sticky || centersShapeLabel(object)) && { textAnchor: 'center' }),
     paragraphs: () => projectLabel(text, format, { ...style, fontSize, normalWeight: 550, textColor }, refuse),
   };
 }

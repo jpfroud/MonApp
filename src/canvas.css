@@ -110,7 +110,7 @@
 
 .monapp-canvas__selection-toolbar {
   position: absolute;
-  z-index: 1;
+  z-index: 4;
   top: 0;
   left: 0;
   visibility: hidden;
@@ -131,7 +131,7 @@
   pointer-events: auto;
 }
 
-.monapp-canvas__selection-toolbar:has(> .selection-formatting--member) {
+.monapp-canvas__selection-toolbar:has(> :is(.selection-formatting--member, .object-bar)) {
   max-width: calc(100% - 16px - var(--selection-toolbar-side-inset, 0px));
 }
 
@@ -652,7 +652,7 @@
   min-height: 28px;
   border: none;
   border-radius: 6px;
-  outline: 1.5px solid #7255e9;
+  outline: 1.5px solid var(--selection, #2f66e8);
   outline-offset: 2px;
   box-sizing: border-box;
   background: #fff;
@@ -667,10 +667,33 @@
   outline-width: 2px;
 }
 
-.monapp-canvas__editor[data-rich-preview]::selection {
-  background-color: #7255e94d;
-  color: transparent;
+/* Le canevas peint le texte mis en forme ; le champ ne garde que la frappe. */
+.monapp-canvas__editor[data-rich-preview] {
+  background-color: transparent !important;
+  color: transparent !important;
+  caret-color: transparent;
 }
+.monapp-canvas__editor[data-rich-preview]::selection { background-color: transparent; color: transparent; }
+
+.monapp-canvas__caret-layer { position: absolute; z-index: 3; inset: 0 auto auto 0; pointer-events: none; }
+.monapp-canvas__caret-layer > * { position: absolute; inset: 0 auto auto 0; }
+.monapp-canvas__caret-layer > i { animation: monapp-text-caret 1.06s steps(1) infinite; }
+.monapp-canvas__caret-layer > b { background: #2f66e83d; }
+@keyframes monapp-text-caret { 50% { opacity: 0; } }
+
+.monapp-canvas__draft-notice {
+  display: flex;
+  max-width: 420px;
+  align-items: center;
+  gap: 12px;
+  margin-block-start: 8px;
+  padding: 7px 8px 7px 13px;
+  border-radius: 10px;
+  background: #1d2a35;
+  color: #fff;
+  font-size: 13px;
+}
+.monapp-canvas__draft-notice button { flex: none; min-height: 32px; padding: 4px 11px; border: 0; border-radius: 7px; background: #fff; color: #1d2a35; font: inherit; font-weight: 650; }
 
 .monapp-minimap {
   position: absolute;

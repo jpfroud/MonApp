@@ -496,15 +496,6 @@ a { color: inherit; }
 .board-details-facts dt { color: var(--muted); font-size: .75rem; }
 .board-details-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 .board-details-description { grid-column: 1 / -1; white-space: pre-wrap; }
-.shape-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-.shape-group { min-width: 0; margin: 0 0 10px; padding: 7px 0 0; border: 0; }
-.shape-group legend { padding: 0; color: #516c84; font-size: .78rem; font-weight: 690; }
-.shape-options .button { justify-content: flex-start; min-height: 48px; padding-inline: 9px; font-size: 12px; text-align: left; }
-.shape-options .button[aria-pressed='true'] { border-color: var(--accent-strong, #006e6c); background: var(--accent-surface, #dff8f5); }
-.shape-preview { width: 23px; height: 21px; flex: 0 0 auto; background: #207d76; }
-.bpmn-shape-preview { flex: 0 0 auto; color: #207d76; }
-.shape-preview-rounded-rectangle { border-radius: 5px; }
-.shape-preview-ellipse { border-radius: 50%; }
 .stack-form input[type='file'] { min-height: 42px; font-size: 12px; }
 .stack-form input[type='file']::file-selector-button { padding: 5px 8px; margin-right: 8px; border: 1px solid var(--border); border-radius: 5px; background: white; color: #334253; font: inherit; cursor: pointer; }
 .mermaid-import-body { display: grid; gap: 14px; }

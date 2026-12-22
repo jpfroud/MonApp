@@ -87,13 +87,13 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
     }}>Réessayer</button></p>}
     {!state && !error && <p className="field-hint" role="status">Chargement des réactions…</p>}
     {state && <>
-      <p className="field-hint" role="status">{count} {count === 1 ? 'réaction' : 'réactions'}</p>
+      <p className={compact ? 'sr-only' : 'field-hint'} role="status">{count} {count === 1 ? 'réaction' : 'réactions'}</p>
       <ul className={`sticky-note-reactions${compact ? ' sticky-note-reactions--compact' : ''}`} aria-label="Réactions et compteurs">
         {reactionChoices.map(({ kind, emoji, label }) => {
           const reaction = state.reactions.find(item => item.kind === kind);
           const total = reaction?.count ?? 0;
           if (!state.writable && total === 0) return null;
-          const content = <><span className="reaction-choice-emoji" aria-hidden="true">{emoji}</span><span className={compact ? 'sr-only' : undefined}>{label}</span><strong>{total}</strong></>;
+          const content = <><span className="reaction-choice-emoji" aria-hidden="true">{emoji}</span><span className={compact ? 'sr-only' : undefined}>{label}</span><strong data-empty={total === 0 || undefined}>{total}</strong></>;
           return <li key={kind}>{state.writable
             ? <button className="sticky-note-reaction" type="button" aria-pressed={reaction?.mine === true} aria-disabled={busy}
               title={compact ? label : undefined} onClick={() => void toggle(kind, reaction?.mine !== true)}>{content}</button>
@@ -125,7 +125,7 @@ export function StickyReactionPicker({ anchor, close, ...props }: Props & {
       const bounds = panel.getBoundingClientRect();
       const above = trigger.top - bounds.height - gap;
       const below = trigger.bottom + gap;
-      const top = above >= gap || below + bounds.height > window.innerHeight - gap ? above : below;
+      const top = below + bounds.height <= window.innerHeight - gap || above < gap ? below : above;
       panel.style.top = `${Math.max(gap, Math.min(top, window.innerHeight - bounds.height - gap))}px`;
       panel.style.left = `${Math.max(gap, Math.min(trigger.left + (trigger.width - bounds.width) / 2, window.innerWidth - bounds.width - gap))}px`;
     }
@@ -166,8 +166,6 @@ export function StickyReactionPicker({ anchor, close, ...props }: Props & {
         close(true);
       }
     }}>
-    <div className="sticky-reaction-picker__heading"><span>Réactions du post-it</span>
-      <button type="button" className="sticky-reaction-picker__close" aria-label="Fermer" onClick={() => close(true)}>×</button></div>
     <StickyNoteReactions {...props} compact/>
   </div>, document.body);
 }

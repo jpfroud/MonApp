@@ -1,4 +1,25 @@
 # Plan actif et passage de relais
+## 22 décembre 2026 · Barres d’objet, menus et liaisons recalés sur Mural
+
+Deuxième tranche de la [spécification 018](../../specs/018-experience-mural/spec.md), toujours sans changement de schéma SQLite et non publiée en préversion.
+
+**Fait.**
+
+- Une seule barre blanche sur une ligne par famille d’objet (post-it, texte, forme, ligne, zone, tracé, image) et par type de sélection multiple. Elle reste en place pendant la saisie : les réglages de texte portent alors sur les mots sélectionnés.
+- Texte saisi directement dans l’objet, avec curseur et sélection peints sur le canevas; les zones de texte prennent la hauteur de leur contenu.
+- Menus contextuels courts avec sous-menus (Informations, Ajouter du contenu, Organiser, Copier, Télécharger, Ajouter à).
+- Points de connexion autour de l’objet, liaisons qui gardent leur côté, extrémités déplaçables et détachables, création d’un objet relié dans un espace vide.
+- Palette de 48 couleurs, transparent compris, et couleurs personnelles.
+- Les raccourcis clavier fonctionnent dès l’ouverture du tableau.
+
+**Correction importante.** Le commit `84e71d7` refusait la création d’un connecteur par un membre : la barre d’outils ajoutait deux champs inconnus du serveur. Corrigé ici.
+
+**Contrats ajoutés.** `connectorDropLines` et `lineEndRelease` dans le message `snapshot`; un ancien serveur ne propose pas ces gestes. Les côtés d’une liaison occupent les points 3 et 4 du champ `points`, ignorés par l’image `856a63a`.
+
+**Vérifications.** TypeScript strict, Vite, suite produit complète : 1 924 contrôles, 1 866 réussis, 58 conditionnels, aucun échec. Contrôle visuel sur captures Chromium. Les parcours navigateur ne sont toujours pas adaptés ni rejoués.
+
+**Écarts connus.** Un objet créé dans une zone n’est pas encore rattaché et un objet rattaché perd plusieurs commandes (en cours de correction). Barre du tableau, légendes d’image et bascule zone libre ou grille restent à faire. Le verrou d’animation à deux niveaux reste limité aux objets couverts par le contrat `sqlite-v2`.
+
 ## 22 décembre 2026 · Reprise du développement, expérience recalée sur Mural
 
 Le propriétaire a relancé le développement après la pause et fixé le critère de jugement : toute façon de faire trop différente de Mural est un défaut. La [spécification 018](../../specs/018-experience-mural/spec.md) remplace donc la suite de petits lots par une refonte de l’expérience du tableau, sans changement de schéma SQLite (contrat des bascules inchangé, relecture par l’image `856a63a`).
