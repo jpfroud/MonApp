@@ -5,6 +5,7 @@ export const focusRequestInterval = 5_000;
 const listedFollowers = 50;
 const holdPingInterval = 5_000;
 const holdSilence = 20_000;
+const holdIdle = 10 * 60_000;
 const cursorPolicyGrace = 30_000;
 const byName = (first, second) => first.name.localeCompare(second.name, 'fr') || first.id.localeCompare(second.id);
 
@@ -49,9 +50,17 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
     }
   }
 
-  function requireSharedView({ room, boardId }) {
-    if (room.privateRoundActive) throw new RequestError(409, 'focus_paused', 'Le suivi de vue reprend à la fin du mode privé.');
-    if (votingOpen(boardId)) throw new RequestError(409, 'focus_paused', 'Le suivi de vue reprend à la fin du vote.');
+  // Un mode privé ou un vote laisse à chacun sa navigation jusqu’à sa fin.
+  const pausedBy = ({ room, boardId }) => room.privateRoundActive ? 'du mode privé' : votingOpen(boardId) ? 'du vote' : null;
+
+  function requireSharedView(client) {
+    const activity = pausedBy(client);
+    if (activity) throw new RequestError(409, 'focus_paused', `Le suivi de vue reprend à la fin ${activity}.`);
+  }
+
+  function release({ follow }, userId) {
+    if (follow.hold && userOf(follow.hold.client).id === userId) follow.hold = null;
+    follow.changed.add(userId);
   }
 
   // Suivre et être suivi à la fois ferait tourner les vues en rond.
@@ -91,6 +100,8 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
   }
 
   return {
+    paused: client => pausedBy(client) !== null,
+
     cursorHidden: client => client.room.follow.cursorsHidden && !canAnimate(client.role),
 
     /** Onglet dont la vue est montrée, quand une personne en a plusieurs. */
@@ -110,6 +121,9 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       const guide = userOf(hold.client);
       send(client, JSON.stringify({ type: 'focus-request', userId: guide.id, name: guide.name, mode: 'gather' }));
     },
+
+    /** Plus personne ne suit cette personne : quelqu’un qui revient aussitôt n’est pas retenu. */
+    followingEnded: release,
 
     followersChanged(client, userId) {
       const { follow } = client.room;
@@ -150,11 +164,7 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       if (typeof active !== 'boolean') throw invalid('Commande de suivi invalide.');
       const { room, room: { follow } } = client;
       const { id } = userOf(client);
-      if (!active) {
-        if (follow.hold && userOf(follow.hold.client).id === id) follow.hold = null;
-        follow.changed.add(id);
-        return;
-      }
+      if (!active) return release(room, id);
       requireSharedView(client);
       requireFreeGroup(room, id);
       stopFollowing(client);
@@ -178,10 +188,9 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       const { follow } = room;
       if (follow.hold) {
         const { hold: { client, pingedAt } } = follow;
-        // Une connexion coupée sans bruit ne doit pas retenir le groupe jusqu’au contrôle général.
-        if (!activeHold(room) || time - client.lastSeen > holdSilence) {
-          follow.changed.add(userOf(client).id);
-          follow.hold = null;
+        // Une connexion coupée sans bruit, ou une personne partie sans fermer sa page, ne retient pas le groupe.
+        if (!activeHold(room) || time - client.lastSeen > holdSilence || time - client.lastMessageAt > holdIdle) {
+          release(room, userOf(client).id);
         } else if (time - pingedAt >= holdPingInterval) {
           follow.hold.pingedAt = time;
           client.socket.ping();

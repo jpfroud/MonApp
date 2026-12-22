@@ -27,9 +27,7 @@ export const noFollowControls: FollowControls = {
 export function updateFollowControls(state: FollowControls, message: FollowControlMessage): FollowControls {
   switch (message.type) {
     case 'followers': return { ...state, followers: message.people, followerCount: message.count, holding: message.hold };
-    case 'follow-hold':
-      if (!message.active && state.heldBy !== message.userId) return state;
-      return { ...state, heldBy: message.active ? message.userId : null };
+    case 'follow-hold': return { ...state, heldBy: message.active ? message.userId : null };
     case 'cursor-policy': return { ...state, cursorsRestricted: message.animatorsOnly };
   }
 }

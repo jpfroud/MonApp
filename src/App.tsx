@@ -4928,6 +4928,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (participant && (!sync.ready || connection?.readyState !== WebSocket.OPEN)) return;
     followingRef.current = participant;
     setFollowing(participant);
+    // Le serveur redit au prochain suivi si cette vue est encore retenue.
+    setFollowControls(current => ({ ...current, heldBy: null }));
     setFocusOffer(null);
     if (connection?.readyState === WebSocket.OPEN && sync.ready) {
       connection.send(JSON.stringify({ type: 'follow', userId: participant?.userId ?? null }));
@@ -6121,6 +6123,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           case 'followers':
           case 'follow-hold':
           case 'cursor-policy':
+            // Une retenue qui croise mon départ ne me concerne plus.
+            if (data.type === 'follow-hold' && followingRef.current?.userId !== data.userId) break;
             setFollowControls(current => updateFollowControls(current, data));
             break;
           case 'focus-request': {
@@ -15832,8 +15836,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canAskFocus = canEdit && status === 'live';
   const canGather = canAskFocus && (boardOwner || !followControls.available);
   const followBlocked = viewIsHeld ? `${following?.name} guide votre vue.` : privateRoundActive ? 'Le suivi reprend à la fin du mode privé.'
-    : navigationFrame ? 'La navigation est limitée à la zone du groupe.' : canFollowParticipant ? undefined : 'Le suivi reprend avec la connexion au tableau.';
-  const callBlocked = followBlocked ?? (voting.round && followControls.available ? 'Vous pourrez rassembler tout le monde à la fin du vote.' : undefined);
+    : voting.round && followControls.available ? 'Le suivi reprend à la fin du vote.' : navigationFrame ? 'La navigation est limitée à la zone du groupe.'
+      : canFollowParticipant ? undefined : 'Le suivi reprend avec la connexion au tableau.';
   const canRejoinPresentation = !sharedMode && sharedPresentation && dismissedPresentation === sharedPresentation.id;
   const unreadLabel = inbox.unread ? ` (${inbox.unread} ${inbox.unread === 1 ? 'notification non lue' : 'notifications non lues'})` : '';
 
@@ -16060,7 +16064,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(editorRole && (boardOwner || breakoutSession)
         ? [{ label: 'Groupes d’atelier', icon: <Boxes size={16}/>, run: () => openBreakoutFrames(trigger) }] : []),
       ...(canGather && peers.length ? [{ label: 'Rassembler les participants ici', icon: <Megaphone size={16}/>,
-        disabled: Boolean(callBlocked), run: () => requestFocus('gather') }] : []),
+        disabled: Boolean(followBlocked), run: () => requestFocus('gather') }] : []),
       ...(hasFrames && canEdit && status === 'live' && !privateRoundActive && !sharedPresentation && !breakoutSession
         ? [{ label: 'Lancer une présentation commune', icon: <Radio size={16}/>, run: startSharedPresentation }] : []),
       ...(canRecord ? [{ label: 'Enregistrer l’écran', icon: <Video size={16}/>, run: () => setRecordingOpen(true) }] : []),
@@ -16094,9 +16098,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const cursorsMasked = followControls.cursorsRestricted && !boardOwner;
   const ownPresence: PresencePerson = { id: user.id, name: user.name, role: roles[board.role], animator: boardOwner, own: true, actions: [
     ...(canAskFocus && followControls.available && peers.length ? [{ label: 'Demander à être suivi', icon: <Eye size={16}/>,
-      disabled: Boolean(callBlocked), run: () => requestFocus('ask') }] : []),
+      disabled: Boolean(followBlocked), run: () => requestFocus('ask') }] : []),
     ...(canGather && peers.length ? [{ label: 'Rassembler les participants ici', icon: <Megaphone size={16}/>,
-      disabled: Boolean(callBlocked), run: () => requestFocus('gather') }] : []),
+      disabled: Boolean(followBlocked), run: () => requestFocus('gather') }] : []),
     ...(canComment ? [{ label: 'Réagir', icon: <SmilePlus size={16}/>, disabled: status !== 'live', submenu: reactionChoices.map(({ kind, emoji, label }) => ({
       label, icon: <span aria-hidden="true">{emoji}</span>, run: () => sendReaction(kind) })) }] : []),
     ...(canChat ? [{ label: 'Chat du curseur', icon: <MessageSquareText size={16}/>, run: openCursorChat }] : []),
@@ -16117,7 +16121,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       toggleFollow: blocked ? undefined : follow, actions: [
         { label: followed ? `Arrêter de suivre ${peer.name}` : `Suivre ${peer.name}`, icon: followed ? <EyeOff size={16}/> : <Eye size={16}/>, disabled: blocked, run: follow },
         ...(canAskFocus ? [{ label: canGather ? `Amener ${peer.name} ici` : `Proposer à ${peer.name} de me suivre`, icon: <Megaphone size={16}/>,
-          disabled: Boolean(callBlocked), run: () => requestFocus(canGather ? 'gather' : 'ask', peer) }] : []),
+          disabled: Boolean(followBlocked), run: () => requestFocus(canGather ? 'gather' : 'ask', peer) }] : []),
       ] };
   })];
   function panelPeople(): PanelPerson[] {
@@ -16627,7 +16631,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
         blockShortcuts={desktopOutlineOpen || panel === 'comments' && !!commentPinFocus}
         closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' ? 'idle' : undefined}>
-        {panel === 'people' && <PeoplePanel people={panelPeople()} blocked={followBlocked} callBlocked={callBlocked} follow={followFromPanel}
+        {panel === 'people' && <PeoplePanel people={panelPeople()} blocked={followBlocked} follow={followFromPanel}
           ask={canAskFocus && followControls.available ? person => requestFocusFromPanel('ask', person) : undefined}
           gather={canGather ? person => requestFocusFromPanel('gather', person) : undefined}
           invite={() => setDialog('share')} manageAccess={boardOwner ? () => setDialog('share') : undefined}/>}

@@ -152,6 +152,18 @@ test('la vue retenue atteint aussi les personnes arrivées ensuite, puis se rend
   assert.equal(received(viewer, 'follow-ended').length, 0, 'rendre la main n’arrête pas le suivi');
 });
 
+async function refusedQuietly(f, host, viewer) {
+  const refused = viewer.wait(of('follow-ended'));
+  const mark = host.seen.length;
+  viewer.send({ type: 'follow', userId: f.owner.id });
+  assert.equal((await refused).reason, 'paused');
+  const beat = host.wait(of('presence'));
+  viewer.send({ type: 'presence', x: 3, y: 3 });
+  await beat;
+  assert.equal(host.seen.slice(mark).some(({ type, count }) => type === 'followers' && count), false,
+    'la liste des abonnés ne dit rien de cette activité');
+}
+
 test('rien ne retient encore la vue après un départ, une libération ou une autre activité de groupe', { timeout: 40_000 }, async t => {
   for (const end of ['départ', 'onglet fermé', 'libération', 'dernier départ', 'manche privée', 'vote', 'présentation', 'groupes']) {
     await t.test(end, async t => {
@@ -183,15 +195,7 @@ test('rien ne retient encore la vue après un départ, une libération ou une au
         assert.equal((await ended).reason, 'paused');
         await f.refuse(host, { type: 'follow-hold', active: true }, 'focus_paused');
         await f.refuse(host, { type: 'focus-request', mode: 'gather' }, 'focus_paused');
-        const refused = viewer.wait(of('follow-ended'));
-        const mark = host.seen.length;
-        viewer.send({ type: 'follow', userId: f.owner.id });
-        assert.equal((await refused).reason, 'paused');
-        const beat = host.wait(of('presence'));
-        viewer.send({ type: 'presence', x: 3, y: 3 });
-        await beat;
-        assert.equal(host.seen.slice(mark).some(({ type, count }) => type === 'followers' && count), false,
-          'la liste des abonnés ne dit rien de la manche');
+        await refusedQuietly(f, host, viewer);
       } else if (end === 'vote') {
         const started = await f.send(f.owner, `/api/boards/${f.boardId}/voting`, 'POST',
           { action: 'start', id: randomUUID(), name: 'Priorités', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null });
@@ -199,6 +203,7 @@ test('rien ne retient encore la vue après un départ, une libération ou une au
         assert.equal((await ended).reason, 'paused', 'chacun retrouve sa navigation pour voter');
         await f.refuse(host, { type: 'focus-request', mode: 'gather' }, 'focus_paused');
         await f.refuse(host, { type: 'follow-hold', active: true }, 'focus_paused');
+        await refusedQuietly(f, host, viewer);
       } else {
         if (end === 'présentation') host.send({ type: 'shared-presentation-start', draftScope });
         else if (end === 'groupes') {
@@ -214,6 +219,50 @@ test('rien ne retient encore la vue après un départ, une libération ou une au
       assert.equal(received(newcomer, 'focus-request').length, 0, 'personne n’est rappelé vers une vue rendue');
     });
   }
+});
+
+test('qui revient juste après une libération n’est pas retenu', { timeout: 15_000 }, async t => {
+  const f = await room(t);
+  const [host, viewer] = [await f.open(f.owner), await f.open(f.reader)];
+  await f.follow(viewer, f.owner.id, host);
+  const held = viewer.wait(of('follow-hold'));
+  host.send({ type: 'follow-hold', active: true });
+  await held;
+  const [released, listed] = [viewer.wait(of('follow-ended')), host.wait(of('followers', ({ count, hold }) => count === 1 && !hold))];
+  host.send({ type: 'follow-release' });
+  await released;
+  viewer.send({ type: 'follow', userId: f.owner.id });
+  await listed;
+  const states = received(viewer, 'follow-hold').map(({ active }) => active);
+  assert.equal(states.at(-1) ?? false, false, 'la dernière nouvelle reçue rend la navigation');
+  const beat = viewer.wait(of('presence'));
+  host.send({ type: 'presence', x: 2, y: 2 });
+  await beat;
+  assert.equal(host.seen.filter(({ type }) => type === 'followers').at(-1).hold, false);
+});
+
+test('après un transfert, seul le nouveau propriétaire retient la vue et garde son curseur', { timeout: 15_000 }, async t => {
+  const f = await room(t);
+  const [host, guest, viewer] = [await f.open(f.owner), await f.open(f.editor), await f.open(f.reader)];
+  await f.follow(viewer, f.owner.id, host);
+  const held = viewer.wait(of('follow-hold'));
+  host.send({ type: 'follow-hold', active: true });
+  await held;
+  const masked = guest.wait(of('cursor-chat-policy', ({ epoch }) => epoch === null));
+  host.send({ type: 'cursor-policy', animatorsOnly: true });
+  await masked;
+  const freed = viewer.wait(of('follow-hold', ({ active }) => !active));
+  const [lost, given] = [host.wait(of('cursor-chat-policy')), guest.wait(of('cursor-chat-policy'))];
+  const moved = await f.send(f.owner, `/api/boards/${f.boardId}/ownership`, 'POST', { userId: f.editor.id });
+  assert.equal(moved.status, 200);
+  await freed;
+  assert.equal((await lost).epoch, null, 'l’ancien propriétaire perd le chat du curseur');
+  assert.ok((await given).epoch, 'le nouveau le reçoit');
+  await f.refuse(host, { type: 'follow-hold', active: true }, 'forbidden');
+  await f.refuse(host, { type: 'cursor-policy', animatorsOnly: false }, 'forbidden');
+  const back = host.wait(of('cursor-policy'));
+  guest.send({ type: 'cursor-policy', animatorsOnly: false });
+  assert.equal((await back).animatorsOnly, false);
 });
 
 test('pendant une retenue, seule la vue de l’onglet qui guide compte, et guider arrête de suivre', { timeout: 15_000 }, async t => {
@@ -283,7 +332,7 @@ test('le serveur n’envoie plus les curseurs masqués et oublie leur dernière 
 test('une connexion muette rend la vue, et les curseurs reviennent quand plus personne n’anime', () => {
   const sent = [];
   let pings = 0;
-  const client = (id, role) => ({ role, followControls: true, closed: false, following: null, lastSeen: 0, socket: { ping: () => { pings++; } },
+  const client = (id, role) => ({ role, followControls: true, closed: false, following: null, lastSeen: 0, lastMessageAt: 0, socket: { ping: () => { pings++; } },
     session: { user: { id, name: id } }, presence: { color: '#000000', x: 4, y: 4, active: true } });
   const [host, guest] = [client('hote', 'owner'), client('invitee', 'editor')];
   const room = { clients: new Set([host, guest]), clientsByUser: new Map([['hote', new Set([host])], ['invitee', new Set([guest])]]),
@@ -304,6 +353,12 @@ test('une connexion muette rend la vue, et les curseurs reviennent quand plus pe
   host.lastSeen = 5_010;
   assert.deepEqual(heldBy(25_000), []);
   assert.deepEqual(heldBy(25_011), [['invitee', 'follow-hold', false]], 'vingt secondes de silence libèrent le groupe');
+
+  host.lastMessageAt = 26_000;
+  control.setHold(host, true, 26_000);
+  host.lastSeen = 626_000;
+  assert.deepEqual(heldBy(626_000), [['invitee', 'follow-hold', true]]);
+  assert.deepEqual(heldBy(626_001), [['invitee', 'follow-hold', false]], 'dix minutes sans un geste rendent la vue, page ouverte ou non');
 
   control.setCursorPolicy(host, true, 30_000);
   const policies = time => flush(time).filter(([, type]) => type === 'cursor-policy').map(([to, , only]) => [to, only]);

@@ -617,9 +617,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const followers = room.followers.get(userId);
     if (!followers) return;
     room.followers.delete(userId);
+    followControl.followingEnded(room, userId);
     for (const follower of followers) {
       follower.following = null;
-      followControl.followersChanged(follower, userId);
       sendFollowEnded(follower, userId, reason);
     }
   }
@@ -661,7 +661,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (client.following === userId) return;
     unfollow(client);
     if (userId === null) return;
-    if (room.privateRoundActive) return sendFollowEnded(client, userId, 'paused');
+    if (followControl.paused(client)) return sendFollowEnded(client, userId, 'paused');
     if (!room.clientsByUser.has(userId) || startsCycle(room, session.user.id, userId)) return sendFollowEnded(client, userId, 'left');
     let followers = room.followers.get(userId);
     if (!followers) {
@@ -952,13 +952,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     });
   }
 
-  const followControl = createFollowControl({
-    send, unfollow, votingOpen: boardId => store.voting.isOpen(boardId),
-    refreshCursorChat(client) {
-      if (!cursorChatAllowed(client)) client.room.cursorChat?.clear(client);
-      sendCursorChatPolicy(client);
-    },
-  });
+  const followControl = createFollowControl({ send, unfollow, votingOpen: boardId => store.voting.isOpen(boardId), refreshCursorChat });
 
   const cursorChatAllowed = client => canEdit(client.role) && !client.room.privateRoundActive && !followControl.cursorHidden(client);
 
@@ -966,6 +960,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const epoch = cursorChatAllowed(client) ? randomUUID() : null;
     client.cursorChatEpoch = epoch;
     publish(client, JSON.stringify({ type: 'cursor-chat-policy', epoch }));
+  }
+
+  function refreshCursorChat(client) {
+    if (cursorChatAllowed(client) === Boolean(client.cursorChatEpoch)) return;
+    if (client.cursorChatEpoch) client.room.cursorChat?.clear(client);
+    sendCursorChatPolicy(client);
   }
 
   function receiveCursorChat(client, input, byteLength) {
@@ -1415,6 +1415,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (client.session.expiresAt <= time) return disconnect(client, 'Session expired');
     if (binary) return disconnect(client, 'Use JSON messages', 1003);
     client.lastSeen = time;
+    client.lastMessageAt = time;
     if (time - client.messageWindow >= 1000) {
       client.messageWindow = time;
       client.messages = 0;
@@ -1808,7 +1809,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           && presentationCommentPosting.length === 1 && presentationCommentPosting[0] === '1',
         callsEnabled: allowsCalls?.(request) === true,
         noteGrantsAvailable: allowsBoardNoteGrants?.(request) === true,
-        lastSeen: Date.now(), closed: false,
+        lastSeen: Date.now(), lastMessageAt: Date.now(), closed: false,
         messages: 0, messageWindow: Date.now(), atomicOperations: 0,
         following: null, viewSequence: 0,
         presence: { userId: user.id, name: user.name, color: presenceColor(user.id), x: 0, y: 0, active: false, changedAt: 0 },
@@ -2150,7 +2151,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         } else {
           members = store.members(boardId, userId, client.role);
         }
-        if (wasEditing !== isEditing) sendCursorChatPolicy(client);
+        refreshCursorChat(client);
         send(client, JSON.stringify({ type: 'members', members, draftScope: client.draftScope }));
       }
       if (room.clients.size) {

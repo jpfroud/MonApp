@@ -148,6 +148,13 @@ test('proposer, rassembler, prendre la main puis libérer', async ({ page, brows
     await button(lila, 'Réduire le zoom').click();
     await expect(status(lila, 'Vous suivez Anne Pilote'), 'naviguer arrête de suivre').toHaveCount(0);
     await expect(status(page, 'Émile Relecteur suit votre vue')).toBeVisible();
+
+    await button(page, 'Prendre la main').click();
+    await expect(status(emile, 'Anne Pilote guide votre vue')).toBeVisible();
+    await button(page, 'Libérer les personnes qui suivent votre vue').click();
+    await expect(status(emile, 'Anne Pilote vous a rendu votre navigation.')).toBeVisible();
+    await button(emile, 'Anne Pilote').click();
+    await expect(status(emile, 'Vous suivez Anne Pilote'), 'une retenue finie ne revient pas').toBeVisible();
     await button(emile, 'Arrêter de suivre Anne Pilote').click();
     await expect(status(page, 'suit votre vue')).toHaveCount(0);
   } finally { await room.close(); }

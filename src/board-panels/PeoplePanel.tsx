@@ -25,10 +25,8 @@ const abilities: Record<Role, { title: string; detail: string }> = {
 };
 
 type Commands = {
-  /** Raison pour laquelle personne ne peut être suivi en ce moment. */
+  /** Raison pour laquelle personne ne peut suivre ni être appelé en ce moment. */
   blocked?: string;
-  /** Raison pour laquelle personne ne peut être appelé sur ma vue en ce moment. */
-  callBlocked?: string;
   follow: (person: PanelPerson) => void;
   ask?: (person?: PanelPerson) => void;
   gather?: (person?: PanelPerson) => void;
@@ -38,11 +36,10 @@ type Commands = {
 function PersonRow({ person, open, toggle, commands }: { person: PanelPerson; open: boolean; toggle: () => void; commands: Commands }) {
   const card = useId();
   const { name, role, own, online, following, follower } = person;
-  const { blocked, callBlocked, follow, ask, gather, manageAccess } = commands;
+  const { blocked, follow, ask, gather, manageAccess } = commands;
   const ability = role && abilities[role];
   const state = [ability?.title, following && 'vous suivez sa vue', follower && 'suit votre vue'].filter(Boolean).join(' · ');
   const invite = gather ?? ask;
-  const note = blocked ?? (invite && callBlocked);
   return <li className="person" data-online={online}>
     <button type="button" className="person__row" aria-expanded={open} aria-controls={open ? card : undefined} onClick={toggle}>
       <span className="person__avatar"><Avatar name={name} color={online ? person.color : undefined} decorative/></span>
@@ -55,9 +52,9 @@ function PersonRow({ person, open, toggle, commands }: { person: PanelPerson; op
       {online && !own && <>
         <button type="button" className="button button-secondary" disabled={Boolean(blocked) && !following} onClick={() => follow(person)}>
           {following ? <EyeOff size={16}/> : <Eye size={16}/>}{following ? 'Arrêter de suivre' : 'Suivre sa vue'}</button>
-        {invite && <button type="button" className="button button-secondary" disabled={Boolean(callBlocked)} onClick={() => invite(person)}>
+        {invite && <button type="button" className="button button-secondary" disabled={Boolean(blocked)} onClick={() => invite(person)}>
           <Megaphone size={16}/>{gather ? 'Amener ici' : 'Proposer de me suivre'}</button>}
-        {note && <p className="person__note">{note}</p>}
+        {blocked && <p className="person__note">{blocked}</p>}
       </>}
       {manageAccess && !own && <button type="button" className="button button-secondary" onClick={manageAccess}><Settings2 size={16}/>Gérer les accès</button>}
     </div>}
@@ -77,12 +74,12 @@ export default function PeoplePanel({ people, invite, ...commands }: Commands & 
     { label: 'Hors ligne', people: found.filter(({ online }) => !online) },
   ].filter(group => group.people.length);
   const company = people.some(({ online, own }) => online && !own);
-  const { callBlocked, ask, gather } = commands;
+  const { blocked, ask, gather } = commands;
   const call = gather ?? ask;
   return <div className="panel-body people-panel">
     {searchable && <label className="panel-search"><Icon name="search" size={15}/><input type="search" value={query} maxLength={160}
       aria-label="Rechercher une personne" placeholder="Rechercher une personne" onChange={event => setQuery(event.target.value)}/></label>}
-    {company && call && <button type="button" className="button button-primary people-panel__call" disabled={Boolean(callBlocked)} title={callBlocked} onClick={() => call()}>
+    {company && call && <button type="button" className="button button-primary people-panel__call" disabled={Boolean(blocked)} title={blocked} onClick={() => call()}>
       <Megaphone size={16}/>{gather ? 'Rassembler tout le monde ici' : 'Demander à être suivi'}</button>}
     {!found.length && <p className="panel-empty" role="status">Personne ne correspond à cette recherche.</p>}
     {groups.map(({ label, people: group }) => <section key={label} aria-label={label}>
