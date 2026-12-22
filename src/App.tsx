@@ -166,6 +166,7 @@ import { hasWorkshopMixedTypes, isWorkshopCopySource, isWorkshopMixedCopySource,
   workshopShapeBatchLimit, type WorkshopShapeBatchInput, type WorkshopShapePaste,
   type WorkshopShapeBatchReceipt, type WorkshopShapeCopyInput, type WorkshopShapeCopyReceipt, type WorkshopToolsSelection,
   type WorkshopToolsState } from '../server/workshop-tools.mjs';
+import type { GridPlace } from '../server/grid-area-settle.mjs';
 import { copyOperationId, copySourceId, type ParticipantToolId } from '../server/participant-tools.mjs';
 import { isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, type BoardObjectConversionInput, type BoardObjectConversionReceipt,
   type ConversionObject } from '../server/board-object-conversion.mjs';
@@ -227,6 +228,8 @@ import PasteChange from './board-shell/PasteChange';
 import { areaLayoutPlan, type AreaLayoutPlan } from './area-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
+import { carriedGridPlan, nextGridPlan } from './grid-area-carry';
+import { followRecreatedNotes, gridOfNote, gridPlaces, orderGridReturns, pendingGridLayout, removesLooseObjects } from './grid-note-history';
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 import { orderGridCutObjects } from '../server/board-grid-cut-order.mjs';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
@@ -364,6 +367,11 @@ async function request<T>(path: string, method = 'GET', body?: unknown, signal?:
 
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'Une erreur est survenue.';
+}
+
+function errorCode(error: unknown) {
+  const details = error instanceof ApiRequestError ? error.details : undefined;
+  return details && typeof details === 'object' && 'code' in details ? String(details.code) : undefined;
 }
 
 function AuthPreview() {
@@ -2148,7 +2156,8 @@ function richSelectionDeleteOperations(ordered: BoardObject[], gridCreation?: Hi
 interface PendingCompletion {
   pictogramSeries?: PictogramSeries;
   accept?: (revision: number) => void;
-  reject?: (message?: string, code?: string) => void;
+  /** `true` : la commande repart autrement, son refus n’est pas à annoncer. */
+  reject?: (message?: string, code?: string) => boolean | void;
   notifyScopeLoss?: boolean;
   waitForCommit?: boolean;
 }
@@ -2262,6 +2271,8 @@ interface SyncState {
   areaRemovals: boolean;
   areaGrids: boolean;
   areaLayouts: boolean;
+  /** Un post-it de grille se supprime et se rétablit comme un autre : le serveur range la grille. */
+  gridNoteEdits: boolean;
   pasteChanges: boolean;
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
@@ -2392,7 +2403,7 @@ const emptyPrototypeScene: PrototypeScene = { epoch: 0, incarnations: new Map() 
 type BoardScene = { objects: BoardObject[]; positionChanges?: ScenePositionChanges; prototype?: PrototypeScene;
   textBackgrounds?: ReadonlyMap<string, string>; boardTags?: readonly BoardTag[];
   richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>; tableTextFormats?: ReadonlyMap<string, BoardCellTextFormat>;
-  observedRevision?: number };
+  gridPreview?: GridAreaPreview; observedRevision?: number };
 
 function finishRichTextWrite(state: SyncState, result?: RichTextReceipt | RichTextConflict, { retainAttempt = false } = {}) {
   const write = state.richTextWrite;
@@ -2940,7 +2951,8 @@ staleLayoutHistoryCodes.add('sticky_style_changed');
 for (const code of ['frame_has_children', 'frame_move_incomplete', 'frame_parent_unavailable', 'frame_hierarchy_limit', 'frame_hierarchy_depth', 'frame_hierarchy_cycle']) {
   staleLayoutHistoryCodes.add(code);
 }
-const areaRefusals = new Set(['frame_parent_unavailable', 'frame_hierarchy_limit', 'frame_hierarchy_depth', 'object_locked']);
+const areaRefusals = new Set(['frame_parent_unavailable', 'frame_hierarchy_limit', 'frame_hierarchy_depth', 'object_locked', 'grid_area_full', 'grid_area_managed', 'grid_area_too_large']);
+const gridReturnUnavailable = 'Reconnectez le tableau pour rendre sa place à ce post-it dans la grille.';
 const mindMapStyleUnavailable = 'Reconnectez le tableau à un serveur compatible avec le formatage de plusieurs nœuds.';
 const stickyRichFontUnavailable = 'Reconnectez le tableau à un serveur compatible avec la police de plusieurs post-it.';
 const objectRichFontUnavailable = 'Reconnectez le tableau à un serveur compatible avec la police de plusieurs textes et formes.';
@@ -3060,7 +3072,7 @@ function rejectBatch(state: SyncState, id: string, message?: string, code?: stri
   state.pendingBatches.delete(id);
   for (const operation of batch.operations) finishPending(state, operation.id);
   removeDraft(state, id);
-  batch.reject?.(message, code);
+  return batch.reject?.(message, code) === true;
 }
 
 /**
@@ -3235,7 +3247,7 @@ const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, 
 
 function bodyOf(operation: BoardOperation): OperationBody {
   switch (operation.kind) {
-    case 'create': return { kind: operation.kind, object: operation.object };
+    case 'create': return { kind: operation.kind, object: operation.object, ...(operation.gridPlace && { gridPlace: operation.gridPlace }) };
     case 'update': return { kind: operation.kind, objectId: operation.objectId, patch: operation.patch,
       ...(operation.expectedText !== undefined ? { expectedText: operation.expectedText } : {}),
       ...(operation.expectedStickyStyle !== undefined ? { expectedStickyStyle: operation.expectedStickyStyle } : {}),
@@ -3468,8 +3480,8 @@ function remainingRedoAfterCreation(history: HistoryEntry[], entry: HistoryEntry
 }
 
 /** Création dont la commande nomme l’original d’une copie : un outil retiré aux participants laisse doubler ce qui est là. */
-function creationOperation(object: BoardObject, sources?: CopySources): BoardOperation {
-  const operation = newOperation({ kind: 'create', object });
+function creationOperation(object: BoardObject, sources?: CopySources, gridPlace?: GridPlace): BoardOperation {
+  const operation = newOperation({ kind: 'create', object, ...(gridPlace && { gridPlace }) });
   const source = sources?.get(object.id);
   return source ? { ...operation, id: copyOperationId(source, operation.id) } : operation;
 }
@@ -3876,7 +3888,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [createdGridNote, setCreatedGridNote] = useState<{
     id: string; areaId: string; revision: number; draftScope: string; selection: typeof selectionContext.current;
   }>();
-  const gridHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string } | undefined>(undefined);
+  const gridHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string; plan?: GridAreaPlan } | undefined>(undefined);
   const [noteClusterBusy, setNoteClusterBusy] = useState(false);
   const conversionAttempt = useRef<ConversionAttempt>(undefined);
   const conversionFlight = useRef<AbortController>(undefined);
@@ -4260,7 +4272,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(),
+    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), gridNoteEdits: false,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -4784,7 +4796,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       sync.publishedTextBackgrounds = sync.textBackgrounds;
       sync.publishedBoardTags = boardTags;
       setScene({ ...projection, prototype: prototypeProjection.current, richTextFormats: sync.richTextFormats,
-        tableTextFormats: sync.tableTextFormats, textBackgrounds: sync.textBackgrounds, boardTags, observedRevision: sync.revision });
+        tableTextFormats: sync.tableTextFormats, textBackgrounds: sync.textBackgrounds, boardTags,
+        gridPreview: pendingGridLayout(sync.pending.values(), sync.objects, projection.objects), observedRevision: sync.revision });
     }
     sync.framesDirty = false;
   }, [setScene, sync]);
@@ -5695,6 +5708,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.areaRemovals = false;
         state.areaGrids = false;
         state.areaLayouts = false;
+        state.gridNoteEdits = false;
         state.pasteChanges = false;
         state.gridAreas = false;
         state.gridAreaNoteCreation = false;
@@ -6051,6 +6065,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.areaRemovals = data.areaRemovals === true;
             state.areaGrids = data.areaGrids === true;
             state.areaLayouts = data.areaLayouts === true;
+            state.gridNoteEdits = data.gridNoteEdits === true;
             state.pasteChanges = data.pasteChanges === true;
             if (!state.pasteChanges) {
               setUndoHistory(entries => withoutLostForms(entries, 'undo'));
@@ -6719,8 +6734,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               returnRefusedText(refused.operations, data.message, () => rejectBatch(state, data.id, data.message, data.code));
               break;
             }
-            rejectBatch(state, data.id, data.message, data.code);
-            setNotice(data.message || 'La modification groupée n’a pas pu être enregistrée.');
+            if (!rejectBatch(state, data.id, data.message, data.code)) setNotice(data.message || 'La modification groupée n’a pas pu être enregistrée.');
             break;
           }
         }
@@ -7099,8 +7113,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     const undo: OperationBody[] = [];
     const redo: OperationBody[] = [];
+    // Un lot part d’un bloc : les places se lisent avant lui. Des suppressions séparées s’annulent dans l’ordre inverse, une à une.
+    const readProjected = (id: string) => getProjectedObject(sync, id);
+    const removesObjects = track && sync.gridNoteEdits && operations.some(operation => operation.kind === 'delete');
+    const batchPlaces = removesObjects && atomic
+      ? gridPlaces(operations.flatMap(operation => operation.kind === 'delete' ? [operation.objectId] : []), readProjected) : undefined;
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
-    const outbox = stickyClear || selectionRichFont || layerStep || connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
+    const outbox = operations.some(operation => operation.kind === 'create' && operation.gridPlace) || stickyClear || selectionRichFont || layerStep || connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
       || stickyAppearance || stickySketch || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || stickyStyleCopy || zoneAppearance || richSelection || area || pasteChange || frameDrop || shapeRotation || textResize || textBackgroundEdit || imageSizing || pictogram
       || operations.some(crowdsNote) ? null : sync.outbox;
     let confirmed = Boolean(single);
@@ -7116,7 +7135,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             privateRoundActive || breakoutSession ? undefined : sync.textBackgrounds.get(id)) : undefined;
         const inverse = invertOperation(operation, previous, atomic?.styleBackground, paragraphInk);
         if (inverse) {
-          undo.push(inverse);
+          const gridPlace = removesObjects && inverse.kind === 'create' ? (batchPlaces ?? gridPlaces([id], readProjected)).get(id) : undefined;
+          undo.push(gridPlace ? { ...inverse, gridPlace } as OperationBody : inverse);
           const forward = bodyOf(operation);
           if (forward.kind === 'update' && forward.expectedText === null && inverse.kind === 'update' && inverse.patch.text === '') {
             forward.expectedText = '';
@@ -7193,8 +7213,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const completion = sync.pendingCompletions.get(operation.id);
     sync.pendingCompletions.delete(operation.id);
     finishPending(sync, operation.id);
+    // Une grille encore là a refermé la place : l’objet se pose à côté, sans recouvrir un autre post-it.
+    const area = frameParentId ? sync.objects.get(frameParentId) : undefined;
+    if (isGridArea(area)) object.x += area.w + 24;
     const original = copySourceId(operation.id);
-    if (enqueueOperations([creationOperation(object, original ? new Map([[object.id, original]]) : undefined)], false, undefined, completion)) return true;
+    if (enqueueOperations([creationOperation(object, original ? new Map([[object.id, original]]) : undefined)], false, undefined, completion)) {
+      if (isGridArea(area)) setNotice('La zone en grille ne peut pas reprendre cet objet : il est revenu à côté.');
+      return true;
+    }
     completion?.reject?.();
     return false;
   };
@@ -8233,6 +8259,22 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }, [gridAreaScope, noteClusterPath, sync, user.id]);
 
+  /** Quelqu’un a changé la grille au même moment : le geste repart de la grille à jour, tant qu’il garde un sens. */
+  const applyGridArea = useCallback(async (plan: GridAreaPlan, draftScope: string, id: string,
+    resend?: (plan: GridAreaPlan, id: string) => void, canRetry?: () => boolean) => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await writeGridArea(plan, draftScope, id, canRetry);
+      } catch (error) {
+        const next = attempt < 3 && errorCode(error) === 'grid_area_changed' ? await nextGridPlan(plan, () => sync) : undefined;
+        if (!next || gridAreaScope() !== draftScope || gridAreaWriting.current || canRetry?.() === false) throw error;
+        plan = next;
+        id = crypto.randomUUID();
+        resend?.(plan, id);
+      }
+    }
+  }, [gridAreaScope, sync, writeGridArea]);
+
   const writeAreaLayout = useCallback(async (plan: AreaLayoutPlan, draftScope: string, id: string) => {
     gridAreaWriting.current = true;
     setGridAreaBusy(true);
@@ -8274,7 +8316,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       const order = ++sync.historyOrder;
       const selection = selectionContext.current;
-      void writeGridArea(plan, draftScope, crypto.randomUUID()).then(receipt => {
+      void applyGridArea(plan, draftScope, crypto.randomUUID()).then(receipt => {
         if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) return;
         recordGridAreaHistory(receipt, draftScope, order);
         if (edit.kind === 'create') setCreatedGridArea({ id: edit.id, revision: receipt.lastRevision });
@@ -8287,7 +8329,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(errorText(error));
       return false;
     }
-  }, [gridAreaScope, recordGridAreaHistory, sync, writeGridArea]);
+  }, [applyGridArea, gridAreaScope, recordGridAreaHistory, sync]);
 
   const changeAreaLayout = useCallback((areaId: string) => {
     const draftScope = gridAreaScope();
@@ -8318,12 +8360,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     const previous = gridHistoryRetry.current;
-    const id = previous?.entry === entry && previous.direction === direction ? previous.id : crypto.randomUUID();
-    gridHistoryRetry.current = { entry, direction, id };
+    const resumed = previous?.entry === entry && previous.direction === direction ? previous : undefined;
+    const id = resumed?.id ?? crypto.randomUUID();
+    const sending = (plan?: GridAreaPlan, attempt = id) => { gridHistoryRetry.current = { entry, direction, id: attempt, plan }; };
     const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
     try {
       const { plan } = entry.gridArea;
-      const receipt = 'areaId' in plan ? await writeAreaLayout(plan, draftScope, id) : await writeGridArea(plan, draftScope, id);
+      let receipt: GridAreaReceipt<GridAreaPlan | AreaLayoutPlan>;
+      if ('areaId' in plan) {
+        sending();
+        receipt = await writeAreaLayout(plan, draftScope, id);
+      } else {
+        const current = resumed?.plan ?? carriedGridPlan(plan, sync.objects, sync.revision) ?? followRecreatedNotes(plan, sync.createdRevisions);
+        sending(current);
+        receipt = await applyGridArea(current, draftScope, id, sending);
+      }
       gridHistoryRetry.current = undefined;
       if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) return;
       const removed = entry.gridArea.noteChange;
@@ -8360,14 +8411,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
     } catch (error) {
       if (error instanceof ApiRequestError && error.status < 500) gridHistoryRetry.current = undefined;
-      const details = error instanceof ApiRequestError ? error.details : undefined;
-      if (details && typeof details === 'object' && 'code' in details && refusedLayoutCodes.has(String(details.code))) {
+      if (refusedLayoutCodes.has(errorCode(error) ?? '')) {
         const from = direction === 'undo' ? setUndoHistory : setRedoHistory;
         from(history => history.filter(candidate => candidate !== entry));
       }
       setNotice(errorText(error));
     }
-  }, [gridAreaScope, sync, writeAreaLayout, writeGridArea]);
+  }, [applyGridArea, gridAreaScope, sync, writeAreaLayout]);
 
   useEffect(() => {
     if (!createdGridArea || revision < createdGridArea.revision) return;
@@ -8807,6 +8857,22 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }, [sync, writeRichCell]);
 
+  /** Refusés en bloc, les objets mis en forme reviennent un par un depuis l’historique, avec leur style, à côté d’une zone qui ne peut plus les reprendre. */
+  const recoverRemoved = useCallback(async (objects: readonly BoardObject[], revisions: ReadonlyMap<string, number>) => {
+    const { draftScope } = sync;
+    let refusal: unknown;
+    let outside = false;
+    for (const { id, frameParentId } of objects) {
+      try {
+        const { op } = await request<{ op: BoardOperation }>(`/boards/${encodeURIComponent(board.id)}/history/${revisions.get(id)}`, 'POST',
+          { operationId: crypto.randomUUID(), draftScope }, AbortSignal.timeout(7500));
+        outside ||= Boolean(frameParentId) && op.kind === 'create' && op.object.frameParentId !== frameParentId;
+      } catch (error) { refusal ??= error; }
+    }
+    setNotice(refusal ? `Un objet n’a pas pu revenir : ${errorText(refusal)}`
+      : outside ? 'La zone ne peut pas reprendre ce contenu : il est revenu à côté.' : 'Contenu rétabli.');
+  }, [board.id, sync]);
+
   const changeRichSelectionHistory = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
     const selection = entry.richSelection;
     const observedRevision = entry.afterRevision;
@@ -8830,7 +8896,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           { restoreExternalFrameParents: true, shapeLabels: supportsShapeLabels(sync) }));
       }
       const deletionOrder = richSelectionDeletionOrder(scene.objects, selection.cutGrid || selection.cutSketch || selection.localRecovery);
-      const operations = creating ? scene.objects.map(object => creationOperation(object, sources))
+      const gridPlace = new Map(entry.undo.flatMap(body => body.kind === 'create' && body.gridPlace ? [[body.object.id, body.gridPlace] as const] : []));
+      const operations = creating ? scene.objects.map(object => creationOperation(object, sources, gridPlace.get(object.id)))
         : richSelectionDeleteOperations(deletionOrder, gridSelection ? entry : undefined);
       const expectedDeletions = creating && (gridSelection || selection.kind === 'delete') ? deletionOrder
         .map(({ id }, index) => ({ objectId: id, revision: observedRevision - scene.objects.length + index + 1 })) : undefined;
@@ -8852,13 +8919,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
         },
         reject: (_message, code) => {
+          if (code && expectedDeletions && !gridSelection && (areaRefusals.has(code) || code === 'object_exists')) {
+            from(history => history.filter(candidate => candidate !== entry));
+            void recoverRemoved(scene.objects, new Map(expectedDeletions.map(({ objectId, revision }) => [objectId, revision])));
+            return true;
+          }
           if (code && (staleRichSelectionCodes.has(code) || selection.cutGrid && code === 'grid_cut_recovery_expired')) {
             from(history => history.filter(candidate => candidate !== entry));
           }
         },
       });
     } catch (error) { setNotice(errorText(error)); }
-  }, [enqueueOperations, sync]);
+  }, [enqueueOperations, recoverRemoved, sync]);
 
   type WorkshopCopyAttempt = {
     input: WorkshopShapeCopyInput | WorkshopShapeBatchInput; sourceIds: string[]; order: number;
@@ -9793,6 +9865,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     });
   }, [enqueueOperations, members, sync]);
 
+  /** Annuler l’ajout d’un post-it dans une grille le supprime comme un autre : ce qu’une autre personne y a rangé depuis ne l’empêche pas. */
+  const undoGridNoteCreation = useCallback((entry: HistoryEntry) => {
+    const { plan, noteChange } = entry.gridArea ?? {};
+    if (!plan || 'areaId' in plan || noteChange?.kind !== 'create' || !sync.gridNoteEdits) return false;
+    const object = getProjectedObject(sync, noteChange.id);
+    if (object) {
+      const gridPlace = gridPlaces([object.id], id => getProjectedObject(sync, id)).get(object.id);
+      if (!enqueueOperations([newOperation({ kind: 'delete', objectId: object.id })], false)) return true;
+      setRedoHistory(history => [...history, { order: entry.order, atomic: false, undo: [{ kind: 'delete', objectId: object.id }],
+        redo: [{ kind: 'create', object, ...(gridPlace && { gridPlace }) }] }]);
+    }
+    setUndoHistory(history => history.filter(candidate => candidate !== entry));
+    return true;
+  }, [enqueueOperations, sync]);
+
   const [pasted, setPasted] = useState<PastedForm>();
   /** Rien n’a été écrit ni mis en forme sur le collage depuis qu’il a été posé. */
   const pasteIntact = useCallback((laid: readonly BoardObject[]) => laid.every(object => !sync.richTextFormats.has(object.id)
@@ -9867,6 +9954,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.stickyUnlockAll) { void changeStickyUnlockAll('undo', entry); return; }
     if (entry.tableIndependentCopy) { void changeTableIndependentCopy('undo', entry.tableIndependentCopy.objectIds, entry); return; }
     if (entry.imageCrop) { void changeImageCropHistory(entry, 'undo'); return; }
+    if (undoGridNoteCreation(entry)) return;
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
     if (entry.richText) { void changeRichTextHistory(entry, 'undo'); return; }
@@ -9880,6 +9968,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : revision !== undefined && entry.undo.some(isStickyStyle) ? stickyStyleHistory(entry, revision) : entry;
       if (sync.historyOrder === order) setRedoHistory(history => [...history, restored]);
     };
+    if (!sync.gridNoteEdits && entry.undo.some(body => body.kind === 'create' && body.gridPlace)) { setNotice(gridReturnUnavailable); return; }
     const operations = entry.undo.map(body => replayDeletion(replayTextResize(replayOperation(body, members), sync), sync));
     const guarded = operations.length === 1 && (entry.afterRevision !== undefined
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
@@ -9912,15 +10001,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     // Un contenu trop lourd pour un seul message revient objet par objet, toujours en une étape d’historique.
-    const atomic = entry.atomic && !(entry.area && operations.every(({ kind }) => kind === 'create')
+    const returning = Boolean(entry.area) && operations.every(({ kind }) => kind === 'create');
+    const atomic = entry.atomic && !(returning
       && new TextEncoder().encode(JSON.stringify(operations)).byteLength > atomicLifecycleMessageLimit - 1024);
-    const queued = enqueueOperations(operations, false, atomic ? completion : undefined, guarded ? completion : undefined);
+    if (returning) completion.reject = (message, code) => {
+      // Refusé en bloc, chaque objet revient seul : dans sa zone si elle peut encore le reprendre, sinon sur le tableau.
+      if (code === 'sticky_private_workshop' || !enqueueOperations(orderGridReturns(entry.undo.map(body => replayOperation(body, members))), false)) {
+        return reject?.(message, code);
+      }
+      accept();
+      return true;
+    };
+    const queued = enqueueOperations(atomic ? operations : orderGridReturns(operations), false, atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued) setSelectedIds(ids => withoutRemoved(ids, operations));
     if (queued && !atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [undoPrivateNote, canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
-    enqueueOperations, members, sync, undoHistory]);
+    enqueueOperations, members, sync, undoGridNoteCreation, undoHistory]);
 
   const performRedo = useCallback(() => {
     if (cursorChatPrivate.current && redoPrivateNote()) return;
@@ -9975,6 +10073,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.richCell) { void changeRichCellHistory(entry, 'redo'); return; }
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'redo'); return; }
     if (entry.pasteChange) { changePasteHistory(entry, 'redo'); return; }
+    if (!sync.gridNoteEdits && entry.redo.some(body => body.kind === 'create' && body.gridPlace)) { setNotice(gridReturnUnavailable); return; }
     let redone = { ...entry, order: ++sync.historyOrder };
     const replayed = entry.redo.map(body => replayDeletion(replayTextResize(replayOperation(body, members), sync), sync));
     let operations = replayed;
@@ -10046,6 +10145,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setRedoHistory(history => history.filter(candidate => candidate !== entry));
     } : undefined;
     const completion = { accept, reject, area: entry.area, pictogramSeries: entry.pictogramSeries, connectedShape };
+    if (entry.area && operations.every(({ kind }) => kind === 'delete') && removesLooseObjects(entry.undo)) completion.reject = (message, code) => {
+      // Sorti de sa grille ou déjà retiré par quelqu’un, un objet ne retient pas les autres.
+      if (!enqueueOperations(entry.redo.map(body => replayDeletion(replayOperation(body, members), sync)), false)) return reject?.(message, code);
+      accept();
+      return true;
+    };
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued) setSelectedIds(ids => withoutRemoved(ids, operations));
     if (queued && !entry.atomic && !guarded) accept();
@@ -10649,7 +10754,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const appearance = nextNoteAppearance(source);
       const note = { ...canvasModule.createCanvasSticky(source, appearance.color), ...appearance, w: source.w, h: source.h };
       try {
-        const plan = gridAreaPlan(sync.objects, observedRevision, { kind: 'create-note', source: area, note, index: index + 1, observedRevision });
+        const plan = gridAreaPlan(sync.objects, observedRevision, { kind: 'create-note', source: area, note, index: index + 1 });
         if (!plan) return unavailable('La zone a changé.');
         follower = { scope, areaId, requestId: crypto.randomUUID(), noteId: note.id, plan };
       } catch (error) {
@@ -10681,10 +10786,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         pending.set(sourceId, follower);
         let receipt: GridAreaReceipt;
         try {
-          receipt = await writeGridArea(follower.plan, scope, follower.requestId, stillCurrent);
+          receipt = await applyGridArea(follower.plan, scope, follower.requestId, (plan, requestId) => Object.assign(follower, { plan, requestId }), stillCurrent);
         } catch (error) {
-          const code = error instanceof ApiRequestError && error.details && typeof error.details === 'object' && 'code' in error.details
-            ? error.details.code : undefined;
+          const code = errorCode(error);
           if (gridAreaScope() === scope && (code === 'grid_area_changed' || code === 'object_locked')) release();
           if (error instanceof Error && error.message === gridNoteAppearanceUnavailable) throw error;
           if (!(error instanceof ApiRequestError) || error.status >= 500) {
@@ -10737,7 +10841,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return valid;
       } };
     };
-  }, [canvasModule, gridAreaScope, linkedCopyIds, recordGridAreaHistory, sync, writeGridArea]);
+  }, [applyGridArea, canvasModule, gridAreaScope, linkedCopyIds, recordGridAreaHistory, sync]);
 
   function updateKanbanCard(id: string, patch: CardUpdate) {
     const card = getProjectedObject(sync, id);
@@ -11201,8 +11305,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (editGridArea({ kind: 'remove', source: removed[0] })) onSelection([]);
       return;
     }
-    if (removed.some(object => isGridArea(object) || object.frameParentId && isGridArea(sync.objects.get(object.frameParentId)))) {
-      setNotice('Retirez les post-it de la zone avant de supprimer la sélection.');
+    const grids = removed.flatMap(object => gridOfNote(object, id => getProjectedObject(sync, id)) ?? []);
+    if (removed.some(isGridArea) || grids.length && !sync.gridNoteEdits) {
+      setNotice(sync.ready || removed.some(isGridArea) ? 'Retirez les post-it de la zone avant de supprimer la sélection.'
+        : 'Reconnectez le tableau pour supprimer un post-it de la grille.');
+      return;
+    }
+    if (grids.some(grid => grid.locked)) {
+      setNotice('Déverrouillez la zone en grille avant de supprimer ses post-it.');
       return;
     }
     if (hasSelectedFrameContents(removed, sync)) {
@@ -11283,10 +11393,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (withContent) removed = orderGridCutObjects(removed, { allowExternalFrames: true }).reverse();
     removed.sort((left, right) => Number(isCardMirror(right)) - Number(isCardMirror(left)));
-    // La zone et son contenu partent ensemble ou restent ensemble.
-    if (withContent && sync.areaRemovals && areaGestures.current) {
+    // La zone et son contenu partent ensemble ou restent ensemble ; les post-it d’une grille la resserrent en une fois.
+    if ((withContent || grids.length > 0 && removed.length > 1) && sync.areaRemovals && areaGestures.current) {
       if (enqueueAtomic(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })), true)) onSelection([]);
       return;
+    }
+    // Séparées, les suppressions partent du dernier rang : chaque départ ne déplace alors aucun post-it encore promis au retrait.
+    if (grids.length) {
+      const places = gridPlaces(removed.map(object => object.id), id => getProjectedObject(sync, id));
+      removed.sort((left, right) => (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
     }
     if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) onSelection([]);
   }, [canEdit, editGridArea, enqueueAtomic, enqueueOperations, getSelection, onSelection, sync]);
@@ -13308,7 +13423,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ? { outside: { x: selectedGridParent.x + selectedGridParent.w + 24, y: selected.y, parentId: null } }
       : { areaId: selectedGridParent.id, index: currentIndex + direction };
     if ('index' in destination && (destination.index < 0 || destination.index >= selectedGridParent.gridArea.noteIds.length)) return;
-    editGridArea({ kind: 'note', source: selected, destination, observedRevision: sync.revision });
+    editGridArea({ kind: 'note', source: selected, destination });
   }
 
   /** Déplace ou redimensionne une zone par ses valeurs, avec les mêmes effets qu’à la souris. */
@@ -13340,7 +13455,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!selected) return false;
     if (patch.x !== undefined || patch.y !== undefined || patch.w !== undefined || patch.h !== undefined) {
       if (isGridArea(selected)) {
-        return editGridArea({ kind: 'geometry', source: selected, observedRevision: sync.revision,
+        return editGridArea({ kind: 'geometry', source: selected,
           geometry: { x: patch.x ?? selected.x, y: patch.y ?? selected.y, w: patch.w ?? selected.w } });
       }
       if (selectedGridParent) return false;
@@ -16857,7 +16972,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           gridAreaControls={gridAreaAvailable && scene.observedRevision !== undefined
             ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling,
               createNote: sync.gridAreaNoteCreation, roundNotes: sync.gridAreaRoundNotes, noteAppearance: sync.gridAreaNoteAppearance } : undefined}
-          gridAreaPreview={pendingGridPreview}
+          gridAreaPreview={pendingGridPreview ?? scene.gridPreview}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove} onTextFinished={publishScene}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
           objectDragCopies={sync.objectDragCopies}

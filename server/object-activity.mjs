@@ -1,3 +1,4 @@
+import { gridSettledField } from './grid-area-store.mjs';
 import { anonymousWorkshopIdentity } from './private-workshop.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
@@ -66,6 +67,7 @@ export function createObjectActivityReader(db) {
     LEFT JOIN private_workshop_anonymous_operations a ON a.board_id = o.board_id AND a.revision = o.revision
     WHERE o.board_id = :boardId AND o.revision BETWEEN :lower AND :upper
       AND coalesce(json_extract(o.payload, '$.objectId'), json_extract(o.payload, '$.object.id')) = :objectId
+      AND json_extract(o.payload, '$.${gridSettledField}') IS NOT 1
     UNION ALL SELECT v.revision, json_extract(v.payload, '$.kind'), v.created_at,
       'Visiteur ' || upper(substr(v.author_id, 1, 8)), 0, 1, json_extract(v.payload, '$.visitorHistoryAction'),
       json_type(v.payload, '$.restoredFromRevision') IS NOT NULL

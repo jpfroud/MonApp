@@ -2832,3 +2832,35 @@ test('a contributing visitor follows the tools kept for the participants', { tim
   assert.equal((await view()).contribution.hiddenTools, undefined);
   assert.equal((await f.post(guest, ready.scope, link)).status, 200, 'le même geste passe dès que l’outil revient');
 });
+
+test('a guest is told that a grid note stays in place, and keeps contributing', { timeout: 15_000 }, async t => {
+  const f = await guestConnectorFixture(t);
+  const ownerScene = (await f.memberCall()).data;
+  const target = ownerScene.objects.find(object => object.id === f.from.id);
+  const { x, y, w, h } = target;
+  const organized = await f.memberCall('/grid-areas', { method: 'POST', body: { id: randomUUID(), draftScope: ownerScene.draftScope,
+    observedRevision: ownerScene.revision, areas: [{ id: 'grille-visiteur', expected: null, next: { x: 900, y: 0, w: 300, text: 'Idées', noteIds: [target.id] } }],
+    notes: [{ id: target.id, expected: { x, y, w, h, parentId: null } }] } });
+  assert.equal(organized.status, 200, JSON.stringify(organized.data));
+  const guest = await f.issue('contribute');
+  const active = await f.connect(guest);
+  const capabilities = { ...removalCapability, 'X-MonApp-Visitor-Note-Resize': '1' };
+  const snapshot = async () => (await f.get(guest, capabilities)).data;
+  const before = await snapshot();
+  const { createdRevision, removable } = before.contribution.notes.find(item => item.id === target.id);
+  assert.equal(removable, undefined, 'la commande n’est pas proposée');
+  const removal = await f.post(guest, active.ready.scope, { id: randomUUID(), kind: 'delete', objectId: target.id, observedRevision: before.revision,
+    expectedCreatedRevision: createdRevision }, capabilities);
+  assert.equal(removal.status, 409);
+  assert.equal(removal.data.code, 'visitor_note_removal_unavailable');
+  const { x: left, y: top } = before.objects.find(item => item.id === target.id);
+  const moved = await f.post(guest, active.ready.scope, { id: randomUUID(), kind: 'update', objectId: target.id,
+    expectedCreatedRevision: createdRevision, expected: { x: left, y: top }, patch: { x: 0, y: 0 } }, capabilities);
+  assert.equal(moved.status, 409, JSON.stringify(moved.data));
+  assert.equal(moved.data.code, 'grid_area_managed');
+  const free = before.contribution.notes.find(item => item.removable);
+  assert.ok(free, 'un post-it libre reste supprimable');
+  const accepted = await f.post(guest, active.ready.scope, { id: randomUUID(), kind: 'delete', objectId: free.id, observedRevision: before.revision,
+    expectedCreatedRevision: free.createdRevision }, capabilities);
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.data));
+});

@@ -7,6 +7,7 @@ import { copyOperationId, copySourceId, creationTool, participantTools, repeatsO
 import { decodePictogram } from '../../server/pictogram-png.mjs';
 import { pictogramById, pictogramUrl } from '../../src/pictograms.ts';
 import { boardObject, boardWithRoles, creation } from '../support/board-roles.mjs';
+import { gridBoard, ids, place, sticky } from './grid-board-support.mjs';
 import { request } from './support.mjs';
 
 const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -207,6 +208,23 @@ test('a grid is duplicated without its tool, alone or with others', async t => {
   assert.equal(together.type, 'table-independent-copy-group-ack', together.code);
   assert.equal((await f.objects()).length, 5);
   await f.refuses(f.live.editor, creation(sample('tables')), 'une nouvelle grille reste refusée');
+});
+
+test('a note taken out of a grid finds its place again without the sticky tool', async t => {
+  const board = await gridBoard(t, ids(3).map(id => sticky(id)));
+  const { draftScope } = await board.read(board.owner);
+  const limits = await board.call(board.owner, `${board.path}/workshop/tools?participantTools=1`, 'PATCH',
+    { expectedVersion: 0, draftScope, active: true, hidden: ['sticky'] });
+  assert.equal(limits.status, 200, limits.data?.code);
+  const editor = await board.open(board.editor);
+  const before = await board.read();
+  assert.equal((await editor.operate({ kind: 'delete', objectId: 'n2' })).code, undefined);
+  await board.expectOrder(['n1', 'n3']);
+  const back = { kind: 'create', object: before.byId.get('n2'), gridPlace: place('n1', 1) };
+  assert.equal((await editor.operate({ ...back, object: { ...back.object, id: randomUUID() } })).code, refusal, 'une note neuve reste refusée');
+  await board.expectOrder(['n1', 'n3']);
+  assert.equal((await editor.operate(back)).code, undefined);
+  await board.expectOrder(['n1', 'n2', 'n3']);
 });
 
 test('duplicating an object needs no tool, and gives no other one', async t => {
