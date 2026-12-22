@@ -4,7 +4,7 @@
 # <contrôles.md> : les contrôles réellement passés sur ce commit ; il termine le guide.
 # Docker doit tourner. MONAPP_NODE_IMAGE remplace l'image de construction, par exemple pour y ajouter le certificat d'un proxy :
 # elle doit prolonger celle du Dockerfile, car son programme Node est livré. TRIVY_IMAGE et TRIVY_CACHE désignent un scanner et
-# sa base déjà téléchargés.
+# sa base déjà téléchargés. PREVERSION_GUIDE remplace le guide du commit, quand il a été écrit après lui.
 set -euo pipefail
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 commit=$(git -C "$repo" rev-parse --verify "$1^{commit}") out=$2 checks=$(realpath -e "$3")
@@ -39,7 +39,7 @@ docker run --rm --network none -v "$package:/paquet:ro" -v "${TRIVY_CACHE:?}:/ca
 # Les liens du guide mènent aux documents de ce commit, qu'il soit lu dans le paquet ou sur GitHub.
 site=$(git -C "$repo" remote get-url origin | sed -E 's#^.*[:/]([^/]+/[^/]+)$#https://github.com/\1#; s#\.git$##')
 sed -E "s#@COURT@#$short#g; s#@COMMIT@#$commit#g; s#@CONFIG@#$config#g; s#\]\(([a-z-]+\.md)\)#](${site}/blob/$tag/docs/operations/\1)#g" \
-  "$source/docs/operations/guide-preversion.md" | tr -d '\r' | sed -e "/^@CONTROLES@$/{r $checks" -e 'd}' > "$out/GUIDE-ESSAI-BASCULE.md"
+  "${PREVERSION_GUIDE:-$source/docs/operations/guide-preversion.md}" | tr -d '\r' | sed -e "/^@CONTROLES@$/{r $checks" -e 'd}' > "$out/GUIDE-ESSAI-BASCULE.md"
 if grep -nE '@[A-Z]+@' "$out/GUIDE-ESSAI-BASCULE.md"; then echo 'Un repère du guide reste à remplir.'; exit 1; fi
 
 cd "$source"

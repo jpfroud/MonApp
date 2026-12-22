@@ -4,8 +4,10 @@ Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle fait suite à [85
 
 Cette préversion sert à essayer la nouvelle interface, proche de celle de Mural, et à dire ce qui ne va pas. **Elle n’est pas prête pour la production.** Utiliser un projet OpenShift de recette, avec des données d’essai ou une copie restaurée.
 
+**Utiliser Chrome ou Edge.** Sous Firefox et Safari, quelques essais automatiques échouent encore ([détail](#contrôles-de-ce-paquet)).
+
 - Pour l’installer : [mettre à jour](#mettre-à-jour).
-- Pour la juger : [quoi essayer, dans l’ordre](#quoi-essayer-dans-lordre).
+- Pour la juger : [quoi essayer, dans l’ordre](#quoi-essayer-dans-lordre), et les [défauts connus](#défauts-connus).
 - Pour la quitter : [revenir à 856a63a](#revenir-à-856a63a). **Terminer d’abord les votes et le mode privé.**
 
 ## Mettre à jour
@@ -131,9 +133,9 @@ Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre 
 4. **Dessiner et relier.** Formes, connecteurs, dessin à main levée (`P`), gomme, carte mentale.
 5. **Zones.** Créer une zone autour de post-it et la déplacer : ils suivent. En ajouter un dedans, en sortir un. Supprimer la zone en gardant son contenu, puis annuler.
 6. **Tableaux de cellules, images, étiquettes.** Écrire dans une cellule, passer à la suivante avec `Tab`, ajouter une ligne, colorer une colonne. Mettre une légende à une image. Poser une étiquette.
-7. **À deux.** Ouvrir le même tableau des deux côtés et modifier en même temps. Essayer **Partager**, puis **Présenter**.
+7. **À deux.** Ouvrir le même tableau des deux côtés et modifier en même temps, chacun sur ses objets. Essayer **Partager**, puis **Présenter**.
 8. **Animer.** Lancer un **Minuteur** et vérifier que l’autre personne le voit. Essayer **Verrouillage** et **Outils des participants**.
-9. **Mode privé.** Le lancer, écrire chacun de son côté, vérifier qu’on ne voit que des contours gris, puis révéler.
+9. **Mode privé.** Attendre que chacun ait fini d’écrire, le lancer, écrire chacun de son côté, vérifier qu’on ne voit que des contours gris, puis révéler.
 10. **Vote.** **Animer › Vote › Lancer un vote**, voter en cliquant sur les objets, terminer, lire les résultats. Avec un ou deux votants, le résultat peut révéler le choix de chacun ; un message le dit.
 11. **Visiteur.** Ouvrir un lien de contribution dans la fenêtre privée, écrire un post-it et voter. Son écran a encore l’ancienne présentation.
 12. **Téléphone.** Refaire les étapes 2 et 10 sur un petit écran.
@@ -147,6 +149,21 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 - **Zones** : elles prennent et emportent les objets qu’elles contiennent.
 - **Tableaux de cellules** : saisie directe, lignes et colonnes, fusion, couleurs. **Images** : légende. **Étiquettes** : choix, création et icône dans la même liste.
 - **Animer** réunit minuteur, mode privé, vote sur les objets, verrouillage, outils visibles et pointeur laser.
+
+## Défauts connus
+
+Ils sont dans cette préversion ; leur correction est prévue. Il n’est pas utile de les signaler.
+
+- **Mode privé lancé pendant qu’une personne écrit** : sa note reste commune, et tous peuvent la lire. Attendre que chacun ait fini d’écrire.
+- **Deux personnes dans le même post-it** : la dernière qui termine efface le texte de l’autre, sans message.
+- **Page rechargée pendant une saisie** : le texte en cours de frappe est perdu.
+- **Export PDF ou PowerPoint d’un tableau qui a des zones** : ce qui est hors des zones manque, sans message.
+- **Post-it rangé dans une zone en grille** : il ne se supprime pas.
+- **Tableau de salon dupliqué ou restauré** : il quitte son salon, et ne peut plus y être remis.
+- **Annuler juste après une action** : `Ctrl+Z` peut être ignoré si le réseau est lent. Attendre une seconde, puis recommencer.
+- **Plusieurs objets déplacés avec les flèches** : il faut une annulation par objet.
+- Rare : un menu ouvert juste après l’enregistrement d’un lien se referme tout seul. Le rouvrir.
+- Rare : dans la chronologie d’un tableau de cellules, deux réglages changés coup sur coup empêchent d’enregistrer la vue. Cliquer sur **Suivante** la débloque.
 
 ## Pendant la mise à jour
 
@@ -184,8 +201,10 @@ Les tableaux et leur contenu restent. Ce retour a été essayé avec les deux vr
 
 ## Pas encore comme Mural
 
-Ces points sont prévus. Il n’est pas utile de les signaler.
+Ces points sont prévus. Il n’est pas utile de les signaler. Le [relevé complet](https://github.com/jpfroud/MonApp/blob/fdab2022319bb394801d0203fa1e7f2e9c09c354/docs/project/ecarts-mural.md) compte 237 écarts, dont 44 visibles dans les dix premières minutes.
 
+- **Premiers gestes** : taper sur un objet sélectionné ne l’écrit pas, cliquer dans un texte ne place pas le curseur, et rien ne se pose en glissant depuis la barre de gauche.
+- **Tableaux de cellules et cartes mentales** : pas de bouton « + » au survol, colonnes toujours de même largeur, texte long coupé.
 - **Coller du texte** (lot 16) : la fenêtre de choix illustrée, le bouton pour changer d’avis après le collage, l’espacement réglable à la souris et la même taille de texte pour toutes les notes collées.
 - **Personnes, commentaires, recherche** (lot 08) : les fonctions existent, leur présentation est encore l’ancienne.
 - **Plan, présentation, partage, versions** (lot 09) : même chose.
