@@ -181,6 +181,37 @@ test('un texte refusé tardivement revient, sans effacer ce qui s’écrit aille
   release();
   await expect(field(page)).toHaveAccessibleName('Cellule B3');
   await expect(field(page)).toHaveValue('bientôt');
+  // Un aller-retour vers une autre fenêtre ne perd pas le texte.
+  await field(page).evaluate(input => input.blur());
+  await field(page).evaluate(input => input.focus());
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(field(page)).toHaveValue('bientôt');
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await table.rows())[2]).toEqual(['Paiement', '', 'à confirmer']);
+});
+
+test('un texte refusé suit sa ligne quand une autre personne en insère une au-dessus', async ({ page, context }) => {
+  const table = await start(page, { text: text([['Nom', 'Échéance', 'Note'], ['Accueil', '2026-12-24', ''], ['Paiement', '2026-12-31', '']]) });
+  await typeDates(page, table.id);
+  const peer = await context.newPage();
+  await peer.goto(page.url());
+  await expect(peer.locator('#connection-status')).toContainText('En direct');
+  await peer.waitForTimeout(500);
+  // Le refus vient du serveur : la réponse attend que la ligne soit arrivée.
+  let release;
+  const open = new Promise(resolve => { release = resolve; });
+  await page.route('**/table-fields/**', async route => { await open; await route.continue(); });
+  await page.mouse.click(...await table.at(2, 1));
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('bientôt');
+  await page.keyboard.press('Tab');
+  await peer.mouse.click(...await table.at(1, 0));
+  await peer.getByRole('button', { name: 'Lignes et colonnes' }).click();
+  await peer.getByRole('menuitem', { name: 'Insérer une ligne au-dessous' }).click();
+  await expect.poll(async () => (await table.rows()).map(row => row[0])).toEqual(['Nom', 'Accueil', '', 'Paiement']);
+  release();
+  await expect(field(page)).toHaveAccessibleName('Cellule B4');
+  await expect(field(page)).toHaveValue('bientôt');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await table.rows()).map(row => row[1])).toEqual(['Échéance', '2026-12-24', '', '2026-12-31']);
 });

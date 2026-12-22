@@ -2321,11 +2321,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       for (const object of [area, ...members]) {
         const { created_revision: createdRevision } = rows.get(object.id);
-        if (createdRevision > observedRevision) throw gridAreaChanged();
         if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la zone est verrouillé.');
         facilitatorLocks.requireMutable(boardId, object.id);
         if (boardSyncedCopies.isLinked(boardId, object.id, createdRevision)) throw syncedCopyReadOnly();
       }
+      // Contenu et positions suffisent : un post-it supprimé puis rétabli à sa place ne bloque pas l’annulation.
       if (signature(placementsById(areaLayoutState(area, members))) !== signature(placementsById(expected))) throw gridAreaChanged();
 
       let result = next;
@@ -2337,7 +2337,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         coordinate(result.x + result.w);
         coordinate(result.y + result.h);
       } else if (next.parentId !== null) {
-        frameHierarchy.assign(boardId, area, next.parentId);
+        const parent = statement.objectById.get(boardId, next.parentId);
+        const frame = parent && !parent.deleted ? JSON.parse(parent.payload) : undefined;
+        // La zone parente a disparu depuis : la zone redevient libre, sans parent.
+        if (frame?.type !== 'frame' || frame.gridArea) result = { ...next, parentId: null };
+        else frameHierarchy.assign(boardId, area, next.parentId);
       }
       const { x, y, w, h, parentId } = result;
       const operations = [{ id: randomUUID(), kind: 'update', objectId: areaId,

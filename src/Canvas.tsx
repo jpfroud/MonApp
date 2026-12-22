@@ -1813,7 +1813,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
   const inset = labelArea.bounded ? Math.min(padding, box.width * 0.1, box.height * 0.1) : padding;
   const title = object.type === 'frame' ? frameTitleBox(object, fontSize) : undefined;
   const point = toScreen(title ?? box, viewport);
-  const matchCanvas = richShape || (object.type === 'text' && fontSize * viewport.zoom >= 7);
+  const matchCanvas = richShape || ((title || object.type === 'text') && fontSize * viewport.zoom >= 7);
   return {
     left: point.x,
     top: point.y,
@@ -1822,7 +1822,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     ...(bpmn || matchCanvas ? { minWidth: 0, minHeight: 0 } : {}),
     padding: title ? 0 : matchCanvas ? inset * viewport.zoom : clamp(inset * viewport.zoom, bpmn ? 0 : 3, 35),
     fontSize: matchCanvas ? Math.max(1, fontSize * viewport.zoom) : clamp(fontSize * viewport.zoom, 11, 72),
-    ...(matchCanvas && { lineHeight: `${Math.max(1, fontSize * 1.35 * viewport.zoom)}px` }),
+    ...(matchCanvas && { lineHeight: `${Math.max(1, (title?.height ?? fontSize * 1.35) * viewport.zoom)}px` }),
     fontWeight,
     fontStyle,
     textAlign,
