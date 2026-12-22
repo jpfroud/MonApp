@@ -117,7 +117,7 @@ function inspectCopies(snapshot, original, fixture) {
 async function expectBatch(ownerWire, editorWire, index, kind, firstRevision, ids, generations, sentIndex = index) {
   const outgoing = `op-batch-${kind}`;
   await expect.poll(() => editorWire.commits.length).toBe(index + 1);
-  expect(ownerWire.sent).toHaveLength(sentIndex + 1);
+  await expect.poll(() => ownerWire.sent.length).toBe(sentIndex + 1);
   const sent = ownerWire.sent[sentIndex];
   expect(sent.type).toBe(outgoing);
   expect(sent.operations).toHaveLength(ids.length);
