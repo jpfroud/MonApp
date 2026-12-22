@@ -9,7 +9,7 @@ import { shapeGroups, shapeOptions } from '../shape-options';
 import { usePressAction } from '../use-press-action';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import ShapeIcon from '../board-shell/ShapeIcon';
-import { BarMenu, BarPanel, ChoiceList, useWhenReady, type BarChoice } from './ObjectBar';
+import { BarMenu, BarPanel, ChoiceList, typePanel, useWhenReady, type BarChoice } from './ObjectBar';
 
 const commandIcons: Partial<Record<Arrangement, LucideIcon>> = {
   'pack-row': Columns3, 'pack-column': Rows3, 'pack-grid': Grid3x3, 'pack-type': Shapes,
@@ -49,7 +49,7 @@ export function ResizeControl({ choices, busy, disabled, description }: { choice
 }
 
 export function TypeControl({ choices, busy }: { choices: readonly BarChoice[]; busy?: boolean }) {
-  return <BarMenu id="type" label="Changer de type" icon={<Shapes size={17} aria-hidden="true"/>} endsText busy={busy} choices={choices}/>;
+  return <BarMenu id={typePanel} label="Changer de type" icon={<Shapes size={17} aria-hidden="true"/>} endsText busy={busy} choices={choices}/>;
 }
 
 /** Contour réduit d’un format, pour les listes de types. */
@@ -64,7 +64,7 @@ export function ShapeControl({ shape, busy, change, choices }: {
 }) {
   const press = usePressAction();
   const apply = useWhenReady((next: ShapeKind) => { if (next !== shape) change(next); }, { busy });
-  return <BarPanel id="type" label="Changer de type" panelLabel="Changer la forme" icon={<Shapes size={17} aria-hidden="true"/>} endsText
+  return <BarPanel id={typePanel} label="Changer de type" panelLabel="Changer la forme" icon={<Shapes size={17} aria-hidden="true"/>} endsText
     panelClass="shape-switch">
     {close => <>
       {shapeGroups.map(group => <div key={group.label} className="shape-switch__group">

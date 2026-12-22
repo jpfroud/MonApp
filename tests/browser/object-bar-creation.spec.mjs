@@ -42,6 +42,72 @@ test('a new text or sticky opens with its own bar, without a glimpse of the form
   expect(await page.evaluate(() => window.formerBars)).toBe(0);
 });
 
+test('closing the text editor neither blanks the object nor shifts its bar', async ({ page }) => {
+  const { at, read } = await openBoard(page, [{ id: randomUUID(), type: 'text', text: 'Déjà là', x: -500, y: -250, w: 200, h: 50 }]);
+  const editor = page.getByTestId('canvas-text-editor');
+  for (const [key, text, x, y] of [['t', 'Un texte', -200, -100], ['n', 'Une note', 160, 60]]) {
+    await page.keyboard.press(key);
+    await page.mouse.click(...at(x, y));
+    await expect(editor).toBeFocused();
+    await page.keyboard.type(text);
+    await expect(button(page, 'Lien du texte')).toBeVisible();
+    const [left, top] = at(x, y);
+    // À chaque image, jusqu’à une demi-seconde après la fermeture : la place de la barre, son bouton de lien et l’encre du texte.
+    const frames = page.evaluate(({ left, top }) => new Promise(resolve => {
+      const seen = new Set();
+      const canvas = [...document.querySelectorAll('.monapp-canvas canvas')].find(item => item.getBoundingClientRect().width > 300);
+      const box = canvas.getBoundingClientRect();
+      const scale = canvas.width / box.width;
+      const inked = () => {
+        const { data } = canvas.getContext('2d').getImageData((left - box.left - 100) * scale, (top - box.top - 60) * scale, 260 * scale, 140 * scale);
+        let dark = 0;
+        for (let index = 0; index < data.length; index += 4) if (data[index] + data[index + 1] + data[index + 2] < 300 && data[index + 3] > 200) dark += 1;
+        return dark > 40;
+      };
+      let closed;
+      const step = now => {
+        const editing = Boolean(document.querySelector('[data-testid="canvas-text-editor"]'));
+        const bar = document.querySelector('.monapp-canvas__selection-toolbar')?.getBoundingClientRect();
+        seen.add(JSON.stringify({ x: Math.round(bar?.x), w: Math.round(bar?.width), link: Boolean(document.querySelector('[aria-label="Lien du texte"]')), text: editing || inked() }));
+        if (!editing) closed ??= now;
+        if (closed !== undefined && now - closed > 500) resolve([...seen].map(item => JSON.parse(item)));
+        else requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }), { left, top });
+    await page.keyboard.press('Control+Enter');
+    const states = await frames;
+    expect(states).toEqual([{ x: expect.any(Number), w: expect.any(Number), link: true, text: true }]);
+    await expect.poll(async () => (await read()).some(object => object.text === text)).toBe(true);
+    await page.keyboard.press('Escape');
+  }
+});
+
+test('the type list stays open with fresh choices while a slow conversion ends', async ({ page }) => {
+  // Une réponse du serveur retardée de 600 ms, comme sur un réseau lent.
+  await page.routeWebSocket(/\/live/u, socket => {
+    const server = socket.connectToServer();
+    server.onMessage(message => setTimeout(() => socket.send(message), 600));
+  });
+  const { at, read } = await openBoard(page, [{ id: randomUUID(), type: 'sticky', text: 'À convertir', x: -80, y: -80, w: 160, h: 160 }]);
+  await page.mouse.click(...at(0, 40));
+  const trigger = button(page, 'Changer de type');
+  const choice = name => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true }).getByRole('menuitem', { name, exact: true });
+  await trigger.click();
+  await choice('Ellipse').click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.press('Enter');
+  await expect(choice('Paragraphe')).toBeVisible();
+  await expect.poll(async () => (await read())[0].type).toBe('ellipse');
+  // La forme n’a plus « Ellipse » parmi ses autres types, mais « Post-it ».
+  await expect(choice('Post-it')).toBeVisible();
+  await expect(choice('Ellipse')).toHaveCount(0);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toBeFocused();
+});
+
 test('a mind map grows and folds from the bar of a node, and keeps the text being typed', async ({ page }) => {
   const root = { id: randomUUID(), type: 'rect', mindMapParentId: null, shape: 'rounded-rectangle', text: 'Projet central', x: -300, y: -40, w: 176, h: 56,
     fill: '#dff8f5', stroke: '#438b87', strokeWidth: 1.5 };

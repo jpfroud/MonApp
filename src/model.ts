@@ -710,6 +710,8 @@ export interface CanvasProps {
   /** `area` : un seul geste crée, déplace, agrandit ou vide une zone. */
   onOperations?: (operations: BoardOperation[], area?: boolean) => void;
   onMoveFinished?: () => void;
+  /** Un texte saisi vient d’être accepté : la scène peut le montrer tout de suite. */
+  onTextFinished?: () => void;
   prepareFrameShellDrag?: (frame: BoardObject) => ((point: Point) => void) | undefined;
   objectDragCopies?: boolean;
   prepareObjectDragCopy?: (sources: BoardObject[]) => { current: () => boolean; place: (translation: Point) => void } | undefined;
