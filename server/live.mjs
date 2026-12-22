@@ -23,6 +23,7 @@ import { createSharedPresentations, sharedPresentationTypes } from './shared-pre
 import { stickyReactionCountsInput, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
 import { canComment, canEdit, maximumTableCopies } from './store.mjs';
 import { areaBatchLimit, areaBatchOperations, areaBatchType } from './area-batch.mjs';
+import { pasteChangeBatchType, pasteChangeInput } from './paste-change.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
   coordinate, diagramMoveOperationInput, documentMergeOperationInput, frameDropBatchInput, frameDropBatchType,
   identifier, imageSizeBatchInput, invalid, operationInput, pictogramColorOperationInput, RequestError, requireRecord, requiredText,
@@ -184,7 +185,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.canvasBounds && { canvasBounds: store.boardCanvasBounds.read(client.boardId) }),
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, connectorStepActions: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, connectorStepActions: true, pasteChanges: true,
       stickyTagBatches: true,
       stickyAppearanceBatches: true,
       connectorAttachmentActions: true, diagramMoves: true, documentMerges: true,
@@ -237,6 +238,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.objectDragCopies && { objectDragCopies: true }),
       ...(client.stickySketchClipboard && { stickySketchClipboard: true }),
       ...(client.stickyReactions && { stickyReactions: true }),
+      ...(client.stickyReactions && client.stickyReactionNames && store.stickyReactions.namesAvailable && { stickyReactionNames: true }),
       ...(client.stickyReactionCountsPrincipal && { stickyReactionCounts: true, stickyReactionToggle: true }),
       ...(client.nativeObjectEditors && { nativeObjectEditors: true }),
       ...(client.nativeObjectInformation && { nativeObjectInformation: true }),
@@ -1054,6 +1056,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     flushCanvasWrites();
     const frameDrop = input.type === frameDropBatchType;
     const area = input.type === areaBatchType;
+    const pasteChange = input.type === pasteChangeBatchType;
     const imageSize = input.type === imageSizeBatchType;
     const layerStep = input.type === layerStepBatchType;
     const stickyClear = input.type === stickyClearBatchType;
@@ -1062,7 +1065,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const objectRichFont = input.type === objectRichFontBatchType;
     const stickyStyle = input.type === 'op-batch-sticky-style';
     const connectionStyleCommand = input.type === 'op-batch-connection-style';
-    const explicitScope = lifecycleKind || frameDrop || area || imageSize || layerStep || stickyClear || mindMapRichFont || stickyRichFont || objectRichFont
+    const explicitScope = lifecycleKind || frameDrop || area || pasteChange || imageSize || layerStep || stickyClear || mindMapRichFont || stickyRichFont || objectRichFont
       || connectionStyleCommand || stickyStyle;
     const scope = writeScope(client, explicitScope ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
@@ -1071,7 +1074,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const largeMindMapStyle = client.mindMapStyleBatches && input.type === 'op-batch' && Array.isArray(input.operations)
       && input.operations[0]?.expectedFrameLayout?.mindMapStyle !== undefined;
     const largeConnectionStyle = client.connectionStyleBatches && connectionStyleCommand;
-    const byteLimit = lifecycleKind || frameDrop || area || largeTagBatch || largeMindMapStyle || largeConnectionStyle || mindMapRichFont && client.mindMapRichFontBatches
+    const byteLimit = lifecycleKind || frameDrop || area || pasteChange || largeTagBatch || largeMindMapStyle || largeConnectionStyle || mindMapRichFont && client.mindMapRichFontBatches
       || stickyRichFont && client.stickyRichFontBatches
       || objectRichFont && client.objectRichFontBatches
       || stickyStyle && client.stickyStyleBatches
@@ -1117,13 +1120,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         sketchCut, dragNotes: input.type === noteDragBatchType, includeSimpleDragObjects: client.objectDragCopies });
     if (area && Object.keys(input).length !== 4) throw invalid('Action de zone invalide.');
     const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
+    const pasteChangeBatch = pasteChange ? pasteChangeInput(input) : undefined;
     const imageSizeBatch = imageSize ? imageSizeBatchInput(input.operations) : undefined;
     const stickyClearBatch = stickyClear ? stickyClearBatchInput(input) : undefined;
     const mindMapRichFontBatch = mindMapRichFont ? mindMapRichFontInput(input) : undefined;
     const stickyRichFontBatch = stickyRichFont ? stickyRichFontInput(input) : undefined;
     const objectRichFontBatch = objectRichFont ? objectRichFontInput(input) : undefined;
     const layerStepBatch = layerStep ? layerStepBatchInput(input) : undefined;
-    const operations = richCopy?.operations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
+    const operations = richCopy?.operations ?? pasteChangeBatch?.operations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
       ?? stickyClearBatch?.operations ?? mindMapRichFontBatch?.operations ?? stickyRichFontBatch?.operations ?? objectRichFontBatch?.operations
       ?? (stickyStyle ? stickyStyleBatchInput(input.operations) : undefined)
       ?? (area ? areaBatchOperations(input.operations) : undefined)
@@ -1179,6 +1183,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       result = store.applyFrameDropBatch(client.boardId, userId, frameDropBatch, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (area) {
       result = store.applyAreaBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
+    } else if (pasteChangeBatch) {
+      result = store.applyPasteChange(client.boardId, userId, pasteChangeBatch, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (stickyClearBatch) {
       const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
       result = store.applyStickyClearBatch(client.boardId, userId, stickyClearBatch, id, scope, client.session.hash,
@@ -1501,7 +1507,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
-      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType || input.type === areaBatchType
+      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType || input.type === areaBatchType || input.type === pasteChangeBatchType
         || input.type === imageSizeBatchType || input.type === layerStepBatchType || input.type === stickyClearBatchType || input.type === mindMapRichFontBatchType
         || input.type === stickyRichFontBatchType || input.type === objectRichFontBatchType || input.type === 'op-batch-connection-style' || input.type === 'op-batch-sticky-style') {
         batchId = identifier(input.id);
@@ -1709,6 +1715,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const presentationOutlineFrameFocus = url.searchParams.getAll('presentationOutlineFrameFocus');
       const presentationOutlineFrameVeil = url.searchParams.getAll('presentationOutlineFrameVeil');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
+      const stickyReactionNames = url.searchParams.getAll('stickyReactionNames');
       const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
       const noteEditors = url.searchParams.getAll('noteEditors');
       const nativeObjectEditors = url.searchParams.getAll('nativeObjectEditors');
@@ -1795,6 +1802,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         objectShapeParagraphs: canConvertShapes && canConvertToShapes && lists && links
           && objectShapeParagraphs.length === 1 && objectShapeParagraphs[0] === '1',
         stickyReactions: accounts.length === 1 && stickyReactions.length === 1 && stickyReactions[0] === '1',
+        stickyReactionNames: accounts.length === 1 && stickyReactionNames.length === 1 && stickyReactionNames[0] === '1',
         stickyReactionCountsPrincipal: accounts.length === 1 && stickyReactionCounts.length === 1 && stickyReactionCounts[0] === '1'
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         noteEditors: accounts.length === 1 && noteEditors.length === 1 && noteEditors[0] === '1',

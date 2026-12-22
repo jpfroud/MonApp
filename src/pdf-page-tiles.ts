@@ -24,13 +24,14 @@ function cuts(length: number): [start: number, end: number][] {
 
 /**
  * Découpe une grande page en images, à deux pixels par unité tant que `pixels` le permet.
- * Une seule image de 2 048 pixels de côté rendrait illisible un tableau entier.
+ * Une seule image de 2 048 pixels de côté rendrait illisible un tableau entier ; c’est le dernier recours, quand `pixels` n’en permet pas plus.
  */
 export function pageTiles(area: PageArea, pixels: number): TiledPage {
   if (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0) {
     throw new Error('La page à exporter doit avoir une largeur et une hauteur positives.');
   }
-  const scale = Math.min(maximumScale, Math.sqrt(pixels / area.w / area.h));
+  const scale = pixels <= tileSide ** 2 ? Math.min(maximumScale, tileSide / area.w, tileSide / area.h)
+    : Math.min(maximumScale, Math.sqrt(pixels / area.w / area.h));
   const width = Math.max(1, Math.ceil(area.w * scale));
   const height = Math.max(1, Math.ceil(area.h * scale));
   const columns = cuts(width);
