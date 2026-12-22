@@ -57,9 +57,10 @@ for (const width of [390, 1280]) {
 
       await reader.goto(`/?board=${boardId}`);
       await expect(reader.locator('#connection-status')).toContainText('En direct');
+      // L’accès se lit près du titre à toutes les largeurs, entier dans l’écran.
       const access = reader.getByRole('banner').getByText('Lecture seule', { exact: true });
-      if (width === 390) await expect(access).toBeHidden();
-      else await expect(access).toBeVisible();
+      await expect(access).toBeVisible();
+      await expect(access).toBeInViewport({ ratio: 1 });
       await expect(reader.getByRole('toolbar', { name: 'Outils de tableau', exact: true })).toHaveAttribute('aria-orientation', width === 390 ? 'horizontal' : 'vertical');
       await expect(reader.locator('#board-app .side-panel')).toHaveCount(0);
       const readerHeader = await reader.getByRole('banner').boundingBox();
