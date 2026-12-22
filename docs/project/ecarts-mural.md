@@ -122,7 +122,7 @@ La session parente a rattaché ces écarts à des lots déjà ouverts. Chacun a 
 - **Canevif** : version `42681b1`, essayée à la souris et au clavier dans Chromium, à 1440 × 900 puis à 390 × 844 avec toucher, sur des comptes inventés. Captures gardées en local. Les numéros de ligne des fiches valent pour cette version.
 - **Poids** : 1, se voit dans les dix premières minutes ; 2, courant ; 3, rare. C’est une estimation, comme l’ordre ci-dessus.
 - **Lot** : celui qui couvre l’écart. « Transmis » : envoyé à une session en cours. « Après accord » et « externe » renvoient aux deux sections qui suivent les tableaux. « Gardé » : écart voulu.
-- **Contrôle** : deux relectures indépendantes ont comparé les écarts et les fiches avant leur raccourcissement ; leurs constats sont intégrés. Les fiches 22, 23 et 42, écrites ensuite, n’ont pas encore été relues.
+- **Contrôle** : deux relectures indépendantes ont comparé les écarts et les fiches avant leur raccourcissement, une troisième a relu les fiches 22, 23 et 42 ligne à ligne dans le code. Leurs constats sont intégrés ; les fiches corrigées n’ont pas été relues une seconde fois.
 
 ## Relevé par domaine
 
@@ -493,6 +493,7 @@ Rien à acheter. Mais la structure de la base, une règle de sécurité, un droi
 | Droits par personne : télécharger, dupliquer, inviter | Un seul rôle par personne dans la base | Des tableaux qu’on montre sans les laisser copier |
 | Photo, nom affiché, adresse vérifiée (lot 26) | Colonnes nouvelles | Reconnaître les gens |
 | Notification d’ajout à un tableau, préférences par type (lot 26) | La table n’accepte que des commentaires | Savoir qu’on a été invité |
+| Accès général « Toute personne ayant un compte » (lot 22) | L’inscription est libre et l’adresse n’est pas vérifiée : ce niveau ouvre à toute personne qui a le lien | Partager un tableau personnel par un simple lien, comme dans Mural |
 | Personnes extérieures dans un espace de travail (lot 22) | Un rôle nouveau, celui d’invité | Ouvrir un tableau d’équipe à un client par un simple lien |
 | Lien visiteur sans fin (lot 26) | `docs/security/policy.md` | Ne plus renvoyer un lien chaque semaine |
 | Dossiers ; type, description, favori et administrateur d’un salon ; y inviter par adresse (lot 36) | Table et colonnes nouvelles | Ranger beaucoup de tableaux, déléguer un salon |

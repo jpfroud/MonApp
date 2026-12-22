@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
 import { registerByApi, showBoardOptionsGroup } from './support.mjs';
-import { manageOrganization } from './home-support.mjs';
+import { chooseOrganization, manageOrganization } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -74,9 +74,9 @@ test('a scheduled report is loaded on demand and marks itself stale after a live
 
     const administration = await page.context().newPage();
     await administration.goto('/');
-    await manageOrganization(administration, organization.id);
+    await chooseOrganization(administration, organization.id);
     await expect(button(administration.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
-    await administration.getByText('Détection des informations', { exact: true }).click();
+    await manageOrganization(administration, undefined, 'Données et classification');
     const schedule = administration.locator('details.organization-discovery-schedule');
     await schedule.getByText('Analyses planifiées', { exact: true }).click();
     await expect(schedule.getByText('Planification désactivée.', { exact: true })).toBeVisible();

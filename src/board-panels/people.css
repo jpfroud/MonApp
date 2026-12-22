@@ -1,0 +1,50 @@
+/* Volet Personnes */
+.people-panel { display: grid; align-content: start; gap: 14px; }
+.people-panel .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.people-panel__call { width: 100%; }
+.people-panel h3 { margin: 0 0 4px; color: #4c6173; font-size: 12px; font-weight: 700; }
+.people-panel h3 span { margin-inline-start: 4px; color: #6a7d8d; font-weight: 600; font-variant-numeric: tabular-nums; }
+.people-panel ul { display: grid; margin: 0 -8px; padding: 0; list-style: none; }
+.people-panel__alone { display: flex; align-items: center; gap: 8px; color: #566a7b; font-size: 13px; }
+.person { border-radius: 10px; }
+.person:has(.person__card) { background: #f4f7fa; }
+.person__row { display: flex; width: 100%; min-height: 50px; align-items: center; gap: 11px; padding: 6px 8px; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: start; }
+.person__row:hover { background: #edf2f6; }
+.person__avatar { position: relative; display: grid; flex: none; }
+.person__avatar .avatar { width: 32px; height: 32px; }
+.person[data-online='true'] .person__avatar::after { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; background: #1d9a5b; content: ''; }
+.person[data-online='false'] .avatar { filter: grayscale(1); opacity: .72; }
+.person__name { display: grid; min-width: 0; flex: 1; gap: 1px; }
+.person__name strong { overflow-wrap: anywhere; color: #233442; font-size: 14px; font-weight: 650; }
+.person__name small { color: #566a7b; font-size: 12px; }
+.person__star { flex: none; color: #b3740b; }
+.person__chevron { flex: none; color: #6a7d8d; transition: rotate .15s ease; }
+.person__row[aria-expanded='true'] .person__chevron { rotate: 180deg; }
+.person__card { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 10px 12px 51px; }
+.person__card p { flex-basis: 100%; margin: 0; color: #3f5263; font-size: 13px; }
+.people-panel .person__note { color: #7a5310; font-size: 13px; }
+.people-panel > .person__note { margin-top: -6px; }
+.person__card .button { min-height: 34px; padding-inline: 11px; font-size: 13px; }
+
+/* Suivi : bandeaux en bas au centre et cadre de la couleur de la personne suivie */
+.follow-banner { gap: 10px; border-color: transparent; color: #233442; font-size: 13px; border-radius: 12px; padding: 6px 7px 6px 12px; background: #fff; box-shadow: var(--bar-shadow); }
+.follow-banner > .avatar { flex: none; }
+.follow-banner > span { display: grid; gap: 1px; }
+.follow-banner strong { font-weight: 650; }
+.follow-banner small { color: #566a7b; font-size: 12px; }
+.follow-banner[data-held] { flex-wrap: nowrap; padding: 9px 16px 9px 12px; }
+.follow-banner__people { display: flex; flex: none; padding: 0; border: 0; border-radius: 16px; background: transparent; }
+.follow-banner__people .avatar + .avatar { margin-inline-start: -6px; }
+.follow-banner__people .avatar { box-shadow: 0 0 0 2px #fff; }
+.follow-frame { position: absolute; z-index: 2; inset: 0; border: 4px solid var(--follow-color, var(--selection)); pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) { .person__chevron { transition: none; } }
+@media (max-width: 720px) {
+  .follow-banner:not([data-held]) { flex-wrap: wrap; justify-content: center; row-gap: 6px; }
+  .person__row { min-height: 56px; }
+  .person__card .button { min-height: 44px; }
+}
+@media (pointer: coarse) {
+  .person__card .button, .people-panel__call, .people-panel__invite, .follow-banner .button { min-height: 44px; }
+  .follow-banner__people { min-height: 44px; align-items: center; }
+}

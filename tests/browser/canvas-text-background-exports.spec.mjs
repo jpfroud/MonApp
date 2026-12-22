@@ -165,15 +165,15 @@ test('member board, frame and selection exports include only the confirmed text 
     const [downloadedPdf] = await Promise.all([
       page.waitForEvent('download'),
       (async () => {
-        await (await boardAction('Exporter en PDF')).click();
+        await (await boardAction('Exporter les zones en PDF')).click();
         await pendingPdf.wait();
         await changeOutside('#d8d2fc', 'Lilas');
         await pendingPdf.resume();
       })(),
     ]);
-    const boardPdf = firstPdfRaster(await readFile(await downloadedPdf.path()));
+    const zonesPdf = firstPdfRaster(await readFile(await downloadedPdf.path()));
     const framePdf = firstPdfRaster(await download(page, button(properties, 'Exporter les zones sélectionnées en PDF')));
-    for (const pdf of [boardPdf, framePdf]) {
+    for (const pdf of [zonesPdf, framePdf]) {
       expect(await paintedColors(page, pdf, 'jpeg')).toEqual([true, false, false]);
     }
 
