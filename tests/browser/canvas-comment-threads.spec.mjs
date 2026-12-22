@@ -318,6 +318,29 @@ test('le mode privé retire les repères, ferme la carte ouverte et garde sa ré
   } finally { await context.close(); }
 });
 
+test('dans un volet déjà long, le commentaire envoyé vient à l’écran, même quand un autre fil y est ouvert', async ({ page }) => {
+  const { comments, post, open } = await workshop(page);
+  const threads = [];
+  for (let index = 0; index < 9; index++) threads.push(await post(page, { text: `Sujet ${index + 1}`, position: { x: -300 + index * 60, y: 200 } }));
+  await open(page);
+  await button(page, 'Commentaires').click();
+  const first = panel(page).locator(`[data-thread-id="${threads[0].id}"]`);
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await expect(message(panel(page), 'Sujet 9')).not.toBeInViewport();
+  await field(panel(page)).fill('Un sujet de plus');
+  await field(panel(page)).press('Enter');
+  await expect(message(panel(page), 'Un sujet de plus')).toBeInViewport({ ratio: 1 });
+  await expect(field(panel(page))).toBeFocused();
+
+  await button(panel(page), 'Fil suivant').click();
+  await expect(answer(first)).toBeInViewport({ ratio: 1 });
+  await field(panel(page)).fill('Et un dernier');
+  await field(panel(page)).press('Enter');
+  await expect(message(panel(page), 'Et un dernier')).toBeInViewport({ ratio: 1 });
+  await expect(answer(first)).toBeVisible();
+  expect(await comments()).toHaveLength(11);
+});
+
 test('pendant le mode privé, un commentaire du volet ne dit pas où la personne regarde', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
   try {
