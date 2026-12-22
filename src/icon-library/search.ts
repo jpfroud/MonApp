@@ -64,7 +64,8 @@ function buildIndex() {
     const word = plain(accented);
     return { word, key: singular(word), accented: singular(accented), owners };
   });
-  return { rows, spelled: (word: string) => index.has(word) };
+  const keys = new Set(rows.map(({ key }) => key));
+  return { rows, spelled: (word: string) => keys.has(singular(plain(word))) };
 }
 
 let index: ReturnType<typeof buildIndex> | undefined;

@@ -191,7 +191,7 @@ test('les synonymes, l’anglais et plusieurs mots se combinent, les meilleurs r
 });
 
 test('un mot composé se trouve avec, sans ou à la place du trait d’union, et les mots anglais d’atelier aussi', () => {
-  const firsts = { 'post-it postit': 'Note', 'week-end weekend': 'Palmier', 'plug-in plugin': 'Pièce de puzzle', 'start-up startup': 'Fusée',
+  const firsts = { 'post-it post-its postit': 'Note', 'week-end weekend': 'Palmier', 'plug-in plug-ins plugin': 'Pièce de puzzle', 'start-up start-ups startup': 'Fusée',
     'micro-ondes microondes': 'Four à micro-ondes', 'porte-monnaie portemonnaie': 'Portefeuille', 'to-do todo': 'Liste', 'login log-in': 'Connexion',
     'smiley émoji': 'Sourire', 'rdv': 'Calendrier', 'back-up backup': 'Sauvegarde de base de données', 'check-up checkup': 'Fiche de bilan médical',
     'feed-back feedback': 'Bulle' };
