@@ -155,6 +155,7 @@ test('the paste window drives by keyboard, keeps the board shortcuts out and clo
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await snapshot(page, id)).objects.map(note => note.text)).toEqual(lines.split('\n'));
   await expect(canvas).toBeFocused();
+  await undoReady(page);
   await canvas.press('ControlOrMeta+z');
   await expect.poll(async () => (await snapshot(page, id)).objects).toEqual([]);
 });
