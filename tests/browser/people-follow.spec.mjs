@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
@@ -8,6 +9,11 @@ const status = (view, text) => view.getByRole('status').filter({ hasText: text }
 const zoom = view => view.locator('.zoom-percent');
 
 test.use({ screenshot: 'off' });
+
+async function expectAccessible(view) {
+  const { violations } = await new AxeBuilder({ page: view }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) }))).toEqual([]);
+}
 
 /** Un tableau d’« Anne Pilote » ouvert par chaque personne invitée dans son propre contexte. */
 async function openTogether({ page, browser, baseURL }, guests, options = {}) {
@@ -42,7 +48,7 @@ async function chooseOwn(view, name, item, role = 'menuitem') {
   await expect(ownMenu(view)).toHaveCount(0);
 }
 
-test('le volet Personnes montre qui est là, le rôle de chacun et laisse le tableau utilisable', async ({ page, browser, baseURL }) => {
+test('le volet Personnes montre qui est là, le rôle de chacun et laisse le tableau utilisable', async ({ page, browser, baseURL, browserName }) => {
   const room = await openTogether({ page, browser, baseURL }, [['Émile Relecteur', 'editor'], ['Zoé Absente', 'commenter']]);
   try {
     const [emile] = room.views;
@@ -69,6 +75,7 @@ test('le volet Personnes montre qui est là, le rôle de chacun et laisse le tab
     await expect(online.getByRole('button', { name: /Émile Relecteur/u })).toContainText('vous suivez sa vue');
     await expect(status(emile, 'Anne Pilote suit votre vue')).toBeVisible();
     await expect(button(emile, 'Prendre la main'), 'guider reste réservé à la personne qui anime').toHaveCount(0);
+    if (browserName === 'chromium') await expectAccessible(page);
     await button(online, 'Arrêter de suivre').click();
     await expect(status(emile, 'suit votre vue')).toHaveCount(0);
 
@@ -83,7 +90,7 @@ test('le volet Personnes montre qui est là, le rôle de chacun et laisse le tab
   } finally { await room.close(); }
 });
 
-test('proposer, rassembler, prendre la main puis libérer', async ({ page, browser, baseURL }) => {
+test('proposer, rassembler, prendre la main puis libérer', async ({ page, browser, baseURL, browserName }) => {
   const room = await openTogether({ page, browser, baseURL }, [['Émile Relecteur', 'editor'], ['Lila Lectrice', 'viewer']]);
   try {
     const [emile, lila] = room.views;
@@ -111,6 +118,7 @@ test('proposer, rassembler, prendre la main puis libérer', async ({ page, brows
 
     await button(page, 'Prendre la main').click();
     for (const view of [emile, lila]) await expect(status(view, 'Anne Pilote guide votre vue')).toBeVisible();
+    if (browserName === 'chromium') for (const view of [page, lila]) await expectAccessible(view);
     const seen = await lila.evaluateHandle(() => {
       const label = document.querySelector('.zoom-percent');
       const values = [label.textContent];

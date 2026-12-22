@@ -6,6 +6,7 @@ const listedFollowers = 50;
 const holdPingInterval = 5_000;
 const holdSilence = 20_000;
 const cursorPolicyGrace = 30_000;
+const byName = (first, second) => first.name.localeCompare(second.name, 'fr') || first.id.localeCompare(second.id);
 
 // Rassembler, retenir la vue du groupe, masquer les curseurs.
 export const canAnimate = role => role === 'owner';
@@ -84,7 +85,7 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       people.set(id, { id, name, color: follower.presence.color });
     }
     const hold = activeHold(room);
-    const message = JSON.stringify({ type: 'followers', count: people.size, people: [...people.values()].slice(0, listedFollowers),
+    const message = JSON.stringify({ type: 'followers', count: people.size, people: [...people.values()].sort(byName).slice(0, listedFollowers),
       hold: Boolean(hold && userOf(hold.client).id === userId) });
     for (const tab of room.clientsByUser.get(userId) ?? []) if (tab.followControls) send(tab, message);
   }
