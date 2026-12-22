@@ -132,7 +132,7 @@
   .text-format__fonts { grid-template-columns: repeat(3, auto); }
   .text-format__font { min-width: 0; }
   /* Style et listes sur une ligne : les encres restent visibles au-dessus de la note. */
-  .text-format { display: flex; width: 300px; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: space-between; }
+  .text-format { display: flex; width: 300px; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: space-between; padding-block: 6px; }
   .text-format > :not(.text-format__marks) { flex: 1 0 100%; }
   .text-format > .text-format__marks { flex: 0 0 auto; }
   .text-format > * + * { margin-block-start: 4px; padding-block-start: 4px; }

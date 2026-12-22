@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
+import { showHome } from './home-support.mjs';
 
 async function register(page, name) {
   const email = `${randomUUID()}@example.test`;
@@ -52,31 +53,37 @@ test('board favorites persist and stay private to each account', async ({ page, 
     await page.locator('.home-mark').click();
 
     const favorite = (library, name) => library.getByRole('button', { name: `Favori « ${name} »`, exact: true });
+    // « Favoris » est une page de l’accueil : elle annonce la page ouverte et le nombre de tableaux gardés.
     const filter = library => library.getByRole('button', { name: 'Favoris', exact: true });
+    const showFavorites = async library => {
+      await showHome(library, 'Favoris');
+      await expect(filter(library)).toHaveAttribute('aria-current', 'page');
+    };
     const ownerStar = favorite(page, sharedName);
     await expect(ownerStar).toHaveAttribute('aria-pressed', 'false');
     await ownerStar.click();
     await expect(ownerStar).toHaveAttribute('aria-pressed', 'true');
     await expect(favorite(page, otherName)).toBeVisible();
-    await filter(page).click();
-    await expect(filter(page)).toHaveAttribute('aria-pressed', 'true');
+    await showFavorites(page);
     await expect(ownerStar).toBeVisible();
     await expect(favorite(page, otherName)).toHaveCount(0);
 
     await page.reload();
     await expect(ownerStar).toHaveAttribute('aria-pressed', 'true');
-    await filter(page).click();
+    await showFavorites(page);
     await reader.reload();
     const readerStar = favorite(reader, sharedName);
     await expect(readerStar).toHaveAttribute('aria-pressed', 'false');
     await readerStar.click();
     await expect(readerStar).toHaveAttribute('aria-pressed', 'true');
-    await filter(reader).click();
+    await showFavorites(reader);
+    await expect(readerStar).toHaveAttribute('aria-pressed', 'true');
 
     await ownerStar.click();
-    await expect(page.getByText('Vous n’avez aucun tableau favori.', { exact: true })).toBeVisible();
+    await expect(ownerStar).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Aucun favori pour l’instant', exact: true })).toBeVisible();
     await reader.reload();
-    await filter(reader).click();
+    await showFavorites(reader);
     await expect(readerStar).toHaveAttribute('aria-pressed', 'true');
   } finally {
     await readerContext.close();

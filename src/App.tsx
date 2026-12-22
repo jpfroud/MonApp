@@ -6957,6 +6957,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (existing.length !== selectedIds.length) onSelection(existing);
   }, [objects, mindMapView.hidden, selectedIds, onSelection, sync]);
 
+  const focusBoardSurface = useCallback(() => {
+    canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
+  }, []);
+
   const selectAndCenter = useCallback((id: string, destination?: Panel | { frame?: BoardObject },
     propertyFocusFrom?: Element | null, animate = true) => {
     const object = getProjectedObject(sync, id);
@@ -6984,11 +6988,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revealMindMapObject(object);
     resumeNavigation();
     setSelectedIds([id]);
-    // Sur un petit écran le volet couvre le tableau : il laisse la place à l’objet montré.
-    setPanel(current => typeof destination === 'string' ? destination : isCompactBoard() ? null : current);
+    // Sur un petit écran le volet couvre le tableau : il laisse la place à l’objet montré, et le clavier au canevas.
+    const closing = typeof destination !== 'string' && isCompactBoard();
+    if (closing && document.activeElement?.closest('.side-panel')) focusBoardSurface();
+    setPanel(current => typeof destination === 'string' ? destination : closing ? null : current);
     setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1, propertyFocusFrom, animate }));
     return true;
-  }, [resumeNavigation, revealMindMapObject, sync]);
+  }, [focusBoardSurface, resumeNavigation, revealMindMapObject, sync]);
 
   useEffect(() => {
     if (!recoveredObject || revision < recoveredObject.revision) return;
@@ -7013,10 +7019,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     resumeNavigation();
     setCameraCommand(current => ({ action: 'center', bounds: { x: point.x, y: point.y, w: 0, h: 0 }, token: (current?.token ?? 0) + 1 }));
   }, [resumeNavigation]);
-
-  const focusBoardSurface = useCallback(() => {
-    canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
-  }, []);
 
   const boardSurface = useCallback(() => canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]') ?? null, []);
   const placePrivateNote = useCallback((object: BoardObject) => {
