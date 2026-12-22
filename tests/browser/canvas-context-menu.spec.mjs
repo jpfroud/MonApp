@@ -800,10 +800,11 @@ test('adding a heading from the background menu opens native text at the pointer
     await action(boardActions(page), 'Ajouter un titre').click();
     const editor = page.getByTestId('canvas-text-editor');
     await expect(editor).toBeFocused();
-    await editor.fill('Préparer la revue');
+    // Une seule ligne quelle que soit la police : deux lignes ajusteraient la hauteur dans une seconde écriture.
+    await editor.fill('Revue');
     await editor.press('Control+Enter');
     await expect.poll(async () => (await snapshot(page, boardId)).objects)
-      .toMatchObject([{ type: 'text', text: 'Préparer la revue', fontSize: 30, fontWeight: 'bold' }]);
+      .toMatchObject([{ type: 'text', text: 'Revue', fontSize: 30, fontWeight: 'bold' }]);
     const [title] = (await snapshot(page, boardId)).objects;
     expect(Math.abs(title.x - point.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(title.y - point.y)).toBeLessThanOrEqual(1);
@@ -1122,7 +1123,7 @@ test('a reader exports only the selected scene in PNG and SVG from the context m
     const scene = [
       { id: randomUUID(), type: 'sticky', text: 'AtlasVert', x: -250, y: -70, w: 175, h: 140 },
       frame,
-      { id: randomUUID(), type: 'rect', text: 'DansLeCadre', x: 42, y: -28, w: 135, h: 66, frameParentId: frame.id },
+      { id: randomUUID(), type: 'rect', text: 'DansLeCadre', x: 20, y: -28, w: 170, h: 66, frameParentId: frame.id },
       { id: randomUUID(), type: 'sticky', text: 'TémoinTransparent', x: 49, y: -17, w: 55, h: 40, opacity: 0, frameParentId: frame.id },
       { id: randomUUID(), type: 'sticky', text: 'TémoinHorsLimites', x: 950, y: -8, w: 100, h: 88, frameParentId: frame.id },
       { id: randomUUID(), type: 'sticky', text: 'TémoinEnDehors', x: 280, y: 170, w: 180, h: 130 },
