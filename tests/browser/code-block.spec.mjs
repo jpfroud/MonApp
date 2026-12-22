@@ -43,8 +43,8 @@ test('a code block preserves literal source through keyboard edits, undo and por
     await openBoard(page, boardId);
     const canvas = page.getByTestId('board-canvas');
     await canvas.press('Control+k');
-    const palette = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill('Bloc de code');
+    const palette = page.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill('Bloc de code');
     await button(palette, 'Bloc de code').click();
     const area = await canvas.boundingBox();
     expect(area).toBeTruthy();

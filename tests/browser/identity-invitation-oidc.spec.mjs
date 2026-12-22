@@ -397,8 +397,8 @@ test('protected organization and board invitations resume once through real loop
     await test.step('the existing grid editor saves and reads a view with the real scoped key endpoint', async () => {
       const canvas = boardPage.getByTestId('board-canvas');
       await canvas.press('Control+k');
-      const palette = boardPage.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-      await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill('Grille');
+      const palette = boardPage.getByRole('dialog', { name: 'Actions', exact: true });
+      await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill('Grille');
       await palette.getByRole('button', { name: 'Grille', exact: true }).click();
       await canvas.click({ position: { x: 290, y: 170 } });
       let tableId;

@@ -108,8 +108,8 @@ test('style copied from Properties and applied by shortcut uses one live batch t
     await expect(panel.getByText('2 objets', { exact: true })).toBeVisible();
     await expect(button(panel, 'Appliquer le style')).toBeEnabled();
     await openCommandPalette(editor);
-    const palette = editor.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill('Appliquer le style');
+    const palette = editor.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill('Appliquer le style');
     await expect(button(palette, 'Appliquer le style')).toBeVisible();
     await button(palette, 'Fermer').click();
     await canvas(editor).press('ControlOrMeta+Alt+v');

@@ -67,7 +67,7 @@ test('the command palette stays clickable with the board outline open', async ({
   await open(page, (await imported.json()).board.id);
   await expect(page.getByRole('complementary', { name: 'Rechercher', exact: true })).toBeVisible();
   await openCommandPalette(page);
-  await expect(page.getByRole('dialog', { name: 'Palette de commandes', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Actions', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   const zoom = page.getByRole('button', { name: /^Niveau de zoom/u });
   const originalZoom = Number.parseInt(await zoom.innerText(), 10);
@@ -124,7 +124,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
     await expect(button(editor, 'Gomme (E)')).toBeVisible();
     await openCommandPalette(editor);
-    const palette = editor.getByRole('dialog', { name: 'Palette de commandes', exact: true });
+    const palette = editor.getByRole('dialog', { name: 'Actions', exact: true });
     await expect(button(palette, 'Gomme')).toBeVisible();
     await expect(button(palette, 'Crayon')).toHaveCount(0);
     await expect(button(palette, 'Surligneur')).toHaveCount(0);
@@ -219,7 +219,7 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     expect((await scene()).revision).toBe(before.revision);
     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
     await openCommandPalette(editor);
-    const palette = editor.getByRole('dialog', { name: 'Palette de commandes', exact: true });
+    const palette = editor.getByRole('dialog', { name: 'Actions', exact: true });
     for (const name of ['Rectangle', 'Ellipse', 'Connecteur', 'Ligne', 'Flèche', 'Composants de maquette', 'Créer une carte mentale']) {
       await expect(button(palette, name)).toHaveCount(0);
     }

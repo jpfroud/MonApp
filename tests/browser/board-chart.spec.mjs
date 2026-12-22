@@ -52,8 +52,8 @@ test('a placed chart shares signed values with a reader and preserves safe porta
 
     const canvas = page.getByTestId('board-canvas');
     await canvas.press('Control+k');
-    const palette = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill('Graphique');
+    const palette = page.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill('Graphique');
     await button(palette, 'Graphique').click();
     const area = await canvas.boundingBox();
     expect(area).toBeTruthy();

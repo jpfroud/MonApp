@@ -106,7 +106,7 @@ async function downloadMermaid(view, fromPalette = false) {
   let activate = () => button(view, exportLabel).press('Enter');
   if (fromPalette) {
     await openCommandPalette(view);
-    const search = view.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
+    const search = view.getByRole('searchbox', { name: 'Rechercher une action', exact: true });
     await search.fill(exportLabel);
     activate = () => search.press('Enter');
   } else {
@@ -329,9 +329,9 @@ test('a live replication restriction removes mindmap export from the reader but 
     await reader.keyboard.press('Escape');
     await expect(reader.locator('#board-options-panel')).toHaveCount(0);
     await openCommandPalette(reader);
-    const search = reader.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
+    const search = reader.getByRole('searchbox', { name: 'Rechercher une action', exact: true });
     await search.fill(exportLabel);
-    await expect(reader.getByText('Aucune commande correspondante.', { exact: true })).toBeVisible();
+    await expect(reader.getByText('Aucune action correspondante.', { exact: true })).toBeVisible();
     await search.press('Enter');
     expect(downloads).toHaveLength(1);
     expect(await downloadMermaid(page)).toBe(visible);

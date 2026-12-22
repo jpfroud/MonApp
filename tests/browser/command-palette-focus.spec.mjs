@@ -10,8 +10,8 @@ test('keyboard shortcuts focus the command search and Escape restores the opener
   await page.goto('/?board=' + boardId);
   await expect(page.locator('#connection-status')).toContainText('En direct');
 
-  const palette = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-  const search = palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
+  const palette = page.getByRole('dialog', { name: 'Actions', exact: true });
+  const search = palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true });
   const shortcuts = [
     { key: 'Control+k', opener: page.getByTestId('board-canvas') },
     { key: 'Meta+k', opener: button(page, 'Sélection (V)') },

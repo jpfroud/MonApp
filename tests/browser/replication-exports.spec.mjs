@@ -15,8 +15,8 @@ const jpegCommand = 'Exporter la zone en JPEG';
 const exportNotice = 'La classification réserve les exports au propriétaire du tableau.';
 const copyNotice = 'La classification réserve la copie du contenu au propriétaire du tableau.';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
-const palette = view => view.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-const query = dialog => dialog.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
+const palette = view => view.getByRole('dialog', { name: 'Actions', exact: true });
+const query = dialog => dialog.getByRole('searchbox', { name: 'Rechercher une action', exact: true });
 
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
@@ -122,7 +122,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     await openCommandPalette(editor);
     const editorPalette = palette(editor);
     await query(editorPalette).fill('Exporter');
-    await expect(editorPalette.getByText('Aucune commande correspondante.', { exact: true })).toBeVisible();
+    await expect(editorPalette.getByText('Aucune action correspondante.', { exact: true })).toBeVisible();
     await expect(editorPalette.getByRole('button', { name: /^Exporter\b/u })).toHaveCount(0);
     await button(editorPalette, 'Fermer').click();
 

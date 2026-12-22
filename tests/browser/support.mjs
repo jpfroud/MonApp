@@ -106,7 +106,7 @@ export async function openBoardSearch(view, input = 'click') {
 }
 
 export async function openCommandPalette(view) {
-  const palette = view.getByRole('dialog', { name: 'Palette de commandes', exact: true });
+  const palette = view.getByRole('dialog', { name: 'Actions', exact: true });
   const actions = view.getByRole('button', { name: 'Actions (Ctrl+/)', exact: true });
   if (await actions.isVisible()) await actions.click();
   else {

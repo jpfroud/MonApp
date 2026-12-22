@@ -398,12 +398,12 @@ test('Shift constrains a standalone line or arrow without moving its starting po
   const boardId = await makeBoard(page, 'Angles des lignes');
   const { canvas, view } = await openBoard(page, boardId);
   const before = await snapshot(page, boardId);
-  const palette = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
+  const palette = page.getByRole('dialog', { name: 'Actions', exact: true });
   const start = { x: -180, y: -108 };
   const end = { x: -58, y: -84 };
   async function draw(label, from, to, modifier) {
     await canvas.press('Control+k');
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(label);
+    await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill(label);
     await palette.getByRole('button', { name: label, exact: true }).click();
     const board = await canvas.boundingBox();
     const a = await positionAt(canvas, view(), from);

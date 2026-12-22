@@ -94,8 +94,8 @@ test('eraser removes touched pen and highlighter strokes with one undo and leave
   await expect(search).toHaveCount(0);
 
   await openCommandPalette(page);
-  const palette = page.getByRole('dialog', { name: 'Palette de commandes' });
-  await palette.getByRole('searchbox', { name: 'Rechercher une commande' }).fill('gomme');
+  const palette = page.getByRole('dialog', { name: 'Actions' });
+  await palette.getByRole('searchbox', { name: 'Rechercher une action' }).fill('gomme');
   await palette.getByRole('button', { name: 'Gomme', exact: true }).click();
   await expect(eraser).toHaveAttribute('aria-pressed', 'true');
   await dragAcrossStrokes();

@@ -43,8 +43,8 @@ for (const viewport of [{ width: 350, height: 640 }, { width: 390, height: 844 }
     await button(page, 'Sélection (V)').focus();
     await page.keyboard.press('Control+k');
 
-    const palette = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    const search = palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
+    const palette = page.getByRole('dialog', { name: 'Actions', exact: true });
+    const search = palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true });
     await search.focus();
     await search.fill('Rechercher un objet');
     await page.keyboard.press('Enter');

@@ -101,8 +101,8 @@ test('a duplicate page title still selects one native Draw.io scene with atomic 
     await expect(button(reader, label)).toHaveCount(0);
 
     await page.getByTestId('board-canvas').press('Control+k');
-    const palette = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill('Draw.io');
+    const palette = page.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill('Draw.io');
     await button(palette, label).click();
     await expect(fileInput(page)).toBeFocused();
     await fileInput(page).setInputFiles(sourceFile(twoPages));

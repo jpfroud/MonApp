@@ -39,8 +39,8 @@ async function selectNotes(page) {
 
 async function command(page) {
   await openCommandPalette(page);
-  const dialog = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-  await dialog.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(label);
+  const dialog = page.getByRole('dialog', { name: 'Actions', exact: true });
+  await dialog.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill(label);
   return button(dialog, label);
 }
 
