@@ -81,9 +81,8 @@ test('object actions put editing first and group or ungroup in one reversible st
     }
     const before = await snapshot(page, boardId);
     await rightAt(canvas, view(), notePoint);
-    // « Ajouter à » n’offrirait que le plan de présentation, qui appartient à l’animation.
     await expect(items).toHaveText(['Informations', 'Copier le lien', 'Ajouter du contenu', 'Organiser', 'Verrouiller', 'Modifier le texte',
-      'Passer au croquis', 'Dupliquer', 'Copier', 'Télécharger', 'Vider le contenu', 'Supprimer']);
+      'Passer au croquis', 'Dupliquer', 'Copier', 'Télécharger', 'Ajouter à', 'Vider le contenu', 'Supprimer']);
     await expect(items.first()).toBeFocused();
     await editor.keyboard.press('ArrowDown');
     await expect(action(menu, 'Copier le lien')).toBeFocused();

@@ -109,11 +109,12 @@ Les déclencheurs `board_workshop_tools_guard` et `board_workshop_shape_tools_gu
 
 ### 3. Une case par outil
 
-Dix cases, dans l’ordre de la barre : post-it, texte, formes et connecteurs, icônes, images, cartes mentales, tableaux et zones, dessin, autres contenus (carte, document, code, graphique), importer.
+Onze cases, dans l’ordre de la barre : post-it, texte, formes et connecteurs, icônes, images, cartes mentales, tableaux et zones, dessin, autres contenus (carte, document, code, graphique), bibliothèque de contenu, importer.
 
 - Le refus se fait à l’unique point d’écriture des objets (`writeOperation`), donc aussi pour les lots, les zones en grille et les conversions. Une conversion vers un type masqué est une création. Les écritures des visiteurs et les post-it privés passent par d’autres chemins : même contrôle, ajouté sur chacun.
 - **Permis malgré tout** : remettre un objet supprimé ; doubler un objet présent ou supprimé depuis moins de trente minutes (comme dans Mural) ; révéler une manche privée. Dans les deux premiers cas, le serveur relit l’objet d’origine et exige le même outil et, pour une image ou une vidéo, le même fichier. La page nomme cet objet dans l’identifiant de la commande, `copy:<objet>:<uuid>` : une seule lecture par copie, quelle que soit la taille du tableau.
 - **Copie liée** : elle suit l’outil de son original, pas celui de l’étiquette qui la porte.
+- **Bibliothèque de contenu** (lot 19) : sa case retire la pose, et chaque objet posé suit aussi la case de son propre outil. Garder un contenu n’ajoute rien au tableau : cela reste permis. Annuler une pose, ou la rétablir, ne demande aucun outil.
 - **Importer** : le serveur refuse l’envoi de fichiers, la pose de leurs pages et les vidéos ; les pages d’un fichier ne dépendent que de cette case. Un fichier lu dans le navigateur (CSV, Excel, Word, Mermaid, Draw.io) donne des objets ordinaires : ils sont refusés si leur propre outil est masqué, sinon le serveur ne peut pas les distinguer d’objets posés à la main.
 - **Refus** : l’interface donne la raison et rend le texte d’un post-it refusé.
 - Un jeton d’API écrit au nom du propriétaire : il n’est pas limité.
@@ -189,7 +190,8 @@ Deux sont acceptés, avec leur raison dans les décisions : la zone écartée pu
 | Un croquis dans un post-it suit la case « Dessiner » ; les composants de maquette suivent « Formes et connecteurs » | les rattacher à « Post-it » et « Autres contenus » | c’est le même geste et le même objet que l’outil retiré | `creationTools` dans `server/participant-tools.mjs`, `wireframeChoices` dans `src/App.tsx` |
 | Annuler une conversion et doubler une grille restent permis quand leur outil est retiré | les refuser comme une création | le serveur vérifie lui-même la preuve de l’opération d’origine ; rien de nouveau n’entre | retirer `verifiedRepeat` dans `server/store.mjs` |
 | Copie à l’identique permise pour un outil masqué | tout refuser | c’est ce que fait Mural ; la copie n’ajoute aucun contenu nouveau | retirer l’exception dans `server/workshop-tools.mjs` |
-| Dix cases au lieu des sept demandées par la fiche | garder « formes et cartes mentales » et « images et icônes » ensemble | « une case par outil », comme dans Mural | regrouper les cases dans `ToolsCard` |
+| Onze cases au lieu des sept demandées par la fiche | garder « formes et cartes mentales » et « images et icônes » ensemble | « une case par outil », comme dans Mural | regrouper les cases dans `ToolsCard` |
+| La bibliothèque de contenu a sa case ; garder un contenu reste permis quand elle est retirée | la rattacher à « Importer » ; fermer aussi l’enregistrement | c’est un outil de la barre, et l’enregistrement n’écrit rien sur le tableau | retirer `library` de `participantTools` et le contrôle de `server/scene-placement.mjs` |
 | Copie déclarée par l’identifiant de la commande | un champ nouveau dans le protocole ; chercher un objet identique | passe par la file hors ligne, les lots et un serveur ancien sans rien changer | retirer `copyOperationId` : les copies d’un outil masqué redeviennent refusées |
 | Le texte et le style d’une copie peuvent changer aussitôt | figer la copie | un participant modifie déjà tout objet présent ; copier un post-it puis l’écrire est donc possible malgré la case, comme dans Mural | exiger un contenu identique dans `repeatsObject` |
 | Le propriétaire peut fermer les groupes ouverts par un animateur | attendre qu’il les ferme | il reste responsable du tableau | retirer `closesForOwner` dans `server/breakout-frames.mjs` |
@@ -214,7 +216,7 @@ Deux sont acceptés, avec leur raison dans les décisions : la zone écartée pu
 
 - **Quitter un tableau** : « Quitter le tableau », dans le menu ⋮ de l’accueil et en bas du menu du titre. La confirmation dit ce qui est effacé et ce qui reste. Propriétaire, ou accès reçu par un salon ou un groupe : la raison du refus est expliquée.
 - **Plusieurs animateurs** : le propriétaire coche « Peut animer » depuis l’avatar, « Personnes » ou « Partager ». Une étoile signale qui anime. Le rôle s’ouvre et se ferme en direct, sans recharger la page. Cela lève l’écart « Animation » du lot 06 : un animateur lance et supprime aussi un vote.
-- **Une case par outil** : « Animer › Outils des participants », dix cases dans l’ordre de la barre. Un outil retiré quitte la barre, les menus, les raccourcis et les choix de collage. Le serveur refuse le reste ; un texte déjà écrit est rendu à son auteur. Dupliquer un objet présent reste possible, comme dans Mural.
+- **Une case par outil** : « Animer › Outils des participants », onze cases dans l’ordre de la barre, bibliothèque de contenu comprise. Un outil retiré quitte la barre, les menus, les raccourcis et les choix de collage. Le serveur refuse le reste ; un texte déjà écrit est rendu à son auteur. Dupliquer un objet présent reste possible, comme dans Mural.
 - **Son commun** : « Le même pour tout le monde », choisi dans la carte du minuteur, qui s’entend aussi chez les visiteurs. Chacun peut « Couper le son sur cet appareil ». La carte et l’horloge du haut changent de seconde ensemble.
 - **Menu « Animer »** : il n’apparaît que chez qui anime. Les autres trouvent les résultats, la question à choix et les activités dans le menu du titre, sous « Atelier ».
 
@@ -229,13 +231,13 @@ Deux sont acceptés, avec leur raison dans les décisions : la zone écartée pu
 | Bascule et retour, versions exactes `856a63a` et `6f90e49d` | 2 essais sur 2 avec chacune, rejoués après fusion |
 | Parcours du lot, 20 fichiers, trois moteurs | Chromium : 92 réussis. Firefox : 87 réussis, 5 ignorés. WebKit : 87 réussis, 5 ignorés. Aucun échec. Les 5 ignorés l’étaient avant ce lot : micro synthétique et deux doigts natifs n’existent que sous Chromium |
 | Parcours voisins sous Chromium | @@VOISINS@@ |
-| Toute la suite navigateur sous Chromium, avant les deux dernières fusions | 375 fichiers : 1 320 réussis, 16 échecs, 4 ignorés. 5 échecs venaient de la nouvelle règle et sont adaptés ; les 11 autres échouaient de la même façon sur la branche commune sans ce lot |
+| Toute la suite navigateur sous Chromium, avant les six dernières fusions | 375 fichiers : 1 320 réussis, 16 échecs, 4 ignorés. 5 échecs venaient de la nouvelle règle et sont adaptés ; les 11 autres échouaient de la même façon sur la branche commune sans ce lot, qui les a réparés depuis |
 | Écrans regardés à 1440 et 390 px | menu « Animer », menu du titre et « Atelier », « Personnes », outils retirés, texte rendu, collage, minuteur réglé et lancé, « Quitter le tableau » |
-| Essais nouveaux | 41 sur le serveur et les règles ; 11 parcours, dont sept avec trois personnes, chacune dans son navigateur (six à 1440 px, un à 390 px) |
+| Essais nouveaux | 43 sur le serveur et les règles ; 12 parcours, dont sept avec trois personnes, chacune dans son navigateur (six à 1440 px, un à 390 px) |
 
 La suite navigateur complète sous Firefox et WebKit reste à la CI.
 
-**Fichiers d’autres lots touchés au minimum** : suivi et « Personnes » (08), ordre des zones et présentation commune (09), visiteur (11), journal (15), collage (16), et leurs essais.
+**Fichiers d’autres lots touchés au minimum** : suivi et « Personnes » (08), ordre des zones et présentation commune (09), visiteur (11), journal (15), collage (16), pose d’un contenu (19), panneau des raccourcis et guide de démarrage, et leurs essais.
 
 **Écarts qui restent**
 
