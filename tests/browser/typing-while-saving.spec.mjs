@@ -121,7 +121,7 @@ test('passer dans un autre champ pendant l’enregistrement : l’objet choisi n
   await page.mouse.click(...at(140, 64));
   await saving();
   await page.keyboard.type('note');
-  const search = (await openBoardSearch(page)).getByRole('searchbox');
+  const search = (await openBoardSearch(page)).getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
   await search.focus();
   await expect(search).toBeFocused();
   await page.keyboard.type('mot');
