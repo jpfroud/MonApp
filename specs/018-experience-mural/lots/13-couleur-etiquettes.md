@@ -58,7 +58,16 @@ Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/b
 - **Voir** : la même puce de couleur sur le post-it, dans la liste, l’accueil, les versions et leur publication sur un site, le prototype, la consultation d’un diagramme, chez un visiteur, et dans les exports PNG, SVG, PDF et PowerPoint en images. L’archive et la copie d’un tableau gardent les couleurs.
 - **Limites de Mural atteintes ensemble** : 20 étiquettes par post-it, 25 caractères, 200 par tableau.
 
-@@CONTROLES@@
+**Contrôles réellement passés**, le 22 décembre 2026, branche commune fusionnée à `f71e6d64` :
+
+- Types et construction. Suite produit : 2 029 tests, 1 971 réussis, aucun échec, 58 ignorés faute d’anciens paquets.
+- Vraie version précédente (`42681b1f`), dans les deux sens : aller, retour, opération renvoyée, brouillon relu, archive. Ce test se lance à la main avec `MONAPP_BOARD_TAGS_PREVIOUS=<ancienne version>/server/index.mjs` ; la CI n’a pas cette version et l’ignore.
+- Navigateur, Chromium : 45 fichiers, 230 parcours réussis. Un échec, `prototype.spec.mjs:373`, réussi 24 fois sur 24 ensuite ; il échoue aussi une fois sur 24 dans le code d’avant ce lot. « Chargement de l’écran… » y reste affiché après « Recommencer » : à reprendre avec le prototype.
+- Nouveaux parcours, tous en échec avant leur correction : brouillon hors connexion, retour à la version précédente, refus d’un nom, clics rapides sur plusieurs post-it, double-clic sur Enregistrer, couleurs du diagramme et du prototype.
+- Écrans regardés à 1440 et 390 px. Dessin de 1 000 post-it à trois étiquettes en couleur : 1 à 2 ms de plus par image.
+- **Non rejoués ici : Firefox et WebKit.** Cet environnement n’autorise pas leur installation ; la CI les joue après le push.
+
+**Contre-lecture** (`enterprise-reviewer`). Le plan, avant le code : un point bloquant et six importants, tous traités. Le code : aucun point bloquant, trois importants et quatre mineurs, tous traités ; la relecture de ces corrections est en cours.
 
 ## Décisions prises en autonomie
 
