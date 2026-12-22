@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Accessibility, Archive, Bell, Boxes, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
   MousePointer2, Network, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
-  LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye } from 'lucide-react';
+  LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, ListCollapse, ListPlus, ListTree } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
 import ColorControl from './object-bar/ColorControl';
@@ -15401,6 +15401,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     </>;
   }
 
+  function branchControls(node: MindMapNode) {
+    const busy = sync.pendingByObject.has(node.id);
+    return <BarGroup>
+      {workshopShapesAllowed && <BarAction label="Ajouter un nœud enfant" icon={<GitBranchPlus size={17} aria-hidden="true"/>} endsText busy={busy}
+        run={() => { addMindMapBranch(node.id, 'child'); }}/>}
+      {workshopShapesAllowed && node.mindMapParentId !== null && <BarAction label="Ajouter un nœud voisin" icon={<ListPlus size={17} aria-hidden="true"/>} endsText busy={busy}
+        run={() => { addMindMapBranch(node.id, 'sibling'); }}/>}
+      {mindMapBranchSize > 0 && <BarAction label={mindMapBranchCollapsed ? `Afficher les nœuds enfants (${mindMapBranchSize})` : 'Masquer les nœuds enfants'}
+        icon={mindMapBranchCollapsed ? <ListTree size={17} aria-hidden="true"/> : <ListCollapse size={17} aria-hidden="true"/>} endsText
+        run={() => toggleMindMapBranch(node.id)}/>}
+    </BarGroup>;
+  }
+
   function shapeControls(object: BoardObject) {
     return <>
       {labelControls(object, isMindMapNode(object) ? 'Taille du texte du nœud' : 'Taille du texte')}
@@ -15412,6 +15425,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       </BarGroup>
       <BarGroup>{supportsShapeChange(object) && <ShapeControl shape={shapeOf(object)} busy={transformPending} choices={conversionChoices(object)}
         change={shape => updateObject({ shape })}/>}</BarGroup>
+      {isMindMapNode(object) && branchControls(object)}
     </>;
   }
 

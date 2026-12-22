@@ -69,7 +69,7 @@ function FormatPanel({ target, inks, description }: { target: TextTarget; inks: 
   const apply = useWhenReady(target.apply, { busy, disabled });
   const family = target.value('family');
   const marks = decorations.filter(({ key }) => target.supports(key));
-  const changed = marks.some(({ key }) => target.value(key)) || Boolean(family);
+  const changed = marks.some(({ key }) => target.value(key)) || Boolean(family) && family !== 'sans';
   return <BarPanel id="text-format" label="Format du texte" icon={<Type size={17} aria-hidden="true"/>} disabled={disabled} description={description}
     className={changed ? 'object-bar__button--set' : ''} panelClass="text-format" keepsObject>
     {target.supports('family') && <div className="text-format__fonts" role="group" aria-label="Police">

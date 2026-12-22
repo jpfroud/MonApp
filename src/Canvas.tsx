@@ -7786,6 +7786,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const cellSelection = props.tableCells?.selection;
   useLayoutEffect(() => { requestDraw(); }, [cellSelection, Boolean(cellTable)]);
   const barEditsText = Boolean(edit && objectBar && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id);
+  /** Un objet tout juste créé n’est dans la scène qu’à l’image suivante : sa barre arrive, l’ancienne ne doit pas clignoter à sa place. */
+  const barArriving = Boolean(edit && !objectBar && props.selectionToolbarEditsText && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id
+    && !props.objects.some(object => object.id === edit.object.id));
   const baseMarks = { bold: editedObject?.fontWeight === 'bold', italic: editedObject?.fontStyle === 'italic', color: editedObject?.textColor?.toLowerCase() };
   const textInk = editedObject && !props.notePermissions && !richTextReadOnly
     ? labelInkAppearance(editedObject, boardBackgrounds[props.background ?? defaultBoardBackground], editTextBackground) : undefined;
@@ -8210,7 +8213,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           }}
         />
         {edit.rich && <div ref={caretLayer} className="monapp-canvas__caret-layer" aria-hidden="true" hidden/>}
-        {edit.rich && !barEditsText && <div ref={richToolbar} className="monapp-canvas__rich-toolbar" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+        {edit.rich && !barEditsText && !barArriving && <div ref={richToolbar} className="monapp-canvas__rich-toolbar" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
           onBlur={event => {
             if (keepsEditorOpen(event.relatedTarget)) return;
             stopEditing(true);
