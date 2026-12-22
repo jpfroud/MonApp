@@ -6,6 +6,7 @@ import { ApiError, request } from '../home/workspace-api';
 import { getApiError } from '../model';
 import OrganizationAuditFilters, { appendAuditFilters, type AuditFilters } from '../OrganizationAuditFilters';
 import type { AdminMember } from './AdminMembers';
+import { auditLabels } from './audit-labels';
 import SettingsBlock, { Feedback } from './shared';
 
 type AuditRole = RoomRole | 'owner' | 'member';
@@ -25,50 +26,6 @@ type AuditEvent = {
 type AuditPage = { events: AuditEvent[]; nextCursor: string | null };
 
 const roleLabels: Record<AuditRole, string> = { ...roomRoleLabels, owner: 'Propriétaire', member: 'Membre' };
-const auditLabels: Record<string, string> = {
-  'organization.created': 'Organisation créée',
-  'organization.invite.created': 'Invitation à l’organisation créée',
-  'organization.invite.redeemed': 'Membre ajouté à l’organisation',
-  'organization.member.removed': 'Membre retiré de l’organisation',
-  'organization.classification.published': 'Catalogue de classification publié',
-  'organization.activity_audience.enabled': 'Invitations aux activités autorisées',
-  'organization.activity_audience.disabled': 'Invitations aux activités désactivées',
-  'board.activity_audience.issued': 'Invitation à une activité ouverte',
-  'board.activity_audience.advanced': 'Invitation passée à l’activité suivante',
-  'board.activity_audience.revoked': 'Invitation à une activité retirée',
-  'organization.discovery.changed': 'Règles de détection modifiées',
-  'organization.discovery.schedule_enabled': 'Analyses périodiques activées',
-  'organization.discovery.schedule_disabled': 'Analyses périodiques désactivées',
-  'organization.classification.automation_enabled': 'Classification automatique activée',
-  'organization.classification.automation_disabled': 'Classification automatique désactivée',
-  'board.classification.automatic_changed': 'Niveau du tableau ajusté automatiquement',
-  'board.synced_copy.created': 'Copie liée ajoutée',
-  'space.created': 'Salon privé créé',
-  'space.classification.default_changed': 'Défaut de classification du salon modifié',
-  'space.member.role_changed': 'Accès au salon modifié',
-  'space.group.role_changed': 'Accès du groupe au salon modifié',
-  'board.created': 'Tableau créé',
-  'board.renamed': 'Tableau renommé',
-  'board.moved': 'Tableau déplacé',
-  'board.details_changed': 'Informations du tableau modifiées',
-  'board.classification.changed': 'Niveau de classification modifié',
-  'board.group.role_changed': 'Accès du groupe modifié',
-  'board.replay.published': 'Parcours de version partagé',
-  'board.replay.revoked': 'Partage d’un parcours retiré',
-  'board.duplicated': 'Tableau dupliqué',
-  'board.version_restored': 'Version restaurée dans un tableau',
-  'board.archived': 'Tableau archivé',
-  'board.restored': 'Tableau restauré',
-  'board.retention_hold.placed': 'Gel d’archive appliqué',
-  'board.retention_hold.released': 'Gel d’archive levé',
-  'board.start_view_changed': 'Vue de départ modifiée',
-  'board.ownership.transferred': 'Propriété du tableau transférée',
-  'board.read_grant.created': 'Jeton de lecture du tableau créé',
-  'board.read_grant.revoked': 'Jeton de lecture du tableau révoqué',
-  'board.invite.created': 'Invitation au tableau créée',
-  'board.invite.redeemed': 'Invitation au tableau utilisée',
-  'board.member.role_changed': 'Accès au tableau modifié',
-};
 const auditDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
 
 /** Journal d’audit : filtres, pages et fichier CSV. Les filtres appliqués survivent à un changement de rubrique, pas la lecture. */
@@ -86,7 +43,11 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
   const list = useRef<HTMLOListElement>(null);
   const cursor = history.at(-1);
   const names = new Map(members?.map(member => [member.userId, member.name]));
-  const person = (id: string) => names.get(id) ?? id;
+  // Deux personnes peuvent porter le même nom : le début de l’identifiant les distingue, sans montrer leur adresse.
+  const person = (id: string) => {
+    const name = names.get(id);
+    return name ? <><bdi>{name}</bdi> <small>{id.slice(0, 8)}</small></> : id;
+  };
   // L’identifiant reste lisible à côté du nom : le filtre « Objet » le demande.
   const room = (id: string) => {
     const name = rooms?.find(item => item.id === id)?.name;
@@ -182,6 +143,7 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
 
   return <SettingsBlock title="Actions enregistrées">
     <div className="workspace-details-content">
+      <p className="workspace-help">Le journal garde les 10 000 dernières actions de l’espace.</p>
       <OrganizationAuditFilters applied={filters} members={members} eventLabels={auditLabels}
         busy={busy || exporting} onApply={applyFilters} onExport={() => void exportLog()}/>
       <Feedback error={error}/>

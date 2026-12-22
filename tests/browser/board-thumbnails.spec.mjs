@@ -88,3 +88,28 @@ test('an older server still gives the picture of an ordinary board', async ({ pa
   await expect(tile(page, 'Tableau courant')).toHaveAttribute('data-preview', 'content');
   await expect(tile(page, 'Tableau trop chargé')).toHaveAttribute('data-preview', 'empty');
 });
+
+test('a picture that never ends decoding gives its place to the next boards', async ({ page }) => {
+  await registerByApi(page, 'Camille Martin');
+  for (const name of ['Démesuré', 'Démesuré aussi', 'Ordinaire']) {
+    const response = await page.request.post('/api/boards/import', { data: { name, objects: [object('sticky', { text: name })], comments: [] } });
+    expect(response.status()).toBe(201);
+  }
+  // Les deux places de dessin sont prises par des images qui ne répondent pas.
+  await page.addInitScript(() => {
+    const { decode } = HTMLImageElement.prototype;
+    window.held = 0;
+    HTMLImageElement.prototype.decode = function () {
+      if (!this.src.startsWith('blob:') || window.held >= 2) return decode.call(this);
+      window.held++;
+      return new Promise(() => {});
+    };
+  });
+  await page.clock.install();
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => window.held)).toBe(2);
+  await expect(page.locator('.board-card [data-preview="content"]')).toHaveCount(0);
+  await page.clock.fastForward(6_000);
+  await expect(page.locator('.board-card [data-preview="content"]')).toHaveCount(1);
+  await expect(page.locator('.board-card [data-preview="empty"]')).toHaveCount(2);
+});

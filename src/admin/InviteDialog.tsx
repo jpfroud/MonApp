@@ -37,7 +37,7 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
     }
   }
 
-  return <Dialog title={`Inviter dans ${organization.name}`} icon="people" initialFocus={create} restoreFocus={restoreFocus} onClose={close}>
+  return <Dialog title={`Inviter dans ${organization.name}`} icon="people" initialFocus={create} restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
     <div className="stack-form">
       <p className="dialog-subtitle">Le lien ajoute une seule personne, comme membre de l’espace. Vous choisirez ensuite ses salons.</p>
       {invitation && <>

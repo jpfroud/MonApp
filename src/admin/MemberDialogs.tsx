@@ -8,8 +8,8 @@ import { Feedback, useAction } from './shared';
 const count = (total: number, one: string, many: string) => total === 1 ? one : `${total} ${many}`;
 
 /** Les rôles d’une personne dans chaque salon, enregistrés ensemble. */
-export function RoomAccessDialog({ member, rooms, accountId, restoreFocus, refresh, saved, close }: {
-  member: AdminMember; rooms: readonly Room[] | null; accountId: string; restoreFocus: HTMLElement;
+export function RoomAccessDialog({ member, rooms, roomError, refreshRooms, accountId, restoreFocus, refresh, saved, close }: {
+  member: AdminMember; rooms: readonly Room[] | null; roomError: string; refreshRooms: () => void; accountId: string; restoreFocus: HTMLElement;
   refresh: () => void; saved: () => void; close: () => void;
 }) {
   const action = useAction();
@@ -39,9 +39,10 @@ export function RoomAccessDialog({ member, rooms, accountId, restoreFocus, refre
 
   return <Dialog title={`Accès de ${member.name}`} icon="people" restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
     <form className="stack-form" onSubmit={event => void save(event)}>
-      <p className="dialog-subtitle">Dans un salon, le rôle s’applique à tous ses tableaux.</p>
+      <p className="dialog-subtitle"><bdi>{member.email}</bdi><br/>Dans un salon, le rôle s’applique à tous ses tableaux.</p>
       {!rooms ? <p className="field-hint" role="status">Chargement des salons…</p>
-        : !rooms.length ? <p className="field-hint">Cet espace n’a pas encore de salon.</p>
+        : !rooms.length ? roomError ? <Feedback error="Les salons n’ont pas pu être chargés." refresh={refreshRooms}/>
+          : <p className="field-hint">Cet espace n’a pas encore de salon.</p>
           : <ul className="admin-access">{rooms.map(({ id, name }) => {
             const granted = access.get(id);
             return <li key={id}><label><span>{name}</span><select value={chosen(id)} disabled={action.busy}
@@ -75,16 +76,18 @@ export function RemoveMemberDialog({ member, organization, accountId, restoreFoc
   }
 
   return <Dialog title={`Retirer ${member.name} de l’espace\u00a0?`} icon="people" initialFocus={cancel} restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
+    <p className="dialog-subtitle"><bdi>{member.email}</bdi></p>
     {active > 0 ? <div className="admin-consequences">
       <p>{member.name} possède encore {count(active, 'un tableau actif', 'tableaux actifs')} dans « {organization.name} ».</p>
-      <p>Un tableau a toujours un propriétaire : cette personne doit d’abord en transférer la propriété, depuis « Partager », ou l’archiver.</p>
+      <p>Un tableau a toujours un propriétaire : cette personne doit d’abord en transférer la propriété, depuis « Partager », ou l’archiver.
+        {member.suspended && ' Son compte est suspendu : réactivez-le dans l’annuaire pour qu’elle puisse le faire.'}</p>
     </div> : <ul className="admin-consequences">
       <li>Ses accès aux salons et aux tableaux de « {organization.name} » s’arrêtent tout de suite.</li>
       <li>Ce que cette personne a ajouté dans les tableaux partagés y reste.</li>
       {archived > 0 && <li>{archived === 1 ? 'Son tableau archivé reste' : `Ses ${archived} tableaux archivés restent`} dans l’espace.
         Seule cette personne pourra {archived === 1 ? 'le' : 'les'} restaurer, si elle revient avant la fin du délai de 90 jours.</li>}
       <li>Ses tableaux personnels restent dans son compte.</li>
-      <li>Pour revenir, il lui faudra une nouvelle invitation.</li>
+      <li>Pour revenir, il lui faudra un lien d’invitation. Un lien déjà créé et encore valable suffit.</li>
     </ul>}
     <Feedback error={action.error}/>
     <div className="dialog-actions"><button ref={cancel} type="button" className="button button-secondary" disabled={action.busy} onClick={close}>{active ? 'Fermer' : 'Annuler'}</button>

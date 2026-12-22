@@ -955,6 +955,7 @@ export default function App() {
       await request('/auth/logout', 'POST');
       endCurrentSession();
       openBoard(null);
+      forgetAdminAddress();
       keepLocalLogin();
     } finally {
       logoutPending.current = false;
@@ -1125,6 +1126,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [workspaceModule, workspaceLoadError] = useBoardModule(roomSettingsOpen, loadWorkspaceLibrary);
   const [administrationModule, administrationLoadError] = useBoardModule(place.view === 'organization', loadAdministration);
   const [invitation, setInvitation] = useState<{ organization: Organization; trigger: HTMLButtonElement } | null>(null);
+  const [spaceRefused, setSpaceRefused] = useState(false);
   const [creation, setCreation] = useState<{ kind: 'room' | 'organization'; trigger: HTMLElement | null } | null>(null);
   const [homeMenu, setHomeMenu] = useState<{ kind: 'create' | 'account'; trigger: HTMLButtonElement } | null>(null);
   const [helpTrigger, setHelpTrigger] = useState<HTMLButtonElement | null>(null);
@@ -1206,6 +1208,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     setCardAction(null);
     setFavoriteBatchNotice('');
     setArchiveNotice('');
+    setSpaceRefused(false);
     if (view !== 'search') setSearch('');
     setLoadAttempt(value => value + 1);
     window.scrollTo({ top: 0 });
@@ -1228,12 +1231,16 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const lostRoom = place.view === 'room' && !selectedSpace && allRooms !== null;
   const lostSettings = place.view === 'organization' && organizations.items !== null && organization?.role !== 'owner';
   useEffect(() => {
-    if (place.view === 'organization' && (lostOrganization || lostSettings)) {
-      forgetAdminAddress();
-      setNotice('L’administration de cet espace est réservée à son propriétaire.');
+    const administered = place.view === 'organization';
+    if (administered && (lostOrganization || lostSettings)) forgetAdminAddress();
+    if (lostOrganization) {
+      go(place.view === 'room' || administered ? 'rooms' : place.view, { organizationId: '' });
+      // Une preuve d’identité expirée retire aussi l’espace de la liste : le message vaut pour tous et propose de la renouveler.
+      setSpaceRefused(administered);
+    } else if (lostRoom || lostSettings) {
+      go('rooms');
+      if (lostSettings) setNotice('L’administration de cet espace est réservée à son propriétaire.');
     }
-    if (lostOrganization) go(place.view === 'room' || place.view === 'organization' ? 'rooms' : place.view, { organizationId: '' });
-    else if (lostRoom || lostSettings) go('rooms');
   }, [go, lostOrganization, lostRoom, lostSettings, place.view]);
   useEffect(() => {
     const controller = new AbortController();
@@ -1263,6 +1270,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
             listed.current = false;
             setPlace({ view: 'home', organizationId: '' });
             setSearch('');
+            setInvitation(null);
           }
           setCardAction(null);
         }
@@ -1599,7 +1607,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         <Avatar name={user.name} decorative/></button>
     </>}
     navigation={place.view === 'organization' ? 'Navigation de l’administration' : undefined}
-    sidebar={close => place.view === 'organization' && organization ? <AdminSidebar organization={organization} section={administration.id}
+    sidebar={close => place.view === 'organization' && (organization || !organizations.items) ? <AdminSidebar organizationId={place.organizationId} name={organization?.name} section={administration.id}
       leave={() => { close(); go('home'); }} close={close}/> : <HomeSidebar create={!compact && createButtons} view={place.view} room={selectedSpace} rooms={rooms}
       counts={{ boards: inOrganization.length, favorites: inOrganization.filter(board => board.favorite).length }}
       organizations={organizations.items} organizationId={place.organizationId}
@@ -1624,12 +1632,15 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       {identityVerified === false && <p className="error-banner" role="alert">La vérification de votre identité d’organisation n’a pas pu être confirmée.</p>}
       {invitationError && <p className="error-banner" role="alert">{invitationError}</p>}
       {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={() => { setError(''); setLoadAttempt(value => value + 1); }}>Réessayer</button></div>}
+      {spaceRefused && <div className="error-banner" role="alert">Cet espace n’est pas accessible avec cette session.{verifyIdentity && <> <button type="button"
+        className="text-button" onClick={event => verifyIdentity(event.currentTarget)}>Vérifier mon identité</button></>}</div>}
       {(organizations.error || roomError) && <div className="error-banner" role="alert">{organizations.error || roomError} <button type="button" className="text-button"
         onClick={() => { organizations.refresh(); refreshRooms(); }}>Réessayer</button></div>}
       {place.view === 'room' && roomSettingsOpen && selectedSpace && (RoomAdministration
         ? <RoomAdministration key={selectedSpace.id} room={selectedSpace} accountId={user.id} refreshRooms={refreshRooms}/> : settingsFallback)}
+      {place.view === 'organization' && !organizations.items && !organizations.error && <p className="muted" role="status">Chargement de l’espace…</p>}
       {place.view === 'organization' && organization?.role === 'owner' && (AdminPage
-        ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={rooms} openRooms={() => go('rooms')}
+        ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={rooms} roomError={roomError} refreshRooms={refreshRooms} openRooms={() => go('rooms')}
           onClassificationPublished={() => setLoadAttempt(value => value + 1)} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
       {filtered && inSpace.length > 0 && <div className="library-filters">
         <label className="library-select"><span>Filtrer par statut</span><select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>

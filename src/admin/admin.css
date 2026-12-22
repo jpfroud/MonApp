@@ -65,6 +65,9 @@
 .admin-table tbody tr:last-child > :first-child { border-bottom-left-radius: 13px; }
 .admin-table tbody tr:last-child > :last-child { border-bottom-right-radius: 13px; }
 .admin-table td small { display: block; color: #5f6e7c; font-size: 12.5px; }
+.admin-table .admin-rooms { overflow: hidden; max-width: 190px; text-overflow: ellipsis; white-space: nowrap; }
+.admin-sort { display: flex; align-items: end; gap: 4px; }
+.admin-sort .library-select { flex: 1; min-width: 0; }
 .admin-person { display: flex; min-width: 0; align-items: center; gap: 12px; }
 .admin-person > span:last-child { display: grid; min-width: 0; gap: 1px; overflow-wrap: anywhere; }
 .admin-person strong { font-weight: 650; }

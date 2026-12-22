@@ -26,9 +26,9 @@ function Kept({ open, children }: { open: boolean; children: ReactNode }) {
 }
 
 /** Page Administration d’un espace, réservée à son propriétaire. Le serveur vérifie ce droit à chaque lecture. */
-export default function AdminPage({ organization, accountId, section, rooms, openRooms, onClassificationPublished, onVerifyIdentity }: {
-  organization: Organization; accountId: string; section: AdminSection; rooms: readonly Room[] | null; openRooms: () => void;
-  onClassificationPublished: () => void; onVerifyIdentity?: (button: HTMLButtonElement) => void;
+export default function AdminPage({ organization, accountId, section, rooms, roomError, refreshRooms, openRooms, onClassificationPublished, onVerifyIdentity }: {
+  organization: Organization; accountId: string; section: AdminSection; rooms: readonly Room[] | null; roomError: string; refreshRooms: () => void;
+  openRooms: () => void; onClassificationPublished: () => void; onVerifyIdentity?: (button: HTMLButtonElement) => void;
 }) {
   const path = `${organizationsPath}/${encodeURIComponent(organization.id)}`;
   const request = useMemo(() => accountRequest(accountId), [accountId]);
@@ -43,7 +43,8 @@ export default function AdminPage({ organization, accountId, section, rooms, ope
     {section === 'apercu' && <div className="admin-section"><AdminOverview organizationId={organization.id} overview={overview.data} failure={overview.failure}
       refresh={overview.refresh} openRooms={openRooms}/></div>}
     <Kept open={section === 'membres'}>
-      <AdminMembers organization={organization} accountId={accountId} members={members.items} error={members.error} rooms={rooms} refresh={members.refresh}
+      <AdminMembers organization={organization} accountId={accountId} members={members.items} error={members.error} rooms={rooms} roomError={roomError}
+        refreshRooms={refreshRooms} refresh={members.refresh}
         removed={userId => {
           members.update(items => items.filter(member => member.userId !== userId));
           members.refresh();
@@ -54,8 +55,8 @@ export default function AdminPage({ organization, accountId, section, rooms, ope
       <OrganizationSsoPreflight path={`${path}/sso/preflight`} request={request} onVerifyIdentity={onVerifyIdentity}/>
     </Kept>
     <Kept open={section === 'partage'}>
-      <OrganizationVisitorLinkPolicy path={`${path}/visitor-link-policy`} catalogRevision={catalogRevision} request={request}/>
-      <OrganizationActivityAudience path={`${path}/activity-audience-policy`} request={request}/>
+      <OrganizationVisitorLinkPolicy path={`${path}/visitor-link-policy`} open={section === 'partage'} request={request}/>
+      <OrganizationActivityAudience path={`${path}/activity-audience-policy`} open={section === 'partage'} request={request}/>
     </Kept>
     <Kept open={section === 'donnees'}>
       <OrganizationClassification path={`${path}/classification`} onPublished={() => {

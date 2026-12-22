@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Ellipsis, Pencil, Search, UserMinus, UserPlus } from 'lucide-react';
 import { useId, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import BoardContextMenu from '../BoardContextMenu';
 import { foldText, roomRoleLabels, type Organization, type Room, type RoomRole } from '../home/home-data';
 import { Avatar } from '../ui';
@@ -67,9 +68,9 @@ function Status({ member }: { member: AdminMember }) {
 
 type Opened = { kind: 'menu' | 'access' | 'remove'; userId: string; trigger: HTMLButtonElement };
 
-export default function AdminMembers({ organization, accountId, members, error, rooms, refresh, removed }: {
+export default function AdminMembers({ organization, accountId, members, error, rooms, roomError, refreshRooms, refresh, removed }: {
   organization: Organization; accountId: string; members: AdminMember[] | null; error: string; rooms: readonly Room[] | null;
-  refresh: () => void; removed: (userId: string) => void;
+  roomError: string; refreshRooms: () => void; refresh: () => void; removed: (userId: string) => void;
 }) {
   const compact = useSyncExternalStore(watchWidth, isNarrow);
   const [query, setQuery] = useState('');
@@ -103,8 +104,10 @@ export default function AdminMembers({ organization, accountId, members, error, 
         <label className="library-select"><span>Statut</span><select value={status} onChange={event => setStatus(event.currentTarget.value as StatusFilter)}>
           <option value="all">Tous les statuts</option><option value="active">Actif</option><option value="suspended">Suspendu</option></select></label>
       </>}
-      {compact && <label className="library-select"><span>Trier par</span><select value={sort.key} onChange={event => sortBy(event.currentTarget.value as SortKey)}>
-        {shownColumns.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}</select></label>}
+      {compact && <div className="admin-sort"><label className="library-select"><span>Trier par</span><select value={sort.key} onChange={event => sortBy(event.currentTarget.value as SortKey)}>
+        {shownColumns.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}</select></label>
+        <button type="button" className="home-icon" aria-label={`Trier en ordre ${sort.descending ? 'croissant' : 'décroissant'}`} title="Inverser l’ordre"
+          onClick={() => sortBy(sort.key)}>{sort.descending ? <ArrowDown size={17} aria-hidden="true"/> : <ArrowUp size={17} aria-hidden="true"/>}</button></div>}
       <button type="button" className="button button-primary" onClick={event => setInviting(event.currentTarget)}><UserPlus size={17} aria-hidden="true"/> Inviter</button>
     </div>
     <Feedback error={error} refresh={refresh}/>
@@ -122,12 +125,13 @@ export default function AdminMembers({ organization, accountId, members, error, 
       <tbody>{shown.map(member => {
         const roleLabel = member.role === 'owner' ? 'Propriétaire' : 'Membre';
         const boards = member.boards ?? { active: 0, archived: 0 };
+        const roomNames = member.rooms?.map(({ id }) => rooms?.find(room => room.id === id)?.name).filter(Boolean).join(', ');
         return <tr key={member.userId}>
-          <th scope="row"><span className="admin-person"><Avatar name={member.name} decorative/><span><strong>{member.name}</strong><span>{member.email}</span>
+          <th scope="row"><span className="admin-person"><Avatar name={member.name} decorative/><span><strong><bdi>{member.name}</bdi></strong><span><bdi>{member.email}</bdi></span>
             {compact && <small>{roleLabel}{detailed && ` · ${accessSummary(member.rooms)}`}{member.suspended && ' · Suspendu'}</small>}</span></span></th>
           {!compact && <td>{roleLabel}</td>}
           {!compact && detailed && <>
-            <td title={member.rooms?.map(({ id }) => rooms?.find(room => room.id === id)?.name).filter(Boolean).join(', ') || undefined}>{accessSummary(member.rooms)}</td>
+            <td>{accessSummary(member.rooms)}{roomNames && <small className="admin-rooms" title={roomNames}>{roomNames}</small>}</td>
             <td>{boards.active}{boards.archived > 0 && <small>{boards.archived} {boards.archived === 1 ? 'archivé' : 'archivés'}</small>}</td>
             <td><Status member={member}/></td>
           </>}
@@ -142,6 +146,7 @@ export default function AdminMembers({ organization, accountId, members, error, 
         </tr>;
       })}</tbody>
     </table>}
+    {!!shown.length && <p className="field-hint">Les adresses sont déclarées par les personnes ou par l’annuaire. Canevif ne les vérifie pas.</p>}
     {members && !shown.length && <p className="admin-empty">Aucun membre ne correspond. <button type="button" className="text-button"
       onClick={() => { setQuery(''); setRole('all'); setStatus('all'); }}>Effacer les filtres</button></p>}
     {opened?.kind === 'menu' && target && <BoardContextMenu anchor={opened.trigger} align="end" downward label={`Actions pour ${target.name}`}
@@ -149,13 +154,16 @@ export default function AdminMembers({ organization, accountId, members, error, 
         ...(detailed ? [{ label: 'Modifier les accès', icon: <Pencil size={16}/>, run: () => open('access', target, opened.trigger) }] : []),
         ...(target.role === 'owner' ? [] : [{ group: 'Retrait', label: 'Retirer de l’espace', icon: <UserMinus size={16}/>, danger: true, run: () => open('remove', target, opened.trigger) }]),
       ]}/>}
-    {opened?.kind === 'access' && target && <RoomAccessDialog member={target} rooms={rooms} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
+    {opened?.kind === 'access' && target && <RoomAccessDialog member={target} rooms={rooms} roomError={roomError} refreshRooms={refreshRooms} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
       saved={() => setNotice(`Accès de ${target.name} enregistrés.`)} close={dismiss}/>}
     {opened?.kind === 'remove' && target && <RemoveMemberDialog member={target} organization={organization} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
       removed={() => {
-        dismiss();
-        removed(target.userId);
-        setNotice(`${target.name} n’a plus accès à l’espace.`);
+        // La boîte ouverte retient le focus, puis le rend au bouton d’une ligne disparue : le résumé le reçoit après leur départ.
+        flushSync(() => {
+          dismiss();
+          removed(target.userId);
+          setNotice(`${target.name} n’a plus accès à l’espace.`);
+        });
         summary.current?.focus({ preventScroll: true });
       }} close={dismiss}/>}
     {inviting && <InviteDialog organization={organization} accountId={accountId} restoreFocus={inviting} close={() => setInviting(null)}/>}

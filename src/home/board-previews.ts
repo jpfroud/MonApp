@@ -4,7 +4,7 @@ import type { BoardObject, BoardSummary, Snapshot } from '../model';
 export type PreviewState = { url?: string; failed?: boolean };
 const width = 480;
 const height = 300;
-const limits = { kept: 120, objects: 1200, svgBytes: 6_000_000, simultaneous: 2, bytes: 6_000_000 };
+const limits = { kept: 120, objects: 1200, svgBytes: 6_000_000, simultaneous: 2, bytes: 6_000_000, decoding: 6_000 };
 
 /** Images du compte connecté, gardées en mémoire et jetées au changement de compte. */
 let owner: string | undefined;
@@ -64,7 +64,9 @@ async function paint(svg: Blob): Promise<Blob | null> {
   try {
     const image = new Image();
     image.src = source;
-    await image.decode();
+    // Une image démesurée ne retient pas la place des suivantes : son tableau garde l’illustration.
+    const decoded = await Promise.race([image.decode().then(() => true), new Promise<false>(resolve => { setTimeout(resolve, limits.decoding, false); })]);
+    if (!decoded) return null;
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;

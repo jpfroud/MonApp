@@ -4,6 +4,7 @@ import SettingsBlock from './admin/shared';
 type Policy = { enabled: boolean; available: boolean; version: number };
 type Props = {
   path: string;
+  open: boolean;
   request: <T>(path: string, signal?: AbortSignal, method?: string, body?: unknown) => Promise<T>;
 };
 
@@ -16,13 +17,16 @@ function policyInput(value: unknown): Policy {
   return { enabled: value.enabled, available: value.available, version: value.version };
 }
 
-export default function OrganizationActivityAudience({ path, request }: Props) {
+export default function OrganizationActivityAudience({ path, open, request }: Props) {
   const pending = useRef<AbortController | null>(null);
   const [policy, setPolicy] = useState<Policy>();
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const [notice, setNotice] = useState('');
+  /** Version du réglage quand une saisie attend d’être enregistrée. */
+  const draftVersion = useRef<number | undefined>(undefined);
+  draftVersion.current = policy && enabled !== policy.enabled ? policy.version : undefined;
   const submit = useCallback(async (update?: { enabled: boolean; expectedVersion: number }) => {
     if (pending.current) return;
     const controller = new AbortController();
@@ -34,12 +38,18 @@ export default function OrganizationActivityAudience({ path, request }: Props) {
       const received = await request<{ policy?: unknown }>(path, controller.signal, update ? 'PUT' : 'GET', update);
       if (controller.signal.aborted) return;
       const next = policyInput(received.policy);
+      const draft = update ? undefined : draftVersion.current;
       setPolicy(next);
-      setEnabled(next.enabled);
+      // Une relecture garde la saisie en cours, sauf si le réglage a changé entre-temps.
+      if (draft !== next.version) {
+        setEnabled(next.enabled);
+        if (draft !== undefined) setNotice('La politique a changé. Vérifiez les réglages actualisés avant d’enregistrer de nouveau.');
+      }
       if (update) setNotice(next.enabled ? 'Les invitations à une activité sont autorisées.' : 'Les invitations de l’organisation ont été retirées.');
     } catch (error) {
       if (!controller.signal.aborted) {
-        setPolicy(undefined);
+        // Une panne de relecture garde le réglage affiché ; un accès retiré le vide.
+        if (update || (error instanceof Error && 'status' in error && [401, 403, 404].includes(Number(error.status)))) setPolicy(undefined);
         setFailure(error instanceof Error ? error.message : 'La politique de participation est indisponible.');
       }
     } finally {
@@ -48,17 +58,15 @@ export default function OrganizationActivityAudience({ path, request }: Props) {
     }
   }, [path, request]);
 
-  useEffect(() => {
-    void submit();
-    return () => { pending.current?.abort(); pending.current = null; };
-  }, [submit]);
+  useEffect(() => () => { pending.current?.abort(); pending.current = null; }, []);
+  useEffect(() => { if (open) void submit(); }, [open, submit]);
 
   return <SettingsBlock title="Invitations aux activités">
     <div className="workspace-details-content">
       <p className="workspace-help">Le propriétaire d’un tableau éligible pourra partager une activité temporaire par QR ou code. Les invités accèdent à la question, à leur réponse et aux résultats agrégés.</p>
       {failure && <p className="workspace-error" role="alert">{failure}</p>}
       {notice && <p className="workspace-help" role="status">{notice}</p>}
-      {!policy && (busy ? <p className="workspace-help" role="status">Chargement de la politique…</p> :
+      {(failure || !policy) && (busy ? <p className="workspace-help" role="status">Chargement de la politique…</p> :
         <button type="button" className="button button-secondary workspace-fit" onClick={() => void submit()}>Actualiser la politique</button>)}
       {policy && <form className="workspace-details-content" onSubmit={event => {
         event.preventDefault();
