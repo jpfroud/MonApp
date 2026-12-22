@@ -227,7 +227,7 @@ Deux sont acceptés, avec leur raison dans les décisions : la zone écartée pu
 | Contrôle | Résultat |
 |---|---|
 | Types, règles et construction | passent sur le code livré |
-| Suite produit, sur `3acdc46e` | 2 309 essais : 2 248 réussis, aucun échec, 61 ignorés faute des versions antérieures exactes qu’ils demandent |
+| Suite produit, sur `a5b7160f` | 2 315 essais : 2 254 réussis, aucun échec, 61 ignorés faute des versions antérieures exactes qu’ils demandent |
 | Bascule et retour, versions exactes `856a63a` et `6f90e49d` | 2 essais sur 2 avec chacune, sur `3acdc46e` |
 | Parcours du lot, 20 fichiers, trois moteurs, avant les dernières fusions | Chromium : 92 réussis. Firefox : 87 réussis, 5 ignorés. WebKit : 87 réussis, 5 ignorés. Aucun échec. Les 5 ignorés l’étaient avant ce lot : micro synthétique et deux doigts natifs n’existent que sous Chromium |
 | Parcours touchés et voisins sous Chromium, après les dernières fusions | 27 fichiers : 266 réussis, 1 ignoré, 1 échec corrigé puis rejoué ; 9 fichiers croisés par la bibliothèque d’icônes : 129 réussis |
@@ -238,7 +238,7 @@ Deux sont acceptés, avec leur raison dans les décisions : la zone écartée pu
 | Écrans regardés à 1440 et 390 px | menu « Animer », menu du titre et « Atelier », « Personnes », carte des onze outils, panneau fermé avec son outil, texte rendu, collage, minuteur réglé et lancé, « Quitter le tableau » |
 | Essais nouveaux | 43 sur le serveur et les règles ; 12 parcours, dont sept avec trois personnes, chacune dans son navigateur (six à 1440 px, un à 390 px) |
 
-La suite navigateur complète sous Firefox et WebKit reste à la CI.
+Suite navigateur complète en CI, sur `9c5e23df` qui contient ce lot, relevée par l’intégration : Chromium 1 519 réussis, Firefox 1 495, WebKit 1 494 et un échec. C’était un défaut de l’essai de ce lot, qui simulait mal un réseau lent ; il est corrigé.
 
 **Fichiers d’autres lots touchés au minimum** : suivi et « Personnes » (08), ordre des zones et présentation commune (09), visiteur (11), journal (15), collage (16), pose d’un contenu (19), panneau des raccourcis et guide de démarrage, et leurs essais.
 
