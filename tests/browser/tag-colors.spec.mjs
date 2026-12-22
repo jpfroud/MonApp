@@ -1,0 +1,222 @@
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { temporaryDatabase } from '../product/support.mjs';
+import { chooseLibraryImport, grantByApi, openAtStartView, registerByApi, showBoardOptionsGroup, undoReady } from './support.mjs';
+import { makeVisitorApp } from './visitor-app.mjs';
+
+test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+
+const red = '#d9413b';
+const blue = '#2f66e8';
+const green = '#2f9e5b';
+const button = (where, name) => where.getByRole('button', { name, exact: true });
+const field = (where, name) => where.getByRole('textbox', { name, exact: true });
+const live = page => expect(page.locator('#connection-status')).toContainText('En direct');
+const note = (text, x, tags) => ({ id: randomUUID(), type: 'sticky', text, x, y: -75, w: 150, h: 150, ...(tags && { tags }) });
+
+/** Couleur de la première puce d’un post-it, telle que l’écran la montre. */
+async function chip(page, { x, y, h }) {
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  const shot = await page.screenshot({ clip: { x: Math.round(box.x + box.width / 2 + x + 15), y: Math.round(box.y + box.height / 2 + y + h - 17), width: 1, height: 1 } });
+  return page.evaluate(async bytes => {
+    const context = new OffscreenCanvas(1, 1).getContext('2d');
+    context.drawImage(await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' })), 0, 0);
+    return '#' + [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)].map(value => value.toString(16).padStart(2, '0')).join('');
+  }, [...shot]);
+}
+const shows = (page, target, color) => expect.poll(() => chip(page, target)).toBe(color);
+
+async function select(page, { x, y, w, h }) {
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  await page.mouse.click(box.x + box.width / 2 + x + w / 2, box.y + box.height / 2 + y + h / 2);
+}
+
+async function importBoard(page, objects, stickyTags) {
+  const response = await page.request.post('/api/boards/import', { data: { name: 'Couleurs d’étiquettes', objects, ...(stickyTags && { stickyTags }) } });
+  expect(response.status()).toBe(201);
+  const { board } = await response.json();
+  const scene = async () => {
+    const { objects, boardTags } = await (await page.request.get(`/api/boards/${board.id}`)).json();
+    return { notes: Object.fromEntries(objects.map(object => [object.text, object.tags ?? []])), tags: boardTags.tags };
+  };
+  return { board, scene };
+}
+
+async function pickColor(page, name) {
+  await page.getByRole('button', { name: /^Couleur de l’étiquette/u }).click();
+  await button(page.getByRole('group', { name: 'Palette', exact: true }), `Appliquer la couleur ${name}`).click();
+}
+
+test('une couleur d’étiquette vaut pour tout le tableau, en direct entre deux personnes', async ({ page, browser, baseURL }) => {
+  const [first, second, far] = [note('Un', -640), note('Deux', -460), note('Trois', 500)];
+  await registerByApi(page, 'Camille');
+  const { board, scene } = await importBoard(page, [first, second, far]);
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    const peer = await context.newPage();
+    await grantByApi(page, board.id, await registerByApi(peer, 'Benoît'), 'editor');
+    await openAtStartView(page, board.id);
+    await peer.goto(`/?board=${board.id}`);
+    await live(peer);
+
+    // Icône, nom, couleur, puis Entrée : l’étiquette naît avec sa couleur, en une seule action.
+    await select(page, first);
+    await button(page, 'Étiquettes du post-it').click();
+    await pickColor(page, 'Rouge');
+    await expect(field(page, 'Nouvelle étiquette')).toBeFocused();
+    await page.keyboard.type('Urgent');
+    await page.keyboard.press('Enter');
+    await expect.poll(scene).toEqual({ notes: { Un: ['Urgent'], Deux: [], Trois: [] }, tags: [{ label: 'Urgent', color: red }] });
+    await shows(peer, first, red);
+
+    // L’autre personne la retrouve en couleur dans sa liste et la pose d’un clic.
+    await select(peer, far);
+    await button(peer, 'Étiquettes du post-it').click();
+    await expect(button(peer, 'Urgent').locator('.tag-chip')).toHaveCSS('background-color', 'rgb(217, 65, 59)');
+    await button(peer, 'Urgent').click();
+    await shows(page, far, red);
+
+    // Une nouvelle couleur s’applique partout, sous les yeux de qui modifiait la même étiquette.
+    await button(page, 'Modifier ou supprimer l’étiquette Urgent').click();
+    await button(page.getByRole('group', { name: 'Actions sur l’étiquette Urgent', exact: true }), 'Modifier').click();
+    await field(page, 'Nom de l’étiquette').fill('Prioritaire');
+    await button(peer, 'Modifier ou supprimer l’étiquette Urgent').click();
+    await button(peer, 'Modifier').click();
+    await pickColor(peer, 'Bleu roi');
+    await button(peer, 'Enregistrer').click();
+    await shows(page, far, blue);
+    await shows(peer, first, blue);
+    await button(page, 'Enregistrer').click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Cette étiquette vient d’être modifiée.' })).toBeVisible();
+    await expect.poll(scene).toEqual({ notes: { Un: ['Urgent'], Deux: [], Trois: ['Urgent'] }, tags: [{ label: 'Urgent', color: blue }] });
+
+    // Un nouveau nom garde la couleur ; chacun annule sa propre action.
+    await button(page, 'Retour aux étiquettes').click();
+    await button(page, 'Modifier ou supprimer l’étiquette Urgent').click();
+    await button(page, 'Modifier').click();
+    await field(page, 'Nom de l’étiquette').fill('Prioritaire');
+    await button(page, 'Enregistrer').click();
+    await expect.poll(scene).toEqual({ notes: { Un: ['Prioritaire'], Deux: [], Trois: ['Prioritaire'] }, tags: [{ label: 'Prioritaire', color: blue }] });
+    await expect(button(page, 'Prioritaire')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+    await undoReady(page);
+    await page.keyboard.press('Control+z');
+    await expect.poll(scene).toEqual({ notes: { Un: ['Urgent'], Deux: [], Trois: ['Urgent'] }, tags: [{ label: 'Urgent', color: blue }] });
+    await expect(button(peer, 'Urgent')).toBeVisible();
+    await peer.keyboard.press('Escape');
+    await undoReady(peer);
+    await peer.keyboard.press('Control+z');
+    await shows(page, far, red);
+    await expect.poll(scene).toEqual({ notes: { Un: ['Urgent'], Deux: [], Trois: ['Urgent'] }, tags: [{ label: 'Urgent', color: red }] });
+
+    // En lecture seule, les couleurs restent.
+    await grantByApi(page, board.id, (await (await peer.request.get('/api/auth/me')).json()).user.email, 'viewer');
+    await peer.reload();
+    await live(peer);
+    await shows(peer, first, red);
+    await expect(button(peer, 'Étiquettes du post-it')).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test('image, archive et version gardent les couleurs', async ({ page }) => {
+  const tagged = note('Un', -300, ['Urgent', 'Client']);
+  const stickyTags = [{ label: 'Urgent', color: green }, { label: 'Client' }, { label: 'Plus tard', color: blue }];
+  await registerByApi(page, 'Camille');
+  const { board } = await importBoard(page, [tagged], stickyTags);
+  await openAtStartView(page, board.id);
+  await shows(page, tagged, green);
+  const download = async name => {
+    await showBoardOptionsGroup(page, 'Exporter');
+    const [file] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
+    return readFile(await file.path());
+  };
+  const svg = (await download('Exporter en SVG')).toString('utf8');
+  expect(svg).toContain(`fill="${green}"`);
+  expect(svg).toContain('>Client</text>');
+
+  const archive = await download('Exporter le tableau (JSON)');
+  expect(JSON.parse(archive.toString('utf8'))).toMatchObject({ format: 'canevif-board', version: 2, scene: { stickyTags } });
+  await page.goto('/');
+  await chooseLibraryImport(page, 'Tableau Canevif (JSON)');
+  const dialog = page.getByRole('dialog', { name: 'Importer un tableau', exact: true });
+  await dialog.getByLabel('Fichier JSON', { exact: true }).setInputFiles({ name: 'couleurs.monapp.json', mimeType: 'application/json', buffer: archive });
+  await button(dialog, 'Importer').click();
+  await expect.poll(() => new URL(page.url()).searchParams.get('board')).not.toBe(null);
+  const copy = new URL(page.url()).searchParams.get('board');
+  expect(copy).not.toBe(board.id);
+  await live(page);
+  expect((await (await page.request.get(`/api/boards/${copy}`)).json()).boardTags.tags).toEqual(stickyTags);
+});
+
+test('un visiteur voit les couleurs de ses post-it', async ({ browser }) => {
+  const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+  test.skip(!certificates, 'Requires short-lived HTTPS certificates for the loopback fixture.');
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  let app;
+  const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  const contexts = [];
+  try {
+    tls.listen(0, '127.0.0.1');
+    await once(tls, 'listening');
+    const baseURL = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(baseURL, database.path);
+    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+    const open = async () => {
+      contexts.push(await browser.newContext({ baseURL, ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' }));
+      return contexts.at(-1).newPage();
+    };
+    const [owner, guest] = [await open(), await open()];
+    await registerByApi(owner, 'Camille');
+    const tagged = note('Un', -300, ['Urgent']);
+    const { board } = await importBoard(owner, [tagged], [{ label: 'Urgent', color: blue }]);
+    const headers = { 'X-MonApp-Account': (await (await owner.request.get('/api/auth/me')).json()).user.id, Origin: baseURL };
+    expect((await owner.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 }, headers })).status()).toBe(200);
+    const link = await owner.request.post(`/api/boards/${board.id}/visitor-link`, { data: { durationHours: 1 }, headers });
+    expect(link.status()).toBe(201);
+    await guest.goto(`/visiteur#visiteur=${(await link.json()).token}`);
+    await button(guest, 'Ouvrir en lecture seule').click();
+    await expect(guest.getByTestId('board-canvas')).toBeVisible();
+    await shows(guest, tagged, blue);
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});
+
+test('au doigt sur un écran étroit, la palette tient dans l’écran', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    const target = note('Un', -75);
+    await registerByApi(page, 'Camille');
+    const { board, scene } = await importBoard(page, [target]);
+    await openAtStartView(page, board.id);
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await button(page, 'Étiquettes du post-it').tap();
+    await field(page, 'Nouvelle étiquette').fill('Terrain');
+    await button(page, 'Couleur de l’étiquette : aucune').tap();
+    const swatch = button(page.getByRole('group', { name: 'Palette', exact: true }), 'Appliquer la couleur Vert');
+    await swatch.scrollIntoViewIfNeeded();
+    const size = await swatch.boundingBox();
+    expect(size.width).toBeGreaterThanOrEqual(36);
+    expect(size.height).toBeGreaterThanOrEqual(36);
+    const panel = await page.locator('.tag-picker').boundingBox();
+    expect(panel.x).toBeGreaterThanOrEqual(0);
+    expect(panel.x + panel.width).toBeLessThanOrEqual(390);
+    await swatch.tap();
+    await button(page, 'Couleur de l’étiquette : vert').tap();
+    await button(page, 'Sans couleur').tap();
+    await button(page, 'Couleur de l’étiquette : aucune').tap();
+    await button(page.getByRole('group', { name: 'Palette', exact: true }), 'Appliquer la couleur Vert').tap();
+    await button(page, 'Ajouter l’étiquette').tap();
+    await expect.poll(scene).toEqual({ notes: { Un: ['Terrain'] }, tags: [{ label: 'Terrain', color: green }] });
+  } finally { await context.close(); }
+});

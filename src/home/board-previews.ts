@@ -1,3 +1,4 @@
+import { readBoardTags, tagColorsOf } from '../board-tags';
 import type { BoardSummary, Snapshot } from '../model';
 
 export type PreviewState = { url?: string; failed?: boolean };
@@ -93,11 +94,11 @@ export async function readBoardPreview(accountId: string, board: Pick<BoardSumma
       headers: { 'X-MonApp-Account': accountId }, signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]) });
     if (!response.ok) return { failed: true };
     const text = await readLimited(response);
-    const { objects } = (text === null ? { objects: [] } : JSON.parse(text)) as Pick<Snapshot, 'objects'>;
+    const { objects, boardTags } = (text === null ? { objects: [] } : JSON.parse(text)) as Pick<Snapshot, 'objects' | 'boardTags'>;
     let state: PreviewState = {};
     if (objects.length > 0 && objects.length <= limits.objects) {
       const { renderBoardSvg } = await import('../board-svg');
-      const svg = renderBoardSvg(objects);
+      const svg = renderBoardSvg(objects, { tagColors: tagColorsOf(readBoardTags(boardTags)?.tags) });
       const picture = svg.size <= limits.svgBytes ? await paint(svg) : null;
       if (picture) state = { url: URL.createObjectURL(picture) };
     }

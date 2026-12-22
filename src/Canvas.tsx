@@ -39,7 +39,7 @@ import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bo
 import { isLocalImageType, localImageDropBatchLimit } from './board-files';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
-import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
+import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { wheelGesture, type WheelGesture } from './wheel-device';
@@ -937,6 +937,7 @@ function drawObject(
   noteEditor?: string,
   tableCellFormats?: TableCellTextFormats,
   textBackground?: string,
+  tagColors?: ReadonlyMap<string, string>,
 ) {
   const object = item.type === 'card' ? resolveCardMirror(item, objects) : item;
   const box = bounds(object);
@@ -1091,7 +1092,19 @@ function drawObject(
         context.fillRect(x, box.y + fontSize / 4, width, fontSize / 3);
       }
     }
-    if (tag) {
+    const chips = tag && stickyTagChips(object, tagColors);
+    if (chips) {
+      context.font = `650 ${stickyTagBadgeStyle.size}px ${BOARD_FONT}`;
+      context.textAlign = 'left';
+      context.textBaseline = 'middle';
+      for (const chip of chips) {
+        roundedRect(context, { x: chip.x, y: chip.y, width: chip.w, height: chip.h }, 5);
+        context.fillStyle = chip.fill;
+        context.fill();
+        context.fillStyle = chip.ink;
+        context.fillText(chip.label, chip.x + 7, chip.y + chip.h / 2, chip.labelWidth);
+      }
+    } else if (tag) {
       const style = stickyTagBadgeStyle;
       roundedRect(context, { x: tag.x, y: tag.y, width: tag.w, height: tag.h }, 5);
       context.fillStyle = style.fill;
@@ -1144,7 +1157,7 @@ function linkedFrameLayout(placed: BoardObject, preview: SyncedFramePreview) {
   return { scale, width, height, x, y, drawing };
 }
 
-function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: BoardObject, preview: SyncedFramePreview, zoom: number) {
+function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: BoardObject, preview: SyncedFramePreview, zoom: number, tagColors?: ReadonlyMap<string, string>) {
   const layout = linkedFrameLayout(placed, preview);
   if (!layout) return;
   const { scale, width, height, x, y, drawing } = layout;
@@ -1157,7 +1170,7 @@ function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: Board
   for (const child of drawing.objects) {
     const formats = drawing.tableFormats?.get(child.id);
     drawObject(context, child, drawing.byId, false, noPreviewImage, zoom * scale, undefined, drawing.formats?.get(child.id),
-      undefined, formats && { scope: placed.id, formats });
+      undefined, formats && { scope: placed.id, formats }, undefined, tagColors);
   }
   context.restore();
 }
@@ -1977,7 +1990,7 @@ export function sameBoardPageRaster(before: readonly BoardObject[], after: reado
 
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
   referenceScene: readonly BoardObject[] = objects, formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>) {
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>) {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error('La zone d’export doit avoir une largeur et une hauteur positives.');
   }
@@ -2009,7 +2022,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   }
   for (const object of orderObjects(visible)) {
     drawObject(context, object, indexed, false, (url) => images.get(url), 1, undefined, formats?.get(object.id),
-      undefined, undefined, textBackgrounds?.get(object.id));
+      undefined, undefined, textBackgrounds?.get(object.id), tagColors);
   }
   const image = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -2022,14 +2035,15 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
 }
 
 export async function renderBoardImage(objects: BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  referenceScene: readonly BoardObject[] = objects, area?: FrameBounds, textBackgrounds?: ReadonlyMap<string, string>): Promise<Blob> {
-  return (await renderBoardRaster(objects, 'image/png', 4_096, area, referenceScene, formats, textBackgrounds)).image;
+  referenceScene: readonly BoardObject[] = objects, area?: FrameBounds, textBackgrounds?: ReadonlyMap<string, string>,
+  tagColors?: ReadonlyMap<string, string>): Promise<Blob> {
+  return (await renderBoardRaster(objects, 'image/png', 4_096, area, referenceScene, formats, textBackgrounds, tagColors)).image;
 }
 
 export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
   referenceScene?: readonly BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>): Promise<{ image: Blob; width: number; height: number }> {
-  return renderBoardRaster(objects, 'image/jpeg', 2_048, area, referenceScene, formats, textBackgrounds);
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>): Promise<{ image: Blob; width: number; height: number }> {
+  return renderBoardRaster(objects, 'image/jpeg', 2_048, area, referenceScene, formats, textBackgrounds, tagColors);
 }
 
 export type { CanvasNoteGeneration } from './model';
@@ -2483,8 +2497,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const format = copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
           drawObject(context, labelDraft ? labelDraft.object : object, objects, editingId === object.id && !labelDraft, makeImage, camera.zoom, surfaceInk,
             labelDraft ? labelDraft.format : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id),
-            copy ? undefined : current.current.textBackgrounds?.get(placed.id));
-          if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
+            copy ? undefined : current.current.textBackgrounds?.get(placed.id), current.current.tagColors);
+          if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom, current.current.tagColors);
         }
         const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);
         if (reactions) drawStickyReactionCounts(context, placed, reactions, camera.zoom, reactionTargets && ((kind, box) => {
@@ -2527,7 +2541,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         for (const source of action.sources) {
           const preview = { ...source, x: source.x + translation.x, y: source.y + translation.y };
           if (objectIsVisible(preview, view, objects, camera.zoom)) {
-            drawObject(context, preview, objects, false, noPreviewImage, camera.zoom, surfaceInk, richTextFormats?.get(source.id));
+            drawObject(context, preview, objects, false, noPreviewImage, camera.zoom, surfaceInk, richTextFormats?.get(source.id),
+              undefined, undefined, undefined, current.current.tagColors);
           }
         }
       }
@@ -2921,7 +2936,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const format = copy && copy.type !== 'frame' ? copy.textFormat : richTextFormats?.get(object.id);
     drawObject(context, object, objectsById.current, false, makeImage, scale,
       'ink' in appearance ? appearance.ink : undefined, format, undefined, undefined,
-      copy ? undefined : current.current.textBackgrounds?.get(object.id));
+      copy ? undefined : current.current.textBackgrounds?.get(object.id), current.current.tagColors);
     preview.hidden = false;
   }
 
@@ -3650,7 +3665,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.shape,
-    props.richTextFormats, props.textBackgrounds, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, props.reportStickyReactionViewport, props.tool,
+    props.richTextFormats, props.textBackgrounds, props.tagColors, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, props.connectionPoints,
     props.lineEndDrag, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy]);
 
