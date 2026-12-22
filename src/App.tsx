@@ -35,6 +35,7 @@ import IconsPanel, { PictogramColors, type PictogramChoice } from './board-shell
 import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
 import NavigationBar from './board-shell/NavigationBar';
 import ActionsPanel, { type PanelAction } from './board-shell/PanelActions';
+import BoardPanel from './board-panels/BoardPanel';
 import PresenceBar, { type PresencePerson } from './board-shell/PresenceBar';
 import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from './board-shell/ShapesPanel';
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
@@ -14563,6 +14564,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } else focusBoardSurface();
   }
 
+  function closeBoardPanel() {
+    if (desktopOutlineOpen) { closeDesktopOutline(); return; }
+    if (panel === 'comments' && commentPinFocus) { closeCommentPinPanel(); return; }
+    setPanel(null);
+    if (panel === 'discussion') boardOptionsButton.current?.focus({ preventScroll: true });
+    else focusBoardSurface();
+  }
+
   function openObjectComments(object: BoardObject) {
     if (!canComment) return;
     setCommentPinFocus(null);
@@ -16544,22 +16553,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           } } : undefined}/>
       </div>}
       <div className="side-panel-column" ref={sidePanelColumn}>
-      {showBoardPanel && panel && <aside className="side-panel" aria-label={panelTitles[panel]}
-        data-block-canvas-shortcuts={desktopOutlineOpen || (panel === 'comments' && !!commentPinFocus) || undefined}
-        onKeyDown={desktopOutlineOpen || (panel === 'comments' && commentPinFocus) ? event => {
-          if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          event.stopPropagation();
-          if (desktopOutlineOpen) closeDesktopOutline();
-          else closeCommentPinPanel();
-        } : undefined}>
-        <div className="panel-header"><div><Icon name={panelIcons[panel]} size={16}/><h2 ref={panelHeadingRef} tabIndex={panelHeadingRef ? -1 : undefined}>{panelTitles[panel]}</h2></div><IconButton icon="close" label="Fermer le volet" ref={desktopOutlineOpen ? presentationOutlineClose : undefined} onClick={() => {
-          if (desktopOutlineOpen) { closeDesktopOutline(); return; }
-          if (panel === 'comments' && commentPinFocus) { closeCommentPinPanel(); return; }
-          setPanel(null);
-          if (panel === 'discussion') boardOptionsButton.current?.focus({ preventScroll: true });
-          else focusBoardSurface();
-        }}/></div>
+      {showBoardPanel && panel && <BoardPanel title={panelTitles[panel]} icon={panelIcons[panel]} heading={panelHeadingRef}
+        closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
+        blockShortcuts={desktopOutlineOpen || panel === 'comments' && !!commentPinFocus}
+        closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus ? 'always' : panel === 'comments' || panel === 'outline' ? 'idle' : undefined}>
         {desktopOutlineOpen && <div className="panel-body presentation-outline-panel-body">{presentationOutlineContent}</div>}
         {panel === 'outline' && <div className="panel-body outline-panel">
           <label className="panel-search"><Icon name="search" size={15}/><input ref={outlineSearchInput} type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet" maxLength={160} value={outlineSearch} onChange={event => { setOutlineSearch(event.target.value); setOutlinePage(1); }} onKeyDown={event => {
@@ -16873,7 +16870,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           getCenter={getViewCenter} onInserted={onSelection}/>
           : workshopLoadError ? <p className="panel-empty" role="alert">L’atelier n’a pas pu être chargé.</p>
             : <p className="panel-empty" role="status">Chargement de l’atelier…</p>)}
-      </aside>}
+      </BoardPanel>}
       </div>
     </main>
     {boardCallOpen && boardCallStatus && (BoardCallPanel ? <BoardCallPanel status={boardCallStatus} canStart={editorRole} connected={status === 'live'}
