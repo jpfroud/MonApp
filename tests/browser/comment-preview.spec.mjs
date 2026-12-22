@@ -51,6 +51,14 @@ test('l’aperçu d’un fil s’ouvre au survol et au clavier, reste sous le po
     await expect(pin(page, first)).toHaveAttribute('aria-describedby', await preview(page).getAttribute('id'));
     await expectAccessible(page);
     await expect(preview(page)).toBeVisible();
+    // La molette au-dessus de la bulle agit sur le tableau.
+    const left = async () => (await pin(page, first).boundingBox()).x;
+    const before = await left();
+    await page.mouse.wheel(40, 0);
+    await expect.poll(left).toBeLessThan(before - 20);
+    await page.mouse.wheel(-40, 0);
+    await expect.poll(left).toBe(before);
+    await expect(preview(page)).toBeVisible();
     await button(page, 'Déplacer la vue (H)').focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('Escape');

@@ -187,9 +187,15 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
 
   useLayoutEffect(reposition, [pins, card?.id, card?.place, cardElement, placing, previewed]);
 
-  const shown = Boolean(previewed);
+  /** La molette au-dessus d’une pastille ou de son aperçu agit sur le tableau. */
+  function wheel(event: WheelEvent) {
+    event.preventDefault();
+    surface()?.dispatchEvent(new WheelEvent('wheel', event));
+  }
+
   useEffect(() => {
-    if (!shown) return;
+    const bubble = previewElement.current;
+    if (!bubble) return;
     const dismiss = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing) return;
       event.preventDefault();
@@ -197,8 +203,12 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
       preview(undefined, 0);
     };
     window.addEventListener('keydown', dismiss, true);
-    return () => window.removeEventListener('keydown', dismiss, true);
-  }, [shown]);
+    bubble.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      window.removeEventListener('keydown', dismiss, true);
+      bubble.removeEventListener('wheel', wheel);
+    };
+  }, [previewed?.id]);
   useEffect(() => () => window.clearTimeout(previewTimer.current), []);
 
   useEffect(() => {
@@ -218,10 +228,6 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
 
   useEffect(() => {
     const root = layer.current;
-    const wheel = (event: WheelEvent) => {
-      event.preventDefault();
-      surface()?.dispatchEvent(new WheelEvent('wheel', event));
-    };
     const abandon = (event: Event) => {
       if (!drag.current) return;
       if (event instanceof KeyboardEvent) {
