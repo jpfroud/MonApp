@@ -58,6 +58,7 @@ const organizationBoardLimit = 200;
 const organizationInviteLimit = 50;
 const spaceLimit = 20;
 const spaceBoardLimit = 100;
+export const organizationLimits = { members: organizationMemberLimit, boards: organizationBoardLimit, invites: organizationInviteLimit, rooms: spaceLimit };
 
 const missingOrganization = () => new RequestError(404, 'organization_not_found', 'Organisation introuvable.');
 const missingSpace = () => new RequestError(404, 'space_not_found', 'Salon introuvable.');

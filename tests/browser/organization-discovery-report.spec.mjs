@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
 import { registerByApi } from './support.mjs';
-import { manageOrganization } from './home-support.mjs';
+import { chooseOrganization, manageOrganization } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -70,10 +70,10 @@ test('the organization report filters two completed scans and refreshes the stal
     });
     await page.clock.install();
     await page.goto('/');
-    await manageOrganization(page, organization.id);
+    await chooseOrganization(page, organization.id);
     await expect(button(page.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), space.name)).toBeVisible();
-    const discovery = page.locator('details.organization-discovery');
-    await discovery.getByText('Détection des informations', { exact: true }).click();
+    await manageOrganization(page, undefined, 'Données et classification');
+    const discovery = page.getByRole('region', { name: 'Détection des informations', exact: true });
     const panel = discovery.locator('details.organization-discovery-report');
     const summary = panel.getByText('Rapport de détection', { exact: true });
     await expect(summary).toBeVisible();

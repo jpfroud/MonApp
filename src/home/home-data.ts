@@ -8,6 +8,8 @@ export type Room = RoomRecord & { canCreate: boolean; organizationName: string }
 export type RoomFilter = 'all' | 'create' | 'read';
 
 export const roomRoleLabels: Record<RoomRole, string> = { viewer: 'Lecteur', commenter: 'Commentateur', editor: 'Éditeur' };
+/** Première lettre d’un nom d’espace, entière même quand c’est un émoji. */
+export const spaceInitial = (name: string) => [...name.trim()][0]?.toLocaleUpperCase('fr');
 
 const minute = 60_000;
 const hour = 60 * minute;

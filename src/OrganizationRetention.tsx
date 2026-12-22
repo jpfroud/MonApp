@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import SettingsBlock from './admin/shared';
 import './organization-retention.css';
 
 type BoardState = 'held' | 'active' | 'expired' | 'recoverable';
@@ -192,7 +193,7 @@ function RetentionContent({ path, request, onVerifyIdentity }: Props) {
     {needsProof && onVerifyIdentity && <button className="button button-secondary workspace-fit" type="button"
       onClick={event => onVerifyIdentity(event.currentTarget)}>Vérifier mon identité</button>}
     {page && <div className="organization-retention-inventory" aria-busy={activity !== null}>
-      <h4 ref={heading} tabIndex={-1}>Tableaux à conserver</h4>
+      <h3 ref={heading} tabIndex={-1}>Tableaux à conserver</h3>
       {!page.boards.length && <p className="workspace-help">Aucune archive ni tableau sous gel.</p>}
       {!!page.boards.length && <ul ref={inventory} role="list" aria-label="Archives et tableaux sous gel">
         {page.boards.map(board => {
@@ -255,9 +256,7 @@ function RetentionContent({ path, request, onVerifyIdentity }: Props) {
 }
 
 export default function OrganizationRetention(props: Props) {
-  const [open, setOpen] = useState(false);
-  return <details className="workspace-details" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Rétention et gel des archives</summary>
-    {open && <RetentionContent key={props.path} {...props}/>}
-  </details>;
+  return <SettingsBlock title="Rétention et gel des archives">
+    <RetentionContent key={props.path} {...props}/>
+  </SettingsBlock>;
 }
