@@ -11334,8 +11334,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     const grids = removed.flatMap(object => gridOfNote(object, id => getProjectedObject(sync, id)) ?? []);
     if (!sync.gridAreaRemovals && removed.some(isGridArea) || grids.length && !sync.gridNoteEdits) {
-      setNotice(sync.ready || removed.some(isGridArea) ? 'Retirez les post-it de la zone avant de supprimer la sélection.'
-        : 'Reconnectez le tableau pour supprimer un post-it de la grille.');
+      setNotice(sync.ready ? 'Retirez les post-it de la zone avant de supprimer la sélection.'
+        : removed.some(isGridArea) ? 'Reconnectez le tableau pour supprimer une zone en grille.' : 'Reconnectez le tableau pour supprimer un post-it de la grille.');
       return;
     }
     if (grids.some(grid => grid.locked)) {
