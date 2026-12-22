@@ -58,12 +58,30 @@ Pour 50 tableaux chargés, 127 224 objets : 21,7 Mo au lieu de 41,6 Mo. La premi
 - Pas d’actions sur plusieurs lignes, ni de date d’arrivée ou de dernier accès : ces dates ne sont pas enregistrées.
 - Miniatures : un texte illisible à cette taille devient un trait clair ; au-delà de 3 Mo d’images par tableau, les suivantes deviennent des blocs neutres.
 
+## Contrôles
+
+- **Suite produit** sur l’arbre fusionné : 2 024 tests, 1 966 réussis, 0 échec, 58 ignorés par leurs propres conditions.
+- **Parcours navigateur**, tous les fichiers sous Chromium : 367 fichiers, 1 280 réussis, 4 ignorés, 1 échec sur `045e9b9d`. L’échec venait du lot : la colonne de l’accueil apparaissait un instant dans l’administration. Corrigé, avec un parcours. Après les corrections des relectures, les 24 fichiers qui passent par l’administration et ceux des miniatures ont été rejoués sans échec.
+- **Firefox et WebKit : non joués ici.** Le script télécharge ces moteurs, ce que cet environnement interdit. La CI les joue.
+- **Écrans regardés** à 1440 et 390 px : les six rubriques, les boîtes de retrait et d’accès, l’accueil avec 50 tableaux. Largeurs 1 240, 1 100 et 900 px contrôlées par un parcours.
+- **Tableaux tirés au hasard** : 526 tableaux et 116 955 objets dessinés sans erreur, préparation de 26 ms au plus.
+
+## Relectures
+
+`enterprise-reviewer` et `enterprise-security-reviewer`, sur le code et sur la fiche 18. Chaque défaut corrigé a un test, vu en échec avant la correction quand il portait sur un comportement.
+
+- **Serveur** : des dessins hors norme coûtaient trop cher (200 traits de 8 192 points, 1 516 ms ramenées à 186 ; 200 lignes, 22,6 Mo ramenés à 10 Ko) ; une archive conservée proche de sa date limite n’était pas signalée ; une écriture préparée pour un autre compte passait.
+- **Écran** : identité expirée confondue avec un refus ; clavier perdu après un retrait ; invitation d’un ancien compte encore affichée ; réglages de partage non relus ; salons illisibles présentés comme absents ; colonne de l’accueil visible un instant à la place de celle de l’administration ; image impossible à décoder qui bloquait les miniatures suivantes.
+- **Fiche 18** : pièges ajoutés aux points 1, 5, 6, 7 et 10, et deux défauts existants, points 11 et 12.
+
+**Reste à faire.** Rien dans ce lot, hors échec que la CI montrerait sous Firefox ou WebKit.
+
 ## Décisions prises en autonomie
 
 | Sujet | Choix | Autres options | Raison, retour en arrière |
 |---|---|---|---|
 | Adresse d’une rubrique | Dans le fragment, `#administration=<espace>&rubrique=<nom>`, une étape d’historique par rubrique | Un chemin `/administration/…` | Le reste de l’accueil n’a pas d’adresse, et le serveur ne reçoit pas celle-ci. Pour revenir : `src/admin/admin-place.ts` |
-| Adresse refusée | Même message et adresse effacée, que l’espace existe ou non | Dire « réservé au propriétaire » | Ne pas révéler l’existence d’un espace |
+| Adresse refusée | Adresse effacée. Une personne extérieure lit le même message, que l’espace existe ou non ; un membre lit « réservée à son propriétaire » | Un seul message pour tous | Ne pas révéler l’existence d’un espace à qui n’en est pas membre. Une identité à revérifier propose « Vérifier mon identité » |
 | Entrée | Menu sous le nom de l’espace, comme Mural, **et** une ligne « Administration » dans la colonne pour le propriétaire | Le menu seul | Le propriétaire doit la trouver sans la chercher. Pour revenir : retirer la ligne de `HomeSidebar` |
 | Changer d’espace | Dans ce même menu, avec la création d’une organisation | Garder la liste déroulante du navigateur | Même geste que dans Mural |
 | Lectures nouvelles | `GET …/overview` et `GET …/members?details=1`, pour le seul propriétaire | Assembler dans le navigateur les lectures existantes | Aucun droit nouveau ; la page tient en deux lectures. L’ancienne liste des membres reste identique |
@@ -74,4 +92,9 @@ Pour 50 tableaux chargés, 127 224 objets : 21,7 Mo au lieu de 41,6 Mo. La premi
 | Table étroite | Deux colonnes et un tri par liste sous 1 240 px | Défilement horizontal | Aucune commande cachée hors de l’écran |
 | Miniature d’un tableau chargé | Lecture allégée du serveur, dessinée par le même code que l’export | Image préparée sur le serveur ; miniature enregistrée | Aucune bibliothèque nouvelle, aucune donnée stockée, mêmes droits que l’ouverture. Pour revenir : `src/home/board-previews.ts` sait encore lire le tableau entier |
 | Images dans une miniature | 3 Mo au plus par tableau, les plus grandes d’abord | Les réduire sur le serveur | Pas de bibliothèque d’images sur le serveur |
+| Compte changé dans un autre onglet | Écriture refusée si l’en-tête `X-MonApp-Account` désigne un autre compte ; acceptée s’il manque | Le rendre obligatoire | Un onglet resté ouvert sur l’ancienne version continue de marcher. Le lot 18 le rend obligatoire avec plusieurs administrateurs |
+| Coût des miniatures | 10 s de préparation au plus par compte et par minute, puis illustration | Aucune limite | Une personne ne peut pas ralentir les autres. Réglage : `share` dans `server/board-preview.mjs` |
+| Homonymes | Adresse dans la table, les boîtes et le filtre du journal ; identifiant court dans le journal | L’adresse partout | Le journal ne montrait volontairement aucune adresse |
+| Mot de passe perdu, fichiers, couleurs de l’entreprise | Au lot 18, points 8 à 10 | Dans ce lot | Relevés par l’audit pendant le lot. Ils touchent à la connexion ou demandent des données nouvelles |
+| Journal qui déborde, caractères trompeurs dans les noms | Au lot 18, points 11 et 12 | Dans ce lot | Défauts d’avant le lot, communs à toute l’application |
 | GStack | Version 1.104.2.0 gardée | Mettre à jour | Version épinglée par le projet |
