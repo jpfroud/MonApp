@@ -392,7 +392,6 @@
   box-sizing: border-box;
   background: #fff;
   color: #25243a;
-  font-family: var(--board-font, Inter, 'Segoe UI', sans-serif);
   font-weight: 550;
   line-height: 1.35;
   scrollbar-width: thin;
