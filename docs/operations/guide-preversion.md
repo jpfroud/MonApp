@@ -90,6 +90,8 @@ node openshift/render-oidc.mjs --issuer "$OIDC_ISSUER" --client-id "$OIDC_CLIENT
 
 Une copie est créée dans le volume, puis rapatriée et comparée. Elle contient les comptes et les tableaux : la garder dans un endroit protégé, hors du volume.
 
+**Ne pas copier `monapp.sqlite` seul à la main.** Les dernières modifications peuvent se trouver dans le fichier voisin `monapp.sqlite-wal` : sans lui, des tableaux récents manquent. Ne pas supprimer ce fichier non plus. La commande ci-dessous reprend tout.
+
 ```bash
 NOM="monapp-avant-@COURT@-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
 DANS_LE_POD=(oc -n "$PROJET_ESSAI" exec deployment/monapp -- node)

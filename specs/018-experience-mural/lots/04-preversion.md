@@ -36,7 +36,7 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 ### Corrigé après `f71e6d64`
 
 - **Chronologie d’un tableau de cellules** : deux réglages donnés d’affilée n’empêchent plus d’enregistrer la vue. Test ajouté.
-- **Raccourci donné juste après une action** : il part du dernier état confirmé, même pas encore affiché, au lieu d’être refusé. Si un autre membre vient de changer quelque chose, la touche attend l’affichage. Deux tests ajoutés.
+- **Raccourci donné juste après une action** : il part du dernier état confirmé, même pas encore affiché, au lieu d’être refusé. Si un autre membre vient de changer quelque chose, rien n’est rattrapé : la commande est refusée comme avant, avec son message. Deux tests ajoutés. Mécanisme touché, dans `src/App.tsx` : l’écoute `catchUp`, posée sur la page avant celles de React, publie la scène en attente avant que la touche agisse, sauf pendant une frappe dans un champ, où seule Entrée rattrape. `peerDirty` retient qu’un changement venu d’ailleurs n’est pas encore affiché ; il retombe quand la scène affichée est la dernière reçue.
 - **Fermeture d’une fenêtre** : le focus revient au tableau dans le même geste, sans refermer un menu ouvert entre-temps. Même méthode que l’intégration, étendue à trois autres fenêtres.
 - **Barre d’objet** : une commande choisie pendant une annulation attend la réponse au lieu d’être refusée.
 - **Parcours Firefox et WebKit** : corrigés sans retirer de vérification. Presse-papiers par le clavier réel, appui long par un pointeur simulé, attente de l’état affiché.
@@ -46,6 +46,7 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 - Pas essayé : un vrai cluster OpenShift, un vrai Safari, un vrai téléphone, 120 personnes à la fois sur ce commit.
 - Plusieurs objets déplacés avec les flèches : une annulation par objet, comme dans `856a63a`.
 - Le guide a été écrit après `f71e6d64` : il est dans le paquet, pas dans les fichiers de ce commit.
+- Une phrase du guide est plus récente que le paquet remis : ne pas copier `monapp.sqlite` seul à la main. Le chemin du guide n’est pas concerné, car il sauvegarde avec `scripts/backup.mjs`. L’intégration l’a mesuré après un arrêt forcé : 338 tableaux sur 338 avec la sauvegarde, 337 avec le fichier seul.
 - Un cas du raccourci n’a pas de test, car il demande une touche entre un refus du serveur et l’image suivante : la modification refusée cachait celle d’un autre membre. Trouvé à la relecture, corrigé par prudence.
 
 ### Décisions prises en autonomie
