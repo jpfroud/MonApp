@@ -27,7 +27,7 @@
 - **Textes** : une frappe effacée par le lancement ; un post-it refusé qui disparaissait si la manche finissait aussitôt, ou qui revenait après avoir été supprimé ; un texte rendu caché par la manche suivante ; un refus tardif qui bloquait les envois suivants ; la première note perdue quand le clic précède la lecture de la manche ; « Post-it en série » et « Rétablir » qui pouvaient doubler les notes.
 - **Confidentialité** : la place exacte et le compte de la page, ci-dessus. Pour le vote, le nombre de votants est exact sous trois, même si des objets sont supprimés, et l’avertissement paraît aussi avant de terminer un vote vide. Vote et mode privé s’excluent maintenant côté serveur dans les deux sens.
 
-**À décider par le propriétaire** : les notes en attente d’un compte suspendu par l’annuaire de l’entreprise paraissent à la fin, alors que celles d’un membre retiré, ou devenu lecteur, sont effacées. Les traiter de la même façon serait plus cohérent.
+**Décidé par le propriétaire, 22 décembre 2026** : les notes en attente d’un compte suspendu par l’annuaire de l’entreprise ne sont pas effacées, elles paraissent à la fin. Celles d’un membre retiré, ou devenu lecteur, restent effacées. Comportement actuel conservé.
 
 **Clics de vote perdus**, étudiés le 22 décembre 2026.
 
