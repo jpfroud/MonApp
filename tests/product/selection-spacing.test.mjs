@@ -58,8 +58,8 @@ test('the gap follows the pointer in steps of 24 and never goes below zero', () 
 });
 
 test('a keyboard step first joins the nearest multiple of 24', () => {
-  assert.deepEqual([[24, 1], [24, -1], [30, 1], [30, -1], [0, -1], [24, 5], [largestSpacing, 1]].map(([gap, steps]) => steppedGap(gap, steps)),
-    [48, 0, 48, 24, 0, 144, largestSpacing]);
+  assert.deepEqual([[24, 1], [24, -1], [30, 1], [30, -1], [0, -1], [24, 5], [largestSpacing, 1], [30, -Infinity]].map(([gap, steps]) => steppedGap(gap, steps)),
+    [48, 0, 48, 24, 0, 144, largestSpacing, 0]);
 });
 
 test('a line is caught near its middle, without covering a small note', () => {

@@ -80,7 +80,7 @@ import { selectionCornerPlace } from './selection-corner';
 import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawSpacing, groupOutlinePadding, hasConnectionPoints,
   drawLineEnds, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
 import { boxCorner, scaledFromMiddle, scaledSelection, selectionBounds, type SelectionHandle } from './selection-scale';
-import { bandGap, draggedGap, spacedPositions, spacingAxes, spacingGrid, spacingIntervals, spacingLineAt, type SpacingAxis, type SpacingGrid } from './selection-spacing';
+import { bandGap, draggedGap, spacedPositions, spacingAxes, spacingGrid, spacingIntervals, spacingLineAt, steppedGap, type SpacingAxis, type SpacingGrid } from './selection-spacing';
 import SpacingSliders, { placeSpacingSliders, type SpacingGaps } from './SpacingSliders';
 import { lineEndPatch, type LineEdge } from './line-end';
 import { applyBoardObjectPatch } from './model';
@@ -5221,7 +5221,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       else if (operations.length && onOperations) onOperations(operations);
       return;
     }
-    const moves = new Map<string, BoardOperation[]>();
+    const changes: { operation: BoardOperation; groupId?: string | null }[] = [];
+    const batches = new Map<string, BoardOperation[]>();
     const visible = ids.flatMap(id => {
       const object = objectsById.current.get(id);
       return object ? [object] : [];
@@ -5239,20 +5240,36 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         continue;
       }
       const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch: { x: object.x + dx, y: object.y + dy } };
-      const unit = object.groupId ?? object.id;
-      moves.set(unit, [...(moves.get(unit) ?? []), operation]);
+      changes.push({ operation, groupId: object.groupId });
+      if (onOperations && object.groupId) {
+        const batch = batches.get(object.groupId);
+        if (batch) batch.push(operation);
+        else batches.set(object.groupId, [operation]);
+      }
     }
-    // Un déplacement est un seul geste : il part d’un bloc et s’annule d’un coup, dans la limite d’un envoi. Un groupe n’est jamais coupé.
-    const batches: BoardOperation[][] = [];
-    for (const unit of moves.values()) {
-      const batch = batches.at(-1);
-      if (batch && batch.length + unit.length <= MAX_INTERACTION_CHANGES) batch.push(...unit);
-      else batches.push([...unit]);
+    if (onOperations && changes.length <= MAX_INTERACTION_CHANGES && [...batches.values()].some((batch) => batch.length > 1)) {
+      onOperations(changes.map(({ operation }) => operation));
+      return;
     }
-    for (const batch of batches) {
-      if (onOperations && batch.length > 1) onOperations(batch);
-      else batch.forEach(operation => onOperation(operation));
+    const dispatched = new Set<string>();
+    const loose: BoardOperation[] = [];
+    for (const { operation, groupId } of changes) {
+      const batch = groupId ? batches.get(groupId) : undefined;
+      if (onOperations && groupId && batch && batch.length > 1) {
+        if (!dispatched.has(groupId)) {
+          dispatched.add(groupId);
+          onOperations(batch);
+        }
+      } else loose.push(operation);
     }
+    sendSeparately(loose);
+  }
+
+  /** Un geste sur plusieurs objets libres : chacun garde sa propre opération, une seule annulation les ramène tous. */
+  function sendSeparately(operations: BoardOperation[]) {
+    const { onOperation, onSeparateOperations } = current.current;
+    if (onSeparateOperations && operations.length > 1) onSeparateOperations(operations);
+    else for (const operation of operations) onOperation(operation);
   }
 
   function observeNotePosition(object: BoardObject): CanvasNoteObservation | undefined {
@@ -6012,30 +6029,41 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     placeSpacingSliders(spacingLayer.current, boxes, dimensions.current);
   }
 
+  function stepSpacing(axis: SpacingAxis, steps: number) {
+    const bands = spacingSelection()?.[axis];
+    if (bands && bands.length > 1) changeSpacing(axis, steppedGap(bandGap(bands, 0), steps));
+  }
+
   /** Toutes les colonnes ou toutes les rangées prennent cet écart, en une seule annulation. */
   function changeSpacing(axis: SpacingAxis, gap: number) {
     const { onOperation, onOperations, onInteractionError } = current.current;
     const bands = spacingSelection()?.[axis];
     const positions = bands && spacedPositions(bands, axis, gap);
     if (!positions?.size) return;
-    const moved = new Map<string, Vector>();
-    const parents = new Map<string, string | null>();
+    const moved = new Map([...positions].map(([id, position]) => {
+      const { x, y } = objectsById.current.get(id)!;
+      return [id, { x, y, [axis]: position }] as const;
+    }));
     const areas = areaGesturesActive() ? currentAreas() : undefined;
-    for (const [id, position] of positions) {
+    const parents = new Map<string, string | null>();
+    let crowded = false;
+    if (areas) for (const [id, { x, y }] of moved) {
       const object = objectsById.current.get(id)!;
-      const place = { x: object.x, y: object.y, [axis]: position };
-      moved.set(id, place);
-      const drag = areas && prepareAreaDrag(areas, [id]);
-      if (!drag) continue;
+      const drag = prepareAreaDrag(areas, [id]);
       if (!drag.ok) return onInteractionError?.(drag.error.message);
-      for (const [member, parent] of resolveAreaDrag(drag.drag, place.x - object.x, place.y - object.y).parents) parents.set(member, parent);
+      const drop = resolveAreaDrag(drag.drag, x - object.x, y - object.y);
+      for (const [member, parent] of drop.parents) parents.set(member, parent);
+      crowded ||= drop.crowded;
     }
-    const updates = areas ? areaUpdates(areas.objects, parents, moved)
-      : { ok: true as const, operations: [...moved].map(([objectId, patch]) => ({ kind: 'update' as const, objectId, patch })) };
-    if (!updates.ok) return onInteractionError?.(updates.error.message);
-    const operations: BoardOperation[] = updates.operations.map(operation => ({ id: crypto.randomUUID(), ...operation }));
-    if (operations.length > 1) onOperations?.(operations, Boolean(areas));
-    else onOperation(operations[0]);
+    if (areas && parents.size) {
+      // Comme en les glissant, les objets qui changent de zone partent avec les autres, d’un bloc.
+      const updates = areaUpdates(areas.objects, parents, moved);
+      if (!updates.ok) return onInteractionError?.(updates.error.message);
+      if (crowded) onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
+      const operations: BoardOperation[] = updates.operations.map(operation => ({ id: crypto.randomUUID(), ...operation }));
+      if (operations.length > 1) onOperations?.(operations, true);
+      else if (operations.length) onOperation(operations[0]);
+    } else sendSeparately([...positions].map(([objectId, position]) => ({ id: crypto.randomUUID(), kind: 'update', objectId, patch: { [axis]: position } })));
     current.current.onMoveFinished?.();
   }
 
@@ -8196,7 +8224,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           authorizePreview={textLinkPreview ? () => confirmTextLink(textLinkPreview.link, textLinkPreview.object, textLinkPreview.point) : undefined}
           onClosePreview={textLinkPreview ? () => setTextLinkPreview(null) : undefined}/>}
       </div>}
-      <SpacingSliders gaps={spacingGaps} layer={spacingLayer} change={changeSpacing} leave={() => surface.current?.focus({ preventScroll: true })}/>
+      <SpacingSliders gaps={spacingGaps} layer={spacingLayer} change={stepSpacing} leave={() => surface.current?.focus({ preventScroll: true })}/>
       {hasSelectionCorner && <div className="monapp-canvas__selection-corner" ref={setSelectionCorner}>{props.selectionCorner}</div>}
       {props.showShapeDimensions && <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel}
         data-testid="shape-dimensions" aria-hidden="true" hidden/>}

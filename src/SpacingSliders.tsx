@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type Ref } from 'react';
-import { largestSpacing, spacingAxes, steppedGap, type SpacingAxis } from './selection-spacing';
+import { largestSpacing, spacingAxes, type SpacingAxis } from './selection-spacing';
 import './spacing-sliders.css';
 
 export type SpacingGaps = Partial<Record<SpacingAxis, number>>;
+/** Pas à ajouter à l’écart en place au moment de l’appui ; l’écran peut encore montrer le précédent. */
+type Change = (axis: SpacingAxis, steps: number) => void;
 type Box = { x: number; y: number; width: number; height: number };
 
 const names = { x: 'Écart entre les colonnes', y: 'Écart entre les rangées' } as const;
@@ -10,13 +12,13 @@ const steps = new Map([['ArrowRight', 1], ['ArrowUp', 1], ['ArrowLeft', -1], ['A
 
 /** Les traits d’espacement au clavier : un curseur par direction, posé sur le premier intervalle. La souris et le doigt passent au travers. */
 export default function SpacingSliders({ gaps, layer, change, leave }: {
-  gaps: SpacingGaps; layer: Ref<HTMLDivElement>; change: (axis: SpacingAxis, gap: number) => void; leave: () => void;
+  gaps: SpacingGaps; layer: Ref<HTMLDivElement>; change: Change; leave: () => void;
 }) {
   return <div className="spacing-sliders" ref={layer}>{spacingAxes.map(axis => gaps[axis] !== undefined
     && <Slider key={axis} axis={axis} gap={gaps[axis]} change={change} leave={leave}/>)}</div>;
 }
 
-function Slider({ axis, gap, change, leave }: { axis: SpacingAxis; gap: number; change: (axis: SpacingAxis, gap: number) => void; leave: () => void }) {
+function Slider({ axis, gap, change, leave }: { axis: SpacingAxis; gap: number; change: Change; leave: () => void }) {
   const slider = useRef<HTMLDivElement>(null);
   const leaving = useRef(leave);
   leaving.current = leave;
@@ -34,9 +36,7 @@ function Slider({ axis, gap, change, leave }: { axis: SpacingAxis; gap: number; 
     event.stopPropagation();
     if (event.key === 'Escape') { leave(); return; }
     // Une touche maintenue remplirait l’historique : chaque appui compte pour un pas.
-    if (event.repeat) return;
-    const next = step === undefined ? 0 : steppedGap(gap, step);
-    if (next !== gap) change(axis, next);
+    if (!event.repeat) change(axis, step ?? -Infinity);
   }
 
   return <div ref={slider} className="spacing-slider" data-axis={axis} data-value={gap} tabIndex={0} role="slider"

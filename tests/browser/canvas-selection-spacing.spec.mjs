@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, slowReceipts } from './support.mjs';
 
 test.use({ viewport: { width: 1360, height: 860 } });
 
@@ -53,7 +53,7 @@ async function screenPoint(canvas, x, y) {
 const secondColumnLine = { x: 26, y: -100 };
 const rowLine = { x: -190, y: -38 };
 
-test('pulling a line gives every column the same gap in steps of 24, in one confirmed change', async ({ page }) => {
+test('pulling a line gives every column the same gap in steps of 24, undone in one step', async ({ page }) => {
   await registerByApi(page, 'Anne Écart');
   const notes = gridOfFive();
   const board = await importedBoard(page, notes);
@@ -84,7 +84,7 @@ test('pulling a line gives every column the same gap in steps of 24, in one conf
   await page.mouse.up();
   const wide = notes.map((object, index) => ({ ...object, x: object.x + [0, 72, 144, 0, 72][index] }));
   await expectBoxes(page, board, wide);
-  await expect.poll(() => sent.map(([, count]) => count)).toEqual([3]);
+  expect(sent.length).toBeGreaterThan(0);
   expect((await scene(page, board)).objects.map(object => object.text).sort()).toEqual(notes.map(object => object.text).sort());
 
   // Les rangées se règlent à part, et se touchent au plus près sans se recouvrir.
@@ -107,6 +107,45 @@ test('pulling a line gives every column the same gap in steps of 24, in one conf
   await expect(columns(page)).toHaveAttribute('aria-valuenow', '96');
 });
 
+/** Couleur peinte par le canevas en un point du tableau, à la taille d’un pixel de l’écran. */
+async function ink(page, points) {
+  return page.getByTestId('board-canvas').evaluate((canvas, places) => {
+    const box = canvas.getBoundingClientRect(), scale = canvas.width / box.width, context = canvas.getContext('2d');
+    return places.map(([x, y]) => {
+      const [red, green, blue, alpha] = context.getImageData(Math.round((box.width / 2 + x) * scale), Math.round((box.height / 2 + y) * scale), 1, 1).data;
+      if (alpha < 20) return 'vide';
+      if (alpha < 90) return blue > red ? 'bleu clair' : 'autre';
+      return red > 250 && green > 250 && blue > 250 ? 'blanc' : blue > red + 60 ? 'bleu' : 'autre';
+    });
+  }, points);
+}
+
+test('the handles sit on the corners of the whole selection and the pulled gap fills with blue', async ({ page }) => {
+  await registerByApi(page, 'Anne Dessin');
+  const board = await importedBoard(page, gridOfFive());
+  const canvas = await openBoard(page, board);
+  await canvas.press('Control+a');
+  await expect(columns(page)).toBeAttached();
+  const painted = async (points, expected) => expect.poll(() => ink(page, points)).toEqual(points.map(() => expected));
+  // L’ensemble va de (-250, -150) à (158, 74).
+  await painted([[-255, -155], [163, -155], [-255, 79], [163, 79]], 'blanc');
+  await painted([[-125, -45], [-111, -45], [-125, -31], [-111, -31]], 'vide');
+  await painted([[-118, -100], [26, -100], [-190, -38], [-46, -38]], 'bleu');
+  const line = await screenPoint(canvas, secondColumnLine.x, secondColumnLine.y);
+  await page.mouse.move(line.x, line.y);
+  await page.mouse.down();
+  await page.mouse.move(line.x + 108, line.y, { steps: 4 });
+  await expect(columns(page)).toHaveAttribute('aria-valuenow', '96');
+  // Le deuxième intervalle va maintenant de 86 à 182, trait à 134. Lui seul se remplit, sur toute la hauteur de la sélection.
+  await painted([[100, -140], [170, -140], [100, 40], [170, 40]], 'bleu clair');
+  await painted([[134, -140], [134, 40]], 'bleu');
+  await painted([[-110, -140], [-50, -140]], 'vide');
+  await painted([[307, -155], [307, 79]], 'blanc');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await painted([[163, -155], [163, 79]], 'blanc');
+});
+
 test('the keyboard sets each gap and gives the focus back to the board', async ({ page }) => {
   await registerByApi(page, 'Anne Clavier');
   const notes = gridOfFive();
@@ -115,12 +154,13 @@ test('the keyboard sets each gap and gives the focus back to the board', async (
   await canvas.press('Control+a');
   await columns(page).focus();
   const spaced = (across, down) => notes.map((object, index) => ({ ...object, x: object.x + [0, 1, 2, 0, 1][index] * across, y: object.y + (index > 2 ? down : 0) }));
-  await page.keyboard.press('ArrowRight');
-  await expectBoxes(page, board, spaced(24, 0));
-  await page.keyboard.press('PageUp');
+  // Des appuis rapprochés s’ajoutent, même avant que l’écran n’ait montré le précédent.
+  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'PageUp']) await page.keyboard.press(key);
   await expectBoxes(page, board, spaced(144, 0));
+  await expect(columns(page)).toHaveAttribute('aria-valuenow', '168');
   await page.keyboard.press('Home');
   await expectBoxes(page, board, spaced(-24, 0));
+  await expect(columns(page)).toHaveAttribute('aria-valuenow', '0');
   await page.keyboard.press('Tab');
   await expect(rows(page)).toBeFocused();
   await page.keyboard.press('ArrowUp');
@@ -283,7 +323,6 @@ test('moving several loose notes, by drag or by arrow key, is undone in one step
   await registerByApi(page, 'Anne Déplacement');
   const notes = gridOfFive();
   const board = await importedBoard(page, notes);
-  const sent = writes(page);
   const canvas = await openBoard(page, board);
   await canvas.press('Control+a');
   const from = await screenPoint(canvas, notes[0].x + 60, notes[0].y + 12);
@@ -297,9 +336,32 @@ test('moving several loose notes, by drag or by arrow key, is undone in one step
   await expectBoxes(page, board, moved);
   await canvas.press('ArrowRight');
   await expect.poll(async () => (await scene(page, board)).objects.find(({ id }) => id === notes[0].id).x).toBeGreaterThan(moved[0].x);
-  await expect.poll(() => sent.map(([, count]) => count)).toEqual([5, 5]);
   await canvas.press('Control+z');
   await expectBoxes(page, board, moved);
   await canvas.press('Control+z');
+  await expectBoxes(page, board, notes);
+});
+
+test('moves and gaps add up while the server has not answered yet', async ({ page }) => {
+  await registerByApi(page, 'Anne Lenteur');
+  const notes = gridOfFive();
+  const board = await importedBoard(page, notes);
+  const receipts = await slowReceipts(page);
+  const canvas = await openBoard(page, board);
+  await canvas.press('Control+a');
+  await expect(columns(page)).toHaveAttribute('aria-valuenow', '24');
+  receipts.hold();
+  for (let press = 0; press < 4; press++) await canvas.press('Shift+ArrowRight');
+  await columns(page).focus();
+  for (let press = 0; press < 3; press++) await page.keyboard.press('ArrowRight');
+  await expect(columns(page)).toHaveAttribute('aria-valuenow', '96');
+  await expect(page.getByText('Attendez la fin de la synchronisation')).toHaveCount(0);
+  const spread = notes.map((object, index) => ({ ...object, x: object.x + 40 + [0, 72, 144, 0, 72][index] }));
+  await expectBoxes(page, board, spread);
+  receipts.resume();
+  await canvas.focus();
+  for (let press = 0; press < 3; press++) await canvas.press('Control+z');
+  await expectBoxes(page, board, notes.map(object => ({ ...object, x: object.x + 40 })));
+  for (let press = 0; press < 4; press++) await canvas.press('Control+z');
   await expectBoxes(page, board, notes);
 });

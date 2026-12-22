@@ -711,6 +711,8 @@ export interface CanvasProps {
   onInteractionError?: (message: string) => void;
   /** `area` : un seul geste crée, déplace, agrandit ou vide une zone. */
   onOperations?: (operations: BoardOperation[], area?: boolean) => void;
+  /** Opérations indépendantes d’un même geste : envoyées une à une, annulées ensemble. */
+  onSeparateOperations?: (operations: BoardOperation[]) => void;
   onMoveFinished?: () => void;
   /** Un texte saisi vient d’être accepté : la scène peut le montrer tout de suite. */
   onTextFinished?: () => void;
