@@ -1,4 +1,4 @@
-import { decodePictogram } from './pictogram-png.mjs';
+import { pictogramPrefix } from './pictogram-prefix.mjs';
 
 /** Outils que l’animation peut retirer aux participants, dans l’ordre de la barre. */
 export const participantTools = Object.freeze(
@@ -10,10 +10,15 @@ const toolsByType = new Map([
   ...['card', 'document', 'code', 'chart'].map(type => [type, 'content']),
 ]);
 
-/** Outil de la barre qui crée cet objet. Le serveur s’en sert pour refuser, l’interface pour masquer. */
-export function creationTool(object) {
+const looksLikeIcon = url => typeof url === 'string' && url.startsWith(pictogramPrefix);
+
+/**
+ * Outil de la barre qui crée cet objet. Le serveur s’en sert pour refuser, l’interface pour masquer. L’interface se contente
+ * de l’en-tête d’une icône ; le serveur passe `isIcon`, qui relit le dessin.
+ */
+export function creationTool(object, isIcon = looksLikeIcon) {
   if (object.type === 'rect') return Object.hasOwn(object, 'mindMapParentId') ? 'mindMaps' : 'shapes';
-  if (object.type === 'image') return decodePictogram(object.url) ? 'icons' : 'images';
+  if (object.type === 'image') return isIcon(object.url) ? 'icons' : 'images';
   return toolsByType.get(object.type);
 }
 

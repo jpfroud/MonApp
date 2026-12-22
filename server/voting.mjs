@@ -294,7 +294,7 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
           if (input.action === 'close') {
             if (!row) throw changedVote();
             if (!facilitates && scopeOf(row).closers !== 'editors') {
-              throw new RequestError(403, 'voting_close_forbidden', 'Seule la personne qui anime peut terminer ce vote.');
+              throw new RequestError(403, 'voting_close_forbidden', 'Seules les personnes qui animent le tableau terminent ce vote.');
             }
             if (row.closed_at === null) finish(boardId, row);
           }

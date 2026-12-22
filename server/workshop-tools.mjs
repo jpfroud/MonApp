@@ -82,7 +82,8 @@ export function initializeWorkshopTools(db) {
 export function isWorkshopToolsState(value) {
   return Boolean(value && typeof value === 'object' && Number.isSafeInteger(value.version) && value.version >= 0
     && typeof value.active === 'boolean' && typeof value.images === 'boolean' && typeof value.drawing === 'boolean'
-    && (!Object.hasOwn(value, 'shapes') || typeof value.shapes === 'boolean'));
+    && (!Object.hasOwn(value, 'shapes') || typeof value.shapes === 'boolean')
+    && (!Object.hasOwn(value, 'hidden') || isHiddenToolList(value.hidden)));
 }
 
 /** Une page ancienne contrôle la forme exacte du réglage : la liste par outil ne part qu’à celles qui la demandent. */
@@ -118,7 +119,7 @@ function legacySelection(hidden) {
   return Object.fromEntries(Object.entries(legacyTools).map(([key, tools]) => [key, !tools.some(tool => hidden.includes(tool))]));
 }
 
-function legacyHidden(selection) {
+export function hiddenByBoxes(selection) {
   return orderedTools(Object.entries(legacyTools).flatMap(([key, tools]) => selection[key] === false ? tools : []));
 }
 
@@ -204,7 +205,9 @@ export function workshopToolRestriction() {
   return new RequestError(403, 'workshop_tool_restricted', 'L’animateur a retiré cet outil pendant l’atelier.');
 }
 
-export function createWorkshopTools(db, { transaction, requireBoard, requireWriteBoard, facilitation }) {
+/** `isIcon` relit le dessin d’une icône : un fichier qui n’en a que l’en-tête reste une image. */
+export function createWorkshopTools(db, { transaction, requireBoard, requireWriteBoard, facilitation, isIcon }) {
+  const toolOf = object => creationTool(object, isIcon);
   const before = db.prepare('SELECT version, active, images, drawing, shapes FROM board_workshop_tools WHERE board_id = ?');
   const limitedMember = db.prepare(`SELECT 1 FROM board_workshop_tools t JOIN boards b ON t.board_id = b.id
     WHERE t.board_id = ? AND t.active = 1 AND b.owner_id <> ?`);
@@ -235,7 +238,7 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
     const row = before.get(boardId);
     const state = row ? { version: row.version, active: Boolean(row.active), images: Boolean(row.images), drawing: Boolean(row.drawing), shapes: Boolean(row.shapes) }
       : { version: 0, active: false, images: true, drawing: true, shapes: true };
-    return { ...state, hidden: facilitation.hiddenTools(boardId, state.version) ?? legacyHidden(state) };
+    return { ...state, hidden: facilitation.hiddenTools(boardId, state.version) ?? hiddenByBoxes(state) };
   }
 
   function hiddenFromParticipants(boardId) {
@@ -292,7 +295,7 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
         const version = state.version + 1;
         const { images, drawing, shapes } = legacySelection(hidden);
         save.run(boardId, version, Number(active), Number(images), Number(drawing), Number(shapes));
-        const expressible = hidden.join() === legacyHidden({ images, drawing, shapes }).join();
+        const expressible = hidden.join() === hiddenByBoxes({ images, drawing, shapes }).join();
         facilitation.saveHiddenTools(boardId, expressible ? undefined : { version, hidden });
         return { state: { version, active, images, drawing, shapes, hidden }, changed: true };
       });
@@ -307,23 +310,24 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
         formatDigest, previousId ?? null).changes === 1;
     },
     isHidden,
+    toolOf,
     requireTool(boardId, userId, tool) {
       if (isHidden(boardId, userId, tool)) throw workshopToolRestriction();
     },
     hiddenFromParticipants,
     /** Un visiteur suit les limites des participants ; rien ne l’en dispense. */
     requireVisitorCreation(boardId, object) {
-      if (hiddenFromParticipants(boardId).includes(creationTool(object))) throw workshopToolRestriction();
+      if (hiddenFromParticipants(boardId).includes(toolOf(object))) throw workshopToolRestriction();
     },
     /**
      * Refuse la création faite avec un outil masqué, sauf pour une personne qui anime, une note privée révélée, un objet
-     * supprimé que l’on remet ou un objet que l’on double. `creationTool` nomme l’outil quand l’objet ne le dit pas : les
+     * supprimé que l’on remet ou un objet que l’on double. `usedTool` nomme l’outil quand l’objet ne le dit pas : les
      * pages d’un fichier viennent d’« Importer », une copie liée de l’outil de son original. Rend vrai si le déclencheur
      * de la base doit être levé : il ne connaît que le propriétaire et les trois cases d’origine.
      */
-    requireOperation(boardId, userId, operation, { workshopShapeCopy = false, revealed = false, creationTool: usedTool } = {}) {
+    requireOperation(boardId, userId, operation, { workshopShapeCopy = false, revealed = false, usedTool } = {}) {
       const created = createdObject(boardId, operation);
-      const tool = created && creationTool(created);
+      const tool = created && toolOf(created);
       if (!tool || !limitedMember.get(boardId, userId)) return false;
       const state = read(boardId);
       if (state.hidden.includes(usedTool ?? tool) && !workshopShapeCopy && !revealed && !facilitation.isDesignated(boardId, userId)

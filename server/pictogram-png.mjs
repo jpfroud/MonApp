@@ -1,9 +1,9 @@
 import { pictogramIdsByMask as byMask } from './pictogram-masks.mjs';
+import { pictogramPrefix as prefix } from './pictogram-prefix.mjs';
 
 const pictogramMasks = new Map(Array.from(byMask, ([mask, id]) => [id, mask]));
 // PNG signature and IHDR for a 192 × 192 image with 4-bit palette indices.
 // Both header (33 bytes) and PLTE (60 bytes) end on a Base64 boundary.
-const prefix = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0';
 const maskOffset = prefix.length + 80;
 const maxLength = maskOffset + Math.max(...Array.from(byMask.keys(), mask => mask.length));
 

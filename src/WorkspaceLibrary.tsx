@@ -86,6 +86,9 @@ const auditLabels: Record<string, string> = {
   'board.invite.created': 'Invitation au tableau créée',
   'board.invite.redeemed': 'Invitation au tableau utilisée',
   'board.member.role_changed': 'Accès au tableau modifié',
+  'board.facilitator.added': 'Animateur désigné',
+  'board.facilitator.removed': 'Animateur retiré',
+  'board.voting.deleted': 'Vote du tableau supprimé',
 };
 const auditDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
 

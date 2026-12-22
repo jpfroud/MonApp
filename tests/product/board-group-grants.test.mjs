@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { scimSchemas } from '../../server/scim-protocol.mjs';
 import { createStore } from '../../server/store.mjs';
+import { votingAction } from '../../server/voting.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
 const address = () => `${randomUUID()}@example.test`;
@@ -421,6 +422,8 @@ test('an access held through a space or a group is explained, never left silentl
   assert.throws(leave, inherited(/groupe de votre organisation/));
   assert.equal(f.store.membership(board.id, member.id).canLeave, false);
   assert.deepEqual([role(), animates()], ['editor', true], 'un refus ne change rien');
+  const vote = { action: 'start', id: randomUUID(), name: 'Titre confidentiel', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null };
+  for (const input of [vote, { action: 'close', id: vote.id }, { action: 'delete', id: vote.id }]) f.store.voting.change(board.id, member.id, votingAction(input));
   f.store.revoke(board.id, owner.id, member.email);
   assert.deepEqual([role(), animates()], ['editor', false], 'le groupe garde l’accès, pas le rôle d’animateur');
   f.grant(board, group, null, 'editor');
@@ -441,4 +444,7 @@ test('an access held through a space or a group is explained, never left silentl
     .map(({ type, actorId, subjectId, previousRole, role: next }) => [type, actorId, subjectId, previousRole, next]);
   assert.deepEqual(changes[0], ['board.member.role_changed', member.id, member.id, 'editor', null], 'le départ est signé par la personne partie');
   assert.ok(changes.some(([type, actorId, subjectId]) => type === 'board.facilitator.added' && actorId === owner.id && subjectId === member.id));
+  const deletions = events.filter(({ type }) => type === 'board.voting.deleted');
+  assert.deepEqual(deletions.map(({ actorId, boardId }) => [actorId, boardId]), [[member.id, board.id]]);
+  assert.doesNotMatch(JSON.stringify(deletions), /confidentiel/, 'le titre du vote ne va pas au journal');
 });

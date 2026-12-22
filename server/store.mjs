@@ -16,7 +16,6 @@ import { stickyReactionCompensationObjects, stickyReactionCompensationSchema, st
 import { createVisitorComments } from './visitor-comments.mjs';
 import { createWorkshopTools, hasWorkshopMixedTypes, initializeWorkshopTools, isWorkshopCopySource,
   isWorkshopMixedCopySource, workshopToolRestriction } from './workshop-tools.mjs';
-import { creationTool } from './participant-tools.mjs';
 import { createStickyReactions, stickyReactionsSchema } from './sticky-reactions.mjs';
 import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor, isVisitorConnectorStyleField, isVisitorNoteTextStyleField,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStickyTagTarget, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStickyStrokeWidthValue, isVisitorStickyShapeValue, isVisitorStyledConnector,
@@ -2951,7 +2950,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     return board;
   }
-  const workshopTools = createWorkshopTools(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso,
+  const workshopTools = createWorkshopTools(db, { isIcon: decodePictogram, transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso,
     facilitation });
   const timelineMilestones = createTimelineMilestones(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardCovers = createBoardCovers(db);
@@ -5512,7 +5511,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeOperationBatch(board, userId, operations, id, scope,
-    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, reactionCompensation, mindMapRichFontBatch, stickyRichFontBatch, objectRichFontBatch, areaBatch, liveWorkshop, creationTool: usedTool } = {}) {
+    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, reactionCompensation, mindMapRichFontBatch, stickyRichFontBatch, objectRichFontBatch, areaBatch, liveWorkshop, usedTool } = {}) {
     const boardId = board.id;
     const stickyFormat = stickyFormattingBatch(operations);
     const stickyStyleFormat = stickyStyleBatch(operations);
@@ -5667,7 +5666,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         const guarded = target ? { ...operation, ...target.guards } : operation;
         const write = () => writeOperation(boardId, userId, guarded, entries[index].payload, revision, time, {
-          creationTool: usedTool,
+          usedTool,
           ...(target && { richTextEdit: true, noteFormatChanged: target.formatChanged }),
           requireUnlocked: true, validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
           restoredFrameParents, captureForRecovery: !gridIds?.has(operation.objectId),
@@ -7016,7 +7015,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           const revision = board.revision + 1;
           const time = revisionTime();
-          writeOperation(boardId, userId, op, payload, revision, time, { creationTool: creationTool(JSON.parse(original.payload)) });
+          writeOperation(boardId, userId, op, payload, revision, time, { usedTool: workshopTools.toolOf(JSON.parse(original.payload)) });
           boardSyncedCopies.add({ boardId, id, revision, sourceBoardId, sourceObjectId, sourceGeneration: original.created_revision,
             actorId: userId, digest, ...scope });
           statement.updateRevision.run(revision, time, boardId);
@@ -7782,7 +7781,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (statement.attachmentPageSceneBytes.get(boardId).bytes + incomingBytes > sceneExpansionLimit) {
           throw new RequestError(413, 'attachment_pages_scene_too_large', 'Le tableau dépasserait sa capacité pour cette extraction. Réduisez la sélection.');
         }
-        const written = writeOperationBatch(board, userId, operations, `attachment-pages-${requestId}`, scope, { creationTool: 'import' });
+        const written = writeOperationBatch(board, userId, operations, `attachment-pages-${requestId}`, scope, { usedTool: 'import' });
         if (written.rejection) return written;
         if (written.duplicate) throw changed();
         const receipt = { objectIds, firstRevision: written.revisions[0], lastRevision: written.revisions.at(-1) };

@@ -94,7 +94,7 @@ import { visitorCommentQuery } from './visitor-comment-input.mjs';
 import { visitorCommentInput } from './visitor-comments.mjs';
 import { visitorNoteOperation } from './visitor-note-operations.mjs';
 import { createVisitorPasswordVerifier } from './visitor-passwords.mjs';
-import { liveWorkshopTimer, workshopAction } from './workshop.mjs';
+import { workshopAction } from './workshop.mjs';
 import { hiddenToolsInput, workshopShapeBatchInput, workshopShapeCopyInput, workshopToolsInput, workshopToolsProjection } from './workshop-tools.mjs';
 import { objectConversionInput } from './board-object-conversion.mjs';
 

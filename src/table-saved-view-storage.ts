@@ -76,6 +76,18 @@ function write(database: IDBDatabase, access: Access, apply: (store: IDBObjectSt
   });
 }
 
+/** Départ d’un tableau : plus aucune vue personnelle de ses grilles. Un tableau de clés vient après tout texte. */
+export async function forgetTableViews(accountId: string, boardId: string) {
+  const index = (await openDatabase()).transaction(storeName, 'readwrite').objectStore(storeName).index('table');
+  const request = index.openCursor(IDBKeyRange.bound([accountId, boardId], [accountId, boardId, []]));
+  request.onsuccess = () => {
+    const cursor = request.result;
+    if (!cursor) return;
+    cursor.delete();
+    cursor.continue();
+  };
+}
+
 async function decrypt(scope: RecordScope, row: StoredView, key: CryptoKey, access: Access): Promise<SavedTableView | null> {
   access.assertCurrent();
   let view: unknown;

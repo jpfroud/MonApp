@@ -244,21 +244,31 @@ type CopyOptions = { restoreExternalFrameParents?: boolean };
 
 export { clipboardSelectionCenter };
 
+/** Pour chaque objet créé, celui qu’il double. */
+export type CopySources = ReadonlyMap<string, string>;
+const copySources = (ids: ReadonlyMap<string, string>): CopySources => new Map([...ids].map(([source, copy]) => [copy, source]));
+
 export function copyObjects(selection: BoardObject[], point?: Point, options?: CopyOptions): BoardObject[] {
-  withinObjectLimit(selection.length);
-  return copySelectionObjects(selection, point, options).objects;
+  return copyObjectsWithSources(selection, point, options).objects;
 }
 
-export function copyClipboardScene(scene: ClipboardScene, point?: Point, options?: CopyOptions & ClipboardFormatOptions): ClipboardScene {
+export function copyObjectsWithSources(selection: BoardObject[], point?: Point, options?: CopyOptions): { objects: BoardObject[]; sources: CopySources } {
+  withinObjectLimit(selection.length);
+  const { objects, ids } = copySelectionObjects(selection, point, options);
+  return { objects, sources: copySources(ids) };
+}
+
+export function copyClipboardScene(scene: ClipboardScene, point?: Point, options?: CopyOptions & ClipboardFormatOptions): ClipboardScene & { sources: CopySources } {
   withinObjectLimit(scene.objects.length);
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, scene.objects, options);
   const gridAreas = clipboardGridAreas(scene);
   const { objects, ids } = copySelectionObjects(scene.objects, point, options);
   const copiedFormats = textFormats.map(({ objectId, format }) => ({ objectId: ids.get(objectId)!, format }));
-  if (!gridAreas) return { objects, textFormats: copiedFormats };
+  const sources = copySources(ids);
+  if (!gridAreas) return { objects, textFormats: copiedFormats, sources };
   const remapped = gridAreas.map(({ objectId, noteIds }) => ({ objectId: ids.get(objectId)!, noteIds: noteIds.map(id => ids.get(id)!) }));
   const laidOut = layoutClipboardGrids(objects, remapped);
-  return { objects: laidOut, textFormats: copiedFormats, gridAreas: requireClipboardGridAreas(remapped, laidOut) };
+  return { objects: laidOut, textFormats: copiedFormats, gridAreas: requireClipboardGridAreas(remapped, laidOut), sources };
 }
 
 function layoutClipboardGrids(objects: BoardObject[], gridAreas: NativeGridArea[]) {

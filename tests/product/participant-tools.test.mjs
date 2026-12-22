@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { blankBoardChart, encodeBoardChart } from '../../server/board-chart.mjs';
 import { blankBoardDocument, encodeBoardDocument } from '../../server/board-document.mjs';
 import { copyOperationId, copySourceId, creationTool, participantTools, repeatsObject } from '../../server/participant-tools.mjs';
+import { decodePictogram } from '../../server/pictogram-png.mjs';
 import { pictogramById, pictogramUrl } from '../../src/pictograms.ts';
 import { boardObject, boardWithRoles, creation } from '../support/board-roles.mjs';
 
@@ -55,8 +56,14 @@ async function limited(t) {
 test('every object of the bar belongs to one tool', () => {
   assert.deepEqual(Object.keys(samples), [...participantTools]);
   for (const [tool, objects] of Object.entries(samples)) {
-    for (const [type, fields] of objects) assert.equal(creationTool(boardObject(type, fields)), tool, type);
+    for (const [type, fields] of objects) {
+      assert.equal(creationTool(boardObject(type, fields), decodePictogram), tool, type);
+      assert.equal(creationTool(boardObject(type, fields)), tool, `${type}, sans relire le dessin`);
+    }
   }
+  // L’en-tête d’une icône ne suffit pas au serveur.
+  const forged = boardObject('image', { url: `${icon.slice(0, 120)}${'A'.repeat(200)}` });
+  assert.deepEqual([creationTool(forged), creationTool(forged, decodePictogram)], ['icons', 'images']);
   const id = randomUUID();
   assert.equal(copySourceId(copyOperationId('note-1', id)), 'note-1');
   assert.equal(copySourceId(id), undefined);
