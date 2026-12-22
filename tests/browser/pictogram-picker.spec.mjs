@@ -188,7 +188,8 @@ test('sur téléphone le choix reste visible et un toucher ajoute une seule icô
   try {
     const page = await context.newPage();
     const { scene } = await open(page);
-    await button(page, 'Icônes').tap();
+    await button(page, 'Plus d’outils').tap();
+    await page.getByRole('group', { name: 'Plus d’outils', exact: true }).getByRole('button', { name: /^Icônes/u }).tap();
     await expect(button(palette(page), 'Ampoule')).toBeVisible();
     const box = await palette(page).boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);

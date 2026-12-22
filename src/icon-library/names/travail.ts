@@ -36,7 +36,7 @@ tb-progress-alert|Progression avec alerte|avertissement, erreur
 tb-progress-check|Progression avec coche|terminé, réussi
 tb-progress-help|Progression avec question|inconnu, aide
 tb-progress-x|Progression avec croix|échec, abandon
-puzzle|Pièce de puzzle|composant, module, élément, intégration, assemblage, solution, jeu assemblage composant solution game component piece, stratégie, complémentarité
+puzzle|Pièce de puzzle|composant, module, élément, intégration, assemblage, solution, jeu assemblage composant solution game component piece, stratégie, complémentarité, plug-in, extension
 search|Loupe|rechercher, trouver, chercher, explorer, analyser, recherche trouver examiner analyse find magnifier analysis, recherche, étude, analyse, investigation
 search-check|Loupe avec coche|vérifié, audit réussi
 search-exclamation-point|Loupe avec alerte|anomalie, problème détecté

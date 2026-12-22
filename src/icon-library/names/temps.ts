@@ -5,7 +5,7 @@ alarm-clock-check|Réveil avec coche|valider, alarme activée, à l’heure
 alarm-clock-minus|Réveil avec moins|retirer une alarme, supprimer, réduire
 alarm-clock-off|Réveil barré|alarme désactivée, silence, couper
 alarm-clock-plus|Réveil avec plus|ajouter une alarme, nouveau rappel, prolonger
-calendar|Calendrier|date, agenda, planning, événement, mois, échéance, date agenda planning délai échéance rendez-vous deadline schedule, rendez-vous, réunion, planification
+calendar|Calendrier|date, agenda, planning, événement, mois, échéance, date agenda planning délai échéance rendez-vous deadline schedule, rendez-vous, réunion, planification, rdv
 calendar-1|Calendrier au jour 1|premier du mois, date, début
 calendar-arrow-down|Calendrier avec flèche vers le bas|trier par date, importer
 calendar-arrow-left|Calendrier avec flèche vers la gauche|avancer la date, précédent
@@ -17,7 +17,7 @@ calendar-chevrons-left|Calendrier avec chevrons vers la gauche|période précéd
 calendar-chevrons-right|Calendrier avec chevrons vers la droite|période suivante, avancer
 calendar-clock|Calendrier avec horloge|horaire, rendez-vous, délai
 calendar-cog|Calendrier avec engrenage|réglage, planification automatique
-calendar-days|Calendrier avec jours|grille du mois, dates, planning, daily, quotidien, semaine, agenda
+calendar-days|Calendrier avec jours|grille du mois, dates, planning, daily, quotidien, semaine, agenda, week-end
 tb-calendar-due|Calendrier avec échéance|date limite, délai, agenda, à rendre
 tb-calendar-event|Calendrier avec événement|rendez-vous, aujourd’hui, agenda, date choisie
 calendar-fold|Calendrier à coin replié|feuille, éphéméride, page

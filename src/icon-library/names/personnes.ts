@@ -15,12 +15,12 @@ eye|Œil|voir, regarder, afficher, montrer, vision, visible, vision voir regarde
 eye-closed|Œil fermé|masquer, cacher, dormir, ne pas voir
 eye-dashed|Œil en pointillés|aperçu, visibilité partielle, masqué, discret
 eye-off|Œil barré|masquer, cacher, invisible, confidentiel
-face-angry|Visage en colère|fâché, mécontent, énervé, humeur, émotion, réaction
-face-expressionless|Visage sans expression|blasé, agacé, impassible, humeur, émotion, réaction
-face-grinning|Visage avec grand sourire|heureux, joie, content, rire, humeur, émotion
-face-neutral|Visage neutre|mitigé, moyen, indifférent, humeur, émotion, réaction
-face-slightly-frowning|Tristesse|triste, mécontent, déçu, humeur, émotion, visage, visage triste mécontent insatisfait sad face unhappy, insatisfaction, déception, négatif
-face-slightly-smiling|Sourire|content, satisfait, heureux, humeur, émotion, visage, joie satisfait heureux content happy face success, satisfaction, bonheur, positif
+face-angry|Visage en colère|fâché, mécontent, énervé, humeur, émotion, réaction, smiley, émoji
+face-expressionless|Visage sans expression|blasé, agacé, impassible, humeur, émotion, réaction, smiley, émoji
+face-grinning|Visage avec grand sourire|heureux, joie, content, rire, humeur, émotion, smiley, émoji
+face-neutral|Visage neutre|mitigé, moyen, indifférent, humeur, émotion, réaction, smiley, émoji
+face-slightly-frowning|Tristesse|triste, mécontent, déçu, humeur, émotion, visage, visage triste mécontent insatisfait sad face unhappy, insatisfaction, déception, négatif, smiley, émoji
+face-slightly-smiling|Sourire|content, satisfait, heureux, humeur, émotion, smiley, émoji, visage, joie satisfait heureux content happy face success, satisfaction, bonheur, positif
 face-slightly-smiling-plus|Sourire avec plus|ajouter une réaction, nouvel émoji
 tb-fall|Chute d’une personne|tomber, glissade, trébucher, accident, blessure, personne âgée
 footprints|Empreintes de pieds|pas, traces de pas, empreintes, marche, pied, chaussure, parcours, podomètre, randonnée, parcours client, étapes, chemin
@@ -40,27 +40,27 @@ tb-hand-two-fingers|Deux doigts levés|paix, victoire, geste, compter, chiffre d
 hat-glasses|Chapeau et lunettes|incognito, déguisement, anonyme, vie privée, espion, masque
 heart-handshake|Cœur avec poignée de main|entraide, accord, charité, solidarité, bienveillance, ensemble, éthique, valeurs
 tb-man|Pictogramme homme|garçon, personne, masculin, toilettes, genre
-tb-mood-annoyed|Visage agacé|irrité, frustré, contrarié, émoticône
-tb-mood-confused|Visage confus|perplexe, incertain, doute, émoticône
-tb-mood-crazy-happy|Visage fou de joie|excité, euphorique, hilare, rire, émoticône
-tb-mood-cry|Visage qui pleure|larmes, triste, chagrin, sanglots, émoticône
-tb-mood-happy|Visage joyeux|sourire, content, heureux, satisfait, émoticône
-tb-mood-heart|Visage amoureux|adorer, aimer, yeux en cœur, favori, émoticône
-tb-mood-kid|Visage d’enfant|bébé, petit, jeune, crèche, émoticône
-tb-mood-nerd|Visage à lunettes|geek, intello, malin, expert, émoticône
-tb-mood-nervous|Visage inquiet|anxieux, stressé, tendu, nerveux, émoticône, peur, stress, anxiété, inquiétude
-tb-mood-puzzled|Visage avec point d’interrogation|visage perplexe, pensif, hésitant, question, doute, émoticône
-tb-mood-sad-dizzy|Visage assommé|yeux en croix, épuisé, malheureux, émoticône
-tb-mood-sick|Visage malade|nausée, mal au cœur, fiévreux, émoticône, dégoût, malade
-tb-mood-silence|Visage à la bouche scellée|silence, chut, secret, muet, émoticône
-tb-mood-sing|Visage qui chante|chanson, musique, karaoké, mélodie, émoticône
-tb-mood-smile-beam|Visage rayonnant|grand sourire, ravi, enchanté, émoticône
-tb-mood-surprised|Visage surpris|étonné, choqué, stupéfait, waouh, émoticône, surprise, étonnement, peur, choc
-tb-mood-tongue|Visage qui tire la langue|taquin, espiègle, moqueur, émoticône
-tb-mood-tongue-wink|Visage tirant la langue avec clin d’œil|blague, malicieux, farceur, émoticône
-tb-mood-unamused|Visage blasé|ennuyé, désabusé, sceptique, émoticône
-tb-mood-wink|Visage avec clin d’œil|complice, blague, malicieux, émoticône
-tb-mood-xd|Visage hilare aux yeux plissés|rire, drôle, blague, fou rire, humour, émoticône
+tb-mood-annoyed|Visage agacé|irrité, frustré, contrarié, émoticône, smiley, émoji
+tb-mood-confused|Visage confus|perplexe, incertain, doute, émoticône, smiley, émoji
+tb-mood-crazy-happy|Visage fou de joie|excité, euphorique, hilare, rire, émoticône, smiley, émoji
+tb-mood-cry|Visage qui pleure|larmes, triste, chagrin, sanglots, émoticône, smiley, émoji
+tb-mood-happy|Visage joyeux|sourire, content, heureux, satisfait, émoticône, smiley, émoji
+tb-mood-heart|Visage amoureux|adorer, aimer, yeux en cœur, favori, émoticône, smiley, émoji
+tb-mood-kid|Visage d’enfant|bébé, petit, jeune, crèche, émoticône, smiley, émoji
+tb-mood-nerd|Visage à lunettes|geek, intello, malin, expert, émoticône, smiley, émoji
+tb-mood-nervous|Visage inquiet|anxieux, stressé, tendu, nerveux, émoticône, peur, stress, anxiété, inquiétude, smiley, émoji
+tb-mood-puzzled|Visage avec point d’interrogation|visage perplexe, pensif, hésitant, question, doute, émoticône, smiley, émoji
+tb-mood-sad-dizzy|Visage assommé|yeux en croix, épuisé, malheureux, émoticône, smiley, émoji
+tb-mood-sick|Visage malade|nausée, mal au cœur, fiévreux, émoticône, dégoût, malade, smiley, émoji
+tb-mood-silence|Visage à la bouche scellée|silence, chut, secret, muet, émoticône, smiley, émoji
+tb-mood-sing|Visage qui chante|chanson, musique, karaoké, mélodie, émoticône, smiley, émoji
+tb-mood-smile-beam|Visage rayonnant|grand sourire, ravi, enchanté, émoticône, smiley, émoji
+tb-mood-surprised|Visage surpris|étonné, choqué, stupéfait, waouh, émoticône, surprise, étonnement, peur, choc, smiley, émoji
+tb-mood-tongue|Visage qui tire la langue|taquin, espiègle, moqueur, émoticône, smiley, émoji
+tb-mood-tongue-wink|Visage tirant la langue avec clin d’œil|blague, malicieux, farceur, émoticône, smiley, émoji
+tb-mood-unamused|Visage blasé|ennuyé, désabusé, sceptique, émoticône, smiley, émoji
+tb-mood-wink|Visage avec clin d’œil|complice, blague, malicieux, émoticône, smiley, émoji
+tb-mood-xd|Visage hilare aux yeux plissés|rire, drôle, blague, fou rire, humour, émoticône, smiley, émoji
 tb-moustache|Moustache|homme, barbier, monsieur, déguisement, movember
 mouth|Bouche|parole, voix, parler, goût, lèvres, dégustation
 mouth-off|Bouche barrée|muet, silence, se taire

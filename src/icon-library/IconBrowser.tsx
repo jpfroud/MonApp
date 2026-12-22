@@ -99,6 +99,7 @@ export default function IconBrowser({ query, entered, settle, color, place, surf
   const buttons = () => body.current!.querySelectorAll<HTMLButtonElement>('.icons-panel__grid button');
   useImperativeHandle(ref, () => ({ focusFirst: () => buttons()[0]?.focus() }));
   function showMore() {
+    settle();
     flushSync(() => setPage({ query, limit: limit + pageSize }));
     buttons()[limit]?.focus();
   }

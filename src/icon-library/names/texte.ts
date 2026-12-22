@@ -101,7 +101,7 @@ ligature|Ligature typographique|lettres liées, police, glyphe, typographie, var
 line-height|Interligne|hauteur de ligne, espacement, typographie, paragraphe
 list|Liste à puces|énumération, points, lignes, paragraphe, inventaire
 list-check|Liste avec coche|valider, élément terminé, vérifié
-list-checks|Liste|tâches, à faire, liste de contrôle, vérification, cocher, checklist, tâches actions contrôle vérification checklist tasks todo, règles, consignes, actions, plan d’action, critères
+list-checks|Liste|tâches, à faire, liste de contrôle, vérification, cocher, checklist, tâches actions contrôle vérification checklist tasks todo, règles, consignes, actions, plan d’action, critères, to-do list
 list-chevrons-down-up|Liste avec chevrons rapprochés|replier, réduire, condenser, fermer
 list-chevrons-up-down|Liste avec chevrons écartés|déplier, développer, afficher, ouvrir
 list-clock|Liste avec horloge|historique, planning, échéances, récent
@@ -118,7 +118,7 @@ list-restart|Liste avec flèche de reprise|recommencer, réinitialiser, relancer
 list-sort-ascending|Liste triée en ordre croissant|trier, classer, du plus petit au plus grand
 list-sort-descending|Liste triée en ordre décroissant|trier, classer, du plus grand au plus petit
 list-start|Liste avec ajout au début|placer en premier, prioriser
-list-todo|Liste de tâches à cocher|à faire, cases, actions, suivi, pense-bête, backlog, plan d’action
+list-todo|Liste de tâches à cocher|à faire, cases, actions, suivi, pense-bête, backlog, plan d’action, to-do list
 list-tree|Liste arborescente|hiérarchie, sous-éléments, plan, structure, arbre
 list-x|Liste avec croix|supprimer, effacer la liste, annuler
 list-x-corner|Liste avec croix en coin|fermer la liste, retirer, écarter

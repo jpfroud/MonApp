@@ -45,7 +45,7 @@ sprout|Jeune pousse|croissance, germe, plante, écologie, graine, démarrage, bi
 squirrel|Écureuil|animal, rongeur, noisette, forêt, provisions, mise à jour
 stone|Pierre|caillou, roche, minéral, géologie, cristal, minerai
 tree-deciduous|Arbre|forêt, parc, nature, feuillu, écologie, bois, nature forêt environnement écologie forest environment
-tree-palm|Palmier|vacances, île, plage, tropiques, loisirs
+tree-palm|Palmier|vacances, île, plage, tropiques, loisirs, week-end
 tree-pine|Sapin|pin, forêt, conifère, montagne, noël
 trees|Arbres|forêt, bois, parc, bosquet, nature
 turtle|Tortue|animal, lenteur, reptile, carapace, patience, lent

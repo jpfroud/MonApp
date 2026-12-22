@@ -13,6 +13,8 @@ type ButtonPointer = PointerEvent<HTMLButtonElement>;
 export function useIconDrag<T>(list: RefObject<HTMLElement | null>, place: PlaceChoice<T>) {
   const { preview, handlers: common, cancel } = usePlacementDrag(place);
   const press = useRef<Press>(undefined);
+  /** Dernier contact au doigt ou au stylet. Windows n’ouvre son menu d’appui long qu’une fois le doigt levé. */
+  const touched = useRef(false);
   const [held, setHeld] = useState<T>();
 
   useEffect(() => {
@@ -49,7 +51,8 @@ export function useIconDrag<T>(list: RefObject<HTMLElement | null>, place: Place
       ...shared,
       onPointerDown(event: ButtonPointer) {
         shared.onPointerDown(event);
-        if (event.pointerType === 'mouse' || event.button !== 0 || !event.isPrimary) return;
+        touched.current = event.pointerType !== 'mouse' && event.button === 0;
+        if (!touched.current || !event.isPrimary) return;
         // Un stylet tient l’icône dès le contact : la liste ne défile pas dessous.
         const started: Press = { x: event.clientX, y: event.clientY, held: event.pointerType === 'pen', timer: window.setTimeout(() => {
           started.held = true;
@@ -72,7 +75,7 @@ export function useIconDrag<T>(list: RefObject<HTMLElement | null>, place: Place
       onLostPointerCapture: abandon,
       onBlur: abandon,
       onContextMenu(event: MouseEvent<HTMLButtonElement>) {
-        if (press.current) event.preventDefault();
+        if (touched.current) event.preventDefault();
       },
     };
   }

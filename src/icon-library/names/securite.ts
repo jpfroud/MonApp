@@ -29,8 +29,8 @@ lock|Verrou|cadenas, privé, confidentialité, protection, mot de passe, sécuri
 lock-keyhole|Cadenas avec serrure|privé, confidentialité, protection, verrouillé, sécurité
 lock-keyhole-open|Cadenas ouvert avec serrure|déverrouiller, accès libre, débloquer, public
 lock-open|Cadenas ouvert|déverrouiller, accès libre, débloquer, public
-log-in|Connexion|se connecter, entrer, identification, accès, ouvrir une session
-log-out|Déconnexion|se déconnecter, sortir, quitter, fermer la session
+log-in|Connexion|se connecter, entrer, identification, accès, ouvrir une session, login
+log-out|Déconnexion|se déconnecter, sortir, quitter, fermer la session, logout
 tb-password|Champ de mot de passe|astérisques, code secret, saisie masquée, identifiants, connexion
 tb-password-fingerprint|Mot de passe avec empreinte digitale|biométrie, authentification, déverrouiller, identification
 radar|Radar|détecter, balayage, surveillance, sonar, localiser, veille

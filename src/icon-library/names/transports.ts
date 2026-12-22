@@ -52,7 +52,7 @@ plane-off|Avion barré|vol annulé, mode avion désactivé
 plane-takeoff|Avion au décollage|départ, décoller, lancement
 tb-propeller|Hélice|ventilateur, pale, rotor, avion, bateau, tourner
 road|Route|autoroute, chemin, rue, trajet, circulation, feuille de route
-rocket|Fusée|lancement, déploiement, démarrage, espace, mise en ligne, fusée lancement projet démarrage launch start, opportunité, mission, sprint, ambition, mvp, rapidité, nouveauté
+rocket|Fusée|lancement, déploiement, démarrage, espace, mise en ligne, fusée lancement projet démarrage launch start, opportunité, mission, sprint, ambition, mvp, rapidité, nouveauté, start-up
 sailboat|Voilier|bateau, voile, port, navigation, mer, cap
 scooter|Trottinette|mobilité douce, électrique, déplacement, urbain, trajet
 ship|Navire|bateau, maritime, croisière, traversée, mer

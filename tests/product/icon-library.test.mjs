@@ -190,6 +190,16 @@ test('les synonymes, l’anglais et plusieurs mots se combinent, les meilleurs r
   assert.equal(searchIcons('calendrier validé').near, false);
 });
 
+test('un mot composé se trouve avec, sans ou à la place du trait d’union, et les mots anglais d’atelier aussi', () => {
+  const firsts = { 'post-it postit': 'Note', 'week-end weekend': 'Palmier', 'plug-in plugin': 'Pièce de puzzle', 'start-up startup': 'Fusée',
+    'micro-ondes microondes': 'Four à micro-ondes', 'porte-monnaie portemonnaie': 'Portefeuille', 'to-do todo': 'Liste', 'login log-in': 'Connexion',
+    'smiley émoji': 'Sourire', 'rdv': 'Calendrier' };
+  for (const [words, label] of Object.entries(firsts)) for (const word of words.split(' ')) {
+    assert.ok(searchIcons(word).icons.slice(0, 2).some(icon => icon.label === label), word);
+  }
+  assert.deepEqual(searchIcons('to do list').icons.slice(0, 2).map(icon => icon.id).sort(), ['list-checks', 'list-todo']);
+});
+
 test('sans icône pour tous les mots, la recherche propose les plus proches ; sans aucun mot connu, rien', () => {
   const { icons: close, near } = searchIcons('réunion zoologique');
   assert.equal(near, true);
@@ -198,8 +208,9 @@ test('sans icône pour tous les mots, la recherche propose les plus proches ; sa
 });
 
 test('un texte collé dans la recherche compte pour ses douze premiers mots', () => {
-  const pasted = ['fusée', ...Array.from({ length: 5_000 }, (_, index) => 'motinconnu' + index), 'voiture'].join(' ');
-  assert.deepEqual(searchIcons(pasted), { icons: searchIcons('fusée').icons, near: true });
+  const after = count => searchIcons([...Array.from({ length: count }, (_, index) => 'motinconnu' + index), 'voiture'].join(' '));
+  assert.deepEqual(after(11), { icons: searchIcons('voiture').icons, near: true });
+  for (const count of [12, 5_000]) assert.deepEqual(after(count), { icons: [], near: true });
 });
 
 test('les mots d’atelier les plus courants trouvent une icône', () => {

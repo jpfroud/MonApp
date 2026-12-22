@@ -526,8 +526,8 @@ function distantFill(object: BoardObject, zoom: number) {
   if (object.type === 'code') return codeBlockColors.surface;
   if (object.type === 'document') return documentPreviewStyle.paper;
   if (object.type === 'chart') return chartStyle.paper;
-  // Sans fond, ce rectangle ne montrerait rien : une icône ou un simple contour gardent leur dessin.
-  if (object.fill?.length === 9 && object.fill.endsWith('00')) return null;
+  // Sans fond, ce rectangle ne montrerait rien : une icône, un simple contour ou une forme importée gardent leur dessin.
+  if (object.fill === 'transparent' || object.fill?.length === 9 && object.fill.endsWith('00')) return null;
   if (object.type === 'sticky') return object.fill ?? object.color ?? '#fff1a5';
   return object.fill ?? (object.type === 'frame' ? '#ffffffc9' : object.color ?? '#e3e8f0');
 }

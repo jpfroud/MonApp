@@ -28,7 +28,10 @@ function singular(word: string) {
 function buildIndex() {
   const index = new Map<string, [Entry, number][]>();
   const icons = iconCategories.flatMap(category => category.icons);
-  const synonyms = new Map(icons.map(icon => [icon.id, icon.synonyms.split(',').map(wordsOf)]));
+  /** Un mot composé se trouve aussi écrit d’un seul tenant : « post-it » et « postit ». */
+  const spellings = (text: string) => [...wordsOf(text),
+    ...(text.toLowerCase().match(/\p{L}+(?:-\p{L}+)+/gu) ?? []).map(word => word.replaceAll('-', ''))];
+  const synonyms = new Map(icons.map(icon => [icon.id, icon.synonyms.split(',').map(spellings)]));
   const categories = new Map(iconCategories.map(category => [category.id, wordsOf(category.label)]));
   /** Les synonymes d’une icône valent aussi pour ses variantes : ceux de « calendar » pour « calendar-check ». */
   const inherited = (id: string) => {
@@ -49,7 +52,7 @@ function buildIndex() {
         else index.set(word, [[entry, weight]]);
       }
     };
-    add(label, weights.label);
+    add(spellings(icon.label), weights.label);
     synonyms.get(icon.id)!.forEach((words, position) => {
       add(words, weights.synonym - (words.length > 1 ? 1.5 : 0) - Math.min(position, 10) / 10);
     });

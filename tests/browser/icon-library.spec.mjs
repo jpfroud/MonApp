@@ -8,7 +8,7 @@ import { iconPaths } from '../../server/icons/library.mjs';
 import { iconCategories } from '../../src/icon-library/catalog.ts';
 import { temporaryDatabase } from '../product/support.mjs';
 import { firstIcon, libraryIcon } from '../support/icons.mjs';
-import { createBoardByApi, openAtStartView, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, openAtStartView, registerByApi, showBoardOptionsGroup } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -42,6 +42,11 @@ async function hold(page, name) {
 async function show(page) {
   await button(page, 'Icônes').click();
   await expect(button(grid(page, 'Courantes'), 'Ampoule')).toBeEnabled();
+}
+/** Au téléphone, l’outil est rangé dans « Plus d’outils ». */
+async function showOnPhone(page) {
+  await button(page, 'Plus d’outils').tap();
+  await page.getByRole('group', { name: 'Plus d’outils', exact: true }).getByRole('button', { name: /^Icônes/u }).tap();
 }
 /** Noms des scripts chargés, sans leur empreinte. */
 const scripts = page => page.evaluate(() => performance.getEntriesByType('resource')
@@ -202,6 +207,28 @@ test('Entrée pose une seule fois la première icône dès qu’elle arrive, jam
   } finally { await context.close(); }
 });
 
+test('quand l’animateur retire les images, une icône du panneau encore ouvert ne se pose pas et la page dit pourquoi', async ({ browser, baseURL, page }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const editor = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Animation des icônes'), registerByApi(editor, 'Participation')]);
+    const id = await createBoardByApi(page, 'Atelier sans images');
+    await grantByApi(page, id, email, 'editor');
+    await editor.goto('/?board=' + id);
+    await expect(editor.locator('#connection-status')).toContainText('En direct');
+    await show(editor);
+    const scene = async () => (await page.request.get('/api/boards/' + id)).json();
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const limited = await page.request.patch(`/api/boards/${id}/workshop/tools`, { headers: { 'X-MonApp-Account': user.id },
+      data: { draftScope: (await scene()).draftScope, expectedVersion: 0, active: true, images: false, drawing: true } });
+    expect(limited.status()).toBe(200);
+    await expect(button(editor, 'Icônes')).toHaveCount(0);
+    await button(grid(editor, 'Courantes'), 'Étoile').click();
+    await expect(editor.getByText('L’animateur a retiré cet outil pendant l’atelier.', { exact: true })).toBeVisible();
+    expect((await scene()).objects).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('devant un serveur plus ancien, seules les 81 premières icônes proposent leur couleur', async ({ page }) => {
   let announced;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
@@ -262,12 +289,14 @@ test('après un retour à un serveur plus ancien, annuler passe les couleurs qu�
   await expect(undo).toBeDisabled();
 });
 
-test('de loin, une icône garde son dessin, seule ou parmi des centaines d’objets', async ({ page }) => {
+test('de loin, une icône ou une forme sans fond garde son dessin, seule ou parmi des centaines d’objets', async ({ page }) => {
   await registerByApi(page, 'Atelier des icônes');
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const icon = url => ({ ...image('icone', url, -36), y: -36, w: 72, h: 72 });
   const crowd = Array.from({ length: 320 }, (_, index) => ({ id: 'forme-' + index, type: 'rect', x: 200 + index % 20 * 50, y: Math.floor(index / 20) * 50, w: 40, h: 40, fill: '#cbdcfa' }));
-  for (const objects of [[icon(libraryIcon('rocket', '#d03a54'))], [icon(firstIcon('star', '#d03a54')), ...crowd]]) {
+  // Une forme sans remplissage, telle que l’écrit un import Draw.io ou Visio.
+  const outline = { id: 'contour', type: 'rect', x: -36, y: -36, w: 72, h: 72, fill: 'transparent', stroke: '#d03a54', strokeWidth: 4 };
+  for (const objects of [[icon(libraryIcon('rocket', '#d03a54'))], [icon(firstIcon('star', '#d03a54')), ...crowd], [outline]]) {
     const imported = await page.request.post('/api/boards/import', { data: { name: 'De loin', objects } });
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();
@@ -466,7 +495,7 @@ test('une icône s’exporte en PNG, en PDF et en archive, comme une des 81 prem
 async function verifyRealTouch(page, scene) {
   const cdp = await page.context().newCDPSession(page);
   const send = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
-  await button(page, 'Icônes').tap();
+  await showOnPhone(page);
   const flag = button(grid(page, 'Courantes'), 'Drapeau');
   await expect(flag).toBeEnabled();
   const box = await flag.boundingBox();
@@ -484,7 +513,7 @@ async function verifyRealTouch(page, scene) {
   await expect(panel(page)).toHaveCount(0);
   await expect.poll(async () => (await scene()).slice(length).map(object => object.imageAlt)).toEqual(['Drapeau']);
   // Balayage : la liste défile, et rien n’est posé.
-  await button(page, 'Icônes').tap();
+  await showOnPhone(page);
   await expect(flag).toBeEnabled();
   await send('touchStart', start);
   await slide(12);
@@ -503,7 +532,7 @@ test('un geste interrompu repose l’icône, ne pose rien et laisse défiler la 
   try {
     const page = await context.newPage();
     const scene = await open(page);
-    await button(page, 'Icônes').tap();
+    await showOnPhone(page);
     const star = button(grid(page, 'Courantes'), 'Étoile');
     await expect(star).toBeEnabled();
     await star.evaluate(element => { element.setPointerCapture = () => {}; });
@@ -542,11 +571,14 @@ test('un geste interrompu repose l’icône, ne pose rien et laisse défiler la 
         });
       }
     }
-    // Un appui long n’ouvre pas le menu du navigateur sur l’icône tenue.
+    // Un appui long n’ouvre pas le menu du navigateur sur l’icône tenue, ni au doigt levé, comme sous Windows. Un clic droit l’ouvre.
     const menu = () => star.evaluate(element => element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
     await send('pointerdown', 'touch');
     expect(await menu()).toBe(false);
-    await send('pointercancel', 'touch');
+    await page.clock.fastForward(400);
+    await send('pointerup', 'touch');
+    expect(await menu()).toBe(false);
+    await star.dispatchEvent('pointerdown', { pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 2, buttons: 2 });
     expect(await menu()).toBe(true);
     expect(await scene()).toEqual([]);
   } finally { await context.close(); }
@@ -557,7 +589,7 @@ test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet d
   try {
     const page = await context.newPage();
     const scene = await open(page);
-    await button(page, 'Icônes').tap();
+    await showOnPhone(page);
     await category(page, 'Transports').tap();
     const list = panel(page).locator('.tool-panel__body');
     expect(await list.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
@@ -570,12 +602,16 @@ test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet d
     await ignoreCapture();
     const touch = (type, { x, y }, pointerType = 'touch') => star.dispatchEvent(type, { pointerType, pointerId: 41, isPrimary: true,
       button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y });
+    /** Un geste sans temps mort : une machine chargée n’en fait pas un appui maintenu. */
+    const swift = steps => star.evaluate((element, moves) => {
+      for (const [type, clientX, clientY] of moves) element.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true,
+        pointerType: 'touch', pointerId: 41, isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX, clientY }));
+    }, steps.map(([type, right, down]) => [type, start.x + right, start.y + down]));
     const preview = page.locator('.placement-preview');
 
     // Balayage : rien n’est pris en main, même en s’attardant ensuite.
     await page.clock.install();
-    await touch('pointerdown', start);
-    await touch('pointermove', { x: start.x, y: start.y - 40 });
+    await swift([['pointerdown', 0, 0], ['pointermove', 0, -40]]);
     await page.clock.fastForward(1000);
     await touch('pointermove', { x: start.x, y: start.y - 45 });
     expect(await scrolls(star)).toBe(true);
@@ -595,16 +631,14 @@ test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet d
     expect(await scene()).toEqual([]);
 
     // Un toucher qui glisse un peu reste un toucher : le clic qui suit pose l’icône au centre.
-    await touch('pointerdown', start);
-    await touch('pointermove', { x: start.x + 4, y: start.y + 5 });
-    await touch('pointerup', { x: start.x + 4, y: start.y + 5 });
+    await swift([['pointerdown', 0, 0], ['pointermove', 4, 5], ['pointerup', 4, 5]]);
     expect(await scene()).toEqual([]);
     await star.dispatchEvent('click', { detail: 1 });
     await expect(panel(page)).toHaveCount(0);
     await expect.poll(async () => (await scene()).map(object => [object.imageAlt, object.x, object.y])).toEqual([['Étoile', -36, -36]]);
 
     // Appui maintenu, puis glisser jusqu’au tableau.
-    await button(page, 'Icônes').tap();
+    await showOnPhone(page);
     await expect(star).toBeEnabled();
     await ignoreCapture();
     await touch('pointerdown', start);
@@ -622,7 +656,7 @@ test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet d
     expect(dropped.y + 36).toBeCloseTo(drop.y - bounds.y - bounds.height / 2, 0);
 
     // Un simple toucher pose l’icône au centre de la vue.
-    await button(page, 'Icônes').tap();
+    await showOnPhone(page);
     await button(grid(page, 'Courantes'), 'Cœur').tap();
     await expect(panel(page)).toHaveCount(0);
     await expect.poll(async () => (await scene()).map(object => object.imageAlt)).toEqual(['Étoile', 'Étoile', 'Cœur']);

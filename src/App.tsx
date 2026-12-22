@@ -14488,7 +14488,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function placeImageObject(image: { url: string; label: string; w: number; h: number }, bare: boolean, refusal: string,
     position: PlacementPointer | undefined, commit: boolean) {
     const { url, label, w, h } = image;
-    return canvasPlacement.current?.place({ w, h, refusal, create: origin => workshopToolAllowed('images') && createFromPanel({
+    return canvasPlacement.current?.place({ w, h, refusal, create: origin => createFromPanel({
       id: crypto.randomUUID(), type: 'image', ...origin, w, h, url, imageAlt: label, ...(bare && { fill: '#00000000', strokeWidth: 0 }) }) },
     position, commit);
   }

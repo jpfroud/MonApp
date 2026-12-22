@@ -70,7 +70,7 @@ git-pull-request-create-arrow|Pull request avec flèche et plus|nouvelle demande
 git-pull-request-draft|Pull request en brouillon|ébauche, pointillés, inachevée
 globe-code|Globe avec code|développement web, site internet, programmation
 tb-load-balancer|Répartiteur de charge|serveur, réseau, trafic, distribution, montée en charge, nuage
-network|Réseau|nœuds, connexions, liens, relations, structure, topologie, organisation structure hiérarchie arbre diagramme organization hierarchy diagram, organisation, organigramme, écosystème
+network|Réseau|nœuds, connexions, liens, relations, structure, topologie, organisation structure hiérarchie arbre diagramme organization hierarchy diagram, organisation, organigramme, écosystème, carte mentale, mind-map
 tb-pipeline|Pipeline|intégration continue, déploiement, devops, chaîne, flux de travail
 qr-code|QR code|flashcode, scanner, lien, adresse web, code-barres
 regex|Expression régulière|regex, motif, recherche, texte, code
