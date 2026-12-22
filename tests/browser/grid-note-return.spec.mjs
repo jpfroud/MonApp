@@ -99,23 +99,29 @@ test('rétablir une suppression retire les post-it encore là quand quelqu’un 
   await other.close();
 });
 
-test('l’une supprime pendant que l’autre déplace la grille : les deux gestes restent', async ({ page, request, baseURL }) => {
+test('l’une supprime pendant que l’autre déplace : les deux gestes restent', async ({ page, request, baseURL }) => {
   const f = await gridBoard(page, area);
   await openAtStartView(page, f.id);
   const other = await f.guest(request, baseURL);
   const grid = await f.find('Idées');
+  const dragWhileRemoving = async ([fromX, fromY], [toX, toY], text) => {
+    await page.mouse.move(fromX, fromY);
+    await page.mouse.down();
+    await page.mouse.move((fromX + toX) / 2, (fromY + toY) / 2, { steps: 4 });
+    expect((await other.operate({ kind: 'delete', objectId: (await f.find(text)).id })).type).toBe('op');
+    await page.mouse.move(toX, toY, { steps: 4 });
+    await page.mouse.up();
+  };
+  // La grille entière, prise par sa bordure.
   const [x, y] = await f.point('Un');
-  // Prise par la bordure de la zone, à gauche du premier post-it.
-  await page.mouse.move(x - 95, y);
-  await page.mouse.down();
-  await page.mouse.move(x - 65, y + 20, { steps: 4 });
-  expect((await other.operate({ kind: 'delete', objectId: (await f.find('Deux')).id })).type).toBe('op');
-  await page.mouse.move(x - 45, y + 40, { steps: 4 });
-  await page.mouse.up();
+  await dragWhileRemoving([x - 95, y], [x - 45, y + 40], 'Deux');
+  await expect.poll(async () => { const moved = await f.find('Idées'); return [moved.x - grid.x, moved.y - grid.y]; }).toEqual([50, 40]);
   await f.expectOrder(...without('Deux'));
-  const settled = await f.find('Idées');
-  expect([settled.x - grid.x, settled.y - grid.y], 'la grille est rangée, déplacée ou non').toEqual(expect.any(Array));
-  await expect(page.getByText(/n’a pas pu/)).toHaveCount(0);
+  // Un post-it de la grille, posé après le dernier, qui avance d’une case pendant le geste.
+  const [left, top] = await f.point('Six');
+  await dragWhileRemoving(await f.point('Quatre'), [left + 30, top], 'Trois');
+  await f.expectOrder('Un', 'Cinq', 'Six', 'Sept', 'Quatre');
+  await expect(page.getByText('L’objet a changé. Vérifiez sa position et réessayez.')).toHaveCount(0);
   await other.close();
 });
 
