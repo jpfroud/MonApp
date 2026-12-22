@@ -144,7 +144,9 @@ test('chez la personne qui supprime, la pastille ne clignote pas et le fil ouver
   const first = await post(page, { text: 'À préciser', objectId: note.id });
   const second = await post(page, { text: 'Et pour demain ?', objectId: note.id });
   const network = await slowReceipts(page);
-  await openAtStartView(page, id);
+  // Vue réduite : la pastille garde sa taille, donc un autre écart avec le coin de l’objet.
+  const zoom = 0.5;
+  await openAtStartView(page, id, { x: 0, y: 0, zoom });
   await expect(pins(page)).toHaveCount(2);
   const boxes = () => Promise.all([first, second].map(comment => pin(page, comment).boundingBox()));
 
@@ -155,7 +157,7 @@ test('chez la personne qui supprime, la pastille ne clignote pas et le fil ouver
   // Le volet a centré la vue sur l’objet, dont la première pastille mord le bord droit.
   const before = await settled(boxes);
   const losses = await watchPins(page);
-  await select(page, { x: before[0].x + 12 - note.w / 2, y: before[0].y - 12 + note.h / 2 });
+  await select(page, { x: before[0].x + 12 - note.w / 2 * zoom, y: before[0].y - 12 + note.h / 2 * zoom });
   network.hold();
   await page.keyboard.press('Delete');
   await expect(selectionTools(page)).toHaveCount(0);
@@ -163,6 +165,7 @@ test('chez la personne qui supprime, la pastille ne clignote pas et le fil ouver
   expect(await boxes()).toEqual(before);
   await expect(answer(thread)).toHaveValue('Je complète ce soir.');
   network.resume();
+  await expect(pin(page, first)).not.toHaveAttribute('data-object-id');
   await expect(pin(page, first)).toHaveAccessibleName('Ouvrir le fil de Camille Martin : 1 message');
   for (const [index, comment] of [first, second].entries()) await expectSamePlace(page, comment, before[index]);
   await expect(answer(thread)).toHaveValue('Je complète ce soir.');
@@ -191,6 +194,7 @@ test('chez la personne qui supprime, la pastille ne clignote pas et le fil ouver
   expect(await boxes()).toEqual(before);
   await expect(answer(card(page))).toHaveValue('Et demain matin ?');
   network.resume();
+  await expect(pin(page, first)).not.toHaveAttribute('data-object-id');
   await expect(card(page)).toHaveAccessibleName('Fil de Camille Martin');
   await expect(answer(card(page))).toHaveValue('Et demain matin ?');
   for (const [index, comment] of [first, second].entries()) await expectSamePlace(page, comment, before[index]);

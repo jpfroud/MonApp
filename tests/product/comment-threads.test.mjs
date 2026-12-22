@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { commentCardSpot, layoutCommentPins, pointPinSpot } from '../../src/board-panels/comment-pin-layout.ts';
-import { commentDate, commentPlace, commentPoint, commentThreads, memberColor, neighbourThread, sameCommentPlace, threadMessages } from '../../src/board-panels/comment-threads.ts';
+import { commentAnchor, commentDate, commentPlace, commentPoint, commentThreads, memberColor, neighbourThread, sameCommentPlace, threadMessages } from '../../src/board-panels/comment-threads.ts';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const comment = (id, fields = {}) => ({ id, parentId: null, objectId: null, deletedAt: null, text: id, ...fields });
@@ -44,6 +44,22 @@ test('a place is an object or a whole point kept inside the canvas', () => {
     assert.equal(sameCommentPlace(a, b), false);
   }
   assert.equal(sameCommentPlace(undefined, undefined), true);
+});
+
+test('a pin keeps its last anchor while its object leaves or comes back', () => {
+  const note = { id: 'note', type: 'sticky', x: 40, y: 60, w: 180, h: 180 };
+  const [board, emptied] = [new Map([['note', note]]), new Map()];
+  const [onNote, left] = [{ objectId: 'note' }, { position: { x: 208, y: 108 } }];
+  const attached = commentAnchor(onNote, board);
+  assert.deepEqual(attached, { object: note });
+  assert.equal(commentAnchor(onNote, emptied, attached), attached, 'the object leaves before its threads');
+  for (const objects of [board, emptied]) assert.equal(commentAnchor(left, objects, attached), attached, 'the threads stay where it carried them');
+  const elsewhere = { position: { x: 208, y: 109 } };
+  assert.equal(commentAnchor(elsewhere, board, attached), elsewhere);
+  assert.equal(commentAnchor(left, emptied), left);
+  assert.equal(commentAnchor(onNote, emptied, left), left, 'the threads come back before the object');
+  assert.deepEqual(commentAnchor(onNote, board, left), attached);
+  assert.equal(commentAnchor(onNote, emptied), undefined);
 });
 
 test('a date shows the time today, then the day, then the year', () => {
