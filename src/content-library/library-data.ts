@@ -1,0 +1,121 @@
+import { boardTagColors } from '../../server/board-tag-rules.mjs';
+import { paint } from '../home/board-previews';
+import { ApiError, request } from '../home/workspace-api';
+import { sceneBounds, type LibraryScene } from './library-scene';
+
+export type LibraryItem = { id: string; name: string; createdAt: string; updatedAt: string; objects: number; bytes: number };
+/** Ce que le panneau montre d’un contenu : la place qu’il prendra sur le tableau, et son dessin avec une marge autour. */
+export type LibraryDrawing = { image?: string; margin: number; w: number; h: number };
+
+const path = '/api/content-library';
+const itemPath = (id: string) => `${path}/${encodeURIComponent(id)}`;
+/** Un contenu de 6 Mo met une minute à passer sur une liaison lente. */
+export const scenePatience = 90_000;
+const keptBytes = 32 * 1024 * 1024;
+
+export const libraryMessage = (error: unknown) => error instanceof Error && error.name !== 'TimeoutError' && !(error instanceof TypeError)
+  ? error.message : 'La bibliothèque ne répond pas. Vérifiez votre connexion.';
+/** Le contenu n’est plus dans cette bibliothèque. Tout autre refus, comme un compte changé, le laisse en place. */
+export const isGone = (error: unknown) => error instanceof ApiError && error.code === 'library_item_not_found';
+
+function access(accountId: string) {
+  return { 'X-MonApp-Account': accountId };
+}
+
+export function listLibrary(accountId: string, signal: AbortSignal) {
+  return request<{ items: LibraryItem[]; restricted?: number }>(path, signal, 'GET', undefined, access(accountId));
+}
+
+export async function saveLibraryItem(accountId: string, id: string, input: { name: string; boardId: string; scene: LibraryScene }, signal: AbortSignal) {
+  return (await request<{ item: LibraryItem }>(itemPath(id), signal, 'PUT', input, access(accountId), scenePatience)).item;
+}
+
+export async function renameLibraryItem(accountId: string, id: string, name: string, signal: AbortSignal) {
+  return (await request<{ item: LibraryItem }>(itemPath(id), signal, 'PATCH', { name }, access(accountId))).item;
+}
+
+export function removeLibraryItem(accountId: string, id: string, signal: AbortSignal) {
+  return request(itemPath(id), signal, 'DELETE', undefined, access(accountId));
+}
+
+/** Contenus du compte connecté, gardés en mémoire et jetés au changement de compte. Un contenu enregistré ne change plus, sauf son nom. */
+let owner: string | undefined;
+let scenes = new Map<string, { scene: LibraryScene; bytes: number }>();
+let drawings = new Map<string, LibraryDrawing>();
+let reading = new Map<string, Promise<LibraryScene>>();
+
+export function clearContentLibrary() {
+  for (const { image } of drawings.values()) if (image) URL.revokeObjectURL(image);
+  owner = undefined;
+  scenes = new Map();
+  drawings = new Map();
+  reading = new Map();
+}
+
+function belongTo(accountId: string) {
+  if (owner === accountId) return;
+  clearContentLibrary();
+  owner = accountId;
+}
+
+export function forgetLibraryItem(id: string) {
+  const image = drawings.get(id)?.image;
+  if (image) URL.revokeObjectURL(image);
+  drawings.delete(id);
+  scenes.delete(id);
+}
+
+export function readLibraryScene(accountId: string, { id, bytes }: Pick<LibraryItem, 'id' | 'bytes'>): Promise<LibraryScene> {
+  belongTo(accountId);
+  const kept = scenes.get(id);
+  if (kept) return Promise.resolve(kept.scene);
+  const known = reading.get(id);
+  if (known) return known;
+  const current = scenes;
+  const read = request<{ scene: LibraryScene }>(itemPath(id), new AbortController().signal, 'GET', undefined, access(accountId), scenePatience)
+    .then(({ scene }) => {
+      if (scenes === current) {
+        scenes.set(id, { scene, bytes });
+        // Les plus anciens se relisent au besoin ; leur dessin reste.
+        for (let total = [...scenes.values()].reduce((sum, entry) => sum + entry.bytes, 0); total > keptBytes && scenes.size > 1;) {
+          const [oldest, entry] = scenes.entries().next().value!;
+          scenes.delete(oldest);
+          total -= entry.bytes;
+        }
+      }
+      return scene;
+    }).finally(() => { if (reading.get(id) === read) reading.delete(id); });
+  reading.set(id, read);
+  return read;
+}
+
+export function knownDrawing(accountId: string, id: string) {
+  return owner === accountId ? drawings.get(id) : undefined;
+}
+
+export async function drawLibraryItem(accountId: string, item: LibraryItem): Promise<LibraryDrawing> {
+  const known = knownDrawing(accountId, item.id);
+  if (known) return known;
+  const scene = await readLibraryScene(accountId, item);
+  const current = drawings;
+  const { x, y, w, h } = sceneBounds(scene.objects);
+  // Place des ombres et des traits de bord ; le titre d’une zone s’écrit au-dessus d’elle.
+  const margin = scene.objects.some(object => object.type === 'frame' && object.text && object.y < y + 12) ? 28 : 14;
+  const area = { x: x - margin, y: y - margin, w: w + 2 * margin, h: h + 2 * margin };
+  const scale = Math.min(480 / area.w, 360 / area.h, 2);
+  let picture: Blob | null = null;
+  try {
+    const { renderRichBoardSvg } = await import('../board-svg');
+    const svg = await renderRichBoardSvg(scene.objects, { area, tagColors: boardTagColors(scene.stickyTags ?? []),
+      textBackgrounds: new Map((scene.textBackgrounds ?? []).map(({ objectId, color }) => [objectId, color])) }, new Map((scene.textFormats ?? []).map(({ objectId, format }) => [objectId, format])));
+    picture = await paint(svg, { width: Math.max(1, Math.round(area.w * scale)), height: Math.max(1, Math.round(area.h * scale)), margin: 0, enlarge: 2 });
+  } catch { /* Sans dessin, le nom suffit à reconnaître et à poser le contenu. */ }
+  const drawing: LibraryDrawing = { w, h, margin, ...(picture && { image: URL.createObjectURL(picture) }) };
+  const twin = current.get(item.id);
+  if (twin || drawings !== current || owner !== accountId) {
+    if (drawing.image) URL.revokeObjectURL(drawing.image);
+    return twin ?? { w, h, margin };
+  }
+  drawings.set(item.id, drawing);
+  return drawing;
+}
