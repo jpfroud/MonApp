@@ -1,0 +1,233 @@
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { temporaryDatabase } from '../product/support.mjs';
+import { firstIcon, libraryIcon } from '../support/icons.mjs';
+import { createBoardByApi, openAtStartView, registerByApi } from './support.mjs';
+import { makeVisitorApp } from './visitor-app.mjs';
+
+const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const button = (where, name) => where.getByRole('button', { name, exact: true });
+const panel = page => page.getByRole('group', { name: 'Pictogrammes', exact: true });
+const grid = (page, name) => panel(page).getByRole('group', { name, exact: true });
+const category = (page, name) => panel(page).locator('summary').filter({ hasText: name });
+const search = page => page.getByRole('searchbox', { name: 'Rechercher un pictogramme' });
+const canvas = page => page.getByTestId('board-canvas');
+const image = (id, url, x) => ({ id, type: 'image', imageAlt: 'Repère', x, y: -60, w: 120, h: 120, url, fill: '#00000000', strokeWidth: 0 });
+
+async function open(page, objects) {
+  await registerByApi(page, 'Atelier des icônes');
+  let id;
+  if (objects) {
+    const imported = await page.request.post('/api/boards/import', { data: { name: 'Repères', objects } });
+    expect(imported.status()).toBe(201);
+    id = (await imported.json()).board.id;
+  } else id = await createBoardByApi(page, 'Repères');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openAtStartView(page, id);
+  return async () => (await (await page.request.get('/api/boards/' + id)).json()).objects;
+}
+async function show(page) {
+  await button(page, 'Icônes').click();
+  await expect(button(grid(page, 'Courantes'), 'Ampoule')).toBeEnabled();
+}
+/** Noms des scripts chargés, sans leur empreinte. */
+const scripts = page => page.evaluate(() => performance.getEntriesByType('resource')
+  .map(entry => /\/assets\/(.+)-[\w-]{8}\.js$/u.exec(new URL(entry.name).pathname)?.[1]).filter(Boolean));
+
+test('ouvrir un tableau et recolorer une icône ne charge pas la bibliothèque, puis chaque catégorie arrive à son tour', async ({ page }) => {
+  const scene = await open(page, [image('fusee', libraryIcon('rocket', '#243e52'), -60)]);
+  await canvas(page).click();
+  await button(page, 'Couleur du pictogramme').click();
+  await button(page, 'Appliquer la couleur Bleu').click();
+  await expect.poll(async () => (await scene())[0].url).toBe(libraryIcon('rocket', '#cbdcfa'));
+  const icons = async () => (await scripts(page)).filter(name => ['IconBrowser', 'courantes', 'transports', 'nature', 'travail'].includes(name));
+  expect(await icons()).toEqual([]);
+  await page.keyboard.press('Escape');
+  await show(page);
+  expect((await icons()).sort()).toEqual(['IconBrowser', 'courantes']);
+  await category(page, 'Transports').click();
+  await expect(button(grid(page, 'Transports'), 'Voiture')).toBeEnabled();
+  expect((await icons()).sort()).toEqual(['IconBrowser', 'courantes', 'transports']);
+});
+
+test('une icône posée depuis une catégorie ou la recherche a exactement les octets que le serveur attend', async ({ page }) => {
+  const scene = await open(page);
+  const placed = [
+    ['car', 'Voiture', 'Sarcelle', '#087b74', async () => category(page, 'Transports').click()],
+    ['fingerprint-pattern', 'Empreinte digitale', 'Corail', '#d03a54', async () => search(page).fill('empreinte digitale')],
+    ['tb-windmill', 'Moulin à vent', 'Encre', '#243e52', async () => search(page).fill('moulin')],
+  ];
+  for (const [index, [id, label, name, color, find]] of placed.entries()) {
+    await show(page);
+    await button(panel(page), 'Couleur ' + name).click();
+    await find();
+    await button(panel(page), label).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect.poll(async () => (await scene())[index]).toMatchObject({ type: 'image', imageAlt: label, w: 72, h: 72, url: libraryIcon(id, color) });
+  }
+});
+
+test('la recherche classe, prolonge à la demande, propose les plus proches et pose la première icône avec Entrée', async ({ page }) => {
+  const scene = await open(page);
+  await show(page);
+  await search(page).press('Enter');
+  await search(page).fill('fleches');
+  const results = grid(page, 'Résultats').getByRole('button');
+  await expect(results).toHaveCount(60);
+  await button(panel(page), 'Afficher plus d’icônes').click();
+  await expect(results).toHaveCount(120);
+  await expect(results.nth(60)).toBeFocused();
+  await search(page).fill('réunion zoologique');
+  await expect(panel(page)).toContainText('Aucune icône ne réunit tous ces mots. Voici les plus proches.');
+  await expect(results.first()).toHaveAccessibleName('Équipe');
+  await search(page).fill('zzzzzz');
+  await expect(panel(page)).toContainText('Aucune icône trouvée.');
+  expect(await scene()).toEqual([]);
+  // Les tracés de cette catégorie ne sont pas encore là : la touche Entrée les attend.
+  await search(page).fill('éoliennes');
+  await search(page).press('Enter');
+  await expect.poll(async () => (await scene()).map(object => object.imageAlt)).toEqual(['Éolienne']);
+});
+
+test('au clavier, chaque grille compte un seul arrêt de tabulation et les flèches la parcourent', async ({ page }) => {
+  await open(page);
+  await show(page);
+  await search(page).focus();
+  await page.keyboard.press('ArrowDown');
+  const common = grid(page, 'Courantes');
+  await expect(button(common, 'Ampoule')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(button(common, 'Étoile')).toBeFocused();
+  await expect(common.locator('[tabindex="0"]')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await expect(category(page, 'Personnes et gestes')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(grid(page, 'Personnes et gestes')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(grid(page, 'Personnes et gestes').getByRole('button').first()).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(button(common, 'Étoile')).toBeFocused();
+});
+
+test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet de glisser', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 390, height: 844 } });
+  try {
+    const page = await context.newPage();
+    const scene = await open(page);
+    await button(page, 'Icônes').tap();
+    await category(page, 'Transports').tap();
+    const list = panel(page).locator('.tool-panel__body');
+    expect(await list.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+    const star = button(grid(page, 'Courantes'), 'Étoile');
+    await expect(star).toBeEnabled();
+    const from = await star.boundingBox();
+    const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+    // Un pointeur simulé ne peut pas être capturé par le navigateur.
+    await star.evaluate(element => { element.setPointerCapture = () => {}; });
+    const touch = (type, { x, y }) => star.dispatchEvent(type, { pointerType: 'touch', pointerId: 41, isPrimary: true,
+      button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y });
+    const preview = page.locator('.placement-preview');
+
+    // Balayage : rien n’est pris en main, même en s’attardant ensuite.
+    await touch('pointerdown', start);
+    await touch('pointermove', { x: start.x, y: start.y - 40 });
+    await expect(preview).toHaveCount(0);
+    await touch('pointerup', { x: start.x, y: start.y - 250 });
+    await expect(panel(page)).toBeVisible();
+    expect(await scene()).toEqual([]);
+
+    // Appui maintenu, puis glisser jusqu’au tableau.
+    await touch('pointerdown', start);
+    await expect(star).toHaveAttribute('data-held', 'true');
+    const bounds = await canvas(page).boundingBox();
+    const drop = { x: 120, y: 200 };
+    await touch('pointermove', drop);
+    await expect(preview).toBeVisible();
+    await touch('pointerup', drop);
+    await expect(panel(page)).toHaveCount(0);
+    await expect.poll(async () => (await scene()).length).toBe(1);
+    const [dropped] = await scene();
+    expect(dropped.imageAlt).toBe('Étoile');
+    expect(dropped.x + 36).toBeCloseTo(drop.x - bounds.x - bounds.width / 2, 0);
+    expect(dropped.y + 36).toBeCloseTo(drop.y - bounds.y - bounds.height / 2, 0);
+
+    // Un simple toucher pose l’icône au centre de la vue.
+    await button(page, 'Icônes').tap();
+    await button(grid(page, 'Courantes'), 'Cœur').tap();
+    await expect(panel(page)).toHaveCount(0);
+    await expect.poll(async () => (await scene()).map(object => object.imageAlt)).toEqual(['Étoile', 'Cœur']);
+  } finally { await context.close(); }
+});
+
+test('le visiteur en lecture voit les mêmes icônes que le membre, sur ordinateur et sur téléphone', async ({ browser }) => {
+  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  const contexts = [];
+  let app;
+  const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  try {
+    const listening = once(tls, 'listening');
+    tls.listen(0, '127.0.0.1');
+    await listening;
+    const origin = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(origin, database.path);
+    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+    const view = async viewport => {
+      const context = await browser.newContext({ baseURL: origin, viewport, ignoreHTTPSErrors: true, reducedMotion: 'reduce' });
+      contexts.push(context);
+      return context.newPage();
+    };
+    /** Points de chaque encre et boîte qui les contient, tels qu’affichés. */
+    const inks = page => canvas(page).evaluate(surface => {
+      const { data, width } = surface.getContext('2d').getImageData(0, 0, surface.width, surface.height);
+      return ['208,58,84', '119,66,200'].map(ink => {
+        const box = { count: 0, left: Infinity, right: 0, top: Infinity, bottom: 0 };
+        for (let at = 0; at < data.length; at += 4) {
+          if (data[at] + ',' + data[at + 1] + ',' + data[at + 2] !== ink) continue;
+          const x = at / 4 % width, y = Math.floor(at / 4 / width);
+          box.count += 1;
+          box.left = Math.min(box.left, x); box.right = Math.max(box.right, x);
+          box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y);
+        }
+        return { points: box.count, width: box.right - box.left, height: box.bottom - box.top };
+      });
+    });
+    const owner = await view({ width: 1100, height: 820 });
+    await registerByApi(owner, 'Atelier des icônes');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const headers = { 'X-MonApp-Account': user.id, Origin: origin };
+    const objects = [image(randomUUID(), libraryIcon('rocket', '#d03a54'), -150), image(randomUUID(), firstIcon('star', '#7742c8'), 30)];
+    const imported = await owner.request.post('/api/boards/import', { headers, data: { name: 'Repères', objects } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = '/api/boards/' + board.id;
+    expect((await owner.request.put(path + '/start-view', { headers, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await owner.goto('/?board=' + board.id);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    await expect.poll(async () => (await inks(owner)).every(ink => ink.points > 500)).toBe(true);
+    const expected = await inks(owner);
+    const issued = await owner.request.post(path + '/visitor-link', { headers, data: { role: 'read', durationHours: 1 } });
+    expect(issued.status()).toBe(201);
+    const { token } = await issued.json();
+    for (const viewport of [{ width: 1100, height: 820 }, { width: 390, height: 844 }]) {
+      const visitor = await view(viewport);
+      await visitor.goto('/visiteur#visiteur=' + token);
+      await button(visitor, 'Ouvrir en lecture seule').click();
+      // Le centre du canevas peut tomber entre deux points : le lissage change à peine.
+      await expect.poll(async () => (await inks(visitor)).every((ink, index) => Object.entries(expected[index])
+        .every(([measure, value]) => Math.abs(ink[measure] - value) < value * 0.03))).toBe(true);
+      await expect(button(visitor, 'Icônes')).toHaveCount(0);
+    }
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+});
