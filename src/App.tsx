@@ -19126,6 +19126,9 @@ function ShortcutsDialog({ canClearNotes, canReplicateContent, canUseStyleClipbo
       { label: 'Ouvrir les actions contextuelles du canevas', key: 'Ctrl / ⌘ + Entrée ou Maj + F10' },
     ] },
     { title: 'Modifier', shortcuts: [
+      { label: 'Écrire dans l’objet sélectionné', key: 'Taper le texte' },
+      { label: 'Ajouter le post-it suivant, pendant la saisie', key: 'Tab' },
+      { label: 'Quitter l’objet et retrouver les raccourcis d’une lettre', key: 'Échap' },
       { label: 'Annuler', key: 'Ctrl / ⌘ + Z' },
       { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' },
       clipboard, ...style,
@@ -19141,6 +19144,7 @@ function ShortcutsDialog({ canClearNotes, canReplicateContent, canUseStyleClipbo
       { label: 'Supprimer la sélection', key: 'Suppr' },
     ] },
     { title: 'Se déplacer et zoomer', shortcuts: [
+      { label: 'Zoomer ou dézoomer', key: '+ ou −' },
       { label: 'Ajuster au contenu', key: '0 ou Alt + 1' },
       { label: 'Ajuster à la sélection', key: 'Alt + 2' },
       { label: 'Revenir à la taille réelle', key: 'Ctrl / ⌘ + Alt + 0' },
