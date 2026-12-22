@@ -2280,7 +2280,6 @@ interface SyncState {
   peerDirty: boolean;
   framesDirty: boolean;
   positionEdits: Set<string> | null;
-  confirmedPositionObjects: WeakMap<BoardObject, BoardObject>;
   publishedObjects: BoardObject[];
   publishedIndices: Map<string, number>;
   revision: number;
@@ -2787,9 +2786,7 @@ function awaitsBatch(state: SyncState, id: string) {
 }
 
 function confirmedProjectedObject(state: SyncState, shown?: BoardObject) {
-  if (!shown) return undefined;
-  const confirmed = state.objects.get(shown.id);
-  return confirmed && (shown === confirmed || state.confirmedPositionObjects.get(shown) === confirmed) ? confirmed : undefined;
+  return shown && state.objects.get(shown.id) === shown ? shown : undefined;
 }
 
 function projectObjects(state: SyncState) {
@@ -2824,8 +2821,8 @@ function publishProjection(state: SyncState): BoardScene {
       if (fields.length !== Object.keys(previous).length || fields.some(field => field !== 'x' && field !== 'y'
         && (!Object.hasOwn(previous, field) || !Object.is(previous[field], object[field])))) break;
       const keepPainted = previous.type !== 'image' && previous.x === object.x && previous.y === object.y;
-      // Garder le rendu déjà publié et lier son objet à la référence confirmée par le serveur.
-      if (keepPainted && previous !== object && state.objects.get(id) === object) state.confirmedPositionObjects.set(previous, object);
+      // Le serveur confirme ce qui est déjà peint, champ pour champ : l’objet peint devient l’objet confirmé, et chaque commande le reconnaît.
+      if (keepPainted && previous !== object && state.objects.get(id) === object) state.objects.set(id, previous);
       updates.push({ index, object: keepPainted ? previous : object });
     }
     if (updates.length === edits.size) {
@@ -4271,7 +4268,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const draftWarningShown = useRef(false);
   const [sync] = useState<SyncState>(() => ({
     objects: objectIndex(initialSnapshot.objects), objectsDirty: false, peerDirty: false, framesDirty: false,
-    positionEdits: new Set(), confirmedPositionObjects: new WeakMap(), publishedObjects: initialSnapshot.objects,
+    positionEdits: new Set(), publishedObjects: initialSnapshot.objects,
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
     revision: initialSnapshot.revision, boardTags: initialBoardTags, publishedBoardTags: initialBoardTags?.tags,
     pending: new Map(), pendingByObject: new Map(), settled: new Set(),
@@ -4806,7 +4803,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const publishScene = useCallback(() => {
     const boardTags = projectedBoardTags(sync);
     const formatsChanged = formatsUnpublished(sync, boardTags);
-    if (!sync.objectsDirty && !formatsChanged) return;
+    // Un déplacement confirmé, ou un changement sans effet, ne change rien à l’écran. La scène est pourtant celle de la nouvelle révision :
+    // avec l’ancienne, le serveur refuserait la commande suivante. Sans révision, elle attend encore son contenu.
+    const { observedRevision } = latestScene.current;
+    const outdated = observedRevision !== undefined && observedRevision !== sync.revision;
+    if (!sync.objectsDirty && !formatsChanged && !outdated) return;
     const previous = sync.publishedObjects;
     const projection = sync.objectsDirty ? publishProjection(sync) : { objects: previous };
     sync.objectsDirty = false;
@@ -4823,7 +4824,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (sync.framesDirty) setPresentationFrames(projection.objects.filter(object => object.type === 'frame'));
     }
-    if (projection.objects !== previous || formatsChanged) {
+    if (projection.objects !== previous || formatsChanged || observedRevision !== sync.revision) {
       sync.publishedRichTextFormats = sync.richTextFormats;
       sync.publishedTableTextFormats = sync.tableTextFormats;
       sync.publishedTextBackgrounds = sync.textBackgrounds;
@@ -13013,7 +13014,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && sync.connectorDropActions && !privateRoundActive ? visible => {
       const source = sync.objects.get(visible.id);
       if (!isConnectorDropSource(source) || linkedCopyIds.has(source.id) || sync.pendingByObject.has(source.id)) return;
-      // A confirmed move can keep the previously painted object. Bind the gesture to the live version only at press.
+      // Entre la réponse du serveur et l’image suivante, l’objet peint et l’objet confirmé sont encore deux : l’un ou l’autre convient jusqu’au relâchement.
       if (source !== visible) {
         const fields = Object.keys(source) as (keyof BoardObject)[];
         if (fields.length !== Object.keys(visible).length
@@ -13028,7 +13029,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const current = () => contextWriteSession.current === session && socket.current === connection
         && sync.connectorDropActions && sync.draftScope === access.scope && selectionReplicationAccess()?.epoch === access.epoch
         && privateRoundEpoch.current === round && !cursorChatPrivate.current && workshopToolAllowed('shapes')
-        && sync.objects.get(source.id) === source && !sync.pendingByObject.has(source.id);
+        && [source, visible].includes(sync.objects.get(source.id)!) && !sync.pendingByObject.has(source.id);
       if (!current()) return;
       return { source, current, commit: drawn => {
         if (!current()) return false;
