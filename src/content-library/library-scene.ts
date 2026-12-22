@@ -1,0 +1,119 @@
+import { clipboardSelectionCenter, rotatedShapeBounds } from '../../server/shape-rotation.mjs';
+import type { BoardCellTextFormat, BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
+import { portableTableFields, type PortableTableFieldArchive, type TableFieldState } from '../../server/table-field-data.mjs';
+import { parseTableText } from '../../server/table-text.mjs';
+import { copySceneWithIds, detachExternalLinks, portableClipboardScene, type ClipboardScene } from '../clipboard.ts';
+import { isConnectionLine } from '../connection-line.ts';
+import { frameContentSelection } from '../frame-layout.ts';
+import { isMindMapNode } from '../mind-map.ts';
+import type { BoardObject, Point } from '../model';
+
+/** Les bornes du serveur, vérifiées ici pour répondre avant l’envoi. */
+export const librarySceneLimits = { objects: 200, bytes: 8 * 1024 * 1024, name: 80 };
+
+/** Un contenu détaché de son tableau : ce que transporte le presse-papiers, et les colonnes et cellules des tableaux. */
+export type LibraryScene = ClipboardScene & PortableTableFieldArchive & { tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[] };
+
+/** Le contenu des zones et les branches repliées suivent l’objet choisi. */
+export function librarySelection(objects: BoardObject[], ids: readonly string[], hidden: ReadonlySet<string>): BoardObject[] {
+  const byId = new Map(objects.map(object => [object.id, object]));
+  const chosen = new Set(ids);
+  const folded = new Set<string>();
+  for (const id of hidden) {
+    let node = byId.get(id);
+    if (!isMindMapNode(node)) continue;
+    while (isMindMapNode(node) && hidden.has(node.id) && node.mindMapParentId) node = byId.get(node.mindMapParentId);
+    if (node && chosen.has(node.id)) folded.add(id);
+  }
+  const whole = new Set([...chosen, ...folded]);
+  for (const id of hidden) {
+    const line = byId.get(id);
+    if (line && isConnectionLine(line) && [line.fromId, line.toId].every(end => !end || whole.has(end))) folded.add(id);
+  }
+  return frameContentSelection(objects, [...chosen, ...folded]);
+}
+
+/** Position et taille de tout le contenu, formes tournées comprises. */
+export function sceneBounds(objects: readonly BoardObject[]) {
+  const boxes = objects.map(object => rotatedShapeBounds(object));
+  const x = Math.min(...boxes.map(box => box.x));
+  const y = Math.min(...boxes.map(box => box.y));
+  return { x, y, w: Math.max(...boxes.map(box => box.x + box.w)) - x, h: Math.max(...boxes.map(box => box.y + box.h)) - y };
+}
+
+function readableText(object: BoardObject) {
+  if (object.type === 'table') return parseTableText(object.text).flat().find(cell => cell.trim()) ?? '';
+  if (object.type === 'image') return object.imageAlt ?? '';
+  return object.type === 'chart' ? '' : object.text ?? '';
+}
+
+/** Nom proposé : le premier texte, une zone ou le centre d’une carte mentale avant ce qui en dépend. */
+export function suggestedName(objects: readonly BoardObject[]) {
+  const depends = (object: BoardObject) => Number(!(object.type === 'frame' && !object.frameParentId || isMindMapNode(object) && !object.mindMapParentId));
+  const [first] = objects.map(object => ({ object, text: readableText(object).replace(/\s+/gu, ' ').trim() })).filter(({ text }) => text)
+    .sort(({ object: a }, { object: b }) => depends(a) - depends(b) || a.y - b.y || a.x - b.x);
+  return (first?.text ?? '').slice(0, librarySceneLimits.name).replace(/[\uD800-\uDBFF]$/u, '').trim();
+}
+
+/** Relève des objets avec leurs textes, colonnes et cellules mis en forme, tels que le serveur les a confirmés. */
+export async function captureScene(read: () => BoardObject[], board: {
+  settled: (id: string) => Promise<boolean>;
+  object: (id: string) => BoardObject | undefined;
+  tableFields: (id: string) => Promise<TableFieldState>;
+  formats: () => { texts: ReadonlyMap<string, BoardLabelTextFormat>; cells: ReadonlyMap<string, BoardCellTextFormat> };
+}): Promise<LibraryScene> {
+  for (let left = 3; left > 0; left -= 1) {
+    const chosen = read();
+    if (!chosen.length) throw new Error('Ce contenu n’est plus sur le tableau.');
+    if (chosen.length > librarySceneLimits.objects) {
+      throw new Error(`La sélection réunit ${chosen.length} objets. Un contenu de la bibliothèque en garde jusqu’à ${librarySceneLimits.objects}.`);
+    }
+    const settled = await Promise.all(chosen.map(({ id }) => board.settled(id)));
+    if (settled.includes(false)) break;
+    const tables = new Map(read().filter(({ type }) => type === 'table').map(table => [table.id, table]));
+    const layouts = await Promise.all([...tables.keys()].map(async objectId => ({ objectId, ...await board.tableFields(objectId) })));
+    const objects = read();
+    // Un tableau modifié pendant la lecture de ses colonnes ne leur correspond peut-être plus.
+    if (objects.some(object => object.type === 'table' && tables.get(object.id) !== object)) continue;
+    const { texts, cells } = board.formats();
+    const formats = <Format>(source: ReadonlyMap<string, Format>) => objects.flatMap(({ id }) => {
+      const format = source.get(id);
+      return format ? [{ objectId: id, format }] : [];
+    });
+    const kept = new Set(objects.map(({ id }) => id));
+    const tableTextFormats = formats(cells);
+    const scene: LibraryScene = {
+      ...portableClipboardScene({ objects: detachExternalLinks(objects, board.object), textFormats: formats(texts) }, { shapeLabels: true }),
+      ...portableTableFields(layouts.flatMap(({ objectId, fields, rowLayout }) => fields && kept.has(objectId) ? [{ objectId, fields, rowLayout }] : [])),
+      ...(tableTextFormats.length && { tableTextFormats }),
+    };
+    if (new Blob([JSON.stringify(scene)]).size > librarySceneLimits.bytes) throw new Error('Un contenu de la bibliothèque ne peut pas dépasser 8 Mo.');
+    return scene;
+  }
+  throw new Error('Ce contenu change encore. Réessayez dans un instant.');
+}
+
+/** Copie prête à poser autour d’un point : nouveaux identifiants, même disposition, mêmes colonnes. */
+export function copyLibraryScene(scene: LibraryScene, center: Point, { above, restoreExternalFrameParents }: {
+  /** Objets déjà présents, sous lesquels la copie ne doit pas disparaître. */
+  above?: readonly BoardObject[]; restoreExternalFrameParents?: boolean;
+} = {}): LibraryScene {
+  const { scene: copy, ids } = copySceneWithIds({ objects: scene.objects, textFormats: scene.textFormats ?? [], ...(scene.gridAreas?.length && { gridAreas: scene.gridAreas }) },
+    center, { shapeLabels: true, restoreExternalFrameParents });
+  const top = above?.reduce((highest, { layer = 0 }) => Math.max(highest, layer), 0) ?? -Infinity;
+  const rise = Math.max(0, top - copy.objects.reduce((lowest, { layer = 0 }) => Math.min(lowest, layer), Infinity));
+  const follow = <Entry extends { objectId: string }>(entries: Entry[] | undefined) =>
+    entries?.map(entry => ({ ...entry, objectId: ids.get(entry.objectId)! }));
+  return { ...copy, ...(rise && { objects: copy.objects.map(object => ({ ...object, layer: (object.layer ?? 0) + rise })) }),
+    tableFields: follow(scene.tableFields), tableFormulas: follow(scene.tableFormulas),
+    tableRowLayouts: follow(scene.tableRowLayouts), tableTextFormats: follow(scene.tableTextFormats) };
+}
+
+/**
+ * Rétablir reprend les mêmes identifiants : les gestes suivants de l’historique les désignent encore. Une dépendance ou un
+ * double de carte ne naît qu’une fois sous le sien ; le contenu entier en reçoit alors de nouveaux.
+ */
+export function repeatedLibraryScene(scene: LibraryScene): LibraryScene {
+  if (!scene.objects.some(object => object.cardDependency || object.cardMirrorOf)) return scene;
+  return copyLibraryScene(scene, clipboardSelectionCenter(scene.objects), { restoreExternalFrameParents: true });
+}

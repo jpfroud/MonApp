@@ -488,7 +488,7 @@ export interface TableIndependentCopyReceipt {
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
-    canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
+    canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
     selectionLockBatches?: true;

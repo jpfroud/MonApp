@@ -2,8 +2,7 @@ import { unpackPreview, type PackedPreview, type PreviewObject } from '../../ser
 import type { BoardObject, BoardSummary, Snapshot } from '../model';
 
 export type PreviewState = { url?: string; failed?: boolean };
-const width = 480;
-const height = 300;
+const tileFrame = { width: 480, height: 300, margin: 14, enlarge: 1.1 };
 const limits = { kept: 120, objects: 1200, svgBytes: 6_000_000, simultaneous: 2, bytes: 6_000_000, decoding: 6_000 };
 
 /** Images du compte connecté, gardées en mémoire et jetées au changement de compte. */
@@ -59,7 +58,8 @@ function scribbles({ id, type, x, y, w, h, layer, color, textColor, textAlign, f
   });
 }
 
-async function paint(svg: Blob): Promise<Blob | null> {
+/** Une image légère du dessin, à sa place dans un cadre. */
+export async function paint(svg: Blob, { width, height, margin, enlarge } = tileFrame): Promise<Blob | null> {
   const source = URL.createObjectURL(svg);
   try {
     const image = new Image();
@@ -72,8 +72,7 @@ async function paint(svg: Blob): Promise<Blob | null> {
     canvas.height = height;
     const context = canvas.getContext('2d');
     if (!context || !image.naturalWidth || !image.naturalHeight) return null;
-    const margin = 14;
-    const scale = Math.min((width - margin * 2) / image.naturalWidth, (height - margin * 2) / image.naturalHeight, 1.1);
+    const scale = Math.min((width - margin * 2) / image.naturalWidth, (height - margin * 2) / image.naturalHeight, enlarge);
     const w = image.naturalWidth * scale;
     const h = image.naturalHeight * scale;
     context.imageSmoothingQuality = 'high';

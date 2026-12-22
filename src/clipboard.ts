@@ -177,10 +177,16 @@ export function containsStickySketch(objects: readonly BoardObject[]) {
   return objects.some(object => object.stickySketch !== undefined);
 }
 
-export function writeClipboardScene(data: DataTransfer, scene: ClipboardScene, options?: ClipboardFormatOptions) {
+/** La sélection sans rien qui la rattache à son tableau. */
+export function portableClipboardScene(scene: ClipboardScene, options?: ClipboardFormatOptions): ClipboardScene {
   const objects = portableSelectionObjects(scene.objects.map(staticGridArea));
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects, options);
   const gridAreas = clipboardGridAreas(scene, objects);
+  return { objects, textFormats, ...(gridAreas && { gridAreas }) };
+}
+
+export function writeClipboardScene(data: DataTransfer, scene: ClipboardScene, options?: ClipboardFormatOptions) {
+  const { objects, textFormats, gridAreas } = portableClipboardScene(scene, options);
   // The legacy reader recognizes the header and rejects an object payload before its plain-text fallback.
   return writeSelectionPayload(data, gridAreas ? { version: 3, objects, textFormats, gridAreas }
     : textFormats.length || containsStickySketch(objects) ? { version: 2, objects, textFormats } : objects);
@@ -250,15 +256,21 @@ export function copyObjects(selection: BoardObject[], point?: Point, options?: C
 }
 
 export function copyClipboardScene(scene: ClipboardScene, point?: Point, options?: CopyOptions & ClipboardFormatOptions): ClipboardScene {
+  return copySceneWithIds(scene, point, options).scene;
+}
+
+/** La copie, avec l’identifiant donné à chaque objet d’origine : ce qui s’attache à l’objet hors de la scène peut le suivre. */
+export function copySceneWithIds(scene: ClipboardScene, point?: Point, options?: CopyOptions & ClipboardFormatOptions):
+  { scene: ClipboardScene; ids: ReadonlyMap<string, string> } {
   withinObjectLimit(scene.objects.length);
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, scene.objects, options);
   const gridAreas = clipboardGridAreas(scene);
   const { objects, ids } = copySelectionObjects(scene.objects, point, options);
   const copiedFormats = textFormats.map(({ objectId, format }) => ({ objectId: ids.get(objectId)!, format }));
-  if (!gridAreas) return { objects, textFormats: copiedFormats };
+  if (!gridAreas) return { scene: { objects, textFormats: copiedFormats }, ids };
   const remapped = gridAreas.map(({ objectId, noteIds }) => ({ objectId: ids.get(objectId)!, noteIds: noteIds.map(id => ids.get(id)!) }));
   const laidOut = layoutClipboardGrids(objects, remapped);
-  return { objects: laidOut, textFormats: copiedFormats, gridAreas: requireClipboardGridAreas(remapped, laidOut) };
+  return { scene: { objects: laidOut, textFormats: copiedFormats, gridAreas: requireClipboardGridAreas(remapped, laidOut) }, ids };
 }
 
 function layoutClipboardGrids(objects: BoardObject[], gridAreas: NativeGridArea[]) {
