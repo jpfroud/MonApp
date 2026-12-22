@@ -531,23 +531,23 @@ test('nothing of an account stays on screen or in the address after it leaves', 
     await focus();
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    // Les autres boîtes qui montrent des données du compte se ferment de même. Chaque étape repart du compte arrivé à la précédente.
-    for (const [name, open] of [
-      ['Tableaux archivés', () => button(page, 'Tableaux archivés').click()],
-      ['Sessions du compte', async () => { await button(page, 'Mon compte').click(); await page.getByRole('menuitem', { name: 'Gérer mes sessions', exact: true }).click(); }],
+    // Tout ce qui montre des données du compte se ferme de même. Chaque étape repart du compte arrivé à la précédente.
+    const account = () => button(page, 'Mon compte').click();
+    for (const [name, open, content = '', shown = page.getByRole('dialog', { name, exact: true })] of [
+      ['Tableaux archivés', () => button(page, 'Tableaux archivés').click(), 'Ancien projet'],
+      ['Sessions du compte', async () => { await account(); await page.getByRole('menuitem', { name: 'Gérer mes sessions', exact: true }).click(); }],
       ['Activité', () => button(page, 'Activité').click()],
+      ['Mon compte', account, '@example.test', page.locator('.home-account-card')],
     ]) await test.step(name, async () => {
       const { board } = await json(await page.request.post('/api/boards', { data: { name: 'Ancien projet' } }), 201);
       await json(await page.request.delete(`/api/boards/${board.id}`));
       await page.goto('about:blank');
       await page.goto('/');
       await open();
-      const dialog = page.getByRole('dialog', { name, exact: true });
-      await expect(dialog).toBeVisible();
-      if (name === 'Tableaux archivés') await expect(dialog).toContainText('Ancien projet');
+      await expect(shown).toContainText(content);
       await registerByApi(page, 'Noa Garnier');
       await focus();
-      await expect(dialog).toHaveCount(0);
+      await expect(shown).toHaveCount(0);
     });
 
     const { organization } = await json(await page.request.post('/api/organizations', { data: { name: 'Atelier Robin' } }), 201);

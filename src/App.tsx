@@ -1281,12 +1281,13 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
           setBoards(null);
           if (listed.current) {
-            // Le compte a changé : rien de ce qu’il montrait ne reste à l’écran.
+            // Le compte a changé : rien de ce qu’il montrait ne reste à l’écran. Seul son nom attend la réouverture, que le message demande.
             listed.current = false;
             forgetAdminAddress();
             setPlace({ view: 'home', organizationId: '' });
             setSearch('');
             setInvitation(null);
+            setHomeMenu(null);
             setSessionsTrigger(null);
             setArchiveTrigger(null);
             setInboxOpen(false);
