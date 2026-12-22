@@ -20,6 +20,7 @@ test('a mind-map branch can be selected and styled without changing its nodes', 
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();
     await grantByApi(owner, board.id, email, 'viewer');
+    expect((await owner.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
     await owner.addInitScript(() => {
       const native = window.requestAnimationFrame;
       let holding = false;
@@ -38,36 +39,39 @@ test('a mind-map branch can be selected and styled without changing its nodes', 
     await Promise.all([owner, reader].map(page => page.goto(`/?board=${board.id}`)));
     await Promise.all([owner, reader].map(page => expect(page.locator('#connection-status')).toContainText('En direct')));
     await owner.bringToFront();
-    await owner.getByRole('button', { name: /^Niveau de zoom/ }).click();
-    await owner.getByRole('menuitemradio', { name: '100 % · Taille réelle', exact: true }).click();
     const canvas = owner.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
     const midpoint = (root.x + root.w + child.x) / 2;
-    const center = (root.x + child.x + child.w) / 2;
-    await owner.mouse.click(bounds.x + bounds.width / 2 + midpoint - center, bounds.y + bounds.height / 2);
+    await owner.mouse.click(bounds.x + bounds.width / 2 + midpoint, bounds.y + bounds.height / 2);
     const toolbar = owner.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-    const panel = toolbar.getByRole('group', { name: 'Apparence de la liaison de carte mentale', exact: true });
-    await expect(panel).toBeVisible();
+    const choose = async (control, choice) => {
+      await button(toolbar, control).click();
+      await toolbar.getByRole('menu', { name: control, exact: true }).getByRole('menuitemradio', { name: choice, exact: true }).click();
+    };
+    const shows = async (control, choice) => {
+      await button(toolbar, control).click();
+      const menu = toolbar.getByRole('menu', { name: control, exact: true });
+      await expect(menu.getByRole('menuitemradio', { name: choice, exact: true })).toHaveAttribute('aria-checked', 'true');
+      await owner.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+    };
+    await expect(button(toolbar, 'Style du trait')).toBeVisible();
     const read = async () => (await (await owner.request.get(`/api/boards/${board.id}`)).json()).objects;
     const readStyle = async () => (await read()).find(object => object.id === child.id).mindMapBranchStyle;
     await canvas.press('Delete');
     expect(await read()).toEqual([root, child]);
-    const pattern = panel.getByRole('combobox', { name: 'Trait' });
-    const arrow = panel.getByRole('combobox', { name: 'Flèche à l’arrivée' });
     await owner.evaluate(() => window.holdBranchFrames());
     try {
-      await pattern.selectOption('dashed');
+      await choose('Style du trait', 'Tirets');
       await expect.poll(readStyle).toMatchObject({ linePattern: 'dashed' });
       // A confirmed branch style must reach the controls before the next change,
       // even when a pending canvas paint is delayed.
-      await expect(pattern).toHaveValue('dashed');
-      await expect(arrow).toBeEnabled();
-      await arrow.selectOption('arrow');
+      await shows('Style du trait', 'Tirets');
+      await choose('Arrivée du trait', 'Flèche');
       await expect.poll(readStyle).toMatchObject({ linePattern: 'dashed', lineEndArrow: 'arrow' });
-      await expect(arrow).toHaveValue('arrow');
+      await shows('Arrivée du trait', 'Flèche');
     } finally { await owner.evaluate(() => window.releaseBranchFrames()); }
-    await panel.getByRole('spinbutton', { name: 'Épaisseur du trait' }).fill('4');
-    await panel.getByRole('spinbutton', { name: 'Épaisseur du trait' }).press('Enter');
+    await choose('Épaisseur du trait', '4 px');
     await expect.poll(readStyle).toMatchObject({ strokeWidth: 4 });
     const color = button(toolbar, 'Couleur de la liaison de carte mentale');
     await color.press('Enter');
@@ -91,8 +95,7 @@ test('a mind-map branch can be selected and styled without changing its nodes', 
     await expect.poll(readStyle).toMatchObject({ stroke: '#438b87' });
     await button(owner, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(readStyle).toMatchObject({ stroke: '#334455' });
-    await button(toolbar, 'Apparence de la liaison de carte mentale').click();
-    await button(panel, 'Réinitialiser la liaison').click();
+    await button(toolbar, 'Réinitialiser la liaison').click();
     await expect.poll(readStyle).toBeUndefined();
     await button(owner, 'Annuler (Ctrl+Z)').click();
     await expect.poll(readStyle).toMatchObject({ stroke: '#334455' });
@@ -113,10 +116,11 @@ test('a narrow tactile branch keeps the color and style controls reachable', asy
     const imported = await page.request.post('/api/boards/import', { data: { name: 'Liaison tactile', objects: [root, child] } });
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();
+    expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     const bounds = await page.getByTestId('board-canvas').boundingBox();
-    await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.touchscreen.tap(bounds.x + bounds.width / 2 + (root.x + root.w + child.x) / 2, bounds.y + bounds.height / 2);
     const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
     const color = button(toolbar, 'Couleur de la liaison de carte mentale');
     await expect(color).toBeVisible();

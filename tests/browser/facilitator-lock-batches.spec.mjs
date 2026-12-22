@@ -277,7 +277,7 @@ for (const source of ['barre', 'menu']) {
         await expect(levels(page)).toBeVisible();
       }
     } finally { await page.mouse.up(); }
-    if (source === 'menu') await expect(page.getByText('La sélection a changé. Rouvrez le verrou d’animation.', { exact: true })).toBeVisible();
+    await expect(page.getByText('La sélection a changé. Rouvrez le verrou d’animation.', { exact: true })).toBeVisible();
     await expect(dialog(page)).toHaveCount(0);
     expect(board.calls).toEqual([]);
     await board.check(4, ['open', 'open']);

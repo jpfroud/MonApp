@@ -7,6 +7,8 @@ export type LockLevels = {
   /** Relit auprès du serveur qui peut lever le verrou en place ; absent, le menu ne le précise pas. */
   read?: (signal: AbortSignal) => Promise<LockLevel | undefined>;
   choose: (level: 'member' | 'facilitator') => void;
+  /** La sélection a changé pendant l’appui : le choix n’a pas été appliqué. */
+  interrupted?: () => void;
 };
 
 const shortcuts = { facilitator: ['Control+Shift+S Meta+Shift+S', 'Ctrl+Maj+S'], member: ['Control+Shift+L Meta+Shift+L', 'Ctrl+Maj+L'] } as const;
@@ -27,7 +29,7 @@ function LockMenu({ locked, busy, levels }: { locked: boolean; busy?: boolean; l
   return <BarMenu id="lock" label="Options de verrouillage" className="object-bar__button--split" endsText busy={busy} align="start"
     icon={<ChevronDown size={12} strokeWidth={2.6} aria-hidden="true"/>}
     choices={([['facilitator', 'Seuls les animateurs peuvent déverrouiller'], ['member', 'Tout membre peut déverrouiller']] as const).map(([value, label]) => ({
-      label, checked: level === value, shortcut: shortcuts[value][0], shortcutText: shortcuts[value][1],
+      label, checked: level === value, shortcut: shortcuts[value][0], shortcutText: shortcuts[value][1], interrupted: levels.interrupted,
       run: () => { if (level !== value) levels.choose(value); },
     }))}/>;
 }

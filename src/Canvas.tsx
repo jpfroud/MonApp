@@ -63,7 +63,7 @@ import { createBoardRichTextFragment, pasteBoardRichTextFragment } from './board
 import { readRichTextFragment, writeRichTextFragment } from './board-rich-text-fragment-clipboard';
 import { applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
 import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList } from './board-rich-text-list-edit';
-import { centersShapeLabel, shapeLabelArea, shapeVertices } from './shape-geometry';
+import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
 import { layoutTable, type TableCell } from './table-style';
@@ -315,7 +315,7 @@ function stickyLabelBox(object: BoardObject): Box {
 function insetShapeLabelBox(object: BoardObject, padding: number, bpmn?: FrameBounds): Box {
   const area = shapeLabelArea(object, bpmn);
   const box = bounds(area.box);
-  const inset = area.bounded ? Math.min(padding, box.width * 0.1, box.height * 0.1) : padding;
+  const inset = shapeLabelInset(area, padding);
   return { x: box.x + inset, y: box.y + inset, width: box.width - inset * 2, height: box.height - inset * 2 };
 }
 
@@ -411,13 +411,15 @@ function objectBounds(object: BoardObject, objects: Map<string, BoardObject>, zo
 
 function objectIsVisible(object: BoardObject, view: Box, objects: Map<string, BoardObject>, zoom = 1) {
   if (lineObject(object) || shapeRotationDegrees(object)) return intersects(objectBounds(object, objects, zoom), view);
+  const label = outsideLabelBounds(object);
+  if (label && intersects(bounds(label), view)) return true;
   return object.x <= view.x + view.width && object.x + object.w >= view.x
     && object.y <= view.y + view.height && object.y + object.h >= view.y;
 }
 
 function offscreenShape(object: BoardObject, view: Box) {
   return (object.type === 'sticky' || object.type === 'rect' || object.type === 'ellipse' || object.type === 'card')
-    && !object.groupId && !object.linkUrl && !intersects(bounds(rotatedShapeBounds(object)), view);
+    && !object.groupId && !object.linkUrl && !objectIsVisible(object, view, new Map());
 }
 
 function hasAnchors(object: BoardObject) {
@@ -1809,10 +1811,10 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     };
   }
   const bpmn = bpmnObjectGeometry(object);
-  const labelArea = richShape ? shapeLabelArea(object, bpmn?.label) : { box: bpmn?.label ?? object, bounded: Boolean(bpmn) };
+  const labelArea = richShape || bpmn ? shapeLabelArea(object, bpmn?.label) : { box: object, bounded: false };
   const box = bounds(labelArea.box);
   const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
-  const inset = labelArea.bounded ? Math.min(padding, box.width * 0.1, box.height * 0.1) : padding;
+  const inset = shapeLabelInset(labelArea, padding);
   const title = object.type === 'frame' ? frameTitleBox(object, fontSize) : undefined;
   const point = toScreen(title ?? box, viewport);
   const matchCanvas = richShape || ((title || object.type === 'text') && fontSize * viewport.zoom >= 7);
@@ -1906,6 +1908,12 @@ function enclosingObjectBounds(objects: readonly BoardObject[], indexed: Map<str
     top = Math.min(top, box.y - (object.type === 'frame' ? frameTitleSpace : 0));
     right = Math.max(right, box.x + box.width);
     bottom = Math.max(bottom, box.y + box.height);
+    const label = frameTitleSpace ? outsideLabelBounds(object) : undefined;
+    if (label) {
+      left = Math.min(left, label.x);
+      right = Math.max(right, label.x + label.w);
+      bottom = Math.max(bottom, label.y + label.h);
+    }
   }
   return { x: left, y: top, width: right - left, height: bottom - top };
 }

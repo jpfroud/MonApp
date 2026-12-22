@@ -385,8 +385,21 @@ export type BarChoice = {
   shortcutText?: string;
   disabled?: boolean;
   group?: string;
+  /** Appelé au relâchement si le choix a disparu pendant l’appui : le geste n’a rien fait, l’utilisateur doit le savoir. */
+  interrupted?: () => void;
   run: () => void;
 };
+
+/** L’écoute vit hors du composant : celui-ci a justement disparu lorsqu’elle sert. */
+function watchInterruption(button: HTMLButtonElement, interrupted: () => void) {
+  const release = (event: PointerEvent) => {
+    document.removeEventListener('pointerup', release);
+    document.removeEventListener('pointercancel', release);
+    if (event.type === 'pointerup' && !button.isConnected) interrupted();
+  };
+  document.addEventListener('pointerup', release);
+  document.addEventListener('pointercancel', release);
+}
 
 function moveInMenu(event: KeyboardEvent<HTMLDivElement>) {
   const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
@@ -403,10 +416,15 @@ export function ChoiceList({ choices, done }: { choices: readonly BarChoice[]; d
   const press = usePressAction();
   return choices.map((choice, index) => {
     const separated = index > 0 && choice.group !== choices[index - 1].group;
+    const pressing = press(() => { done(); choice.run(); }, choice.disabled);
+    const { interrupted } = choice;
     return <button key={choice.label} type="button" className="object-bar__choice" data-separated={separated || undefined}
       role={choice.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={choice.checked} aria-label={choice.label}
       aria-keyshortcuts={choice.shortcut} disabled={choice.disabled} tabIndex={-1}
-      {...press(() => { done(); choice.run(); }, choice.disabled)}>
+      {...pressing} onPointerDown={event => {
+        pressing.onPointerDown?.(event);
+        if (interrupted && !choice.disabled && event.isPrimary && event.button === 0) watchInterruption(event.currentTarget, interrupted);
+      }}>
       {choice.icon && <span className="object-bar__choice-icon">{choice.icon}</span>}
       <span className="object-bar__choice-text">{choice.text ?? choice.label}</span>
       {choice.shortcutText && <kbd>{choice.shortcutText}</kbd>}

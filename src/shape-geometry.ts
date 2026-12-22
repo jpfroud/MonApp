@@ -1,4 +1,4 @@
-import { isBpmnShape } from './bpmn-shape.ts';
+import { bpmnObjectGeometry, isBpmnShape } from './bpmn-shape.ts';
 import type { BoardObject } from './model.ts';
 
 export type PolygonShapeKind = 'triangle' | 'diamond' | 'hexagon' | 'star'
@@ -24,6 +24,8 @@ export const shapeVertices: Readonly<Record<PolygonShapeKind, PolygonVertices>
   'block-arrow': [[0, 0.28], [0.57, 0.28], [0.57, 0], [1, 0.5], [0.57, 1], [0.57, 0.72], [0, 0.72]],
 };
 
+type LabelBox = { x: number; y: number; w: number; h: number };
+
 // Base label areas in each shape's coordinate space, before renderer-specific text padding.
 export const shapeTextAreas: Readonly<Record<PolygonShapeKind | 'ellipse', NormalizedLabelArea>
   & Partial<Record<RectangularShape, NormalizedLabelArea>>> = {
@@ -40,7 +42,44 @@ export const shapeTextAreas: Readonly<Record<PolygonShapeKind | 'ellipse', Norma
   'block-arrow': [0.07, 0.32, 0.48, 0.36],
 };
 
-export function shapeLabelArea(object: BoardObject, bpmn?: { x: number; y: number; w: number; h: number }) {
+const outsideLabelInset = 2;
+const outsideLabelLines = 6;
+const labelLeading = 1.35;
+
+/**
+ * Libellé d’un événement ou d’une passerelle BPMN : il part sous le symbole et peut dépasser de son cadre,
+ * sinon un symbole de 88 × 88 ne montrerait que son premier mot. Le symbole et ses liaisons ne bougent pas.
+ */
+function outsideLabelBox(object: BoardObject, band: LabelBox): LabelBox {
+  const size = object.fontSize ?? 17;
+  const w = Math.max(band.w, size * 9);
+  const spare = w - band.w;
+  const x = band.x - (object.textAlign === 'left' ? 0 : object.textAlign === 'right' ? spare : spare / 2);
+  return { x, y: band.y, w, h: Math.max(band.h, size * labelLeading * outsideLabelLines + outsideLabelInset * 2) };
+}
+
+/** Place réellement peinte par un symbole BPMN et son libellé, estimée sans mesurer le texte ; rien pour les autres objets. */
+export function outsideLabelBounds(object: BoardObject): LabelBox | undefined {
+  if (!object.text || !isBpmnShape(object.shape) || centersShapeLabel(object)) return undefined;
+  const band = bpmnObjectGeometry(object)?.label;
+  if (!band) return undefined;
+  const box = outsideLabelBox(object, band);
+  const size = object.fontSize ?? 17;
+  const lines = object.text.split('\n').reduce((total, line) => {
+    const rows = Math.ceil(line.length * size * 0.6 / (box.w - outsideLabelInset * 2));
+    return total + (rows > 1 ? rows + 1 : 1);
+  }, 0);
+  return { ...box, h: Math.min(box.h, lines * size * labelLeading + outsideLabelInset * 2) };
+}
+
+/** Retrait du texte dans la surface rendue par `shapeLabelArea`. */
+export function shapeLabelInset(area: ReturnType<typeof shapeLabelArea>, padding: number) {
+  if (area.outside) return outsideLabelInset;
+  return area.bounded ? Math.min(padding, area.box.w * 0.1, area.box.h * 0.1) : padding;
+}
+
+export function shapeLabelArea(object: BoardObject, bpmn?: LabelBox): { box: LabelBox; bounded: boolean; outside?: boolean } {
+  if (bpmn && !centersShapeLabel(object)) return { box: outsideLabelBox(object, bpmn), bounded: true, outside: true };
   if (bpmn) return { box: bpmn, bounded: true };
   const { x, y, w, h, shape } = object;
   const area = (object.type === 'rect' || object.type === 'ellipse') && shape && !isBpmnShape(shape)

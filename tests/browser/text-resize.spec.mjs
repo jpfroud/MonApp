@@ -84,7 +84,8 @@ test('paragraph sides keep the font and a corner scales the rich preview with ex
   const wider = (await archive()).objects[0];
   expect(wider.w).toBeCloseTo(290, 0);
   expect(wider.x + wider.w).toBe(120);
-  expect(wider.h).toBe(object.h);
+  // Tirer un côté remet le texte à la hauteur de sa ligne.
+  expect(wider.h).toBe(36);
   expect(wider.y).toBe(object.y);
   expect(wider.fontSize).toBeUndefined();
   await button(page, 'Annuler (Ctrl+Z)').click();
@@ -134,10 +135,11 @@ test('rotated heading preserves its opposite grip, cancels and stops on loss of 
   await page.mouse.up();
   await expect.poll(async () => (await archive()).objects[0].w).toBeGreaterThan(285);
   const wider = (await archive()).objects[0];
-  expect(wider).toMatchObject({ rotation: 60, h: 100, fontSize: 30, fontWeight: 'bold' });
-  const west = o => rotateShapePoint(o, { x: o.x, y: o.y + o.h / 2 });
-  expect(west(wider).x).toBeCloseTo(west(rotated).x, 5);
-  expect(west(wider).y).toBeCloseTo(west(rotated).y, 5);
+  expect(wider).toMatchObject({ rotation: 60, h: 45, fontSize: 30, fontWeight: 'bold' });
+  // La hauteur suit le texte : le coin d’où il part reste fixe, plutôt que le milieu du bord opposé.
+  const corner = o => rotateShapePoint(o, { x: o.x, y: o.y });
+  expect(corner(wider).x).toBeCloseTo(corner(rotated).x, 5);
+  expect(corner(wider).y).toBeCloseTo(corner(rotated).y, 5);
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(archive).toMatchObject({ objects: [rotated], textFormats });
 
@@ -245,8 +247,6 @@ test('a delayed receipt blocks the next text gesture until the server confirms t
   await expect.poll(() => Boolean(release)).toBe(true);
   const toolbarSize = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })
     .getByRole('spinbutton', { name: 'Taille du texte', exact: true });
-  await expect(toolbarSize).toHaveAttribute('aria-disabled', 'true');
-  await expect(button(page, 'Augmenter la taille du texte')).toHaveAttribute('aria-disabled', 'true');
   await expect(toolbarSize).toHaveValue('23');
   const properties = await showObjectProperties(page, 'Apparence et format du texte');
   const size = properties.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
@@ -255,23 +255,57 @@ test('a delayed receipt blocks the next text gesture until the server confirms t
   expect(await size.inputValue()).toBe('23');
   await expect(page.getByText('Attendez la confirmation avant de modifier la taille du texte.')).toBeVisible();
   expect((await archive()).objects[0].fontSize).toBeUndefined();
-  await page.mouse.move(...screen(180, 50));
+  await page.mouse.move(...screen(180, -14));
   await expect(surface).toHaveCSS('cursor', 'wait');
   await page.mouse.down();
-  await page.mouse.move(...screen(240, 70), { steps: 4 });
+  await page.mouse.move(...screen(240, 6), { steps: 4 });
   await page.mouse.up();
   await expect(page.getByText('Attendez la confirmation avant de redimensionner ce texte.')).toBeVisible();
   expect((await paint(page)).size).toBe(23);
   expect(writes).toHaveLength(1);
   release();
-  await page.mouse.move(...screen(180, 50));
+  await page.mouse.move(...screen(180, -14));
   await expect(surface).toHaveCSS('cursor', 'nwse-resize');
   await page.mouse.down();
-  await page.mouse.move(...screen(240, 70), { steps: 4 });
+  await page.mouse.move(...screen(240, 6), { steps: 4 });
   await page.mouse.up();
   await expect.poll(async () => (await archive()).objects[0].fontSize).toBeCloseTo(27.6, 0);
   expect(writes).toHaveLength(2);
   expect(writes[1].expectedFrameLayout.textResize.w).toBeCloseTo(300, 0);
+});
+
+test('a size asked from the bar during a delayed receipt waits for its turn and undoes separately', async ({ page }) => {
+  const writes = [];
+  let release;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      if (message.type === 'op' && message.op.kind === 'update') writes.push(message.op);
+      server.send(wire);
+    });
+    server.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      if (!release && writes.length && message.op?.id === writes[0].id) release = () => socket.send(wire);
+      else socket.send(wire);
+    });
+  });
+  const { archive } = await setup(page);
+  const screen = await project(page);
+  await page.mouse.move(...screen(120, 0));
+  await page.mouse.down();
+  await page.mouse.move(...screen(180, 0), { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  const wider = (await archive()).objects[0];
+  await button(page, 'Augmenter la taille du texte').click();
+  const sent = await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))).then(() => writes.length);
+  expect(sent).toBe(1);
+  release();
+  await expect.poll(async () => (await archive()).objects[0].fontSize).toBe(24);
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await archive()).objects[0]).toEqual(wider);
 });
 
 test('undoing a manual font size preserves the earlier width history and implicit size', async ({ page }) => {
@@ -300,17 +334,21 @@ test('undoing a manual font size preserves the earlier width history and implici
   const size = properties.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
   await size.fill('30');
   await size.blur();
-  await expect.poll(async () => (await archive()).objects[0].fontSize).toBe(30);
-  await button(page, 'Annuler (Ctrl+Z)').click();
+  // La hauteur suit la nouvelle taille : deux écritures, reprises par un seul « Annuler ».
   await expect.poll(async () => (await archive()).revision).toBe(before.revision + 3);
+  const [larger] = (await archive()).objects;
+  expect(larger).toEqual({ ...wider, fontSize: 30, h: larger.h });
+  expect(larger.h).toBeGreaterThan(wider.h);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await archive()).revision).toBe(before.revision + 5);
   const prior = (await archive()).objects[0];
   await button(page, 'Annuler (Ctrl+Z)').click();
-  await expect.poll(archive).toMatchObject({ objects: [object], textFormats, revision: before.revision + 4 });
+  await expect.poll(archive).toMatchObject({ objects: [object], textFormats, revision: before.revision + 6 });
   expect(prior).toEqual(wider);
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
-  await expect.poll(archive).toMatchObject({ objects: [wider], textFormats, revision: before.revision + 5 });
+  await expect.poll(archive).toMatchObject({ objects: [wider], textFormats, revision: before.revision + 7 });
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
-  await expect.poll(archive).toMatchObject({ objects: [{ ...wider, fontSize: 30 }], textFormats, revision: before.revision + 6 });
+  await expect.poll(archive).toMatchObject({ objects: [larger], textFormats, revision: before.revision + 9 });
 });
 
 for (const title of [false, true]) test(`scaling a two-line rich ${title ? 'heading' : 'paragraph'} preserves both lines in preview, editor and SVG`, async ({ page }) => {
@@ -330,7 +368,7 @@ for (const title of [false, true]) test(`scaling a two-line rich ${title ? 'head
   expect(updated.textFormats).toEqual(textFormats);
   await page.reload();
   await expect.poll(async () => (await paint(page))?.secondLine).toBe(true);
-  await button(page, 'Modifier le texte').click();
+  await surface.press('Enter');
   const input = page.getByTestId('canvas-text-editor');
   await expect(input).toHaveValue('A\nB');
   const layout = await input.evaluate(node => {

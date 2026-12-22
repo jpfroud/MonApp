@@ -4374,6 +4374,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         loadedOutlineScope.current = undefined;
         setPresentationOutline(undefined);
       }
+      if (outlineAvailable && !compactBoard) {
+        // Fenêtre élargie : « Plus de commandes » a disparu, le bouton du Plan reprend le focus.
+        presentationOutlineOriginIsNav.current = true;
+        presentationOutlineFocus.current = 'origin';
+      }
       setDialog(current => current === 'presentation-outline' ? null : current);
       return;
     }
@@ -4390,7 +4395,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (!controller.signal.aborted && outlineScope.current === activeOutlineScope) setOutlineError(errorText(error));
     });
     return () => controller.abort();
-  }, [activeOutlineScope, dialogOutlineOpen, dialogOutlineRequested, outlineOpen, outlineRefresh, readPresentationOutline]);
+  }, [activeOutlineScope, compactBoard, dialogOutlineOpen, dialogOutlineRequested, outlineAvailable, outlineOpen, outlineRefresh, readPresentationOutline]);
   const milestonePath = `/boards/${encodeURIComponent(initialBoard.id)}/timeline-milestones`;
   const readMilestones = useCallback(async (signal: AbortSignal) => {
     const epoch = milestoneReadEpoch.current;
@@ -7010,7 +7015,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       presentationOutlineHeading.current?.focus({ preventScroll: true });
     } else if (presentationOutlineFocus.current === 'origin' && panel !== 'presentation-outline') {
       presentationOutlineFocus.current = undefined;
-      const origin = presentationOutlineOriginIsNav.current ? presentationOutlineNavTrigger.current : presentationOutlineOrigin.current;
+      // En passant sous 840 px, le bouton du Plan rejoint « Plus de commandes ».
+      const origin = presentationOutlineOriginIsNav.current ? presentationOutlineNavTrigger.current ?? facilitateButton.current : presentationOutlineOrigin.current;
       if (origin?.isConnected && origin.getClientRects().length) origin.focus({ preventScroll: true });
       else focusBoardSurface();
     }
@@ -9297,6 +9303,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     });
   }, [enqueueOperations, publishScene, sync]);
 
+  /** Une police change la hauteur des textes, recalculée après coup : l’étape se compare à cette hauteur, pas à celle d’avant. */
+  const refittedSelectionRichFont = useCallback((font: SelectionRichFont): SelectionRichFont => ({ ...font, guard: { ...font.guard,
+    items: font.guard.items.map(item => {
+      const current = getProjectedObject(sync, item.objectId);
+      if (current?.type !== 'text' || current.h === item.h) return item;
+      const fitted = { x: item.x, y: item.y, ...growText({ ...current, x: item.x, y: item.y, h: item.h }, current.h) };
+      return current.x === fitted.x && current.y === fitted.y ? { ...item, x: fitted.x, y: fitted.y, h: current.h } : item;
+    }) } }), [sync]);
+
   const changeLayerStepHistory = useCallback((entry: HistoryEntry, action: 'undo' | 'redo') => {
     const command = entry.layerStep;
     if (!command || !sync.ready || sync.pending.size) return;
@@ -9355,7 +9370,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       sendStickyClear({ ...entry.stickyClear, guard: { ...entry.stickyClear.guard, direction: 'restore' } }, entry);
       return;
     }
-    if (entry.selectionRichFont) { sendSelectionRichFont(reverseSelectionRichFont(entry.selectionRichFont), 'undo', entry); return; }
+    if (entry.selectionRichFont) { sendSelectionRichFont(refittedSelectionRichFont(reverseSelectionRichFont(entry.selectionRichFont)), 'undo', entry); return; }
     if (entry.layerStep) { changeLayerStepHistory(entry, 'undo'); return; }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
     if (entry.stickyLockBatch) { changeStickyLockHistory(entry, 'undo'); return; }
@@ -9412,7 +9427,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, sendStickyClear, sendSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
+  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
     enqueueOperations, members, sync, undoHistory]);
 
@@ -9432,7 +9447,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       sendStickyClear({ ...entry.stickyClear, guard: { ...entry.stickyClear.guard, direction: 'clear' } }, entry);
       return;
     }
-    if (entry.selectionRichFont) { sendSelectionRichFont(reverseSelectionRichFont(entry.selectionRichFont), 'redo', entry); return; }
+    if (entry.selectionRichFont) { sendSelectionRichFont(refittedSelectionRichFont(reverseSelectionRichFont(entry.selectionRichFont)), 'redo', entry); return; }
     if (entry.layerStep) { changeLayerStepHistory(entry, 'redo'); return; }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'redo'); return; }
     if (entry.stickyLockBatch) {
@@ -9535,7 +9550,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, sendStickyClear, sendSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
+  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
     canReplicateContent, presenting, privateRoundActive, redoHistory, sync]);
 
@@ -14779,7 +14794,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const locks: BoardContextAction[] = [];
     if (canToggleLock && wholeSelection) {
       const locked = allLocked;
-      const interrupted = () => setNotice('La sélection a changé. Rouvrez le verrou d’animation.');
+      const interrupted = reportLockInterruption;
       const toggle = menuItem('Contenu', locked ? 'Déverrouiller' : 'Verrouiller', locked ? 'unlock' : 'lock', toggleSelectedLock, { captureOnPress: true });
       if (chooseLockLevel && !locked) locks.push(...menuFolder('Contenu', 'Verrouiller', 'lock', [
         menuItem('Verrou', 'Seuls les animateurs peuvent déverrouiller', 'shield', () => chooseLockLevel('facilitator'), { shortcut: 'Control+Shift+S Meta+Shift+S', captureOnPress: true, interrupted }),
@@ -15039,8 +15054,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const toggleStickyLock = canPlaceNote && !boardContext && !breakoutSession ? () => toggleSelectedLock() : undefined;
   const toolbarSizeTarget = toolbarNote && toolbarNoteSize !== undefined ? toolbarNote
     : formattingTarget && (formattingTarget.type === 'text' || isShape(formattingTarget)) ? formattingTarget : undefined;
+  // La première taille d’un texte se compare à ses dimensions confirmées : toute écriture en cours la fait attendre.
   const labelSizePending = toolbarSizeTarget?.type === 'text'
-    && Array.from(sync.pendingByObject.get(toolbarSizeTarget.id)?.values() ?? []).some(isTextResize);
+    && (toolbarSizeTarget.fontSize === undefined ? sync.pendingByObject.has(toolbarSizeTarget.id)
+      : Array.from(sync.pendingByObject.get(toolbarSizeTarget.id)?.values() ?? []).some(isTextResize));
 
   // Plusieurs objets : la même barre règle ce que tous ont en commun.
   const groupSelection = selectedIds.length >= 2 && lockSelection.length === selectedIds.length && canPlaceNote && !breakoutSession
@@ -15084,6 +15101,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canToggleLock = Boolean(lockTarget && !sync.pendingByObject.has(lockTarget.id) || groupSelection && !groupBusy);
   // Relevé à l’affichage : si un pair change la sélection pendant l’appui, le serveur refuse le geste et l’explique.
   const observedGroupLock = !lockTarget && groupSelection ? selectionLockAction(groupSelection, !allLocked) : undefined;
+  function reportLockInterruption() { setNotice('La sélection a changé. Rouvrez le verrou d’animation.'); }
   function toggleSelectedLock() {
     if (lockTarget) {
       if (lockTarget.type === 'sticky' || lockTarget === singleObjectLock) void toggleObjectLock(lockTarget);
@@ -15511,10 +15529,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       busy={sync.pendingByObject.has(lockTarget.id) || lockLevel.pending}
       label={lockTarget.type === 'sticky' ? lockTarget.locked ? 'Déverrouiller la note' : 'Verrouiller la note' : lockTarget === singleObjectLock ? objectLockLabel
         : `${lockTarget.locked ? 'Déverrouiller' : 'Verrouiller'} ${lockTarget.type === 'frame' ? 'la zone' : 'l’objet'}`}
-      levels={chooseLockLevel && { choose: chooseLockLevel, read: facilitatorTransport && (signal => facilitatorTransport.read(signal).then(readLockLevel)) }}/>
+      levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption, read: facilitatorTransport && (signal => facilitatorTransport.read(signal).then(readLockLevel)) }}/>
       : groupSelection && <LockControl locked={allLocked} toggle={toggleSelectedLock} busy={groupBusy || applyingProtection || Boolean(selectionLevel || pendingSelectionLock)}
         label={`${allLocked ? 'Déverrouiller' : 'Verrouiller'} ${groupSelection.every(object => object.type === 'sticky') ? 'les post-it' : 'la sélection'}`}
-        levels={chooseLockLevel && { choose: chooseLockLevel }}/>;
+        levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption }}/>;
     const lead = (toolbarMoveTarget || lock) && <BarGroup key="lead">
       {toolbarMoveTarget && <MoveHandle objectId={toolbarMoveTarget.id} disabled={selectedIds.some(id => sync.pendingByObject.has(id))}
         label={selectedIds.length > 1 ? 'Déplacer la sélection' : toolbarMoveTarget.type === 'sticky' ? 'Déplacer la note' : 'Déplacer l’objet'}

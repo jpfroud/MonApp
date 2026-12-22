@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import {
-  chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, presentationOutlinePanel,
-  registerByApi, showBoardOptionsGroup,
+  chooseOutlineAction, freeAreaCenter, grantByApi, openBoardSearch, openOutlineActions, outlineActionsTrigger, presentationOutlinePanel,
+  registerByApi, showBoardOptionsGroup, showObjectProperties,
 } from './support.mjs';
 
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -79,11 +79,12 @@ function distance(view, { x, y, w, h }) {
   return view ? Math.hypot(view.x - x - w / 2, view.y - y - h / 2) * view.zoom : Infinity;
 }
 
-function fitsInCanvas(view, target, canvas) {
+/** Le canevas occupe toute la fenêtre : `right` est le bord qu’un volet laisse libre. */
+function fitsInCanvas(view, target, canvas, right) {
   if (!view || view.zoom <= 1) return false;
   const left = canvas.width / 2 + (target.x - view.x) * view.zoom;
   const top = canvas.height / 2 + (target.y - view.y) * view.zoom;
-  return left >= 16 && top >= 16 && left + target.w * view.zoom <= canvas.width - 16
+  return left >= 16 && top >= 16 && left + target.w * view.zoom <= right - 16
     && top + target.h * view.zoom <= canvas.height - 16;
 }
 
@@ -118,11 +119,11 @@ test('enchaîner deux cadrages dans le volet garde les tuiles, le focus et la sc
   };
   const before = await scene();
   const plan = await open(page, board.url);
-  const panelNavigation = plan.getByRole('group', { name: 'Vues du tableau' });
   await expect(page.getByRole('dialog', { name: 'Plan de présentation', exact: true })).toHaveCount(0);
   const canvas = page.getByTestId('board-canvas');
   const surface = await canvas.boundingBox();
-  expect(surface.x + surface.width).toBeLessThanOrEqual((await plan.boundingBox()).x);
+  const free = (await plan.boundingBox()).x - surface.x;
+  expect(free).toBeGreaterThan(surface.width / 2);
 
   const tiles = button(plan, 'Tuiles');
   await tiles.press('Enter');
@@ -130,7 +131,7 @@ test('enchaîner deux cadrages dans le volet garde les tuiles, le focus et la sc
   const second = button(plan, 'Cadrer ' + board.note.text);
   for (const [step, target] of [[first, board.area], [second, board.note]]) {
     await step.press('Enter');
-    await expect.poll(() => fitsInCanvas(views.at(-1), target, surface)).toBe(true);
+    await expect.poll(() => fitsInCanvas(views.at(-1), target, surface, free)).toBe(true);
     await expect(step).toBeFocused();
     await expect(step).toHaveAttribute('aria-current', 'true');
     await expect(tiles).toHaveAttribute('aria-pressed', 'true');
@@ -160,19 +161,21 @@ test('enchaîner deux cadrages dans le volet garde les tuiles, le focus et la sc
   await canvas.focus();
   expect(await clipboard(canvas, 'copy')).toBe(true);
 
-  await button(panelNavigation, 'Propriétés').click();
-  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  // Un seul volet à droite : Propriétés remplace le Plan, que son bouton rouvre.
+  const properties = await showObjectProperties(page);
+  await expect(plan).toHaveCount(0);
   await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(board.note.text);
   await expect(plan).toHaveCount(0);
-  const panelTabs = page.getByRole('group', { name: 'Vues du tableau' });
-  await button(panelTabs, 'Rechercher').click();
+  const planTrigger = button(page, 'Plan de présentation');
+  await openBoardSearch(page);
   const search = page.getByRole('searchbox', { name: 'Rechercher un objet' });
   await search.fill(board.area.text);
-  await button(panelTabs, 'Ouvrir le plan de présentation').press('Enter');
+  await planTrigger.press('Enter');
   await expect(button(plan, 'Cadrer ' + board.note.text)).toBeVisible();
   await button(plan, 'Fermer le volet').click();
+  await expect(planTrigger).toBeFocused();
+  await openBoardSearch(page);
   await expect(search).toHaveValue(board.area.text);
-  await expect(button(panelTabs, 'Ouvrir le plan de présentation')).toBeFocused();
 });
 
 test('le retrait distant du repère focalisé rend le focus au Plan et protège la sélection', async ({ page, baseURL }) => {
@@ -234,8 +237,7 @@ test('franchir 840 px dans les deux sens ferme le Plan et restitue son point d�
   const board = await fixture(page, baseURL);
   await page.goto(board.url);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  const panelTabs = page.getByRole('group', { name: 'Vues du tableau' });
-  const trigger = button(panelTabs, 'Ouvrir le plan de présentation');
+  const trigger = button(page, 'Plan de présentation');
   await trigger.press('Enter');
   const plan = presentationOutlinePanel(page);
   const row = button(plan, 'Cadrer ' + board.area.text);
@@ -243,16 +245,22 @@ test('franchir 840 px dans les deux sens ferme le Plan et restitue son point d�
   await row.focus();
   await page.setViewportSize({ width: 839, height: 720 });
   await expect(plan).toHaveCount(0);
-  await expect(trigger).toBeFocused();
-  await trigger.press('Enter');
+  // Sous 840 px, le Plan s’ouvre depuis « Plus de commandes ».
+  const more = page.getByRole('button', { name: /^Plus de commandes/u });
+  const openFromMore = async () => {
+    await more.press('Enter');
+    await page.getByRole('menu', { name: 'Plus de commandes', exact: true }).getByRole('menuitem', { name: 'Plan de présentation', exact: true }).press('Enter');
+  };
+  await expect(more).toBeFocused();
+  await openFromMore();
   const dialog = presentationOutlinePanel(page);
   await expect(button(dialog, 'Cadrer ' + board.area.text)).toBeVisible();
   await page.setViewportSize({ width: 840, height: 720 });
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
   await page.setViewportSize({ width: 839, height: 720 });
-  await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
-  await trigger.press('Enter');
+  await expect(more).toHaveAttribute('aria-haspopup', 'menu');
+  await openFromMore();
   await button(dialog, 'Cadrer ' + board.area.text).press('Enter');
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('board-canvas')).toBeFocused();
@@ -293,7 +301,12 @@ test('le lien copié au clavier dans le plan latéral zone la zone intérieure s
     const views = watchCamera(reader, board.path);
     await reader.goto(address);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await expect.poll(() => distance(views.at(-1), board.area)).toBeLessThan(32);
+    // La zone, titre compris, est au centre de la surface que les barres laissent libre, pas de la fenêtre.
+    const titled = { ...board.area, y: board.area.y - 35, h: board.area.h + 35 };
+    await expect.poll(async () => {
+      const view = views.at(-1), free = await freeAreaCenter(reader);
+      return view && distance({ ...view, x: view.x + (free.x - free.width / 2) / view.zoom, y: view.y + (free.y - free.height / 2) / view.zoom }, titled);
+    }).toBeLessThan(2);
     await expect(reader.getByText(unavailable)).toHaveCount(0);
   } finally { await reader.close(); }
 });
@@ -364,6 +377,7 @@ test('une lecture en retard ne remplace pas le cadrage demandé entre-temps par 
     await page.goto(board.address);
     await expect.poll(() => pending).toBe(true);
     await page.goto(board.url + '#object=' + board.note.id);
+    await showObjectProperties(page);
     const text = page.getByRole('textbox', { name: 'Texte', exact: true });
     await expect(text).toHaveValue(board.note.text);
     release.resolve();

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, registerByApi as registerApiOnly } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardSearch, registerByApi, registerByApi as registerApiOnly } from './support.mjs';
 
 const batchLabel = 'Ajouter des notes en série';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -139,6 +139,7 @@ test('an editor previews notes before creating one atomic batch and a reader rec
     expect(created.every(note => note.type === 'sticky' && note.w > 0 && note.h > 0)).toBe(true);
     expect(new Set(created.map(({ x, y }) => `${x},${y}`)).size).toBe(notes.length);
     const generations = expectCommit(editorWire, readerWire, 0, 'create', created, before.revision);
+    await openBoardSearch(reader);
     for (const title of notes) await expect(notesOf(reader).getByText(title, { exact: true })).toBeVisible();
 
     const undo = button(editor, 'Annuler (Ctrl+Z)');
@@ -337,8 +338,8 @@ test('spreadsheet cells keep their original grid slots and literal text in one d
     const offset = { x: after.objects[2].x, y: after.objects[0].y };
     for (const [index, cell] of cells.entries()) {
       const note = after.objects[index];
-      expect(note).toMatchObject({ type: 'sticky', w: 188, h: 160 });
-      expect(note.x - offset.x).toBe(cell.column * 212);
+      expect(note).toMatchObject({ type: 'sticky', w: 160, h: 160 });
+      expect(note.x - offset.x).toBe(cell.column * 184);
       expect(note.y - offset.y).toBe(cell.row * 184);
       // Firefox's Playwright frame events can present UTF-8 bytes as Latin-1 text.
       // Compare the observed envelope geometry and verify literal content through the live board and API.
@@ -346,6 +347,7 @@ test('spreadsheet cells keep their original grid slots and literal text in one d
         x: note.x, y: note.y, w: note.w, h: note.h });
     }
     expect(readerWire.writes).toEqual([]);
+    await openBoardSearch(reader);
     for (const { text } of cells) await expect(notesOf(reader).getByText(text, { exact: true })).toBeVisible();
 
     await page.reload();

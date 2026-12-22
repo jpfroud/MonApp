@@ -16,7 +16,7 @@ import { resolveCardMirror } from './card-mirrors.ts';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionVisualBounds, isConnectionLine, layoutConnectionLabel } from './connection-line';
 import { deriveMindMapBranches } from './mind-map';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
-import { centersShapeLabel, shapeLabelArea, shapeVertices } from './shape-geometry';
+import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices } from './shape-geometry';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderInk } from './sticky-appearance.ts';
@@ -215,8 +215,11 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
   const textOnly = object.type === 'text';
   const fallbackInk = textBackground ? textBackgroundInk(textBackground) : ink;
   const { fontSize: size, padding } = textStyle(object);
-  const { box, bounded } = shapeLabelArea(object, bpmnLabel);
-  const inset = bounded ? Math.min(padding, box.w * 0.1, box.h * 0.1) : padding;
+  const area = shapeLabelArea(object, bpmnLabel);
+  const { box } = area;
+  const inset = shapeLabelInset(area, padding);
+  const outside = outsideLabelBounds(object);
+  if (outside) scene.include(outside);
   const title = frame ? frameTitleBox(object, size) : undefined;
   const labelBox = title ? { x: title.x, y: title.y, w: title.width, h: title.height }
     : { x: box.x + inset, y: box.y + inset, w: box.w - 2 * inset, h: box.h - 2 * inset };

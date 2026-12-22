@@ -5,6 +5,9 @@ import { grantByApi, registerByApi } from './support.mjs';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const toolbar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
 const palette = (page, label) => toolbar(page).getByRole('group', { name: label, exact: true });
+// Gras reste dans la barre ; italique et police se règlent dans « Format du texte ».
+const formatPanel = page => palette(page, 'Format du texte');
+const fonts = page => formatPanel(page).getByRole('group', { name: 'Police', exact: true });
 const sizeField = page => toolbar(page).getByRole('spinbutton', { name: 'Taille du texte des nœuds sélectionnés' });
 const node = (text, fields) => ({ id: randomUUID(), type: 'rect', mindMapParentId: null, shape: 'rounded-rectangle', text,
   x: -250, y: -70, w: 176, h: 56, ...fields });
@@ -121,6 +124,15 @@ async function open(page, board) {
   return { canvas, writes, pick, edit: async object => canvas.dblclick({ position: await position(object) }) };
 }
 
+// Sans la capacité du serveur, « Format du texte » garde l’italique mais ne propose aucune police commune.
+async function expectNoFamily(page) {
+  const format = button(toolbar(page), 'Format du texte');
+  await format.click();
+  await expect(button(formatPanel(page), 'Italique')).toBeVisible();
+  await expect(fonts(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+}
+
 test('a Shift-selected pair of mind-map nodes receives complete scalar styling with exact atomic undo and redo', async ({ page, browser, baseURL }) => {
   const board = await seed(page);
   const context = await browser.newContext({ baseURL, viewport: { width: 1300, height: 840 }, reducedMotion: 'reduce' });
@@ -132,12 +144,16 @@ test('a Shift-selected pair of mind-map nodes receives complete scalar styling w
     await pick(board.first);
     await pick(board.second, true);
     const before = await board.read();
-    const bold = button(toolbar(page), 'Mettre la sélection en gras');
-    const italic = button(toolbar(page), 'Mettre la sélection en italique');
+    const bold = button(toolbar(page), 'Gras');
+    const format = button(toolbar(page), 'Format du texte');
+    const italic = button(formatPanel(page), 'Italique');
     const size = sizeField(page);
     await expect(bold).toHaveAttribute('aria-pressed', 'mixed');
+    await format.press('Enter');
     await expect(italic).toHaveAttribute('aria-pressed', 'mixed');
-    await expect(size).toHaveAttribute('placeholder', 'Mixte');
+    await page.keyboard.press('Escape');
+    await expect(format).toBeFocused();
+    await expect(size).toHaveAttribute('placeholder', '–');
     const history = [before.objects];
     let revision = before.revision;
     async function changed(patch) {
@@ -147,16 +163,17 @@ test('a Shift-selected pair of mind-map nodes receives complete scalar styling w
       history.push(objects);
     }
     await button(toolbar(page), 'Augmenter la taille du texte').press('Enter');
-    await changed((object, index) => ({ fontSize: index === 0 ? 19 : 24 }));
+    // 17 et 22 rejoignent chacun leur palier suivant, ici le même.
+    await changed({ fontSize: 24 });
     await size.fill('30');
     await size.press('Enter');
     await changed({ fontSize: 30 });
     await bold.press('Space');
     await changed({ fontWeight: 'bold' });
+    await format.click();
     await italic.click();
     await changed({ fontStyle: 'italic' });
     await button(toolbar(page), 'Couleur de remplissage').click();
-    await button(palette(page, 'Couleur de remplissage'), 'Plus de couleurs').click();
     await button(palette(page, 'Couleur de remplissage'), 'Appliquer la couleur Glacier').click();
     await changed({ fill: '#b7e5f4' });
     for (const [label, field, value] of [['Couleur du contour', 'stroke', '#135724'], ['Couleur du texte', 'textColor', '#663366']]) {
@@ -179,7 +196,7 @@ test('a Shift-selected pair of mind-map nodes receives complete scalar styling w
       revision += 2;
       await expect.poll(board.read).toEqual({ revision, objects });
     }
-    await expect(size).toHaveAttribute('placeholder', 'Mixte');
+    await expect(size).toHaveAttribute('placeholder', '–');
     for (const objects of history.slice(1)) {
       await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
       revision += 2;
@@ -208,11 +225,16 @@ test('collective font size preserves rich runs while explicit bold, italic and t
   await pick(board.first);
   await pick(board.second, true);
   const before = await board.read();
-  for (const label of ['Mettre la sélection en gras', 'Mettre la sélection en italique', 'Couleur du texte']) {
-    const control = button(toolbar(page), label);
-    await expect(control).toHaveAttribute('aria-disabled', 'true');
-    await control.press('Enter');
-  }
+  // Ces trois réglages écraseraient les passages mis en forme : la barre ne les propose pas et dit pourquoi, clavier compris.
+  const format = button(toolbar(page), 'Format du texte');
+  await expect(format).toHaveAttribute('aria-description', 'Un nœud contient des marques de texte enrichi : elles se modifient dans son texte.');
+  await format.press('Enter');
+  await expect(fonts(page)).toBeVisible();
+  await expect(button(formatPanel(page), 'Italique')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(format).toBeFocused();
+  for (const label of ['Gras', 'Couleur du texte']) await expect(button(toolbar(page), label)).toHaveCount(0);
+  await canvas.press('Control+b');
   expect(writes).toEqual([]);
   expect(await board.read()).toEqual(before);
   await sizeField(page).fill('26');
@@ -223,7 +245,8 @@ test('collective font size preserves rich runs while explicit bold, italic and t
   expect((await archive.json()).textFormats).toEqual(board.textFormats);
   await canvas.press('Escape');
   await pick(board.first);
-  await expect(button(toolbar(page), 'Mettre la sélection en gras')).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(button(toolbar(page), 'Gras')).toBeVisible();
+  await expect(button(toolbar(page), 'Gras')).not.toHaveAttribute('aria-disabled', 'true');
 });
 
 test('a Shift-selected pair receives one family, undo restores exact rich runs, and an empty node retains its chosen family when typed', async ({ page, browser, baseURL }) => {
@@ -238,9 +261,9 @@ test('a Shift-selected pair receives one family, undo restores exact rich runs, 
     await view.pick(board.second, true);
     const format = button(toolbar(page), 'Format du texte');
     await format.press('Enter');
-    const family = toolbar(page).getByRole('combobox', { name: 'Police', exact: true });
-    await expect(family).toBeFocused();
-    await expect(family).toHaveValue('');
+    const mono = button(fonts(page), 'Monospace');
+    await expect(fonts(page).getByRole('button').first()).toBeFocused();
+    await expect(fonts(page).getByRole('button', { pressed: true })).toHaveCount(0);
     const original = await board.read();
     const readFormats = async () => {
       const archive = await page.request.get(board.path + '/native-archive', { headers: board.headers });
@@ -252,11 +275,11 @@ test('a Shift-selected pair receives one family, undo restores exact rich runs, 
     const expected = [{ objectId: board.first.id, format: { version: 1, label: { basis: '', defaults: { family: 'mono' } } } },
       { objectId: board.second.id, format: { version: 1, label: { basis: board.second.text, defaults: { family: 'mono' }, runs: [mark], list: formats[0].format.label.list } } }]
       .sort((a, b) => a.objectId.localeCompare(b.objectId));
-    await family.selectOption('mono');
+    await mono.click();
     await expect.poll(readFormats).toEqual(expected);
     await expect.poll(board.read).toEqual({ revision: original.revision + 2, objects: original.objects });
-    await expect(family).toHaveValue('mono');
-    await family.press('Escape');
+    await expect(fonts(page).getByRole('button', { pressed: true })).toHaveText('Monospace');
+    await mono.press('Escape');
     await expect(format).toBeFocused();
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(readFormats).toEqual(formats);
@@ -294,9 +317,9 @@ test('a Shift-selected pair of sticky notes receives one family while preserving
     await view.pick(board.second, true);
     const format = button(toolbar(page), 'Format du texte');
     await format.press('Enter');
-    const family = toolbar(page).getByRole('combobox', { name: 'Police', exact: true });
-    await expect(family).toBeFocused();
-    await expect(family).toHaveValue('');
+    const mono = button(fonts(page), 'Monospace');
+    await expect(fonts(page).getByRole('button').first()).toBeFocused();
+    await expect(fonts(page).getByRole('button', { pressed: true })).toHaveCount(0);
     const readFormats = async () => {
       const archive = await page.request.get(board.path + '/native-archive', { headers: board.headers });
       expect(archive.status()).toBe(200);
@@ -309,11 +332,11 @@ test('a Shift-selected pair of sticky notes receives one family while preserving
       { objectId: board.second.id, format: { version: 1, label: { ...label, defaults: { ...label.defaults, family: 'mono' },
         runs: label.runs.map(({ family, ...mark }) => mark) } } },
     ].sort((a, b) => a.objectId.localeCompare(b.objectId));
-    await family.selectOption('mono');
+    await mono.click();
     await expect.poll(readFormats).toEqual(expected);
     await expect.poll(board.read).toEqual({ revision: original.revision + 2, objects: original.objects });
-    await expect(family).toHaveValue('mono');
-    await family.press('Escape');
+    await expect(fonts(page).getByRole('button', { pressed: true })).toHaveText('Monospace');
+    await mono.press('Escape');
     await expect(format).toBeFocused();
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(readFormats).toEqual(before);
@@ -353,8 +376,8 @@ test('a prior server retains individual sticky formatting and scalar selection c
   await pick(board.second);
   await expect(button(toolbar(page), 'Format du texte')).toBeVisible();
   await pick(board.first, true);
-  await expect(button(toolbar(page), 'Mettre la sélection en gras')).toBeVisible();
-  await expect(button(toolbar(page), 'Format du texte')).toHaveCount(0);
+  await expect(button(toolbar(page), 'Gras')).toBeVisible();
+  await expectNoFamily(page);
   expect(writes).toEqual([]);
 });
 
@@ -370,9 +393,9 @@ test('a Shift-selected text and rotated shape receive one font family while pres
     await view.pick(board.second, true);
     const buttonFormat = button(toolbar(page), 'Format du texte');
     await buttonFormat.press('Enter');
-    const family = toolbar(page).getByRole('combobox', { name: 'Police', exact: true });
-    await expect(family).toBeFocused();
-    await expect(family).toHaveValue('');
+    const mono = button(fonts(page), 'Monospace');
+    await expect(fonts(page).getByRole('button').first()).toBeFocused();
+    await expect(fonts(page).getByRole('button', { pressed: true })).toHaveCount(0);
     const readFormats = async () => {
       const archive = await page.request.get(board.path + '/native-archive', { headers: board.headers });
       expect(archive.status()).toBe(200);
@@ -385,19 +408,21 @@ test('a Shift-selected text and rotated shape receive one font family while pres
         runs: label.runs.map(({ family, ...mark }) => mark) } } },
       { objectId: board.second.id, format: { version: 1, label: { basis: '', defaults: { family: 'mono' } } } },
     ].sort((a, b) => a.objectId.localeCompare(b.objectId));
-    await family.selectOption('mono');
+    await mono.click();
     await expect.poll(readFormats).toEqual(expected);
-    await expect.poll(board.read).toEqual({ revision: original.revision + 2, objects: original.objects });
-    await expect(family).toHaveValue('mono');
-    await family.press('Escape');
+    await expect(fonts(page).getByRole('button', { pressed: true })).toHaveText('Monospace');
+    await mono.press('Escape');
     await expect(buttonFormat).toBeFocused();
+    await expect.poll(async () => (await board.read()).revision).toBe(original.revision + 3);
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(readFormats).toEqual(before);
-    await expect.poll(board.read).toEqual({ revision: original.revision + 4, objects: original.objects });
+    const undone = await board.read();
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(readFormats).toEqual(expected);
-    await expect.poll(board.read).toEqual({ revision: original.revision + 6, objects: original.objects });
-    expect(view.writes.map(packet => packet.type)).toEqual(Array(3).fill('op-batch-object-rich-font'));
+    // Le texte se remet à la hauteur de ses lignes, une seule fois : la police ne change rien d’autre.
+    expect(undone.objects.map(({ h, ...object }) => object)).toEqual(original.objects.map(({ h, ...object }) => object));
+    expect(view.writes.filter(packet => packet.type !== 'op').map(packet => packet.type)).toEqual(Array(3).fill('op-batch-object-rich-font'));
+    expect(view.writes.filter(packet => packet.type === 'op').every(({ op }) => op.objectId === board.first.id && Object.keys(op.patch).join() === 'h')).toBe(true);
     await view.canvas.press('Escape');
     await view.edit(board.second);
     const editor = page.getByTestId('canvas-text-editor');
@@ -429,11 +454,11 @@ test('a prior server retains single text formatting while hiding the collective 
   await pick(board.first);
   await expect(button(toolbar(page), 'Format du texte')).toBeVisible();
   await pick(board.second, true);
-  await expect(button(toolbar(page), 'Format du texte')).toHaveCount(0);
+  await expectNoFamily(page);
   expect(writes).toEqual([]);
 });
 
-test('the collective controls disappear against a snapshot without their negotiated capability', async ({ page }) => {
+test('a prior server receives the common controls as one ordinary batch, undone and redone in one step', async ({ page }) => {
   const board = await seed(page);
   await page.routeWebSocket('**/api/boards/*/live?*', route => {
     const server = route.connectToServer();
@@ -447,9 +472,18 @@ test('the collective controls disappear against a snapshot without their negotia
   await pick(board.first);
   await expect(button(toolbar(page), 'Couleur du contour')).toBeVisible();
   await pick(board.second, true);
+  // La commande propre aux nœuds disparaît ; la barre commune à toute sélection écrit sans son contrat.
   await expect(sizeField(page)).toHaveCount(0);
-  await expect(button(toolbar(page), 'Couleur du contour')).toHaveCount(0);
-  expect(writes).toEqual([]);
+  const before = await board.read();
+  await button(toolbar(page), 'Couleur du contour').click();
+  await button(palette(page, 'Couleur du contour'), 'Appliquer la couleur Pétrole').click();
+  const changed = before.objects.map(object => ({ ...object, stroke: '#075957' }));
+  await expect.poll(board.read).toEqual({ revision: before.revision + 2, objects: changed });
+  expect(writes.every(packet => (packet.operations ?? [packet.op]).every(operation => !operation.expectedFrameLayout?.mindMapStyle))).toBe(true);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(board.read).toEqual({ revision: before.revision + 4, objects: before.objects });
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(board.read).toEqual({ revision: before.revision + 6, objects: changed });
 });
 
 test('a prior server can keep scalar node styles without offering the collective family action', async ({ page }) => {
@@ -467,7 +501,7 @@ test('a prior server can keep scalar node styles without offering the collective
   await pick(board.second, true);
   await expect(sizeField(page)).toBeVisible();
   await expect(button(toolbar(page), 'Couleur du contour')).toBeVisible();
-  await expect(button(toolbar(page), 'Format du texte')).toHaveCount(0);
+  await expectNoFamily(page);
   expect(writes).toEqual([]);
 });
 
