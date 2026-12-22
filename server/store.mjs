@@ -5913,10 +5913,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireIndependentCopyGroups(boardId, objects, referenced);
       if (gridCutProtectedMetadata.get({ boardId, targets: ids, protectReactions: 1 }) || clusterComment.get(boardId, ids)
         || externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 1 })
-        || outlinedObject.get(boardId, ids) || voting.concerns(boardId, objectIds)
+        || outlinedObject.get(boardId, ids)
         || targets.some(({ object, generation }) => linkedStep.get(boardId, object.id, generation)
           || visitorComments.has(boardId, object.id, generation))) throw referenced();
     },
+    voted: (boardId, objectIds) => voting.concerns(boardId, objectIds),
     tables: {
       read: (boardId, { id, text }, generation) => ({ ...tableFields.read(boardId, id, generation, text), format: boardRichCells.read(boardId, id, generation) }),
       write: (boardId, object, generation, { format, ...layout }) => writeTableCellSidecars(boardId, object, generation, layout, format),

@@ -45,20 +45,20 @@ Développé le 22 décembre 2026. Code : `server/content-library.mjs` et `server
 4. **Pose par une route dédiée** (`POST /api/boards/:id/scene-placements`), pas par le collage : les messages en direct ne transportent ni les colonnes d’un tableau posé ailleurs, ni plusieurs images. Le lot 31 peut la reprendre pour copier un tableau vers un autre. Elle demande le seul droit de modifier. Revenir en arrière : retirer la route et l’outil ; les contenus posés sont des objets ordinaires.
 5. **L’annulation garde tout ce que quelqu’un a ajouté depuis** : objet changé, verrouillé, commenté, relié, voté, confié à une personne, inscrit au plan, noté pour la présentation, ou vue d’un tableau partagée. Le message le dit et l’étape quitte l’historique, sinon elle bloquerait les précédentes. Écarté : retirer quand même. Un réglage changé puis annulé ne compte pas comme un changement, ni un texte dont la hauteur s’est ajustée seule.
 6. **6 Mo par contenu au lieu de 8**, et une pose refusée si le tableau dépasse alors 6 Mo, mises en forme et colonnes comprises, ou 7 Mo pour un contenu de 512 Ko au plus, du poids d’un collage. Raison mesurée : au-delà de 8 Mio, un tableau se déconnecte dès l’ouverture, en boucle (défaut d’avant ce lot, voir les écarts). Revenir en arrière : `portableSceneLimits`, `librarySceneLimits` et `lightScene`.
-7. **Un compte envoie quatre contenus à la fois**, 64 Mo par minute au plus, la plus petite demande comptant 256 Ko ; un envoi muet est coupé au bout de 15 secondes. Écarté : aucune borne, car chaque contenu se vérifie sur le fil principal du serveur ; une file, où un envoi arrêté retenait tous les suivants. Revenir en arrière : les valeurs par défaut de `server/scene-budget.mjs`.
-8. **Une copie survit au retrait d’accès**, comme un tableau dupliqué ou un export. L’enregistrement exige le droit de copier, respecte la classification et s’inscrit au journal de l’organisation, sans nom ni contenu, une fois par jour, par personne et par tableau. Écarté : une ligne à chaque fois, qui laissait une seule personne chasser du journal les autres événements. Rouvrir un contenu venu d’une organisation exige toujours sa preuve d’identité. À valider par une personne responsable : ces copies échappent à la rétention réglée par l’organisation.
+7. **Un compte envoie quatre contenus à la fois**, 64 Mo par minute au plus, la plus petite demande comptant 256 Ko et un retrait le poids de ce qu’il relit ; un envoi muet est coupé au bout de 15 secondes. Écarté : aucune borne, car chaque contenu se vérifie sur le fil principal du serveur ; une file, où un envoi arrêté retenait tous les suivants. Revenir en arrière : les valeurs par défaut de `server/scene-budget.mjs`.
+8. **Une copie survit au retrait d’accès**, comme un tableau dupliqué ou un export. L’enregistrement exige le droit de copier, respecte la classification et s’inscrit au journal de l’organisation, sans nom ni contenu, une fois par jour, par personne et par tableau : les copies suivantes de la journée n’ajoutent pas de ligne. Écarté : une ligne à chaque fois, qui laissait une seule personne chasser du journal les autres événements. Rouvrir un contenu venu d’une organisation exige toujours sa preuve d’identité. À valider par une personne responsable : ces copies échappent à la rétention réglée par l’organisation.
 9. **Origine déclarée par la page.** Le serveur vérifie le droit de copier du tableau nommé, sans prouver que le contenu en vient : en nommer un personnel évite la classification et le journal. Écarté : relire chaque objet dans le tableau, contournable puisqu’un lecteur peut déjà recopier ce qu’il voit.
 10. **Rien ne s’affiche avant la réponse du serveur**, puis tout arrive ensemble. Écarté : un aperçu local à défaire en cas de refus.
 11. **Le panneau se ferme après la pose**, comme les autres panneaux de la barre.
 12. **Couleurs d’étiquettes** : elles arrivent avec le contenu, sans changer celles que le tableau emploie déjà, et repartent à l’annulation si plus personne ne les porte.
 13. **Au doigt, comme les icônes** : balayer fait défiler, toucher pose, maintenir puis glisser choisit l’endroit. Écarté : prendre le contenu au premier mouvement, car au téléphone le tableau est au-dessus de la liste et le geste se confond avec le défilement.
-14. **Rétablir reprend les mêmes identifiants**, sauf si le contenu a des cartes liées, qui en reçoivent de nouveaux. Les gestes suivants de l’historique suivent le contenu revenu, et se rétablissent après lui. Un outil retiré par l’animation n’empêche pas de rétablir (lot 14), sauf ces cartes liées, que le serveur voit comme un ajout.
+14. **Rétablir reprend les mêmes identifiants**, sauf si le contenu a des cartes liées, qui en reçoivent de nouveaux. Les gestes suivants de l’historique suivent le contenu revenu, et se rétablissent après lui. Un outil retiré par l’animation n’empêche pas de rétablir (lot 14), sauf ces cartes liées, que le serveur voit comme un ajout. Le serveur ne reconnaît que le retour exact du même contenu par la même personne.
 15. **Un contenu retiré par annulation n’entre pas dans les objets récupérables** : la bibliothèque et « Rétablir » le rendent. Écarté : l’y inscrire, ce qui chasserait des objets que d’autres peuvent encore récupérer.
 16. **Mode privé** : la bibliothèque n’y est pas proposée, et une pose en attente part à la fin. Écarté : poser un contenu visible de tous pendant la manche.
 17. **« Abandonner » coupe aussi une demande déjà partie.** Le serveur l’a peut-être écrite : le message le dit. Écarté : attendre sa réponse, ce qui bloquait l’historique une minute devant un serveur muet.
 18. **Une demande peut-être écrite garde son numéro** et attend la fin d’un refus passager (session à rouvrir, mode privé, outil retiré, trop d’envois). Écarté : la rendre à l’historique, où la refaire créait un doublon.
 19. **« Annuler » ferme la fenêtre d’enregistrement même pendant l’envoi**, et retire le contenu s’il a été enregistré malgré tout. Si la connexion est tombée, ce retrait échoue sans message : le contenu se retire alors depuis le panneau. Écarté : une fenêtre fermée au clavier et à la souris jusqu’à la réponse.
-20. **Un retrait refusé laisse deviner un ajout que la personne ne voit pas**, un vote ou une note privée, sans dire lequel ni de qui. Écarté : retirer quand même, ce qui effacerait le travail d’une autre personne. À valider avec la décision 8.
+20. **Un retrait refusé laisse deviner un ajout que la personne ne voit pas**, un vote ou une note privée, sans dire lequel ni de qui. S’il n’y a rien, le contenu part vraiment : sonder un vote se voit. Écarté : retirer quand même, ce qui effacerait le travail d’une autre personne ; refuser tout retrait pendant un vote. À valider avec la décision 8.
 21. **Pendant un vote, l’attente passe en bas de l’écran** : en haut, elle couvrait le bouton qui rend le tableau modifiable.
 
 **Écarts qui restent**
@@ -67,3 +67,18 @@ Développé le 22 décembre 2026. Code : `server/content-library.mjs` et `server
 - Pas de contenu partagé entre personnes : Mural n’en décrit pas non plus.
 - Une vidéo et une copie liée restent sur leur tableau.
 - Un tableau de plus de 8 Mio ne s’ouvre plus en direct, quelle que soit la façon dont il a grossi. La pose ne peut plus l’y conduire ; les collages et imports ordinaires, si. À reprendre hors de ce lot (`durableBufferLimit`, `server/live.mjs`).
+
+## Contrôles réellement passés
+
+22 décembre 2026, sur la version fusionnée avec la branche commune `9c5e23df`, sauf mention contraire.
+
+| Contrôle | Résultat |
+|---|---|
+| 31 scénarios de la bibliothèque | 31 sur 31 sous Chromium, sous Firefox et sous WebKit |
+| Suite produit | 2 317 essais : 2 256 réussis, aucun échec, 61 laissés de côté par leur propre condition (ancien serveur ou certificats absents ici) |
+| 34 parcours voisins sous Chromium : collage, copie, glisser, historique, icônes, étiquettes, tableaux, vote, mode privé, outils des participants, visiteurs | 257 sur 257 |
+| Types, syntaxe et structure du dépôt, comme la CI | conformes |
+| Retour à `856a63a`, à la main, sur une base jetable avant les dernières corrections, qui ne changent rien au stockage | l’ancienne version démarre, ouvre et modifie les tableaux ; les contenus restent intacts et invisibles, et reviennent avec la version actuelle |
+| Écrans à 1440 et 390 px | regardés : panneau, enregistrement, pose, attentes, vote, contenu tenu au doigt |
+
+Pas rejoué ici : la suite navigateur complète et les parcours voisins sous Firefox et WebKit, joués par la CI ; un vrai téléphone, une vraie tablette et un vrai réseau lent, que les scénarios simulent.

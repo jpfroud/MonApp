@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
@@ -475,6 +475,40 @@ test('l’annulation garde un contenu verrouillé, ou auquel quelqu’un a ajout
     denied(await own.undo(), status, code);
     assert.ok((await texts(f)).includes(object.text));
   }
+});
+
+test('un retrait ne sonde pas un vote secret : sans bulletin il a vraiment lieu, avec un bulletin il est refusé', async t => {
+  const f = await launch(t);
+  const own = await placed(f, [note('Option'), note('Appât', { x: 300 })]);
+  const voting = (action, more) => f.ask(f.owner, `/api/boards/${f.board}/voting`, 'POST', { action, id: vote, ...more });
+  const vote = randomUUID();
+  assert.ok((await voting('start', { name: 'Priorités', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null })).status < 300);
+  // Ce numéro, autrefois prévisible, faisait échouer l’écriture juste après le contrôle du vote : la réponse trahissait le bulletin sans rien retirer.
+  const undoId = randomUUID();
+  const expected = createHash('sha256').update(JSON.stringify(['scene-placement', undoId, 1])).digest('hex');
+  assert.equal((await own.change({ id: expected, kind: 'create', object: note('Réservé') })).type, 'op');
+  assert.equal((await own.undo(own.id, undoId)).status, 201);
+  assert.deepEqual(await texts(f), ['Réservé']);
+
+  const next = await placed(f, [note('Choix'), note('Voisin', { x: 300 })]);
+  const { objects } = (await f.ask(f.owner, `/api/boards/${f.board}`)).data;
+  const choice = objects.find(({ text }) => text === 'Choix').id;
+  assert.ok((await voting('vote', { expectedVersion: 0, votes: [choice] })).status < 300);
+  denied(await next.undo(), 409, 'scene_placement_referenced');
+  assert.deepEqual(await texts(f), ['Choix', 'Réservé', 'Voisin'], 'un refus ne laisse rien à moitié retiré');
+});
+
+test('un retrait refusé en boucle s’arrête : il compte le poids du contenu qu’il relit', async t => {
+  const f = await launch(t);
+  const photos = Array.from({ length: 7 }, (_, index) => ({ id: randomUUID(), type: 'image', x: index * 200, y: 0, w: 160, h: 120, url: picture(700_000) }));
+  const own = await placed(f, photos);
+  assert.equal((await f.ask(f.owner, `/api/boards/${f.board}/comments`, 'POST', { text: 'À garder', objectId: photos[0].id })).status, 201);
+  const answers = [];
+  while (answers.length < 30 && answers.at(-1)?.status !== 429) answers.push(await own.undo());
+  // 64 Mio par minute, pour une pose et des retraits de 4,7 Mio.
+  assert.ok(answers.length > 8 && answers.length < 16, `${answers.length} demandes`);
+  denied(answers.at(-1), 429, 'rate_limited');
+  assert.ok(answers.slice(0, -1).every(({ data }) => data.code === 'scene_placement_referenced'));
 });
 
 test('une étiquette arrive avec sa couleur, sans changer celles que le tableau emploie déjà', async t => {

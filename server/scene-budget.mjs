@@ -5,6 +5,7 @@ const busy = () => new RequestError(429, 'rate_limited', 'Plusieurs contenus son
 /**
  * Un contenu pèse jusqu’à 6 Mo et se vérifie sur le fil principal. Un compte n’en envoie que quelques-uns à la fois, dans un
  * volume borné par minute où la plus petite demande compte pour `least`. Un envoi muet est coupé : il ne garde pas sa place.
+ * Une demande légère qui fait relire un contenu lourd le déclare par `charge`, dans le même volume.
  */
 export function createSceneBudget({ now = Date.now, window = 60_000, bytes = 64 * 1024 * 1024, least = 256 * 1024, open = 4, silence = 15_000 } = {}) {
   const accounts = new Map();
@@ -15,12 +16,16 @@ export function createSceneBudget({ now = Date.now, window = 60_000, bytes = 64 
     if (entry.until <= time) Object.assign(entry, { until: time + window, bytes: 0 });
     // Sans taille annoncée, une demande compte pour le maximum admis.
     const size = Math.max(least, Math.min(maximum, Number(request.headers['content-length'] ?? maximum)));
-    if (entry.open >= open || entry.bytes + size > bytes) throw busy();
+    const charge = more => {
+      if (entry.bytes + more > bytes) throw busy();
+      entry.bytes += more;
+    };
+    if (entry.open >= open) throw busy();
+    charge(size);
     accounts.set(accountId, entry);
-    entry.bytes += size;
     entry.open += 1;
     request.setTimeout(silence);
-    try { return await work(); }
+    try { return await work(charge); }
     finally {
       request.setTimeout(0);
       entry.open -= 1;

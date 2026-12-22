@@ -2538,10 +2538,10 @@ export function createMonAppServer({
           throw new RequestError(403, 'scene_placement_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
         store.scenePlacements.authorize(boardId, user.id, principal);
-        const { receipt, commits, boardTags } = await withinBudget(user.id, request, scenePlacementBodyLimit, async () => {
+        const { receipt, commits, boardTags } = await withinBudget(user.id, request, scenePlacementBodyLimit, async charge => {
           const command = scenePlacementInput(await readJson(request, false, scenePlacementBodyLimit));
           requirePrincipalSession(request, principal);
-          return store.scenePlacements.change(boardId, user.id, command, principal);
+          return store.scenePlacements.change(boardId, user.id, command, principal, charge);
         });
         live.publishScenePlacement(boardId, commits, boardTags);
         return json(response, commits.length ? 201 : 200, { receipt });

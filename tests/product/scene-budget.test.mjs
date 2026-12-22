@@ -44,6 +44,16 @@ test('le volume envoyé par un compte est borné par minute', async () => {
   await send('anne', 100);
 });
 
+test('une demande légère paie le contenu lourd qu’elle fait relire', async () => {
+  const withinBudget = createSceneBudget({ bytes: 100, least: 10 });
+  const reread = weight => withinBudget('anne', announced(1), 1000, async charge => { charge(weight); });
+  await reread(60);
+  await assert.rejects(reread(60), busy);
+  // Refusée, elle ne compte que pour son envoi : une plus légère passe encore.
+  await reread(5);
+  await assert.rejects(reread(0), busy);
+});
+
 test('un envoi muet est coupé et rend sa place ; un envoi lent va à son terme', async t => {
   const withinBudget = createSceneBudget({ open: 1, silence: 1000 });
   const server = createServer(async (request, response) => {
