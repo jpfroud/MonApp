@@ -1,4 +1,4 @@
-import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Check } from 'lucide-react';
 import { usePressAction } from './use-press-action';
@@ -203,13 +203,12 @@ function Submenu({ label, actions, focus, trigger, hold, back, finish }: {
   </div>;
 }
 
-export default function BoardContextMenu({ x, y, anchor, align = 'center', downward = false, label, preview, header, actions, focusChecked, passive = false, close }: BoardContextMenuPosition & {
+export default function BoardContextMenu({ x, y, anchor, align = 'center', downward = false, label, header, actions, focusChecked, passive = false, close }: BoardContextMenuPosition & {
   /** Alignement horizontal sur l’ancre. */
   align?: 'start' | 'center' | 'end';
   /** Préfère s’ouvrir vers le bas quand la place suffit. */
   downward?: boolean;
   label: string;
-  preview?: string;
   header?: ReactNode;
   actions: BoardContextAction[];
   focusChecked?: boolean;
@@ -219,7 +218,6 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const pressed = useRef<{ button: HTMLButtonElement; interrupted: () => void } | null>(null);
-  const previewId = useId();
   const actionLabels = actions.map(action => `${action.group ?? ''}|${action.label}`).join('\n');
 
   useLayoutEffect(() => {
@@ -249,7 +247,7 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
       const checkedItem = focusChecked ? element.querySelector<HTMLButtonElement>('button[role=menuitemradio][aria-checked=true]:enabled') : null;
       (checkedItem ?? element.querySelector<HTMLButtonElement>('button:enabled'))?.focus({ preventScroll: true });
     }
-  }, [x, y, anchor, align, downward, label, preview, actionLabels, focusChecked, passive]);
+  }, [x, y, anchor, align, downward, label, actionLabels, focusChecked, passive]);
 
   useEffect(() => {
     const release = (event: PointerEvent) => {
@@ -306,13 +304,12 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
   }
 
   const container = anchor?.closest('dialog[open]') ?? document.body;
-  return createPortal(<div className="board-context-menu" ref={menu} role="menu" aria-label={label} aria-describedby={preview ? previewId : undefined}
+  return createPortal(<div className="board-context-menu" ref={menu} role="menu" aria-label={label}
     data-block-canvas-shortcuts={anchor && blocksCanvasShortcuts(anchor) ? true : undefined}
     onKeyDown={navigate} onBlur={event => {
       if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)
         && !anchor?.contains(event.relatedTarget)) close(false);
     }} onContextMenu={event => event.preventDefault()}>
-    {preview && <div id={previewId} className="board-context-menu__preview">{preview}</div>}
     {header}
     <PressContext value={pressed}><MenuItems actions={actions} finish={() => close(true)}/></PressContext>
   </div>, container);

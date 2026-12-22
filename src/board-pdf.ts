@@ -6,9 +6,10 @@ import { frameRootFrames } from '../server/frame-hierarchy.mjs';
 type PageRenderer = (
   objects: BoardObject[],
   area: PageArea,
-  referenceScene?: readonly BoardObject[],
+  referenceScene: readonly BoardObject[],
+  maxSide: number,
 ) => Promise<{ image: Blob; width: number; height: number }>;
-type Page = { area: PageArea; render: (area: PageArea) => ReturnType<PageRenderer> };
+type Page = { area: PageArea; title?: string; render: (area: PageArea, maxSide: number) => ReturnType<PageRenderer> };
 
 const pageLimit = 30;
 const imageBudgetMiB = 48;
@@ -22,7 +23,7 @@ class ImageBudgetError extends Error {}
 
 /** Tout le contenu du tableau sur une seule page, qu’il soit rangé dans une zone ou non. */
 export async function renderBoardPdf(objects: BoardObject[], area: PageArea, renderPage: PageRenderer): Promise<Blob> {
-  return encodeBoardPdf([{ area, render: tile => renderPage(objects, tile, objects) }]);
+  return encodeBoardPdf([{ area, render: (tile, side) => renderPage(objects, tile, objects, side) }]);
 }
 
 /** Une page par zone, dans l’ordre de la présentation. Le contenu posé hors des zones n’y figure pas : `outsideFrames` le signale. */
@@ -32,16 +33,18 @@ export async function renderFramesPdf(objects: BoardObject[], renderPage: PageRe
     throw new Error(frameRootFrames(objects).length ? 'Aucune zone incluse dans la présentation à exporter.' : 'Ce tableau n’a pas de zone à exporter.');
   }
   if (frames.length > pageLimit) throw new Error(`Réduisez le tableau à ${pageLimit} zones pour l’export PDF.`);
-  return encodeBoardPdf(frames.map(({ x, y, w, h }) => ({ area: { x, y, w, h }, render: tile => renderPage(objects, tile, objects) })));
+  return encodeBoardPdf(frames.map(({ x, y, w, h, text }) => ({
+    area: { x, y, w, h }, title: text, render: (tile, side) => renderPage(objects, tile, objects, side),
+  })));
 }
 
 export async function renderSelectedFramesPdf(objects: BoardObject[], selection: readonly Pick<BoardObject, 'id'>[], renderPage: PageRenderer): Promise<Blob> {
   const frames = known(objects.filter(object => object.type === 'frame' && object.w > 0 && object.h > 0), selection);
   if (!frames.length) throw new Error('Sélectionnez au moins une zone pour l’export PDF.');
   if (frames.length > pageLimit) throw new Error(`Sélectionnez au plus ${pageLimit} zones pour l’export PDF.`);
-  return encodeBoardPdf(frames.map(({ id, x, y, w, h }) => {
+  return encodeBoardPdf(frames.map(({ id, x, y, w, h, text }) => {
     const content = frameContentSelection(objects, [id]);
-    return { area: { x, y, w, h }, render: tile => renderPage(content, tile, objects) };
+    return { area: { x, y, w, h }, title: text, render: (tile, side) => renderPage(content, tile, objects, side) };
   }));
 }
 
@@ -73,11 +76,11 @@ async function encodePages(pages: readonly Page[], pixels: number): Promise<Blob
   const { jsPDF } = await import('jspdf');
   let pdf: InstanceType<typeof jsPDF> | undefined;
   let bytes = 0;
-  for (const [index, { area, render }] of pages.entries()) {
+  for (const [index, { area, title, render }] of pages.entries()) {
     const page = pageTiles(area, pixels);
     let ratio = 0;
     for (const [position, tile] of page.tiles.entries()) {
-      const { image, width, height } = await render(tile.area);
+      const { image, width, height } = await render(tile.area, Math.max(tile.width, tile.height));
       if (image.type !== 'image/jpeg' || image.size === 0 ||
         !Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
         throw new Error('Le rendu d’une page PDF est indisponible.');
@@ -95,6 +98,8 @@ async function encodePages(pages: readonly Page[], pixels: number): Promise<Blob
         const orientation = format[0] > format[1] ? 'landscape' : 'portrait';
         if (pdf) pdf.addPage(format, orientation);
         else pdf = new jsPDF({ unit: 'pt', format, orientation, putOnlyUsedFonts: true });
+        // Le titre d’une zone s’écrit au-dessus de son bord, donc hors de sa page : le signet le garde.
+        if (title?.trim()) pdf.outline.add(null, title.trim(), { pageNumber: index + 1 });
       }
       const place = page.tiles.length === 1 ? { x: 0, y: 0, ...whole } : tile;
       // Sans nom, jsPDF compare la première moitié des fichiers et confondrait deux images identiques en haut.

@@ -1,5 +1,6 @@
 import { decodeBoardChart } from './board-chart.mjs';
 import { decodeBoardDocument } from './board-document.mjs';
+import { boardTagsChange } from './board-tag-rules.mjs';
 import { normalizeObjectLink } from './object-link.mjs';
 import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags.mjs';
 import { normalizeStickySketch } from './sticky-sketch.mjs';
@@ -261,6 +262,7 @@ export function operationInput(input, allowStickyBatch = false) {
         ...(comparesText ? { expectedText: expectedText === null ? null : boundedString(expectedText, 8192) } : {}),
         ...(comparesImageAlt ? { expectedImageAlt: imageAlt(expectedImageAlt) } : {}),
         ...(currentTags ? { expectedTags: currentTags } : {}),
+        ...(Object.hasOwn(input, 'boardTags') && { boardTags: boardTagsChangeInput(input.boardTags, fields) }),
         ...(comparesCardDates ? { expectedCardDates: cardDateComparison(expectedCardDates) } : {}),
         ...(comparesCardDetails ? { expectedCardDetails: cardDetailComparison(fields, expectedCardDetails) } : {}),
         ...(frameLayout && { expectedFrameLayout: frameLayout }),
@@ -897,7 +899,8 @@ export function stickyFormattingBatch(operations) {
     || new Set(operations.map(operation => operation.objectId)).size !== operations.length
     || operations.some(operation => operation.kind !== 'update' || operation.expectedFrameLayout?.[guard]?.observedRevision !== observedRevision
       || guard === 'stickyTypography' && operation.expectedFrameLayout.stickyTypography.field !== field
-      || guard === 'stickyTags' && (operation.expectedTags === undefined || Object.keys(operation).length !== 6)
+      || guard === 'stickyTags' && (operation.expectedTags === undefined || Object.keys(operation).length !== (operation.boardTags ? 7 : 6)
+        || operation.boardTags && operation !== operations[0])
       || Object.keys(operation.patch).length !== 1 || !Object.hasOwn(operation.patch, field))) {
     if (guard === 'stickyTags') throw invalid('Modifiez les étiquettes de post-it distincts depuis la même révision.');
     if (guard === 'stickyTypography') throw invalid('Appliquez le même réglage de texte à au moins deux post-it depuis la même révision.');
@@ -1169,6 +1172,12 @@ function tagsInput(value, { comparison = false, existing = [] } = {}) {
     if (!tags.has(key)) tags.set(key, label);
   }
   return [...tags.values()];
+}
+
+function boardTagsChangeInput(value, fields) {
+  const change = boardTagsChange(value);
+  if (!change || Object.keys(fields).length !== 1 || !Object.hasOwn(fields, 'tags')) throw invalid('Modification des étiquettes du tableau invalide.');
+  return change;
 }
 
 function objectLink(value) {

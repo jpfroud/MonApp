@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { chooseLockTypes, grantByApi, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
+import { armTool, chooseLockTypes, expectBoardFocused, grantByApi, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const palette = page => page.getByRole('group', { name: 'Prolonger la liaison', exact: true });
@@ -136,7 +136,7 @@ test('la palette au clavier isole les commandes et le presse-papiers de la séle
   });
   expect(received).toEqual([]);
   await page.keyboard.press('Escape');
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   expect(await snapshot()).toEqual(before);
 });
 
@@ -312,7 +312,7 @@ test('rétablir deux liaisons en chaîne retrouve la nouvelle cible confirmée',
   await drag(45);
   await button(palette(page), 'Rectangle').click();
   const [, middle] = await confirmed();
-  await canvas.press('l');
+  await armTool(page, 'l');
   await drag(245, 0, 45);
   await button(palette(page), 'Post-it').click();
   const [, , , last] = await confirmed();

@@ -1,23 +1,75 @@
 import type { BoardObject } from './model';
 import { connectionLineBounds, isConnectionLine } from './connection-line.ts';
+import { frameContentSelection } from './frame-layout.ts';
 import type { PageArea } from './pdf-page-tiles.ts';
 import { withOutsideLabel } from './shape-geometry.ts';
+import { frameTitleBox } from '../server/frame-appearance.mjs';
 import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 
 // Un contour ou un arrondi peut dépasser d’une unité sans que rien ne manque au lecteur.
 const tolerance = 1;
+// Une zone ne s’imbrique pas au-delà de douze niveaux ; la marge arrête une boucle dans des données abîmées.
+const deepestBranch = 64;
+
+const visible = (object: BoardObject) => object.opacity !== 0;
+
+/** Espace occupé à l’écran, titre d’une zone et texte sorti d’une forme compris. */
+function shownBox(object: BoardObject, indexed: ReadonlyMap<string, BoardObject>): PageArea {
+  if (isConnectionLine(object)) return connectionLineBounds(object, indexed);
+  const box = withOutsideLabel(object, rotatedShapeBounds(object));
+  if (object.type !== 'frame' || object.frameTitleHidden || !object.text?.trim()) return box;
+  const top = Math.min(box.y, frameTitleBox(object, object.fontSize ?? 14).y);
+  return { ...box, y: top, h: box.y + box.h - top };
+}
 
 /** Objets qu’un export par zone ne montre pas en entier : posés à côté, à cheval sur un bord, ou dans une zone écartée. */
-export function objectsOutsidePages(objects: readonly BoardObject[], pages: readonly PageArea[]): BoardObject[] {
+export function objectsOutsidePages(objects: readonly BoardObject[], pages: readonly (PageArea & { id?: string })[]): BoardObject[] {
   const indexed = new Map(objects.map(object => [object.id, object]));
+  // Le titre d’une zone exportée se lit dans le signet de sa page.
+  const exported = new Set(pages.map(page => page.id));
   return objects.filter(object => {
-    if (object.opacity === 0) return false;
-    const box = isConnectionLine(object) ? connectionLineBounds(object, indexed) : withOutsideLabel(object, rotatedShapeBounds(object));
+    if (!visible(object) || exported.has(object.id)) return false;
+    const box = shownBox(object, indexed);
     return !pages.some(page => box.x >= page.x - tolerance && box.y >= page.y - tolerance
       && box.x + box.w <= page.x + page.w + tolerance && box.y + box.h <= page.y + page.h + tolerance);
   });
 }
 
+/** Objets absents d’une version modifiable : elle n’emporte que le contenu rattaché aux zones, pas ce qui est seulement posé dessus. */
+export function objectsOutsideBranches(objects: readonly BoardObject[], frames: readonly Pick<BoardObject, 'id'>[]): BoardObject[] {
+  const parents = new Map(objects.map(object => [object.id, object.frameParentId]));
+  const kept = new Set(frames.map(frame => frame.id));
+  return objects.filter(object => {
+    let id: string | null | undefined = object.id;
+    for (let level = 0; id != null && level < deepestBranch; level++) {
+      if (kept.has(id)) return false;
+      id = parents.get(id);
+    }
+    return visible(object);
+  });
+}
+
+/** Objets posés sur des zones choisies sans en faire partie : l’export de ces zones ne les prend pas. */
+export function objectsLaidOver(objects: readonly BoardObject[], frames: readonly BoardObject[]): BoardObject[] {
+  const indexed = new Map(objects.map(object => [object.id, object]));
+  const content = new Set(frameContentSelection(objects, frames.map(frame => frame.id)).map(object => object.id));
+  return objects.filter(object => {
+    if (!visible(object) || object.type === 'frame' || content.has(object.id)) return false;
+    const box = shownBox(object, indexed);
+    return frames.some(frame => box.x < frame.x + frame.w && frame.x < box.x + box.w && box.y < frame.y + frame.h && frame.y < box.y + box.h);
+  });
+}
+
 export function outsidePagesText(count: number): string {
   return count > 1 ? `${count} objets restent en dehors du fichier.` : 'un objet reste en dehors du fichier.';
+}
+
+export function laidOverText(count: number): string {
+  return count > 1 ? `${count} objets posés sur ces zones sans en faire partie n’y figurent pas.`
+    : 'Un objet posé sur ces zones sans en faire partie n’y figure pas.';
+}
+
+/** Une copie liée ne livre jamais le contenu d’un autre tableau : l’export le dit au lieu de le laisser découvrir. */
+export function linkedCopiesText(count: number): string {
+  return count > 1 ? `${count} copies liées figurent sans leur contenu.` : 'Une copie liée figure sans son contenu.';
 }

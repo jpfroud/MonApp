@@ -91,27 +91,28 @@ test('an automatic sticky size accounts for nested gutters and paints an empty i
 });
 
 test('automatic formatted stickies keep a whole word on one line even across style runs', () => {
-  const text = 'Nouvelle idée';
+  // Un mot presque aussi large que la note : c’est lui, et non le plafond d’une ligne, qui donne la taille.
+  const text = 'Responsabilités partagées';
   const format = { version: 1, label: { basis: text, runs: [{ start: 0, end: 3, bold: true }] } };
   const draws = paint(text, format, { width: 159, height: 131, fontSize: undefined, type: 'sticky' });
   const lines = new Map();
   for (const { y, value } of draws) lines.set(y, (lines.get(y) ?? '') + value);
-  assert.deepEqual([...lines.values()], ['Nouvelle', 'idée']);
-  assert.ok(draws.some(({ value, font }) => value === 'Nou' && font.startsWith('normal 700 ')));
+  assert.deepEqual([...lines.values()], ['Responsabilités', 'partagées']);
+  assert.ok(draws.some(({ value, font }) => value === 'Res' && font.startsWith('normal 700 ')));
 });
 
 test('an automatic sticky keeps a single word together across styles on a standard note', () => {
-  const text = 'Destination';
+  const text = 'Responsabilités';
   const format = { version: 1, label: { basis: text, runs: [{ start: 0, end: 3, bold: true }] } };
   const draws = paint(text, format, { width: 129, height: 105, fontSize: undefined, type: 'sticky' });
-  assert.deepEqual(draws.map(({ value }) => value), ['Des', 'tination']);
+  assert.deepEqual(draws.map(({ value }) => value), ['Res', 'ponsabilités']);
   assert.equal(draws[0].y, draws[1].y);
-  assert.ok(draws.every(({ font }) => font.includes('21.25px')));
+  assert.ok(draws.every(({ font }) => font.includes('15.5px')));
 });
 
 test('automatic formatted stickies keep line breaks between Han characters', () => {
-  const text = '你好世界';
+  const text = '你好世界'.repeat(4);
   const draws = paint(text, formatted(text, [], { family: 'sans' }), { width: 82, height: 182, fontSize: undefined, type: 'sticky' });
-  assert.deepEqual(draws.map(({ value }) => value), ['你好世', '界']);
-  assert.ok(draws.every(({ font }) => font.includes('45.75px')));
+  assert.deepEqual(draws.map(({ value }) => value), ['你好世界你好世界你好世', '界你好世界']);
+  assert.ok(draws.every(({ font }) => font.includes('13px')), 'one line takes at most a fifth of the shorter side');
 });

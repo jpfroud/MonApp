@@ -174,7 +174,7 @@ function versionTableFields(layouts) {
 }
 
 export function createVersions(db, {
-  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, copyBoard, readPresentation, readTimelineMilestones, restoreTimelineMilestones,
+  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, copyBoard, readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
   readTableFields, writeVersionNoteText, boardRichText,
   now = Date.now, limits = automaticLimits,
 }) {
@@ -440,6 +440,7 @@ export function createVersions(db, {
         const board = copyBoard(userId, copyName, payloads, {
           thumbnailColor: version.thumbnail_color, organizationId: source.organization_id, auditType: 'board.version_restored',
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
+          stickyTags: readTags(boardId),
         });
         if (version.kind === 'automatic') {
           recordAutoRestore.run(board.id, boardId, versionId, version.revision, version.created_at);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { contextCommand, grantByApi, openBoardSearch, registerByApi, undoReady } from './support.mjs';
+import { contextCommand, expectBoardFocused, grantByApi, openBoardSearch, registerByApi, undoReady } from './support.mjs';
 
 const initialNote = { type: 'sticky', text: 'Préparer l’atelier', x: -118, y: -56, w: 192, h: 140, fill: '#f9e1a9' };
 const formatting = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
@@ -150,7 +150,7 @@ for (const width of [390, 1280]) {
 
     await toolbar.getByRole('button', { name: 'Gras', exact: true }).focus();
     await page.keyboard.press('Escape');
-    await expect(canvas).toBeFocused();
+    await expectBoardFocused(page);
     await expect(toolbar).toBeVisible();
     if (width === 1280) {
       await openBoardSearch(page);
@@ -161,7 +161,7 @@ for (const width of [390, 1280]) {
       await expect(swatch).toBeFocused();
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(toolbar).toHaveCount(0);
-      await expect(canvas).toBeFocused();
+      await expectBoardFocused(page);
     }
   });
 }

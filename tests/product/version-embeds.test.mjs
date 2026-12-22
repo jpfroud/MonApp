@@ -433,6 +433,30 @@ test('a focused publication commits both rows and rejects widening or changing i
   assert.equal((await expectStatus(f.send(location, { method: 'HEAD', token: access.token }), 200)).raw, '');
 });
 
+test('a publication gives the colours of the labels it shows and never names another', { timeout: 14_000 }, async t => {
+  const f = await fixture(t);
+  const zone = { id: randomUUID(), type: 'frame', text: 'Publique', x: 0, y: 0, w: 400, h: 300 };
+  const sticky = (text, tags, rest) => ({ id: randomUUID(), type: 'sticky', text, x: 20, y: 40, w: 150, h: 150, tags, ...rest });
+  const [shown, listed, internal, unused] = [{ label: 'Validé', color: '#2f9e5b' }, { label: 'Sans teinte' },
+    { label: 'Interne', color: '#d9413b' }, { label: 'Abandonné', color: '#2f66e8' }];
+  const board = await f.importBoard([zone, sticky('Dedans', ['Validé', 'Sans teinte'], { frameParentId: zone.id }), sticky('Dehors', ['Interne'], { x: 600 })],
+    { stickyTags: [shown, listed, internal, unused] });
+  const version = await f.save(board);
+  const publish = async options => {
+    const access = attempt(version.id, options);
+    await expectStatus(f.write(managePath(board), f.owner, access.body), 201);
+    const { data } = await expectStatus(f.send(publicApi(access.id), { token: access.token }), 200);
+    await expectStatus(f.write(managePath(board), f.owner, { id: access.id }, 'DELETE'), 200);
+    return data;
+  };
+  const focused = await publish({ frameId: zone.id });
+  assert.deepEqual(focused.tagColors, [shown]);
+  assert.doesNotMatch(JSON.stringify(focused), /Interne|Abandonné/u);
+  const whole = await publish();
+  assert.deepEqual(whole.tagColors, [shown, internal]);
+  assert.doesNotMatch(JSON.stringify(whole), /Abandonné/u);
+});
+
 test('focused public reads fail closed when the stored scope changes and survive a valid restart until retired', { timeout: 16_000 }, async t => {
   const f = await fixture(t);
   const focused = frame('Zone publiée', 0);
