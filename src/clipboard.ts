@@ -249,13 +249,15 @@ export type CopySources = ReadonlyMap<string, string>;
 const copySources = (ids: ReadonlyMap<string, string>): CopySources => new Map([...ids].map(([source, copy]) => [copy, source]));
 
 export function copyObjects(selection: BoardObject[], point?: Point, options?: CopyOptions): BoardObject[] {
-  return copyObjectsWithSources(selection, point, options).objects;
+  withinObjectLimit(selection.length);
+  return copySelectionObjects(selection, point, options).objects;
 }
 
-export function copyObjectsWithSources(selection: BoardObject[], point?: Point, options?: CopyOptions): { objects: BoardObject[]; sources: CopySources } {
+/** Refait à la même place une création annulée. `ids` donne la copie de chaque original, dont l’ordre peut changer. */
+export function recreateObjects(selection: BoardObject[]) {
   withinObjectLimit(selection.length);
-  const { objects, ids } = copySelectionObjects(selection, point, options);
-  return { objects, sources: copySources(ids) };
+  const { objects, ids } = copySelectionObjects(selection, clipboardSelectionCenter(selection), { restoreExternalFrameParents: true });
+  return { objects, ids, sources: copySources(ids) };
 }
 
 export function copyClipboardScene(scene: ClipboardScene, point?: Point, options?: CopyOptions & ClipboardFormatOptions): ClipboardScene & { sources: CopySources } {

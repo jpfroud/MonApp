@@ -229,6 +229,34 @@ test('duplicating an object needs no tool, and gives no other one', async t => {
   await f.refuses(f.live.editor, copy(elsewhere), 'objet d’un autre tableau');
 });
 
+test('changing the form of a paste asks for the tool of the new form, and going back asks for nothing', async t => {
+  const { live, call, owner, hide, accepts } = await limited(t);
+  const swap = async (person, removed, objects) => {
+    const { data } = await call(owner);
+    const operations = [...removed.map(({ id }) => ({ id: randomUUID(), kind: 'delete', objectId: id })), ...objects.map(object => creation(object))];
+    const id = randomUUID();
+    person.send({ type: 'op-batch-paste-change', id, draftScope: person.scope, observedRevision: data.revision, operations });
+    const reply = await person.next(frame => frame.op?.id === operations.at(-1).id || (frame.id === id && frame.type === 'batch-error'), 5000);
+    return reply.code ?? reply.type;
+  };
+  const shown = async () => (await call(owner)).data.objects.map(({ id }) => id).sort();
+  const notes = ['Un', 'Deux'].map(text => boardObject('sticky', { text }));
+  const lines = ['Un', 'Deux'].map(text => boardObject('text', { text }));
+  const grid = boardObject('table', { text: 'Un\nDeux' });
+  const pasted = notes.map(({ id }) => id).sort();
+  for (const object of notes) await accepts(live.editor, creation(object));
+
+  await hide(['text']);
+  assert.equal(await swap(live.editor, notes, lines), refusal);
+  assert.deepEqual(await shown(), pasted, 'un refus ne retire rien');
+  assert.equal(await swap(live.editor, notes, [grid]), 'op');
+  await hide(['sticky', 'text', 'tables']);
+  assert.equal(await swap(live.editor, [grid], [boardObject('sticky', { text: 'Un' })]), refusal);
+  assert.equal(await swap(live.editor, [grid], notes), 'op', 'annuler remet les post-it déjà posés');
+  assert.deepEqual(await shown(), pasted);
+  assert.equal(await swap(live.facilitator, notes, lines), 'op', 'une personne qui anime garde toutes les formes');
+});
+
 test('putting back a deleted object never opens a hidden tool', async t => {
   const f = await limited(t);
   const note = sample('sticky');

@@ -346,13 +346,20 @@ export async function openAtStartView(page, boardId, view = { x: 0, y: 0, zoom: 
   return views;
 }
 
-/** Une frappe d’annulation est ignorée tant qu’un enregistrement est en cours : attendre que la commande soit offerte. */
+/** Une frappe d’annulation est ignorée tant qu’un enregistrement est en cours : attendre que l’écran montre l’action précédente et offre la commande. */
+async function historyReady(view, name) {
+  const painted = () => view.evaluate(() => new Promise(resolve => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }));
+  await painted();
+  await expect(view.getByRole('button', { name, exact: true })).toBeEnabled();
+  await painted();
+}
+
 export async function undoReady(view) {
-  await expect(view.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
+  await historyReady(view, 'Annuler (Ctrl+Z)');
 }
 
 export async function redoReady(view) {
-  await expect(view.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true })).toBeEnabled();
+  await historyReady(view, 'Rétablir (Ctrl+Maj+Z)');
 }
 
 export async function openBoardHistory(page) {
@@ -390,6 +397,22 @@ export async function slowReceipts(page) {
   });
   const confirm = () => late.splice(0).forEach(deliver => deliver());
   return { hold: () => { slow = true; }, waiting: () => late.length, confirm, resume: () => { slow = false; confirm(); } };
+}
+
+/** Une autre personne écrit sur le tableau, sans passer par l’écran testé. */
+export function writeAs(member, boardId, body) {
+  return member.evaluate(({ boardId, op }) => new Promise((resolve, reject) => {
+    const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/api/boards/${boardId}/live`);
+    const timer = setTimeout(() => reject(new Error('Member write timed out')), 5_000);
+    const finish = (settle, value) => { clearTimeout(timer); socket.close(); settle(value); };
+    socket.addEventListener('error', () => finish(reject, new Error('Member connection interrupted')));
+    socket.addEventListener('message', ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.type === 'snapshot') socket.send(JSON.stringify({ type: 'op', draftScope: message.draftScope, op }));
+      if (message.type === 'error') finish(reject, new Error(message.code));
+      if (message.type === 'op' && message.op.id === op.id) finish(resolve, message.revision);
+    });
+  }), { boardId, op: { id: randomUUID(), ...body } });
 }
 
 /** Message qui annonce une commande de la barre abandonnée. */

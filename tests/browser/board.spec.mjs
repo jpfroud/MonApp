@@ -576,7 +576,7 @@ test('detaches an external connector, cuts safely and keeps normal clipboard com
   await expect.poll(async () => (await boardObjects(page, board.id)).length).toBe(2);
   expect((await boardObjects(page, board.id)).find(object => object.id === line.id).fromId).toBe(note.id);
   expect((await clipboard(canvas, 'paste', [['text/plain', 'Retour de séance\nÀ compléter']])).handled).toBe(true);
-  await page.getByRole('menuitem', { name: 'Un bloc de texte', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Options de collage', exact: true }).getByRole('button', { name: 'Coller en un paragraphe', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, board.id)).find(object => object.type === 'text')?.text).toBe('Retour de séance\nÀ compléter');
   await showObjectProperties(page, 'Disposition et position');
   const editor = page.getByRole('textbox', { name: 'Texte', exact: true });
