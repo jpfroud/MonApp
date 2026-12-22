@@ -22,7 +22,7 @@ Un clic droit sur une autre note crée une nouvelle barre. Le canevas la positio
 
 ## Tâches d’implémentation
 
-- [x] M01 Ajouter les scénarios Playwright à `tests/browser/visitor-note-removal.spec.mjs` et constater l’écart initial.
+- [x] M01 Ajouter les scénarios Playwright à `tests/browser/visitor-editing.spec.mjs` et constater l’écart initial.
 - [x] M02 Relier le menu aux commandes de la sélection dans `src/VisitorBoard.tsx`, `src/VisitorNoteTextStyle.tsx` et `src/VisitorNoteSize.tsx`. Garantir le focus dans `src/visitor-note-size.css`.
 - [x] M03 Vérifier le typage, le build et les parcours HTTPS ciblés, y compris les actions préexistantes.
 
