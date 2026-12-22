@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { grantByApi, registerByApi } from './support.mjs';
 
 // WebKit ferait passer par le service worker les requêtes que ces tests retiennent.
 test.use({ serviceWorkers: 'block' });
@@ -233,18 +233,32 @@ test('a color chosen before the screen shows an undo is applied, not refused', a
   await expect(page.getByText('L’apparence de la zone a changé.', { exact: false })).toHaveCount(0);
 });
 
-test('a lock shortcut pressed before the screen shows the former one is applied, not refused', async ({ page }) => {
-  const server = await slowServer(page);
-  const slowDown = await slowDisplay(page);
+/** Deux post-it choisis, avec de quoi lire et changer leurs verrous depuis le serveur. */
+async function twoSelectedNotes(page) {
   const notes = [-170, 10].map(x => ({ id: randomUUID(), type: 'sticky', text: 'Consigne', x, y: -80, w: 160, h: 160 }));
   const { at } = await openBoard(page, notes);
-  const { user } = await (await page.request.get('/api/auth/me')).json();
-  const board = new URL(page.url()).searchParams.get('board');
-  const expectLocks = mode => expect.poll(() => Promise.all(notes.map(async ({ id }) =>
-    (await (await page.request.get(`/api/boards/${board}/object-lock/${id}`, { headers: { 'X-MonApp-Account': user.id } })).json()).mode))).toEqual([mode, mode]);
+  const board = `/api/boards/${new URL(page.url()).searchParams.get('board')}`;
+  const account = async request => ({ 'X-MonApp-Account': (await (await request.get('/api/auth/me')).json()).user.id });
+  const headers = await account(page.request);
   await page.mouse.click(...at(0, 200));
   await page.keyboard.press('Control+a');
   await expect(button(page, 'Verrouiller les post-it')).toBeVisible();
+  return {
+    expectLocks: mode => expect.poll(() => Promise.all(notes.map(async ({ id }) =>
+      (await (await page.request.get(`${board}/object-lock/${id}`, { headers })).json()).mode))).toEqual([mode, mode]),
+    lockAs: async request => {
+      await grantByApi(page, board.split('/').at(-1), await registerByApi({ request }, 'Édition simultanée'), 'editor');
+      const { draftScope, revision } = await (await request.get(board)).json();
+      expect((await request.post(`${board}/object-lock`, { headers: await account(request), data: { selection: true, requestId: randomUUID(), draftScope,
+        observedRevision: revision, items: notes.map(({ id }) => ({ objectId: id, expectedLocked: false, locked: true })) } })).status()).toBe(201);
+    },
+  };
+}
+
+test('a lock shortcut pressed before the screen shows the former one is applied, not refused', async ({ page }) => {
+  const server = await slowServer(page);
+  const slowDown = await slowDisplay(page);
+  const { expectLocks } = await twoSelectedNotes(page);
   server.hold();
   await page.keyboard.press('Control+Shift+l');
   await expectLocks('ordinary');
@@ -255,6 +269,21 @@ test('a lock shortcut pressed before the screen shows the former one is applied,
   await page.keyboard.press('Control+Shift+s');
   await expectLocks('facilitator');
   await expect(page.getByText('La sélection a changé.', { exact: false })).toHaveCount(0);
+});
+
+test('a lock shortcut never removes the lock another member has just put, not shown yet', async ({ page, request }) => {
+  const server = await slowServer(page);
+  const slowDown = await slowDisplay(page);
+  const { expectLocks, lockAs } = await twoSelectedNotes(page);
+  server.hold();
+  await lockAs(request);
+  await expectLocks('ordinary');
+  await slowDown();
+  server.release();
+  await page.keyboard.press('Control+Shift+l');
+  await expect(button(page, 'Déverrouiller les post-it')).toBeVisible();
+  await page.waitForTimeout(500);
+  await expectLocks('ordinary');
 });
 
 test('a zone title keeps the font of the canvas while it is edited', async ({ page }) => {

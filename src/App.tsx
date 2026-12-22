@@ -2148,6 +2148,8 @@ function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope
 interface SyncState {
   objects: Map<string, BoardObject>;
   objectsDirty: boolean;
+  /** Un changement qui ne vient pas de la personne elle-même est reçu, mais pas encore affiché. */
+  peerDirty: boolean;
   framesDirty: boolean;
   positionEdits: Set<string> | null;
   confirmedPositionObjects: WeakMap<BoardObject, BoardObject>;
@@ -2587,8 +2589,9 @@ function formatsUnpublished(state: SyncState) {
     || state.tableTextFormats !== state.publishedTableTextFormats || state.textBackgrounds !== state.publishedTextBackgrounds;
 }
 
-function invalidateProjection(state: SyncState) {
+function invalidateProjection(state: SyncState, own = false) {
   state.objectsDirty = true;
+  if (!own) state.peerDirty = true;
   state.framesDirty = true;
   state.positionEdits = null;
 }
@@ -2599,6 +2602,7 @@ function applyCardAssignees(state: SyncState, assignments: Map<string, string>) 
     if (!isCard(object) || (object.cardAssigneeId ?? undefined) === assigneeId) continue;
     const next = assigneeId ? { ...object, cardAssigneeId: assigneeId } : stripCardAssignee(object);
     state.objects.set(id, next);
+    state.peerDirty = true;
     markProjectionChanged(state, object, next);
   }
 }
@@ -2878,7 +2882,7 @@ function finishPending(state: SyncState, opId: string, revision?: number, messag
   state.formulaDrafts.delete(opId);
   state.relationDrafts.delete(opId);
   if (operation.kind === 'update') markProjectionChanged(state, existing, getProjectedObject(state, id), positionOnly(operation));
-  else invalidateProjection(state);
+  else invalidateProjection(state, true);
 
   const batchId = state.batchByOperation.get(opId);
   if (!batchId) {
@@ -3466,8 +3470,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [scene, renderScene] = useState<BoardScene>(() => ({ objects: initialSnapshot.objects }));
   /** Dernière scène remise à React, affichée ou non. */
   const latestScene = useRef(scene);
-  const shownScene = useRef(scene);
-  useLayoutEffect(() => { shownScene.current = scene; }, [scene]);
   const setScene = useCallback((next: BoardScene) => { latestScene.current = next; renderScene(next); }, []);
   const [richTextEditRequest, setRichTextEditRequest] = useState<{ id: string }>();
   const [connectionLabelEditRequest, setConnectionLabelEditRequest] = useState<{ object: BoardObject; epoch: number }>();
@@ -4083,7 +4085,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const seeded = useRef(false);
   const draftWarningShown = useRef(false);
   const [sync] = useState<SyncState>(() => ({
-    objects: objectIndex(initialSnapshot.objects), objectsDirty: false, framesDirty: false,
+    objects: objectIndex(initialSnapshot.objects), objectsDirty: false, peerDirty: false, framesDirty: false,
     positionEdits: new Set(), confirmedPositionObjects: new WeakMap(), publishedObjects: initialSnapshot.objects,
     publishedIndices: new Map(initialSnapshot.objects.map((object, index) => [object.id, index])),
     revision: initialSnapshot.revision, pending: new Map(), pendingByObject: new Map(), settled: new Set(),
@@ -4599,24 +4601,29 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     sync.framesDirty = false;
   }, [setScene, sync]);
+  const shown = useRef({ scene, revision });
+  useLayoutEffect(() => {
+    shown.current = { scene, revision };
+    if (!sync.objectsDirty && !formatsUnpublished(sync) && scene === latestScene.current) sync.peerDirty = false;
+  }, [revision, scene, sync]);
   useEffect(() => {
-    // Une touche ou un appui part du dernier état reçu : une commande donnée juste avant son affichage serait refusée.
-    const catchUp = () => {
-      if (!sync.objectsDirty && !formatsUnpublished(sync) && latestScene.current === shownScene.current) return;
+    // Un raccourci donné juste après son propre changement part de l’état confirmé, même pas encore affiché : sinon il serait refusé.
+    // Le changement d’un autre membre doit d’abord être vu : la touche agirait sur autre chose que ce que la personne regarde.
+    const catchUp = (event: KeyboardEvent) => {
+      const typing = event.target instanceof Element && event.target.matches('input, textarea, select, [contenteditable="true"]');
+      if (sync.peerDirty || event.isComposing || typing && event.key !== 'Enter') return;
+      if (!sync.objectsDirty && !formatsUnpublished(sync) && latestScene.current === shown.current.scene && sync.revision === shown.current.revision) return;
       flushSync(() => {
         publishScene();
         // Déjà transmise, mais pas encore rendue.
         setScene(latestScene.current);
+        setRevision(sync.revision);
       });
     };
     // Après les écoutes de la fenêtre et du document, que ce rendu peut remplacer ; avant celles de React.
     const page = document.documentElement;
     page.addEventListener('keydown', catchUp, true);
-    page.addEventListener('pointerdown', catchUp, true);
-    return () => {
-      page.removeEventListener('keydown', catchUp, true);
-      page.removeEventListener('pointerdown', catchUp, true);
-    };
+    return () => page.removeEventListener('keydown', catchUp, true);
   }, [publishScene, setScene, sync]);
   const finishCanvasMove = useCallback(() => {
     // Replace the drag preview with the optimistic scene before the canvas paints again.
@@ -5544,6 +5551,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       function commit(operation: BoardOperation, revision: number, fields?: TableFieldState, textFormat?: BoardLabelTextFormat | null,
         tableTextFormat?: BoardCellTextFormat | null, textBackground?: string | null, authorId?: string) {
         if (revision > state.revision) {
+          if (authorId !== user.id) state.peerDirty = true;
           observePictogramCommit(state, operation, revision, authorId === user.id);
           const objectId = operationObjectId(operation);
           // Confirmed branch style, like a lock, must reach its controls before another write.
@@ -5905,6 +5913,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.richDeleteBatches = state.richCopyBatches && data.richText?.deleteBatch === true;
             state.noteDragCopies = state.richDeleteBatches && data.noteDragCopies === true;
             state.objectDragCopies = state.noteDragCopies && data.objectDragCopies === true;
+            state.peerDirty = true;
             const richTextCells = data.richText?.version === 1 && data.richText.cells === true && Array.isArray(data.tableTextFormats);
             const richTextCellLists = richTextCells && data.richText?.cellLists === true;
             const richTextCellLinks = richTextCells && data.richText?.cellLinks === true;
@@ -15735,6 +15744,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const barControls = selectionToolbarEnabled && (!boardContext || boardContext.anchor) ? selectionControls() : undefined;
   const selectionToolbar = barControls && <ObjectBar focusCanvas={focusBoardSurface} request={barRequest}
     unsettled={() => sync.objectsDirty || scene.objects !== sync.publishedObjects || (scene.richTextFormats ?? sync.richTextFormats) !== sync.richTextFormats
+      || (scene.tableTextFormats ?? sync.tableTextFormats) !== sync.tableTextFormats || (scene.textBackgrounds ?? sync.textBackgrounds) !== sync.textBackgrounds
       || Boolean(sync.richTextWrite || sync.richCellWrite || conversionFlight.current || shapeCopyFlight.current)
       || selectedIds.some(id => sync.pendingByObject.has(id))}
     onDrop={() => setNotice('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.')}
