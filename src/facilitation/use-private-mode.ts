@@ -11,6 +11,7 @@ const writeInterval = 360;
 const typingDelay = 700;
 const refreshInterval = 3_000;
 const historyLimit = 50;
+const nothingUnsaved = { texts: [], removals: 0 };
 
 /**
  * Mode privé d’un tableau. Les notes restent en dehors de la scène commune : ni l’historique,
@@ -25,22 +26,35 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
   const [editingId, setEditingId] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [offline, setOffline] = useState(false);
-  const [unsaved, setUnsaved] = useState<readonly string[]>([]);
+  const [offline, showOffline] = useState(false);
+  /** Textes rendus à leur auteur, et retraits partis trop tard : ils restent affichés jusqu’à ce qu’il les ferme. */
+  const [unsaved, setUnsaved] = useState<{ texts: readonly string[]; removals: number }>(nothingUnsaved);
   const work = useRef({ state, drafts: new Map<string, Draft>(), undo: [] as Step[], redo: [] as Step[], pump: () => {}, refresh: () => {}, version: 0,
-    writing: false, stale: false, refused: new Map<string, string>(), removed: new Set<string>(), abort: new AbortController() });
+    writing: false, stale: false, refused: new Map<string, string>(), removed: new Set<string>(), waiting: [] as PrivateNote[], typing: false, offline: false, abort: new AbortController() });
 
+  const givenBack = useRef(unsaved);
+  givenBack.current = unsaved;
+  const setOffline = useCallback((next: boolean) => { work.current.offline = next; showOffline(next); }, []);
   const roundOpen = useRef(active);
   roundOpen.current = active;
   const publishDrafts = useCallback(() => setDrafts(new Map(work.current.drafts)), []);
+  const giveBack = useCallback((texts: readonly string[], removals = 0) => {
+    const written = texts.flatMap(text => text.trim() || []);
+    if (written.length || removals) setUnsaved(current => ({ texts: [...current.texts, ...written], removals: current.removals + removals }));
+  }, []);
   const receive = useCallback((next: PrivateState | null) => {
     const { current } = work;
     const previous = current.state?.round?.id;
+    // La manche s’est terminée avant un dernier envoi, ou avant que cette page la lise : le texte reste à copier, rien n’est publié à la place de son auteur.
+    const lost = next?.round ? [] : current.waiting.splice(0).map(note => note.text);
+    let removals = 0;
     if (previous && next?.round?.id !== previous) {
-      // La manche s’est terminée avant un dernier envoi : le texte reste à copier, rien n’est publié à la place de son auteur.
       const known = new Map(current.state?.notes.map(note => [note.id, note.text]));
-      const lost = [...current.drafts].flatMap(([id, { note }]) => note?.text.trim() && note.text !== known.get(id) ? [note.text.trim()] : []);
-      if (lost.length) setUnsaved(texts => [...texts, ...lost]);
+      for (const [id, { note }] of current.drafts) {
+        if (note && note.text !== known.get(id)) lost.push(note.text);
+        // Révélée avant que son retrait arrive : son auteur la croit effacée.
+        else if (!note && known.has(id)) removals += 1;
+      }
       current.drafts.clear();
       current.undo = [];
       current.redo = [];
@@ -59,9 +73,10 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
         current.redo = [];
       }
     }
+    giveBack(lost, removals);
     current.state = next;
     setState(next);
-  }, [publishDrafts]);
+  }, [giveBack, publishDrafts]);
 
   useEffect(() => {
     const { current } = work;
@@ -92,7 +107,8 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
       const draft = nextDraft();
       if (draft && !failures) schedule(Math.max(0, draft[1].dueAt - performance.now(), lastWrite + writeInterval - performance.now()));
       else if (draft) schedule(Math.min(10_000, 1_500 * 2 ** (failures - 1)));
-      else if (roundOpen.current || current.state?.round) schedule(document.hidden ? 15_000 : failures ? Math.min(15_000, refreshInterval * failures) : refreshInterval);
+      else if (current.waiting.length && !failures) schedule(writeInterval);
+      else if (roundOpen.current || current.state?.round || current.waiting.length) schedule(document.hidden ? 15_000 : failures ? Math.min(15_000, refreshInterval * failures) : refreshInterval);
     }
     async function run() {
       if (abort.signal.aborted || current.writing || reading) return;
@@ -115,14 +131,14 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
           publishDrafts();
         } catch (failure) {
           if (abort.signal.aborted) return;
-          refuse(failure, id, version, !note);
+          refuse(failure, { id, version, removal: !note, roundId: round.id });
         } finally {
           current.writing = false;
           wait();
         }
         return;
       }
-      if (!roundOpen.current && !round) return;
+      if (!roundOpen.current && !round && !current.waiting.length) return;
       reading = true;
       const { version } = current;
       try {
@@ -138,7 +154,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
         wait();
       }
     }
-    function refuse(failure: unknown, id?: string, version?: number, removal?: boolean) {
+    function refuse(failure: unknown, sent?: { id: string; version: number; removal: boolean; roundId: string }) {
       if (!(failure instanceof PrivateRequestError) || failure.status >= 500 || [401, 408, 429].includes(failure.status)) {
         failures += 1;
         setOffline(true);
@@ -146,20 +162,25 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
       }
       if ([403, 404].includes(failure.status) && failure.code !== 'private_note_not_found') {
         failures += 1;
-        if (id || failures > 2) receive(null);
+        if (sent || failures > 2) receive(null);
         return;
       }
-      if (id === undefined) return;
-      const draft = current.drafts.get(id);
+      if (!sent) return;
+      const { id, version, removal } = sent;
+      // Remplacée depuis, l’écriture refusée ne dit rien de la suivante.
+      const latestWrite = current.drafts.get(id)?.version === version;
       if (failure.code === 'private_round_changed') {
-        // La lecture suivante dit si la manche est finie, et garde alors le texte.
         failures = 0;
+        // Refus arrivé après la fin déjà lue : il ne vaut pas pour la manche suivante.
+        if (current.state?.round?.id !== sent.roundId) return;
+        // La lecture suivante dit si la manche est finie, et garde alors le texte.
         void requestPrivateMode(boardId, accountId, abort.signal).then(result => { if (!abort.signal.aborted) receive(result); }).catch(() => undefined);
         current.stale = true;
         return;
       }
+      if (!latestWrite) return;
       if (removal || failure.code === 'private_note_closed') {
-        if (draft?.version === version) current.drafts.delete(id);
+        current.drafts.delete(id);
         publishDrafts();
         if (!removal) setError(failure.message);
         return;
@@ -178,7 +199,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
       window.removeEventListener('online', wake);
       document.removeEventListener('visibilitychange', wake);
     };
-  }, [accountId, boardId, enabled, publishDrafts, receive]);
+  }, [accountId, boardId, enabled, publishDrafts, receive, setOffline]);
 
   // Chaque écriture de cette personne est aussi annoncée ici : relire, sans interrompre un envoi en cours.
   useEffect(() => { work.current.refresh(); }, [active, revision]);
@@ -228,17 +249,26 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
     return true;
   }, [remember, write]);
   // Un post-it parti avant l’annonce de la manche est refusé par le serveur : il devient une note privée dès qu’elle est lue.
-  const waiting = useRef<PrivateNote[]>([]);
   const claim = useCallback(() => {
-    if (!waiting.current.length || !work.current.state?.round) return;
-    const claimed = waiting.current.splice(0);
-    if (!add(claimed)) setUnsaved(texts => [...texts, ...claimed.flatMap(note => note.text.trim() || [])]);
+    const { current } = work;
+    if (!current.waiting.length || !current.state?.round) return;
+    const claimed = current.waiting.splice(0);
+    if (!add(claimed)) giveBack(claimed.map(note => note.text));
     else if (claimed.length === 1) {
       setSelectedId(claimed[0].id);
-      setEditingId(claimed[0].text ? undefined : claimed[0].id);
+      setEditingId(current.typing || !claimed[0].text ? claimed[0].id : undefined);
     }
-  }, [add]);
-  const reclaim = useCallback((created: readonly PrivateNote[]) => { waiting.current.push(...created); claim(); }, [claim]);
+  }, [add, giveBack]);
+  const reclaim = useCallback((created: readonly PrivateNote[], typing = false) => {
+    const { current } = work;
+    current.waiting.push(...created);
+    current.typing = typing;
+    claim();
+    if (!current.waiting.length) return;
+    // Seule une lecture partie après ce refus dit si la manche dure encore.
+    current.version += 1;
+    current.refresh();
+  }, [claim]);
   useEffect(claim, [claim, state]);
   const change = useCallback((id: string, patch: Partial<PrivateNote>, typing = false) => {
     const note = find(id);
@@ -316,8 +346,14 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
     }
   }, [accountId, boardId, busy, receive]);
 
-  /** Vrai tant qu’un changement n’a pas été confirmé : quitter le tableau le perdrait. */
-  const hasUnsaved = useCallback(() => work.current.drafts.size > 0 || waiting.current.length > 0, []);
+  /** Vrai tant qu’un changement n’est pas confirmé, ou qu’un texte rendu reste à copier : quitter le tableau le perdrait. */
+  const hasUnsaved = useCallback(() => work.current.drafts.size > 0 || work.current.waiting.length > 0 || givenBack.current.texts.length > 0, []);
+  const leaveNotice = useCallback(() => {
+    const { drafts, waiting, offline } = work.current;
+    if (!drafts.size && !waiting.length) return 'Un texte du mode privé reste à copier. Copiez-le ou fermez son message avant de quitter le tableau.';
+    return offline ? 'Un post-it privé n’est pas encore enregistré. Attendez le retour de la connexion avant de quitter le tableau.'
+      : 'Un post-it privé n’est pas encore enregistré. Attendez un instant, ou retirez-le, avant de quitter le tableau.';
+  }, []);
   const select = useCallback((id: string | undefined, edit = false) => {
     setSelectedId(id);
     setEditingId(edit ? id : undefined);
@@ -325,8 +361,8 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
 
   return {
     round: state?.round ?? null, permissions: state?.permissions, outlines: state?.round ? state.outlines : [], notes, busy, error, setError,
-    unsavedIds: drafts, offline, unsaved, dismissUnsaved: () => setUnsaved([]), selectedId, editingId,
-    canUndo: work.current.undo.length > 0, canRedo: work.current.redo.length > 0, select, add, reclaim, change, endTyping, remove, undo, redo, perform, hasUnsaved,
+    unsavedIds: drafts, offline, unsaved, dismissUnsaved: () => setUnsaved(nothingUnsaved), selectedId, editingId,
+    canUndo: work.current.undo.length > 0, canRedo: work.current.redo.length > 0, select, add, reclaim, change, endTyping, remove, undo, redo, perform, hasUnsaved, leaveNotice,
   };
 }
 

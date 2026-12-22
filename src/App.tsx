@@ -2264,6 +2264,8 @@ interface SyncState {
   retryAt: Map<string, number>;
   draftStatus: Map<string, 'writing' | 'saved'>;
   recovered: Set<string>;
+  /** Changements partis pour un post-it que le mode privé a refusé. */
+  withoutObject: Set<string>;
   formulaDrafts: Set<string>;
   relationDrafts: Set<string>;
   outbox: BoardOutbox | null;
@@ -2936,6 +2938,32 @@ function rejectBatch(state: SyncState, id: string, message?: string, code?: stri
   batch.reject?.(message, code);
 }
 
+/**
+ * Post-it refusés par une manche privée : leur auteur les garde tels qu’il les voit, ou pas du tout s’il les a retirés depuis.
+ * Les changements déjà partis derrière la création n’ont plus d’objet : leur refus ne lui apprendrait rien.
+ */
+function takeRefusedStickies(state: SyncState, ids: ReadonlySet<string>, finish: () => void) {
+  const kept = [...ids].flatMap(id => getProjectedObject(state, id) ?? []);
+  finish();
+  for (const id of ids) for (const opId of [...state.pendingByObject.get(id)?.keys() ?? []]) {
+    if (state.batchByOperation.has(opId)) continue;
+    state.withoutObject.add(opId);
+    finishPending(state, opId);
+  }
+  return kept;
+}
+
+/** Historique sans ces objets, que le tableau commun n’a jamais eus : les rétablir les y poserait en double. */
+function historyWithout(ids: ReadonlySet<string>) {
+  const kept = (operation: OperationBody) => !ids.has(operation.kind === 'create' ? operation.object.id : operation.objectId);
+  return (entries: HistoryEntry[]) => entries.flatMap(entry => {
+    if ([...entry.undo, ...entry.redo].every(kept)) return [entry];
+    const undo = entry.undo.filter(kept);
+    const redo = entry.redo.filter(kept);
+    return undo.length || redo.length ? [{ ...entry, undo, redo }] : [];
+  });
+}
+
 function removeDraft(state: SyncState, id: string) {
   if (state.outbox) void state.outbox.remove(id).catch(() => {});
 }
@@ -2955,6 +2983,7 @@ function clearPending(state: SyncState) {
   state.retryAt.clear();
   state.draftStatus.clear();
   state.recovered.clear();
+  state.withoutObject.clear();
   state.formulaDrafts.clear();
   state.relationDrafts.clear();
   noticeSettled(state);
@@ -4074,7 +4103,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
     lockHistory: new SelectionLockHistory(),
-    sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
+    sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
   }));
@@ -4229,7 +4258,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const votingAccess = useMemo(() => memberVoting(board.id, user.id), [board.id, user.id]);
   const voting = useVoting(accessLost || loggingOut ? null : votingAccess);
   const privateMode = usePrivateMode({ boardId: board.id, accountId: user.id, enabled: !accessLost && !loggingOut, active: privateRoundActive, revision: privateWorkshopRevision });
-  const { hasUnsaved: hasPrivateWork, reclaim: reclaimPrivateNotes, add: addPrivateNotes, select: selectPrivateNote, undo: undoPrivateNote, redo: redoPrivateNote } = privateMode;
+  const { hasUnsaved: hasPrivateWork, leaveNotice: privateLeaveNotice, reclaim: reclaimPrivateNotes, add: addPrivateNotes, select: selectPrivateNote, undo: undoPrivateNote, redo: redoPrivateNote } = privateMode;
+  /** Refusés par une manche que cette page ignorait : les post-it deviennent des notes privées, et une saisie en cours y continue. */
+  const keepRefusedStickies = useCallback((operations: readonly BoardOperation[], finish: () => void) => {
+    const ids = new Set(operations.flatMap(op => op.kind === 'create' && op.object.type === 'sticky' ? [op.object.id] : []));
+    const typed = new Map([...ids].map(id => [id, canvasPlacement.current?.takeText(id)]));
+    const kept = takeRefusedStickies(sync, ids, finish);
+    setUndoHistory(historyWithout(ids));
+    setRedoHistory(historyWithout(ids));
+    reclaimPrivateNotes(kept.map(object => ({ ...privateNoteFrom(object), text: typed.get(object.id) ?? object.text ?? '' })),
+      kept.some(object => typed.get(object.id) !== undefined));
+  }, [reclaimPrivateNotes, sync]);
   /** Vrai pendant le vote de cette personne : son curseur, son laser et sa vue trahiraient ses choix. */
   const votingPrivately = useRef(false);
   votingPrivately.current = voting.joined;
@@ -4474,11 +4513,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (hasConnectorStepWork()) setNotice('Confirmez la commande de connecteur avant de quitter le tableau.');
     else if (hasRichTextWork()) setNotice(cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current ? 'Enregistrez ou annulez le brouillon de texte avant de quitter le tableau.'
       : 'Attendez la confirmation du texte avant de quitter le tableau.');
-    else if (hasPrivateWork()) setNotice('Un post-it privé n’est pas encore enregistré. Attendez un instant, ou retirez-le, avant de quitter le tableau.');
+    else if (hasPrivateWork()) setNotice(privateLeaveNotice());
     else setNotice(hasPresenterDraft() ? 'Enregistrez ou abandonnez vos notes de présentation avant de quitter le tableau.'
       : 'Attendez la synchronisation des modifications avant de quitter le tableau.');
     return false;
-  }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork]);
+  }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, privateLeaveNotice]);
 
   const warnDraftStorage = useCallback(() => {
     if (draftWarningShown.current) return;
@@ -6335,12 +6374,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             const refused = data.opId ? state.pending.get(data.opId) : undefined;
             // Posé juste avant l’annonce du mode privé : personne ne l’a vu, son auteur le garde.
             if (data.code === 'sticky_private_workshop' && refused?.kind === 'create') {
-              // Avec le texte saisi depuis, encore en attente lui aussi.
-              const note = privateNoteFrom(getProjectedObject(state, refused.object.id) ?? refused.object);
-              finishPending(state, refused.id, undefined, data.message, data.code);
-              reclaimPrivateNotes([note]);
+              keepRefusedStickies([refused], () => finishPending(state, refused.id, undefined, data.message, data.code));
               break;
             }
+            if (data.opId && state.withoutObject.delete(data.opId)) break;
             // La zone a disparu ou s’est fermée entre-temps : l’objet reste sur le tableau, sans zone.
             if (refused?.kind === 'create' && refused.object.frameParentId && !state.batchByOperation.has(refused.id)
               && areaRefusals.has(data.code) && recreateOutsideArea.current(refused)) break;
@@ -6364,10 +6401,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               }
               break;
             }
-            const hidden = data.code === 'sticky_private_workshop' ? (state.pendingBatches.get(data.id)?.operations ?? [])
-              .flatMap(op => op.kind === 'create' && op.object.type === 'sticky' ? [privateNoteFrom(op.object)] : []) : [];
+            const refused = state.pendingBatches.get(data.id);
+            if (data.code === 'sticky_private_workshop' && refused) {
+              // Repris en privé, l’ajout a réussi : la fenêtre qui l’a demandé se ferme, au lieu d’inviter à recommencer.
+              const { accept, operations } = refused;
+              refused.reject = undefined;
+              keepRefusedStickies(operations, () => { rejectBatch(state, data.id); accept?.(state.revision); });
+              if (operations.some(op => op.kind !== 'create' || op.object.type !== 'sticky')) setNotice('Le mode privé a commencé : vos post-it sont gardés, invisibles des autres. Le reste n’a pas été ajouté.');
+              break;
+            }
             rejectBatch(state, data.id, data.message, data.code);
-            if (hidden.length) { reclaimPrivateNotes(hidden); break; }
             setNotice(data.message || 'La modification groupée n’a pas pu être enregistrée.');
             break;
           }
@@ -6419,7 +6462,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     discardConversion, discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
     applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, dismissBoardCall, sendBoardCall, updateReplicationAccess,
     clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft, receiveWorkshopTools,
-    publishComments, acceptComment, reclaimPrivateNotes]);
+    publishComments, acceptComment, keepRefusedStickies]);
 
   useEffect(() => {
     if (!notice) return;

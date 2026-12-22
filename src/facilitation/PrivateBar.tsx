@@ -75,13 +75,19 @@ export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateM
   const { round, permissions, notes, outlines, busy, error, unsaved } = mode;
   useEffect(() => { setList(null); setConfirming(undefined); }, [round?.id]);
 
-  // Fin de la manche ou perte du droit d’écrire : l’auteur garde d’abord la main sur son texte.
-  if (unsaved.length && !(active && permissions?.canSubmit)) return <section className="voting-bar private-bar" data-wide aria-label="Mode privé terminé">
-    <VenetianMask size={20} aria-hidden="true"/>
-    <p role="alert"><strong>{active ? 'Vous ne pouvez plus écrire' : 'Le mode privé est terminé'}</strong><span>Texte non confirmé : {count(unsaved.length)}. Regardez le tableau avant de le reposer.</span></p>
-    <div><button type="button" className="voting-bar__quiet" onClick={() => void navigator.clipboard?.writeText(unsaved.join('\n\n')).catch(() => undefined)}>Copier le texte</button>
-      <button type="button" className="voting-bar__main" onClick={mode.dismissUnsaved}>Fermer</button></div>
-  </section>;
+  // Un texte non confirmé passe avant le reste, même pendant la manche suivante : quitter la page le perdrait.
+  const { texts, removals } = unsaved;
+  if (texts.length || removals) {
+    const writing = active && permissions?.canSubmit;
+    return <section className="voting-bar private-bar" data-wide aria-label={writing ? 'Texte à reprendre' : 'Mode privé terminé'}>
+      <VenetianMask size={20} aria-hidden="true"/>
+      <p role="alert"><strong>{writing ? 'À vérifier avant de continuer' : active ? 'Vous ne pouvez plus écrire' : 'Le mode privé est terminé'}</strong>
+        {texts.length > 0 && <span>Texte non confirmé : {count(texts.length)}. Regardez le tableau avant de le reposer.</span>}
+        {removals > 0 && <span>Retrait non confirmé : {count(removals)}. Supprimez-le s’il est sur le tableau.</span>}</p>
+      <div>{texts.length > 0 && <button type="button" className="voting-bar__quiet" onClick={() => void navigator.clipboard?.writeText(texts.join('\n\n')).catch(() => undefined)}>Copier le texte</button>}
+        <button type="button" className="voting-bar__main" onClick={mode.dismissUnsaved}>Fermer</button></div>
+    </section>;
+  }
   if (!active) return null;
 
   const others = outlines.length ? `${count(outlines.length)} des autres` : 'rien des autres pour l’instant';

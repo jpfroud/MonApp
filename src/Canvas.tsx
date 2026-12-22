@@ -3698,7 +3698,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       return;
     }
-    if (active && props.richTextScope !== active.session.scope) stopEditing(false);
+    if (!active || !draft || props.richTextScope === active.session.scope) return;
+    // Le mode privé suspend la mise en forme, pas la frappe : un texte simple continue dans le même champ, un texte mis en forme reste à copier.
+    if (!props.placePrivateNote || !props.canEdit || active.saving) stopEditing(false);
+    else if (!active.format && !active.session.expectedFormat && !props.richTextFormats?.has(draft.object.id)) updateEdit({ ...draft, rich: undefined });
+    else if (!richDraftChanged(draft, active)) stopEditing(false);
+    else if (!active.conflicted) {
+      clearRichComposition();
+      updateRichEdit({ composing: false, conflicted: true });
+      props.onInteractionError?.('Le mode privé suspend la mise en forme. Copiez votre brouillon avant de le fermer.');
+    }
   }, [props.richTextScope, freeTextAvailable, noteScope]);
 
   useLayoutEffect(() => {
@@ -7741,7 +7750,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     refreshResizeCursor(canvas);
   }
 
-  useImperativeHandle(props.placement, () => ({ place: placeFromPanel }));
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, takeText: id => {
+    const active = editing.current;
+    if (!active || active.connectorLabel || active.object.id !== id) return undefined;
+    stopEditing(false);
+    return active.value;
+  } }));
 
   const activeRichPermission = edit?.rich && props.notePermissions?.richTextWritable?.(edit.object.id);
   const editedObject = edit && (props.objects.find(object => object.id === edit.object.id) ?? edit.object);
