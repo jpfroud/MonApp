@@ -216,7 +216,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.presentationOutlineOrder && { presentationOutlineOrder: true }),
       ...(client.outlineCovers && { outlineCovers: store.presentationOutline.covers(client.boardId) }),
       ...(client.presentationOutlineParagraphs && { presentationOutlineParagraphs: true }),
-      ...(client.presentationOutlineFrames && { presentationOutlineFrames: true }),
+      ...(client.presentationOutlineFrames && { presentationOutlineFrames: true, presentationOutlineObjects: true }),
       ...(client.presentationOutlineFocus && { presentationOutlineFocus: true }),
       ...(client.presentationOutlineParagraphFocus && { presentationOutlineParagraphFocus: true }),
       ...(client.presentationOutlineFrameFocus && { presentationOutlineFrameFocus: true }),

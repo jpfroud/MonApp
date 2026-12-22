@@ -2355,7 +2355,11 @@ export function createMonAppServer({
         if (nestingHeaders && (!frameHeaders || nestingHeaders.length !== 1 || nestingHeaders[0] !== '1')) {
           throw invalid('L’imbrication du plan exige la prise en charge des zones.');
         }
-        const kinds = { paragraphs: Boolean(paragraphHeaders), frames: Boolean(frameHeaders), nesting: Boolean(nestingHeaders) };
+        const objectHeaders = request.headersDistinct['x-monapp-outline-objects'];
+        if (objectHeaders && (!frameHeaders || objectHeaders.length !== 1 || objectHeaders[0] !== '1')) {
+          throw invalid('Les repères d’objet exigent la prise en charge des zones.');
+        }
+        const kinds = { paragraphs: Boolean(paragraphHeaders), frames: Boolean(frameHeaders), nesting: Boolean(nestingHeaders), objects: Boolean(objectHeaders) };
         if (itemId === 'instructions') {
           if (method === 'GET') {
             const generation = url.searchParams.get('generation');

@@ -1,16 +1,19 @@
 import type { BoardObject } from '../model';
+import { readableText } from '../object-text';
 import { hiddenStepLabel } from '../../server/outline-covered-view.mjs';
 
 export { hiddenStepLabel };
 
+const untitled: Partial<Record<BoardObject['type'], string>> = { frame: 'Zone sans titre', text: 'Paragraphe sans texte', sticky: 'Post-it sans texte',
+  card: 'Carte sans titre', image: 'Image', table: 'Grille', pen: 'Dessin' };
+
 export function sourceLabel(note: BoardObject) {
-  const label = note.text?.trim().replace(/\s+/gu, ' ') || (note.type === 'frame' ? 'Zone sans titre'
-    : note.type === 'text' ? 'Paragraphe sans texte' : 'Post-it sans texte');
+  const label = readableText(note) || untitled[note.type] || 'Forme sans texte';
   const excerpt = label.match(/^.{1,112}/u)?.[0] ?? label;
   return excerpt === label ? label : `${excerpt.trimEnd()}…`;
 }
 
-/** Un titre choisi reste lisible. Le texte d’un post-it ou d’un paragraphe masqué en est le contenu : il ne sert plus de nom. */
+/** Un titre choisi reste lisible. Hors zone, le texte d’une étape masquée en est le contenu : il ne sert plus de nom. */
 export function stepLabel(step: { note: BoardObject; title?: string | null }, concealed: boolean) {
   return step.title ?? (concealed && step.note.type !== 'frame' ? hiddenStepLabel : sourceLabel(step.note));
 }

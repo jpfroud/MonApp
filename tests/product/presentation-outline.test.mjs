@@ -462,6 +462,47 @@ test('a restored nested area must be detached and pinned again under its new gen
   assert.ok(outline.steps.at(-1).generation > chapter.generation);
 });
 
+test('one shape, card, grid or drawing makes a step for pages that know it, and keeps its place for the others', async t => {
+  const f = await fixture(t);
+  const objects = { ...frames, 'X-MonApp-Outline-Objects': '1' };
+  const [shape, disc, card, table, pen, note, line, flat, grouped] = [object('rect', 'Boîte'), object('ellipse', ''), object('card', 'Budget'),
+    object('table', `monapp-table/1\n${JSON.stringify([['Idée', 'Coût']])}`), object('pen', '', { points: [{ x: 20, y: 30 }, { x: 90, y: 80 }] }),
+    object('sticky', 'Note'), object('line', ''), object('rect', 'Trait plat', { h: 0 }), object('rect', 'En groupe', { groupId: randomUUID() })];
+  const id = await f.importBoard([shape, disc, card, table, pen, note, line, flat, grouped]);
+  await f.share(id, f.editor, 'editor');
+  const board = await f.scene(id, f.editor);
+  const { snapshot } = await f.open(id, f.editor);
+  assert.equal(snapshot.presentationOutlineObjects, undefined);
+  const list = async headers => (await status(f.call(f.editor, outlinePath(id), 'GET', undefined, f.editor.id, headers), 200)).outline;
+  const add = (outline, source, headers = objects, kind = source.type) => f.patch(id, f.editor, { ...command(outline, board, source), kind }, headers);
+
+  let outline = await list(objects);
+  assert.equal(outline.objectsSupported, true);
+  assert.equal((await list(frames)).objectsSupported, undefined);
+  for (const headers of [{ 'X-MonApp-Outline-Objects': '1' }, { ...frames, 'X-MonApp-Outline-Objects': '0' }]) {
+    await status(f.call(f.editor, outlinePath(id), 'GET', undefined, f.editor.id, headers), 400);
+  }
+  await status(add(outline, shape, frames), 400);
+  await status(add(outline, line), 400);
+  await status(add(outline, shape, objects, 'card'), 409, 'presentation_outline_object_changed');
+  for (const refused of [flat, grouped]) await status(add(outline, refused), 409, 'presentation_outline_object_changed');
+  for (const source of [shape, disc, card, table, pen]) ({ outline } = await status(add(outline, source), 200));
+  const kinds = value => value.steps.map(({ id, kind }) => [id, kind]);
+  const saved = [shape, disc, card, table, pen].map(({ id, type }) => [id, type]);
+  assert.deepEqual(kinds(outline), saved);
+
+  // Une page d’avant ne les voit pas ; ce qu’elle écrit les laisse à leur place.
+  const previous = await list(frames);
+  assert.deepEqual(previous.steps, []);
+  await status(add(previous, note, frames), 200);
+  assert.deepEqual(kinds(await list(objects)), [...saved, [note.id, undefined]]);
+
+  const writer = await f.open(id);
+  await f.write(writer, { kind: 'delete', objectId: card.id });
+  await f.write(writer, { kind: 'update', objectId: table.id, patch: { opacity: 0 } });
+  assert.deepEqual((await list(objects)).steps.map(step => step.id), [shape.id, disc.id, pen.id, note.id]);
+});
+
 test('malformed frame chains never promote a descendant or expose an invalid parent', async t => {
   const f = await nestedFixture(t);
   // The scene API blocks cycles and non-frame parents. Exercise the reader against invalid stored data.

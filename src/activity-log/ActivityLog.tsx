@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiRequest, BoardObject } from '../model';
 import { Avatar, Icon } from '../ui';
+import { readableText } from '../object-text';
 import { activityAction, activityDays, type ActivityEntry, type ActivityRow } from './activity-days';
 import './activity-log.css';
 
@@ -65,7 +66,7 @@ export default function ActivityLog({ boardId, revision, objects, covers, descri
     const object = lookup.get(row.objectId);
     if (!object) return undefined;
     if (covers.content.has(object.id)) return { label: 'Contenu masqué' };
-    const title = covers.steps.has(object.id) ? undefined : object.text?.trim().replace(/\s+/gu, ' ').slice(0, 80);
+    const title = covers.steps.has(object.id) ? undefined : readableText(object).slice(0, 80);
     return { label: describe(object), title, open: () => openObject(object.id) };
   }
 

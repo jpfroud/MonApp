@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
-import { chooseOutlineAction, grantByApi, presentationOutlinePanel, registerByApi, setTimerDuration } from './support.mjs';
+import { chooseContextCommand, chooseOutlineAction, grantByApi, openAtStartView, presentationOutlinePanel, registerByApi, setTimerDuration } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const bar = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
@@ -133,4 +133,32 @@ test('a presentation keeps its place when the plan changes, and never opens on n
   await expect(page.getByText('Ajoutez une étape au plan, ou une zone au tableau, pour pouvoir présenter.')).toBeVisible();
   await expect(bar(page)).toHaveCount(0);
   await expect(plan).toBeVisible();
+});
+
+test('a right click adds any single object to the plan, which names it, shows it and hides it', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Lou Animation');
+  const shape = { id: randomUUID(), type: 'rect', text: 'Boîte à idées', x: -300, y: -60, w: 240, h: 120, color: '#cfeee0' };
+  const grid = { id: randomUUID(), type: 'table', text: `monapp-table/1\n${JSON.stringify([['Idée', 'Coût'], ['Accueil', '']])}`, x: 60, y: -80, w: 320, h: 160, color: '#ffffff' };
+  const board = await plannedBoard(page, [shape, grid], []);
+  await openAtStartView(page, board.id);
+  const canvas = page.getByTestId('board-canvas').first();
+  const box = await canvas.boundingBox();
+  const outline = async () => (await (await page.request.get(`${board.path}/presentation-outline`, { headers: { ...board.headers, 'X-MonApp-Outline-Objects': '1' } })).json()).outline.steps;
+  for (const [index, object] of [shape, grid].entries()) {
+    await canvas.click({ button: 'right', position: { x: box.width / 2 + object.x + 30, y: box.height / 2 + object.y + object.h - 12 } });
+    await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Plan de présentation');
+    await expect.poll(async () => (await outline()).length).toBe(index + 1);
+  }
+  expect((await outline()).map(({ id, kind }) => [id, kind])).toEqual([[shape.id, 'rect'], [grid.id, 'table']]);
+
+  await button(page, 'Présenter').click();
+  await expect(steps(page).locator('option')).toHaveText(['Boîte à idées', 'Idée · Coût · Accueil']);
+  await page.keyboard.press('ArrowRight');
+  await shown(page, 'Idée · Coût · Accueil');
+  await button(page, 'Plan de présentation').click();
+  const plan = presentationOutlinePanel(page);
+  await button(plan, 'Masquer Boîte à idées').click();
+  await expect(steps(page).locator('option').first()).toHaveText('Étape masquée');
+  await expect(page.getByRole('img', { name: 'Étape masquée', exact: true })).toHaveCount(1);
 });

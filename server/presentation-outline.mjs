@@ -3,6 +3,7 @@ import { identifier, invalid, RequestError, requireRecord } from './validation.m
 import { createOutlineInstructions, outlineInstructionSchema } from './presentation-outline-instructions.mjs';
 import { createOutlineTitles, outlineTitleInput, outlineTitleSchema } from './presentation-outline-titles.mjs';
 import { createOutlineCovers, requireRevealed } from './outline-covers.mjs';
+import { outlineObjectKinds } from './outline-step-kinds.mjs';
 
 const stepLimit = 10_000;
 const storedOutlineLimit = 2 * 1024 * 1024;
@@ -64,8 +65,8 @@ export const presentationOutlineSchema = `
   END;
 ` + outlineInstructionSchema + outlineTitleSchema;
 
-function supportsKind(kind, { paragraphs, frames }) {
-  return kind === 'sticky' || (paragraphs && (kind === 'text' || (frames && kind === 'frame')));
+function supportsKind(kind, { paragraphs, frames, objects }) {
+  return kind === 'sticky' || (paragraphs && (kind === 'text' || (frames && (kind === 'frame' || (objects && outlineObjectKinds.has(kind))))));
 }
 
 export function presentationOutlineInput(value, options = {}) {
@@ -109,17 +110,17 @@ function publicOutline(boardId, live, options) {
     parentId ? [id, generation, kind, parentId] : kind ? [id, generation, kind] : [id, generation]);
   const version = createHash('sha256').update(JSON.stringify([boardId, references])).digest('hex');
   return { version, steps: visible, ...(options.paragraphs && { paragraphsSupported: true }),
-    ...(supportsKind('frame', options) && { framesSupported: true }), ...(nesting && { nestingSupported: true }) };
+    ...(supportsKind('frame', options) && { framesSupported: true }), ...(nesting && { nestingSupported: true }),
+    ...(supportsKind('image', options) && { objectsSupported: true }) };
 }
 
 const objectType = `json_extract(item.payload, '$.type')`;
 const stepType = `COALESCE(json_extract(rank.value, '$.kind'), 'sticky')`;
 const stepColumns = `item.id, item.created_revision AS generation, NULLIF(${objectType}, 'sticky') AS kind`;
 const eligiblePin = `
-  item.deleted = 0 AND (${objectType} = 'sticky' OR (${objectType} = 'text'
-    AND json_type(item.payload, '$.mindMapParentId') IS NULL)
-    OR (${objectType} = 'frame' AND json_type(item.payload, '$.gridArea') IS NULL
-      AND json_extract(item.payload, '$.w') > 0 AND json_extract(item.payload, '$.h') > 0))
+  item.deleted = 0 AND (${objectType} = 'sticky' OR (json_type(item.payload, '$.mindMapParentId') IS NULL AND (${objectType} = 'text'
+    OR (${objectType} IN ('frame', ${[...outlineObjectKinds].map(kind => `'${kind}'`).join(', ')}) AND json_type(item.payload, '$.gridArea') IS NULL
+      AND json_extract(item.payload, '$.w') > 0 AND json_extract(item.payload, '$.h') > 0))))
   AND json_extract(item.payload, '$.opacity') IS NOT 0
   AND json_extract(item.payload, '$.groupId') IS NULL
   AND json_extract(item.payload, '$.prototypeTargetId') IS NULL

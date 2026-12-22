@@ -4,6 +4,8 @@ import { Eye, EyeOff, LayoutGrid, List, Play } from 'lucide-react';
 import { objectBodyFill, textStyle } from './canvas-object-style';
 import { frameAppearance } from '../server/frame-appearance.mjs';
 import type { BoardObject } from './model';
+import { outlineObjectKinds, type OutlineObjectKind } from '../server/outline-step-kinds.mjs';
+import { readableText } from './object-text';
 import OutlineInstruction, { type OutlineInstructionAccess, type OutlineInstructionTarget } from './OutlineInstruction';
 import OutlineTitleEditor, { type OutlineTitleAccess } from './OutlineTitleEditor';
 import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
@@ -22,8 +24,9 @@ export type PresentationOutlineState = {
   paragraphsSupported?: boolean;
   framesSupported?: boolean;
   nestingSupported?: boolean;
+  objectsSupported?: boolean;
   titlesSupported?: boolean;
-  steps: { id: string; generation: number; parentId?: string; kind?: 'text' | 'frame'; instructionPreview?: string; title?: string | null; titleVersion?: string }[];
+  steps: { id: string; generation: number; parentId?: string; kind?: 'text' | 'frame' | OutlineObjectKind; instructionPreview?: string; title?: string | null; titleVersion?: string }[];
 };
 
 const tools = {
@@ -98,15 +101,16 @@ function StepPreview({ note, label, members, widthLimit = 128 }: { note: BoardOb
     </span>;
   }
   const { textAlign, textColor, fontSize, fontStyle, fontWeight } = textStyle(note);
-  const sketch = paragraph ? [] : projectStickySketch({ x: 0, y: 0, w: width, h: height, stickySketch: note.stickySketch });
+  const other = outlineObjectKinds.has(note.type);
+  const sketch = paragraph || other ? [] : projectStickySketch({ x: 0, y: 0, w: width, h: height, stickySketch: note.stickySketch });
   const strokeWidth = stickySketchStrokeWidth(width, height);
   const borderWidth = paragraph ? 0 : note.strokeWidth ?? 1;
-  const excerpt = paragraph ? note.text?.trim().match(/^[\s\S]{1,180}/u)?.[0] ?? label : label;
-  const scaledFontSize = (paragraph ? fontSize : stickyTextLayout(note, label).size) * scale;
+  const excerpt = paragraph ? note.text?.trim().match(/^[\s\S]{1,180}/u)?.[0] ?? label : other ? readableText(note).slice(0, 60) : label;
+  const scaledFontSize = other ? 9 : (paragraph ? fontSize : stickyTextLayout(note, label).size) * scale;
   return <span className={paragraph ? 'presentation-outline-paragraph' : 'presentation-outline-note'} aria-hidden="true" style={{
     width: width * scale, height: height * scale, backgroundColor: objectBodyFill(note),
     color: textColor, fontWeight, fontStyle, textAlign, fontSize: Math.min(20, Math.max(9, scaledFontSize)),
-    borderRadius: note.shape === 'ellipse' ? '50%' : 6, borderColor: note.stroke ?? '#25244614',
+    borderRadius: note.type === 'ellipse' || note.shape === 'ellipse' ? '50%' : 6, borderColor: note.stroke ?? '#25244614',
     borderWidth: borderWidth ? Math.max(1, borderWidth * scale) : 0, opacity: note.opacity ?? 1, transform: `rotate(${rotation}deg)`,
   }}>
     {sketch.length > 0 && <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
@@ -398,7 +402,7 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
               {...stepButton}>
               {covered ? <span className="outline-tile-cover" aria-hidden="true"><EyeOff size={22}/></span>
                 : <StepPreview note={note} label={outlineLabel(note)} members={areas.get(note.id)} widthLimit={panel ? 88 : undefined}/>}
-              {(title || covered || note.type === 'frame') && <span className="presentation-outline-tile-title" aria-hidden="true">{label}</span>}
+              {(title || covered || note.type === 'frame' || (outlineObjectKinds.has(note.type) && !readableText(note))) && <span className="presentation-outline-tile-title" aria-hidden="true">{label}</span>}
             </button>
               : editingTitle || <button type="button" className="presentation-sequence-name outline-focus" aria-label={`${action} ${label}`}
                 aria-describedby={instructionPreview ? `${instructionId}-${index}` : undefined}
@@ -437,7 +441,7 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
       </ol>
     </> : !busy && <div className="outline-empty">
       <p className="field-hint" role="status">Aucun repère dans le plan de présentation.</p>
-      {canEdit && <p>Faites un clic droit sur une zone, un post-it ou un texte, puis « Ajouter à » et « Plan de présentation ».
+      {canEdit && <p>Faites un clic droit sur une zone ou un objet, puis « Ajouter à » et « Plan de présentation ».
         L’ordre du plan devient celui de la présentation.</p>}
     </div>}
     {instructionEditor && createPortal(instructionEditor, instructionHost)}

@@ -411,6 +411,7 @@ export interface Snapshot {
   presentationOutlineOrder?: boolean;
   presentationOutlineParagraphs?: boolean;
   presentationOutlineFrames?: boolean;
+  presentationOutlineObjects?: boolean;
   presentationOutlineFocus?: boolean;
   presentationOutlineParagraphFocus?: boolean;
   presentationOutlineFrameFocus?: boolean;
