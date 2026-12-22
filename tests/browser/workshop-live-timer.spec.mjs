@@ -200,7 +200,7 @@ test('adding one minute updates a reader without ringing at the original deadlin
   }
 });
 
-test('chacun règle le son de fin sur son appareil, sans interroger ni commander le minuteur', async ({ page, browser, baseURL }) => {
+test('le son de fin est commun et chacun peut le couper sur son appareil, sans interroger ni commander le minuteur', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
   try {
     const reader = await context.newPage();
@@ -230,8 +230,8 @@ test('chacun règle le son de fin sur son appareil, sans interroger ni commander
 
     await button(reader, 'Régler le minuteur').click();
     await expect(button(workshop(reader), 'Arrêter le minuteur')).toHaveCount(0);
-    await workshop(reader).getByLabel('Son de fin').selectOption({ label: 'Aucun' });
-    await expect(button(workshop(reader), 'Écouter le son')).toBeDisabled();
+    await expect(workshop(reader).getByLabel('Son de fin')).toHaveCount(0);
+    await workshop(reader).getByRole('checkbox', { name: 'Couper le son sur cet appareil', exact: true }).check();
     await reader.keyboard.press('Escape');
     await expect(workshop(reader)).toHaveCount(0);
     await expect(button(reader, 'Régler le minuteur')).toBeFocused();

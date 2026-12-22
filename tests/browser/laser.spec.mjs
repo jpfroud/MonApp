@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, register, registerByApi, share } from './support.mjs';
+import { createBoardByApi, facilitateByApi, grantByApi, register, registerByApi, share } from './support.mjs';
 
 function pointRange(points) {
   return {
@@ -326,13 +326,14 @@ test('a touch stroke under H shares movement and ignores a second contact', asyn
   expect((await (await page.request.get(`/api/boards/${id}`)).json()).revision).toBe(0);
 });
 
-test('an editor loses the temporary laser when access is reduced to reading', async ({ page, browser, baseURL }) => {
+test('a facilitator loses the temporary laser when access is reduced to reading', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
     const editor = await context.newPage();
     const [, email] = await Promise.all([registerByApi(page, 'Sacha Tableau'), registerByApi(editor, 'Lou Laser')]);
     const id = await createBoardByApi(page, 'Laser et droits');
     await grantByApi(page, id, email, 'editor');
+    await facilitateByApi(page, id, editor);
     const sent = [];
     traceLaser(editor, `/api/boards/${id}/live`, 'framesent', message => sent.push(message.type));
     await editor.goto(`/?board=${id}`);

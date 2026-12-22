@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, grantByApi, openBoardSearch, openFacilitation, registerByApi, setCanvasWheelMode, showObjectProperties } from './support.mjs';
+import { armTool, grantByApi, openBoardSearch, openFacilitation, openWorkshopEntry, registerByApi, setCanvasWheelMode, showBoardOptionsGroup,
+  showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const lockStatus = page => page.getByText('Navigation limitée à la zone du groupe.', { exact: true });
@@ -182,11 +183,13 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     const fitZoom = wire.latest().zoom;
 
     await expect(lockStatus(reader)).toHaveCount(0);
-    await button(reader, 'Animer').click();
-    const facilitation = reader.getByRole('menu', { name: 'Animer', exact: true });
-    await expect(facilitation.getByRole('menuitem', { name: 'Minuteur', exact: true })).toBeVisible();
-    await expect(facilitation.getByRole('menuitem', { name: 'Groupes d’atelier', exact: true })).toHaveCount(0);
-    await facilitation.press('Escape');
+    await expect(button(reader, 'Animer')).toHaveCount(0);
+    const workshop = await showBoardOptionsGroup(reader, 'Atelier');
+    await expect(button(workshop, 'Activités')).toBeVisible();
+    await expect(button(workshop, 'Groupes d’atelier')).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+    await reader.keyboard.press('Escape');
+    await expect(workshop).toHaveCount(0);
     await openFromOutline(reader, second);
     await expectFreeCenter(reader, readerWire, second);
     expect(readerWire.sessions).toEqual([]);
@@ -246,7 +249,7 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     const resized = await lockedMove(editor, wire, first, () => editor.setViewportSize({ width: 1480, height: 920 }), view => view.zoom > fitZoom + 0.1);
     expect(resized.zoom).toBeGreaterThan(fitZoom);
 
-    await openFacilitation(editor, 'Groupes d’atelier');
+    await openWorkshopEntry(editor, 'Groupes d’atelier');
     await button(dialog(editor), `Rejoindre ${second.text}`).click();
     await expect(dialog(editor)).toHaveCount(0);
     await expect.poll(() => wire.session()?.frameId).toBe(second.id);
@@ -259,7 +262,7 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     await expectFreeCenter(editor, wire, first);
     expect(viewFits(wire.latest(), second, largerScreen)).toBe(false);
 
-    await openFacilitation(editor, 'Groupes d’atelier');
+    await openWorkshopEntry(editor, 'Groupes d’atelier');
     await button(dialog(editor), `Rejoindre ${second.text}`).click();
     await expect(lockStatus(editor)).toBeVisible();
     await expect.poll(() => viewFits(wire.latest(), second, largerScreen)).toBe(true);

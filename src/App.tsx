@@ -4414,7 +4414,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canvasCreation = useMemo(() => ({ drawing: workshopDrawingAllowed, shapes: workshopShapesAllowed, allows: (tool: Tool) => canvasToolAllowed(hiddenFromMe, tool) }),
     [hiddenFromMe, workshopDrawingAllowed, workshopShapesAllowed]);
   const canImportDocument = canEdit && status === 'live' && !presenting && !privateRoundActive && offered('import');
-  const wireframeChoices = useMemo(() => availableWireframes(part => creationAllowed(hiddenFromMe, part)), [hiddenFromMe]);
+  // Les composants de maquette suivent la case des formes ; ceux dont une partie vient d’un autre outil retiré disparaissent aussi.
+  const wireframeChoices = useMemo(() => workshopShapesAllowed ? availableWireframes(part => creationAllowed(hiddenFromMe, part)) : [], [hiddenFromMe, workshopShapesAllowed]);
   const canInsertWordDocument = canImportDocument && offered('content');
   const canInsertDiagram = canImportDocument && workshopShapesAllowed;
   const canInsertSyncedCopy = canEdit && status === 'live' && !presenting && Boolean(sync.draftScope);
@@ -15026,7 +15027,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
     const drawing: BoardContextAction[] = [];
     if (canFormatObjectText(single)) drawing.push(menuItem('Contenu', 'Modifier le texte', 'edit', () => setRichTextEditRequest({ id: single.id })));
-    if (sticky && stickySketchSource(sticky.id)) {
+    if (sticky && workshopDrawingAllowed && stickySketchSource(sticky.id)) {
       drawing.push(canvasStickySketchSource(sticky.id) ? menuItem('Contenu', 'Passer au croquis', 'pen', () => openCanvasStickySketch(sticky.id))
         : menuItem('Contenu', 'Croquis du post-it', 'pen', () => openStickySketch(sticky.id)));
     }
