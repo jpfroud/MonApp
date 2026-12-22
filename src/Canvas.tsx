@@ -3827,8 +3827,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (!active || !draft || props.richTextScope === active.session.scope) return;
     // Le mode privé suspend la mise en forme, pas la frappe : un texte simple continue dans le même champ, un texte mis en forme reste à copier.
-    if (!props.placePrivateNote || !props.canEdit || active.saving) stopEditing(false);
-    else if (!active.format && !active.session.expectedFormat && !props.richTextFormats?.has(draft.object.id)) updateEdit({ ...draft, rich: undefined });
+    if (!props.placePrivateNote || !props.canEdit || active.saving) {
+      if (!active.saving && draft.value !== (draft.object.text ?? '')) props.onDraftKept?.(draft.value);
+      stopEditing(false);
+    } else if (!active.format && !active.session.expectedFormat && !props.richTextFormats?.has(draft.object.id)) updateEdit({ ...draft, rich: undefined });
     else if (!richDraftChanged(draft, active)) stopEditing(false);
     else if (!active.conflicted) {
       clearRichComposition();
@@ -3925,7 +3927,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       interaction.current = null;
       requestDraw();
     }
-    if (!props.canEdit && editing.current && !editing.current.rich) stopEditing(Boolean(props.notePermissions));
+    if (!props.canEdit && editing.current && !editing.current.rich) stopEditing(Boolean(props.notePermissions || props.onDraftKept));
   }, [props.tool, props.canEdit]);
 
   useLayoutEffect(() => {

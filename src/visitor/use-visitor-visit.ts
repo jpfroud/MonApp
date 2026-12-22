@@ -92,7 +92,6 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
     let fullSnapshot = false;
     let retryAt = 0;
     let retryTimer: number | undefined;
-    let contributing = false;
     let advertised: ReturnType<typeof capabilities> = [];
 
     async function load() {
@@ -128,7 +127,6 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
             if (readyEpoch.current) { fullSnapshot = true; queued = true; }
             return;
           }
-          contributing = Boolean(data.contribution);
           advertised = offered;
           if (before === null) {
             const view = data.startView;
@@ -153,7 +151,8 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
           return;
         }
         if (error instanceof VisitorRequestError && accessStatuses.includes(error.status)) return closeVisit();
-        if (contributing) {
+        // Un tableau déjà affiché le reste pendant la panne ; un lien retiré l’a fermé juste au-dessus.
+        if (currentSnapshot.current) {
           fullSnapshot ||= requestFullSnapshot;
           if (error instanceof VisitorRequestError && error.status === 429) {
             retryAt = error.retryAt ?? Date.now() + 60000;
@@ -185,7 +184,8 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
       return next;
     };
     void load();
-    function onVisible() { if (!document.hidden && reads.current?.shouldPoll() !== false) void load(); }
+    // Une relecture demandée pendant que l’onglet était caché part au retour, même si le direct fonctionne.
+    function onVisible() { if (!document.hidden && (fullSnapshot || reads.current?.shouldPoll() !== false)) void load(); }
     const timer = window.setInterval(onVisible, 10000);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);

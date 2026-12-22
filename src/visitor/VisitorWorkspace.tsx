@@ -39,6 +39,7 @@ import { visitorView } from './scene';
 import type { VisitorEditing } from './use-visitor-edits';
 import { useVisitorGestures } from './use-visitor-gestures';
 import type { VisitorVisit } from './use-visitor-visit';
+import VisitorLeaveDialog from './VisitorLeaveDialog';
 import VisitorLinkDialog, { canBeLinked } from './VisitorLinkDialog';
 import VisitorNameDialog from './VisitorNameDialog';
 import VisitorObjectBar from './VisitorObjectBar';
@@ -47,7 +48,7 @@ import VisitorShortcuts from './VisitorShortcuts';
 import VisitorTools, { type VisitorPanel } from './VisitorTools';
 
 type CanvasModule = typeof import('../Canvas');
-type Dialog = 'shortcuts' | 'name';
+type Dialog = 'shortcuts' | 'name' | 'leave';
 const toolShortcuts = new Map<string, Tool>([['v', 'select'], ['h', 'hand'], ['n', 'sticky'], ['t', 'text'], ['f', 'frame'], ['r', 'rect'], ['o', 'ellipse'],
   ['l', 'connector'], ['p', 'pen'], ['e', 'eraser']]);
 const insertShortcuts = new Map<string, Parameters<CanvasModule['createCanvasObjectAt']>[1]>([['KeyH', 'heading'], ['KeyT', 'paragraph'], ['KeyR', 'rect'], ['KeyO', 'ellipse']]);
@@ -121,10 +122,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const imageInput = useRef<HTMLInputElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const viewCenter = useRef<Point>({ x: 0, y: 0 });
-  const drafting = useRef(false);
   const commentRetryUntil = useRef(0);
 
-  const { tools, setNotice } = editing;
+  const { tools, setNotice, drafting } = editing;
   const say = useCallback((text: string) => setNotice(text ? { text } : undefined), [setNotice]);
   const focusCanvas = useCallback(() => canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true }), []);
   const center = useCallback(() => viewCenter.current, []);
@@ -211,6 +211,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
 
   const read = (object: BoardObject, trigger: HTMLElement | null) => { if (isReadable(object)) setReader({ id: object.id, trigger }); };
   const opened = reader && objects.find(object => object.id === reader.id);
+  // Un objet supprimé puis rendu ne rouvre pas sa lecture tout seul.
+  useEffect(() => { if (reader && !opened) setReader(undefined); }, [opened, reader]);
   const { w: noteWidth, h: noteHeight } = defaultStickyDimensions;
   const createSticky = (point: Point) => gestures.create([module.createCanvasSticky({ x: point.x - noteWidth / 2, y: point.y - noteHeight / 2 }, undefined, spacing)], 'type');
 
@@ -304,8 +306,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         return;
       }
       if (modified && !altKey) {
-        if (letter === 'z') return act(shiftKey ? editing.redo : editing.undo, false);
-        if (letter === 'y') return act(editing.redo, false);
+        if (letter === 'z') return act(() => (shiftKey ? editing.redo : editing.undo)(event.repeat), false);
+        if (letter === 'y') return act(() => editing.redo(event.repeat), false);
         if (!onCanvas || !canEdit || !selection.length) return;
         if (letter === 'd') return act(gestures.duplicate);
         if (!writable) return;
@@ -363,11 +365,15 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   }, []);
 
   const pickImage = () => imageInput.current?.click();
+  const leave = () => {
+    setDialog(undefined);
+    void visit.leave();
+  };
   const helpActions: BoardContextAction[] = [{ label: 'Raccourcis clavier', icon: <Keyboard size={16}/>, shortcut: '?', run: () => setDialog('shortcuts') }];
   const visitorActions: BoardContextAction[] = [
     { label: 'Changer de nom', icon: <Pencil size={16}/>, run: () => setDialog('name') },
     { label: 'Se connecter ou créer un compte', icon: <LogIn size={16}/>, run: () => window.location.assign('/') },
-    { label: 'Fermer la visite', icon: <DoorOpen size={16}/>, disabled: visit.busy, run: () => void visit.leave() },
+    { label: 'Fermer la visite', icon: <DoorOpen size={16}/>, disabled: visit.busy, run: () => { if (editing.saving) setDialog('leave'); else leave(); } },
   ];
   const ownName = visitorName(identity);
   const own: PresencePerson = { id: 'visitor', name: ownName, role: contributes ? 'Visiteur' : 'Visiteur en lecture seule', own: true,
@@ -529,6 +535,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       connect={to => { gestures.create([{ ...visitorConnectorObject(crypto.randomUUID(), linkFrom, { x: 0, y: 0 }, to), ...connector.style }]); }}
       close={() => { setLinkFrom(undefined); focusCanvas(); }}/>}
     {dialog === 'shortcuts' && <VisitorShortcuts tools={tools} close={() => setDialog(undefined)}/>}
+    {dialog === 'leave' && <VisitorLeaveDialog saving={editing.saving} leave={leave} close={() => setDialog(undefined)}/>}
     {dialog === 'name' && <VisitorNameDialog identity={identity} rename={rename} close={() => setDialog(undefined)}/>}
   </div>;
 }

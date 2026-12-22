@@ -24,6 +24,7 @@ interface Entry {
   receipt?: VisitorEditReceipt;
   /** Appelée quand le serveur a enregistré le geste. */
   accept?: () => void;
+  since: number;
   attempts: number;
   rereads: number;
   settle?: (result: CanvasRichTextResult) => void;
@@ -36,13 +37,38 @@ interface Runtime {
   retryTimer?: number;
   receiptHeads?: { revision: number; heads: VisitorHistoryHeads };
 }
-type Notice = { text: string; retry?: boolean } | undefined;
+type Notice = { text: string } | undefined;
 
 const timeoutMs = 8_000;
+/** Une image lourde garde le temps de partir sur un réseau lent, à partir de 16 Ko par seconde. */
+const charactersPerMs = 16;
 const automaticRetries = 3;
+/** Au-delà, une annulation qui n’a pas répondu n’en laisse plus partir d’autre. */
+const quickStepsMs = 1_000;
 const noFormats: ReadonlyMap<string, BoardLabelTextFormat> = new Map();
 const emptyScene: VisitorScene = { objects: [], formats: noFormats };
 const accessCodes = new Set(['visitor_access_unavailable', 'visitor_read_only']);
+
+/** Annulations et rétablissements qui perdent leur objet si `removed` quitte la file, rejouée dans l’ordre. */
+function stepsWithout(entries: readonly Entry[], removed: Entry) {
+  const done: Entry[] = [];
+  let undone: Entry[] = [];
+  let refusedStep = false;
+  return new Set(entries.filter(entry => {
+    if (entry.kind === 'edit') {
+      done.push(entry);
+      undone = [];
+      refusedStep = false;
+      return false;
+    }
+    // Une annulation refusée le serait encore : celles qui la suivent de près visent le même geste.
+    if (entry === removed) refusedStep = true;
+    if (refusedStep) return true;
+    const target = (entry.kind === 'undo' ? done : undone).pop();
+    if (target) (entry.kind === 'undo' ? undone : done).push(target);
+    return target === removed;
+  }));
+}
 
 const newerThan = (entry: Entry, revision: number) => !entry.receipt || entry.receipt.revision > revision;
 const lostAccess = (error: VisitorRequestError) => error.status === 401 || error.status === 410 || accessCodes.has(error.code ?? '');
@@ -72,6 +98,8 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const runtime = useRef<Runtime>({ entries: [] });
   const live = useRef({ snapshot, reads, connection, refresh, confirmed, closeVisit, fit });
   const drainRef = useRef<() => void>(() => undefined);
+  /** Le champ ouvert sur le tableau contient un texte pas encore validé. */
+  const drafting = useRef(false);
   const publish = useCallback(() => setVersion(value => value + 1), []);
   const permission = snapshot?.contribution?.edits;
   const scope = permission?.writable && connection?.writable && connection.linkId === snapshot?.linkId ? connection.scope : null;
@@ -116,22 +144,26 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     if (texts.length) setDrafts(current => [...current, ...texts.filter(text => !current.includes(text))].slice(-20));
   }, []);
 
-  /** Retire un geste refusé et ceux qui dépendaient d’un objet qu’il devait créer. */
+  /** Retire un geste sans suite, ceux qui dépendaient d’un objet qu’il devait créer et les annulations qui le visaient. */
   const discard = useCallback((refused: Entry, result: CanvasRichTextResult) => {
     const state = runtime.current;
-    const missing = new Set(refused.edits.flatMap(edit => edit.kind === 'create' ? [edit.object.id] : []));
-    const dropped = state.entries.filter(entry => entry === refused
+    const missing = new Set(result === true ? [] : refused.edits.flatMap(edit => edit.kind === 'create' ? [edit.object.id] : []));
+    const steps = stepsWithout(state.entries, refused);
+    const dropped = state.entries.filter(entry => entry === refused || steps.has(entry)
       || !entry.receipt && entry.edits.some(edit => edit.kind !== 'create' && missing.has(edit.objectId)));
     state.entries = state.entries.filter(entry => !dropped.includes(entry));
     for (const entry of dropped) entry.settle?.(entry === refused ? result : false);
-    keepDrafts(dropped.filter(entry => !entry.settle));
+    // Le champ encore ouvert garde son texte ; sans la commande de modification, le canevas l’a refermé.
+    const open = Boolean(live.current.snapshot?.contribution?.edits);
+    if (result !== true) keepDrafts(dropped.filter(entry => !entry.settle || !open));
     publish();
   }, [keepDrafts, publish]);
 
   const drain = useCallback(async () => {
     const state = runtime.current;
     const { snapshot: board, connection: peer } = live.current;
-    if (state.sending || state.retryTimer !== undefined || !board || !peer) return;
+    // Contribution en pause ou serveur plus ancien : les gestes attendent au lieu d’être refusés un par un.
+    if (state.sending || state.retryTimer !== undefined || !board?.contribution?.edits?.writable || !peer?.writable) return;
     if (state.waitForRead !== undefined && live.current.reads < state.waitForRead) return;
     state.waitForRead = undefined;
     const entry = state.entries.find(({ receipt }) => !receipt);
@@ -149,9 +181,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
         }
         if (!rebased.length) {
           // Quelqu’un a déjà obtenu le résultat demandé : il n’y a rien à enregistrer.
-          state.entries = state.entries.filter(item => item !== entry);
-          entry.settle?.(true);
-          publish();
+          discard(entry, true);
           return drainRef.current();
         }
         entry.edits = rebased;
@@ -172,7 +202,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
       }
     }
     const controller = new AbortController();
-    const deadline = window.setTimeout(() => controller.abort(), timeoutMs);
+    const deadline = window.setTimeout(() => controller.abort(), timeoutMs + JSON.stringify(entry.request).length / charactersPerMs);
     state.sending = { entry, controller };
     try {
       const receipt = await visitorRequest<VisitorEditReceipt>('/notes', 'POST', entry.request, controller.signal, board.linkId, entry.scope);
@@ -182,7 +212,6 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
       state.receiptHeads = { revision: receipt.revision, heads: receipt.history };
       entry.settle?.(true);
       entry.settle = undefined;
-      setNotice(current => current?.retry ? undefined : current);
       if (receipt.revision <= (live.current.snapshot?.revision ?? 0)) state.entries = state.entries.filter(item => item !== entry);
       live.current.confirmed(receipt.revision);
       publish();
@@ -191,10 +220,10 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
       if (temporary(error)) {
         entry.attempts++;
         const wait = error instanceof VisitorRequestError && error.retryAt ? Math.max(0, error.retryAt - Date.now()) : 1000 * 2 ** (entry.attempts - 1);
-        setNotice({ text: 'Connexion interrompue. Votre dernière modification attend d’être enregistrée.', retry: true });
         const resume = () => { state.retryTimer = undefined; drainRef.current(); };
         // Après quelques essais, la reprise attend le bouton, le réseau ou une nouvelle liaison en direct.
         state.retryTimer = window.setTimeout(resume, entry.attempts > automaticRetries ? 60_000 : wait);
+        publish();
         return;
       }
       if (!(error instanceof VisitorRequestError)) throw error;
@@ -235,7 +264,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
       publish();
     }
     drainRef.current();
-  }, [snapshot, reads, publish]);
+  }, [snapshot, reads, connection, publish]);
 
   const epoch = connection?.epoch;
   const currentScope = connection?.scope;
@@ -271,10 +300,23 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     state.sending?.controller.abort();
     const waiting = state.entries.filter(({ receipt }) => !receipt);
     runtime.current = { entries: [] };
+    drafting.current = false;
     for (const entry of waiting) entry.settle?.(false);
     keepDrafts(waiting);
     if (state.entries.length) publish();
   }, [keepDrafts, linkId, publish]);
+
+  // Quitter la page perdrait un geste en attente ou un texte à copier : le navigateur demande d’abord.
+  const holdsDraft = drafts.length > 0;
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!holdsDraft && !drafting.current && !runtime.current.entries.some(({ receipt }) => !receipt)) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [holdsDraft]);
 
   const sceneRef = useRef(scene);
   useLayoutEffect(() => { sceneRef.current = scene; });
@@ -282,8 +324,8 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     const { snapshot: board, connection: peer } = live.current;
     if (!board?.contribution?.edits?.writable || !peer?.writable || peer.linkId !== board.linkId) return false;
     runtime.current.entries.push({ id: crypto.randomUUID(), kind, scope: peer.scope,
-      edits: live.current.fit?.(edits, sceneRef.current) ?? edits, attempts: 0, rereads: 0, ...extra });
-    setNotice(current => current?.retry ? current : undefined);
+      edits: live.current.fit?.(edits, sceneRef.current) ?? edits, since: performance.now(), attempts: 0, rereads: 0, ...extra });
+    setNotice(undefined);
     publish();
     drainRef.current();
     return true;
@@ -336,16 +378,38 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     return enqueue('edit', [{ id: crypto.randomUUID(), kind: 'create', object: note }]) ? note : undefined;
   }, [enqueue]);
 
+  /** Des appuis rapprochés se suivent. Une touche tenue ou un envoi qui tarde n’en ajoutent pas : rien ne s’annule après coup. */
+  const step = useCallback((kind: 'undo' | 'redo', repeated: boolean) => {
+    const { entries } = runtime.current;
+    const first = entries.find(entry => entry.kind !== 'edit');
+    if (entries.some(({ attempts }) => attempts > 0) || first && (repeated || performance.now() - first.since > quickStepsMs)) return false;
+    return enqueue(kind, []);
+  }, [enqueue]);
+  /** Renonce au geste qui ne passe pas, pour laisser partir les suivants. */
+  const abandon = useCallback(() => {
+    const state = runtime.current;
+    const blocked = state.entries.find(({ receipt }) => !receipt);
+    if (!blocked) return;
+    state.sending?.controller.abort();
+    discard(blocked, false);
+    // Il a pu arriver au serveur sans que sa réponse revienne : la relecture montre ce qu’il en est.
+    state.waitForRead = live.current.reads + 1;
+    live.current.refresh(true);
+    resume();
+  }, [discard, resume]);
+
   const { undo, redo } = heads();
   const waiting = runtime.current.entries.some(({ kind, receipt }) => kind === 'edit' && !receipt);
+  const blocked = runtime.current.entries.find(({ receipt }) => !receipt);
   return {
     scope, objects: scene.objects, formats: scene.formats, editable, linkedTexts, tools: permission?.tools, appearance: permission?.appearance === true,
     submit, beginRichText, submitRichText, appendSticky,
     canUndo: scope !== null && (waiting || undo !== null), canRedo: scope !== null && !waiting && redo !== null,
-    undo: useCallback(() => enqueue('undo', []), [enqueue]), redo: useCallback(() => enqueue('redo', []), [enqueue]),
-    saving: runtime.current.entries.some(({ receipt }) => !receipt),
-    notice, setNotice, dismissNotice: useCallback(() => setNotice(undefined), []), retry: resume,
-    drafts, clearDrafts: useCallback(() => setDrafts([]), []),
+    undo: useCallback((repeated?: unknown) => step('undo', repeated === true), [step]), redo: useCallback((repeated?: unknown) => step('redo', repeated === true), [step]),
+    /** Un geste n’est pas encore enregistré ; `stalled` : son envoi a échoué, `abandonable` : plusieurs fois. */
+    saving: blocked !== undefined, stalled: Boolean(blocked?.attempts), abandonable: (blocked?.attempts ?? 0) > automaticRetries,
+    drafting, notice, setNotice, dismissNotice: useCallback(() => setNotice(undefined), []), retry: resume, abandon,
+    drafts, dropDraft: useCallback((text: string) => setDrafts(current => current.filter(draft => draft !== text)), []),
     /** Texte que le canevas referme sans pouvoir l’enregistrer. */
     keepDraft: useCallback((text: string) => {
       if (!text.trim()) return;

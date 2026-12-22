@@ -25,25 +25,33 @@ function withoutClearedFields(object: BoardObject, patch: object): BoardObject {
 }
 
 export function projectVisitorEdits(scene: VisitorScene, edits: readonly VisitorEdit[]): VisitorScene {
-  let { objects } = scene;
-  let formats = scene.formats;
+  if (!edits.length) return scene;
+  // Un objet absent garde sa place vide : les rangs restent justes d’un geste à l’autre.
+  const objects: (BoardObject | undefined)[] = [...scene.objects];
+  const places = new Map(scene.objects.map(({ id }, place) => [id, place]));
+  let formats: Map<string, BoardLabelTextFormat> | undefined;
+  const writable = () => formats ??= new Map(scene.formats);
   for (const edit of edits) {
-    if (edit.kind === 'text') {
-      const { text, format, h } = edit.after;
-      objects = objects.map(object => object.id === edit.objectId ? { ...object, text: text ?? undefined, ...(h !== undefined && { h }) } : object);
-      const next = new Map(formats);
-      if (format) next.set(edit.objectId, format);
-      else next.delete(edit.objectId);
-      formats = next;
+    if (edit.kind === 'create') {
+      if (places.has(edit.object.id)) continue;
+      places.set(edit.object.id, objects.push(edit.object) - 1);
+      if (edit.format) writable().set(edit.object.id, edit.format);
       continue;
     }
-    objects = applyOperation(objects, edit);
-    if (edit.kind === 'create' && edit.format) formats = new Map(formats).set(edit.object.id, edit.format);
-    if (edit.kind === 'update') {
-      objects = objects.map(object => object.id === edit.objectId ? withoutClearedFields(object, edit.patch) : object);
-    }
+    const place = places.get(edit.objectId);
+    const object = place === undefined ? undefined : objects[place];
+    if (place === undefined || !object) continue;
+    if (edit.kind === 'delete') {
+      objects[place] = undefined;
+      places.delete(edit.objectId);
+    } else if (edit.kind === 'text') {
+      const { text, format, h } = edit.after;
+      objects[place] = { ...object, text: text ?? undefined, ...(h !== undefined && { h }) };
+      if (format) writable().set(edit.objectId, format);
+      else writable().delete(edit.objectId);
+    } else objects[place] = withoutClearedFields(applyOperation([object], edit)[0], edit.patch);
   }
-  return { objects, formats };
+  return { objects: objects.filter(object => object !== undefined), formats: formats ?? scene.formats };
 }
 
 /**

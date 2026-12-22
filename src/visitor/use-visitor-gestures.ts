@@ -19,8 +19,6 @@ type PastedBounds = ReturnType<typeof placeExternalBoardPaste>['bounds'];
 type Copied = { id: string; objects: BoardObject[]; formats: VisitorEditing['formats'] };
 /** Repère posé dans le presse-papiers : le contenu copié, lui, ne quitte pas la page. */
 const clipboardMark = 'application/x-canevif-visite';
-/** Une image doit tenir dans une demande d’un mébioctet, avec son objet. */
-const encodedImageLimit = 1_000_000;
 const recopied = 'Ces objets ne sont plus dans le presse-papiers de cette visite. Copiez-les de nouveau.';
 
 const text = (error: unknown) => error instanceof Error ? error.message : 'Cette action n’a pas abouti.';
@@ -178,7 +176,7 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
     setReading(true);
     try {
       const images: BoardObject[] = [];
-      for (const file of files) images.push(await imageFromFile(file, point, encodedImageLimit));
+      for (const file of files) images.push(await imageFromFile(file, point));
       if (valid()) placed.current(placeImageDropBatch(images, point));
     } catch (error) { say(text(error)); }
     finally { setReading(false); }
@@ -278,8 +276,10 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
       return Object.keys(patch).length ? [{ id: crypto.randomUUID(), kind: 'update' as const, objectId: id, patch }] : [];
     };
     const first = edits(objects);
-    if (typeof first === 'string') return say(first);
-    if (first.length) editing.submit(first, { rebase: edits, ...(draft && { draft }) });
+    const refused = typeof first === 'string' ? first : undefined;
+    if (typeof first !== 'string' && (!first.length || editing.submit(first, { rebase: edits, ...(draft && { draft }) }))) return;
+    if (draft) editing.keepDraft(draft);
+    if (refused) say(refused);
   }
 
   function writeCells(id: string, changes: readonly TableCellEdit[]) {

@@ -72,7 +72,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
   const change = (patchOf: (object: BoardObject) => VisitorPatch | undefined, targets = selection) => {
     const edits = editsOf(patchOf, targets);
     const { w, h } = targets.length === 1 && targets[0].type === 'sticky' && edits[0]?.patch || {};
-    editing.submit(edits, w !== undefined && h !== undefined ? { accept: () => gestures.rememberSize({ w, h }) } : undefined);
+    return editing.submit(edits, w !== undefined && h !== undefined ? { accept: () => gestures.rememberSize({ w, h }) } : undefined);
   };
   /** La liste se recalcule sur la version du serveur : une étiquette posée au même moment par quelqu’un d’autre reste. */
   const changeTags = (tagsOf: (note: BoardObject) => string[] | undefined) => {
@@ -184,8 +184,8 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
       icon={<Captions size={17} aria-hidden="true"/>} className={hasImageCaption(image) ? 'object-bar__button--set' : ''}>
       {close => <ImageCaption key={image.id} image={image} close={() => close(true)} save={(target, { caption, description }) => {
         const patch = { ...(caption !== (target.text ?? '') && { text: caption }), ...(description !== (target.imageAlt ?? '') && { imageAlt: description || null }) };
-        if (Object.keys(patch).length) change(() => patch as VisitorPatch, [target]);
-        return true;
+        // La barre peut se fermer parce que la liaison vient de tomber : ce qui était écrit reste à copier.
+        if (Object.keys(patch).length && !change(() => patch as VisitorPatch, [target])) for (const text of [patch.text, patch.imageAlt]) editing.keepDraft(text ?? '');
       }}/>}
     </BarPanel>
     {hasImageCaption(image) && <BarAction label={imageCaptionHidden(image) ? 'Afficher la légende' : 'Masquer la légende'}
