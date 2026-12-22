@@ -53,4 +53,20 @@
 | Le volet Personnes montre nom, rôle et présence, jamais une adresse ni une activité | Montrer l’adresse aux propriétaires | Mural n’en dit rien ; les accès détaillés sont dans « Partager » | `panelPeople` dans `App.tsx` |
 | Les visiteurs ne sont ni rassemblés ni comptés ici | Les inclure | Leur canal est à part et son option reste fermée | Lot 11 |
 
-**Résultat.** À remplir par la sous-session.
+## Résultat
+
+| Tranche | État | Preuves |
+|---|---|---|
+| A. Personnes, suivi, rassemblement, curseurs (T17) | livrée | `people-follow` (8 parcours à deux ou trois comptes), `board:723`, `canvas-remote-presence`, `tests/product/follow-control.test.mjs` |
+| B. Commentaires (moitié de T18) | en cours | |
+| C. Recherche et remplacement (moitié de T18) | en cours | |
+
+**Défauts trouvés en chemin et corrigés** : un clic pendant qu’une vue guidée bougeait déplaçait l’objet pour tout le monde ; un diagramme ouvert laissait le curseur figé chez les autres ; un éditeur qui rechargeait pendant une retenue n’était pas rassemblé.
+
+**À valider par le propriétaire à la recette**
+
+- « Prendre la main » n’offre aucune sortie aux personnes guidées, comme Mural.
+- Un éditeur ne peut plus rassembler les autres : il propose sa vue, et seule la personne qui anime rassemble.
+- Mural ne décrit pas le contenu de son volet Personnes. Celui-ci montre nom, rôle et présence.
+
+**Reste** : les visiteurs ne sont ni rassemblés ni comptés (lot 11) ; ouvrir ces commandes aux animateurs qui ne sont pas propriétaires (lot 14, `canAnimate`).
