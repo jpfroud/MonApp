@@ -2205,6 +2205,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const caretColumn = useRef<number | undefined>(undefined);
   const restoreSurfaceFocus = useRef(false);
   const beforeTextInput = useRef<TextSelection | null>(null);
+  const editorChanged = useRef(false);
   const richInputSelection = useRef<TextSelection | null>(null);
   const richComposition = useRef<RichComposition | null>(null);
   const notifiedRichDraftDirty = useRef(false);
@@ -3259,7 +3260,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return current.current.canvasBounds && current.current.showOutsideCanvas ? MIN_FRAME_ZOOM : fallback;
   }
 
-  function setCamera(view: Viewport, kind?: CameraMotionKind) {
+  function setCamera(view: Viewport, kind?: CameraMotionKind, guided = false) {
+    if (current.current.viewLocked && !guided) return;
     if (pendingSuggestion.current) closeSuggestion();
     const next = limitNavigation(view);
     if (kind && (current.current.navigationFrame || activeBoardBounds())) {
@@ -3291,6 +3293,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function panWithKeyboard(direction: Vector, fast: boolean) {
+    if (current.current.viewLocked) return;
     manualNavigation();
     if (cameraMotion.current?.kind !== 'keyboard') stopCameraMotion();
     initialViewEstablished.current = true;
@@ -3365,13 +3368,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (current.current.navigationFrame) return false;
     const { width, height } = dimensions.current;
     const { x, y, zoom } = target;
-    if (!width || !height || activePointer.current !== null || touchGesture.current.navigating || !Number.isFinite(x) || !Number.isFinite(y)
+    if (!width || !height || activePointer.current !== null || touchGesture.current.navigating || stickySketchDraft.current?.gesture
+      || !Number.isFinite(x) || !Number.isFinite(y)
       || !Number.isFinite(zoom) || zoom < MIN_FRAME_ZOOM || zoom > MAX_ZOOM) return false;
     const camera = cameraTarget('follow');
     const next = { x: width / 2 - x * zoom, y: height / 2 - y * zoom, zoom };
     if (!Number.isFinite(next.x) || !Number.isFinite(next.y)) return false;
     if (camera.x !== next.x || camera.y !== next.y || camera.zoom !== next.zoom) {
-      setCamera(next, animate ? 'follow' : undefined);
+      setCamera(next, animate ? 'follow' : undefined, true);
     } else if (cameraMotion.current?.kind !== 'follow') stopCameraMotion();
     return true;
   }
@@ -3417,6 +3421,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function manualNavigation() {
+    if (current.current.viewLocked) return;
     if (cameraMotion.current?.kind === 'follow') {
       stopCameraMotion();
       requestDraw();
@@ -3594,7 +3599,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (previous.width && previous.height) setCamera({
           ...viewport.current, x: viewport.current.x + (keepHorizontalOrigin ? 0 : (width - previous.width) / 2),
           y: viewport.current.y + (height - previous.height) / 2,
-        });
+        }, undefined, true);
         else fit();
         resetCameraGesture(canvas);
         return;
@@ -4169,6 +4174,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     const textarea = editor.current;
     if (!edit || !textarea || editing.current?.object.id !== edit.object.id) return;
+    editorChanged.current = Boolean(edit.typed);
     textarea.focus();
     const end = textarea.value.length;
     if (!edit.typed) textarea.select();
@@ -4834,7 +4840,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (!commit) {
-      stopCameraMotion();
+      if (!current.current.viewLocked) stopCameraMotion();
       return { ...toScreen(corner, camera), width: w * camera.zoom, height: h * camera.zoom };
     }
     // Un premier objet ne doit pas recentrer la vue sous le pointeur qui vient de le déposer.
@@ -6417,7 +6423,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function updateTouchCamera(event: ReactPointerEvent<HTMLElement>, touch: TouchGesture, canvas: HTMLCanvasElement) {
     const anchor = touch.anchor;
-    if (!anchor?.ids.includes(event.pointerId)) return;
+    if (!anchor?.ids.includes(event.pointerId) || current.current.viewLocked) return;
     const first = touch.points.get(anchor.ids[0]);
     const second = touch.points.get(anchor.ids[1]);
     if (!first || !second) return;
@@ -7007,7 +7013,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (eraserCursor.current) placeEraserCursor(action?.kind === 'erase' || (action?.kind !== 'pan' && !space.current && !zoomKey.current) ? screen : undefined);
-    if (action?.kind === 'pan') {
+    if (action?.kind === 'pan' && !current.current.viewLocked) {
       viewport.current = limitNavigation({ ...action.origin, x: action.origin.x + screen.x - action.screen.x, y: action.origin.y + screen.y - action.screen.y });
     }
     if (event.pointerType === 'mouse') {
@@ -8190,6 +8196,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           onSelect={event => rememberTextSelection(event.currentTarget)}
           onCompositionStart={event => {
             const draft = editing.current;
+            editorChanged.current = true;
             if (!draft?.rich) return;
             clearRichComposition();
             richComposition.current = { draft, before: textSelection(event.currentTarget), saveOnEnd: false };
@@ -8210,6 +8217,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           onChange={(event) => {
             const active = editing.current;
             if (!active) return;
+            editorChanged.current = true;
             const value = event.currentTarget.value;
             const before = beforeTextInput.current;
             beforeTextInput.current = null;
@@ -8248,6 +8256,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             const active = editing.current;
             const { key, shiftKey } = event;
             if (active?.rich && movePaintedCaret(event)) return;
+            const { onUndo } = current.current;
+            if (onUndo && !editorChanged.current && (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey && key.toLowerCase() === 'z') {
+              event.preventDefault();
+              leaveEditing();
+              surface.current?.focus({ preventScroll: true });
+              onUndo();
+              return;
+            }
             const mark = textTarget && (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey
               ? ({ b: 'bold', i: 'italic', u: 'underline' } as const)[key.toLowerCase()] : undefined;
             if (mark && textTarget) {

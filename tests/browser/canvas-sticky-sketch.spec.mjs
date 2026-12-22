@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, createBoardByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, createBoardByApi, expectBoardFocused, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const widget = page => page.getByRole('dialog', { name: 'Croquis du post-it', exact: true });
@@ -83,7 +83,7 @@ test('sketch, resize and move preserve one native note, and the eraser is undoab
   expect(await findNote(page, board, text)).not.toHaveProperty('stickySketch');
   await button(dialog, 'Enregistrer le croquis').click();
   await expect(dialog).toHaveCount(0);
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   const { stickySketch } = await findNote(page, board, text);
   expect(stickySketch).toHaveLength(1);
   expect(stickySketch[0].length).toBeGreaterThan(2);

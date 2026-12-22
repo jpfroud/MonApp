@@ -72,3 +72,32 @@ test('une zone tracée ou posée en glissant s’ouvre par son titre, et Échap 
   await page.keyboard.press('Escape');
   await expect.poll(texts).toEqual(['Zone', 'Suite']);
 });
+
+test('Annuler, sans avoir rien écrit, retire la zone ou la note à peine posée ; après une frappe, il revient sur la frappe', async ({ page }) => {
+  const { texts } = await open(page);
+  await page.keyboard.press('f');
+  await page.mouse.move(700, 200);
+  await page.mouse.down();
+  await page.mouse.move(980, 380, { steps: 4 });
+  await page.mouse.up();
+  await expect(title(page)).toBeFocused();
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(texts).toEqual([]);
+  await expect(title(page)).toHaveCount(0);
+
+  await page.keyboard.press('n');
+  await page.mouse.click(700, 420);
+  await expect(title(page)).toBeFocused();
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(texts).toEqual([]);
+
+  await page.keyboard.press('n');
+  await page.mouse.click(700, 420);
+  await page.keyboard.type('Idée');
+  await page.keyboard.press('Control+z');
+  await expect(title(page)).toBeFocused();
+  await expect(title(page)).not.toHaveValue('Idée');
+  await expect.poll(async () => (await texts()).length).toBe(1);
+});

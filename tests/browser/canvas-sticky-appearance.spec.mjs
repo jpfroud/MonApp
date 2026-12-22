@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { WebSocket } from 'ws';
-import { createBoardByApi, grantByApi, registerByApi, undoReady } from './support.mjs';
+import { createBoardByApi, expectBoardFocused, grantByApi, registerByApi, undoReady } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const defaultSize = { w: 160, h: 160 };
@@ -289,7 +289,7 @@ test('opening sticky details never moves or resizes the toolbar on a desktop', a
     await page.keyboard.press('Escape');
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     // Un clic laisse le clavier au canevas ; ouvert au clavier, le réglage rend le focus à son bouton.
-    await expect(canvas).toBeFocused();
+    await expectBoardFocused(page);
     await trigger.press('Enter');
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect.poll(() => toolbar.boundingBox()).toEqual(initial);

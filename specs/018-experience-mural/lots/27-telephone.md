@@ -1,0 +1,28 @@
+# Lot 27 · Téléphone et tablette
+
+**But.** Au doigt, choisir, coller, dessiner et suivre quelqu’un sans buter. Lignes « 27 » du [relevé](../../../docs/project/ecarts-mural.md). Après le lot 20, qui pose la note d’un toucher et refait la barre du bas ; pas en même temps que le lot 29.
+
+**Zone de l’interface.** L’application à 390 px. **Ce qui se voit le plus** : on ne peut ni choisir plusieurs objets, ni coller, ni rétablir.
+
+**Référence publique.** [Téléphone](https://support.mural.co/s/article/Using-Mural-on-a-mobile-device) : prendre ou choisir des photos, corbeille sur l’objet touché, suivre montre la même chose que l’autre personne. [Tablette](https://support.mural.co/s/article/Using-Mural-on-a-tablet). [Notes de 2026](https://www.mural.co/blog/product-release-notes), 22/09 : appui long pour le menu, dessin au stylet, rotation au doigt. L’aide ne dit rien du choix multiple, du collage ni de « Rétablir ».
+
+1. **Choisir plusieurs**, dans le menu de l’appui long : chaque toucher ajoute ou retire un objet ; un compteur et « Terminé » restent en bas, puis la barre habituelle d’une sélection. Sur le tableau, le même menu propose « Coller » et « Rétablir ».
+2. **Appui long** de 500 ms : menu de l’objet ou du tableau, sans déplacer ni voter. Pendant un vote, il continue de retirer une voix.
+3. **Objet touché** : corbeille et « … » toujours visibles à droite de sa barre ; le reste défile, bord estompé.
+4. **Suivre** montre tout le cadre de la personne suivie, même si les écrans n’ont pas la même forme. Vaut pour rassembler et présenter.
+5. **Prendre une photo** ou en choisir ; l’envoi de plusieurs vient du lot 25.
+6. **Dessin** : pointe, épaisseur, couleur et « Terminé » tiennent dans 320 px. Un stylet dessine pendant qu’un doigt déplace la vue.
+7. **Rotation au doigt.** Zone et tableau posés à une taille qui tient dans la vue. Textes propres au toucher partout où l’interface parle de souris ou de Ctrl.
+
+**À ne pas casser**, conforme aujourd’hui : déplacer à un doigt, pincer, double toucher pour créer, dessiner et voter au doigt, recadrer, écrire dans une forme.
+
+**Dans le code.** Barre d’objet : `canvasTouchInput` (`src/App.tsx`, 15 687), `src/object-bar/ObjectBar.tsx`. Photo : champ de `src/App.tsx` (16 893), attribut `capture`. Dessin : `src/board-shell/DrawBar.tsx`, `draw-bar.css` (règle à 560 px). Suivre : `BoardView` (`src/model.ts`, 81) ne porte que x, y et zoom ; ajouter largeur et hauteur, facultatives, dans `publishView` (`src/App.tsx`, 4 902), `updateView` (`server/live.mjs`, 664) et `followView` (`src/Canvas.tsx`, 3 334) ; rien n’est stocké. Appui long : modèle du vote (`src/Canvas.tsx`, 6 556). Version longue : `git show c27b175b:specs/018-experience-mural/lots/27-telephone.md`.
+
+**Décisions prises en autonomie.**
+- « Choisir plusieurs » par toucher. Écarté : un cadre tracé au doigt, qui sert déjà à déplacer la vue.
+- Garder les autres outils sous « … ». Écarté : s’en tenir aux notes, photos et dessins, comme Mural au téléphone. Canevif fait déjà plus.
+- Pas d’application de magasin. Écarté : iOS et Android natifs, comptes payants. Le site s’installe déjà sur l’écran d’accueil.
+
+**Vérifier.** 320, 390 et 430 px, puis tablette 820 × 1180, portrait et paysage, Chromium et WebKit. Clavier virtuel ouvert : la note reste visible. Suivre entre 1440 × 900 et 390 × 844, dans les deux sens, puis avec le serveur précédent. Appui long pendant un vote, une manche privée, un dessin, avec un second doigt. Lecteur, commentateur, visiteur. Un vrai téléphone et un stylet restent à essayer par le propriétaire. Relecture par `enterprise-reviewer`.
+
+**Résultat.** À remplir par la sous-session.

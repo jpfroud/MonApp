@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { openBoardHistory, openBoardSearch, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
+import { armTool, openBoardHistory, openBoardSearch, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -467,7 +467,7 @@ test('starting a round never takes the text someone is typing', async ({ browser
     await expect(bar(page)).toHaveCount(0);
 
     // Texte mis en forme : le mode privé suspend la mise en forme, le brouillon reste à copier.
-    await page.keyboard.press('n');
+    await armTool(page, 'n');
     await page.mouse.click(960, 560);
     await page.keyboard.type('Un mot ');
     await page.keyboard.press('Control+b');

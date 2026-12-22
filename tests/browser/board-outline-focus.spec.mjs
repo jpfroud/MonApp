@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { contextCommand, createBoardByApi, grantByApi, openBoardMenu, openBoardSearch, presentationOutlinePanel, registerByApi, showObjectProperties } from './support.mjs';
+import { contextCommand, createBoardByApi, expectBoardFocused, grantByApi, openBoardMenu, openBoardSearch, presentationOutlinePanel, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const plan = page => page.getByRole('complementary', { name: 'Rechercher', exact: true });
@@ -282,7 +282,7 @@ test('compact search returns to the targeted canvas and remembers filters when t
   await expect(plan(page).locator('.outline-list > li')).toHaveCount(1);
 
   await boardSearch(page).press('Enter');
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   await expect(plan(page)).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
   await expect(tools(page)).toBeVisible();
