@@ -96,7 +96,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
       await route.continue();
     });
     await canvas.press('Shift+F10');
-    const imageCommand = editor.getByRole('menuitem', { name: 'Image PNG', exact: true });
+    const imageCommand = await contextCommand(editor.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Image PNG');
     await imageCommand.click();
     const [started] = await Promise.all([
       editor.waitForRequest(request => isSvgModule(new URL(request.url()))),

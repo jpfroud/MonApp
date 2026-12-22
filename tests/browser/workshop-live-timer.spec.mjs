@@ -199,3 +199,53 @@ test('adding one minute updates a reader without ringing at the original deadlin
     await context.close();
   }
 });
+
+test('chacun règle le son de fin sur son appareil, sans interroger ni commander le minuteur', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+  try {
+    const reader = await context.newPage();
+    for (const view of [page, reader]) await view.addInitScript(() => {
+      window.tones = 0;
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (...args) { window.tones += 1; return start.apply(this, args); };
+    });
+    const [, email] = await Promise.all([registerByApi(page, 'Inès Animation'), registerByApi(reader, 'Malo Participant')]);
+    const boardId = await createBoardByApi(page, 'Fin sonore');
+    await grantByApi(page, boardId, email, 'editor');
+    const wire = observeWorkshop(reader, boardId);
+    await Promise.all([page, reader].map(view => view.goto(`/?board=${boardId}`)));
+    for (const view of [page, reader]) await expect(view.locator('#connection-status')).toContainText('En direct');
+
+    await openFacilitation(page, 'Minuteur');
+    await expect(workshop(page).getByRole('textbox', { name: 'Minutes', exact: true })).toBeFocused();
+    await workshop(page).getByLabel('Son de fin').selectOption({ label: 'Marimba' });
+    await expect.poll(() => page.evaluate(() => window.tones)).toBe(4);
+    await setTimerDuration(workshop(page), 7201);
+    await expect(button(workshop(page), 'Démarrer le minuteur')).toBeDisabled();
+    await setTimerDuration(workshop(page), 150);
+    await button(workshop(page), 'Ajouter une minute').click();
+    await expect(workshop(page).getByRole('textbox', { name: 'Minutes', exact: true })).toHaveValue('3');
+    await expect(button(workshop(page), '3 min')).toHaveAttribute('aria-pressed', 'true');
+    await button(workshop(page), 'Démarrer le minuteur').click();
+
+    await button(reader, 'Régler le minuteur').click();
+    await expect(button(workshop(reader), 'Arrêter le minuteur')).toHaveCount(0);
+    await workshop(reader).getByLabel('Son de fin').selectOption({ label: 'Aucun' });
+    await expect(button(workshop(reader), 'Écouter le son')).toBeDisabled();
+    await reader.keyboard.press('Escape');
+    await expect(workshop(reader)).toHaveCount(0);
+    await expect(button(reader, 'Régler le minuteur')).toBeFocused();
+
+    const short = await page.request.post(`/api/boards/${boardId}/workshop`, { data: { action: 'timer-start', durationSeconds: 2 } });
+    expect(short.status()).toBe(200);
+    for (const view of [page, reader]) await expect(finished(view)).toHaveText('Minuteur de l’atelier terminé');
+    await expect.poll(() => page.evaluate(() => window.tones)).toBe(8);
+    expect(await reader.evaluate(() => window.tones)).toBe(0);
+    await button(reader, 'Masquer le minuteur').click();
+    await expect(timer(reader)).toHaveCount(0);
+    await expect(timer(page)).toBeVisible();
+    expect(wire.requests).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});

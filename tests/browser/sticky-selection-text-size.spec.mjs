@@ -42,7 +42,6 @@ async function openSelection(page) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect.poll(() => view).toMatchObject(startView);
   const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
-  await button(plan, 'Fermer le volet').click();
   await expect(plan).toHaveCount(0);
 
   const before = await scene();

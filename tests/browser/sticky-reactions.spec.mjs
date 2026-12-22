@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const label = 'Réactions du post-it';
 
@@ -28,7 +28,7 @@ async function openNoteReactions(page, boardId, entry = 'menu') {
   } else {
     await canvas.click({ button: 'right', position });
     const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-    await menu.getByRole('menuitem', { name: label, exact: true }).click();
+    await chooseContextCommand(menu, label);
   }
   return page.getByRole('dialog', { name: label, exact: true });
 }

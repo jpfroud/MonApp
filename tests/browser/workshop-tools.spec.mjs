@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, chooseContextCommand, grantByApi, openCommandPalette, openFacilitation, registerByApi } from './support.mjs';
+import { armTool, chooseContextCommand, grantByApi, openBoardSearch, openCommandPalette, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
+const drawBar = view => view.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
 const limits = form => form.getByRole('switch', { name: 'Limiter les outils', exact: true });
 const check = (where, name) => where.getByRole('checkbox', { name, exact: true });
 const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAScARwcAAAAASUVORK5CYII=';
@@ -29,22 +30,25 @@ test('D toggles the member pen with canvas focus and honors the active workshop'
     await open(editor, board.id);
     const canvas = editor.getByTestId('board-canvas');
     const pen = button(editor, 'Dessiner (P)');
+    // La barre de dessin remplace les outils du tableau tant que le crayon est armé.
+    const ink = button(drawBar(editor), 'Crayon');
     const selection = button(editor, 'Sélection (V)');
     await canvas.press('d');
-    await expect(pen).toHaveAttribute('aria-pressed', 'true');
+    await expect(ink).toHaveAttribute('aria-pressed', 'true');
     await canvas.press('d');
     await expect(selection).toHaveAttribute('aria-pressed', 'true');
     await canvas.press('p');
-    await expect(pen).toHaveAttribute('aria-pressed', 'true');
+    await expect(ink).toHaveAttribute('aria-pressed', 'true');
     await canvas.press('Alt+KeyD');
-    await expect(pen).toHaveAttribute('aria-pressed', 'true');
+    await expect(ink).toHaveAttribute('aria-pressed', 'true');
     await canvas.press('d');
     await canvas.press('Control+Alt+KeyT');
     const composer = editor.getByTestId('canvas-text-editor');
     await expect(composer).toBeFocused();
     await composer.press('d');
     await expect(composer).toHaveValue('d');
-    await expect(pen).toHaveAttribute('aria-pressed', 'false');
+    await expect(ink).toHaveCount(0);
+    await expect(pen).toBeVisible();
     await composer.press('Control+Enter');
     const scene = async () => (await page.request.get(path)).json();
     await expect.poll(async () => (await scene()).objects[0]?.text).toBe('d');
@@ -68,7 +72,7 @@ test('the command palette stays clickable with the board outline open', async ({
   ] } });
   expect(imported.status()).toBe(201);
   await open(page, (await imported.json()).board.id);
-  await expect(page.getByRole('complementary', { name: 'Rechercher', exact: true })).toBeVisible();
+  await openBoardSearch(page);
   await openCommandPalette(page);
   await expect(page.getByRole('dialog', { name: 'Actions', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -108,7 +112,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     const canvas = editor.getByTestId('board-canvas');
     await canvas.focus();
     await editor.keyboard.press('p');
-    await expect(button(editor, 'Dessiner (P)')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(drawBar(editor), 'Crayon')).toHaveAttribute('aria-pressed', 'true');
     const bounds = await canvas.boundingBox();
     const start = { x: bounds.x + bounds.width * .72, y: bounds.y + bounds.height * .45 };
     await editor.mouse.move(start.x, start.y);
@@ -123,7 +127,12 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await canvas.focus();
     await editor.keyboard.press('p');
     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
-    await expect(button(editor, 'Gomme (E)')).toBeVisible();
+    await editor.keyboard.press('e');
+    await expect(button(drawBar(editor), 'Gomme')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(drawBar(editor), 'Crayon')).toHaveCount(0);
+    await expect(button(drawBar(editor), 'Surligneur')).toHaveCount(0);
+    await editor.keyboard.press('Escape');
+    await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
     await openCommandPalette(editor);
     const palette = editor.getByRole('dialog', { name: 'Actions', exact: true });
     await expect(button(palette, 'Gomme')).toBeVisible();
@@ -260,6 +269,7 @@ test('the menu and shortcut duplicate an existing shape while its creation tool 
     const { board } = await imported.json();
     const path = `/api/boards/${board.id}`;
     await grantByApi(page, board.id, email, 'editor');
+    expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
     await Promise.all([open(page, board.id), open(editor, board.id)]);
     const scene = async () => (await page.request.get(path)).json();
     const readFormats = async () => {
@@ -634,7 +644,14 @@ for (const [scenario, shapesGrouped, textPlacement] of [
     await editor.bringToFront();
     if (selectAll) await canvas.press('Control+a');
     else await canvas.click({ position: await positionAt(rectangle.x + rectangle.w / 2, rectangle.y + rectangle.h / 2) });
-    await expect(selectionCount(sources.length)).toBeVisible();
+    // Le nombre d’objets se lit dans les propriétés, demandées depuis le menu de la sélection.
+    const expectSelected = async count => {
+      await canvas.press('Shift+F10');
+      await selectionCommand(editor, 'Propriétés');
+      await expect(selectionCount(count)).toBeVisible();
+    };
+    await expectSelected(sources.length);
+    await canvas.focus();
     await editor.keyboard.press(shapesGrouped ? 'Control+d' : 'Meta+d');
     const copied = await expectCopies();
     await expect.poll(copyPainted).toBe(true);
@@ -655,7 +672,7 @@ for (const [scenario, shapesGrouped, textPlacement] of [
       expect(await copyPainted()).toBe(false);
       // Selecting while the redo is committed but still invisible must select only the displayed sources.
       await canvas.press('Control+a');
-      await expect(selectionCount(sources.length)).toBeVisible();
+      await expectSelected(sources.length);
       holdRedoProjection = false;
       for (const deliver of heldRedo.splice(0)) deliver();
       await expect.poll(copyPainted).toBe(true);
@@ -666,12 +683,13 @@ for (const [scenario, shapesGrouped, textPlacement] of [
       expect(preparation.status()).toBe(200);
       expect(preparation.request().postDataJSON().preparePaste.sort()).toEqual(ids(sources));
       await canvas.press('Control+a');
-      await expect(selectionCount(sources.length * 2)).toBeVisible();
+      await expectSelected(sources.length * 2);
     } else await expect.poll(copyPainted).toBe(true);
     await canvas.click({ button: 'right', position: await positionAt(cloneOnly.x, cloneOnly.y) });
     const expectedSources = selectAll ? [...sources, ...restored] : restored;
+    await selectionCommand(editor, 'Propriétés');
     await expect(selectionCount(expectedSources.length)).toBeVisible();
-    const menu = editor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    await canvas.press('Shift+F10');
     await selectionCommand(editor, 'Dupliquer');
     await expect.poll(async () => (await scene()).objects.length).toBe(sources.length * (selectAll ? 4 : 3));
     expect(copiesRequested).toHaveLength(3);
@@ -704,7 +722,9 @@ for (const privateRound of [false, true]) test(privateRound
       await route.fulfill({ response });
     });
     await right(-25, 115);
-    await selectionCommand(editor, 'Convertir en paragraphe');
+    await editor.keyboard.press('Escape');
+    await button(editor, 'Changer de type').click();
+    await editor.getByRole('menuitem', { name: 'Paragraphe', exact: true }).click();
     await expect.poll(() => statuses).toEqual([201, privateRound ? 409 : 200]);
     const converted = await scene();
     expect(converted.revision).toBe(before.revision + 1);

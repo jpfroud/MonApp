@@ -4,6 +4,8 @@
 # JOBS : nombre de fichiers simultanés (4). PORT_BASE : premier port (4400). Les journaux restent dans .local/logs/browser.
 cd "$(dirname "$0")/../.." || exit 1
 [ -d /opt/node24/bin ] && export PATH="/opt/node24/bin:$PATH"
+# Certificats jetables : sans eux, les parcours visiteurs, TLS et OIDC se déclarent ignorés.
+if [ -z "${MONAPP_OIDC_BROWSER_CERTS:-}" ]; then certificates=$(scripts/agent/tls-certs.sh) || exit 1; eval "$certificates"; fi
 export results=.local/logs/browser base=${PORT_BASE:-4400}
 mkdir -p "$results"
 if [ $# -eq 0 ]; then set -- $(ls tests/browser/*.spec.mjs | xargs -n1 basename -s .spec.mjs); fi

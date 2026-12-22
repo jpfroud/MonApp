@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openBoardSearch, openFacilitation } from './support.mjs';
+import { openBoardHistory, openBoardSearch, openFacilitation } from './support.mjs';
 
 async function json(request, status = 200) {
   const response = await request;
@@ -113,8 +113,7 @@ test('private workshop retains a committed draft after a lost reply and publishe
 
     await openBoardSearch(editor);
     await expect(editor.locator('.outline-list').getByText(note, { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Autres vues', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Historique', exact: true }).click();
+    await openBoardHistory(page);
     await expect(page.locator('.history-list').getByText(/Participant anonyme/)).toBeVisible();
   } finally {
     await editorContext.close();

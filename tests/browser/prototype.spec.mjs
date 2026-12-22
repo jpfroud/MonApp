@@ -49,6 +49,7 @@ test('a board owner authors a prototype link and readers navigate without changi
 
     await page.goto(linkedObject);
     await expect(page.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(page);
     const target = page.getByRole('combobox', { name: 'Écran cible du prototype', exact: true });
     await expect(target).toHaveValue('');
     await expect(target.locator('option').filter({ hasText: last.text })).toHaveAttribute('value', last.id);
@@ -150,6 +151,7 @@ test('a reader can toggle an authored checkbox in place using keyboard, click an
 
     const label = 'Activer les notifications';
     const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+    await showObjectProperties(page);
     await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(control.text);
     await page.getByTestId('board-canvas').press('Enter');
     const text = page.getByRole('textbox', { name: 'Texte de l’objet', exact: true });

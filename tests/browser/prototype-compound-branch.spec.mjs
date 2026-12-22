@@ -99,6 +99,7 @@ test('an author saves both cases once and each reader plays the four combination
     const setup = await seed(page);
     for (const email of [readerEmail, otherEmail]) await grantByApi(page, setup.id, email, 'viewer');
     await openBoard(page, setup.id, '#object=' + setup.source.id);
+  await showObjectProperties(page);
     const group = inspector(page);
     await showObjectProperties(page);
     await expect(group).toBeVisible();
@@ -220,6 +221,7 @@ test('clipboard copies remap both cases, retry after a lost confirmation, and de
   expect(copied(setup.delivery)).toMatchObject({ prototypeControl: 'checkbox', frameParentId: copied(setup.second).id });
 
   await openBoard(page, setup.id, '#object=' + setup.source.id);
+  await showObjectProperties(page);
   await expect(inspector(page)).toBeVisible();
   const partial = await clipboardEvent(canvas, 'copy');
   expect(partial.handled).toBe(true);

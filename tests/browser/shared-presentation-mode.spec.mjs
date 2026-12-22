@@ -47,7 +47,7 @@ test('the audience can edit or leave a live canvas interlude before the new host
       await expect(button(view, 'Revenir aux zones')).toHaveCount(0);
       await expect(button(view, 'Passer la main')).toHaveCount(0);
     }
-    await expect(button(viewer, 'Post-it (N)')).toBeDisabled();
+    await expect(button(viewer, 'Post-it (N)')).toHaveCount(0);
     await armTool(editor, 'n');
     await editor.getByTestId('board-canvas').click({ position: { x: 350, y: 230 } });
     const note = editor.getByTestId('canvas-text-editor');

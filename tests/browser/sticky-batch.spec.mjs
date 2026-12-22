@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi as registerApiOnly, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, registerByApi as registerApiOnly } from './support.mjs';
 
 const batchLabel = 'Ajouter des notes en série';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const trigger = page => button(page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), batchLabel);
+const more = page => button(page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Plus d’outils');
+const toolMenu = page => page.getByRole('group', { name: 'Plus d’outils', exact: true });
+async function openBatch(page, input = 'click') {
+  if (input === 'press') { await more(page).press('Enter'); await toolMenu(page).getByRole('button', { name: /^Post-it en série/u }).press('Enter'); }
+  else { await more(page)[input](); await toolMenu(page).getByRole('button', { name: /^Post-it en série/u })[input](); }
+}
 const dialogOf = page => page.getByRole('dialog', { name: batchLabel, exact: true });
 const editorOf = dialog => dialog.getByRole('textbox', { name: 'Une idée par ligne', exact: true });
 const submit = dialog => button(dialog, 'Créer les notes');
@@ -88,12 +93,12 @@ test('an editor previews notes before creating one atomic batch and a reader rec
     const before = await snapshot(editor, board.id);
     expect(before.board.role).toBe('editor');
     expect((await snapshot(reader, board.id)).board.role).toBe('viewer');
-    await expect(trigger(reader)).toHaveCount(0);
+    await expect(more(reader)).toHaveCount(0);
     const readerPalette = await searchPalette(reader);
     await expect(button(readerPalette, batchLabel)).toHaveCount(0);
     await button(readerPalette, 'Fermer').press('Enter');
 
-    await trigger(editor).press('Enter');
+    await openBatch(editor, 'press');
     const dialog = dialogOf(editor);
     const input = editorOf(dialog);
     const wrong = `Courte idée\n${'x'.repeat(601)}`;
@@ -114,7 +119,7 @@ test('an editor previews notes before creating one atomic batch and a reader rec
     expect(readerWire.committed).toEqual([]);
     expect(await snapshot(reader, board.id)).toMatchObject({ revision: before.revision, objects: before.objects });
     await button(dialog, 'Annuler').press('Enter');
-    await expect(trigger(editor)).toBeFocused();
+    await expect(more(editor)).toBeFocused();
 
     const palette = await searchPalette(editor);
     await button(palette, batchLabel).press('Enter');
@@ -124,7 +129,7 @@ test('an editor previews notes before creating one atomic batch and a reader rec
     expect(editorWire.writes).toHaveLength(0);
     await submit(dialog).press('Enter');
     await expect(dialog).toHaveCount(0);
-    await expect(trigger(editor)).toBeFocused();
+    await expect(more(editor)).toBeFocused();
     await expect.poll(() => readerWire.committed.length).toBe(1);
     const first = await snapshot(reader, board.id);
     expect(first.revision).toBe(before.revision + notes.length);
@@ -225,7 +230,7 @@ test('the form keeps its draft after a refusal and a committed retry replays aft
   });
 
   await openBoard(page, id);
-  await trigger(page).click();
+  await openBatch(page);
   const dialog = dialogOf(page);
   await editorOf(dialog).fill(draft);
   await submit(dialog).click();
@@ -272,7 +277,7 @@ test('spreadsheet cells keep their original grid slots and literal text in one d
     const before = await snapshot(page, id);
     expect(before.objects).toEqual([]);
 
-    await trigger(page).press('Enter');
+    await openBatch(page, 'press');
     const dialog = dialogOf(page);
     const format = dialog.getByRole('combobox', { name: 'Format des données', exact: true });
     const sheet = dialog.getByRole('textbox', { name: 'Cellules du tableur', exact: true });
@@ -347,7 +352,7 @@ test('spreadsheet cells keep their original grid slots and literal text in one d
     await expect(statusOf(page)).toContainText('En direct');
     expect(await snapshot(page, id)).toMatchObject({ revision: after.revision, objects: after.objects });
     expect(editorWire.writes).toHaveLength(1);
-    await trigger(page).press('Enter');
+    await openBatch(page, 'press');
     await expect(format).toHaveValue('lines');
   } finally { await readerContext.close(); }
 });

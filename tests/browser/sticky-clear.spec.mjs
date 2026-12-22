@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardHistory, openBoardSearch, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 
@@ -79,6 +79,7 @@ test('le clic droit vide le groupe, puis une seule annulation restitue les deux 
     expect(await archive()).toEqual(before);
 
     const { canvas, position } = await open(page, board);
+    await showObjectProperties(page);
     await canvas.click({ button: 'right', position });
     await expect(menu(page)).toBeVisible();
     await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
@@ -170,6 +171,7 @@ test('un changement puis son annulation pendant l’appui sur le menu invalident
     const { canvas } = await open(page, board);
     await page.bringToFront();
     await canvas.press('Control+a');
+    await showObjectProperties(page);
     await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
     await openBoardHistory(page);
     const activity = delta => page.getByRole('heading', { name: 'Activité · Révision ' + (before.revision + delta), exact: true });
@@ -222,6 +224,7 @@ for (const mode of ['sélection mixte', 'serveur antérieur']) {
     const { canvas } = await open(page, board);
     if (legacy) expect(capabilityRemoved).toBe(true);
     await canvas.press('Control+a');
+    await showObjectProperties(page);
     const count = page.getByText('2 objets', { exact: true });
     await expect(count).toBeVisible();
     await canvas.press('Shift+F10');

@@ -45,12 +45,15 @@ export default function ColorPanel({ value, transparent, automatic, disabled, ch
   const [managed, setManaged] = useState<string>();
   const [editing, setEditing] = useState<{ color?: string }>();
   const add = useRef<HTMLButtonElement>(null);
+  const modify = useRef<HTMLButtonElement>(null);
   const kept = managed && colors.includes(managed) ? managed : undefined;
   const full = colors.length >= personalColorLimit;
 
   function closeEditor() {
+    // Le focus revient à la commande qui a ouvert la saisie.
+    const origin = editing?.color ? modify : add;
     setEditing(undefined);
-    requestAnimationFrame(() => add.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => (origin.current ?? add.current)?.focus({ preventScroll: true }));
   }
 
   if (editing) {
@@ -63,8 +66,10 @@ export default function ColorPanel({ value, transparent, automatic, disabled, ch
         if (color) {
           if (next === color) { closeEditor(); return; }
           void save(colors.map(entry => entry === color ? next : entry)).then(saved => {
-            if (!saved || !current()) return;
+            if (!saved) return;
             setManaged(next);
+            // La saisie a continué : elle porte désormais sur la couleur enregistrée.
+            if (!current()) { setEditing(open => open?.color === color ? { color: next } : open); return; }
             closeEditor();
           });
           return;
@@ -102,7 +107,7 @@ export default function ColorPanel({ value, transparent, automatic, disabled, ch
       </div>}
       {managing && kept && <div className="color-panel__manage">
         <span>{kept}</span>
-        <button type="button" aria-label={`Modifier la couleur ${kept}`} disabled={disabled || busy} onClick={() => setEditing({ color: kept })}>
+        <button ref={modify} type="button" aria-label={`Modifier la couleur ${kept}`} disabled={disabled || busy} onClick={() => setEditing({ color: kept })}>
           <Pencil size={14} aria-hidden="true"/>Modifier</button>
         <button type="button" aria-label={`Retirer la couleur ${kept}`} disabled={disabled || busy} onClick={() => {
           void save(colors.filter(color => color !== kept)).then(saved => {

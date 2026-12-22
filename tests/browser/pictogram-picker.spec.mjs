@@ -3,12 +3,16 @@ import { armTool, createBoardByApi, grantByApi, registerByApi, showObjectPropert
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const palette = page => page.getByRole('group', { name: 'Pictogrammes', exact: true });
-const colors = page => page.getByRole('group', { name: 'Couleur du pictogramme' });
+const colors = page => button(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true }), 'Couleur du pictogramme');
+async function recolor(page, name, input = 'click') {
+  if (await colors(page).getAttribute('aria-expanded') !== 'true') await colors(page)[input]();
+  await button(page, 'Appliquer la couleur ' + name)[input]();
+}
+const expectColor = (page, name) => expect(colors(page)).toHaveAccessibleDescription(`Couleur actuelle ${name.toLowerCase()}.`);
 const search = page => page.getByRole('searchbox', { name: 'Rechercher un pictogramme' });
 const canvas = page => page.getByTestId('board-canvas');
 const view = { x: 120, y: -70, zoom: 1.5 };
 const color = (where, name) => button(where, 'Couleur ' + name);
-const item = page => page.getByRole('menuitem', { name: 'Pictogrammes', exact: true });
 
 async function join(page, id) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -26,7 +30,9 @@ async function open(page) {
 }
 async function show(page) {
   await button(page, 'Icônes').click();
-  await expect(search(page)).toBeFocused();
+  await expect(search(page)).toBeVisible();
+  // Le panneau s’ouvre sans quitter la sélection : le focus va au champ quand on le demande.
+  await search(page).focus();
   await expect(button(palette(page), 'Ampoule')).toBeVisible();
 }
 async function drag(page, label, drop) {
@@ -34,15 +40,17 @@ async function drag(page, label, drop) {
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(drop.x, drop.y, { steps: 6 });
-  await expect(page.locator('.pictogram-preview')).toBeVisible();
+  await expect(page.locator('.placement-preview')).toBeVisible();
 }
 
 test('recherche, clavier, clic et annulations successives de la couleur', async ({ page }) => {
   const { scene } = await open(page);
   await show(page);
-  await button(palette(page), 'Page suivante').click();
-  await expect(button(palette(page), 'Ampoule')).toHaveCount(0);
-  await button(palette(page), 'Page précédente').click();
+  // Le panneau défile au lieu de tourner des pages.
+  const choices = palette(page).locator('.icons-panel__grid button');
+  await choices.last().scrollIntoViewIfNeeded();
+  await expect(button(palette(page), 'Ampoule')).not.toBeInViewport();
+  await button(palette(page), 'Ampoule').scrollIntoViewIfNeeded();
   await expect(button(palette(page), 'Ampoule')).toBeVisible();
   await search(page).fill('zzzzzz');
   await expect(palette(page)).toContainText('Aucun pictogramme');
@@ -60,8 +68,8 @@ test('recherche, clavier, clic et annulations successives de la couleur', async 
   const original = (await scene()).objects[0];
   const url = async () => (await scene()).objects[0].url;
   const choose = async name => {
-    await color(colors(page), name).click();
-    await expect(color(colors(page), name)).toHaveAttribute('aria-pressed', 'true');
+    await recolor(page, name);
+    await expectColor(page, name);
     return await url();
   };
   const blue = await choose('Bleu');
@@ -77,7 +85,7 @@ test('recherche, clavier, clic et annulations successives de la couleur', async 
   await page.reload();
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await canvas(page).click();
-  await expect(color(colors(page), 'Corail')).toHaveAttribute('aria-pressed', 'true');
+  await expectColor(page, 'Corail');
   await expect.poll(async () => (await scene()).objects).toEqual([{ ...original, url: red }]);
 });
 
@@ -97,7 +105,7 @@ test('déposer un pictogramme en couleur sur un tableau à 150 % ou abandonner a
   await color(palette(page), 'Violet').click();
   await drag(page, 'Cœur', drop);
   await expect(async () => {
-    const rect = await page.locator('.pictogram-preview').boundingBox();
+    const rect = await page.locator('.placement-preview').boundingBox();
     expect(rect.width).toBeCloseTo(108, 0);
     expect(rect.height).toBeCloseTo(108, 0);
     expect(Math.abs(rect.x + 54 - drop.x)).toBeLessThan(1);
@@ -105,7 +113,7 @@ test('déposer un pictogramme en couleur sur un tableau à 150 % ou abandonner a
   }).toPass({ timeout: 5000 });
   await page.mouse.up();
   await expect(palette(page)).toHaveCount(0);
-  await expect(color(colors(page), 'Violet')).toHaveAttribute('aria-pressed', 'true');
+  await expectColor(page, '#7742c8');
   const { objects } = await scene();
   expect(objects).toMatchObject([{ type: 'image', imageAlt: 'Cœur' }]);
   expect(objects[0].x).toBeCloseTo(view.x + (drop.x - bounds.x - bounds.width / 2) / view.zoom - 36, 0);
@@ -118,13 +126,14 @@ test('changer la couleur, déplacer et annuler les deux actions dans le bon ordr
   const field = page.getByRole('searchbox', { name: 'Rechercher une action' });
   await field.fill('Icônes');
   await field.press('Enter');
-  await expect(search(page)).toBeFocused();
+  await expect(search(page)).toBeVisible();
+  await expect(page.locator(':focus')).toHaveCount(1);
   await button(palette(page), 'Ampoule').click();
   await expect(colors(page)).toBeVisible();
   const original = (await scene()).objects[0];
   const object = async () => (await scene()).objects[0];
-  await color(colors(page), 'Bleu').click();
-  await expect(color(colors(page), 'Bleu')).toHaveAttribute('aria-pressed', 'true');
+  await recolor(page, 'Bleu');
+  await expectColor(page, 'Bleu');
   const blue = await object();
   expect(blue.url).not.toBe(original.url);
   const box = await canvas(page).boundingBox();
@@ -153,10 +162,10 @@ test('une nouvelle couleur distante est préservée et le retrait des droits ann
     await expect(colors(page)).toBeVisible();
     await join(other, id);
     await canvas(other).click();
-    await color(colors(other), 'Bleu').click();
-    await expect(color(colors(page), 'Bleu')).toHaveAttribute('aria-pressed', 'true');
-    await color(colors(page), 'Corail').click();
-    await expect(color(colors(other), 'Corail')).toHaveAttribute('aria-pressed', 'true');
+    await recolor(other, 'Bleu');
+    await expectColor(page, 'Bleu');
+    await recolor(page, 'Corail');
+    await expectColor(other, 'Corail');
     const before = await scene();
     await button(other, 'Annuler (Ctrl+Z)').click();
     await expect(other.getByText('L’image ou son cadrage a changé.', { exact: false }).first()).toBeVisible();
@@ -189,9 +198,9 @@ test('sur téléphone le choix reste visible et un toucher ajoute une seule icô
     await button(palette(page), 'Ampoule').tap();
     await expect(palette(page)).toHaveCount(0);
     await expect.poll(async () => (await scene()).objects).toMatchObject([{ type: 'image', imageAlt: 'Ampoule', x: 84, y: -106 }]);
-    await expect(color(colors(page), 'Sarcelle')).toHaveAttribute('aria-pressed', 'true');
-    await color(colors(page), 'Violet').tap();
-    await expect(color(colors(page), 'Violet')).toHaveAttribute('aria-pressed', 'true');
+    await expectColor(page, '#087b74');
+    await recolor(page, 'Violet', 'tap');
+    await expectColor(page, 'Violet');
     await page.screenshot({ path: test.info().outputPath('icones-mobile-couleur.png') });
   } finally { await context.close(); }
 });
@@ -208,11 +217,12 @@ test('un bouton déjà enfoncé ne remplace pas la couleur choisie entre-temps p
     await expect(colors(page)).toBeVisible();
     await join(other, id);
     await canvas(other).click();
-    const coral = await color(colors(page), 'Corail').boundingBox();
+    await colors(page).click();
+    const coral = await button(page, 'Appliquer la couleur Corail').boundingBox();
     await page.mouse.move(coral.x + coral.width / 2, coral.y + coral.height / 2);
     await page.mouse.down();
-    await color(colors(other), 'Bleu').click();
-    await expect(color(colors(page), 'Bleu')).toHaveAttribute('aria-pressed', 'true');
+    await recolor(other, 'Bleu');
+    await expectColor(page, 'Bleu');
     const before = await scene();
     await page.mouse.up();
     // A second persisted operation fences any incorrectly sent color update.
@@ -257,16 +267,14 @@ test('confirmer une couleur personnalisée écrit une seule fois et remplacer l�
   await button(palette(page), 'Ampoule').click();
   await expect(colors(page)).toBeVisible();
   const before = await scene();
-  const picker = colors(page).getByLabel('Couleur personnalisée du pictogramme');
-  await picker.evaluate(input => {
-    for (const value of ['#eeaffe', '#ed7e16', '#219512']) {
-      input.value = value;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  await colors(page).click();
+  await button(page, 'Couleur personnalisée').click();
+  const picker = page.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+  for (const value of ['#eeaffe', '#ed7e16', '#219512']) await picker.fill(value);
+  expect((await scene()).revision).toBe(before.revision);
+  await button(page, 'Ajouter').click();
   await expect.poll(async () => (await scene()).objects[0].url).not.toBe(before.objects[0].url);
-  await expect(picker).toHaveValue('#219512');
+  await expectColor(page, '#219512');
   expect((await scene()).revision).toBe(before.revision + 1);
   const properties = await showObjectProperties(page);
   const chooser = page.waitForEvent('filechooser');
@@ -291,8 +299,8 @@ test('une seule zone parente reste proposé après recoloration du pictogramme',
   const properties = await showObjectProperties(page);
   const parent = button(properties, 'Modifier la zone parente');
   for (const name of ['Violet', 'Sarcelle']) {
-    await color(colors(page), name).click();
-    await expect(color(colors(page), name)).toHaveAttribute('aria-pressed', 'true');
+    await recolor(page, name);
+    await expectColor(page, name);
     await expect(parent).toHaveCount(1, { timeout: 2500 });
   }
   await parent.click();

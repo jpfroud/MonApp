@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { openBoardSearch, register, share, showBoardOptionsGroup } from './support.mjs';
+import { openBoardSearch, register, share, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 test('sticky tags are searchable, reusable and protected from stale concurrent edits', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -36,7 +36,7 @@ test('sticky tags are searchable, reusable and protected from stale concurrent e
     const openNote = async view => {
       await openBoardSearch(view);
       await view.locator('.outline-list').getByRole('button', { name: /^Évaluer les hypothèses/ }).click();
-      await view.getByText('Étiquettes, liens et actions', { exact: true }).click();
+      await showObjectProperties(view, 'Étiquettes, liens et actions');
       return view.getByRole('region', { name: 'Étiquettes de la note' });
     };
     const tags = await openNote(page);

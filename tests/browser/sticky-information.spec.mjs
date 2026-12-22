@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { contextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const label = 'Informations du post-it';
+const command = 'Auteur et modifications';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const live = page => expect(page.locator('#connection-status')).toContainText('En direct');
 
@@ -32,7 +33,7 @@ test('a reader inspects one post-it, sees only its confirmed attribution, and re
 
     async function openInfo() {
       await canvas.press('Shift+F10');
-      await reader.getByRole('menuitem', { name: label, exact: true }).press('Enter');
+      await (await contextCommand(reader.getByRole('menu', { name: 'Actions de la sélection', exact: true }), command)).press('Enter');
       await expect(dialog).toBeVisible();
     }
 
@@ -94,7 +95,7 @@ test('native text and shape information is targeted, refreshed and closed for re
     const dialog = reader.getByRole('dialog', { name: label, exact: true });
     async function inspect() {
       await canvas.press('Shift+F10');
-      await reader.getByRole('menuitem', { name: label, exact: true }).press('Enter');
+      await (await contextCommand(reader.getByRole('menu', { name: 'Actions de la sélection', exact: true }), command)).press('Enter');
       await expect(dialog).toBeVisible();
     }
     await inspect();
@@ -154,10 +155,11 @@ test('native information is absent on a predecessor snapshot while the sticky co
   await canvas.press('Shift+F10');
   await expect(page.getByRole('menu', { name: 'Actions de la sélection' })).toBeVisible();
   expect(removed).toBe(true);
-  await expect(page.getByRole('menuitem', { name: 'Auteur et dimensions', exact: true })).toHaveCount(0);
+  await expect(await contextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Auteur et dimensions')).toHaveCount(0);
+  await expect(await contextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), command)).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.goto(base + sticky.id);
   await live(page);
   await canvas.press('Shift+F10');
-  await expect(page.getByRole('menuitem', { name: label, exact: true })).toBeVisible();
+  await expect(await contextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), command)).toBeVisible();
 });

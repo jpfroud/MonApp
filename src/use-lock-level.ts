@@ -68,8 +68,8 @@ export function useLockLevel({ id, transport, setLocked, report, order, settled 
       change.before ??= mode;
       if (mode === 'ordinary' || mode === 'open' && level === 'member') {
         commands.current.setLocked(mode === 'open');
-        if (level === 'facilitator') again();
-        else finish(mode === 'open' ? 'ordinary' : 'open');
+        // La confirmation relance l’étape ; relue au niveau demandé, elle clôt le changement.
+        again();
         return;
       }
       change.protection = true;
@@ -83,7 +83,8 @@ export function useLockLevel({ id, transport, setLocked, report, order, settled 
     if (transport) advance(transport).catch(failure => {
       if (signal.aborted) return;
       // Entre deux étapes, l’objet peut encore attendre la confirmation de la première.
-      if (stepped) { again(); return; }
+      // Une écriture sans réponse a pu aboutir : relire l’état au lieu de conclure. Un refus du serveur porte un statut.
+      if (stepped || change.protection && !(failure instanceof Error && 'status' in failure)) { again(); return; }
       setWanted(undefined);
       commands.current.report(failure instanceof Error ? failure.message : 'L’état du verrou est indisponible.');
     });

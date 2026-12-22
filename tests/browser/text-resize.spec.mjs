@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 import { rotateShapePoint } from '../../server/shape-rotation.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -50,7 +50,7 @@ async function setup(page, { title = false, multiline = false } = {}) {
   await watchText(page);
   await page.goto(url);
   const surface = page.getByTestId('board-canvas');
-  await expect(button(page, 'Rotation du texte')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })).toBeVisible();
   await expect.poll(async () => (await paint(page))?.size).toBe(title ? 30 : 23);
   return { object, textFormats, archive, url, surface, board };
 }
@@ -118,7 +118,8 @@ test('paragraph sides keep the font and a corner scales the rich preview with ex
 
 test('rotated heading preserves its opposite grip, cancels and stops on loss of edit access', async ({ page, browser, baseURL }) => {
   const { object, textFormats, archive, surface, board, url } = await setup(page, { title: true });
-  await button(page, 'Rotation du texte').click();
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Rotation du texte');
   const angle = page.getByRole('dialog', { name: 'Rotation du texte' }).getByLabel('Angle en degrés');
   await angle.fill('60');
   await angle.press('Enter');
@@ -159,7 +160,7 @@ test('rotated heading preserves its opposite grip, cancels and stops on loss of 
     await grantByApi(page, board.id, email, 'editor');
     await watchText(editor);
     await editor.goto(url);
-    await expect(button(editor, 'Rotation du texte')).toBeVisible();
+    await expect(editor.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })).toBeVisible();
     const toScreen = await project(editor);
     const target = editor.getByTestId('board-canvas');
     await editor.mouse.move(...toScreen(120, 50));
@@ -185,7 +186,7 @@ test('a concurrent resize cancels an active drag and retires an obsolete undo wi
     await grantByApi(page, board.id, email, 'editor');
     await watchText(peer);
     await peer.goto(url);
-    await expect(button(peer, 'Rotation du texte')).toBeVisible();
+    await expect(peer.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })).toBeVisible();
     await expect.poll(async () => (await paint(peer))?.size).toBe(23);
 
     const screen = await project(page);

@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 
@@ -79,6 +79,7 @@ test('linked projections and locations respect short SSO leases and flush on liv
     async function open() {
       await page.goto(address);
       await expect(page.locator('#connection-status')).toContainText('En direct');
+      await showObjectProperties(page);
       await expect(button(page, 'Ouvrir l’original')).toBeVisible();
     }
     const originalButton = button(page, 'Ouvrir l’original');
@@ -148,6 +149,7 @@ async function verifyLinkedTableLease(browser, presentation) {
       endpoint = copiesPath + '/' + id + '?view=table';
       await page.goto('/?board=' + target.id + '#object=' + id);
       await expect(page.locator('#connection-status')).toContainText('En direct');
+      await showObjectProperties(page);
       await page.getByText('Lire la grille synchronisée', { exact: true }).click();
       const cell = page.getByRole('textbox', { name: 'Cellule A2', exact: true });
       const timeline = page.getByRole('region', { name: 'Chronologie des lignes', exact: true });
@@ -162,6 +164,7 @@ async function verifyLinkedTableLease(browser, presentation) {
         await expect(cell).toHaveCount(0, { timeout: 5_500 });
       }
       await expect(button(page, 'Modifier les cellules')).toHaveCount(0);
+      await showObjectProperties(page);
       await expect(button(page, 'Ouvrir l’original')).toBeVisible();
       await expect(page.locator('#connection-status')).toContainText('En direct');
     } finally { hold.resolve(); }
