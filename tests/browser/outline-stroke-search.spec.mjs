@@ -49,9 +49,8 @@ test('stroke filters distinguish visible borders and native object types and upd
     await expect(color('#abcdef')).toHaveCount(0);
     await expect(color('#ff0000')).toHaveAccessibleName('#ff0000, 4 objets');
     // Une bordure transparente ne se voit pas : elle n’est pas un choix.
-    for (const name of await colors.locator('button[aria-pressed]').evaluateAll(all => all.map(item => item.getAttribute('aria-label')))) {
-      expect(name).not.toMatch(/rgba|hsla|Transparent/u);
-    }
+    await expect(colors.getByRole('button', { name: /rgba|hsla|transparent/iu })).toHaveCount(0);
+    await expect(colors.locator('button[aria-pressed]')).toHaveCount(2);
     await color('#ff0000').click();
     await expect(rows).toHaveCount(4);
     await expect(rows.filter({ hasText: hidden.text })).toHaveCount(0);
