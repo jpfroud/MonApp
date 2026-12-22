@@ -24,6 +24,9 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 - **`eraser:16`, Chromium, intermittent** : le test lisait la première vue annoncée, celle du canevas encore vide, déjà à 100 %. La gomme visait 56 px trop bas. Cause et correction transmises au lot 02 (`openAtStartView`).
 - **`touch-editor-qualification:299`, WebKit, vu une fois** : la barre d’outils recompte ses boutons après le redimensionnement, et le test lit leur position une seule fois. Cause d’après le code, pas reproduite ; transmise au lot 04.
 
+- **`zone-title-edit:10` et `:44`, Firefox et WebKit, nouveaux sur `7b23d29d`** : le contrôle de police attendait des guillemets que seul Chromium ajoute. Correction essayée sous les trois moteurs et transmise au lot 04.
+- **`table-independent-duplicate:299`, Firefox, vu une fois** : la trace montre que le test compte les messages envoyés 8 ms après le relâchement, avant que Firefox ne les signale. Correction essayée et transmise au lot 04. 133 autres lignes des parcours comptent ainsi ; seules celles qui échouent sont à reprendre.
+
 `f6971f29` ne change que la documentation : sa passe rejoue le code de `42681b1f`. `eraser:16`, `facilitator-lock-batches:507` et `sticky-tag-manager:7` y passent sous Chromium : ils sont donc intermittents.
 
 **Pour le lot « latence »** (commande refusée ou ignorée tant que la réponse précédente n’est pas traitée) :
