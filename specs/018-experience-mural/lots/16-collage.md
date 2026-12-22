@@ -35,20 +35,20 @@
 
 ## Résultat
 
-Livré le 22 décembre 2026. Tout est en place, sauf les poignées d’une sélection mêlée, en cours ; rien n’est écrit dans les tableaux existants.
+Livré le 22 décembre 2026. Tout est en place ; rien n’est écrit dans les tableaux existants.
 
 | Point | Ce qu’on voit |
 |---|---|
 | Fenêtre de collage | Coller plusieurs lignes ou des cellules ouvre « Options de collage », centrée sur fond assombri, avec un court extrait du texte. Une carte illustrée par forme : tableau (interrupteur « Première ligne comme en-têtes »), post-it, paragraphes, un paragraphe ; avec des colonnes, un post-it par cellule ou par ligne. La croix et Échap ne créent rien et rendent le focus au tableau. À 390 px, les cartes s’empilent. Une annulation retire tout. |
 | « Changer le collage » | Petit bouton sous le coin bas droit de la sélection, dès le collage. Son menu liste les formes possibles et coche celle en place. La nouvelle forme prend la même place et reste sélectionnée ; une annulation rend les mêmes objets, pas des copies. |
-| Poignées de l’ensemble | Quatre poignées aux coins de la sélection, cadre en pointillé collé aux notes, un filet sur chaque objet. Tirer un coin agrandit notes et intervalles dans la même proportion, le coin opposé restant en place. Une note qui dépasse alors de sa zone la quitte. |
+| Poignées de l’ensemble | Quatre poignées aux coins de la sélection, cadre en pointillé collé aux objets, un filet sur chacun. Tirer un coin agrandit objets et intervalles dans la même proportion, le coin opposé restant en place. Vaut pour post-it, formes, textes, images, cartes, grilles, dessins, lignes et groupes. La lettre d’un texte suit, une forme penchée garde son angle. Ce qui dépasse alors de sa zone la quitte. |
 | Espacement à la souris | Un trait bleu au milieu de chaque intervalle. Au survol, double flèche ; en tirant, intervalle rempli de bleu clair et valeur près du pointeur, par pas de 24. Toutes les colonnes, ou toutes les rangées, prennent le même écart. Échap rend l’état de départ, une annulation défait tout. Au doigt et au clavier aussi. |
 | Déplacer par le vide | Tout l’intérieur du cadre d’une sélection la déplace, même entre ses objets et par-dessus une zone. Repères, accrochage, Alt pour copier et Maj pour rester droit valent comme sur un objet. Un clic simple désélectionne, Maj et glisser ajoute à la sélection. Au doigt aussi. |
 | Taille automatique | Une ligne ne dépasse plus un cinquième du plus petit côté de la note : les trois textes de la capture ont la même taille. Un texte long rétrécit comme avant. |
 
 **Effet sur les tableaux existants.** Seul l’affichage des notes en taille « Auto » change : les textes courts rétrécissent. Sur une note de 160 px de côté, « Et de 3 » passe de 53 à 26 px et « Oui » de 73 à 26 ; un texte long y reste à 8. Aucun texte ne grandit. Une taille choisie à la main et un texte déjà réduit pour tenir ne changent pas. Les exports, les miniatures et la vue des visiteurs suivent la même règle. Canevif ne dessine pas un texte de note sous 4 px à l’écran : vue de très loin, une note au texte court paraît donc vide plus tôt qu’avant, sous 25 % de zoom pour un côté de 100 px et sous 15 % pour 160 px.
 
-**Clavier.** Après la barre d’objet, Tab atteint les curseurs « Écart entre les colonnes » et « Écart entre les rangées » : flèches pour un pas de 24, Page précédente et suivante pour cinq, Début pour zéro, Échap pour revenir au tableau. Suppr y supprime la sélection, comme ailleurs. Ctrl+Alt+Maj et plus ou moins agrandit ou réduit les post-it sélectionnés, autour de leur milieu.
+**Clavier.** Après la barre d’objet, Tab atteint les curseurs « Écart entre les colonnes » et « Écart entre les rangées » : flèches pour un pas de 24, Page précédente et suivante pour cinq, Début pour zéro, Échap pour revenir au tableau. Suppr y supprime la sélection, comme ailleurs. Ctrl+Alt+Maj et plus ou moins agrandit ou réduit la sélection, autour de son milieu.
 
 ### Défauts trouvés en route et corrigés
 
@@ -70,11 +70,12 @@ Les relectures indépendantes ont fait corriger, avant livraison :
 ### Écarts et limites
 
 - Mural propose deux cartes de tableau, dynamique et simple. Canevif n’a qu’un type de tableau, donc une carte.
-- Les poignées de l’ensemble ne concernent que les sélections de post-it, jusqu’à 200, hors groupe, zone en grille, note verrouillée ou copie liée. Une sélection qui mêle d’autres objets garde le cadre sans poignées.
-- Hors connexion, les poignées de l’ensemble disparaissent : l’agrandissement est un seul changement, que le serveur doit confirmer. Les flèches et l’espacement continuent.
+- Pas de poignées d’ensemble dès que la sélection contient une zone, un objet verrouillé, une note d’une zone en grille ou une copie liée, ni au-delà de 200 objets.
+- Un dessin ou une ligne choisi seul n’a toujours pas de poignées de taille ; dans une sélection, il suit l’ensemble.
 - Si quelqu’un d’autre change la taille d’une note pendant qu’on agrandit l’ensemble et que ce geste fait aussi changer de zone, sa taille est remplacée sans refus. Sans changement de zone, le serveur refuse.
-- Un geste d’un seul bloc (glisser à la souris, changer de zone, agrandir l’ensemble) sur les mêmes objets attend la réponse du serveur au précédent.
+- Un geste d’un seul bloc (glisser à la souris, changer de zone, agrandir plusieurs post-it libres) sur les mêmes objets attend la réponse du serveur au précédent.
 - Les visiteurs n’ont ni poignées d’ensemble ni traits d’espacement : leur droit porte sur une note à la fois.
+- Une adresse collée reste du texte : la carte de lien est au lot 23, la mise en forme venue de Word au lot 25. `prepareExternalBoardPaste`, dans `src/external-board-paste.ts`, décide seule de ce que devient un collage.
 - « Changer le collage » ne propose pas le tableau, comme sur la capture ; pour y revenir, annuler.
 - Le menu demande la commande serveur `op-batch-paste-change`. Avec un serveur antérieur, le bouton n’apparaît pas.
 
@@ -111,8 +112,10 @@ La vidéo et les captures ne montrent pas ces points, et la documentation publiq
 | Tailles différentes | Admises. Une colonne a la largeur de son objet le plus large, et chacun y garde sa place | Refuser | Une note agrandie ne doit pas retirer le réglage |
 | Objets sans espacement | Verrouillé, groupé, zone, membre d’une zone en grille, ligne, carte mentale, forme tournée : aucun trait dès qu’un seul est sélectionné | Ignorer ces objets et espacer les autres | Un geste partiel surprendrait ; un objet verrouillé ne bouge jamais |
 | Objets minuscules | Pas de trait sous 28 px à l’écran | Toujours montrer | À cette échelle, la prise couvrirait la note que l’on veut saisir |
-| Changement de zone | Une note écartée ou agrandie hors de sa zone la quitte, et entre dans celle qui l’entoure, comme quand on la glisse | Garder le rattachement | Même règle partout. `resizeMembers` dans `src/frame-layout.ts` |
+| Changement de zone | Une note écartée ou agrandie hors de sa zone la quitte, et entre dans celle qui l’entoure, comme quand on la glisse | Garder le rattachement | Même règle partout. `placedMembers` dans `src/frame-layout.ts` |
 | Échelle de l’ensemble | Notes et intervalles changent dans la même proportion, coin opposé fixe, une note entre 16 et 1 000 000 unités. Une taille de texte choisie ne change pas | Ancien geste : même ajout à chaque note, intervalles fixes ; étirer sans garder les proportions | Mural : « they stay in proportion ». `scaledSelection` dans `src/selection-scale.ts` |
+| Sélection mêlée | Tout ce qui a une taille s’agrandit ensemble, dessins et lignes compris. Une liaison attachée aux deux bouts suit ses objets. Chaque objet garde sa propre opération | Un seul bloc, refusé en entier au premier conflit ; poignées pour les post-it seulement | Marche hors connexion, et un objet supprimé par quelqu’un d’autre ne retient pas les autres. `scalableSelection` et `scaleSeparately` dans `src/Canvas.tsx` |
+| Lettres et épaisseurs | La lettre d’un texte suit, entre 8 et 128, et l’ensemble s’arrête avec elle. Dans une forme, une carte ou une grille, elle garde sa taille ; un trait garde son épaisseur | Tout mettre à l’échelle | Même résultat qu’en agrandissant l’objet seul. `scaleRange` dans `src/selection-scale.ts` |
 | Bords des notes | Dans une sélection multiple, on ne redimensionne plus depuis le bord d’une note | Garder les huit prises par note | La capture ne montre que quatre poignées, aux coins de l’ensemble |
 | Taille automatique | Une ligne vaut au plus un cinquième du plus petit côté, sans dépasser l’ancienne limite de 96 px | Rapport au grand côté ; limite selon la surface | Rapport mesuré sur la capture. Une constante, `largestLine` dans `src/sticky-text-layout.ts` |
 | Place de la nouvelle forme | Coin haut gauche conservé, vue immobile, objets sélectionnés ; les paragraphes prennent leur vraie hauteur | Recentrer dans l’écran | « À la même place », dit la fiche |
