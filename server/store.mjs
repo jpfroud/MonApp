@@ -4881,7 +4881,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const visitorEdits = createVisitorEdits({
     db, objectById: statement.objectById, updateRevision: statement.updateRevision, writeSceneOperation, revisionTime, boardRichText,
     deletedObjects, facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools,
-    hasComments: visitorComments.has, isReferenced: clusterObjectsReferenced,
+    hasComments: visitorComments.has,
+    isReferenced: (boardId, ids) => [clusterComment, clusterLocalSyncedCopies].some(kept => kept.get(boardId, JSON.stringify(ids))),
     isLinkedStep: (boardId, objectId, generation) => Boolean(linkedStep.get(boardId, objectId, generation)),
     areaAround, areaHolds, managedByGrid, gridAreaManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired: gridAreaPermitRequired,
   });

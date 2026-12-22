@@ -91,6 +91,9 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
     let queued = false;
     let fullSnapshot = false;
     let retryAt = 0;
+    // Des changements rapprochés se lisent ensemble, à un rythme propre à chaque page : une salle entière partage souvent une adresse.
+    let nextFullRead = 0;
+    let spacing: number | undefined;
     let retryTimer: number | undefined;
     let advertised: ReturnType<typeof capabilities> = [];
 
@@ -104,8 +107,16 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
         }, Math.min(2147483647, retryAt - Date.now()));
         return;
       }
-      reading = true;
       const requestFullSnapshot = fullSnapshot || Boolean(reads.current?.current());
+      const rest = requestFullSnapshot && currentSnapshot.current ? nextFullRead - Date.now() : 0;
+      if (rest > 0) {
+        spacing ??= window.setTimeout(() => {
+          spacing = undefined;
+          void load();
+        }, rest);
+        return;
+      }
+      reading = true;
       const projectionRead = reads.current?.begin(requestFullSnapshot);
       const read = { scope: projectionRead?.scope ?? readScope.current,
         connectionEpoch: projectionRead?.epoch ?? readyEpoch.current, sequence: ++readSequence.current };
@@ -136,7 +147,10 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
           currentSnapshot.current = scene;
           setSnapshot(scene);
           setSnapshotRead(read);
-          if (projectionRead) reads.current?.installed(projectionRead, projectionBasis, scene.revision);
+          if (projectionRead) {
+            nextFullRead = Date.now() + 700 + Math.random() * 600;
+            reads.current?.installed(projectionRead, projectionBasis, scene.revision);
+          }
         }
         version.current = data.version;
         setAppliedReads(count => count + 1);
@@ -195,6 +209,7 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
       refreshBoard.current = () => 0;
       window.clearInterval(timer);
       window.clearTimeout(retryTimer);
+      window.clearTimeout(spacing);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
       window.removeEventListener('online', onVisible);

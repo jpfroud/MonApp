@@ -8,6 +8,7 @@ import { isVisitorBasicShape, isVisitorConnectorAnchor, isVisitorRemovableNote, 
   visitorFreeTextStyleHistoryType } from './visitor-note-operations.mjs';
 import { visitorCommentInput, visitorCommentSchema } from './visitor-comments.mjs';
 import { isVisitorEditable, visitorEditHistoryType, visitorEditOperationId } from './visitor-board-edits.mjs';
+import { createVisitorLinkUsage } from './visitor-link-usage.mjs';
 
 const cookieName = '__Host-monapp_visitor';
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/u;
@@ -251,9 +252,10 @@ export function isContributionVisitorSession(sessionHash) {
 export function createVisitorRateLimits({ now = Date.now } = {}) {
   const windowMs = 60_000;
   const buckets = new Map();
-  const limits = { issue: 12, redeem: 120, read: 400, names: 400, write: 1800, image: 60, live: 120, voting: 6000, 'password-ip': 20, 'password-link': 60 };
+  // `write` compte les gestes, `object` et `image` ce qu’ils contiennent.
+  const limits = { issue: 12, redeem: 120, read: 1200, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': 60 };
 
-  function take(key, limit, time) {
+  function take(key, limit, time, count) {
     let bucket = buckets.get(key);
     if (!bucket || bucket.until <= time) {
       if (buckets.size >= 4096 && !bucket) {
@@ -263,17 +265,28 @@ export function createVisitorRateLimits({ now = Date.now } = {}) {
       bucket = { count: 0, until: time + windowMs };
       buckets.set(key, bucket);
     }
-    if (bucket.count >= limit) return false;
-    bucket.count++;
+    if (bucket.count + count > limit) return false;
+    bucket.count += count;
     return true;
   }
 
-  return (action, key) => {
+  function limit(action, key, count = 1) {
     const time = now();
-    if (!take(`${action}:${key}`, limits[action], time) || !take(`${action}:all`, limits[action] * 12, time)) {
-      throw new RequestError(429, 'rate_limited', 'Trop de requêtes. Réessaie dans une minute.');
+    for (const [name, most] of [[`${action}:${key}`, limits[action]], [`${action}:all`, limits[action] * 12]]) {
+      if (take(name, most, time, count)) continue;
+      const refusal = new RequestError(429, 'rate_limited', 'Trop de requêtes. Réessaie dans une minute.');
+      refusal.retryAfter = Math.ceil(((buckets.get(name)?.until ?? time + windowMs) - time) / 1000);
+      throw refusal;
+    }
+  }
+  /** Compte ce qui vient d’être fait, sans rien refuser : la suite attendra. */
+  limit.charge = (action, key, count) => {
+    for (const name of [`${action}:${key}`, `${action}:all`]) {
+      const bucket = buckets.get(name);
+      if (bucket) bucket.count += count;
     }
   };
+  return limit;
 }
 
 function linkSummary(row) {
@@ -401,6 +414,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const noteHistory = createVisitorNoteHistory(db, historyV13Available);
+  const linkUsage = createVisitorLinkUsage(db);
 
   function editTools(boardId) {
     const { active, shapes, images, drawing } = readWorkshopTools(boardId);
@@ -422,6 +436,10 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       revision = written.revision;
     }
   }
+
+  /** Ce qu’une ancienne commande ajoute au tableau, dans les termes de la commande générale. */
+  const addedBy = request => request.kind === 'connect' ? { kind: 'create', object: request }
+    : request.kind === 'rich-text' ? { kind: 'text', next: request, expected: null } : request;
 
   /** Demande d’annulation d’une contribution faite avec une ancienne commande, telle que son propre chemin l’attend. */
   function earlierHistoryRequest({ id, kind, targetOperationId }, head) {
@@ -453,7 +471,8 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       savepoint.run();
       try { written = edits.revert(session, request, steps); }
       catch (error) {
-        if (!(error instanceof RequestError)) throw error;
+        // Un tableau plein peut se vider : le geste reste dans la pile.
+        if (!(error instanceof RequestError) || error.code === 'visitor_board_full') throw error;
         // Le geste ne peut plus être repris en entier : rien n’est écrit et la pile avance.
         rollbackSavepoint.run();
         for (const step of steps) noteHistory.discard(session.id, author, step.originalRevision);
@@ -462,15 +481,17 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     } else written = edits.apply(session, request, { appearance: historyV13StylesEnabled }).map(result => ({ written: result }));
     if (!savedAuthor) insertAuthor.run(sessionHash, author);
     const version = noteHistory.usesV13(session.id, author) ? { visitorHistoryVersion: 13 } : {};
+    linkUsage.spend(session.link_id, written.reduce((bytes, { written: { operation } }) => bytes + Buffer.byteLength(JSON.stringify(operation)), 0));
     const commits = written.map(({ step, written: result }) => {
-      const { operation, broadcast, objectId, createdRevision, revision, time, textFormat } = result;
+      const { operation, broadcast, objectId, createdRevision, revision, time, textFormat, objectType } = result;
       const payload = { ...operation, visitorObjectType: visitorEditHistoryType, visitorGesture: request.id, ...version,
         ...(historyAction && { visitorHistoryAction: historyAction }) };
       insertReceipt.run(session.id, revision, author, operation.id, digest, objectId, createdRevision, JSON.stringify(payload), time);
       if (step) noteHistory.recordEdit(session.id, author, historyAction, step, result);
       else noteHistory.rememberEdit(session.id, author, operation.id, result);
-      return { op: broadcast, revision, userId: author, richText: textFormat !== undefined };
+      return { op: broadcast, revision, userId: author, objectType, ...(textFormat !== undefined && { textFormat }) };
     });
+    if (!historyAction) noteHistory.trimEdits(session.id, author);
     return { receipt: { ...editReceipt(session.id, author, request), duplicate: false }, commits, boardId: session.id };
   }
 
@@ -518,6 +539,18 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
   function authorizedSession(sessionHash, linkPin, time) {
     const session = activeSession(sessionHash, linkPin, time);
     if (!session) throw accessUnavailable();
+    return session;
+  }
+
+  function writableSession(sessionHash, linkPin, scopePin) {
+    if (linkPin === null) throw accessUnavailable();
+    const session = authorizedSession(sessionHash, linkPin, now());
+    if (!session.contribution && !accountActive(session.owner_id)) throw accessUnavailable();
+    if (!session.contribution) throw new RequestError(403, 'visitor_read_only', 'Ce lien ouvre le tableau en lecture seule.');
+    if (scopePin !== contributionScope(sessionHash)) throw accessUnavailable();
+    if (privateRound(session.id)) {
+      throw new RequestError(409, 'visitor_private_workshop', 'La contribution par lien reprend à la fin de l’atelier privé.');
+    }
     return session;
   }
 
@@ -916,16 +949,13 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         throw error;
       }
     },
+    /** Même contrôle que l’écriture, avant de lire un envoi volumineux. */
+    requireWritable(sessionHash, linkPin, scopePin) {
+      transaction(() => { writableSession(sessionHash, linkPin, scopePin); }, 'DEFERRED');
+    },
     writeNote(sessionHash, linkPin, request, scopePin = null) {
       const result = transaction(() => {
-        if (linkPin === null) throw accessUnavailable();
-        const session = authorizedSession(sessionHash, linkPin, now());
-        if (!session.contribution && !accountActive(session.owner_id)) throw accessUnavailable();
-        if (!session.contribution) throw new RequestError(403, 'visitor_read_only', 'Ce lien ouvre le tableau en lecture seule.');
-        if (scopePin !== contributionScope(sessionHash)) throw accessUnavailable();
-        if (privateRound(session.id)) {
-          throw new RequestError(409, 'visitor_private_workshop', 'La contribution par lien reprend à la fin de l’atelier privé.');
-        }
+        const session = writableSession(sessionHash, linkPin, scopePin);
         const editing = request.kind === 'edit' || request.edit === true ? writeEdits(session, sessionHash, request) : null;
         if (editing && !editing.earlier) return editing;
         if (editing) request = editing.earlier;
@@ -965,6 +995,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           return { receipt: { operationId: request.id, objectId: previous.object_id, createdRevision: previous.created_revision,
             revision: previous.revision, duplicate: true, ...(stickyAppearanceField === 'shape' && { stickyGeometry: readStickyGeometryReceipt(JSON.parse(previous.patch)) }) } };
         }
+        if (!editing) edits.requireRoom(session.id, [addedBy(request)]);
         if (stickyAppearanceField !== null && request.kind === 'update' && !historyV13StylesEnabled) {
           const code = stickyAppearanceField === 'shape' ? 'visitor_note_shape_unavailable'
             : stickyAppearanceField === 'tags' ? 'visitor_note_tags_unavailable' : 'visitor_note_stroke_unavailable';
@@ -1001,7 +1032,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           ...(removeNote && { visitorNoteRemoval: true }),
           ...(historyAction && { visitorHistoryAction: historyAction }), ...(connectorAnchors && { visitorConnectorAnchors: connectorAnchors }),
           ...(textFormat !== undefined && { visitorRichText: true }) };
-        insertReceipt.run(session.id, revision, author, request.id, digest, objectId, createdRevision, JSON.stringify(payload), time);
+        const receipt = JSON.stringify(payload);
+        linkUsage.spend(session.link_id, Buffer.byteLength(receipt));
+        insertReceipt.run(session.id, revision, author, request.id, digest, objectId, createdRevision, receipt, time);
         if (step) noteHistory.record(session.id, author, historyAction, step, written, historyType, shapeColor, connectorField, removeNote, stickyAppearanceField);
         else noteHistory.remember(session.id, author, request, written, historyType);
         return { receipt: { operationId: request.id, objectId, createdRevision, revision, duplicate: false,

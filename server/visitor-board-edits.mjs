@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { omitDefaultFrameAppearance } from './frame-appearance.mjs';
+import { rotatedShapeBounds } from './shape-rotation.mjs';
 import { visitorCreationFields, visitorEditableFields, visitorFormattedTypes, visitorGeometryFields, visitorRemovableFields,
   visitorStickyAppearanceFields } from './visitor-edit-fields.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord, signature, validateObjectFields } from './validation.mjs';
@@ -13,7 +14,11 @@ import { isWorkshopShapeTool } from './workshop-tools.mjs';
 export const visitorEditHistoryType = 'edit';
 export const visitorEditLimit = 200;
 export const visitorEditBodyLimit = 1024 * 1024;
-const boardByteLimit = 12 * 1024 * 1024;
+/**
+ * Au-delà de 16 Mio un visiteur n’ouvre plus le tableau, et au-delà de 10 000 objets ses versions automatiques s’arrêtent.
+ * Un ajout s’arrête bien avant ; reprendre ce qu’on vient de retirer garde une marge de plus.
+ */
+export const visitorBoardLimits = { added: { bytes: 12 * 1024 * 1024, objects: 9_000 }, restored: { bytes: 15 * 1024 * 1024, objects: 9_900 } };
 const lineTypes = new Set(['connector', 'line', 'arrow']);
 const textFormats = { lists: true, links: false };
 const has = Object.hasOwn;
@@ -22,6 +27,7 @@ const refusedField = () => new RequestError(403, 'visitor_edit_refused', 'Cette 
 const changed = () => new RequestError(409, 'visitor_edit_changed', 'Un objet a changé depuis votre dernière lecture.');
 const missing = () => new RequestError(404, 'visitor_edit_unavailable', 'Cet objet n’est plus sur le tableau.');
 const protectedObject = () => new RequestError(409, 'visitor_edit_protected', 'Cet objet est protégé pendant votre visite.');
+const boardFull = () => new RequestError(409, 'visitor_board_full', 'Ce tableau a atteint la taille prévue pour ses visiteurs.');
 const historyConflict = () => new RequestError(409, 'visitor_history_conflict', 'Un objet a changé depuis cette contribution.');
 
 function exact(input, fields) {
@@ -29,6 +35,29 @@ function exact(input, fields) {
   const keys = Object.keys(record);
   if (keys.length !== fields.length || fields.some(field => !has(record, field))) throw invalid('Modification de visiteur invalide.');
   return record;
+}
+
+/** L’état attendu sert à comparer, jamais à écrire : il ne dépasse pas la profondeur d’un champ du tableau. */
+function shallow(value, depth = 3) {
+  return value === null || typeof value !== 'object' || depth > 0 && Object.values(value).every(item => shallow(item, depth - 1));
+}
+
+const weight = value => Buffer.byteLength(JSON.stringify(value ?? null));
+
+/** Place qu’un geste ajoute au tableau. Déplacer ou colorer n’en demande pas. */
+function growth(operations) {
+  let bytes = 0;
+  let objects = 0;
+  for (const { kind, object, format, expected, next, patch } of operations) {
+    if (kind === 'create') {
+      objects++;
+      bytes += weight(object) + weight(format);
+    } else if (kind === 'text') bytes += Math.max(0, weight(next) - weight(expected));
+    else if (kind === 'update') {
+      for (const field of ['text', 'points']) if (has(patch, field)) bytes += Math.max(0, weight(patch[field]) - weight(expected[field]));
+    }
+  }
+  return { bytes, objects };
 }
 
 function generation(value) {
@@ -60,7 +89,7 @@ function updateInput(input) {
   const { objectId, createdRevision, expected, patch, frameParentId } = exact(input,
     ['kind', 'objectId', 'createdRevision', 'expected', 'patch', ...(proposesArea ? ['frameParentId'] : [])]);
   const fields = Object.keys(requireRecord(patch));
-  if (!fields.length || !exactKeys(expected, fields)) throw invalid('Indiquez l’état actuel de chaque champ modifié.');
+  if (!fields.length || !exactKeys(expected, fields) || !shallow(expected)) throw invalid('Indiquez l’état actuel de chaque champ modifié.');
   const written = {};
   for (const field of fields) {
     if (patch[field] === null) {
@@ -139,10 +168,15 @@ export function isVisitorEditable(object) {
 export function createVisitorEdits({ db, objectById, updateRevision, writeSceneOperation, revisionTime, boardRichText, deletedObjects,
   facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools, hasComments, isReferenced, isLinkedStep,
   areaAround, areaHolds, managedByGrid, gridAreaManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired }) {
+  // Le type du champ désigne l’index partiel des groupes : sans lui, chaque recherche relit tout le tableau.
   const groupTaken = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
-    AND json_extract(payload, '$.groupId') = ? LIMIT 1`);
-
-  const boardBytes = db.prepare('SELECT coalesce(sum(length(CAST(payload AS BLOB))), 0) AS bytes FROM board_objects WHERE board_id = ? AND deleted = 0');
+    AND json_type(payload, '$.groupId') = 'text' AND json_extract(payload, '$.groupId') = ? LIMIT 1`);
+  const boardSize = db.prepare('SELECT count(*) AS objects, coalesce(sum(octet_length(payload)), 0) AS bytes FROM board_objects WHERE board_id = ? AND deleted = 0');
+  const linkedFrom = db.prepare(`WITH targets AS (SELECT value FROM json_each(:ids))
+    SELECT 1 FROM board_objects WHERE board_id = :boardId AND deleted = 0 AND id NOT IN targets AND (
+      json_extract(payload, '$.fromId') IN targets OR json_extract(payload, '$.toId') IN targets
+      OR json_extract(payload, '$.prototypeTargetId') IN targets
+      OR EXISTS (SELECT 1 FROM json_each(payload, '$.prototypeBranch') branch WHERE branch.value IN targets)) LIMIT 1`);
 
   function live(boardId, objectId) {
     const row = objectById.get(boardId, objectId);
@@ -160,6 +194,14 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     return found.object;
   }
 
+  /** Un tableau que ses visiteurs ne pourraient plus ouvrir n’accepte plus leurs ajouts. */
+  function requireRoom(boardId, operations) {
+    const added = growth(operations);
+    if (!added.bytes && !added.objects) return;
+    const { bytes, objects } = boardSize.get(boardId);
+    if (bytes + added.bytes > visitorBoardLimits.added.bytes || objects + added.objects > visitorBoardLimits.added.objects) throw boardFull();
+  }
+
   function requireTool(boardId, type) {
     const tools = workshopTools.read(boardId);
     if (tools.active && (type === 'pen' && !tools.drawing || type === 'image' && !tools.images || isWorkshopShapeTool(type) && !tools.shapes)) {
@@ -167,14 +209,29 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     }
   }
 
-  function fits(boardId, { x, y, w, h, type, strokeWidth }) {
+  /** Place réellement occupée : les coins d’un objet tourné, chaque point d’un trait et son épaisseur. */
+  function footprint(object) {
+    const { x, y, w, h, type, points, strokeWidth } = object;
+    const box = rotatedShapeBounds({ ...object, x: Math.min(x, x + w), y: Math.min(y, y + h), w: Math.abs(w), h: Math.abs(h) });
+    const area = { left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h };
+    if (type !== 'pen') return area;
+    for (const point of points ?? []) {
+      area.left = Math.min(area.left, x + point.x);
+      area.top = Math.min(area.top, y + point.y);
+      area.right = Math.max(area.right, x + point.x);
+      area.bottom = Math.max(area.bottom, y + point.y);
+    }
+    const ink = (strokeWidth ?? 0) / 2;
+    return { left: area.left - ink, top: area.top - ink, right: area.right + ink, bottom: area.bottom + ink };
+  }
+
+  function fits(boardId, object) {
     const { bounds } = boardCanvasBounds.read(boardId);
     if (!bounds) return true;
-    const ink = type === 'pen' ? (strokeWidth ?? 0) / 2 : 0;
-    const left = Math.min(x, x + w) - ink;
-    const top = Math.min(y, y + h) - ink;
-    return left >= -bounds.width / 2 && top >= -bounds.height / 2
-      && left + Math.abs(w) + 2 * ink <= bounds.width / 2 && top + Math.abs(h) + 2 * ink <= bounds.height / 2;
+    const { left, top, right, bottom } = footprint(object);
+    // Une rotation laisse d’infimes restes de calcul au bord du canevas.
+    const [width, height] = [bounds.width / 2 + 1e-6, bounds.height / 2 + 1e-6];
+    return left >= -width && top >= -height && right <= width && bottom <= height;
   }
   const outside = () => new RequestError(409, 'visitor_edit_bounds', 'Déposez l’objet entièrement dans le canevas.');
 
@@ -195,8 +252,24 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     if (boardSyncedCopies.isLinked(boardId, objectId, found.createdRevision)) throw syncedCopyReadOnly();
   }
 
-  function noteState(boardId, objectId, object, createdRevision) {
-    return createHash('sha256').update(signature({ object, format: boardRichText.read(boardId, objectId, createdRevision) ?? null })).digest('hex');
+  const stateOf = (object, format) => createHash('sha256').update(signature({ object, format: format ?? null })).digest('hex');
+
+  /** Rien de ce qu’un geste retire ne sert encore ailleurs. Un même contrôle vaut pour tout le geste. */
+  function requireUnused(boardId, ids) {
+    if (ids.length && (linkedFrom.get({ boardId, ids: JSON.stringify(ids) }) || isReferenced(boardId, ids))) {
+      throw new RequestError(409, 'visitor_edit_referenced', 'Un commentaire ou un autre objet dépend encore de cet objet.');
+    }
+  }
+
+  /** Rien n’est supprimé par un invité sans pouvoir être rétabli en entier : la corbeille garde un nombre limité d’objets. */
+  function requireRecoverable(boardId, written) {
+    const removals = written.filter(({ kept }) => kept);
+    if (!removals.length) return;
+    const cutoff = deletedObjects.now();
+    if (removals.some(({ objectId, revision, kept }) => deletedObjects.latestRevision(boardId, objectId, cutoff) !== revision
+      || kept.formatted && !boardRichText.readDeleted(boardId, revision, cutoff))) {
+      throw new RequestError(409, 'visitor_edit_unrecoverable', 'Supprimez moins d’objets à la fois : au-delà, la suppression ne pourrait pas être annulée.');
+    }
   }
 
   /** Un objet reste dans sa zone tant qu’il y tient ; il entre dans une autre si le navigateur la propose et si elle le contient. */
@@ -212,7 +285,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const time = revisionTime();
     const objectId = operation.objectId ?? operation.object.id;
     const write = () => writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true, visitorEdit: true,
-      captureForRecovery: operation.kind === 'delete', ...options });
+      captureForRecovery: false, ...options });
     try {
       if (format !== undefined) {
         boardRichText.withPermit(boardId, objectId, () => {
@@ -235,10 +308,6 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const { frameParentId, groupId, ...object } = source;
     if (!recovery) {
       requireTool(boardId, object.type);
-      // Un tableau que les visiteurs ne pourraient plus ouvrir n’accepte plus leurs images.
-      if (object.type === 'image' && boardBytes.get(boardId).bytes + object.url.length > boardByteLimit) {
-        throw new RequestError(409, 'visitor_board_full', 'Ce tableau ne peut plus recevoir d’image par ce lien.');
-      }
       if (!fits(boardId, object)) throw outside();
       for (const field of ['fromId', 'toId']) if (object[field]) requireAnchor(boardId, object[field]);
     }
@@ -257,6 +326,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     if (moves && (object.gridArea || managedByGrid(boardId, object))) throw gridAreaManaged();
     const next = { ...object, ...patch };
     if (moves && !fits(boardId, next) && fits(boardId, object)) throw outside();
+    for (const field of ['fromId', 'toId']) if (patch[field] && patch[field] !== object[field]) requireAnchor(boardId, patch[field]);
     const parent = object.frameParentId ?? null;
     const area = (moves || proposal !== undefined) && !managedByGrid(boardId, object) ? followedArea(boardId, object, next, proposal) : parent;
     const applied = area === parent ? patch : { ...patch, frameParentId: area };
@@ -289,21 +359,21 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const patch = { ...(before.text !== next.text && { text: next.text }), ...(grows && { h }) };
     const written = commit(session, revision, { id, kind: 'update', objectId: object.id, patch }, createdRevision, before, {
       richTextEdit: true, noteFormatChanged: signature(canonical ?? null) !== signature(format ?? null), visitorRichTextReset: patch.text === null }, format);
-    return { ...written, operation: { ...written.operation, visitorText: next }, textFormat: format ?? null };
+    return { ...written, operation: { ...written.operation, visitorText: next }, textFormat: format ?? null, objectType: object.type };
   }
 
-  function remove(session, revision, id, object, createdRevision, expectedState) {
+  /** Retirer sa propre création se rétablit depuis le geste lui-même : la corbeille du tableau garde alors sa place. */
+  function remove(session, revision, id, object, createdRevision, { expectedState, ownCreation = false } = {}) {
     const { id: boardId } = session;
-    if (isReferenced(boardId, [object.id]) || isLinkedStep(boardId, object.id, createdRevision) || hasComments(boardId, object.id, createdRevision)) {
+    if (isLinkedStep(boardId, object.id, createdRevision) || hasComments(boardId, object.id, createdRevision)) {
       throw new RequestError(409, 'visitor_edit_referenced', 'Un commentaire ou un autre objet dépend encore de cet objet.');
     }
-    const state = noteState(boardId, object.id, object, createdRevision);
+    const format = boardRichText.read(boardId, object.id, createdRevision);
+    const state = stateOf(object, format);
     if (expectedState !== undefined && state !== expectedState) throw historyConflict();
     const written = commit(session, revision, { id, kind: 'delete', objectId: object.id, expectedCreatedRevision: createdRevision },
-      createdRevision, { noteState: state });
-    // Rien n’est supprimé par un invité sans pouvoir être rétabli.
-    if (!deletedObjects.find(boardId, revision)) throw protectedObject();
-    return written;
+      createdRevision, { noteState: state }, { captureForRecovery: !ownCreation });
+    return ownCreation ? written : { ...written, kept: { formatted: Boolean(format) } };
   }
 
   function depth(boardId, object, created, parent, limit) {
@@ -359,16 +429,25 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       return { ...operation, object };
     });
     requireWholeAreas(boardId, plan.filter(({ kind }) => kind === 'update'));
-    const groups = plan.filter(({ kind, object }) => kind === 'create' && object.groupId).map(({ object }) => object.groupId);
-    const shared = new Set(groups.filter((group, index) => groups.indexOf(group) !== index && !groupTaken.get(boardId, group)));
-    return plan.map(({ kind, object, format, createdRevision, patch, frameParentId, expected, next }, index) => {
+    requireRoom(boardId, operations);
+    const groups = new Map();
+    for (const { kind, object } of plan) if (kind === 'create' && object.groupId) groups.set(object.groupId, (groups.get(object.groupId) ?? 0) + 1);
+    const shared = new Set([...groups].filter(([group, count]) => count > 1 && !groupTaken.get(boardId, group)).map(([group]) => group));
+    const removed = plan.filter(({ kind }) => kind === 'delete').map(({ objectId }) => objectId);
+    let unused = false;
+    const written = plan.map(({ kind, object, format, createdRevision, patch, frameParentId, expected, next }, index) => {
       const revision = session.revision + index + 1;
       const operationId = visitorEditOperationId(id, index);
       if (kind === 'create') return create(session, revision, operationId, object, { shared, format: format ?? undefined });
       if (kind === 'update') return update(session, revision, operationId, object, createdRevision, patch, frameParentId);
       if (kind === 'text') return write(session, revision, operationId, object, createdRevision, expected, next);
+      // Les suppressions viennent en dernier : un connecteur détaché par le même geste ne retient plus son objet.
+      if (!unused) requireUnused(boardId, removed);
+      unused = true;
       return remove(session, revision, operationId, object, createdRevision);
     });
+    requireRecoverable(boardId, written);
+    return written;
   }
 
   function recover(session, revision, id, { objectId, generation: createdRevision, before, originalRevision, redoRevision }) {
@@ -381,7 +460,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     if (!saved || saved.object_id !== objectId) throw historyConflict();
     const object = JSON.parse(saved.payload);
     const format = boardRichText.readDeleted(boardId, deletionRevision, cutoff) ?? null;
-    if (createHash('sha256').update(signature({ object, format })).digest('hex') !== before?.noteState) throw historyConflict();
+    if (stateOf(object, format) !== before?.noteState) throw historyConflict();
     return create(session, revision, id, object, { recovery: true, format: format ?? undefined });
   }
 
@@ -391,7 +470,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const { objectId, generation: createdRevision, operation: source, before } = step;
     if (source.kind === 'delete') {
       return kind === 'undo' ? recover(session, revision, id, step)
-        : remove(session, revision, id, target(boardId, objectId, createdRevision), createdRevision, before?.noteState);
+        : remove(session, revision, id, target(boardId, objectId, createdRevision), createdRevision, { expectedState: before?.noteState });
     }
     if (source.kind === 'create' && kind === 'redo') {
       const row = objectById.get(boardId, objectId);
@@ -403,7 +482,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     if (source.kind === 'create') {
       const format = boardRichText.read(boardId, objectId, createdRevision) ?? null;
       if (signature(object) !== signature(source.object) || signature(format) !== signature(source.visitorFormat ?? null)) throw historyConflict();
-      return remove(session, revision, id, object, createdRevision);
+      return remove(session, revision, id, object, createdRevision, { ownCreation: true });
     }
     if (source.visitorText) {
       const [from, to] = kind === 'undo' ? [source.visitorText, before] : [before, source.visitorText];
@@ -417,21 +496,33 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
   }
 
   const movesOnly = ({ operation }) => operation.kind === 'update' && !operation.visitorText;
+  const removes = kind => ({ operation }) => operation.kind === (kind === 'undo' ? 'create' : 'delete');
 
   function revert(session, { id, kind }, steps) {
     const { id: boardId } = session;
-    if (steps.every(movesOnly)) {
-      requireWholeAreas(boardId, steps.map(({ objectId, generation: createdRevision, operation, before }) => {
-        const { frameParentId, ...patch } = kind === 'undo' ? before : operation.patch;
-        return { objectId, object: target(boardId, objectId, createdRevision), patch };
-      }));
-    }
+    requireWholeAreas(boardId, steps.filter(movesOnly).map(({ objectId, generation: createdRevision, operation, before }) => {
+      const { frameParentId, ...patch } = kind === 'undo' ? before : operation.patch;
+      return { objectId, object: target(boardId, objectId, createdRevision), patch };
+    }));
     // Un geste commence par les zones ; le défaire à l’envers les laisserait sortir de leur contenu : elles passent d’abord.
     const order = steps.every(movesOnly)
       ? [...steps].sort((a, b) => a.originalRevision - b.originalRevision) : steps;
-    return order.map((step, index) => ({ step,
-      written: revertOne(session, session.revision + index + 1, visitorEditOperationId(id, index), kind, step) }));
+    const removed = steps.filter(removes(kind)).map(({ objectId }) => objectId);
+    const size = boardSize.get(boardId);
+    let unused = false;
+    const written = order.map((step, index) => {
+      if (!unused && removes(kind)(step)) {
+        requireUnused(boardId, removed);
+        unused = true;
+      }
+      return { step, written: revertOne(session, session.revision + index + 1, visitorEditOperationId(id, index), kind, step) };
+    });
+    requireRecoverable(boardId, written.map(entry => entry.written));
+    const { bytes, objects } = boardSize.get(boardId);
+    if (objects > size.objects && objects > visitorBoardLimits.restored.objects
+      || bytes > size.bytes + 1024 && bytes > visitorBoardLimits.restored.bytes) throw boardFull();
+    return written;
   }
 
-  return { apply, revert };
+  return { apply, revert, requireRoom };
 }

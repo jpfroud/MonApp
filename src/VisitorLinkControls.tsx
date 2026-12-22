@@ -189,7 +189,7 @@ export default function VisitorLinkControls({ boardId, accountId, request, canCo
             <option value="read">Lecture seule</option><option value="contribute">Peut contribuer</option>
           </select>
         </label></div>
-        <p id={roleHint} className="field-hint">Avec « Peut contribuer », les visiteurs peuvent créer, modifier et déplacer des post-it, des zones de texte, des rectangles et des ellipses.</p>
+        <p id={roleHint} className="field-hint">Avec « Peut contribuer », les visiteurs ajoutent, modifient, déplacent et suppriment le contenu du tableau, sauf les objets verrouillés ou réservés aux membres.</p>
         {noteCommentsAvailable && role === 'contribute' && <label className="checkbox-field">
           <input type="checkbox" checked={noteComments} disabled={busy} onChange={event => setNoteComments(event.currentTarget.checked)}/>
           Autoriser les commentaires visiteurs

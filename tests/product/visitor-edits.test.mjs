@@ -3,31 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { visitorEditLimit } from '../../server/visitor-board-edits.mjs';
-import { visitorServer } from '../support/visitor-guests.mjs';
-
-const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-const sticky = (x, y, extra = {}) => ({ id: randomUUID(), type: 'sticky', x, y, w: 160, h: 160, text: 'Idée', color: '#ffe066', ...extra });
-const create = object => ({ kind: 'create', object });
-const pick = (object, fields) => Object.fromEntries(fields.map(field => [field, object[field] ?? null]));
-
-async function workshop(t, objects = [], options) {
-  const server = await visitorServer(t, options);
-  const owner = await server.account('Membre de recette');
-  const boardId = await server.board(owner, 'Atelier ouvert aux visiteurs', objects);
-  const link = await server.link(owner, boardId);
-  const guest = await server.guest(link);
-  const scene = () => server.scene(owner, boardId);
-  const current = async id => (await scene()).objects.find(object => object.id === id);
-  const update = async (object, patch, extra = {}) => ({ kind: 'update', objectId: object.id, createdRevision: await guest.generation(object.id),
-    expected: pick(await current(object.id), Object.keys(patch)), patch, ...extra });
-  return { server, owner, boardId, link, guest, scene, current, update };
-}
-
-async function accepted(response) {
-  const { status, data } = await response;
-  assert.equal(status, 200, JSON.stringify(data));
-  return data;
-}
+import { accepted, create, pick, pixel, sticky, visitorServer, visitorWorkshop as workshop } from '../support/visitor-guests.mjs';
 
 test('a guest gesture on several objects is written once, replayed once, undone and redone as a whole', async t => {
   const { guest, scene, current, server, link } = await workshop(t);

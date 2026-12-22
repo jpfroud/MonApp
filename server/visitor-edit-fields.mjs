@@ -7,6 +7,8 @@ const line = [...common, ...label, 'points', 'fromId', 'toId', 'color', 'stroke'
   'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow'];
 
 export const visitorGeometryFields = geometry;
+/** La corbeille d’un tableau garde 100 objets : au-delà, une suppression ne s’annulerait plus en entier. */
+export const visitorRemovalLimit = 100;
 /** Réservés à l’option V13 sur un post-it existant. */
 export const visitorStickyAppearanceFields = new Set(['tags', 'stroke', 'strokeWidth', 'shape']);
 

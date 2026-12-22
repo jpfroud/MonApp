@@ -41,7 +41,7 @@ export async function visitorServer(t, { v13Styles = false } = {}) {
         response.on('error', reject);
         response.on('end', () => {
           const raw = Buffer.concat(chunks).toString('utf8');
-          resolve({ status: response.statusCode, data: raw ? JSON.parse(raw) : undefined, cookie: response.headers['set-cookie']?.[0]?.split(';')[0] });
+          resolve({ status: response.statusCode, headers: response.headers, data: raw ? JSON.parse(raw) : undefined, cookie: response.headers['set-cookie']?.[0]?.split(';')[0] });
         });
       });
       request.on('error', reject);
@@ -102,8 +102,8 @@ export async function visitorServer(t, { v13Styles = false } = {}) {
         } };
     },
     /** Une personne membre qui modifie un objet par sa liaison en direct ; l’écriture est finie quand elle se relit. */
-    async member({ account, cookie }, boardId) {
-      const ws = socket(`/api/boards/${boardId}/live?account=${account}`, cookie);
+    async member({ account, cookie }, boardId, features = '') {
+      const ws = socket(`/api/boards/${boardId}/live?account=${account}${features}`, cookie);
       t.after(() => ws.terminate());
       const frames = [];
       ws.on('message', raw => frames.push(JSON.parse(raw.toString())));
@@ -116,7 +116,7 @@ export async function visitorServer(t, { v13Styles = false } = {}) {
         }
       };
       const { draftScope } = await next(({ type }) => type === 'snapshot');
-      return { async write(objectId, patch) {
+      return { frames, next, async write(objectId, patch) {
         const id = randomUUID();
         ws.send(JSON.stringify({ type: 'op', draftScope, op: { id, kind: 'update', objectId, patch } }));
         const { type, code } = await next(frame => (frame.op?.id ?? frame.opId) === id || frame.operations?.some(({ op }) => op.id === id));
@@ -125,4 +125,28 @@ export async function visitorServer(t, { v13Styles = false } = {}) {
     },
     async scene(owner, boardId) { return (await call(`/api/boards/${boardId}`, owner)).data; },
   };
+}
+
+export const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+export const sticky = (x, y, extra = {}) => ({ id: randomUUID(), type: 'sticky', x, y, w: 160, h: 160, text: 'Idée', color: '#ffe066', ...extra });
+export const create = object => ({ kind: 'create', object });
+export const pick = (object, fields) => Object.fromEntries(fields.map(field => [field, object[field] ?? null]));
+
+export async function visitorWorkshop(t, objects = [], options) {
+  const server = await visitorServer(t, options);
+  const owner = await server.account('Membre de recette');
+  const boardId = await server.board(owner, 'Atelier ouvert aux visiteurs', objects);
+  const link = await server.link(owner, boardId);
+  const guest = await server.guest(link);
+  const scene = () => server.scene(owner, boardId);
+  const current = async id => (await scene()).objects.find(object => object.id === id);
+  const update = async (object, patch, extra = {}) => ({ kind: 'update', objectId: object.id, createdRevision: await guest.generation(object.id),
+    expected: pick(await current(object.id), Object.keys(patch)), patch, ...extra });
+  return { server, owner, boardId, link, guest, scene, current, update };
+}
+
+export async function accepted(response) {
+  const { status, data } = await response;
+  assert.equal(status, 200, JSON.stringify(data));
+  return data;
 }

@@ -1,5 +1,5 @@
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
-import { visitorCreationFields } from '../../server/visitor-edit-fields.mjs';
+import { visitorCreationFields, visitorRemovalLimit } from '../../server/visitor-edit-fields.mjs';
 import { boardAreaScene } from '../board-areas';
 import { copyObjects } from '../clipboard';
 import { connectionEndpoints, isConnectionLine } from '../connection-line';
@@ -83,7 +83,8 @@ export function removalGesture(objects: readonly BoardObject[], ids: readonly st
     detached.push(update(line.id, patch));
   }
   const edits = [...released, ...detached, ...removed.map(remove)];
-  return edits.length > visitorEditLimit ? { refusal: `Supprimez au plus ${visitorEditLimit} objets à la fois.` } : { edits };
+  return removed.length > visitorRemovalLimit || edits.length > visitorEditLimit
+    ? { refusal: `Supprimez au plus ${visitorRemovalLimit} objets à la fois : au-delà, la suppression ne pourrait pas être annulée.` } : { edits };
 }
 
 const creatable = (object: BoardObject) => visitorCreationFields.has(object.type) && !isGridArea(object);

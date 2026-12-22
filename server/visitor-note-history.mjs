@@ -3,8 +3,8 @@ import { isVisitorBasicShapeType, isVisitorConnectorStyleField, isVisitorNoteTex
   visitorFreeTextStyleHistoryType, visitorNoteBounds, visitorNoteTextStyleField, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStickyStrokeWidthValue, isVisitorStickyShapeValue } from './visitor-note-operations.mjs';
 
 const historyLimit = 100;
-// Un geste sur plusieurs objets occupe une ligne par objet : la pile en garde assez pour ne pas le couper.
-const editHistoryLimit = 500;
+// Un geste sur plusieurs objets occupe une ligne par objet ; la pile s’allège par gestes entiers.
+const editHistoryLimit = 1_000;
 const editType = 'edit';
 export const visitorHistoryV13Table = 'board_visitor_note_history_v13';
 export const visitorHistoryV13Trigger = 'board_visitor_history_v13_receipt_checked';
@@ -197,9 +197,12 @@ function prepareHistoryTable(db, table, competingWrites) {
     FROM ${table} WHERE board_id = ? AND author_id = ?`);
   const dropRedo = db.prepare(`DELETE FROM ${table} WHERE board_id = ? AND author_id = ? AND undo_revision IS NOT NULL`);
   const reset = db.prepare(`DELETE FROM ${table} WHERE board_id = ? AND author_id = ?`);
-  const trim = db.prepare(`DELETE FROM ${table} WHERE board_id = :boardId AND author_id = :authorId
-    AND original_revision < (SELECT original_revision FROM ${table}
-      WHERE board_id = :boardId AND author_id = :authorId ORDER BY original_revision DESC LIMIT 1 OFFSET :offset)`);
+  const oldestKept = db.prepare(`SELECT h.original_revision AS revision, json_extract(o.payload, '$.visitorGesture') AS gesture FROM ${table} h
+    JOIN board_visitor_operations o ON o.board_id = h.board_id AND o.revision = h.original_revision AND o.author_id = h.author_id
+    WHERE h.board_id = ? AND h.author_id = ? ORDER BY h.original_revision DESC LIMIT 1 OFFSET ?`);
+  const dropBefore = db.prepare(`DELETE FROM ${table} WHERE board_id = :boardId AND author_id = :authorId AND original_revision < :revision
+    AND NOT EXISTS (SELECT 1 FROM board_visitor_operations o WHERE :gesture IS NOT NULL AND o.board_id = :boardId AND o.author_id = :authorId
+      AND o.revision = ${table}.original_revision AND json_extract(o.payload, '$.visitorGesture') = :gesture)`);
   const insert = db.prepare(`INSERT INTO ${table} (board_id, author_id, original_revision, object_id, generation, before)
     SELECT board_id, author_id, revision, object_id, created_revision, :before
     FROM board_visitor_operations WHERE board_id = :boardId AND revision = :revision AND author_id = :authorId
@@ -223,6 +226,12 @@ function prepareHistoryTable(db, table, competingWrites) {
     WHERE board_id = :boardId AND author_id = :authorId AND original_revision < :originalRevision
       AND object_id = :objectId AND generation = :generation AND discarded = 0`);
 
+  /** Les gestes les plus anciens s’effacent ; celui que la limite traverse reste entier. */
+  function trim(boardId, authorId, limit) {
+    const kept = oldestKept.get(boardId, authorId, limit - 1);
+    if (kept) dropBefore.run({ boardId, authorId, ...kept });
+  }
+
   return {
     isCurrent(boardId, authorId, revision) {
       return (recorded.get(boardId, authorId).revision ?? null) === (revision ?? null);
@@ -244,7 +253,7 @@ function prepareHistoryTable(db, table, competingWrites) {
       if (insert.run({ boardId, authorId, revision, operationId: request.id, objectId, generation: createdRevision, before }).changes !== 1) {
         throw new TypeError('Missing confirmed visitor note receipt');
       }
-      trim.run({ boardId, authorId, offset: (hasGesture.get(boardId, authorId) ? editHistoryLimit : historyLimit) - 1 });
+      trim(boardId, authorId, hasGesture.get(boardId, authorId) ? editHistoryLimit : historyLimit);
     },
     rememberEdit(boardId, authorId, operationId, { objectId, createdRevision, revision, before }) {
       dropRedo.run(boardId, authorId);
@@ -252,8 +261,8 @@ function prepareHistoryTable(db, table, competingWrites) {
         before: before === null ? null : JSON.stringify(before) }).changes !== 1) {
         throw new TypeError('Missing confirmed visitor edit receipt');
       }
-      trim.run({ boardId, authorId, offset: editHistoryLimit - 1 });
     },
+    trimEdits(boardId, authorId) { trim(boardId, authorId, editHistoryLimit); },
     /** Toutes les écritures d’un même geste, dans l’ordre où il faut les reprendre. */
     editSteps(boardId, authorId, kind, gesture) {
       const steps = gestureSteps.all({ boardId, authorId, gesture, undone: kind === 'redo' ? 1 : 0 }).map(row => ({
@@ -360,6 +369,7 @@ export function createVisitorNoteHistory(db, v13Available = () => false) {
     rememberEdit(boardId, authorId, operationId, result) {
       prepareWrite(boardId, authorId, result.revision, 'pen').rememberEdit(boardId, authorId, operationId, result);
     },
+    trimEdits(boardId, authorId) { activeHistory(boardId, authorId)?.trimEdits(boardId, authorId); },
     recordEdit(boardId, authorId, kind, step, result) {
       prepareWrite(boardId, authorId, result.revision, 'pen').record(boardId, authorId, kind, step, result);
     },

@@ -832,16 +832,24 @@ export function createMonAppServer({
         requireCanonicalOrigin(request, visitorOrigin);
         const linkPin = visitorLinkPin(request);
         const scopePin = visitorScopePin(request);
-        limitVisitors('write', ingress.clientAddress(request));
+        const address = ingress.clientAddress(request);
+        limitVisitors('write', address);
         const acceptsEdits = visitorEditsCapability(request);
+        // Un envoi volumineux n’est lu que d’une visite qui peut écrire.
+        if (acceptsEdits) store.visitorLinks.requireWritable(visitorSessionHash(request), linkPin, scopePin);
         const input = await readJson(request, false, acceptsEdits ? visitorEditBodyLimit : 128 * 1024);
         if (acceptsEdits && isVisitorEdit(input)) {
           const edit = visitorEditInput(input);
-          if (edit.operations?.some(({ kind, object }) => kind === 'create' && object.type === 'image')) limitVisitors('image', ingress.clientAddress(request));
+          const images = edit.operations?.filter(({ kind, object }) => kind === 'create' && object.type === 'image').length;
+          if (images) limitVisitors('image', address, images);
+          limitVisitors('object', address, edit.operations?.length);
           const { receipt, commit, commits, boardId, textFormat } = store.visitorLinks.writeNote(visitorSessionHash(request), linkPin, edit, scopePin);
           if (commit || commits) visitorLive.invalidate();
-          if (commits) live.publishVisitorEdits(boardId, commits);
-          else if (commit) live.publishVisitorEdits(commit.boardId, [{ ...commit, richText: textFormat !== undefined }]);
+          if (commits) {
+            // Le nombre d’objets repris n’est connu qu’après coup : il compte pour la suite.
+            if (!edit.operations) limitVisitors.charge('object', address, commits.length - 1);
+            live.publishVisitorEdits(boardId, commits);
+          } else if (commit) live.publishVisitorEdits(commit.boardId, [{ ...commit, ...(textFormat !== undefined && { textFormat }) }]);
           return json(response, 200, receipt);
         }
         const operation = visitorNoteOperation(input,
@@ -2854,6 +2862,7 @@ export function createMonAppServer({
       if (response.headersSent || response.destroyed) return response.destroy();
       const expected = error instanceof RequestError;
       if (!expected) console.error('MonApp request:', error.code ?? error.name);
+      else if (error.retryAfter && !response.hasHeader('Retry-After')) response.setHeader('Retry-After', String(error.retryAfter));
       return json(response, expected ? error.status : 500, {
         code: expected ? error.code : 'internal_error', message: expected ? error.message : 'Une erreur est survenue.',
       });
