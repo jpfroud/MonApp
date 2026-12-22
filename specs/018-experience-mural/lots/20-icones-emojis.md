@@ -4,7 +4,7 @@
 
 **Référence publique.** [Icônes](https://support.mural.co/s/article/add-icons) : grande bibliothèque, un mot-clé, un clic ajoute ou un glisser pose, puis taille et couleur. [Images, GIF et émojis](https://support.mural.co/s/article/add-images-to-your-mural), 26/01/2026 : un seul panneau, une seule recherche, des filtres « tout », « émojis », « GIF », « images » ; à l’ouverture, les émojis qu’on utilise le plus.
 
-**État vu**, 1440 px. 81 icônes et 90 émojis, sans catégorie ni choix récents. Sur 26 mots courants cherchés dans Icônes, 9 ne donnent rien : banque, robot, hôpital, camion, argent, santé, femme, enfant, pizza. « Chat » ne trouve pas l’animal. Émojis et images sont dans deux onglets, et la recherche n’existe que dans le premier.
+**État vu**, 1440 px. 81 icônes et 90 émojis, sans catégorie ni choix récents. Sur 26 mots courants cherchés dans Icônes, 9 ne donnent rien : banque, robot, hôpital, camion, argent, santé, femme, enfant, pizza. « Chat » donne une bulle et un chariot, pas l’animal. Émojis et images sont dans deux onglets, et la recherche n’existe que dans le premier.
 
 ## À livrer
 
@@ -23,12 +23,12 @@
 | `lucide-static` 1.83.0, à la construction seulement | mots-clés anglais, tracés | ISC | 66 Ko |
 | `emojibase-data` 18.0.0, à la construction seulement | noms, mots-clés et groupes français de 1 932 émojis | MIT ; noms issus d’Unicode CLDR, licence Unicode à citer | 45 Ko |
 
-Poids mesurés le 22 décembre 2026. Aucun service extérieur, aucune clé. Écartées : OpenMoji, licence à partage identique ; Twemoji, dont les dessins demandent une mention visible.
+Poids mesurés le 22 décembre 2026. Aucun service extérieur, aucune clé. Écartées : OpenMoji, licence à partage identique ; Twemoji, dont les dessins demandent une attribution.
 
 ## Où dans le code
 
 - Panneaux : `src/board-shell/IconsPanel.tsx`, `ImagesPanel.tsx`, `emojis.ts`, `PanelSearch.tsx`. Liste : `src/pictogram-labels.ts`, `src/pictograms.ts`.
-- Une icône posée est une image PNG de 192 px à palette ; le serveur la reconnaît par une table de masques (`server/pictogram-masks.mjs`, 138 Ko pour 81 icônes). Étendue à 2 140, cette table pèserait environ 3,5 Mo : ne pas l’étendre.
+- Une icône posée est une image PNG de 192 px à palette ; le serveur la reconnaît par une table de masques (`server/pictogram-masks.mjs`, 138 Ko pour 81 icônes). Étendue à 2 140, cette table pèserait environ 3,6 Mo : ne pas l’étendre.
 - À la place : le navigateur dessine le masque depuis le tracé au moment de poser. Pour la couleur, `decodePictogram` (`server/pictogram-png.mjs`) accepte tout PNG au même en-tête et à la palette valide, et compare le masque avant et après. Le nom reste sur l’objet (`imageAlt`). Les masques déjà publiés ne changent pas d’un octet.
 - L’ancien serveur refuse la couleur d’une icône nouvelle : drapeau dans `snapshot`. Sans lui, le panneau garde les 81 icônes.
 - Choix récents : dans le navigateur, par compte, comme les autres préférences de panneau.
@@ -37,7 +37,7 @@ Poids mesurés le 22 décembre 2026. Aucun service extérieur, aucune clé. Éca
 
 | Choix | Autres options | Raison |
 |---|---|---|
-| Toute la bibliothèque Lucide | Tabler (5 900 icônes, MIT), Phosphor, Material Symbols | Déjà installée, licence déjà citée, même trait que les icônes en place. Une seconde famille mélangerait les styles ; à revoir si des mots manquent encore. |
+| Toute la bibliothèque Lucide | Tabler, Phosphor (MIT), Material Symbols (Apache 2.0) | Déjà installée, licence déjà citée, même trait que les icônes en place. Une seconde famille mélangerait les styles ; à revoir si des mots manquent encore. |
 | Libellés français écrits par la sous-session | Libellés anglais seulement | L’interface est en français. Les mots anglais restent une aide à la recherche. |
 | Émojis dessinés par le poste | Dessins fournis par un jeu tiers | C’est le cas aujourd’hui, sans licence ni poids en plus. L’image posée est la même pour tout le monde. |
 | Pas d’icônes AWS, Azure ou Google Cloud | Les ajouter à Formes | Leurs conditions d’usage sont à lire par le propriétaire. Voir la section « compte, clé ou accord » du relevé. |
