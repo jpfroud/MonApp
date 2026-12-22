@@ -433,8 +433,8 @@ test('keyboard group movement preserves a partial selection and moves the folded
   await search.fill(branch.text);
   await search.press('Enter');
   await expect(page.getByRole('navigation', { name: 'Résultats de recherche', exact: true })).toContainText('Résultat 1 sur 1');
-  await showObjectProperties(page);
-  await expect(page.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
+  await expect(search).toBeFocused();
+  await (await showObjectProperties(page)).getByRole('heading', { name: 'Propriétés', exact: true }).focus();
   const fold = page.getByRole('button', { name: 'Replier la branche', exact: true });
   for (let count = 0; count < 18 && !await fold.evaluate(button => button === document.activeElement); count++) {
     await page.keyboard.press('Tab');

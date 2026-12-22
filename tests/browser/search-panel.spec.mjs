@@ -1,0 +1,305 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { connectBoard } from '../product/support.mjs';
+import { freeAreaCenter, grantByApi, openAtStartView, openBoardSearch, openFacilitation, registerByApi, searchChoice, searchFamily, undoReady } from './support.mjs';
+
+const button = (view, name) => view.getByRole('button', { name, exact: true });
+const searchPanel = page => page.getByRole('complementary', { name: 'Rechercher', exact: true });
+const searchField = panel => panel.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+const resultLine = panel => panel.getByRole('navigation', { name: 'Résultats de recherche', exact: true });
+const rows = panel => panel.locator('.outline-list li');
+
+async function importBoard(page, name, objects) {
+  const response = await page.request.post('/api/boards/import', { data: { name, objects } });
+  expect(response.status()).toBe(201);
+  return (await response.json()).board.id;
+}
+
+async function tabTo(page, control) {
+  for (let count = 0; count < 12; count++) {
+    if (await control.evaluate(node => node === document.activeElement)) return;
+    await page.keyboard.press('Tab');
+  }
+  await expect(control).toBeFocused();
+}
+
+/** L’objet est au milieu de la surface que les barres et le volet laissent libre. */
+async function expectCentred(page, views, object) {
+  const free = await freeAreaCenter(page);
+  await expect.poll(() => {
+    const view = views.at(-1);
+    return Math.max(Math.abs((object.x + object.w / 2 - view.x) * view.zoom + free.width / 2 - free.x),
+      Math.abs((object.y + object.h / 2 - view.y) * view.zoom + free.height / 2 - free.y));
+  }).toBeLessThan(2);
+}
+
+test('the keyboard opens the search, reads its numbers, filters, steps, selects, replaces and undoes in one step', async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Inès Recherche');
+  const place = (type, text, index, fields) => ({ id: randomUUID(), type, text, x: index * 700, y: 400, w: 180, h: 140, ...fields });
+  const yellow = [place('sticky', 'Lot A, puis lot A bis', 0), place('sticky', 'Lot B', 1), place('sticky', 'Pilote C', 2)];
+  const blue = place('sticky', 'Lot D', 3, { fill: '#cbdcfa' });
+  const shape = place('rect', 'Lot en forme', 4, { fill: '#fff1a5' });
+  const title = place('text', 'Titre du lot', 5);
+  const boardId = await importBoard(page, 'Recherche au clavier', [...yellow, blue, shape, title]);
+  const read = async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects;
+  const texts = async () => Object.fromEntries((await read()).map(({ id, text }) => [id, text]));
+  const original = await read();
+  const views = await openAtStartView(page, boardId);
+  const canvas = page.getByTestId('board-canvas');
+
+  await canvas.press('Control+f');
+  const panel = searchPanel(page);
+  const field = searchField(panel);
+  await expect(field).toBeFocused();
+  // Aucun bouton « Filtres » : les familles et leurs nombres sont là dès l’ouverture, sans famille vide.
+  const type = name => searchChoice(panel, 'Type', name);
+  const color = name => searchChoice(panel, 'Couleur', name);
+  await expect(type('Post-it')).toHaveAccessibleName('Post-it, 4 objets');
+  await expect(type('Formes')).toHaveAccessibleName('Formes, 1 objet');
+  await expect(type('Textes')).toHaveAccessibleName('Textes, 1 objet');
+  await expect(color('Jaune')).toHaveAccessibleName('Jaune, 4 objets');
+  await expect(color('Bleu')).toHaveAccessibleName('Bleu, 1 objet');
+  await expect(searchFamily(panel, 'Étiquettes')).toHaveCount(0);
+  await expect(searchFamily(panel, 'Dernière modification par')).toHaveCount(0);
+  await expect(panel.getByText('6 éléments', { exact: true })).toBeVisible();
+  await expect(resultLine(panel)).toHaveCount(0);
+  await expect(button(panel, 'Tout sélectionner')).toBeDisabled();
+
+  // Une famille est une seule étape de tabulation ; les flèches passent d’un choix à l’autre.
+  await tabTo(page, type('Post-it'));
+  await page.keyboard.press('ArrowRight');
+  await expect(type('Textes')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(type('Post-it')).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(type('Post-it')).toHaveAttribute('aria-pressed', 'true');
+  await expect(resultLine(panel)).toContainText('4 résultats');
+  await expect(color('Jaune')).toHaveAccessibleName('Jaune, 3 objets');
+  await tabTo(page, color('Bleu'));
+  await page.keyboard.press('ArrowRight');
+  await expect(color('Jaune')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(color('Jaune')).toHaveAttribute('aria-pressed', 'true');
+  await expect(resultLine(panel)).toContainText('3 résultats');
+  await expect(rows(panel)).toHaveCount(3);
+
+  // Les flèches avancent depuis la ligne de résultats, Entrée et Maj+Entrée depuis le champ.
+  await button(panel, 'Résultat suivant').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(resultLine(panel)).toContainText('Résultat 1 sur 3');
+  await expectCentred(page, views, yellow[0]);
+  await page.keyboard.press('ArrowDown');
+  await expect(resultLine(panel)).toContainText('Résultat 2 sur 3');
+  await expectCentred(page, views, yellow[1]);
+  await page.keyboard.press('ArrowLeft');
+  await expect(resultLine(panel)).toContainText('Résultat 1 sur 3');
+  await field.focus();
+  await page.keyboard.press('Shift+Enter');
+  await expect(resultLine(panel)).toContainText('Résultat 3 sur 3');
+  await expectCentred(page, views, yellow[2]);
+  await page.keyboard.press('Enter');
+  await expect(resultLine(panel)).toContainText('Résultat 1 sur 3');
+  await expect(field).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath('recherche-bureau.png') });
+
+  // Un second clic enlève la couleur et garde le type.
+  await color('Jaune').click();
+  await expect(color('Jaune')).toHaveAttribute('aria-pressed', 'false');
+  await expect(type('Post-it')).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows(panel)).toHaveCount(4);
+  await button(panel, 'Tout sélectionner').press('Enter');
+  await expect(panel.locator('.outline-list .is-selected')).toHaveCount(4);
+  await expect(button(panel, 'Tout sélectionner')).toBeFocused();
+  await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })).toBeVisible();
+  expect(await read()).toEqual(original);
+
+  await type('Post-it').press('Enter');
+  await field.fill('lot');
+  await expect(resultLine(panel)).toContainText('6 résultats');
+  await button(panel, 'Mot entier').press('Enter');
+  await expect(resultLine(panel)).toContainText('5 résultats');
+  await button(panel, 'Remplacer du texte').press('Enter');
+  const replacement = panel.getByRole('textbox', { name: 'Remplacer par', exact: true });
+  await expect(replacement).toBeFocused();
+  await replacement.fill('phase');
+  // Rien n’est réécrit avant d’être montré : la première fois, « Remplacer » va au premier résultat.
+  await replacement.press('Enter');
+  await expect(resultLine(panel)).toContainText('Résultat 1 sur 5');
+  expect(await read()).toEqual(original);
+  await replacement.press('Enter');
+  await expect.poll(async () => (await texts())[yellow[0].id]).toBe('phase A, puis phase A bis');
+  await expect(resultLine(panel)).toContainText('Résultat 1 sur 4');
+  await expectCentred(page, views, yellow[1]);
+  await button(panel, 'Tout remplacer').press('Enter');
+  await expect(panel.getByText('Aucun objet correspondant.', { exact: true })).toBeVisible();
+  await expect.poll(texts).toEqual({ [yellow[0].id]: 'phase A, puis phase A bis', [yellow[1].id]: 'phase B', [yellow[2].id]: 'Pilote C',
+    [blue.id]: 'phase D', [shape.id]: 'phase en forme', [title.id]: 'Titre du phase' });
+
+  // « Tout remplacer » s’annule en une fois, puis le premier remplacement.
+  await undoReady(page);
+  await canvas.press('Control+z');
+  await expect.poll(texts).toEqual({ ...Object.fromEntries(original.map(({ id, text }) => [id, text])), [yellow[0].id]: 'phase A, puis phase A bis' });
+  await undoReady(page);
+  await canvas.press('Control+z');
+  await expect.poll(texts).toEqual(Object.fromEntries(original.map(({ id, text }) => [id, text])));
+
+  // Échap efface d’abord le texte et les filtres, puis ferme et rend le clavier au tableau.
+  await canvas.press('Control+f');
+  await expect(field).toBeFocused();
+  await type('Formes').click();
+  await field.focus();
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveValue('');
+  await expect(field).toBeFocused();
+  await expect(type('Formes')).toHaveAttribute('aria-pressed', 'false');
+  await expect(button(panel, 'Mot entier')).toHaveCount(0);
+  await expect(panel.getByText('6 éléments', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+});
+
+test('the last editor filter names nobody during a private round, nor on a note revealed without its author', async ({ page, browser, baseURL }) => {
+  test.setTimeout(60_000);
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', locale: 'fr-FR', viewport: { width: 1440, height: 900 } });
+  try {
+    const malo = await context.newPage();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const [, email] = await Promise.all([registerByApi(page, 'Jules Animation'), registerByApi(malo, 'Malo Atelier')]);
+    const known = { id: randomUUID(), type: 'sticky', text: 'Note relue', x: -500, y: -200, w: 160, h: 160 };
+    const boardId = await importBoard(page, 'Auteurs cachés', [known, { ...known, id: randomUUID(), text: 'Note importée', x: -300 }]);
+    await grantByApi(page, boardId, email, 'editor');
+    const cookie = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const live = connectBoard(baseURL, boardId, `${cookie.name}=${cookie.value}`);
+    try {
+      await live.open;
+      const { draftScope } = await live.next(message => message.type === 'snapshot');
+      const op = { id: randomUUID(), kind: 'update', objectId: known.id, patch: { text: 'Note relue et corrigée' } };
+      live.send({ type: 'op', draftScope, op });
+      expect((await live.next(message => message.op?.id === op.id || message.opId === op.id)).type).toBe('op');
+    } finally { await live.close(); }
+
+    const readsAuthors = request => new URL(request.url()).pathname.endsWith('/note-last-editors');
+    let asked = 0;
+    const replies = [];
+    page.on('request', request => { if (readsAuthors(request)) asked++; });
+    page.on('requestfinished', request => { if (readsAuthors(request)) replies.push(request.response().then(response => response.ok() ? response.json() : { editors: [] })); });
+    await openAtStartView(page, boardId);
+    await malo.goto(`/?board=${boardId}`);
+    await expect(malo.locator('#connection-status')).toContainText('En direct');
+    const panel = await openBoardSearch(page);
+    const family = searchFamily(panel, 'Dernière modification par');
+    const person = name => searchChoice(panel, 'Dernière modification par', name);
+    await expect(person('Malo Atelier')).toHaveAccessibleName('Malo Atelier, 1 objet');
+    await expect(person('Attribution indisponible')).toHaveAccessibleName('Attribution indisponible, 1 objet');
+    await person('Malo Atelier').click();
+    await expect(rows(panel)).toHaveCount(1);
+    await expect(rows(panel)).toContainText('Note relue et corrigée');
+
+    // La manche commence, volet ouvert et auteur choisi : plus un nom, plus un nombre, et la liste ne trahit rien.
+    await openFacilitation(page, 'Mode privé');
+    await button(page, 'Lancer le mode privé').click();
+    for (const view of [page, malo]) await expect(view.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
+    await openBoardSearch(page);
+    await expect(family).toHaveCount(0);
+    await expect(panel).not.toContainText('Malo');
+    await expect(rows(panel)).toHaveCount(2);
+    const before = asked;
+    await malo.keyboard.press('n');
+    await malo.mouse.click(760, 640);
+    await malo.keyboard.type('Écrite en privé');
+    await malo.keyboard.press('Escape');
+    await expect(page.getByTestId('private-outline')).toHaveCount(1);
+    await searchField(panel).fill('Écrite en privé');
+    await expect(panel.getByText('Aucun objet correspondant.', { exact: true })).toBeVisible();
+    await searchField(panel).fill('');
+    await expect(rows(panel)).toHaveCount(2);
+    await expect(family).toHaveCount(0);
+    expect(asked, 'aucune lecture des auteurs pendant la manche').toBe(before);
+
+    await button(page, 'Tout révéler').click();
+    await button(page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+    await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toHaveCount(0);
+    await openBoardSearch(page);
+    await expect(person('Anonyme')).toHaveAccessibleName('Anonyme, 1 objet');
+    // Le nombre de Malo n’a pas bougé : la note révélée ne compte pour personne.
+    await expect(person('Malo Atelier')).toHaveAccessibleName('Malo Atelier, 1 objet');
+    await expect(person('Attribution indisponible')).toHaveAccessibleName('Attribution indisponible, 1 objet');
+    await expect(family.locator('button[aria-pressed]')).toHaveCount(3);
+    for (const [name, text] of [['Anonyme', 'Écrite en privé'], ['Malo Atelier', 'Note relue et corrigée'], ['Attribution indisponible', 'Note importée']]) {
+      if (await person(name).getAttribute('aria-pressed') === 'false') await person(name).click();
+      await expect(rows(panel)).toHaveCount(1);
+      await expect(rows(panel)).toContainText(text);
+    }
+    // Le navigateur lui-même n’a jamais reçu le nom de qui a écrit la note révélée.
+    const revealed = (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects.find(({ text }) => text === 'Écrite en privé');
+    const received = (await Promise.all(replies)).flatMap(({ editors }) => editors.filter(({ objectId }) => objectId === revealed.id));
+    expect(received.length).toBeGreaterThan(0);
+    for (const editor of received) expect(editor).toEqual({ objectId: revealed.id, kind: 'anonymous' });
+  } finally { await context.close(); }
+});
+
+test.describe('touch', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('a phone keeps every filter within its width, the board in view and the found object in what is left of it', async ({ page }, testInfo) => {
+    test.setTimeout(60_000);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await registerByApi(page, 'Inès Téléphone');
+    const size = { w: 180, h: 140 };
+    const notes = Array.from({ length: 24 }, (_, index) => ({ id: randomUUID(), type: 'sticky', text: `Idée ${index + 1}`, x: index * 900, y: 300, ...size,
+      fill: `#${(index * 654_321 + 1_118_481).toString(16).padStart(6, '0')}`, tags: [`Étiquette de rangement ${index % 10 + 1}`] }));
+    const others = [['text', { text: 'Titre' }], ['rect', { text: 'Bloc' }], ['ellipse', { text: 'Rond' }], ['frame', { text: 'Zone des idées', w: 500, h: 400 }], ['table', { text: 'Lot\tDate', w: 360, h: 160 }],
+      ['arrow', { points: [{ x: 0, y: 0 }, { x: 120, y: 80 }] }], ['pen', { points: [{ x: 0, y: 0 }, { x: 90, y: 40 }], color: '#d9413b' }]]
+      .map(([type, fields], index) => ({ id: randomUUID(), type, x: index * 700, y: 1_400, ...size, ...fields }));
+    const boardId = await importBoard(page, 'Recherche au téléphone', [...notes, ...others]);
+    const views = await openAtStartView(page, boardId);
+    const panel = await openBoardSearch(page, 'touch');
+    const checkWidth = async () => {
+      const box = await panel.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      const controls = await panel.locator('.search-panel').evaluate(node => ({
+        sideways: [node, ...node.querySelectorAll('.search-panel__head, .search-panel__body')].some(part => part.scrollWidth > part.clientWidth),
+        boxes: [...node.querySelectorAll('button, input')].map(item => ({ name: item.getAttribute('aria-label') ?? item.textContent, inList: Boolean(item.closest('.outline-list')),
+          ...item.getBoundingClientRect().toJSON() })),
+      }));
+      expect(controls.sideways, 'rien ne défile de côté').toBe(false);
+      for (const { name, left, right, height, inList } of controls.boxes) {
+        expect(left, name).toBeGreaterThanOrEqual(box.x);
+        expect(right, name).toBeLessThanOrEqual(box.x + box.width);
+        if (!inList) expect(height, name).toBeGreaterThanOrEqual(44);
+      }
+      const bars = await page.locator('.board-bottom').boundingBox();
+      expect(bars.y - box.y - box.height, 'tableau visible sous le volet').toBeGreaterThanOrEqual(160);
+      return { top: box.y + box.height, bottom: bars.y };
+    };
+    await checkWidth();
+    await page.screenshot({ path: testInfo.outputPath('recherche-telephone.png') });
+    for (const family of ['Type', 'Couleur', 'Étiquettes']) await button(searchFamily(panel, family), 'Voir tout').tap();
+    await expect(searchFamily(panel, 'Couleur').locator('button[aria-pressed]')).toHaveCount(26);
+    await expect(searchFamily(panel, 'Étiquettes').locator('button[aria-pressed]')).toHaveCount(10);
+    await checkWidth();
+
+    await searchField(panel).fill('idée 1');
+    await button(panel, 'Remplacer du texte').tap();
+    await expect(resultLine(panel)).toContainText('11 résultats');
+    await button(panel, 'Résultat précédent').tap();
+    await expect(resultLine(panel)).toContainText('Résultat 11 sur 11');
+    const free = await checkWidth();
+    const last = notes[18];
+    await expect.poll(async () => {
+      const view = views.at(-1);
+      const { height, y } = await page.getByTestId('board-canvas').boundingBox();
+      return Math.abs((last.y + last.h / 2 - view.y) * view.zoom + y + height / 2 - (free.top + free.bottom) / 2);
+    }).toBeLessThan(3);
+    await page.screenshot({ path: testInfo.outputPath('remplacer-telephone.png') });
+
+    // Le volet rend la place au tableau : la barre de la sélection se trouve sur les objets.
+    await button(panel, 'Tout sélectionner').tap();
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })).toBeVisible();
+  });
+});

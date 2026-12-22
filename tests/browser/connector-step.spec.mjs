@@ -43,8 +43,8 @@ async function selectConnectionFromPlan(page) {
   await query.fill('Connecteur');
   await query.press('Enter');
   await expect(plan.getByRole('navigation', { name: 'Résultats de recherche', exact: true })).toContainText('Résultat 1 sur 1');
+  await expect(query).toBeFocused();
   await showObjectProperties(page);
-  await expect(properties(page).getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
 }
 
 async function snapshot(page, id) {

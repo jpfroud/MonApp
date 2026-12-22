@@ -208,8 +208,8 @@ test('Draw.io imports linked shapes with native movement, ungrouping and links a
       await query.fill('Forme A');
       await query.press('Enter');
       await expect(page.getByRole('navigation', { name: 'Résultats de recherche', exact: true })).toContainText('Résultat 1 sur 1');
+      await expect(query).toBeFocused();
       await showObjectProperties(page);
-      await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
     };
     await selectA();
     const canvas = page.getByTestId('board-canvas');

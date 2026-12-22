@@ -12,8 +12,8 @@ async function select(view, label) {
   await query.fill(label);
   await query.press('Enter');
   await expect(plan.getByRole('navigation', { name: 'Résultats de recherche', exact: true })).toContainText('Résultat 1 sur 1');
+  await expect(query).toBeFocused();
   const properties = await showObjectProperties(view);
-  await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
   const connections = properties.locator('details:not([open]) > summary').filter({ hasText: /^Formes connectées$/u });
   if (await connections.isVisible()) await connections.press('Enter');
 }
