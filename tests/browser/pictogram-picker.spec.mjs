@@ -47,7 +47,8 @@ test('recherche, clavier, clic et annulations successives de la couleur', async 
   const { scene } = await open(page);
   await show(page);
   // Le panneau défile au lieu de tourner des pages.
-  const choices = palette(page).locator('.icons-panel__grid button');
+  await palette(page).locator('summary').filter({ hasText: 'Personnes et gestes' }).click();
+  const choices = palette(page).getByRole('group', { name: 'Personnes et gestes' }).getByRole('button');
   await choices.last().scrollIntoViewIfNeeded();
   await expect(button(palette(page), 'Ampoule')).not.toBeInViewport();
   await button(palette(page), 'Ampoule').scrollIntoViewIfNeeded();
