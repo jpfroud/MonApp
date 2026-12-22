@@ -13567,6 +13567,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     onCanvas: commentsOnCanvas, covered: Boolean(dialog), live: commentsLive, places: sync.commentPlaces, canComment, canEdit: editorRole, selectedId: selected?.id,
     compact: compactBoard, panelOpen: panel === 'comments', closePanel: () => setPanel(null), followRevision: commentFollowsRevision,
     request, accept: acceptComment, notify: setNotice, focusCanvas: focusBoardSurface, show: showCommentPlace,
+    landing: (id, place) => canvasPlacement.current?.commentPlace(id, place) ?? place,
     link: id => {
       const url = boardLink(board.id);
       url.hash = new URLSearchParams({ comment: id }).toString();

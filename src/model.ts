@@ -647,6 +647,8 @@ export type CanvasPlacementSurface = {
   takeText: (id: string) => string | undefined;
   /** Rectangle de l’objet sur le tableau, liaison comprise. */
   bounds: (id: string) => NonNullable<CameraCommand['bounds']> | undefined;
+  /** Place où poser un commentaire à l’envoi : un point, là où est sa pastille, si son objet vient de disparaître. */
+  commentPlace: (id: string, place: CommentPlace) => CommentPlace;
   /** Écrit cette touche dans l’objet sélectionné ; faux si elle n’est pas un caractère ou si rien ne peut la recevoir. */
   write: (event: KeyboardEvent) => boolean;
 };

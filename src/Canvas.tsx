@@ -5,6 +5,7 @@ import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as
 import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, CommentPlace, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
   ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
+import { departurePoint } from '../server/comment-places.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
@@ -8108,6 +8109,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const object = objectsById.current.get(id);
     const box = object && objectBounds(object, objectsById.current);
     return box && { x: box.x, y: box.y, w: box.width, h: box.height };
+  }, commentPlace: (id, place) => {
+    const anchor = commentAnchors.current.get(id);
+    if ('position' in place || objectsById.current.has(place.objectId) || !anchor || 'position' in anchor) return place;
+    return { position: commentPoint(departurePoint(anchor.object, linked => objectsById.current.get(linked))) };
   } }));
 
   const activeRichPermission = edit?.rich && props.notePermissions?.richTextWritable?.(edit.object.id);

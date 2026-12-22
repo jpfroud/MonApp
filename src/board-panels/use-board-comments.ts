@@ -50,12 +50,14 @@ export interface BoardCommentsOptions {
   viewCenter: () => Point;
   /** Amène la vue sur la place d’un fil. */
   show: (place: CommentPlace) => boolean;
+  /** Place d’un commentaire au moment de l’envoi : son objet a pu disparaître pendant la saisie. */
+  landing: (id: string, place: CommentPlace) => CommentPlace;
   focusCanvas: () => void;
 }
 
 /** État et commandes des commentaires, partagés par les pastilles, la carte et le volet. */
 export function useBoardComments({ boardId, user, comments, linkedId, hiddenObjects, onCanvas, covered, live, places, canComment, canEdit, selectedId,
-  compact, panelOpen, closePanel, followRevision, request, accept, notify, link, allowed, viewCenter, show, focusCanvas }: BoardCommentsOptions) {
+  compact, panelOpen, closePanel, followRevision, request, accept, notify, link, allowed, viewCenter, show, landing, focusCanvas }: BoardCommentsOptions) {
   const [card, setCard] = useState<OpenCard | null>(null);
   const [cardElement, setCardElement] = useState<HTMLElement | null>(null);
   const [active, setActive] = useState<{ id: string; focus: boolean }>();
@@ -195,7 +197,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
 
   async function sendNew(draft: CommentDraft) {
     if (card?.kind !== 'new') return;
-    const comment = await send(card.place, draft);
+    const comment = await send(places ? landing(newComment, card.place) : card.place, draft);
     drafts.delete(newComment);
     setCard(null);
     focusPin(comment.id);

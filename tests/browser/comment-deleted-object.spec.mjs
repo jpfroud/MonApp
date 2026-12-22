@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { answer, button, card, drag, expectTip, message, panel, pin, pins, screenPoint, viewport, workshop } from './comment-support.mjs';
-import { openAtStartView, slowReceipts, undoReady } from './support.mjs';
+import { answer, bubble, button, card, drag, expectTip, field, message, panel, pin, pins, screenPoint, viewport, workshop } from './comment-support.mjs';
+import { commentOption, openAtStartView, redoReady, slowReceipts, undoReady } from './support.mjs';
 
 const surface = view => view.getByTestId('board-canvas');
 const selectionTools = view => view.locator('.monapp-canvas__selection-toolbar[data-positioned]');
@@ -43,7 +43,7 @@ async function expectSamePlace(view, comment, before) {
   }).toBeLessThanOrEqual(1);
 }
 
-test('un objet supprimé pendant une réponse laisse son fil en place, et annuler l’y rattache', async ({ page, browser, baseURL }) => {
+test('un objet supprimé pendant une réponse laisse son fil en place, et annuler l’y rattache sans rien interrompre', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
   try {
     const guest = await context.newPage();
@@ -75,15 +75,21 @@ test('un objet supprimé pendant une réponse laisse son fil en place, et annule
     await expect(pin(page, thread)).toHaveAccessibleName('Ouvrir le fil de Camille Martin : 2 messages');
     expect((await places()).size).toBe(1);
 
-    // Annuler rend l’objet et ses fils, réponse comprise ; le brouillon suivant n’est pas interrompu.
-    await guest.keyboard.type('Et les bad');
+    // Annuler rend l’objet et ses fils, réponse comprise ; ni le brouillon suivant ni une modification ne s’interrompent.
+    await guest.keyboard.type('Et les badges ?');
+    await (await commentOption(message(card(guest), 'Je peux les accueillir.'), 'Modifier')).click();
+    const revision = card(guest).getByRole('textbox', { name: 'Modifier le commentaire', exact: true });
+    await revision.press('End');
+    await revision.pressSequentially(' Pro');
     await undoReady(page);
     await surface(page).press('Control+z');
     await expect.poll(async () => [...await places()]).toEqual([note.id]);
     await expect(card(guest)).toHaveAccessibleName('Fil de Camille Martin sur « Préparer l’accueil »');
     await expectSamePlace(guest, thread, before.pin);
-    await expect(answer(card(guest))).toBeFocused();
-    await guest.keyboard.type('ges ?');
+    await expect(revision).toBeFocused();
+    await guest.keyboard.type('mis.');
+    await guest.keyboard.press('Enter');
+    await expect(message(card(guest), 'Je peux les accueillir. Promis.')).toBeVisible();
     await expect(answer(card(guest))).toHaveValue('Et les badges ?');
 
     // Déplacé entre-temps, le fil garde sa nouvelle place quand l’objet revient.
@@ -102,6 +108,34 @@ test('un objet supprimé pendant une réponse laisse son fil en place, et annule
     await expect(card(guest)).toHaveAccessibleName('Fil de Camille Martin');
     await expect(answer(card(guest))).toHaveValue('Et les badges ?');
     expect(await losses()).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('un commentaire en cours d’écriture se pose où il était quand son objet est supprimé', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  try {
+    const guest = await context.newPage();
+    const { note, comments, open } = await workshop(page, [{ view: guest, name: 'Sacha Robin', role: 'commenter' }]);
+    await open(page, guest);
+    const { x, y } = await screenPoint(guest, middle(note));
+    await button(guest, 'Commentaire (C)').click();
+    await guest.mouse.click(x, y);
+    await expect(bubble(guest)).toHaveAccessibleName('Nouveau commentaire sur « Préparer l’accueil »');
+    await field(bubble(guest)).pressSequentially('Prévoir des ');
+    const before = await pins(guest).boundingBox();
+
+    await select(page, await screenPoint(page, middle(note)));
+    await page.keyboard.press('Delete');
+    await expect(bubble(guest)).toHaveAccessibleName('Nouveau commentaire');
+    expect(await pins(guest).boundingBox()).toEqual(before);
+    await expect(field(bubble(guest))).toBeFocused();
+    await guest.keyboard.type('badges.');
+    await guest.keyboard.press('Enter');
+    await expect(bubble(guest)).toHaveCount(0);
+    const [comment] = await comments();
+    expect(comment).toMatchObject({ text: 'Prévoir des badges.', objectId: null, position: { x: note.x + note.w - 12, y: note.y + 48 } });
+    await expectSamePlace(guest, comment, before);
+    await expectTip(page, comment, comment.position);
   } finally { await context.close(); }
 });
 
@@ -145,5 +179,20 @@ test('chez la personne qui supprime, la pastille ne clignote pas et le fil ouver
   await expect.poll(async () => (await comments()).map(({ objectId }) => objectId)).toEqual([note.id, note.id]);
   await answer(thread).press('Enter');
   await expect(message(thread, 'Je complète ce soir.')).toBeVisible();
+
+  // Rétablir la suppression depuis la carte du fil : elle reste ouverte, avec son texte.
+  await button(panel(page), 'Fermer le volet').click();
+  await pin(page, first).click();
+  await answer(card(page)).fill('Et demain matin ?');
+  await redoReady(page);
+  network.hold();
+  await button(card(page), 'Fil suivant').press('Control+Shift+z');
+  await expect.poll(() => network.waiting()).toBeGreaterThan(0);
+  expect(await boxes()).toEqual(before);
+  await expect(answer(card(page))).toHaveValue('Et demain matin ?');
+  network.resume();
+  await expect(card(page)).toHaveAccessibleName('Fil de Camille Martin');
+  await expect(answer(card(page))).toHaveValue('Et demain matin ?');
+  for (const [index, comment] of [first, second].entries()) await expectSamePlace(page, comment, before[index]);
   expect(await losses()).toEqual([]);
 });

@@ -20,7 +20,7 @@ export function decodeCommentPoint(place) {
 }
 
 /** Où un fil reste quand son objet disparaît : sous la pointe de sa pastille à 100 %, ou au milieu d’une ligne entre les objets qu’elle relie. */
-function departurePoint(object, linkedObject) {
+export function departurePoint(object, linkedObject) {
   if (!['line', 'arrow', 'connector'].includes(object.type)) {
     const { x, y, w, h } = rotatedShapeBounds(object);
     return { x: x + w - Math.min(12, w / 3), y: y + Math.min(48, h) };
