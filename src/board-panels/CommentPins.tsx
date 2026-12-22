@@ -260,6 +260,11 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
     };
   }, []);
 
+  // La pastille tenue s’efface, résolue ailleurs ou par une coupure : le geste s’arrête avec elle, sinon plus aucune ne se glisserait.
+  useLayoutEffect(() => {
+    if (press.current && !pins.some(({ id }) => id === press.current?.id)) stop();
+  }, [pins]);
+
   function pressPin(event: ReactPointerEvent<HTMLButtonElement>, { id, movable }: CanvasCommentPin) {
     preview(undefined, 0);
     if (event.button !== 0 || !event.isPrimary) return;

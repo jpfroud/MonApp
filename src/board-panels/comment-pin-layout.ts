@@ -6,6 +6,7 @@ const edge = 8;
 const stackGap = 4;
 const attempts = 24;
 const limit = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
+const cellKey = (column: number, row: number) => column * 1e6 + row;
 
 /** Une pastille d’objet mord sur son bord droit, sous la poignée du coin et au-dessus du point de connexion. */
 function objectPinSpot(box: ScreenBox): Point {
@@ -35,12 +36,34 @@ export function layoutCommentPins(pins: readonly { id: string; box: ScreenBox }[
 }) {
   const spots = new Map<string, Point>();
   const ranks = new Map<string, number>();
-  const placed: Point[] = [];
+  /** Pastilles posées, par case de la largeur d’un écart : seules les cases voisines peuvent gêner. */
+  const cells = new Map<number, (Point & { order: number })[]>();
+  /** Cases sans place libre alentour : y chercher encore coûterait à chaque image, pour rien. */
+  const full = new Set<number>();
+  const rankOf = (value: number) => Math.floor(value / spacing);
+  const cellOf = ({ x, y }: Point) => cellKey(rankOf(x), rankOf(y));
 
   const inside = ({ x, y }: Point): Point => ({
     x: Math.round(limit(x, edge, Math.max(edge, width - size - edge))),
     y: Math.round(limit(y, edge, Math.max(edge, height - size - edge))),
   });
+
+  function put(spot: Point) {
+    const pin = { ...spot, order: spots.size };
+    const placed = cells.get(cellOf(spot));
+    if (placed) placed.push(pin);
+    else cells.set(cellOf(spot), [pin]);
+  }
+
+  /** Première pastille posée trop près de cette place. */
+  function neighbour({ x, y }: Point) {
+    let first: Point & { order: number } | undefined;
+    for (let column = rankOf(x) - 1; column <= rankOf(x) + 1; column++) for (let row = rankOf(y) - 1; row <= rankOf(y) + 1; row++) {
+      const pin = cells.get(cellKey(column, row))?.find(other => Math.abs(other.x - x) < spacing && Math.abs(other.y - y) < spacing);
+      if (pin && (!first || pin.order < first.order)) first = pin;
+    }
+    return first;
+  }
 
   /** Places voisines du premier gêneur, ou rien si la place est libre. */
   function detours(spot: Point): Point[] | undefined {
@@ -49,7 +72,7 @@ export function layoutCommentPins(pins: readonly { id: string; box: ScreenBox }[
       { x: bar.x + bar.width + stackGap, y: spot.y }, { x: bar.x - size - stackGap, y: spot.y },
       { x: spot.x, y: bar.y + bar.height + stackGap }, { x: spot.x, y: bar.y - size - stackGap },
     ];
-    const pin = placed.find(other => Math.abs(other.x - spot.x) < spacing && Math.abs(other.y - spot.y) < spacing);
+    const pin = neighbour(spot);
     return pin && [
       { x: pin.x + spacing, y: spot.y }, { x: spot.x, y: pin.y + spacing },
       { x: spot.x, y: pin.y - spacing }, { x: pin.x - spacing, y: spot.y },
@@ -58,22 +81,24 @@ export function layoutCommentPins(pins: readonly { id: string; box: ScreenBox }[
 
   function nearest(wanted: Point) {
     const start = inside(wanted);
-    const seen = new Set<string>();
-    const waiting = [start];
-    const far = (spot: Point) => Math.hypot(spot.x - wanted.x, spot.y - wanted.y);
+    if (full.has(cellOf(start))) return start;
+    const seen = new Set<number>();
+    const waiting = [{ ...start, far: 0 }];
     for (let attempt = 0; waiting.length && attempt < attempts; attempt++) {
       let next = 0;
-      for (let index = 1; index < waiting.length; index++) if (far(waiting[index]) < far(waiting[next])) next = index;
+      for (let index = 1; index < waiting.length; index++) if (waiting[index].far < waiting[next].far) next = index;
       const [spot] = waiting.splice(next, 1);
       const around = detours(spot);
-      if (!around) return spot;
-      for (const candidate of around.map(inside)) {
-        const key = `${candidate.x} ${candidate.y}`;
+      if (!around) return { x: spot.x, y: spot.y };
+      for (const candidate of around) {
+        const { x, y } = inside(candidate);
+        const key = cellKey(x, y);
         if (seen.has(key)) continue;
         seen.add(key);
-        waiting.push(candidate);
+        waiting.push({ x, y, far: Math.hypot(x - wanted.x, y - wanted.y) });
       }
     }
+    full.add(cellOf(start));
     return start;
   }
 
@@ -85,7 +110,7 @@ export function layoutCommentPins(pins: readonly { id: string; box: ScreenBox }[
     const rank = ranks.get(place) ?? 0;
     ranks.set(place, rank + 1);
     const spot = nearest({ x, y: y + rank * (size + stackGap) });
-    placed.push(spot);
+    put(spot);
     spots.set(id, spot);
   }
   return spots;

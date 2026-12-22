@@ -96,9 +96,9 @@ test('un objet supprimé pendant une réponse laisse son fil en place, et annule
     await select(page, await screenPoint(page, middle(note)));
     await page.keyboard.press('Delete');
     await expect.poll(placeOf).not.toEqual(attached);
-    const elsewhere = { x: -40, y: 210 };
-    await drag(page, pin(page, thread), await screenPoint(page, elsewhere));
-    const moved = await expect.poll(placeOf).not.toEqual(attached).then(placeOf);
+    const moved = { position: { x: -40, y: 210 } };
+    await drag(page, pin(page, thread), await screenPoint(page, moved.position));
+    await expect.poll(placeOf).toEqual(moved);
     await expectTip(guest, thread, moved.position);
     await undoReady(page);
     await surface(page).press('Control+z');

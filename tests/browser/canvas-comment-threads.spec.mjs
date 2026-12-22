@@ -145,6 +145,33 @@ test('un fil se répond sur sa carte, se déplace, se résout et se rouvre en di
   } finally { await context.close(); }
 });
 
+test('résolue ailleurs pendant qu’on la glisse, une pastille lâche le geste et laisse les autres se déplacer', async ({ page }) => {
+  const { path, note, comments, post, open } = await workshop(page);
+  const held = await post(page, { text: 'Déjà réglé', position: { x: -60, y: 170 } });
+  const next = await post(page, { text: 'À placer', position: { x: 60, y: 170 } });
+  await open(page);
+  const target = page.locator('.comment-drop-target');
+  const box = await pin(page, held).boundingBox();
+  const over = await screenPoint(page, { x: note.x + 60, y: note.y + 70 });
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(over.x, over.y, { steps: 6 });
+  await expect(pin(page, held)).toHaveAttribute('data-dragging', '');
+  await expect(target).toBeVisible();
+
+  const resolved = await page.request.patch(`${path}/comments/${held.id}`, { data: { resolved: true } });
+  expect(resolved.ok()).toBe(true);
+  await expect(pin(page, held)).toHaveCount(0);
+  await expect(target).toBeHidden();
+  await page.mouse.up();
+  await expect(card(page)).toHaveCount(0);
+
+  const place = { x: 120, y: 60 };
+  await drag(page, pin(page, next), await screenPoint(page, place));
+  await expectTip(page, next, place);
+  await expect.poll(async () => (await comments()).map(({ position }) => position)).toEqual([held.position, place]);
+});
+
 test('une personne sans accès au tableau ne reçoit aucun commentaire', async ({ page, browser, baseURL }) => {
   const contexts = await Promise.all([0, 1].map(() => browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' })));
   try {
