@@ -7,4 +7,36 @@
 - Recherche : résultats comptés, ‹ ›, remplacement, filtres par type, couleur, étiquette et dernier éditeur, autres objets estompés.
 - Les fonctions existent déjà en grande partie (`ParticipantsDialog`, `CommentsPanel`, `PresenceBar`) : garder les données et refaire la présentation dans les volets flottants.
 
+## Relevé des pages publiques, 22 décembre 2026
+
+- **Suivre** : un clic sur l’avatar d’une personne, en bas, la suit ; le survol ouvre un menu qui le propose aussi. Message en bas avec « arrêter ». Faire défiler le canevas arrête le suivi.
+- **Être suivi** : depuis son propre avatar. Les autres voient une proposition, qu’ils acceptent ou ferment. La personne suivie voit la liste de ceux qui la suivent, avec « libérer ».
+- **Rassembler** : animateurs seulement, depuis son avatar. Chacun voit aussitôt la même vue et peut la quitter. « Prendre la main » les y retient ; « libérer » les rend à leur navigation.
+- **Curseurs** : partager le sien, afficher ceux des autres, et pour les animateurs seulement, masquer pour tous ceux des non-animateurs.
+- **Commentaire** : clic droit sur un objet ou sur le canevas, ou glissé depuis le panneau Texte. Mention avec @, envoi par Entrée. Il se déplace vers un autre endroit ou un autre objet. Dans le volet : onglet des résolus, flèches précédent et suivant en haut, clic qui amène la vue et ouvre une réponse, coche pour résoudre à côté du nom, ⋮ pour modifier ou supprimer. Un commentaire résolu quitte le canevas.
+- **Rechercher** : champ en haut, ‹ › en haut ou flèches du clavier ; filtres par type, couleur, étiquette, dernier éditeur, le nombre d’objets sous chaque choix ; les autres objets s’estompent. Ce qui vient d’un mode privé anonyme n’a pas d’auteur.
+- Non décrit : le contenu exact du volet Personnes, les bandeaux au pixel près, le téléphone, « remplacer ».
+
+## Plan
+
+**Cadre commun.** `src/board-panels/BoardPanel.tsx` : titre, fermeture, Échap, mêmes classes qu’avant. Un seul volet à la fois.
+
+**A. Personnes et suivi** (`PeoplePanel`, `PresenceBar`, `FollowBar`, `server/follow-control.mjs`)
+
+- Volet : « En ligne » (soi d’abord), « Hors ligne », recherche au-delà de sept personnes. Un clic déplie la fiche : rôle en toutes lettres, suivre, amener ici. Aucune activité par personne : ni saisie, ni nombre de notes, ni dernière action.
+- Messages : `focus-request` reçoit `mode` (`ask`, `gather`) ; `follow-release`, `follow-hold`, `cursor-policy` ; réponses `followers`, `follow-hold`, `cursor-policy`, `follow-ended` avec sa raison. Négociés par `followControls`. Rien n’est écrit en base : l’état vit avec la salle.
+- Droits : demander à être suivi, éditeurs, comme aujourd’hui ; rassembler, retenir, masquer les curseurs, `canAnimate(role)`, propriétaire seul tant que le lot 14 n’ouvre pas le rôle ; libérer, la personne suivie. Le serveur vérifie tout et n’envoie plus les curseurs masqués.
+- Une vue retenue est rendue dès que l’animateur part, libère, ou qu’un mode privé, un vote, une présentation ou des groupes commencent.
+
+**B. Commentaires** (`CommentsPanel`, `CommentCard`, `server/comment-places.mjs`)
+
+- Un commentaire se pose sur un objet ou à un point libre. Le point tient dans `comments.object_id`, sous la forme `canvas-point_<x>_<y>` ; aucun changement de schéma. L’API l’expose en `position` et laisse `objectId` vide. L’image `856a63a` montre ce commentaire dans son volet, sans place, et sait y répondre. Négocié par `commentPlaces`.
+- Déplacer un fil : son auteur ou un éditeur, avec la version attendue ; les réponses suivent.
+- Bulle sur le canevas avec les initiales ; un clic ouvre le fil sur place, avec réponse, coche et ⋮.
+
+**C. Recherche** (`SearchPanel`)
+
+- Les familles de filtres se voient dès l’ouverture, chaque choix avec son nombre ; un second clic l’enlève. ‹ › et le compteur juste sous le champ. La liste des objets reste en dessous pour le clavier et le lecteur d’écran.
+- Aucun nouveau calcul d’auteur : le filtre « dernière modification par » garde la lecture existante et son silence sur les manches anonymes.
+
 **Résultat.** À remplir par la sous-session.
