@@ -8013,7 +8013,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (!saved || richTextView.current !== view || richTextScopeKey(sync) !== view.scope) return false;
       if (typeof saved === 'string') {
         setNotice(`${richTextConflictNotice[saved]} Relisez la version actuelle.`);
-        return waitForCreation ? 'conflict' : false;
+        return 'conflict';
       }
       if (before.text === saved.text && sameRichTextFormat(before.format, saved.format)) return true;
       setRedoHistory([]);

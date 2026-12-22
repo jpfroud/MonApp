@@ -1,4 +1,4 @@
-import { useContext, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Link2, List, ListOrdered, Strikethrough, Type, Underline } from 'lucide-react';
 import type { BoardRichTextFamily } from '../../server/board-rich-text.mjs';
 import { maxObjectLinkLength, normalizeObjectLink } from '../../server/object-link.mjs';
@@ -80,11 +80,14 @@ function LinkForm({ link, close }: { link: TextLink; close: () => void }) {
   const [address, setAddress] = useState(link.address);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
 
   async function save(remove: boolean) {
     if (saving) return;
     const href = remove ? null : completeAddress(address);
     if (href === undefined) { setError('Saisissez une adresse HTTP ou HTTPS complète.'); return; }
+    // Les boutons se désactivent pendant l’écriture : le champ, en lecture seule, garde le clavier.
+    field.current?.focus({ preventScroll: true });
     setSaving(true);
     setError('');
     const refusal = await source.save(href);
@@ -95,7 +98,7 @@ function LinkForm({ link, close }: { link: TextLink; close: () => void }) {
   }
 
   return <form className="text-link" aria-label="Modifier le lien du texte" onSubmit={event => { event.preventDefault(); void save(false); }}>
-    <label>Adresse du lien<input data-autofocus type="text" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://"
+    <label>Adresse du lien<input ref={field} data-autofocus type="text" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://"
       maxLength={maxObjectLinkLength} readOnly={saving} value={address} onChange={event => { setAddress(event.currentTarget.value); setError(''); }}/></label>
     {error && <p role="alert">{error}</p>}
     <div className="text-link__actions">
