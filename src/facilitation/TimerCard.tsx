@@ -99,14 +99,15 @@ function DurationForm({ initial, busy, sound, start }: { initial: number; busy: 
   </form>;
 }
 
-function OwnerTimer({ timer, shared, canPause, busy, perform, close }: {
-  timer: TimerState; shared: boolean; canPause: boolean; busy: boolean; perform: Perform; close: () => void;
+function OwnerTimer({ timer, live, shared, canPause, busy, perform, close }: {
+  timer: TimerState; live: WorkshopLiveDeadline | null; shared: boolean; canPause: boolean; busy: boolean; perform: Perform; close: () => void;
 }) {
   const [now, setNow] = useState(() => performance.now());
   const [ended, setEnded] = useState(false);
   const previousEnd = useRef<number | null>(null);
   const paused = timer.endsAt === null && Boolean(timer.pausedRemainingMs);
-  const deadline = timer.deadline ?? null;
+  // La même échéance que l’horloge du haut : les deux affichages changent de seconde ensemble.
+  const deadline = live && 'deadline' in live && live.endsAt === timer.endsAt ? live.deadline : timer.deadline ?? null;
 
   useLayoutEffect(() => {
     const current = performance.now();
@@ -119,15 +120,17 @@ function OwnerTimer({ timer, shared, canPause, busy, perform, close }: {
     }
     setEnded(false);
     previousEnd.current = deadline;
+    let scheduled = 0;
     const update = () => {
+      window.clearTimeout(scheduled);
       const current = performance.now();
-      const counted = (value: number) => Math.max(0, Math.ceil((deadline - value) / 1_000));
-      setNow(previous => counted(previous) === counted(current) ? previous : current);
+      setNow(current);
+      if (deadline > current) scheduled = window.setTimeout(update, Math.ceil((deadline - current) % 1_000) || 1_000);
     };
-    const ticker = window.setInterval(update, 250);
+    update();
     document.addEventListener('visibilitychange', update);
     return () => {
-      window.clearInterval(ticker);
+      window.clearTimeout(scheduled);
       document.removeEventListener('visibilitychange', update);
     };
   }, [deadline, paused]);
@@ -170,13 +173,15 @@ function OwnerTimer({ timer, shared, canPause, busy, perform, close }: {
   </>;
 }
 
-function OwnerTimerCard({ boardId, accountId, shared, close }: { boardId: string; accountId: string; shared: boolean; close: () => void }) {
+function OwnerTimerCard({ boardId, accountId, live, shared, close }: {
+  boardId: string; accountId: string; live: WorkshopLiveDeadline | null; shared: boolean; close: () => void;
+}) {
   const { snapshot, syncError, actionError, busy, perform, refresh } = useWorkshop(boardId, accountId);
   return <>
     {!snapshot && !syncError && <p className="field-hint" role="status">Lecture du minuteur…</p>}
     {syncError && <p className="field-hint" role="status">{snapshot ? 'La synchronisation est interrompue.' : 'Le minuteur est indisponible.'}{' '}
       <button type="button" className="text-button" onClick={refresh}>Réessayer</button></p>}
-    {snapshot && <OwnerTimer timer={snapshot.timer} shared={shared} canPause={snapshot.timerPauseSupported === true} busy={busy} perform={perform} close={close}/>}
+    {snapshot && <OwnerTimer timer={snapshot.timer} live={live} shared={shared} canPause={snapshot.timerPauseSupported === true} busy={busy} perform={perform} close={close}/>}
     {actionError && <p className="form-error" role="alert">{actionError}</p>}
   </>;
 }
@@ -185,7 +190,7 @@ function OwnerTimerCard({ boardId, accountId, shared, close }: { boardId: string
 export default function TimerCard({ facilitator, live, ...session }: {
   facilitator: boolean; live: WorkshopLiveDeadline | null; shared: boolean; boardId: string; accountId: string; close: () => void;
 }) {
-  if (facilitator) return <OwnerTimerCard {...session}/>;
+  if (facilitator) return <OwnerTimerCard live={live} {...session}/>;
   return <>
     <p className="field-hint">{live ? 'L’animation commande ce minuteur.' : 'L’animation n’a pas lancé de minuteur.'}</p>
     {session.shared ? <MuteField/> : <SoundField/>}
