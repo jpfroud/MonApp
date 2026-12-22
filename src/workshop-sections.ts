@@ -1,6 +1,5 @@
 /** Outils d’animation du menu « Animer » qui s’ouvrent dans le volet de droite. */
 export const workshopTitles = {
-  private: 'Mode privé',
   vote: 'Question à choix',
   activities: 'Activités',
 } as const;
@@ -10,6 +9,7 @@ export type WorkshopSection = keyof typeof workshopTitles;
 export const facilitationTitles = {
   voting: 'Lancer un vote',
   timer: 'Minuteur',
+  private: 'Mode privé',
   lock: 'Verrouiller des objets',
   unlock: 'Déverrouiller des objets',
   tools: 'Outils des participants',

@@ -108,7 +108,7 @@ test('only authors see pending contributions and public batches preserve revisio
   assert.equal(snapshot.data.revision, 3);
   assert.equal(snapshot.data.privateRoundActive, false);
   assert.deepEqual(snapshot.data.objects, live.map(({ op }) => op.object));
-  assert.deepEqual(snapshot.data.objects.map(({ x, y }) => [x, y]), [[40, 80], [252, 80], [464, 80]]);
+  assert.deepEqual(snapshot.data.objects.map(({ x, y }) => [x, y]), [[40, 80], [224, 80], [408, 80]]);
   assert.deepEqual(live.map(({ userId }) => userId), Array(3).fill('private-workshop'));
   assert.ok(live.every(({ op }) => !['editor-1', 'owner-1', 'owner-2'].includes(op.object.id)));
   assert.deepEqual((await board(observer, '/history')).data.history.map(({ userId, authorName, revision }) => ({

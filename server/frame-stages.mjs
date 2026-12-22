@@ -99,7 +99,7 @@ export function frameStageLayout(frame, count) {
   let best;
   for (let columns = 1; columns <= Math.min(count, 4); columns++) {
     const rows = Math.ceil(count / columns);
-    const w = Math.min(188, (width - 2 * padding - gap * (columns - 1)) / columns);
+    const w = Math.min(160, (width - 2 * padding - gap * (columns - 1)) / columns);
     const h = Math.min(160, (height - 2 * padding - gap * (rows - 1)) / rows);
     const score = Math.min(w, h);
     if (score >= minNoteSide && (!best || score > best.score)) best = { columns, rows, w, h, score };

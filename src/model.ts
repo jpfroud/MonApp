@@ -663,6 +663,10 @@ export interface CanvasProps {
   voting?: { press: (objectId: string, remove: boolean) => void; accepts: (object: BoardObject) => boolean };
   /** Bulles de compte posées au coin haut droit des objets. */
   voteMarks?: ReadonlyMap<string, number>;
+  /** Contenu personnel posé dans le repère du tableau, hors de la scène commune. */
+  world?: ReactNode;
+  /** Mode privé : un nouveau post-it reste hors de la scène commune. */
+  placePrivateNote?: (note: BoardObject) => boolean;
   selectionToolbar?: ReactNode;
   /** La barre met aussi en forme le texte en cours de saisie et reste affichée pendant celle-ci. */
   selectionToolbarEditsText?: boolean;

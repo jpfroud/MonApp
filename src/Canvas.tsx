@@ -2150,6 +2150,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const selectionToolbar = useRef<HTMLDivElement>(null);
   const commentPinLayer = useRef<HTMLDivElement>(null);
   const voteMarkLayer = useRef<HTMLDivElement>(null);
+  const worldLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
   const commentPinObstacles = useRef<Box[]>([]);
   const selectionToolbarBounds = useRef<Box | undefined>(undefined);
@@ -2949,6 +2950,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     positionVoteMarks(camera);
+    placeWorld(camera);
     if (repaintScene || commentPinsNeedPosition.current) {
       commentPinsNeedPosition.current = false;
       positionCommentPins(camera);
@@ -3005,6 +3007,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const object = candidates.find(candidate => hitObject(candidate, point, viewport.current.zoom, objectsById.current, context))
       ?? candidates.find(candidate => candidate.type === 'frame' && contains(bounds(candidate), point));
     if (object) voting.press(object.id, remove);
+  }
+
+  function placeWorld({ x, y, zoom }: Viewport) {
+    const layer = worldLayer.current;
+    if (!layer) return;
+    layer.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+    layer.style.setProperty('--canvas-zoom', String(zoom));
   }
 
   function positionVoteMarks(camera: Viewport) {
@@ -4696,6 +4705,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const corner = { x: point.x - note.w / 2, y: point.y - note.h / 2 };
       Object.assign(note, snapToGrid && gridStyle !== 'none' ? snapGridPoint(corner, visibleGridSpacing(viewport.current.zoom)) : corner);
     }
+    if (current.current.placePrivateNote) return current.current.placePrivateNote(note) ? 'canvas' : false;
     if (area) {
       if (area.locked) onInteractionError?.('Cette zone en grille est verrouillée.');
       else if (!gridAreaControls?.createNote || gridAreaControls.busy) {
@@ -7985,6 +7995,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             current.current.onOpenCommentPin?.(pin, source, trigger);
           }}/>)}
       </div>}
+      {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">
         {[...props.voteMarks].map(([id, count]) => <span key={id} className="canvas-vote-mark" data-testid="canvas-vote-mark" data-object-id={id} hidden>{count}</span>)}
       </div>}

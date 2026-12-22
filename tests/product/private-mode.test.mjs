@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { packPrivateNote, privateNoteStyleInput, privateNoteText, unpackPrivateNote } from '../../server/private-note-style.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+
+const plain = { w: 160, h: 160, color: '#fff1a5', round: false };
+const secret = 'Réorganiser l’accueil des visiteurs';
+const style = { w: 267, h: 163, color: '#a1b2c3', round: true };
+
+async function fixture(t) {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path);
+  const sockets = [];
+  t.after(async () => { await Promise.all(sockets.map(({ live }) => live.close())); await app.close(); await database.close(); });
+  const [owner, author, editor, viewer] = await Promise.all(['Nour Animation', 'Zélie Autrice', 'Luc Édition', 'Camille Lecture'].map(name => account(app.url, name)));
+  const send = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body });
+  const { board } = (await send(owner, '/api/boards', 'POST', { name: 'Rétrospective' })).data;
+  const path = `/api/boards/${board.id}`;
+  for (const [user, role] of [[author, 'editor'], [editor, 'editor'], [viewer, 'viewer']]) {
+    assert.equal((await send(owner, `${path}/share`, 'POST', { email: user.email, role })).status, 200);
+  }
+  return {
+    database, owner, author, editor, viewer, path, boardId: board.id, send,
+    round: (user, body) => send(user, `${path}/private-workshop`, body ? 'POST' : 'GET', body),
+    async listen(user) {
+      const live = connectBoard(app.url, board.id, user.cookie);
+      const frames = [];
+      live.socket.on('message', raw => frames.push(raw.toString()));
+      sockets.push({ live });
+      await live.open;
+      const { draftScope } = await live.next(({ type }) => type === 'snapshot');
+      return { live, frames, create: object => live.send({ type: 'op', draftScope, op: { id: randomUUID(), kind: 'create', object } }) };
+    },
+  };
+}
+
+const start = (options = {}) => ({ action: 'start', anonymous: true, allowOthersToClose: false, ...options });
+const save = (roundId, noteId, text, extra = {}) => ({ action: 'save-note', roundId, noteId, text, x: 912, y: -347, ...extra });
+
+test('the style envelope is invisible, compact, impossible to type and safe to misread', () => {
+  assert.equal(packPrivateNote('Simple', plain), 'Simple');
+  assert.deepEqual(unpackPrivateNote('Simple'), { text: 'Simple', style: plain });
+  for (const candidate of [style, { ...plain, w: 16, h: 2000 }, { ...plain, color: '#000000' }, { ...plain, color: '#ffffff', round: true }]) {
+    const stored = packPrivateNote('Texte 🏴󠁧󠁢󠁳󠁣󠁴󠁿', candidate);
+    assert.deepEqual(unpackPrivateNote(stored), { text: 'Texte 🏴󠁧󠁢󠁳󠁣󠁴󠁿', style: candidate });
+    // Vue par l’image précédente : aucun caractère de l’enveloppe n’a de dessin.
+    assert.match(stored.slice(0, stored.indexOf('Texte')), /^\p{Default_Ignorable_Code_Point}+$/u);
+    assert.ok(stored.indexOf('Texte') <= 20);
+  }
+  // Une note encore vide passe l’ancienne contrainte « texte non vide ».
+  assert.ok(packPrivateNote('', plain).trim().length > 0);
+  assert.deepEqual(unpackPrivateNote(packPrivateNote('', plain)), { text: '', style: plain });
+  assert.equal(privateNoteText(packPrivateNote('Collé', style)).includes('\u{e0001}'), false);
+  assert.equal(unpackPrivateNote('\u{e0001}tronqué').text, '\u{e0001}tronqué');
+  for (const wrong of [null, {}, { ...plain, color: 'red' }, { ...plain, w: 5 }, { ...plain, h: 9000 }, { ...plain, round: 1 }]) {
+    assert.throws(() => privateNoteStyleInput(wrong));
+  }
+});
+
+test('nobody else receives the text, the style or the author of a private note before the reveal', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const others = [f.owner, f.editor, f.viewer];
+  const watched = await Promise.all(others.map(f.listen));
+  const mine = await f.listen(f.author);
+  // Avant la manche : un curseur, une vue et un laser ordinaires circulent.
+  mine.live.send({ type: 'presence', x: 5, y: 6 });
+  await watched[0].live.next(({ type, peers }) => type === 'presence' && peers.some(peer => peer.userId === f.author.id && peer.x === 5));
+  watched[0].live.send({ type: 'follow', userId: f.author.id });
+
+  const { round } = (await f.round(f.owner, start())).data;
+  await mine.live.next(({ type, active }) => type === 'private-workshop-changed' && active);
+  const marks = watched.map(({ frames }) => frames.length);
+  const saved = await f.round(f.author, save(round.id, 'secrete-1', secret, { style }));
+  assert.deepEqual(saved.data.notes, [{ id: 'secrete-1', text: secret, x: 912, y: -347, style }]);
+  assert.deepEqual(saved.data.outlines, []);
+  mine.live.send({ type: 'presence', x: 912.5, y: -347.5 });
+  mine.live.send({ type: 'view', view: { x: 912.5, y: -347.5, zoom: 1 } });
+  mine.live.send({ type: 'laser', points: [{ x: 912.5, y: -347.5 }, { x: 914.5, y: -340 }] });
+  mine.live.send({ type: 'focus-request' });
+  assert.equal((await mine.live.next(({ type }) => type === 'error')).code, 'focus_paused');
+
+  const leaks = [secret, 'Réorganiser', 'secrete-1', '\u{e0001}', style.color, 'ellipse', '912.5'];
+  const query = { query: 'Réorganiser' };
+  for (const user of others) {
+    const state = await f.round(user);
+    assert.deepEqual(state.data.notes, []);
+    assert.deepEqual(state.data.outlines, [{ x: 912, y: -347, w: 267, h: 163 }], 'une place et une taille, sans rien qui désigne l’auteur');
+    const answers = await Promise.all([
+      state, f.send(user, f.path), f.send(user, `${f.path}?metadata=1`), f.send(user, `${f.path}/history`), f.send(user, '/api/boards'), f.send(user, '/api/search', 'POST', query),
+      f.send(user, `${f.path}/note-last-editors`), f.send(user, `${f.path}/versions`), f.send(user, `${f.path}/activities`), f.send(user, `${f.path}/voting`),
+      f.send(user, `${f.path}/duplicate`, 'POST', { name: 'Copie' }), f.send(user, `${f.path}/native-archive`), f.send(user, `${f.path}/room-chat`),
+    ]);
+    for (const [index, { data }] of answers.entries()) {
+      const body = JSON.stringify(data ?? null);
+      for (const leak of leaks) assert.ok(!body.includes(leak), `réponse ${index} : ${leak}`);
+    }
+    // La liste des tableaux, qui sert l’accueil, ne donne pas non plus la dernière personne active.
+    assert.equal(answers[4].data.boards.find(({ id }) => id === f.boardId).lastEditor, undefined);
+    assert.deepEqual(answers[1].data.objects, [], 'l’aperçu de l’accueil se dessine à partir de ces objets');
+  }
+
+  assert.equal((await f.round(f.owner, { action: 'close', roundId: round.id })).status, 200);
+  const published = await Promise.all(watched.map(({ live }) => live.next(({ type, op }) => type === 'op' && op.object?.text === secret)));
+  for (const { op, userId } of published) {
+    assert.equal(userId, 'private-workshop');
+    const { id, ...object } = op.object;
+    assert.notEqual(id, 'secrete-1');
+    assert.deepEqual(object, { type: 'sticky', text: secret, x: 912, y: -347, w: 267, h: 163, color: '#a1b2c3', shape: 'ellipse' });
+  }
+  // Une arrivée force l’envoi des présences : la place du curseur pendant la manche n’y reparaît pas.
+  await f.listen(f.editor);
+  await watched[0].live.next(({ type, active }) => type === 'private-workshop-changed' && !active);
+  mine.live.send({ type: 'presence', x: 31, y: 32 });
+  await Promise.all(watched.map(({ live }) => live.next(({ type, peers }) => type === 'presence' && peers.some(({ x }) => x === 31))));
+  watched.forEach(({ frames }, index) => {
+    const received = frames.slice(marks[index]);
+    const reveal = received.findIndex(frame => frame.includes(secret));
+    assert.ok(reveal >= 0);
+    for (const frame of received.slice(0, reveal)) for (const leak of leaks) assert.ok(!frame.includes(leak), `${leak} dans ${frame.slice(0, 200)}`);
+    for (const frame of received) assert.ok(!frame.includes('912.5'), 'ni curseur, ni laser, ni vue de l’autrice');
+  });
+  for (const user of others) {
+    assert.ok(!JSON.stringify((await f.send(user, `${f.path}/history`)).data).includes(f.author.id));
+    assert.equal((await f.send(user, '/api/boards')).data.boards.find(({ id }) => id === f.boardId).lastEditor, undefined);
+  }
+});
+
+test('outlines hide who wrote several notes, and an older page keeps the style it does not know', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const { round } = (await f.round(f.owner, start({ anonymous: false }))).data;
+  const at = (user, id, x) => f.round(user, { ...save(round.id, id, 'Idée', { style }), x, y: 0 });
+  for (const [user, id, x] of [[f.author, 'a', 900], [f.author, 'b', 100], [f.editor, 'c', 500]]) assert.equal((await at(user, id, x)).status, 200);
+  assert.deepEqual((await f.round(f.viewer)).data.outlines.map(({ x }) => x), [100, 500, 900], 'triés par position, jamais par auteur ni par heure');
+  assert.deepEqual((await f.round(f.editor)).data.outlines.map(({ x }) => x), [100, 900]);
+
+  const older = await f.round(f.author, save(round.id, 'a', 'Idée reprise'));
+  assert.deepEqual(older.data.notes[0], { id: 'a', text: 'Idée reprise', x: 912, y: -347, style });
+  assert.equal((await f.round(f.author, save(round.id, 'vide', '', { style: plain }))).status, 200);
+  assert.equal((await f.round(f.author, save(round.id, 'vide-2', ''))).status, 400);
+  assert.equal((await f.round(f.author, save(round.id, 'faux', 'x', { style: { ...plain, color: 'url(x)' } }))).status, 400);
+  assert.equal((await f.round(f.author, save(round.id, 'long', 'x'.repeat(1001), { style }))).status, 400);
+  assert.equal((await f.round(f.author, save(round.id, 'plein', 'x'.repeat(1000), { style }))).status, 200);
+
+  const db = new DatabaseSync(f.database.path, { readOnly: true });
+  t.after(() => db.close());
+  // Seules les colonnes d’origine servent, lisibles par l’image précédente.
+  assert.deepEqual(db.prepare("SELECT name FROM pragma_table_info('private_workshop_notes')").all().map(({ name }) => name), ['ordinal', 'round_id', 'user_id', 'id', 'status', 'text', 'x', 'y']);
+});
+
+test('a revealed note joins the free area around it and never blocks the reveal', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const { live, create } = await f.listen(f.owner);
+  const area = { type: 'frame', x: 0, y: 0, w: 900, h: 700, text: 'Idées' };
+  for (const object of [{ ...area, id: 'grande' }, { ...area, id: 'verrou', x: 2000, locked: true }]) {
+    create(object);
+    await live.next(({ type, op }) => type === 'op' && op.object?.id === object.id);
+  }
+  const { round } = (await f.round(f.owner, start())).data;
+  const spots = { dedans: 100, bord: 880, verrou: 2100 };
+  for (const [id, x] of Object.entries(spots)) assert.equal((await f.round(f.author, { ...save(round.id, id, id, { style: plain }), x, y: 100 })).status, 200);
+  assert.equal((await f.round(f.owner, { action: 'close', roundId: round.id })).status, 200);
+  const { objects } = (await f.send(f.viewer, f.path)).data;
+  const parent = text => objects.find(object => object.text === text).frameParentId;
+  assert.deepEqual([parent('dedans'), parent('bord'), parent('verrou')], ['grande', undefined, undefined]);
+});

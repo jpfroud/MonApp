@@ -1,0 +1,100 @@
+import { useEffect, useState } from 'react';
+import { ListChecks, Plus, Trash2, VenetianMask } from 'lucide-react';
+import type { Point } from '../model';
+import FacilitationWindow from './FacilitationWindow';
+import { privateNoteLimits } from './private-mode-api';
+import { nextPrivateNote } from './PrivateNotes';
+import PrivateNotice from './PrivateNotice';
+import type { PrivateMode } from './use-private-mode';
+import './private-mode.css';
+
+const count = (total: number, noun = 'post-it') => `${total} ${noun}`;
+
+/** Réglages avant de commencer, puis état de la manche en cours. */
+export function PrivateSetup({ mode, active, canStart, blocked, started }: {
+  mode: PrivateMode; active: boolean; canStart: boolean; blocked?: string; started: () => void;
+}) {
+  const [authors, setAuthors] = useState(false);
+  const [othersClose, setOthersClose] = useState(false);
+  const [ownReveal, setOwnReveal] = useState(false);
+  const { round, permissions, busy, error } = mode;
+  if (active) return round ? <div className="facilitation-form">
+    <p className="field-hint">Le mode privé est en cours. {round.anonymous ? 'Les auteurs ne seront pas affichés.' : 'Les auteurs seront affichés à la fin.'} Terminez-le depuis la barre en haut du tableau.</p>
+    {permissions?.canConfigure && <label className="facilitation-switch"><span>Chacun peut révéler ses post-it avant la fin</span>
+      <input type="checkbox" role="switch" checked={round.allowSelfReveal} disabled={busy} onChange={event => void mode.perform({ action: 'settings', allowSelfReveal: event.target.checked })}/></label>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+  </div> : <p className="field-hint" role="status">Connexion au mode privé…</p>;
+  if (blocked || !canStart) return <p className="field-hint">{blocked ?? 'Une personne qui modifie le tableau peut lancer le mode privé.'}</p>;
+  return <form className="facilitation-form" aria-busy={busy} onSubmit={event => {
+    event.preventDefault();
+    void mode.perform({ action: 'start', anonymous: !authors, allowOthersToClose: othersClose, allowSelfReveal: ownReveal }).then(done => { if (done) started(); });
+  }}>
+    <p className="field-hint">Chacun pose ses post-it sur le tableau sans voir ceux des autres. Tout apparaît ensemble à la fin.</p>
+    <label className="facilitation-switch"><span>Afficher les auteurs à la fin</span>
+      <input type="checkbox" role="switch" data-initial-focus checked={authors} onChange={event => setAuthors(event.target.checked)}/></label>
+    <label className="facilitation-switch"><span>Les autres éditeurs peuvent terminer</span>
+      <input type="checkbox" role="switch" checked={othersClose} onChange={event => setOthersClose(event.target.checked)}/></label>
+    <label className="facilitation-switch"><span>Chacun peut révéler ses post-it avant la fin</span>
+      <input type="checkbox" role="switch" checked={ownReveal} onChange={event => setOwnReveal(event.target.checked)}/></label>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Lancement…' : 'Lancer le mode privé'}</button>
+  </form>;
+}
+
+/** Les mêmes notes sans viser le tableau : au clavier, au lecteur d’écran ou sur un petit écran. */
+function PrivateList({ mode, getCenter }: { mode: PrivateMode; getCenter: () => Point }) {
+  const { notes } = mode;
+  return <>
+    <button type="button" className="button button-secondary" data-initial-focus onClick={() => mode.add([nextPrivateNote(notes, getCenter())])}><Plus size={16} aria-hidden="true"/>Ajouter un post-it</button>
+    {notes.length ? <ul className="private-list" aria-label="Mes post-it privés">{notes.map((note, index) => <li key={note.id} style={{ borderColor: note.color }}>
+      <textarea rows={2} aria-label={`Texte du post-it ${index + 1}`} placeholder="Écrire ici" maxLength={privateNoteLimits.text} value={note.text} onChange={event => mode.change(note.id, { text: event.target.value }, true)}/>
+      <button type="button" className="facilitation-icon" aria-label={`Supprimer le post-it ${index + 1}`} onClick={() => mode.remove(note.id)}><Trash2 size={16} aria-hidden="true"/></button>
+    </li>)}</ul> : <p className="field-hint">Vous n’avez pas encore de post-it privé.</p>}
+    {mode.error && <p className="form-error" role="alert">{mode.error}</p>}
+    <p className="field-hint">{notes.length} sur {privateNoteLimits.perPerson}. Vos textes s’enregistrent seuls.</p>
+  </>;
+}
+
+/** Barre noire du mode privé, visible de tous jusqu’à la révélation. */
+export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateMode; active: boolean; getCenter: () => Point }) {
+  const [list, setList] = useState<HTMLElement | null>(null);
+  const [confirming, setConfirming] = useState<{ anchor: HTMLElement; action: 'close' | 'reveal-own' }>();
+  const { round, permissions, notes, outlines, busy, error, unsaved } = mode;
+  useEffect(() => { setList(null); setConfirming(undefined); }, [round?.id]);
+
+  if (!active) return unsaved.length ? <section className="voting-bar private-bar" data-wide aria-label="Mode privé terminé">
+    <VenetianMask size={20} aria-hidden="true"/>
+    <p role="alert"><strong>Le mode privé est terminé</strong><span>{count(unsaved.length)} n’a pas eu le temps d’être enregistré.</span></p>
+    <div><button type="button" className="voting-bar__quiet" onClick={() => void navigator.clipboard?.writeText(unsaved.join('\n\n')).catch(() => undefined)}>Copier le texte</button>
+      <button type="button" className="voting-bar__main" onClick={mode.dismissUnsaved}>Fermer</button></div>
+  </section> : null;
+
+  const others = outlines.length ? `${count(outlines.length)} des autres` : 'rien des autres pour l’instant';
+  if (!round || !permissions?.canSubmit) return <PrivateNotice detail={round && outlines.length ? `${count(outlines.length)} à découvrir à la fin` : 'Les post-it apparaîtront à la fin'}/>;
+  const canReveal = permissions.canRevealOwn && notes.length > 0 && round.allowSelfReveal;
+  const close = (restore = true) => { if (restore) confirming?.anchor.focus(); setConfirming(undefined); };
+  return <section className="voting-bar private-bar" data-wide={permissions.canClose || canReveal || undefined} data-joined aria-label="Mode privé en cours">
+    <VenetianMask size={20} aria-hidden="true"/>
+    <p><strong>Mode privé</strong><span>{`${count(notes.length)} à vous · ${others}`}</span></p>
+    <div>
+      <button type="button" className="voting-bar__quiet voting-bar__icon" aria-label="Mes post-it en liste" title="Mes post-it en liste" aria-haspopup="dialog" onClick={event => setList(event.currentTarget)}><ListChecks size={18} aria-hidden="true"/></button>
+      {canReveal && <button type="button" className="voting-bar__quiet" aria-haspopup="dialog" onClick={event => setConfirming({ anchor: event.currentTarget, action: 'reveal-own' })}>Révéler les miens</button>}
+      {permissions.canClose && <button type="button" className="voting-bar__main" aria-haspopup="dialog" onClick={event => setConfirming({ anchor: event.currentTarget, action: 'close' })}>Tout révéler</button>}
+    </div>
+    {error && !confirming && !list ? <p className="voting-bar__hint" role="alert">{error}</p>
+      : mode.offline ? <p className="voting-bar__hint" role="status">Connexion interrompue. Gardez cette page ouverte : vos derniers changements partiront dès son retour.</p>
+      : <p className="voting-bar__hint">Posez vos post-it sur le tableau. Personne d’autre ne les lit avant la fin. Ce qui était déjà là reste commun.
+        {!round.anonymous && ' Les auteurs seront affichés.'}</p>}
+    {confirming && <FacilitationWindow anchor={confirming.anchor} title={confirming.action === 'close' ? 'Révéler tous les post-it ?' : 'Révéler vos post-it ?'} align="center" close={close}>
+      <p className="field-hint">{confirming.action === 'close' ? `${count(notes.length + outlines.length)} : tout le monde pourra les lire et le mode privé s’arrêtera.` : `${count(notes.length)} : tout le monde pourra les lire. Le mode privé continue.`}
+        {' '}{round.anonymous ? 'Les auteurs ne seront pas affichés.' : 'Le nom de chaque auteur sera affiché.'}</p>
+      {confirming.action === 'reveal-own' && round.anonymous && <p className="field-hint">Vos post-it apparaîtront ensemble : on pourra deviner qu’ils viennent de la même personne.</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="facilitation-actions">
+        <button type="button" className="button button-secondary" data-initial-focus onClick={() => close()}>Continuer</button>
+        <button type="button" className="button button-primary" disabled={busy} onClick={() => void mode.perform({ action: confirming.action }).then(done => { if (done) close(false); })}>{busy ? 'Envoi…' : 'Révéler'}</button>
+      </div>
+    </FacilitationWindow>}
+    {list && <FacilitationWindow anchor={list} title="Mes post-it privés" align="center" close={restore => { setList(null); if (restore) list.focus(); }}><PrivateList mode={mode} getCenter={getCenter}/></FacilitationWindow>}
+  </section>;
+}

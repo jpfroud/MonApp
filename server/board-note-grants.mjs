@@ -236,7 +236,7 @@ export function createBoardNoteGrants(db, {
         if (receiptCount.get(grant.id).total >= maxNotesPerGrant) {
           throw new RequestError(409, 'note_grant_note_limit', 'Ce jeton a atteint sa limite de 200 notes.');
         }
-        const object = boardObjectInput({ id: randomUUID(), type: 'sticky', text, x, y, w: 188, h: 160, fill: '#ffe28a' });
+        const object = boardObjectInput({ id: randomUUID(), type: 'sticky', text, x, y, w: 160, h: 160, fill: '#ffe28a' });
         const commits = publishNote(board, grant.owner_id, object);
         const receipt = { objectId: object.id, revision: commits[0].revision };
         recordReceipt.run(grant.id, requestId, requestDigest, receipt.objectId, receipt.revision);

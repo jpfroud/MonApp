@@ -30,6 +30,7 @@ import { useCompactBoard } from './use-compact-board';
 import { acceptsVote } from '../server/voting-objects.mjs';
 import { useVoting } from './facilitation/use-voting';
 import { visitorVoting } from './facilitation/voting-api';
+import PrivateNotice from './facilitation/PrivateNotice';
 import VotingBar from './facilitation/VotingBar';
 import './visitor-board.css';
 
@@ -991,6 +992,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           onContextMenu={!commentTarget && !openedObject && (canOpenComments || canFormatNote || notes.noteRemovalAvailable && notes.writable) ? showNoteMenu : undefined}
           onInteractionError={notes.reportInteractionError}
           onOperation={operation => notes.send(operation)} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>
+        {connection && !connection.writable && <PrivateNotice detail="Votre contribution reprend à la fin"/>}
         <VotingBar voting={{ ...voting, join: () => { setSelectedIds([]); voting.join(); } }} objects={notes.objects} touch={compactBoard}
           shown={voting.closed ?? undefined} hideResults={voting.dismissEnded}/>
         <div ref={controlsBar} className="visitor-controls" data-contribution={Boolean(contributionLink) || undefined}

@@ -4,22 +4,22 @@
 
 Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur : le code de T01 à T13 est écrit, ses parcours restent à rejouer (lot 02).
 
-| Lot | Tâches | Après | État |
-|---|---|---|---|
-| [01 Zones](lots/01-zones.md) | T25 | | livré, écarts dans la fiche |
-| [02 Parcours navigateur](lots/02-parcours-navigateur.md) | T27, T01 à T13 | | en cours |
-| [03 Objets](lots/03-objets.md) | T26 | 01 | livré, fin du point 7 reportée au lot 04 |
-| [04 Préversion](lots/04-preversion.md) | T24 | 01, 02, 03 | à faire |
-| [05 Animation](lots/05-animation.md) | T14 | 01 | livré, écarts dans la fiche |
-| [06 Vote](lots/06-vote.md) | T15 | 05 | livré, écarts dans la fiche |
-| [07 Mode privé](lots/07-mode-prive.md) | T16 | 06 | en cours |
-| [08 Personnes, commentaires, recherche](lots/08-personnes-commentaires-recherche.md) | T17, T18 | 03 | à faire |
-| [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | à faire |
-| [10 Accueil](lots/10-accueil.md) | T20 | | livré |
-| [11 Visiteur](lots/11-visiteur.md) | T21 | 01, 03 | à faire |
-| [13 Couleur des étiquettes](lots/13-couleur-etiquettes.md) | T28 | 04 | à faire, accord du propriétaire pour un champ nouveau |
-| [14 Droits et animation](lots/14-droits-animation.md) | T29 | 04, 06, 07 | à faire, accord du propriétaire pour des droits et champs nouveaux |
-| [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | à faire, puis arrêt pour la recette du propriétaire |
+| Lot | Tâches | Après | Effort | État |
+|---|---|---|---|---|
+| [01 Zones](lots/01-zones.md) | T25 | | – | livré, écarts dans la fiche |
+| [02 Parcours navigateur](lots/02-parcours-navigateur.md) | T27, T01 à T13 | | `high` | en cours |
+| [03 Objets](lots/03-objets.md) | T26 | 01 | – | livré, fin du point 7 reportée au lot 04 |
+| [04 Préversion](lots/04-preversion.md) | T24 | 01, 02, 03 | `high` | à faire |
+| [05 Animation](lots/05-animation.md) | T14 | 01 | – | livré, écarts dans la fiche |
+| [06 Vote](lots/06-vote.md) | T15 | 05 | – | livré, écarts dans la fiche |
+| [07 Mode privé](lots/07-mode-prive.md) | T16 | 06 | `max` | en cours |
+| [08 Personnes, commentaires, recherche](lots/08-personnes-commentaires-recherche.md) | T17, T18 | 03 | `medium` | à faire |
+| [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | `high` | à faire |
+| [10 Accueil](lots/10-accueil.md) | T20 | | – | livré |
+| [11 Visiteur](lots/11-visiteur.md) | T21 | 01, 03 | `high` | à faire |
+| [13 Couleur des étiquettes](lots/13-couleur-etiquettes.md) | T28 | 04 | `medium` | à faire, accord du propriétaire pour un champ nouveau |
+| [14 Droits et animation](lots/14-droits-animation.md) | T29 | 04, 06, 07 | `max` | à faire, accord du propriétaire pour des droits et champs nouveaux |
+| [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | `max` | à faire, puis arrêt pour la recette du propriétaire |
 
 ## Tranche 1 · Coquille et gestes
 

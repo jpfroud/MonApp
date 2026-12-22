@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { defaultPrivateNoteStyle, packPrivateNote, privateNoteStyleInput, privateNoteText, unpackPrivateNote } from './private-note-style.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, RequestError, requiredText } from './validation.mjs';
 
 export const privateWorkshopSchema = `
@@ -43,8 +44,6 @@ const mutationLimit = 30;
 const maxTrackedUsers = 8192;
 const gridColumns = 4;
 const coordinateLimit = 1e8;
-const stickyWidth = 188;
-const stickyHeight = 160;
 const gridGap = 24;
 
 function boolean(value) {
@@ -62,11 +61,16 @@ export function privateWorkshopAction(input) {
       };
     case 'settings':
       return { action, roundId: identifier(input.roundId), allowSelfReveal: boolean(input.allowSelfReveal) };
-    case 'save-note':
+    case 'save-note': {
+      const style = input.style === undefined ? undefined : privateNoteStyleInput(input.style);
+      const text = typeof input.text === 'string' ? privateNoteText(input.text) : input.text;
       return {
         action, roundId: identifier(input.roundId), noteId: identifier(input.noteId),
-        text: requiredText(input.text, 'La note privée', noteTextLimit), x: coordinate(input.x), y: coordinate(input.y),
+        // Un post-it posé sur le canevas peut attendre son texte ; l’ancien formulaire, sans style, exige toujours le sien.
+        text: style && text === '' ? '' : requiredText(text, 'La note privée', noteTextLimit),
+        x: coordinate(input.x), y: coordinate(input.y), ...(style && { style }),
       };
+    }
     case 'delete-note':
       return { action, roundId: identifier(input.roundId), noteId: identifier(input.noteId) };
     case 'reveal-own':
@@ -92,9 +96,11 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       WHERE round_id = ? AND user_id = ? AND status = 'pending' ORDER BY ordinal`,
     pending: `SELECT ordinal, user_id, text, x, y FROM private_workshop_notes
       WHERE round_id = ? AND status = 'pending' ORDER BY ordinal`,
+    outlines: `SELECT text, x, y FROM private_workshop_notes
+      WHERE round_id = ? AND user_id <> ? AND status = 'pending'`,
     counts: `SELECT count(*) AS total, count(*) FILTER (WHERE user_id = ?) AS own
       FROM private_workshop_notes WHERE round_id = ?`,
-    note: 'SELECT ordinal, status FROM private_workshop_notes WHERE round_id = ? AND user_id = ? AND id = ?',
+    note: 'SELECT ordinal, status, text FROM private_workshop_notes WHERE round_id = ? AND user_id = ? AND id = ?',
     insertNote: `INSERT INTO private_workshop_notes (round_id, user_id, id, status, text, x, y)
       VALUES (?, ?, ?, 'pending', ?, ?, ?)`,
     updateNote: 'UPDATE private_workshop_notes SET text = ?, x = ?, y = ? WHERE ordinal = ?',
@@ -138,6 +144,15 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     };
   }
 
+  // Une place et une taille, rien d’autre : ni texte, ni couleur, ni forme, ni identifiant.
+  // Le tri par position efface l’ordre d’arrivée, qui regrouperait les notes d’une même personne.
+  function outlines(roundId, userId) {
+    return statement.outlines.all(roundId, userId).map(({ text, x, y }) => {
+      const { w, h } = unpackPrivateNote(text).style;
+      return { x: Math.round(x), y: Math.round(y), w, h };
+    }).sort((a, b) => a.y - b.y || a.x - b.x || a.w - b.w || a.h - b.h);
+  }
+
   function state(board, userId) {
     const round = statement.round.get(board.id);
     const allowed = permissions(board, round, userId);
@@ -147,7 +162,11 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         allowOthersToClose: Boolean(round.allow_others_to_close), allowSelfReveal: Boolean(round.allow_self_reveal),
         startedAt: round.started_at,
       } : null,
-      notes: allowed.canSubmit ? statement.notesByAuthor.all(round.id, userId).map((note) => ({ ...note })) : [],
+      notes: allowed.canSubmit ? statement.notesByAuthor.all(round.id, userId).map(note => {
+        const { text, style } = unpackPrivateNote(note.text);
+        return { ...note, text, ...(style !== defaultPrivateNoteStyle && { style }) };
+      }) : [],
+      outlines: round ? outlines(round.id, userId) : [],
       permissions: allowed,
     };
   }
@@ -156,14 +175,15 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     const previous = statement.note.get(round.id, userId, input.noteId);
     if (previous) {
       if (previous.status !== 'pending') throw new RequestError(409, 'private_note_closed', 'Cette note privée a déjà été traitée.');
-      statement.updateNote.run(input.text, input.x, input.y, previous.ordinal);
+      const style = input.style ?? unpackPrivateNote(previous.text).style;
+      statement.updateNote.run(packPrivateNote(input.text, style), input.x, input.y, previous.ordinal);
       return;
     }
     const { own, total } = statement.counts.get(userId, round.id);
     if (own >= authorNoteLimit || total >= noteLimit) {
       throw new RequestError(409, 'private_workshop_limit', 'La limite de contributions de ce tour est atteinte.');
     }
-    statement.insertNote.run(round.id, userId, input.noteId, input.text, input.x, input.y);
+    statement.insertNote.run(round.id, userId, input.noteId, packPrivateNote(input.text, input.style ?? defaultPrivateNoteStyle), input.x, input.y);
   }
 
   function deleteNote(round, userId, noteId) {
@@ -182,13 +202,13 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       const key = originKey(row);
       const previous = occupied.get(key) ?? 0;
       occupied.set(key, previous + 1);
-      const stepX = stickyWidth + gridGap;
-      const stepY = stickyHeight + gridGap;
+      const { text, style: { w, h, color, round: circle } } = unpackPrivateNote(row.text);
+      const stepX = w + gridGap;
+      const stepY = h + gridGap;
       const x = row.x + (row.x > coordinateLimit - (gridColumns - 1) * stepX ? -1 : 1) * (previous % gridColumns) * stepX;
       const y = row.y + (row.y > coordinateLimit - Math.ceil(noteLimit / gridColumns) * stepY ? -1 : 1) * Math.floor(previous / gridColumns) * stepY;
       const object = boardObjectInput({
-        id: randomUUID(), type: 'sticky', text: row.text, x, y, w: stickyWidth, h: stickyHeight,
-        color: '#fff0bc', fill: '#fff0bc', fontSize: 18,
+        id: randomUUID(), type: 'sticky', text, x, y, w, h, color, ...(circle && { shape: 'ellipse' }),
       });
       notes.push({ userId: row.user_id, object });
       statement.publishNote.run(row.ordinal);

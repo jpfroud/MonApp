@@ -1010,6 +1010,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       FROM json_each(:ids) touched CROSS JOIN board_objects object
       ${visitorObjectFormats}
       WHERE object.board_id = :boardId AND object.id = touched.value AND object.deleted = 0`,
+    liveFrames: `SELECT id, payload, created_revision FROM board_objects
+      WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame'`,
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
     objectsChangedSince: `WITH targets AS (SELECT value AS id FROM json_each(:ids))
       SELECT 1 FROM board_operations WHERE board_id = :boardId AND revision > :revision
@@ -2815,7 +2817,27 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return commits;
   }
 
-  const privateWorkshop = createPrivateWorkshop(db, { canEdit, requireBoard: requireBoardWithSso, transaction, publish: publishNotes });
+  // Une note révélée rejoint la plus petite zone libre qui l’entoure, comme un post-it posé à la main.
+  function publishPrivateNotes(board, notes, anonymous, time) {
+    const members = new Map();
+    const areas = statement.liveFrames.all(board.id)
+      .filter(({ id, created_revision }) => !boardSyncedCopies.isLinked(board.id, id, created_revision))
+      .map(({ payload }) => JSON.parse(payload)).filter(area => !area.locked && !area.gridArea).sort((a, b) => a.w * a.h - b.w * b.h);
+    for (const { object } of notes) {
+      const area = areas.find(({ id }) => areaHolds(board.id, id, object));
+      if (!area) continue;
+      try {
+        frameHierarchy.assign(board.id, object, area.id, members);
+        object.frameParentId = area.id;
+      } catch (error) {
+        // Une zone pleine ne doit pas empêcher la révélation : la note reste alors posée dessus.
+        if (!isFrameHierarchyRejection(error.code)) throw error;
+      }
+    }
+    return publishNotes(board, notes, anonymous, time);
+  }
+
+  const privateWorkshop = createPrivateWorkshop(db, { canEdit, requireBoard: requireBoardWithSso, transaction, publish: publishPrivateNotes });
   const frameStages = createFrameStages(db, {
     requireBoard, requireWriteBoard, requireOrganizationSso, transaction,
     readBoardObject: (boardId, frameId) => statement.objectById.get(boardId, frameId),

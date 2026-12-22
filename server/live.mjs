@@ -657,7 +657,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
     followers.add(client);
     client.following = userId;
-    const view = latestView(room, userId);
+    const view = room.privateRoundActive ? undefined : latestView(room, userId);
     if (view) send(client, JSON.stringify({ type: 'follow-view', userId, view }), true);
   }
 
@@ -665,7 +665,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const { x, y, zoom } = requireRecord(input);
     const scale = coordinate(zoom, 4);
     if (scale < 0.0001) throw invalid('Zoom de suivi invalide.');
-    client.view = { x: coordinate(x), y: coordinate(y), zoom: scale };
+    const view = { x: coordinate(x), y: coordinate(y), zoom: scale };
+    // La vue d’une personne montrerait où elle écrit ; rien n’en est gardé pour la suite.
+    if (client.room.privateRoundActive) return;
+    client.view = view;
     client.viewSequence = ++client.room.viewSequence;
     const userId = client.session.user.id;
     if (client.room.followers.has(userId)) client.room.dirtyViews.add(userId);
@@ -674,6 +677,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function requestFocus(client, target, time) {
     requireEditor(client);
     const { room, session: { user } } = client;
+    if (room.privateRoundActive) throw new RequestError(409, 'focus_paused', 'Le suivi de vue reprend à la fin du mode privé.');
     const userId = target === undefined ? undefined : identifier(target);
     if (userId === user.id || userId !== undefined && !room.clientsByUser.has(userId)) {
       throw new RequestError(404, 'participant_not_found', 'Ce participant n’est pas disponible sur le tableau.');
@@ -748,6 +752,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return { x: coordinate(x), y: coordinate(y) };
     });
     const { room, session: { user } } = client;
+    if (room.privateRoundActive) return;
     const laser = room.laser ??= { streams: new Map(), cleared: new Set(), timer: null };
     pruneLaserStreams(laser, time);
     let stream = laser.streams.get(user.id);
@@ -1423,7 +1428,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (typeof active !== 'boolean') throw invalid('Présence invalide.');
         const x = active || input.x !== undefined ? coordinate(input.x) : client.presence.x;
         const y = active || input.y !== undefined ? coordinate(input.y) : client.presence.y;
-        client.presence = { ...client.presence, x, y, active, changedAt: time };
+        // Pendant une manche privée, un curseur désignerait l’auteur d’un contour : seule la présence reste.
+        client.presence = client.room.privateRoundActive ? { ...client.presence, x: 0, y: 0, active: false, changedAt: time }
+          : { ...client.presence, x, y, active, changedAt: time };
         client.room.presenceDirty = true;
         if (active) client.room.cursorChat?.move(client, x, y);
         return;
@@ -2033,7 +2040,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (room.privateRoundActive !== active) {
         flushOperations(room);
         room.privateRoundActive = active;
-        if (active) room.cursorChat?.clearAll();
+        if (active) {
+          room.cursorChat?.clearAll();
+          room.dirtyViews.clear();
+          for (const stream of room.laser?.streams.values() ?? []) stream.pending = [];
+          for (const client of room.clients) client.presence = { ...client.presence, x: 0, y: 0, active: false };
+          room.presenceDirty = true;
+        }
         if (active && room.breakoutSession) breakouts.stop(room);
         calls?.pause(room);
         if (room.sharedPresentation) presentations.pause(room);
