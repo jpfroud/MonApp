@@ -1,0 +1,24 @@
+# Lot 29 · Déplacer, dupliquer, aligner
+
+**But.** Les gestes à la souris de Mural qui ne marchent pas, ou pas partout. Lignes « 29 » du [relevé](../../../docs/project/ecarts-mural.md). Après les lots 16 (tirer une sélection par le vide), 20 (glisser depuis la barre) et le point 2 du lot 33, sans lequel Ctrl+D refuse un tableau rangé dans une zone ; pas en même temps que 27, 38 et 41.
+
+**Zone de l’interface.** Déplacement et zoom sur le tableau. **Ce qui se voit le plus** : aucun repère d’alignement n’apparaît, car ils sont éteints au départ.
+
+**Référence publique.** [Repères d’alignement](https://support.mural.co/s/article/override-auto-alignment-lines) : actifs d’office, Ctrl les suspend. [Dupliquer](https://support.mural.co/s/article/duplicate-objects-within-and-between-murals) : Alt+glisser copie la sélection, même multiple. [Raccourcis](https://support.mural.co/s/article/keyboard-shortcuts) : Maj garde les proportions. [Note du 09/12/2025](https://www.mural.co/blog/product-release-notes-2025) : zoom centré sur la sélection.
+
+1. **Repères d’alignement actifs d’office**, pour tout le monde. Le réglage reste, et Ctrl les suspend pendant le geste.
+2. **Alt+glisser copie tout ce que Ctrl+D copie**, dans une zone ou non, seul, en groupe ou en sélection multiple, liaisons comprises. Alt+Maj+glisser copie une zone sans son contenu, aussi tirée par son intérieur. Si la copie est refusée, l’original ne bouge pas et un message le dit.
+3. **« + » et « − » zooment autour de la sélection**, au clavier comme par les boutons ; autour du centre de la vue s’il n’y en a pas.
+4. **Maj sur une poignée** garde les proportions pour tous les objets, qu’on l’appuie avant ou pendant le geste.
+5. **Défiler au bord** : un objet, une liaison ou un cadre de sélection tiré à moins de 40 px du bord fait suivre la vue, plus vite à mesure qu’on s’approche.
+
+**Dans le code.** Repères : `defaultGridPreferences` et `normalizePreferences` (`src/grid-settings.ts`), réglage enregistré sous `monapp.grid-preferences.v1` ; calcul et dessin existent (`alignmentForSelection`, `src/Canvas.tsx`, 6 360 ; `src/alignment-guides.ts`). Alt+glisser : `prepareObjectDragCopy` (`src/App.tsx`, 10 653) enlève la zone parente que `checkNoteDragSources` (`server/store.mjs`, 5 285) attend ; `isDragCopySource` (`server/note-drag.mjs`, 5) n’accepte que post-it, textes et deux formes ; Ctrl+D passe par une autre voie, sans ces limites. Zoom : `command('in')` (`src/Canvas.tsx`, 3 991). Maj : `selectedResizeTarget` (6 042). Aucune donnée nouvelle. Version longue : `git show c27b175b:specs/018-experience-mural/lots/29-deplacer.md`.
+
+**Décisions prises en autonomie.**
+- Les repères reviennent aussi chez ceux dont le réglage enregistré dit « non ». Écarté : garder ce réglage. Il vaut « non » sans que personne l’ait choisi, dès qu’un autre réglage de grille a été touché ; un nouveau nom de réglage règle le cas.
+- Alt+glisser reprend la voie de Ctrl+D au lâcher. Écarté : étendre la règle du serveur. Une seule règle de copie, celle que complète le lot 33.
+- Défiler au bord, sans page de Mural qui le dise. Écarté : attendre une preuve. Geste habituel de tout tableau blanc.
+
+**Vérifier.** Repères : compte neuf, compte avec d’anciens réglages de grille, Ctrl pendant le geste, sélection multiple, 2 000 objets. Alt+glisser : un essai par type d’objet, dans une zone et hors zone, avec un objet verrouillé, puis annuler ; manche privée ; visiteur. Maj sur chaque type d’objet. Bord : souris, stylet, doigt, tableau borné. Tests existants du déplacement verts. Relecture par `enterprise-reviewer`.
+
+**Résultat.** À remplir par la sous-session.
