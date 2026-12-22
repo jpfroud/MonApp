@@ -5,7 +5,7 @@
 
 **Lot 02.** Passe complète sur `d0bb937`, avant les lots 10 et 05 : 862 réussis, 212 en échec, 108 ignorés sur 356 fichiers. À refaire à la fin du lot.
 
-**Question ouverte au propriétaire.** Un lot de droits et de champs nouveaux : « Quitter le tableau », plusieurs animateurs, une case par outil, son commun du minuteur.
+**Décision du propriétaire, 22 décembre.** Ajouter « Quitter le tableau », plusieurs animateurs, une case par outil et le son commun du minuteur : [lot 14](../../specs/018-experience-mural/lots/14-droits-animation.md), après la première préversion.
 
 ## 22 décembre 2026 · Lot 10 livré, lots 02 et 05 en cours
 

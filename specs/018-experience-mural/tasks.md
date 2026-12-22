@@ -18,6 +18,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [10 Accueil](lots/10-accueil.md) | T20 | | livré |
 | [11 Visiteur](lots/11-visiteur.md) | T21 | 01, 03 | à faire |
 | [13 Couleur des étiquettes](lots/13-couleur-etiquettes.md) | T28 | 04 | à faire, accord du propriétaire pour un champ nouveau |
+| [14 Droits et animation](lots/14-droits-animation.md) | T29 | 04, 06, 07 | à faire, accord du propriétaire pour des droits et champs nouveaux |
 | [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | à faire, puis arrêt pour la recette du propriétaire |
 
 ## Tranche 1 · Coquille et gestes
@@ -41,6 +42,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T25 Zones : prendre, emporter, montrer, supprimer avec ou sans contenu
 - [ ] T26 Tableaux saisis en place, légendes d’image, étiquettes, bascule libre ou grille
 - [ ] T28 Une couleur par étiquette, commune au tableau
+- [ ] T29 Quitter un tableau, plusieurs animateurs, une case par outil, son commun
 
 ## Tranche 3 · Collaboration
 
