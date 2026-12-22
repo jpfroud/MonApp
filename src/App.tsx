@@ -4017,6 +4017,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const previousPanel = useRef<Panel | null>(null);
   const frameCamera = useRef(0);
   const lastPresence = useRef(0);
+  const presenceTimer = useRef(0);
   const viewCenter = useRef<BoardView>({ x: 320, y: 220, zoom: 1 });
   const canvasArea = useRef<HTMLDivElement>(null);
   // Barres et volet posés sur le canevas : la vue et la barre d’objet se calent dans l’espace restant.
@@ -6455,6 +6456,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       window.clearTimeout(recoveryTimer);
       renewalRequest?.abort();
       window.clearTimeout(renewalSnapshotTimer);
+      window.clearTimeout(presenceTimer.current);
       window.clearTimeout(viewTimer.current);
       viewTimer.current = 0;
       window.clearTimeout(sendTimer.current);
@@ -6913,13 +6915,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     finishDemo();
   }, [seedDemo, contentReady, status, enqueue, finishDemo, sync]);
 
-  const handlePresence = useCallback((point: Point | null) => {
+  const handlePresence = useCallback(function sharePointer(point: Point | null) {
+    window.clearTimeout(presenceTimer.current);
     if (activeDiagram.current || (point && (ownCursorHiddenRef.current || votingPrivately.current || cursorChatPrivate.current))) return;
     if (point) moveCursorChatPointer(point);
     const connection = socket.current;
     if (!sync.ready || connection?.readyState !== WebSocket.OPEN || connection.bufferedAmount > 32_768) return;
     const now = performance.now();
-    if (point && now - lastPresence.current < 42) return;
+    const delay = 42 - (now - lastPresence.current);
+    if (point && delay > 0) {
+      // La dernière position d’un geste part toujours, sinon le curseur des autres s’arrêterait avant l’endroit montré.
+      presenceTimer.current = window.setTimeout(sharePointer, Math.ceil(delay), point);
+      return;
+    }
     lastPresence.current = now;
     connection.send(JSON.stringify({ type: 'presence', x: point?.x ?? 0, y: point?.y ?? 0, active: !!point }));
   }, [moveCursorChatPointer, sync]);

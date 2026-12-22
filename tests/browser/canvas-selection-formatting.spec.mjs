@@ -287,11 +287,11 @@ test('formatting follows the painted selection and stays out of inline editing a
   await page.mouse.dblclick(origin.x + shift.x, origin.y + shift.y);
   await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
   await expect(toolbar).toBeVisible();
-  await expect.poll(() => toolbar.boundingBox()).toEqual(resting);
+  expect(await toolbar.boundingBox()).toEqual(resting);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
   await expect(toolbar).toBeVisible();
-  await expect.poll(() => toolbar.boundingBox()).toEqual(resting);
+  expect(await toolbar.boundingBox()).toEqual(resting);
 
   await canvas.hover({ position: { x: surface.width / 4, y: surface.height / 2 } });
   const zoom = page.getByRole('button', { name: /^Niveau de zoom/ });
