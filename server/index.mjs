@@ -1009,10 +1009,19 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
+      if (section === 'overview' || section === 'members' && !target && method === 'GET' && url.search === '?details=1') {
+        if (target || method !== 'GET' || section === 'overview' && url.search) return failNotFound();
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'administration_account_changed', 'Rouvrez l’administration avec le compte actif.');
+        }
+        return json(response, 200, section === 'overview' ? { overview: store.organizationOverview.read(organizationId, principal) }
+          : { members: store.organizationOverview.members(organizationId, principal) });
+      }
       if (section === 'activity-audience-policy') {
         if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });

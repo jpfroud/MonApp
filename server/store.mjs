@@ -126,7 +126,8 @@ import { createOrganizationDiscovery, organizationDiscoverySchema } from './orga
 import { createOrganizationDiscoveryReport } from './organization-discovery-report.mjs';
 import { createOrganizationDiscoverySchedule, organizationDiscoveryScheduleSchema } from './organization-discovery-schedule.mjs';
 import { createOrganizationDiscoveryExecutor } from './organization-discovery-worker.mjs';
-import { createOrganizations, organizationSchema } from './organizations.mjs';
+import { createOrganizations, organizationSchema, organizationLimits } from './organizations.mjs';
+import { createOrganizationOverview } from './organization-overview.mjs';
 import { createOrganizationSsoPreflight } from './organization-sso-preflight.mjs';
 import { createOrganizationSsoGate, organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
 import { openOrganizationSsoPolicyRegistry, organizationSsoPolicySchema } from './organization-sso-policy.mjs';
@@ -5743,6 +5744,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const ssoPreflight = createOrganizationSsoPreflight(db, {
     transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
   });
+  const organizationOverview = createOrganizationOverview(db, {
+    transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
+    spaceRoster: spaceGroupGrants.roster, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
+  });
 
   return {
     isDatabaseReady() {
@@ -5764,7 +5769,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.close();
     },
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
-    scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight,
+    scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {
       return transaction(() => {
         requireOrganizationOwnerWithSso(organizationId, userId, principal);
