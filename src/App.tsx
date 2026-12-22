@@ -16302,7 +16302,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling,
               createNote: sync.gridAreaNoteCreation, roundNotes: sync.gridAreaRoundNotes, noteAppearance: sync.gridAreaNoteAppearance } : undefined}
           gridAreaPreview={pendingGridPreview}
-          prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove}
+          prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove} onTextFinished={publishScene}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
           objectDragCopies={sync.objectDragCopies}
           prepareObjectDragCopy={sync.noteDragCopies && !privateRoundActive && !dialog && !coverPicking ? prepareObjectDragCopy : undefined}

@@ -5776,6 +5776,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     };
     const accepted = notePermissions ? notePermissions.commit(operation, active.noteObservation) : current.current.onOperation(operation);
     if (accepted === false) notePermissions?.preserveDraft(value);
+    // Le champ se ferme : sans le nouveau texte dans la même image, l’objet se vide et sa barre bouge un instant.
+    else current.current.onTextFinished?.();
   }
 
   function clearLocalLaser() {
