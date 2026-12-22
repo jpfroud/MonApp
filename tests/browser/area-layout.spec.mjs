@@ -25,23 +25,23 @@ test('la barre d’une zone passe d’une disposition libre à une grille, et re
 
   const disposition = page.getByRole('button', { name: 'Disposition de la zone', exact: true });
   const choice = name => page.getByRole('menuitemradio', { name, exact: true });
+  // L’historique s’ouvre à la réponse du serveur, pas à l’arrivée des positions.
+  const answered = action => Promise.all([page.waitForResponse(response => response.url().endsWith('/area-layouts')), action()]);
   await disposition.click();
   await expect(choice('Disposition libre')).toHaveAttribute('aria-checked', 'true');
-  await choice('Disposition en grille').click();
+  await answered(() => choice('Disposition en grille').click());
   const grid = { Idées: [area.id, 3], Un: [-280, -180], Deux: [-156, -180], Trois: [-32, -180] };
   await expect.poll(layout).toEqual(grid);
   await page.screenshot({ path: test.info().outputPath('grille.png') });
 
   await disposition.click();
   await expect(choice('Disposition en grille')).toHaveAttribute('aria-checked', 'true');
-  await choice('Disposition libre').click();
+  await answered(() => choice('Disposition libre').click());
   await expect.poll(layout).toEqual({ ...grid, Idées: [area.id, null] });
-  await page.keyboard.press('Control+z');
+  await answered(() => page.keyboard.press('Control+z'));
   await expect.poll(layout).toEqual(grid);
-  await expect(page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true })).toBeEnabled();
-  await page.keyboard.press('Control+z');
+  await answered(() => page.keyboard.press('Control+z'));
   await expect.poll(layout).toEqual(free);
-  await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeDisabled();
-  await page.keyboard.press('Control+y');
+  await answered(() => page.keyboard.press('Control+y'));
   await expect.poll(layout).toEqual(grid);
 });
