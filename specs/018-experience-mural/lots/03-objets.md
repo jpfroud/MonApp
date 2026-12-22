@@ -43,6 +43,15 @@
 - `applyAreaBatch` contrôle l’atelier privé avant de reconnaître un envoi répété : une répétition peut être refusée au lieu d’être confirmée.
 - Une zone en grille ne suit pas la zone libre où elle est posée. Le serveur et l’image `856a63a` exigent qu’elle n’ait pas de parent ; le changer empêcherait le retour à cette image.
 
+**Contrôle de la session parente (`6b740a0`).** `table-cells`, `area-content` et `table-notes` : 19 réussis, 1 échec. Le scénario « une colonne de dates garde sa règle » a échoué une fois sur 16 : la cellule B3 se rouvre vide au lieu de rendre « bientôt ».
+
+**À traiter en premier.**
+
+- Trouver la cause de cet échec intermittent (le texte refusé ne doit jamais se perdre, même si la réponse du serveur croise un autre rendu), la corriger et la couvrir par un test déterministe. Allonger une attente ne suffit pas.
+- Zone en grille posée dans une zone libre : essayer de l’emporter par sa position, dans le même lot atomique, sans lui donner de parent. C’est déjà la règle des objets non rattachés au début du geste (lot 01, point 2), et le retour à `856a63a` resterait possible.
+- Copie liée d’un tableau : reprendre couleurs et fusions de la source, si le format le permet.
+- Faire relire les corrections de la relecture précédente avec le diff de la suite.
+
 **Reste à faire, dans l’ordre conseillé.**
 
 1. Point 8 : « cadre » → « zone » dans les textes affichés et les messages du serveur (environ 237 lignes candidates dans `src` et `server`, tests à aligner avec le lot 02) ; parcours de la forme reliée créée dans une zone et du collage enrichi.
