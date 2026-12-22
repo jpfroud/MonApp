@@ -1,0 +1,257 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { armTool, openBoardMenu, openFacilitation, registerByApi } from './support.mjs';
+
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const check = (scope, name) => scope.getByRole('checkbox', { name, exact: true });
+const card = (view, name) => view.getByRole('dialog', { name, exact: true });
+const presence = view => view.getByRole('group', { name: /^Présence : / });
+const star = (view, name) => presence(view).getByRole('button', { name: new RegExp(`^${name}`, 'u') }).locator('.presence-role');
+const retired = 'L’animateur a retiré cet outil pendant l’atelier.';
+
+/** Trois personnes sur le même tableau, chacune dans son navigateur. */
+async function workshop({ browser, baseURL, page }, viewport, run) {
+  await page.setViewportSize(viewport);
+  const contexts = await Promise.all([1, 2].map(() => browser.newContext({ baseURL, viewport })));
+  try {
+    const [guide, guest] = await Promise.all(contexts.map(context => context.newPage()));
+    const people = [[page, 'Camille Hôte'], [guide, 'Dominique Relais'], [guest, 'Alex Invité']];
+    const emails = await Promise.all(people.map(([view, name]) => registerByApi(view, name)));
+    const ids = await Promise.all(people.map(async ([view]) => (await (await view.request.get('/api/auth/me')).json()).user.id));
+    const note = { id: randomUUID(), type: 'sticky', text: 'Idée posée', x: -100, y: -70, w: 200, h: 140 };
+    const imported = await page.request.post('/api/boards/import', { data: { name: 'Atelier partagé', objects: [note] } });
+    expect(imported.status()).toBe(201);
+    const { board } = await imported.json();
+    const path = `/api/boards/${board.id}`;
+    expect((await page.request.put(`${path}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    for (const email of emails.slice(1)) {
+      expect((await page.request.post(`${path}/share`, { data: { email, role: 'editor' } })).ok()).toBe(true);
+    }
+    for (const [view] of people) view.setDefaultTimeout(7_500);
+    await Promise.all(people.map(async ([view]) => {
+      await view.goto(`/?board=${board.id}`);
+      await expect(view.locator('#connection-status')).toContainText('En direct');
+    }));
+    const as = index => ({ 'X-MonApp-Account': ids[index] });
+    await run({
+      owner: page, guide, guest, note, path, ids, as, board,
+      objects: async () => (await (await page.request.get(path)).json()).objects,
+      tools: async () => (await (await page.request.get(`${path}/workshop/tools?participantTools=1`, { headers: as(0) })).json()).workshopTools,
+      facilitator: (id, facilitator) => page.request.put(`${path}/facilitators/${id}`, { headers: as(0), data: { facilitator } }),
+    });
+  } finally { await Promise.all(contexts.map(context => context.close())); }
+}
+
+async function commands(view) {
+  await button(view, 'Animer').click();
+  const menu = view.getByRole('menu', { name: 'Animer', exact: true });
+  const names = await menu.getByRole('menuitem').allInnerTexts();
+  await view.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  return names.map(name => name.split('\n')[0]);
+}
+
+test('the owner designates a facilitator who runs the workshop until the role is withdrawn', async ({ browser, baseURL, page }) => {
+  await workshop({ browser, baseURL, page }, { width: 1440, height: 900 }, async ({ owner, guide, guest, path, ids, as, note, objects, tools }) => {
+    await expect(star(owner, 'Dominique')).toHaveCount(0);
+    expect(await commands(guide)).not.toContain('Outils des participants');
+
+    // Seul le propriétaire voit la case, et seulement pour un éditeur.
+    await button(presence(guide), 'Alex Invité').click();
+    await expect(guide.getByRole('menuitem', { name: /^Suivre la vue/u })).toBeVisible();
+    await expect(guide.getByRole('menuitemcheckbox', { name: 'Peut animer', exact: true })).toHaveCount(0);
+    await guide.keyboard.press('Escape');
+    await button(presence(owner), 'Dominique Relais').click();
+    const allowed = owner.getByRole('menuitemcheckbox', { name: 'Peut animer', exact: true });
+    await expect(allowed).toHaveAttribute('aria-checked', 'false');
+    await allowed.click();
+    for (const view of [owner, guide, guest]) await expect(star(view, 'Dominique')).toHaveCount(1);
+    await expect(star(owner, 'Alex')).toHaveCount(0);
+
+    // Le menu suit sans recharger la page ; le participant n’y gagne rien.
+    await expect.poll(() => commands(guide)).toEqual(expect.arrayContaining(['Minuteur', 'Vote', 'Outils des participants', 'Verrouillage', 'Groupes d’atelier']));
+    expect(await commands(guest)).not.toContain('Outils des participants');
+
+    await openFacilitation(guide, 'Outils des participants');
+    const limits = card(guide, 'Outils des participants');
+    await limits.getByRole('switch', { name: 'Limiter les outils', exact: true }).check();
+    await check(limits, 'Post-it').uncheck();
+    await expect.poll(tools).toMatchObject({ active: true, hidden: ['sticky'] });
+    await expect(button(guest, 'Texte (T)')).toBeVisible();
+    await expect(button(guest, 'Post-it (N)')).toHaveCount(0);
+    for (const view of [owner, guide]) await expect(button(view, 'Post-it (N)')).toBeVisible();
+
+    // Le serveur refuse aussi ; un post-it déjà posé se duplique et se modifie encore.
+    const revision = (await objects()).length;
+    const canvas = guest.getByTestId('board-canvas');
+    await armTool(guest, 'n');
+    await expect(button(guest, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+    expect((await objects()).length).toBe(revision);
+    await canvas.click();
+    await canvas.press('Control+d');
+    await expect.poll(async () => (await objects()).filter(object => object.type === 'sticky').length).toBe(2);
+
+    // Le propriétaire et l’animateur règlent la même liste : chacun voit le choix de l’autre.
+    await openFacilitation(owner, 'Outils des participants');
+    const mirror = card(owner, 'Outils des participants');
+    await expect(check(mirror, 'Post-it')).not.toBeChecked();
+    await check(mirror, 'Texte').uncheck();
+    await expect(check(limits, 'Texte')).not.toBeChecked();
+    await check(limits, 'Post-it').check();
+    await expect(check(mirror, 'Post-it')).toBeChecked();
+    await expect.poll(tools).toMatchObject({ active: true, hidden: ['text'] });
+    await expect(button(guest, 'Post-it (N)')).toBeVisible();
+    await expect(button(guest, 'Texte (T)')).toHaveCount(0);
+
+    // Le retrait du rôle referme la carte ouverte et arrête la commande suivante au serveur.
+    await owner.keyboard.press('Escape');
+    await button(presence(owner), 'Dominique Relais').click();
+    await expect(allowed).toHaveAttribute('aria-checked', 'true');
+    await allowed.click();
+    await expect(limits).toHaveCount(0);
+    for (const view of [owner, guide, guest]) await expect(star(view, 'Dominique')).toHaveCount(0);
+    expect(await commands(guide)).not.toContain('Outils des participants');
+    await expect(button(guide, 'Post-it (N)')).toBeVisible();
+    await expect(button(guide, 'Texte (T)')).toHaveCount(0);
+    const { draftScope } = await (await guide.request.get(path)).json();
+    const denied = await guide.request.patch(`${path}/workshop/tools?participantTools=1`, { headers: as(1),
+      data: { draftScope, expectedVersion: (await tools()).version, active: false, hidden: [] } });
+    expect(denied.status()).toBe(403);
+    const forged = await guide.request.put(`${path}/facilitators/${ids[1]}`, { headers: as(1), data: { facilitator: true } });
+    expect(forged.status()).toBe(403);
+    expect((await objects()).some(object => object.id === note.id)).toBe(true);
+  });
+});
+
+test('the facilitator chooses one timer sound for everyone and each device can mute it', async ({ browser, baseURL, page }) => {
+  await workshop({ browser, baseURL, page }, { width: 1440, height: 900 }, async ({ owner, guide, guest, ids, facilitator }) => {
+    expect((await facilitator(ids[1], true)).status()).toBe(200);
+    await expect(star(guide, 'Dominique')).toHaveCount(1);
+    await openFacilitation(guide, 'Minuteur');
+    const settings = card(guide, 'Minuteur');
+    const sound = settings.getByRole('combobox', { name: 'Son de fin', exact: true });
+    await sound.selectOption({ label: 'Marimba' });
+    await expect(sound).toBeEnabled();
+    await expect(settings.getByText('Le même pour tout le monde.', { exact: true })).toBeVisible();
+
+    // Le propriétaire retrouve ce choix ; un participant ne le change pas.
+    await openFacilitation(owner, 'Minuteur');
+    await expect(card(owner, 'Minuteur').getByRole('combobox', { name: 'Son de fin', exact: true })).toHaveValue('marimba');
+    await openFacilitation(guest, 'Minuteur');
+    const personal = card(guest, 'Minuteur');
+    await expect(personal.getByRole('combobox')).toHaveCount(0);
+    const mute = check(personal, 'Couper le son sur cet appareil');
+    await expect(mute).not.toBeChecked();
+    await mute.check();
+    await guest.reload();
+    await expect(guest.locator('#connection-status')).toContainText('En direct');
+    await openFacilitation(guest, 'Minuteur');
+    await expect(mute).toBeChecked();
+    // La coupure ne concerne que cet appareil.
+    await expect(check(card(owner, 'Minuteur'), 'Couper le son sur cet appareil')).not.toBeChecked();
+
+    await button(settings, 'Démarrer le minuteur').click();
+    for (const view of [owner, guide, guest]) {
+      await expect(view.getByRole('timer', { name: 'Temps restant de l’atelier', exact: true })).toBeVisible();
+    }
+  });
+});
+
+test('a post-it refused after its tool was withdrawn gives the text back to its author', async ({ browser, baseURL, page }) => {
+  await workshop({ browser, baseURL, page }, { width: 1440, height: 900 }, async ({ guest, path, as, objects, tools }) => {
+    // Réseau lent : la création attend en route pendant que l’outil disparaît.
+    const held = [];
+    let slow = false;
+    await guest.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      const upstream = socket.connectToServer();
+      socket.onMessage(message => {
+        if (slow && String(message).includes('"kind":"create"')) held.push(() => upstream.send(message));
+        else upstream.send(message);
+      });
+    });
+    await guest.reload();
+    await expect(guest.locator('#connection-status')).toContainText('En direct');
+    const { draftScope } = await (await page.request.get(path)).json();
+    const limit = async hidden => expect((await page.request.patch(`${path}/workshop/tools?participantTools=1`, { headers: as(0),
+      data: { draftScope, expectedVersion: (await tools()).version, active: true, hidden } })).status()).toBe(200);
+    const canvas = guest.getByTestId('board-canvas');
+    const composer = guest.getByTestId('canvas-text-editor');
+    const returned = card(guest, 'Texte non ajouté');
+    for (const [text, saved] of [['Texte encore en saisie', false], ['Texte déjà validé', true]]) {
+      await limit([]);
+      await expect(button(guest, 'Post-it (N)')).toBeVisible();
+      slow = true;
+      await armTool(guest, 'n');
+      await canvas.click({ position: { x: 1_050, y: 250 } });
+      await composer.fill(text);
+      await expect.poll(() => held.length).toBeGreaterThan(0);
+      await limit(['sticky']);
+      await expect(button(guest, 'Post-it (N)')).toHaveCount(0);
+      if (saved) await composer.press('Control+Enter');
+      slow = false;
+      for (const send of held.splice(0)) send();
+      await expect(returned).toContainText(retired);
+      await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue(text);
+      await expect(composer).toHaveCount(0);
+      await guest.keyboard.press('Escape');
+      await expect(returned).toHaveCount(0);
+      expect((await objects()).map(object => object.text)).toEqual(['Idée posée']);
+    }
+  });
+});
+
+test('a member leaves a board from its menu and from the home page', async ({ browser, baseURL, page }) => {
+  await workshop({ browser, baseURL, page }, { width: 1440, height: 900 }, async ({ owner, guide, guest, path, objects }) => {
+    // La personne propriétaire n’a pas cette commande : elle transfère ou supprime le tableau.
+    await expect((await openBoardMenu(owner)).getByRole('button', { name: 'Quitter le tableau', exact: true })).toHaveCount(0);
+    await owner.keyboard.press('Escape');
+
+    await button(await openBoardMenu(guest), 'Quitter le tableau').click();
+    const dialog = card(guest, 'Quitter le tableau');
+    await expect(dialog).toContainText('Vos objets, commentaires, réactions et votes, toujours à votre nom.');
+    await button(dialog, 'Annuler').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(guest.locator('#connection-status')).toContainText('En direct');
+    await button(await openBoardMenu(guest), 'Quitter le tableau').click();
+    await button(dialog, 'Quitter le tableau').click();
+    await expect(guest.getByText('Vous avez quitté « Atelier partagé ».', { exact: true })).toBeVisible();
+    await expect(button(guest, 'Actions de « Atelier partagé »')).toHaveCount(0);
+    expect((await guest.request.get(path)).status()).toBe(404);
+    await expect(button(presence(owner), 'Alex Invité')).toHaveCount(0);
+
+    await guide.goto('/');
+    await button(guide, 'Actions de « Atelier partagé »').click();
+    await guide.getByRole('menuitem', { name: 'Quitter le tableau', exact: true }).click();
+    await button(card(guide, 'Quitter le tableau'), 'Quitter le tableau').click();
+    await expect(guide.getByText('Vous avez quitté « Atelier partagé ».', { exact: true })).toBeVisible();
+    await expect(button(guide, 'Actions de « Atelier partagé »')).toHaveCount(0);
+    expect((await guide.request.get(path)).status()).toBe(404);
+    expect(await objects()).toHaveLength(1);
+  });
+});
+
+test('on a phone the owner designates from sharing and the facilitator limits the tools', async ({ browser, baseURL, page }) => {
+  await workshop({ browser, baseURL, page }, { width: 390, height: 844 }, async ({ owner, guide, guest, tools }) => {
+    await button(owner, 'Partager').click();
+    const role = owner.getByRole('combobox', { name: 'Rôle de Dominique Relais', exact: true });
+    await role.selectOption({ label: 'Animateur' });
+    await expect(role).toBeEnabled();
+    await expect(role.locator('option:checked')).toHaveText('Animateur');
+    await openFacilitation(guide, 'Outils des participants');
+    const limits = card(guide, 'Outils des participants');
+    await limits.getByRole('switch', { name: 'Limiter les outils', exact: true }).check();
+    await check(limits, 'Images').uncheck();
+    await expect.poll(tools).toMatchObject({ active: true, hidden: ['images'] });
+    await expect(button(guest, 'Images')).toHaveCount(0);
+    // Les icônes ont leur propre case : elles restent proposées.
+    await expect(button(guest, 'Icônes')).toBeVisible();
+    const box = await limits.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    expect(box.y + box.height).toBeLessThanOrEqual(844);
+
+    await button(await openBoardMenu(guest), 'Quitter le tableau').click();
+    await button(card(guest, 'Quitter le tableau'), 'Quitter le tableau').click();
+    await expect(guest.getByText('Vous avez quitté « Atelier partagé ».', { exact: true })).toBeVisible();
+  });
+});

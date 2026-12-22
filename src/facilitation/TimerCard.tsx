@@ -14,7 +14,7 @@ function SoundField({ common, busy, choose }: { common?: TimerSound; busy?: bool
   const sound = common ?? own;
   return <div className="facilitation-field">
     <label className="facilitation-sound"><span>Son de fin</span>
-      <select value={sound} aria-describedby={hint} disabled={busy} onChange={event => {
+      <select value={sound} aria-label="Son de fin" aria-describedby={hint} disabled={busy} onChange={event => {
         const next = event.target.value as TimerSound;
         void playTimerSound(next);
         if (choose) return choose(next);
