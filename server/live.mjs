@@ -185,6 +185,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, connectorStepActions: true,
       stickyTagBatches: true,
+      commentPlaces: true,
       stickyAppearanceBatches: true,
       connectorAttachmentActions: true, diagramMoves: true, documentMerges: true,
       imageCropActions: true,

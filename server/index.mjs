@@ -39,6 +39,7 @@ import { sharedTableViewGeneration, sharedTableViewUpdate } from './board-table-
 import { syncedTablePresentationInput } from './board-synced-table-presentations.mjs';
 import { resolveSyncedCellLink, syncedCellLinkInput, syncedCopyInput, syncedCopyNavigationCursor, syncedTableEditBodyLimit, syncedTableEditInput } from './board-synced-copies.mjs';
 import { createBoardVersionCaptureExecutor } from './board-version-capture.mjs';
+import { commentMoveInput, commentPlaceInput } from './comment-places.mjs';
 import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { deletedObjectRestoreInput, historyFilter } from './deleted-objects.mjs';
 import { createObjectActivityRateLimit, objectActivityQuery } from './object-activity.mjs';
@@ -498,14 +499,14 @@ export function createMonAppServer({
     return { role, expectedRole };
   }
 
-  function commentUpdateResponse(response, boardId, { comment, conflict, changed, notificationRecipients, followRecipients }) {
+  function commentUpdateResponse(response, boardId, { comment, conflict, changed, replies, notificationRecipients = [], followRecipients = [] }) {
     if (conflict) return json(response, conflict.status, { code: conflict.code, message: conflict.message, comment });
     if (changed) {
-      live.broadcastContribution(boardId, { type: 'comment', comment });
+      for (const next of [comment, ...replies ?? []]) live.broadcastContribution(boardId, { type: 'comment', comment: next });
       live.publishNotifications(notificationRecipients, boardId);
       for (const userId of followRecipients) live.publishCommentFollowChange(userId, boardId);
     }
-    return json(response, 200, { comment });
+    return json(response, 200, { comment, replies });
   }
 
   function requireAttachmentAccount(request, userId) {
@@ -1873,9 +1874,9 @@ export function createMonAppServer({
         if (method === 'POST' && !itemId) {
           const input = await readJson(request);
           requirePrincipalSession(request, principal);
-          const { text, objectId, parentId } = input;
+          const { text, parentId } = input;
           const { comment, notificationRecipients } = store.createComment(boardId, user.id, {
-            text: requiredText(text, 'Le commentaire', 4000), objectId: objectId == null ? null : identifier(objectId),
+            text: requiredText(text, 'Le commentaire', 4000), objectId: commentPlaceInput(input),
             parentId: parentId == null ? null : identifier(parentId),
             ...commentMentions(input),
           }, principal);
@@ -1887,6 +1888,12 @@ export function createMonAppServer({
           const input = await readJson(request);
           requirePrincipalSession(request, principal);
           const id = segment(itemId);
+          if (Object.hasOwn(input, 'place')) {
+            if (Object.hasOwn(input, 'text') || Object.hasOwn(input, 'resolved')) throw invalid('Déplace le commentaire dans une requête à part.');
+            return commentUpdateResponse(response, boardId, store.moveComment(boardId, user.id, id, {
+              place: commentMoveInput(input.place), expectedVersion: commentVersion(input.expectedVersion),
+            }, principal));
+          }
           if (Object.hasOwn(input, 'text')) {
             if (Object.hasOwn(input, 'resolved')) throw invalid('Modifie le texte ou l’état de résolution dans une seule requête.');
             return commentUpdateResponse(response, boardId, store.updateComment(boardId, user.id, id, {

@@ -96,6 +96,7 @@ import { cardDependencyRejection, cardDependencySchema, createCardDependencies, 
 import { cardMirrorRejection, cardMirrorSchema, createCardMirrors, isCardMirrorRejection, validateCardMirrorArchive } from './card-mirrors.mjs';
 import { commentFollowSchema, createCommentFollows } from './comment-follows.mjs';
 import { changedComment, commentRevisionSchema, deletedComment } from './comment-revisions.mjs';
+import { commentPlaceSummary, decodeCommentPoint } from './comment-places.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
@@ -434,7 +435,7 @@ const sessionSummary = ({ public_id, created_at, expires_at, token_hash, auth_me
 const commentProjection = `SELECT c.*, u.name AS author_name, coalesce(r.version, 0) AS comment_version, r.edited_at, r.deleted_at
   FROM comments c JOIN users u ON u.id = c.user_id LEFT JOIN comment_revisions r ON r.comment_id = c.id`;
 const commentSummary = ({ id, board_id, object_id, parent_id, user_id, author_name, body, resolved, created_at, comment_version, edited_at, deleted_at }) => ({
-  id, boardId: board_id, objectId: object_id, parentId: parent_id, userId: user_id,
+  id, boardId: board_id, ...commentPlaceSummary(object_id), parentId: parent_id, userId: user_id,
   authorName: author_name, text: deleted_at ? '' : body, resolved: Boolean(resolved), createdAt: created_at,
   version: comment_version, editedAt: edited_at, deletedAt: deleted_at,
 });
@@ -1084,12 +1085,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     insertComment: 'INSERT INTO comments (id, board_id, object_id, parent_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     setCommentResolved: 'UPDATE comments SET resolved = ? WHERE id = ? AND board_id = ?',
     setCommentBody: 'UPDATE comments SET body = ? WHERE id = ? AND board_id = ?',
+    commentThread: `WITH RECURSIVE thread(id) AS (
+      SELECT id FROM comments WHERE board_id = :boardId AND id = :rootId
+      UNION SELECT c.id FROM comments c JOIN thread ON c.parent_id = thread.id WHERE c.board_id = :boardId
+    ) ${commentProjection} JOIN thread ON thread.id = c.id ORDER BY c.created_at, c.id`,
+    setCommentPlace: 'UPDATE comments SET object_id = ? WHERE id = ? AND board_id = ?',
     setCommentRevision: `INSERT INTO comment_revisions (comment_id, version, edited_at, deleted_at) VALUES (?, ?, ?, ?)
       ON CONFLICT (comment_id) DO UPDATE SET version = excluded.version, edited_at = excluded.edited_at, deleted_at = excluded.deleted_at`,
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
   const cardDependencies = createCardDependencies(db, (boardId, objectId) => statement.objectById.get(boardId, objectId));
   const cardMirrors = createCardMirrors(db, (boardId, objectId) => statement.objectById.get(boardId, objectId));
+  const requireCommentPlace = (boardId, place) => {
+    if (!place || decodeCommentPoint(place)) return;
+    const object = statement.objectById.get(boardId, place);
+    if (!object || object.deleted) throw missingObject();
+  };
   const frameHierarchy = createFrameHierarchy(db, (boardId, objectId) => statement.objectById.get(boardId, objectId));
   const facilitatorLocks = createFacilitatorLocks(db);
 
@@ -7957,13 +7968,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (!parent) throw new RequestError(404, 'comment_not_found', 'Commentaire introuvable.');
           if (parent.deleted_at && !statement.commentHasReplies.get(boardId, parentId)) throw deletedComment();
           if (objectId !== null && objectId !== parent.object_id) {
-            throw new RequestError(400, 'invalid_request', 'La réponse doit concerner le même objet.');
+            throw invalid('Une réponse garde la place de son fil.');
           }
           objectId = parent.object_id;
-        } else if (objectId) {
-          const object = statement.objectById.get(boardId, objectId);
-          if (!object || object.deleted) throw missingObject();
-        }
+        } else requireCommentPlace(boardId, objectId);
         const recipients = notifications.recipientsFor(board, userId, { mentions, mentionBoard });
         if (parent) commentFollows.notifyReply(boardId, parent, userId, recipients);
         else commentFollows.notifyRoot(boardId, userId, recipients);
@@ -8009,6 +8017,28 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         statement.setCommentResolved.run(Number(resolved), commentId, boardId);
         statement.setCommentRevision.run(commentId, comment.comment_version + 1, comment.edited_at, comment.deleted_at);
         return commentSummary(statement.commentById.get(commentId, boardId));
+      });
+    },
+    moveComment(boardId, userId, commentId, { place, expectedVersion }, principal) {
+      return transaction(() => {
+        const board = requireBoardWithSso(boardId, userId, canComment, principal);
+        const root = statement.commentById.get(commentId, boardId);
+        if (!root) throw new RequestError(404, 'comment_not_found', 'Commentaire introuvable.');
+        if (!canEdit(board.role) && root.user_id !== userId) throw forbidden();
+        if (root.parent_id !== null) throw invalid('Une réponse garde la place de son fil.');
+        if (root.deleted_at && !statement.commentHasReplies.get(boardId, commentId)) {
+          return { comment: commentSummary(root), conflict: deletedComment() };
+        }
+        if (root.object_id === place) return { comment: commentSummary(root), replies: [], changed: false };
+        if (root.comment_version !== expectedVersion) return { comment: commentSummary(root), conflict: changedComment() };
+        requireCommentPlace(boardId, place);
+        const thread = statement.commentThread.all({ boardId, rootId: commentId });
+        for (const { id, comment_version, edited_at, deleted_at } of thread) {
+          statement.setCommentPlace.run(place, id, boardId);
+          statement.setCommentRevision.run(id, comment_version + 1, edited_at, deleted_at);
+        }
+        return { comment: commentSummary(statement.commentById.get(commentId, boardId)), changed: true,
+          replies: thread.filter(({ id }) => id !== commentId).map(({ id }) => commentSummary(statement.commentById.get(id, boardId))) };
       });
     },
   };
