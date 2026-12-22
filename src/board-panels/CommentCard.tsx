@@ -99,7 +99,7 @@ export default function CommentCard({ comments, members, sheet, objectName }: {
   const rank = neighbours.findIndex(({ root }) => root.id === id) + 1;
   const place = card?.kind === 'new' ? card.place : openThread && commentPlace(openThread.root);
   const object = place && 'objectId' in place && objectName(place.objectId)?.replace(/\s+/gu, ' ').trim().slice(0, 60);
-  return <div ref={element} className="comment-card" role="dialog" tabIndex={-1} data-block-canvas-shortcuts data-sheet={sheet ? '' : undefined}
+  return <div ref={element} className="comment-card" role="dialog" tabIndex={-1} data-block-canvas-shortcuts="plain" data-sheet={sheet ? '' : undefined}
     aria-label={(openThread ? `Fil de ${openThread.root.authorName}` : 'Nouveau commentaire') + (object ? ` sur « ${object} »` : '')} onKeyDown={keyDown}>
     {openThread ? <>
       {neighbours.length > 1 && <div className="comment-card__steps">

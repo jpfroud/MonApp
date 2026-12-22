@@ -12,7 +12,7 @@ export default function CommentPreview({ ref, id, pin: { authorName, color, crea
   const replies = count - 1;
   return <div ref={ref} id={id} className="comment-preview" role="tooltip" {...handlers}>
     <Avatar name={authorName} color={color} small decorative/>
-    <div className="comment-message__head"><strong>{authorName}</strong> {createdAt && <time dateTime={createdAt}>{commentDate(createdAt)}</time>}</div>
+    <div className="comment-message__head"><strong>{authorName}</strong>{createdAt && <time dateTime={createdAt}>{commentDate(createdAt)}</time>}</div>
     <p>{preview}</p>
     <span className="comment-preview__replies">{replies > 0 ? `${replies} réponse${replies > 1 ? 's' : ''}` : 'Aucune réponse'}</span>
   </div>;

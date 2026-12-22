@@ -63,8 +63,9 @@
 }
 .comment-preview[data-placed] { visibility: visible; }
 .comment-preview[hidden] { display: none; }
-.comment-preview .comment-message__head strong { font-size: 13px; }
-.comment-preview time { margin-left: 4px; color: #5b6c7e; font-size: 11px; }
+.comment-preview .comment-message__head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.comment-preview strong { font-size: 13px; }
+.comment-preview time { color: #5b6c7e; font-size: 11px; }
 .comment-preview p { display: -webkit-box; grid-column: 2; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .comment-preview__replies { grid-column: 2; color: #5b6c7e; font-size: 12px; }
 
