@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { iconPaths } from '../../server/icons/library.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { firstIcon, libraryIcon } from '../support/icons.mjs';
 import { createBoardByApi, openAtStartView, registerByApi } from './support.mjs';
@@ -112,6 +113,31 @@ test('au clavier, chaque grille compte un seul arrêt de tabulation et les flèc
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Shift+Tab');
   await expect(button(common, 'Étoile')).toBeFocused();
+});
+
+test('un tableau de quatre-vingt-dix icônes différentes charge chaque image une seule fois', async ({ page }) => {
+  await page.addInitScript(() => {
+    const source = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+    window.loadedIcons = [];
+    Object.defineProperty(HTMLImageElement.prototype, 'src', { ...source, set(url) {
+      if (url.startsWith('data:image/png')) window.loadedIcons.push(url);
+      source.set.call(this, url);
+    } });
+  });
+  const objects = [...iconPaths.keys()].slice(0, 90).map((id, index) => ({ ...image('icone-' + index, libraryIcon(id, '#d03a54'), 0),
+    x: index % 15 * 50 - 375, y: Math.floor(index / 15) * 50 - 150, w: 40, h: 40 }));
+  await open(page, objects);
+  const loaded = () => page.evaluate(() => [window.loadedIcons.length, new Set(window.loadedIcons).size]);
+  await expect.poll(async () => (await loaded())[1]).toBe(90);
+  // Chaque déplacement de la vue redessine tout le tableau.
+  await canvas(page).hover();
+  for (let turn = 0; turn < 5; turn++) await page.mouse.wheel(0, 30);
+  await page.evaluate(() => new Promise(resolve => {
+    let frames = 0;
+    const next = () => { if (++frames === 20) resolve(); else requestAnimationFrame(next); };
+    next();
+  }));
+  expect(await loaded()).toEqual([90, 90]);
 });
 
 test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet de glisser', async ({ browser, baseURL }) => {

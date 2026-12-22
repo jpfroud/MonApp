@@ -60,6 +60,8 @@ function buildIndex() {
 }
 
 let index: ReturnType<typeof buildIndex> | undefined;
+/** Range les mots à l’avance : la première lettre tapée n’attend pas. */
+export const prepareSearch = () => { index ??= buildIndex(); };
 
 /**
  * Icônes qui répondent à tous les mots, les meilleures d’abord. Si aucune ne les réunit, `near` est vrai

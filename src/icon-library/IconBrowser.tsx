@@ -7,7 +7,7 @@ import PlacementPreview from '../board-shell/PlacementPreview';
 import type { PlaceChoice } from '../use-placement-drag';
 import { commonIcons, iconCategories, type LibraryIcon } from './catalog';
 import { iconPath, loadedPaths, loadPaths, onPathsLoaded } from './paths';
-import { searchIcons } from './search';
+import { prepareSearch, searchIcons } from './search';
 import { useIconDrag } from './use-icon-drag';
 import './icon-browser.css';
 
@@ -63,6 +63,10 @@ export default function IconBrowser({ query, color, place, surface, ref }: {
     return () => clearTimeout(timer);
   }, [query, shards]);
   useLayoutEffect(() => { body.current!.scrollTop = 0; }, [query]);
+  useEffect(() => {
+    const timer = setTimeout(prepareSearch, 300);
+    return () => clearTimeout(timer);
+  }, []);
 
   const placeIcon: PlaceChoice<LibraryIcon> = (icon, position, commit) => {
     const path = iconPath(icon.id);
