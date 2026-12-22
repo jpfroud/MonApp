@@ -9,6 +9,8 @@ export type StickyBatchSubmission = { mode: 'lines'; notes: readonly string[] } 
 
 interface Props {
   canCreate: boolean;
+  /** Raison à donner quand la création est retirée. */
+  unavailable?: string;
   onSubmit: (submission: StickyBatchSubmission) => Promise<void>;
   onClose: () => void;
 }
@@ -37,7 +39,7 @@ function previewText(note: string) {
   return letters.length > previewLength ? `${letters.slice(0, previewLength).join('')}…` : note;
 }
 
-export default function StickyBatch({ canCreate, onSubmit, onClose }: Props) {
+export default function StickyBatch({ canCreate, unavailable, onSubmit, onClose }: Props) {
   const field = useId();
   const [mode, setMode] = useState<StickyBatchSubmission['mode']>('lines');
   const [drafts, setDrafts] = useState({ lines: '', cells: '' });
@@ -122,7 +124,7 @@ export default function StickyBatch({ canCreate, onSubmit, onClose }: Props) {
       {count > previewCount && <small>{parsed.mode === 'lines' ? `Les ${previewCount} premières notes sont affichées.`
         : `Les ${previewCount} premières cellules renseignées sont affichées.`}</small>}
     </div>}
-    {!canCreate && <p className="field-hint" role="status">La création est indisponible pour le moment.</p>}
+    {!canCreate && <p className="field-hint" role="status">{unavailable ?? 'La création est indisponible pour le moment.'}</p>}
     {pending && <p className="field-hint" role="status">Création des notes en cours…</p>}
     {submitError && <p className="form-error" role="alert">{submitError}</p>}
     <div className="dialog-actions">

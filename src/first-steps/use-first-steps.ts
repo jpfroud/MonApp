@@ -35,7 +35,7 @@ const isTextEntry = (target: EventTarget | null): target is HTMLElement => !hold
  * Guide de démarrage. Il s’ouvre seul une fois, sur le premier tableau modifiable d’une personne qui découvre
  * Canevif ; ensuite il ne revient que depuis l’Aide. Une étape se valide par le geste, observé sans l’intercepter.
  */
-export function useFirstSteps({ account, opening, revisited, board, request, ready, settled, busy, idle, panelOpen, compact, canIllustrate,
+export function useFirstSteps({ account, opening, revisited, board, request, ready, settled, busy, idle, panelOpen, compact, canNote, canIllustrate,
   history, sharing, view, focusBoard, closePanel, notify }: {
   account: string;
   /** Le tableau tel que le serveur l’a donné, avant les gestes de cette visite. */
@@ -55,6 +55,7 @@ export function useFirstSteps({ account, opening, revisited, board, request, rea
   /** Le panneau d’un outil de création est ouvert. */
   panelOpen: boolean;
   compact: boolean;
+  canNote: boolean;
   canIllustrate: boolean;
   history: readonly HistoryStep[];
   sharing: boolean;
@@ -65,7 +66,7 @@ export function useFirstSteps({ account, opening, revisited, board, request, rea
 }): { guide: FirstStepsGuide | undefined; start: (origin?: HTMLElement | null) => void; /** Le guide n’a pas pu être chargé. */ giveUp: () => void } {
   const canName = board.role === 'owner';
   const canEdit = canName || board.role === 'editor';
-  const steps = useMemo(() => guideSteps({ canName, canIllustrate }), [canIllustrate, canName]);
+  const steps = useMemo(() => guideSteps({ canName, canNote, canIllustrate }), [canIllustrate, canName, canNote]);
   const [guide, setGuide] = useState<Guide | undefined>(() => {
     const kept = readProgress(account, opening.id);
     if (!kept) return undefined;

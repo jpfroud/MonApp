@@ -1,5 +1,7 @@
 # Pictogrammes locaux sur le tableau
 
+> Le [lot 21](../018-experience-mural/lots/21-icones.md) a remplacé ce catalogue de 81 icônes par une bibliothèque de 2 605, avec une autre recherche (PC1). PC2 et PC4 restent vrais pour toutes les icônes. PC3 aussi, mais le serveur compare les pixels d’une icône de la bibliothèque, et ses octets seulement pour les 81 premières, qui ne changent pas.
+
 ## Périmètre du catalogue
 
 Pendant un atelier, un membre recherche une idée, un risque ou une action en français ou en anglais et choisit sa couleur. La référence [Ajouter des icônes dans Mural](https://support.mural.co/s/article/add-icons) décrit la recherche, le clic ou le dépôt au pointeur, puis le réglage de la taille et de la couleur.
@@ -16,8 +18,8 @@ Le catalogue fournit les images à la demande. L’application pilote le sélect
 ## Choix techniques et vérifications
 
 1. Vérifier la recherche, l’identification exacte et le contrat des objets dans `tests/product/pictograms.test.mjs`.
-2. Produire les masques une fois avec `node scripts/generate-pictograms.mjs` et les versions verrouillées de Lucide, Playwright et Node 24. Le script utilise un navigateur hors ligne. Les noms et les tracés proviennent exclusivement du catalogue et du paquet installé. [Licence Lucide et Feather](../../public/licenses/lucide-react-1.83.0.txt).
-3. Charger `src/pictograms.ts` à la demande. Chaque couleur remplace la palette PNG et son contrôle d’intégrité. Le masque compressé reste identique. La reconnaissance limite la longueur avant comparaison, sans décompression de données du tableau.
-4. Vérifier les pixels dans `tests/browser/pictograms-catalog.spec.mjs`. Une régénération peut changer les octets selon le moteur de rendu. Conserver les masques publiés lors des ajouts pour préserver la recoloration des anciennes images.
+2. Garder dans `server/pictogram-masks.mjs` les masques publiés avec Lucide 1.83.0. Ils ont été produits une fois, dans un navigateur, par un script retiré au lot 21. [Licence Lucide et Feather](../../public/licenses/lucide-react-1.83.0.txt).
+3. Chaque couleur remplace la palette PNG et son contrôle d’intégrité. Le masque compressé reste identique. La reconnaissance limite la longueur avant comparaison, sans décompression de données du tableau.
+4. Vérifier les pixels dans `tests/browser/pictograms-catalog.spec.mjs`. Ne jamais produire à nouveau ces masques : leurs octets changeraient avec le moteur de rendu, et les anciennes icônes ne se recoloreraient plus.
 
 La qualification du sélecteur et des actions collaboratives relève du parcours d’intégration.

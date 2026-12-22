@@ -411,3 +411,26 @@ test('PDF publication caps active scene bytes for new receipts and permits exact
     assert.equal(accepted.firstRevision, receipt.lastRevision + 1);
   } finally { database.close(); }
 });
+
+test('placing pages depends on the import tool alone', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['editor']);
+  const { owner, editor } = f.users;
+  assert.equal((await f.share(editor, 'editor')).status, 200);
+  const { id: attachmentId, version } = await f.upload();
+  const [ownerScope, editorScope] = [await f.scope(), await f.scope(editor)];
+  let expectedVersion = 0;
+  async function hide(hidden) {
+    const response = await fetch(`${f.runtime().url}${f.board}/workshop/tools?participantTools=1`, { method: 'PATCH',
+      headers: { ...f.writeHeaders(owner), 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedVersion, draftScope: ownerScope, active: true, hidden }) });
+    const { workshopTools } = result({ status: response.status, data: await response.json() }, 200);
+    expectedVersion = workshopTools.version;
+  }
+  const submit = () => f.insert(editor, attachmentId, editorScope, version, placement());
+  await hide(['tables', 'images', 'icons']);
+  result(await submit(), 201);
+  const { objects } = await f.snapshot();
+  assert.deepEqual(objects.map(({ type }) => type).sort(), ['frame', 'frame', 'image', 'image'], 'ni « Images » ni « Tableaux et zones » ne bloquent un import');
+  await hide(['import']);
+  result(await submit(), 403, 'workshop_tool_restricted');
+  assert.equal((await f.snapshot()).objects.length, 4, 'un refus ne pose aucune page');
+});
