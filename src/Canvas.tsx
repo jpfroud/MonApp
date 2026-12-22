@@ -4828,11 +4828,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     else initialViewEstablished.current = viewed;
   }
 
-  function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean) {
+  function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean, direct = false) {
     const canvas = surface.current;
     const { tool, toolPanel, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
-      gridStyle, snapToGrid, onPlaceText, onToolPanelClose, onInteractionError } = current.current;
-    if (!canvas || tool !== 'text' && toolPanel !== 'text' || !canEdit || !keyboardCreation || !onPlaceText || prototypeLink || notePlacement || stickySketchMode
+      gridStyle, snapToGrid, onPlaceText, onPaletteChoice, onToolPanelClose, onInteractionError } = current.current;
+    if (!canvas || !direct && tool !== 'text' && toolPanel !== 'text' || !canEdit || !keyboardCreation || !onPlaceText || prototypeLink || notePlacement || stickySketchMode
       || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating) return;
     if (position && canvas.ownerDocument.elementFromPoint(position.clientX, position.clientY) !== canvas) return;
     const camera = viewport.current;
@@ -4850,6 +4850,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (commit) {
       manualNavigation();
+      onPaletteChoice?.({ text: choice });
       // Comme les autres panneaux, celui du texte ne revient pas après la saisie.
       if (onPlaceText(corner, choice)) onToolPanelClose?.();
       return;
@@ -4857,14 +4858,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return { ...toScreen(corner, camera), width: size.w * camera.zoom, height: size.h * camera.zoom };
   }
 
-  function placePaletteSticky(choice: StickyChoice, position: PlacementPointer | undefined, commit: boolean) {
+  function placePaletteSticky(choice: StickyChoice, position: PlacementPointer | undefined, commit: boolean, direct = false) {
     const canvas = surface.current;
     const { tool, toolPanel, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
-      gridStyle, snapToGrid, onToolChange, onToolPanelClose, onInteractionError } = current.current;
+      gridStyle, snapToGrid, onToolChange, onPaletteChoice, onToolPanelClose, onInteractionError } = current.current;
     const visitor = current.current.notePermissions;
     const allowed = visitor ? visitor.stickyEpoch && visitor.stickyEpoch === stickyEpoch && (!choice.shape || visitor.roundNotes) : keyboardCreation;
     if (!allowed) return;
-    if (!canvas || tool !== 'sticky' && toolPanel !== 'sticky' || !canEdit || prototypeLink || notePlacement || stickySketchMode
+    if (!canvas || !direct && tool !== 'sticky' && toolPanel !== 'sticky' || !canEdit || prototypeLink || notePlacement || stickySketchMode
       || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating) return;
     if (position && canvas.ownerDocument.elementFromPoint(position.clientX, position.clientY) !== canvas) return;
     const camera = viewport.current;
@@ -4881,6 +4882,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (commit) {
+      onPaletteChoice?.({ sticky: choice });
       if (createStickyOnCanvas(point, { ...createCanvasSticky(corner, choice.color), ...choice })) {
         manualNavigation();
         // Grid insertion checks the original tool and canvas focus before opening the editor on acknowledgement.
@@ -7833,7 +7835,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     refreshResizeCursor(canvas);
   }
 
-  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, takeText: id => {
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write,
+    placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
+    placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), takeText: id => {
     const active = editing.current;
     if (!active || active.connectorLabel || active.object.id !== id) return undefined;
     stopEditing(false);

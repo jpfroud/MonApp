@@ -173,6 +173,9 @@
 .tool-button:is([aria-pressed='true'], [data-open]):enabled { background: var(--selection); color: #fff; }
 .tool-button:focus-visible { outline-color: #a5c4ff; outline-offset: -2px; }
 .tool-button:disabled { opacity: .4; }
+.tool-button[data-draggable] { touch-action: none; user-select: none; }
+.tool-button[data-draggable]:active { cursor: grabbing; }
+.tool-button[data-draggable]:active::after { display: none; }
 .tool-panel-host { display: flex; min-height: 0; max-height: calc(100% - var(--tool-panel-top, 0px)); align-self: flex-start; margin-top: var(--tool-panel-top, 0px); pointer-events: none; }
 .tool-panel-host:empty { display: none; }
 
@@ -250,7 +253,8 @@
 .canvas-empty h2 { color: #34495a; font-size: 22px; letter-spacing: -.03em; }
 .canvas-empty p { font-size: 14px; }
 .canvas-area[data-dark='true'] .canvas-empty, .canvas-area[data-dark='true'] .canvas-empty h2 { color: #e2e9f2; }
-.canvas-area:has(> .placement-preview, .monapp-canvas .placement-preview) .canvas-empty { visibility: hidden; }
+/* Pendant un glisser, rien ne cache l’endroit où l’objet va se poser. */
+.canvas-area:has(> .placement-preview, .monapp-canvas .placement-preview) :is(.canvas-empty, .monapp-canvas__selection-toolbar) { visibility: hidden; }
 
 /* Mode concentration : le logo, les outils et le bouton de sortie restent. */
 .is-canvas-only :is(.board-actions, .board-presence, .side-panel-column, .board-identity > :not(.home-mark), .board-navigation > :not(.focus-mode-button), .board-fit),

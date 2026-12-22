@@ -1,5 +1,8 @@
 import { Ellipsis } from 'lucide-react';
-import { useLayoutEffect, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useState, type ComponentProps, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
+import PlacementPreview from './PlacementPreview';
+import type { ToolDrag } from './quick-place';
 import './board-shell.css';
 
 export type BoardTool = {
@@ -13,26 +16,30 @@ export type BoardTool = {
   expanded?: boolean;
   disabled?: boolean;
   run: (trigger: HTMLButtonElement, keyboard: boolean) => void;
+  /** Glisser le bouton vers le tableau y pose le dernier objet choisi avec cet outil. */
+  drag?: () => ToolDrag;
 };
 
 const toolName = ({ label, shortcut }: BoardTool) => shortcut ? `${label} (${shortcut})` : label;
 
-function ToolButton({ tool }: { tool: BoardTool }) {
+function ToolButton({ tool, ...drag }: { tool: BoardTool } & ComponentProps<'button'>) {
   const name = toolName(tool);
   return <button type="button" className="tool-button" aria-label={name} data-tool={tool.id} data-tooltip={name}
-    aria-pressed={tool.active} aria-expanded={tool.expanded} disabled={tool.disabled}
-    data-open={tool.expanded || undefined} onClick={event => tool.run(event.currentTarget, event.detail === 0)}>{tool.icon}</button>;
+    aria-pressed={tool.active} aria-expanded={tool.expanded} disabled={tool.disabled} data-draggable={Boolean(tool.drag) || undefined}
+    data-open={tool.expanded || undefined} onClick={event => tool.run(event.currentTarget, event.detail === 0)} {...drag}>{tool.icon}</button>;
 }
 
 /**
  * Barre d’outils du tableau : un bloc pour naviguer, un bloc pour créer.
  * Les outils qui ne tiennent pas dans la fenêtre passent dans « Plus d’outils ».
  */
-export default function BoardToolbar({ navigation, tools, more, horizontal, ref }: {
+export default function BoardToolbar({ navigation, tools, more, horizontal, surface, ref }: {
   navigation: BoardTool[];
   tools: BoardTool[];
   more: { expanded: boolean; toggle: (trigger: HTMLButtonElement, keyboard: boolean) => void; onOverflow: (hidden: string[]) => void };
   horizontal: boolean;
+  /** Zone du tableau où l’aperçu d’un glisser se dessine. */
+  surface: HTMLElement | null;
   ref: RefObject<HTMLDivElement | null>;
 }) {
   const [room, setRoom] = useState(Infinity);
@@ -63,6 +70,20 @@ export default function BoardToolbar({ navigation, tools, more, horizontal, ref 
 
   useLayoutEffect(() => { onOverflow(hiddenIds ? hiddenIds.split(' ') : []); }, [hiddenIds, onOverflow]);
 
+  const dragOf = (id: string) => tools.find(tool => tool.id === id && !tool.disabled)?.drag?.();
+  const place: PlaceChoice<string> = (id, position, commit) => position && dragOf(id)?.place(position, commit);
+  const { preview, handlers, cancel } = usePlacementDrag(place, { allowed: id => Boolean(dragOf(id)) });
+  const silhouette = preview && dragOf(preview.choice)?.silhouette(preview);
+  useLayoutEffect(() => {
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || !cancel()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [cancel]);
+
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     const previous = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
     const next = event.key === 'ArrowRight' || event.key === 'ArrowDown';
@@ -81,10 +102,12 @@ export default function BoardToolbar({ navigation, tools, more, horizontal, ref 
     aria-orientation={horizontal ? 'horizontal' : 'vertical'} onKeyDown={navigate}>
     <div className="board-toolbar__block">{navigation.map(tool => <ToolButton key={tool.id} tool={tool}/>)}</div>
     {(tools.length > 0) && <div className="board-toolbar__block">
-      {visible.map(tool => <ToolButton key={tool.id} tool={tool}/>)}
+      {visible.map(tool => <ToolButton key={tool.id} tool={tool}
+        {...tool.drag && handlers(tool.id, event => tool.run(event.currentTarget, event.detail === 0))}/>)}
       <button type="button" className="tool-button" aria-label="Plus d’outils" data-tool="more" data-tooltip="Plus d’outils"
         aria-expanded={more.expanded} data-open={more.expanded || undefined}
         onClick={event => more.toggle(event.currentTarget, event.detail === 0)}><Ellipsis size={20} aria-hidden="true"/></button>
     </div>}
+    {silhouette && <PlacementPreview surface={surface} box={preview} {...silhouette}/>}
   </div>;
 }

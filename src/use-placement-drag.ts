@@ -12,11 +12,13 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
   const drag = useRef<Drag<T> | null>(null);
   const suppressClick = useRef(false);
   const [preview, setPreview] = useState<PlacementBox & { choice: T }>();
+  /** Vrai si un geste était en cours. */
   const cancel = useCallback(() => {
-    if (!drag.current) return;
+    if (!drag.current) return false;
     drag.current = null;
     suppressClick.current = true;
     setPreview(undefined);
+    return true;
   }, []);
 
   useLayoutEffect(() => {
@@ -43,24 +45,31 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
     if (options.suspended || (drag.current && options.allowed?.(drag.current.choice) === false)) cancel();
   }, [cancel, options.suspended, options.allowed]);
 
-  function track(event: ReactPointerEvent<HTMLButtonElement>, release: boolean) {
+  function track(event: ReactPointerEvent<HTMLButtonElement>, release: boolean, ownClick: boolean) {
     const active = drag.current;
     if (!active || active.id !== event.pointerId) return;
     active.moved ||= Math.hypot(event.clientX - active.clientX, event.clientY - active.clientY) >= 5;
     if (release) drag.current = null;
     if (!active.moved) return;
+    // Un bouton qui a sa propre action la garde quand le pointeur a tremblé ou y est revenu.
+    if (release && ownClick && event.currentTarget.contains(document.elementFromPoint(event.clientX, event.clientY))) {
+      suppressClick.current = false;
+      setPreview(undefined);
+      return;
+    }
     // A captured button can still receive a click after a drag, even when released off the canvas.
     suppressClick.current = true;
     const box = place(active.choice, event, release);
     setPreview(box && { ...box, choice: active.choice });
   }
 
-  function handlers(choice: T) {
+  /** Sans action propre au bouton, un simple clic pose aussi l’objet. */
+  function handlers(choice: T, click?: (event: MouseEvent<HTMLButtonElement>) => void) {
     return {
       onPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
         if (event.button !== 0 || !event.isPrimary || drag.current) return;
         // Safari does not focus a button when clicking it. Keep keyboard cancellation on the drag source.
-        event.currentTarget.focus({ preventScroll: true });
+        event.currentTarget.focus({ preventScroll: true, focusVisible: false });
         event.currentTarget.setPointerCapture(event.pointerId);
         suppressClick.current = false;
         drag.current = { clientX: event.clientX, clientY: event.clientY, id: event.pointerId, moved: false, choice };
@@ -69,12 +78,14 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
         if (event.button === 0) event.preventDefault();
       },
       onBlur: cancel,
-      onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, false),
-      onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, true),
+      onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, false, Boolean(click)),
+      onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, true, Boolean(click)),
       onLostPointerCapture: cancel,
       onPointerCancel: cancel,
       onClick(event: MouseEvent<HTMLButtonElement>) {
-        if (!drag.current && (!suppressClick.current || event.detail === 0)) place(choice, undefined, true);
+        if (drag.current || suppressClick.current && event.detail > 0) return;
+        if (click) click(event);
+        else place(choice, undefined, true);
       },
     };
   }

@@ -36,7 +36,9 @@ import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
 import NavigationBar from './board-shell/NavigationBar';
 import ActionsPanel, { type PanelAction } from './board-shell/PanelActions';
 import PresenceBar, { type PresencePerson } from './board-shell/PresenceBar';
+import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from './board-shell/quick-place';
 import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from './board-shell/ShapesPanel';
+import { shapeSections } from './shape-options';
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
 import { shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
@@ -4032,6 +4034,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   });
   const toolPanelHost = useRef<HTMLDivElement>(null);
   const canvasPlacement = useRef<CanvasPlacementSurface>(null);
+  const [lastChoices, setLastChoices] = useState<LastChoices>({});
+  const rememberChoice = useCallback((choice: LastChoices) => setLastChoices(previous => ({ ...previous, ...choice })), []);
   const [diagramSession, setDiagramSession] = useState<DiagramSession | null>(null);
   const activeDiagram = useRef<DiagramSession | null>(null);
   const [prototypeLink, setPrototypeLink] = useState<PrototypeLinkSession | null>(null);
@@ -7006,9 +7010,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     revealMindMapObject(node);
     onSelection([node.id]);
     setTool('select');
+    publishScene();
     setNodeToEdit(node.id);
     return true;
-  }, [enqueue, onSelection, revealMindMapObject]);
+  }, [enqueue, onSelection, publishScene, revealMindMapObject]);
 
   const addMindMapBranch = useCallback((nodeId: string, relation: MindMapRelation) => {
     const selected = getProjectedObject(sync, nodeId);
@@ -11320,10 +11325,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!enqueueCanvasOperation(newOperation({ kind: 'create', object }))) return;
     onSelection([object.id]);
     setTool('select');
+    publishScene();
     if (object.type === 'text' || object.type === 'frame') setNodeToEdit(object.id);
     return true;
   }, [accessLost, canEdit, canvasModule, declaredCanvasBounds, enqueueCanvasOperation, grid.snap, grid.style, hasRichTextWork,
-    loggingOut, navigationFrame, onSelection, prototypeLink, sharedCanvas, showOutsideCanvas, workshopCreationAllowed]);
+    loggingOut, navigationFrame, onSelection, prototypeLink, publishScene, sharedCanvas, showOutsideCanvas, workshopCreationAllowed]);
 
   const selected = selectedIds.length === 1 ? mindMapView.objects.find(object => object.id === selectedIds[0]) : undefined;
   const selectedSyncedCopy = selected !== undefined && linkedCopyIds.has(selected.id);
@@ -14166,12 +14172,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!createObjects([object])) return false;
     setToolPanel(null);
     focusBoardSurface();
+    // Sans attendre l’image suivante : la frappe peut suivre aussitôt la pose.
+    publishScene();
     if (then === 'type') setNodeToEdit(object.id);
     if (then === 'open') openTextFormat(object, null);
     return true;
   }
 
   const placeShape: PlaceChoice<ShapePanelChoice> = (choice, position, commit) => {
+    if (commit) rememberChoice({ shapes: choice });
     if (isConnectorChoice(choice)) {
       if (!position) {
         setConnectorChoice(choice);
@@ -14195,9 +14204,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       id: crypto.randomUUID(), type: 'image', ...origin, w, h, url, imageAlt: label, ...(bare && { fill: '#00000000', strokeWidth: 0 }) }) },
     position, commit);
   }
-  const placeIcon: PlaceChoice<PictogramChoice> = (choice, position, commit) => placeImageObject({ ...choice, w: 72, h: 72 }, true,
-    'Déposez le pictogramme à l’intérieur du canevas.', position, commit);
+  const placeIcon: PlaceChoice<PictogramChoice> = (choice, position, commit) => {
+    if (commit) rememberChoice({ icons: choice });
+    return placeImageObject({ ...choice, w: 72, h: 72 }, true, 'Déposez le pictogramme à l’intérieur du canevas.', position, commit);
+  };
   const placeImage: PlaceChoice<ImagePanelChoice> = (choice, position, commit) => {
+    if (commit) rememberChoice({ images: choice });
     // Un emoji n’est dessiné qu’au moment de le poser.
     const url = choice.kind === 'image' ? choice.url : commit ? emojiImage(choice.emoji) : '';
     if (url === undefined) return;
@@ -14207,6 +14219,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const tableChoiceAvailable = (kind: TablesPanelChoice) => canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable && !gridAreaSettling);
   const placeTable: PlaceChoice<TablesPanelChoice> = (kind, position, commit) => {
     if (!tableChoiceAvailable(kind)) return;
+    if (commit) rememberChoice({ tables: kind });
     if (kind === 'table') return canvasPlacement.current?.place({ ...canvasModule.panelObjectSize('table'),
       refusal: 'Déposez le tableau à l’intérieur du canevas.',
       create: origin => createFromPanel(canvasModule.createPanelObject('table', origin), 'type') }, position, commit);
@@ -14218,6 +14231,27 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (created) setToolPanel(null);
         return created;
       } }, position, commit);
+  };
+
+  /** Glisser un outil de la barre pose le dernier objet choisi avec lui, ou son premier choix. */
+  const toolDrags: Partial<Record<string, () => ToolDrag>> = {
+    sticky: () => toolDrag('sticky', lastChoices.sticky ?? { color: defaultStickyColor, ...(getStickySizeForDoubleClick() ?? defaultStickyDimensions) },
+      (...target) => canvasPlacement.current?.placeSticky(...target)),
+    text: () => toolDrag('text', lastChoices.text ?? 'paragraph', (...target) => canvasPlacement.current?.placeText(...target)),
+    shapes: () => toolDrag('shapes', lastChoices.shapes ?? shapeSections[0].choices[0], placeShape),
+    icons: () => lastChoices.icons ? toolDrag('icons', lastChoices.icons, placeIcon) : firstIconDrag(placeIcon, () => setNotice('Catalogue indisponible. Rouvrez les icônes.')),
+    // Sans image déjà posée, il n’y a rien à glisser : le panneau s’ouvre pour en choisir une.
+    images: () => lastChoices.images ? toolDrag('images', lastChoices.images, placeImage)
+      : { place: (_position, commit) => { if (commit) setToolPanel('images'); return undefined; }, silhouette: () => ({}) },
+    tables: () => toolDrag('tables', lastChoices.tables ?? 'table', placeTable),
+    'mind-map': () => toolDrag('mind-map', createMindMapRoot('', { x: 0, y: 0 }), ({ w, h }, position, commit) => canvasPlacement.current?.place({ w, h,
+      refusal: 'Déposez la carte mentale à l’intérieur du canevas.', create: ({ x, y }) => canPlaceFromPanel && addMindMap({ x: x + w / 2, y: y + h / 2 }) }, position, commit)),
+  };
+  const addMindMap = (point: Point) => {
+    if (!addMindMapNode(createMindMapRoot(crypto.randomUUID(), point))) return false;
+    setToolPanel(null);
+    focusBoardSurface();
+    return true;
   };
   const closeBoardContext = useCallback((restoreFocus: boolean) => {
     setBoardContext(null);
@@ -16061,7 +16095,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const drawingTool = tool === 'pen' || tool === 'highlight' || tool === 'eraser';
   const shapeTool = tool === 'rect' || tool === 'ellipse' || tool === 'connector' || tool === 'line' || tool === 'arrow';
   const panelTool = (id: ToolPanelId, label: string, icon: ReactNode, extra?: Partial<BoardTool>): BoardTool => ({ id, label, icon,
-    expanded: toolPanel === id && !(temporaryConnector && (id === 'sticky' || id === 'text')), disabled: !toolPanelsAvailable, run: (trigger, keyboard) => toggleToolPanel(id, trigger, keyboard), ...extra });
+    expanded: toolPanel === id && !(temporaryConnector && (id === 'sticky' || id === 'text')), disabled: !toolPanelsAvailable, run: (trigger, keyboard) => toggleToolPanel(id, trigger, keyboard),
+    drag: toolDrags[id], ...extra });
   const pickTool = (next: Tool) => {
     setToolPanel(null);
     setTool(next);
@@ -16079,9 +16114,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       panelTool('icons', 'Icônes', <Smile size={20}/>),
       panelTool('images', 'Images', <ImageIcon size={20}/>),
     ] : []),
-    ...(workshopShapesAllowed ? [{ id: 'mind-map', label: 'Carte mentale', icon: <Network size={20}/>, disabled: !toolPanelsAvailable, run: () => {
+    ...(workshopShapesAllowed ? [{ id: 'mind-map', label: 'Carte mentale', icon: <Network size={20}/>, disabled: !toolPanelsAvailable, drag: toolDrags['mind-map'], run: () => {
       setToolPanel(null);
-      if (addMindMapNode(createMindMapRoot(crypto.randomUUID(), getViewCenter()))) focusBoardSurface();
+      addMindMap(getViewCenter());
     } }] : []),
     panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>, { active: (tool === 'frame' || tool === 'table') && !toolPanel || undefined }),
     ...(workshopDrawingAllowed ? [{ id: 'draw', label: 'Dessiner', shortcut: 'P', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
@@ -16374,7 +16409,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onPlaceText={insertCanvasObject}
           toolPanel={toolPanel === 'sticky' || toolPanel === 'text' ? toolPanel : undefined} toolPanelHost={toolPanelHost} onToolPanelClose={closeToolPanel}
           toolPanelFooter={canEdit && <button type="button" className="tool-panel__disclosure" onClick={openStickyBatch}>Ajouter des post-it en série</button>}
-          placement={canvasPlacement} connectorStyle={connectorChoice.style} connectionPoints={connectionPoints}
+          placement={canvasPlacement} onPaletteChoice={rememberChoice} connectorStyle={connectorChoice.style} connectionPoints={connectionPoints}
           containerNavigationScope={containerNavigationScope}
           onKeyboardNavigationAnnouncement={text => setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }))}
           onSummarizeCanvas={scope => {
@@ -16510,7 +16545,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           laserActive={temporaryLaser || tool === 'laser'} onLaser={canLaser ? () => setTool(current => current === 'laser' ? 'select' : 'laser') : undefined}/>}
       </div>
       {!presenting && <div className="board-tools">
-        <BoardToolbar ref={boardToolbar} horizontal={compactBoard} navigation={navigationTools} tools={creationTools}
+        <BoardToolbar ref={boardToolbar} surface={canvasArea.current} horizontal={compactBoard} navigation={navigationTools} tools={creationTools}
           more={{ expanded: toolPanel === 'more', toggle: (trigger, keyboard) => toggleToolPanel('more', trigger, keyboard), onOverflow: setOverflowedTools }}/>
         <div className="tool-panel-host" ref={toolPanelHost}>
           {toolPanel === 'shapes' && <ShapesPanel place={placeShape} surface={canvasArea.current} active={tool === 'connector' ? connectorChoice.id : undefined} close={leaveToolPanel}

@@ -611,9 +611,15 @@ export type CanvasPlacement = {
   refusal: string;
   create: (origin: Point) => boolean;
 };
+type PlaceOnCanvas<Target> = (target: Target, position: { clientX: number; clientY: number } | undefined, commit: boolean) =>
+  (Point & { width: number; height: number }) | undefined;
+/** Dernier post-it et dernier texte choisis dans leur panneau. */
+export type LastPaletteChoices = { sticky?: StickyGeometry & { color: string }; text?: 'heading' | 'paragraph' };
 export type CanvasPlacementSurface = {
-  place: (target: CanvasPlacement, position: { clientX: number; clientY: number } | undefined, commit: boolean) =>
-    (Point & { width: number; height: number }) | undefined;
+  place: PlaceOnCanvas<CanvasPlacement>;
+  /** Un post-it ou un texte, sans passer par son panneau. */
+  placeSticky: PlaceOnCanvas<NonNullable<LastPaletteChoices['sticky']>>;
+  placeText: PlaceOnCanvas<NonNullable<LastPaletteChoices['text']>>;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
   /** Écrit cette touche dans l’objet sélectionné ; faux si elle n’est pas un caractère ou si rien ne peut la recevoir. */
@@ -776,6 +782,7 @@ export interface CanvasProps {
   toolPanelFooter?: ReactNode;
   onToolPanelClose?: (restoreFocus?: boolean) => void;
   placement?: Ref<CanvasPlacementSurface>;
+  onPaletteChoice?: (choice: LastPaletteChoices) => void;
   onToggleStickyLock?: () => void;
   onFacilitatorLock?: () => void;
   onNavigateToObject?: (objectId: string, scoped?: { announcement?: string }) => void | boolean;
