@@ -11,8 +11,8 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [03 Objets](lots/03-objets.md) | T26 | 01 | livré, fin du point 7 reportée au lot 04 |
 | [04 Préversion](lots/04-preversion.md) | T24 | 01, 02, 03 | à faire |
 | [05 Animation](lots/05-animation.md) | T14 | 01 | livré, écarts dans la fiche |
-| [06 Vote](lots/06-vote.md) | T15 | 05 | livré, à accepter |
-| [07 Mode privé](lots/07-mode-prive.md) | T16 | 06 | à faire |
+| [06 Vote](lots/06-vote.md) | T15 | 05 | livré, écarts dans la fiche |
+| [07 Mode privé](lots/07-mode-prive.md) | T16 | 06 | en cours |
 | [08 Personnes, commentaires, recherche](lots/08-personnes-commentaires-recherche.md) | T17, T18 | 03 | à faire |
 | [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | à faire |
 | [10 Accueil](lots/10-accueil.md) | T20 | | livré |
