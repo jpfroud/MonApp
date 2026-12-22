@@ -16,7 +16,9 @@
 - **Pointeur laser** : `H` maintenu, déjà en place ; le raccourci s’affiche dans le menu.
 - Mode privé, vote et activités gardent leur volet, ouvert depuis « Animer ». La protection des rectangles (`sqlite-v3`, désactivée) reste gérée dans « Déverrouiller des objets ».
 
-Contrôles : voir le compte rendu en fin de fiche.
+**Contrôles sur le code final** : types et construction ; suite produit, 1 978 tests, 1 920 réussis, 0 échec, 58 ignorés par la suite ; 18 fichiers de parcours, 150 réussis, 1 échec. Cet échec, `shared-presentation:133` (branche repliée), se produit aussi sans ce lot et figure déjà dans la fiche du lot 02. Les autres parcours navigateur n’ont pas été rejoués. Écrans regardés à 1440 px (animatrice) et 390 px (animatrice et participant).
+
+Relecture indépendante : dix constats, neuf corrigés, le dixième est l’écart « Annulation » ci-dessous. Le parcours `board` a ensuite révélé une page blanche à la perte d’accès, introduite par ce lot (un hook après un retour anticipé de `BoardEditor`) : corrigée.
 
 **Écarts qui restent**
 

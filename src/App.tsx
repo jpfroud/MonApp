@@ -3792,6 +3792,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [canvasTouchInput, setCanvasTouchInput] = useState(false);
   const [workshopSection, setWorkshopSection] = useState<WorkshopSection>('private');
   const [facilitation, setFacilitation] = useState<{ tool: FacilitationTool; anchor: HTMLElement; live?: true }>();
+  const closeFacilitation = useCallback((restoreFocus: boolean) => {
+    setFacilitation(current => {
+      if (restoreFocus && current?.anchor.isConnected) current.anchor.focus({ preventScroll: true });
+      return undefined;
+    });
+  }, []);
   const facilitateButton = useRef<HTMLButtonElement>(null);
   const [barMenu, setBarMenu] = useState<{ id: 'facilitate' | 'help' | 'account' | 'overflow'; anchor: HTMLButtonElement }>();
   const [placingNote, setPlacingNote] = useState<{ painted: BoardObject; confirmed: BoardObject; scope: string | undefined } | null>(null);
@@ -15633,12 +15639,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setCanvasOnly(false);
     setFacilitation({ tool, anchor });
   }
-  const closeFacilitation = useCallback((restoreFocus: boolean) => {
-    setFacilitation(current => {
-      if (restoreFocus && current?.anchor.isConnected) current.anchor.focus({ preventScroll: true });
-      return undefined;
-    });
-  }, []);
 
   function openParticipants(trigger: HTMLButtonElement | null) {
     participantsButton.current = trigger;
