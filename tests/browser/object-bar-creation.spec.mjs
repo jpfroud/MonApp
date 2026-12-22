@@ -108,6 +108,70 @@ test('the type list stays open with fresh choices while a slow conversion ends',
   await expect(trigger).toBeFocused();
 });
 
+test('a color chosen before the screen shows an undo is applied, not refused', async ({ page }) => {
+  // L’affichage peut prendre 300 ms de retard sur la réponse du serveur, comme sur une machine chargée.
+  await page.addInitScript(() => {
+    const native = window.requestAnimationFrame.bind(window);
+    window.delay = 0;
+    window.requestAnimationFrame = call => window.delay ? window.setTimeout(() => native(call), window.delay) : native(call);
+  });
+  const zone = { id: randomUUID(), type: 'frame', text: 'Zone', x: -180, y: -100, w: 360, h: 220, fill: '#ffffff' };
+  const { at, read } = await openBoard(page, [zone]);
+  const color = async () => (await read())[0].fill;
+  await page.mouse.click(...at(0, 0));
+  const fill = button(page, 'Couleur du fond de la zone');
+  const choose = async name => {
+    await fill.press('Enter');
+    await button(page.getByRole('group', { name: 'Couleur du fond de la zone', exact: true }), `Appliquer la couleur ${name}`).press('Enter');
+  };
+  await choose('Bleu');
+  await expect.poll(color).not.toBe('#ffffff');
+  await expect(fill.locator('.color-chip')).not.toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await page.evaluate(() => { window.delay = 300; });
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(color, { intervals: [10] }).toBe('#ffffff');
+  await choose('Menthe');
+  await expect.poll(color).toBe('#bde9e1');
+  await expect(page.getByText('L’apparence de la zone a changé.', { exact: false })).toHaveCount(0);
+});
+
+test('a zone title keeps the font of the canvas while it is edited', async ({ page }) => {
+  // Une police reconnaissable prend la place de la première du canevas : le champ doit la suivre, quel que soit le poste.
+  await page.addInitScript(() => {
+    const face = new FontFace('Inter', 'url(/fonts/NotoSerif-VF.woff2)', { weight: '100 900' });
+    document.fonts.add(face);
+    window.face = face.load().then(() => true);
+  });
+  const { at } = await openBoard(page, [{
+    id: randomUUID(), type: 'frame', text: 'HHHHHH', x: -300, y: -100, w: 600, h: 300, fontSize: 40, stroke: '#00000000', strokeWidth: 0, fill: '#ffffff',
+  }]);
+  expect(await page.evaluate(() => window.face)).toBe(true);
+  const [x, y] = at(-292, -158);
+  // Largeur de l’encre dans la bande du titre.
+  const width = async () => {
+    const shot = await page.screenshot({ clip: { x, y, width: 560, height: 48 } });
+    return page.evaluate(async data => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), char => char.charCodeAt(0))]));
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      context.drawImage(image, 0, 0);
+      const { data: pixels } = context.getImageData(0, 0, image.width, image.height);
+      const columns = [];
+      for (let column = 0; column < image.width; column++) for (let row = 4; row < image.height - 4; row++) {
+        if (pixels[4 * (row * image.width + column)] < 170) { columns.push(column); break; }
+      }
+      return columns.at(-1) - columns[0];
+    }, shot.toString('base64'));
+  };
+  // Un clic à côté fait repeindre le canevas, la police étant chargée.
+  await page.mouse.click(...at(0, 280));
+  const painted = await width();
+  expect(painted).toBeGreaterThan(120);
+  await page.mouse.dblclick(...at(-240, -130));
+  await expect(page.locator('.monapp-canvas__editor')).toBeFocused();
+  await page.keyboard.press('End');
+  expect(Math.abs(await width() - painted)).toBeLessThanOrEqual(2);
+});
+
 test('a mind map grows and folds from the bar of a node, and keeps the text being typed', async ({ page }) => {
   const root = { id: randomUUID(), type: 'rect', mindMapParentId: null, shape: 'rounded-rectangle', text: 'Projet central', x: -300, y: -40, w: 176, h: 56,
     fill: '#dff8f5', stroke: '#438b87', strokeWidth: 1.5 };

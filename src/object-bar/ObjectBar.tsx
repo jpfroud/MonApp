@@ -20,6 +20,8 @@ type Bar = {
   /** Rend la main au texte en cours de saisie, sinon au canevas. */
   leave: () => void;
   hold: (command: HeldCommand) => void;
+  /** L’écran ne montre pas encore le dernier état. */
+  late: () => boolean;
   /** Annonce une commande retenue que le dernier état ne permet plus. */
   drop: () => void;
 };
@@ -54,7 +56,7 @@ type Readiness = {
  */
 export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => void,
   { busy, disabled = false, endsText = false, view = false }: Readiness & { view?: boolean }) {
-  const { owner, hold } = useObjectBar();
+  const { owner, hold, late } = useObjectBar();
   const editing = useContext(TextEditingContext);
   // Sans `busy`, la commande ne dépend d’aucun enregistrement : elle n’attend que la fin de la saisie.
   const ready = (unsettled: boolean) => !disabled && !(endsText && editing) && (busy === undefined || !busy && !unsettled);
@@ -62,7 +64,9 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => voi
   latest.current = { run, ready };
   return (...args: Args) => {
     const typing = endsText ? editing : undefined;
-    if (!busy && !typing) { run(...args); return; }
+    // Un état arrivé depuis la dernière image : la commande attend de le voir, sinon elle partirait de l’ancien et serait refusée.
+    const waits = busy || busy === false && !view && late();
+    if (!waits && !typing) { run(...args); return; }
     hold({ owner, view, ready: unsettled => latest.current.ready(unsettled), run: () => latest.current.run(...args) });
     typing?.commit();
   };
@@ -116,10 +120,11 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
   const target = JSON.stringify([owner, kind]);
   const [held, setHeld] = useState<readonly HeldCommand[]>([]);
   const hold = useCallback((command: HeldCommand) => setHeld(commands => [...commands, command]), []);
-  const waiting = useRef({ held, onDrop });
-  waiting.current = { held, onDrop };
+  const waiting = useRef({ held, onDrop, unsettled });
+  waiting.current = { held, onDrop, unsettled };
   const drop = useCallback(() => waiting.current.onDrop?.(), []);
-  const context = useMemo<Bar>(() => ({ owner: target, open, host, show, close, leave, hold, drop }), [target, open, host, show, close, leave, hold, drop]);
+  const late = useCallback(() => Boolean(waiting.current.unsettled?.()), []);
+  const context = useMemo<Bar>(() => ({ owner: target, open, host, show, close, leave, hold, late, drop }), [target, open, host, show, close, leave, hold, late, drop]);
 
   const release = (commands: readonly HeldCommand[]) => {
     const others = (current: readonly HeldCommand[]) => current.filter(command => !commands.includes(command));
@@ -134,7 +139,7 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
     if (lost.length) {
       release(lost);
       if (lost.some(command => !command.view)) drop();
-    } else if (next.ready(Boolean(unsettled?.()))) {
+    } else if (next.ready(late())) {
       release([next]);
       next.run();
     }
