@@ -25,8 +25,7 @@ async function open(page) {
   return { id, scene: async () => (await page.request.get(path)).json() };
 }
 async function show(page) {
-  await button(page, 'Ajouter').click();
-  await item(page).click();
+  await button(page, 'Icônes').click();
   await expect(search(page)).toBeFocused();
   await expect(button(palette(page), 'Ampoule')).toBeVisible();
 }
@@ -117,7 +116,7 @@ test('changer la couleur, déplacer et annuler les deux actions dans le bon ordr
   const { scene } = await open(page);
   await canvas(page).press('Control+k');
   const field = page.getByRole('searchbox', { name: 'Rechercher une action' });
-  await field.fill('Pictogrammes');
+  await field.fill('Icônes');
   await field.press('Enter');
   await expect(search(page)).toBeFocused();
   await button(palette(page), 'Ampoule').click();
@@ -169,7 +168,7 @@ test('une nouvelle couleur distante est préservée et le retrait des droits ann
     await expect(palette(other)).toHaveCount(0);
     await other.mouse.up();
     await expect(colors(other)).toHaveCount(0);
-    await expect(button(other, 'Ajouter')).toHaveCount(0);
+    await expect(button(other, 'Icônes')).toHaveCount(0);
     expect((await scene()).objects).toEqual(before.objects);
   } finally { await context.close(); }
 });
@@ -179,8 +178,7 @@ test('sur téléphone le choix reste visible et un toucher ajoute une seule icô
   try {
     const page = await context.newPage();
     const { scene } = await open(page);
-    await button(page, 'Ajouter').tap();
-    await item(page).tap();
+    await button(page, 'Icônes').tap();
     await expect(button(palette(page), 'Ampoule')).toBeVisible();
     const box = await palette(page).boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);

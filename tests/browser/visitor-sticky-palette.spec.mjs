@@ -143,7 +143,7 @@ test('expanded and custom guest note colors preserve the active field, refuse ob
     await expect(button(picker, 'Appliquer')).toBeDisabled();
     await hex.fill('#123');
     await expect(picker.getByLabel('Sélecteur de couleur', { exact: true })).toHaveValue('#112233');
-    await expect(button(picker, 'Mémoriser dans mes couleurs')).toHaveCount(0);
+    await expect(button(picker, 'Ajouter')).toHaveCount(0);
     await hex.press('Enter');
     await expect.poll(async () => (await scene()).objects[0]).toMatchObject({ color: '#112233' });
     const saved = writes.find(command => command.patch?.color === '#112233');

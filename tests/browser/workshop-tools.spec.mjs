@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, grantByApi, openCommandPalette, registerByApi } from './support.mjs';
+import { armTool, grantByApi, openCommandPalette, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const check = (where, name) => where.getByRole('checkbox', { name, exact: true });
@@ -92,9 +92,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     const scene = async () => (await page.request.get(path)).json();
     const before = await scene();
 
-    await button(page, 'Atelier').click();
-    const policy = page.getByText('Outils des participants', { exact: true });
-    await policy.click();
+    await openFacilitation(page, 'Outils des participants');
     const form = page.getByRole('group', { name: 'Outils proposés aux membres', exact: true });
     await check(form, 'Ajouter ou remplacer des images').uncheck();
     await check(form, 'Dessiner au crayon ou au surligneur').uncheck();
@@ -184,8 +182,7 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     await editor.mouse.down();
     await editor.mouse.move(bounds.x + bounds.width * .80, bounds.y + bounds.height * .41, { steps: 4 });
 
-    await button(page, 'Atelier').click();
-    await page.getByText('Outils des participants', { exact: true }).click();
+    await openFacilitation(page, 'Outils des participants');
     const form = page.getByRole('group', { name: 'Outils proposés aux membres', exact: true });
     const shapes = check(form, 'Ajouter des formes, des lignes ou des connecteurs');
     await expect(shapes).toBeChecked();

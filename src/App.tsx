@@ -24,6 +24,7 @@ import { axisOrder, followCell, layoutTable, readTableStyle, reorderTableStyle, 
 import { AlignControl, TextControls } from './object-bar/TextControls';
 import { styledTextTarget, type TextTarget } from './object-bar/text-target';
 import { readLockLevel, useLockLevel } from './use-lock-level';
+import { LockProtectionStale, replayLockProtection, type LockMode, type LockProtection } from './lock-protection';
 import BarButton from './board-shell/BarButton';
 import BoardMenu, { type BoardMenuSection } from './board-shell/BoardMenu';
 import BoardTitle from './board-shell/BoardTitle';
@@ -74,7 +75,7 @@ import type { CommentFollowPreferences } from './CommentNotificationPreferences'
 import CommentRevisionActions from './CommentRevisionActions';
 import MemberVisitorNoteComments from './MemberVisitorNoteComments';
 import FacilitatorSelection, { applyProtection, type PendingProtection, type ProtectionIntent } from './FacilitatorSelection';
-import FacilitatorLock, { EditorOrdinaryUnlock, type EditorUnlockTransport, type FacilitatorLockTransport } from './FacilitatorLock';
+import FacilitatorLock, { EditorOrdinaryUnlock, parseLockState, type EditorUnlockTransport, type FacilitatorLockTransport } from './FacilitatorLock';
 import type { V3ReleaseTransport } from './FacilitatorV3ReleasePanel';
 import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
 import { type Association, AutomaticIdentitySignIn, canStartAutomaticLogin, completeIdentityLogin, forgetIdentityInvitation, forgetIdentityVerification,
@@ -1721,6 +1722,8 @@ interface HistoryEntry {
   connectedShape?: ConnectedShapeGuard;
   connectorStep?: { requestId: string; draftScope: string };
   stickyLockBatch?: Omit<StickyLockBatchInput, 'requestId' | 'observedRevision'>;
+  /** Protection pour l’animation, avec les verrous ordinaires qu’elle a remplacés. */
+  protection?: LockProtection;
   stickyUnlockAll?: { draftScope: string; requestId: string };
   tableIndependentCopy?: { draftScope: string; requestId: string; objectIds: string[] };
   pictogramSeries?: PictogramSeries;
@@ -1735,7 +1738,9 @@ interface HistoryEntry {
   richSelection?: { kind: 'create' | 'delete'; scene: ClipboardScene; scope: string; cutGrid?: true; cutSketch?: true; localRecovery?: true };
 }
 type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionObject['type'] };
-type SelectionLockAttempt = { input: StickyLockBatchInput; order: number; history?: HistoryEntry; direction?: 'undo' | 'redo' };
+/** Un changement de niveau passe par plusieurs écritures : `before` et `order` en font une seule étape d’historique. */
+type LockLevelChange = { ids: string[]; order: number; before?: LockMode[] };
+type SelectionLockAttempt = { input: StickyLockBatchInput; order: number; history?: HistoryEntry; direction?: 'undo' | 'redo'; change?: LockLevelChange };
 type ConversionAttempt = { input: BoardObjectConversionInput; order: number; options: ConversionOptions };
 type TableIndependentCopyAttempt = {
   command: TableIndependentCopyCommand | TableIndependentCopyGroupCommand;
@@ -8548,8 +8553,23 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [pendingSelectionLock, setPendingSelectionLock] = useState<SelectionLockAttempt>();
   useEffect(() => () => { stickyLockFlight.current?.abort(); }, []);
 
+  /** Réunit les écritures d’un changement de niveau en une étape que l’on annule d’un coup. */
+  const recordLockProtection = useCallback(({ ids, order, before }: LockLevelChange, after: LockMode[], afterRevision: number) => {
+    const draftScope = sync.draftScope;
+    if (!before || !draftScope) return;
+    const step = (entry: HistoryEntry) => entry.order > order && (entry.protection ? entry.protection.ids === ids : entry.stickyLockBatch
+      ? entry.stickyLockBatch.items.every(({ objectId }) => ids.includes(objectId))
+      : entry.redo.length === 1 && entry.redo[0].kind === 'update' && ids.includes(entry.redo[0].objectId)
+        && Object.keys(entry.redo[0].patch).join() === 'locked');
+    const entry: HistoryEntry = { order: ++sync.historyOrder, afterRevision, atomic: true, undo: [], redo: [],
+      protection: { draftScope, ids, before, after } };
+    const unchanged = before.every((mode, index) => mode === after[index]);
+    setUndoHistory(entries => [...entries.filter(item => !step(item)), ...(unchanged ? [] : [entry])].slice(-50));
+    setRedoHistory([]);
+  }, [sync]);
+
   const changeSelectionLocks = useCallback(async (batch: Omit<StickyLockBatchInput, 'requestId' | 'draftScope'>,
-    history?: HistoryEntry, direction?: 'undo' | 'redo') => {
+    history?: HistoryEntry, direction?: 'undo' | 'redo', change?: LockLevelChange) => {
     const { items, selection } = batch;
     const blockedByPresentation = () => selection && (diagramPresentation.current.local
       || diagramPresentation.current.shared || diagramPresentation.current.offerId);
@@ -8577,7 +8597,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return;
       }
     }
-    attempt ??= { input: { requestId: crypto.randomUUID(), draftScope: scope, ...batch }, order: ++sync.historyOrder, history, direction };
+    attempt ??= { input: { requestId: crypto.randomUUID(), draftScope: scope, ...batch }, order: ++sync.historyOrder, history, direction, change };
     const { input, order } = attempt;
     const controller = new AbortController();
     const roundEpoch = privateRoundEpoch.current;
@@ -8601,6 +8621,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
           stickyLockAttempt.current = undefined;
           sync.lockHistory.confirm(receipt, input.items);
+          if (attempt.change?.before) {
+            recordLockProtection(attempt.change, input.items.map(({ locked }) => locked ? 'ordinary' : 'open'), receipt.lastRevision);
+            return;
+          }
           const entry: HistoryEntry = { order, afterRevision: receipt.lastRevision, atomic: true, undo: [], redo: [],
             stickyLockBatch: { draftScope: scope, items: input.items, selection } };
           if (history) from(entries => entries.filter(item => item !== history));
@@ -8634,7 +8658,73 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setPendingSelectionLock(attempt);
       }
     }
-  }, [breakoutSession, canEdit, navigationFrame, noteClusterPath, presenting, sync, user.id]);
+  }, [breakoutSession, canEdit, navigationFrame, noteClusterPath, presenting, recordLockProtection, sync, user.id]);
+
+  const changeLockProtectionHistory = useCallback(async (entry: HistoryEntry, direction: 'undo' | 'redo') => {
+    const { protection } = entry;
+    const scope = sync.draftScope;
+    const connection = socket.current;
+    if (!protection || stickyLockFlight.current) return;
+    const { local, shared, offerId } = diagramPresentation.current;
+    if (local || shared || offerId) {
+      setNotice('Terminez la présentation avant de modifier les verrous de la sélection.');
+      return;
+    }
+    if (protection.ids.some(id => sync.pendingByObject.has(id))) {
+      setNotice('Attendez la synchronisation des verrous pour reprendre cette action.');
+      return;
+    }
+    if (stickyLockAttempt.current) {
+      setNotice('Confirmez d’abord le dernier changement de verrou de la sélection.');
+      return;
+    }
+    const controller = new AbortController();
+    const roundEpoch = privateRoundEpoch.current;
+    const current = () => !controller.signal.aborted && canEdit && replication.current.role === 'owner' && !replication.current.renewingSession
+      && socket.current === connection && connection?.readyState === WebSocket.OPEN && sync.ready && sync.writeAllowed && !sync.terminal
+      && Boolean(scope) && sync.draftScope === scope && !logoutPending.current && !cursorChatPrivate.current && !breakoutNavigation.current
+      && privateRoundEpoch.current === roundEpoch && checkOrganizationProof.current();
+    if (!current() || protection.draftScope !== scope) {
+      setNotice('Rouvrez le tableau en édition pour modifier les verrous de la sélection.');
+      return;
+    }
+    stickyLockFlight.current = controller;
+    const [from, onto] = direction === 'undo' ? [setUndoHistory, setRedoHistory] : [setRedoHistory, setUndoHistory];
+    try {
+      const { historyOrder } = sync;
+      const afterRevision = await replayLockProtection({
+        protection, direction,
+        rectangles: new Set(protection.ids.filter(id => sync.objects.get(id)?.type === 'rect')),
+        revision: () => sync.revision,
+        requireCurrent() { if (!current()) throw new Error('La session ou vos droits ont changé. Rouvrez le tableau.'); },
+        async send<T>(path: string, method: string, body?: unknown) {
+          for (let retry = true; ; retry = false) {
+            try {
+              return await request<T>(noteClusterPath + '/object-lock' + path, method, body, AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]),
+                { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': scope! });
+            } catch (failure) {
+              // La même demande retrouve son reçu si seule la réponse s’est perdue.
+              if (!retry || !current() || failure instanceof ApiRequestError && failure.status < 500) throw failure;
+            }
+          }
+        },
+        writeSingle: (objectId, locked) => new Promise((resolve, reject) => {
+          const queued = enqueueOperations([newOperation({ kind: 'update', objectId, patch: { locked } })], false, undefined,
+            { accept: resolve, reject: message => reject(new Error(message ?? 'Le changement de verrou n’a pas pu être confirmé.')), notifyScopeLoss: true });
+          if (!queued) reject(new Error('Le changement de verrou n’a pas pu être envoyé.'));
+        }),
+        confirm: (receipt, items) => sync.lockHistory.confirm(receipt, items),
+      });
+      from(entries => entries.filter(item => item !== entry));
+      if (direction === 'redo' || sync.historyOrder === historyOrder) onto(entries => [...entries, { ...entry, afterRevision }].slice(-50));
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      if (failure instanceof LockProtectionStale || failure instanceof ApiRequestError && failure.status === 409) {
+        from(entries => entries.filter(item => item !== entry));
+      }
+      setNotice(errorText(failure));
+    } finally { if (stickyLockFlight.current === controller) stickyLockFlight.current = undefined; }
+  }, [canEdit, enqueueOperations, noteClusterPath, sync, user.id]);
 
   const changeStickyLockHistory = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
     if (!entry.stickyLockBatch || entry.afterRevision === undefined) return;
@@ -9002,6 +9092,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (entry.layerStep) { changeLayerStepHistory(entry, 'undo'); return; }
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'undo'); return; }
     if (entry.stickyLockBatch) { changeStickyLockHistory(entry, 'undo'); return; }
+    if (entry.protection) { void changeLockProtectionHistory(entry, 'undo'); return; }
     if (entry.stickyUnlockAll) { void changeStickyUnlockAll('undo', entry); return; }
     if (entry.tableIndependentCopy) { void changeTableIndependentCopy('undo', entry.tableIndependentCopy.objectIds, entry); return; }
     if (entry.imageCrop) { void changeImageCropHistory(entry, 'undo'); return; }
@@ -9055,7 +9146,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (queued && !atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, sendStickyClear, sendSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
-    changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
+    changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
     enqueueOperations, members, sync, undoHistory]);
 
   const performRedo = useCallback(() => {
@@ -9079,6 +9170,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (entry.noteCluster) { void changeNoteClusterHistory(entry, 'redo'); return; }
     if (entry.stickyLockBatch) {
       if ((entry.afterRevision ?? 0) <= sync.revision) changeStickyLockHistory(entry, 'redo');
+      return;
+    }
+    if (entry.protection) {
+      if ((entry.afterRevision ?? 0) <= sync.revision) void changeLockProtectionHistory(entry, 'redo');
       return;
     }
     if (entry.stickyUnlockAll) {
@@ -9174,7 +9269,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, sendStickyClear, sendSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
-    changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
+    changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
     canReplicateContent, presenting, privateRoundActive, redoHistory, sync]);
 
   async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
@@ -13271,16 +13366,39 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   /** Protège ou libère la sélection pour l’animation ; `otherwise` s’exécute si aucun de ses verrous n’est concerné. */
-  async function changeSelectionProtection(mode: 'open' | 'facilitator', otherwise?: () => void) {
+  async function changeSelectionProtection(mode: 'open' | 'facilitator', otherwise?: () => void, level?: LockLevelChange) {
     const intent = applyingProtection ? undefined : protectionIntent();
     if (!intent) return;
+    const change = level ?? { ids: lockSelection.map(object => object.id), order: sync.historyOrder };
+    const read = async (preview: PendingProtection['preview'], signal: AbortSignal): Promise<LockMode[]> => {
+      if (!preview.facilitator || !preview.ordinary) {
+        return lockSelection.map(object => !object.locked ? 'open' : preview.facilitator ? 'facilitator' : 'ordinary');
+      }
+      return Promise.all(lockSelection.map(async object => !object.locked ? 'open' as const
+        : parseLockState(await request('/boards/' + encodeURIComponent(board.id) + '/object-lock/' + encodeURIComponent(object.id)
+          + (object.type === 'rect' ? '?v3-release=1' : ''), 'GET', undefined, signal,
+        { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': sync.draftScope ?? '' })).mode));
+    };
+    let modes: LockMode[] = [];
     let sent = false;
     setApplyingProtection(true);
     try {
-      const message = await applyProtection({ ...intent, write: (...change) => { sent = true; return intent.write(...change); } },
-        mode, new AbortController().signal);
-      if (message === false) otherwise?.();
-      else {
+      const applied = await applyProtection({ ...intent, async write(command, preview, signal) {
+        modes = await read(preview, signal);
+        if (!intent.current()) throw new Error('La sélection a changé. Rouvrez le verrou d’animation.');
+        sent = true;
+        return intent.write(command, preview, signal);
+      } }, mode, new AbortController().signal);
+      if (!applied) {
+        change.before ??= lockSelection.map(object => object.locked ? 'ordinary' : 'open');
+        otherwise?.();
+      } else {
+        const { message, receipt } = applied;
+        const after = modes.map(current => current === (mode === 'open' ? 'facilitator' : 'open') ? mode : current);
+        sync.lockHistory.confirm(receipt, lockSelection.map((object, index) => ({ objectId: object.id,
+          expectedLocked: modes[index] !== 'open', locked: after[index] !== 'open' })));
+        change.before ??= modes;
+        recordLockProtection(change, after, receipt.lastRevision);
         setUnconfirmedProtection(undefined);
         setNotice(message);
       }
@@ -13290,7 +13408,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (refusal || !sent) setNotice(refusal ?? errorText(failure));
     } finally { setApplyingProtection(false); }
   }
-  const [selectionLevel, setSelectionLevel] = useState<{ ids: string[]; level: 'member' | 'facilitator'; seen?: BoardObject[] }>();
+  const [selectionLevel, setSelectionLevel] = useState<{ ids: string[]; level: 'member' | 'facilitator'; seen?: BoardObject[]; change: LockLevelChange }>();
   const canFormatStickySelection = canPlaceNote && canReplicateContent && (sync.stickyFillBatches || sync.stickyTextSizeBatches || sync.stickyTypographyBatches
     || sync.stickyAppearanceBatches || sync.stickyRichFontBatches)
     && !breakoutSession && !sharedPresentation && !presentationOffer && lockSelection.length >= 2 && lockSelection.length <= 200
@@ -14079,8 +14197,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return {
       label: `${locked ? 'Verrouiller' : 'Déverrouiller'} ${onlyNotes ? 'les post-it' : 'la sélection'}`,
       icon: locked ? 'lock' as const : 'unlock' as const,
-      run: () => {
-        if (sync.draftScope === draftScope) void changeSelectionLocks({ items, observedRevision, selection: onlyNotes ? undefined : true });
+      run: (change?: LockLevelChange) => {
+        if (sync.draftScope === draftScope) {
+          void changeSelectionLocks({ items, observedRevision, selection: onlyNotes ? undefined : true }, undefined, undefined, change);
+        }
       },
     };
   }
@@ -14548,12 +14668,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const ownerLocks = board.role === 'owner' && facilitatorReady && Boolean(facilitatorScope && facilitatorSocket);
   const hasLockLevels = (object: BoardObject) => isSelectionLockTarget(object, canvasBounds?.bounds)
     && (isRootFacilitatorLockTarget(object, sync.facilitatorLockShapes) || isV3ReleaseTarget(object, sync.facilitatorLockV3Placement));
-  const lockLevel = useLockLevel({ id: lockTarget?.id, transport: facilitatorTransport, setLocked: locked => updateObject({ locked }), report: setNotice });
+  const lockLevel = useLockLevel({ id: lockTarget?.id, transport: facilitatorTransport, setLocked: locked => updateObject({ locked }), report: setNotice,
+    order: () => sync.historyOrder,
+    settled: (id, order, before, after) => recordLockProtection({ ids: [id], order, before: [before] }, [after], sync.revision) });
   const groupLockLevels = ownerLocks && groupSelection && sync.facilitatorLockBatches && canLockTogether(groupSelection) && groupSelection.every(hasLockLevels);
   const chooseLockLevel = lockTarget && ownerLocks && hasLockLevels(lockTarget) ? lockLevel.change
     : groupLockLevels ? (level: 'member' | 'facilitator') => {
       if (lockSelection.some(object => sync.objects.get(object.id) !== object)) setNotice('La sélection a changé. Rouvrez le verrou d’animation.');
-      else setSelectionLevel({ ids: selectedIds, level });
+      else setSelectionLevel({ ids: selectedIds, level, change: { ids: lockSelection.map(object => object.id), order: sync.historyOrder } });
     } : undefined;
   const canToggleLock = Boolean(lockTarget && !sync.pendingByObject.has(lockTarget.id) || groupSelection && !groupBusy);
   // Relevé à l’affichage : si un pair change la sélection pendant l’appui, le serveur refuse le geste et l’explique.
@@ -14583,18 +14705,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     // Chaque étape repart d’une sélection confirmée : lever les verrous en place, puis poser celui demandé.
     if (!protectionTargets || applyingProtection || pendingSelectionLock) return;
-    const { level, seen } = selectionLevel;
+    const { level, seen, change } = selectionLevel;
     if (seen && lockSelection.every((object, index) => object === seen[index])) return;
     if (lockSelection.some(object => object.locked)) {
-      const unlock = () => selectionLockAction(lockSelection, false)?.run();
+      const unlock = () => selectionLockAction(lockSelection, false)?.run(change);
       setSelectionLevel({ ...selectionLevel, seen: lockSelection });
       if (seen) unlock();
-      else void changeSelectionProtection('open', unlock);
+      else void changeSelectionProtection('open', unlock, change);
       return;
     }
     setSelectionLevel(undefined);
-    if (level === 'facilitator') void changeSelectionProtection('facilitator');
-    else selectionLockAction(lockSelection, true)?.run();
+    if (level === 'facilitator') void changeSelectionProtection('facilitator', undefined, change);
+    else selectionLockAction(lockSelection, true)?.run(change);
   });
   useEffect(() => {
     if (!selectionLevel) return;

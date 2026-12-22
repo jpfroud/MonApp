@@ -398,3 +398,40 @@ test('annuler « Seuls les animateurs » rend les verrous ordinaires remplacés,
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
   await modes(reserved);
 });
+
+for (const initial of ['ordinary', 'open']) {
+  test(`annuler « Seuls les animateurs » sur un seul post-it rend son état ${initial === 'open' ? 'libre' : 'verrouillé'}`, async ({ page }) => {
+    const board = await fixture(page, ['sticky'], initial === 'ordinary' ? 0 : -1);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/?board=' + board.id);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await clickFirst(page.getByTestId('board-canvas'), board);
+    const mode = async () => (await (await page.request.get(board.path + '/object-lock/' + board.objects[0].id, { headers: board.headers })).json()).mode;
+    await levels(page).click();
+    await level(page).click();
+    await expect.poll(mode).toBe('facilitator');
+    await expect(undo(page)).toBeEnabled();
+    await undo(page).click();
+    await expect.poll(mode).toBe(initial);
+    await expect(undo(page)).toBeDisabled();
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(mode).toBe('facilitator');
+  });
+}
+
+test('annuler refuse de remplacer un verrou changé depuis par une autre session', async ({ page }) => {
+  const board = await fixture(page, ['sticky', 'text'], 1);
+  const canvas = await selectAll(page, board);
+  await canvas.press('Control+Shift+s');
+  await expect(undo(page)).toBeEnabled();
+  const lockPath = board.path + '/object-lock/' + board.objects[0].id;
+  const { generation, token } = await (await page.request.get(lockPath, { headers: board.headers })).json();
+  const { draftScope } = await board.read();
+  expect((await page.request.put(lockPath, { headers: board.headers, data: {
+    operationId: randomUUID(), draftScope, expectedGeneration: generation, expectedToken: token, mode: 'open' } })).status()).toBe(200);
+  const { revision } = await board.read();
+  await undo(page).click();
+  await expect(page.getByText('Les verrous ont changé depuis. Cette étape ne peut plus être reprise.', { exact: true })).toBeVisible();
+  await expect(undo(page)).toBeDisabled();
+  expect((await board.read()).revision).toBe(revision);
+});

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, request, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { openFacilitation, registerByApi } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -115,9 +115,7 @@ for (const { title, withBonus } of paths) test(title, async ({ browser }) => {
     const { board } = await creation.json();
     await host.goto(`/?board=${board.id}`);
     await expect(host.locator('#connection-status')).toContainText('En direct');
-    await button(host, 'Options du tableau').click();
-    await showBoardOptionsGroup(host, 'Vues et présentation');
-    await button(host, 'Lancer une présentation commune').click();
+    await openFacilitation(host, 'Lancer une présentation commune');
     await expect(present(host)).toHaveValue(first.id);
     await button(host, 'Quiz de la présentation').press('Enter');
     const quiz = quizPanel(host);

@@ -4,8 +4,8 @@ import { grantByApi, openFacilitation, registerByApi } from './support.mjs';
 
 const paletteName = 'Composants de maquette';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
-const addButton = view => button(view.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Ajouter');
-const paletteItem = view => view.getByRole('menu', { name: 'Ajouter', exact: true }).getByRole('menuitem', { name: paletteName, exact: true });
+const addButton = view => button(view.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Plus d’outils');
+const paletteItem = view => view.getByRole('group', { name: 'Plus d’outils', exact: true }).getByRole('button', { name: paletteName, exact: true });
 const palette = view => view.getByRole('dialog', { name: paletteName, exact: true });
 const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
 const player = view => view.getByRole('dialog', { name: 'Prototype du tableau', exact: true })

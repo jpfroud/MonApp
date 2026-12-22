@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 
 type Hsv = { h: number; s: number; v: number };
 
@@ -34,7 +34,8 @@ export default function ColorEditor({ initial, title, action, busy = false, refu
   /** Motif d’indisponibilité de la couleur saisie. */
   refused?: (value: string) => string | undefined;
   notice?: string;
-  submit: (value: string) => void;
+  /** `current` dit, après une attente, si la même couleur est toujours proposée dans cette saisie. */
+  submit: (value: string, current: () => boolean) => void;
   cancel: () => void;
 }) {
   const id = useId();
@@ -43,6 +44,9 @@ export default function ColorEditor({ initial, title, action, busy = false, refu
   const [draft, setDraft] = useState(start);
   const field = useRef<HTMLInputElement>(null);
   const value = normalizedHex(draft);
+  const proposed = useRef<string | undefined>(undefined);
+  useEffect(() => { proposed.current = value; }, [value]);
+  useEffect(() => () => { proposed.current = undefined; }, []);
   const refusal = value ? refused?.(value) : undefined;
 
   useLayoutEffect(() => {
@@ -73,7 +77,7 @@ export default function ColorEditor({ initial, title, action, busy = false, refu
   return <form className="color-editor" data-panel-step aria-label={title} style={{ '--editor-hue': `hsl(${color.h} 100% 50%)`, '--editor-color': toHex(color) } as CSSProperties}
     onSubmit={event => {
       event.preventDefault();
-      if (value && !busy && !refusal) submit(value);
+      if (value && !busy && !refusal) submit(value, () => proposed.current === value);
     }}
     onKeyDown={event => {
       if (event.key !== 'Escape') return;

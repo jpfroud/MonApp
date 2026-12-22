@@ -61,10 +61,13 @@ test('real account palettes synchronize across sessions and boards without editi
     await button(noteBar, 'Couleur du post-it').press('Enter');
     await button(noteBar, 'Couleur personnalisée').press('Enter');
     await noteBar.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#345');
-    await button(noteBar, 'Mémoriser dans mes couleurs').click();
-    await expect(button(personal(noteBar), 'Appliquer ma couleur #334455')).toBeVisible();
+    await button(noteBar, 'Ajouter').click();
+    await expect.poll(async () => (await boardState(page, first)).objects[0].fill).toBe('#334455');
     expect(await readPalette(page)).toEqual({ colors: ['#334455'], revision: 1 });
-    expect(await boardState(page, first)).toEqual(before);
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await boardState(page, first)).objects).toEqual(before.objects);
+    await button(noteBar, 'Couleur du post-it').press('Enter');
+    await expect(button(personal(noteBar), 'Appliquer ma couleur #334455')).toBeVisible();
 
     await openSelection(partner, second, ellipse);
     const partnerProperties = properties(partner);

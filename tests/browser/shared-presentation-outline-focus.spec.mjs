@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { grantByApi, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, openFacilitation, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const previousAssets = process.env.MONAPP_PARAGRAPH_FOCUS_PREVIOUS_DIST;
@@ -120,9 +120,7 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     const { outline: pinned } = await added.json();
     await expect.poll(() => observing.view).toMatchObject({ x: 0, y: 0, zoom: 1 });
     const beforeInvitation = observing.view;
-    await button(owner, 'Options du tableau').click();
-    await showBoardOptionsGroup(owner, 'Vues et présentation');
-    await button(owner, 'Lancer une présentation commune').click();
+    await openFacilitation(owner, 'Lancer une présentation commune');
     await button(reader, 'Rejoindre la présentation').click();
     await button(owner, 'Ouvrir le canevas').click();
     await expect(button(reader, 'Quitter la présentation')).toBeVisible();
@@ -259,9 +257,7 @@ for (const variant of ['eye', 'tiles', 'unsupported']) {
         await button(ordinaryPlan, 'Fermer le volet').click();
       }
 
-      await button(owner, 'Options du tableau').click();
-      await showBoardOptionsGroup(owner, 'Vues et présentation');
-      await button(owner, 'Lancer une présentation commune').click();
+      await openFacilitation(owner, 'Lancer une présentation commune');
       await button(reader, 'Rejoindre la présentation').click();
       await button(owner, 'Ouvrir le canevas').click();
       await button(owner, 'Plan de présentation').click();
