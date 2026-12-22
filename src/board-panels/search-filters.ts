@@ -136,8 +136,10 @@ export function colorChoices(scene: SearchScene, { kind, colorPart, color }: Pic
 
 const collator = new Intl.Collator('fr', { numeric: true });
 
+/** L’étiquette choisie garde les majuscules sous lesquelles elle l’a été. */
 export function tagChoices(scene: SearchScene, { kind, tag }: Pick<BoardSearch, 'kind' | 'tag'>): Choice[] {
-  const choices = new Map<string, Choice>();
+  const active = tag && stickyTagKey(tag);
+  const choices = new Map<string, Choice>(active ? [[active, { key: active, label: tag, count: 0 }]] : []);
   for (const { tags } of ofKind(scene, kind)) {
     const counted = new Set<string>();
     for (const label of tags ?? []) {
@@ -149,7 +151,6 @@ export function tagChoices(scene: SearchScene, { kind, tag }: Pick<BoardSearch, 
       else choices.set(key, { key, label, count: 1 });
     }
   }
-  if (tag && !choices.has(stickyTagKey(tag))) choices.set(stickyTagKey(tag), { key: stickyTagKey(tag), label: tag, count: 0 });
   return [...choices.values()].sort((first, second) => collator.compare(first.label, second.label));
 }
 

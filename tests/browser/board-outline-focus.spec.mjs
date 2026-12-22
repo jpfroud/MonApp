@@ -438,10 +438,10 @@ test.describe('touch', () => {
     const replacement = panel.getByRole('textbox', { name: 'Remplacer par' });
     await replacement.fill('Livraison finale');
     const editor = searchChoice(panel, 'Dernière modification par', 'Attribution indisponible');
-    await expect(editor).toHaveAccessibleName('Attribution indisponible, 49 objets');
     const filters = [searchChoice(panel, 'Type', 'Post-it'), searchChoice(panel, 'Étiquettes', tag), searchChoice(panel, 'Couleur', 'Jaune'), editor,
       button(panel, 'Mot entier')];
     for (const filter of filters) await filter.tap();
+    await expect(editor).toHaveAccessibleName('Attribution indisponible, 49 objets');
     const paging = panel.getByRole('navigation', { name: 'Pages des objets' });
     await button(paging, 'Page suivante').tap();
     await expect(paging).toContainText('Page 2 / 2');

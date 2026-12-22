@@ -21,7 +21,7 @@
 .search-results .icon-button { width: 32px; height: 32px; }
 
 .search-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.search-actions button { display: flex; min-height: 34px; flex: 1 1 auto; align-items: center; justify-content: center; gap: 6px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: #334253; font-size: 13px; font-weight: 620; white-space: nowrap; }
+.search-actions button { display: flex; min-height: 34px; flex: 1 1 auto; align-items: center; justify-content: center; gap: 5px; padding: 0 7px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: #334253; font-size: 13px; font-weight: 620; white-space: nowrap; }
 .search-actions button:hover { border-color: #c8d5e0; background: #edf3f7; }
 .search-actions button[aria-disabled] { border-color: var(--border); background: #fff; color: #8696a3; cursor: default; }
 .search-actions button[aria-expanded='true'] { border-color: var(--selection); background: #e7effe; color: var(--selection-ink); }
@@ -86,6 +86,7 @@
   .side-panel-column:has(.search-panel) { bottom: auto; max-height: clamp(210px, 100% - 336px, 470px); flex-direction: column; justify-content: flex-start; }
   .search-panel__head { padding-block: 2px 8px; }
 }
+@media (max-width: 379px) { .search-actions svg:first-child { display: none; } }
 /* Trop peu de hauteur pour garder le champ en vue : tout le volet défile. */
 @media (max-height: 560px), (max-width: 599px) and (max-height: 759px) {
   .search-panel { overflow: hidden auto; }
