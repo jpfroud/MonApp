@@ -123,8 +123,17 @@ test.describe('sur un écran large', () => {
       return clipboardData.getData(mime);
     }, { type, mime });
     await page.keyboard.press('Control+a');
-    const copied = await take('copy');
-    expect(JSON.parse(copied.slice('MonApp/1\n'.length)).version).toBe(4);
+    const version = content => JSON.parse(content.slice('MonApp/1\n'.length)).version;
+    expect(version(await take('copy'))).toBe(4);
+    await board.expectContents(rows);
+    // Mis en forme, un contenu coupé attend le presse-papiers du système avant de partir.
+    await page.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async text => { window.writtenClipboard = text; } }));
+    await take('cut');
+    await expect(page.getByText('Sélection coupée.', { exact: true })).toBeVisible();
+    await board.expectContents([]);
+    const taken = await page.evaluate(() => window.writtenClipboard);
+    expect(version(taken)).toBe(4);
+    await board.undo();
     await board.expectContents(rows);
 
     const other = await createBoardByApi(page, 'Destination');
@@ -135,7 +144,7 @@ test.describe('sur un écran large', () => {
       const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData });
       if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
       surface.dispatchEvent(event);
-    }, copied);
+    }, taken);
     await expect.poll(async () => (await board.contents(other)).map(([name, , , parent, ...rest]) => [name, parent, ...rest])).toEqual([['Libre', null], ['Tableau', null, complete]]);
     await board.undo();
     await expect.poll(() => board.contents(other)).toEqual([]);

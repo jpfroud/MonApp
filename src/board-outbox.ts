@@ -152,15 +152,8 @@ function decodeEntry(raw: string, id: string): DraftEntry {
   return { id, atomic: value.atomic, operations };
 }
 
-export async function clearBoardDrafts(userId: string, boardId: string, scope: string) {
-  const database = await openDatabase();
-  // On a confirmed scope revocation, every matching ciphertext can be deleted without opening its key.
-  const ranges = personalVersions.map(version => boardKey(userId, boardId, personalScope(scope, version)));
-  for (const version of ssoVersions) {
-    const prefix = ssoPrefix(version) + JSON.stringify([scope]).slice(0, -1) + ',';
-    ranges.push(IDBKeyRange.bound([userId, boardId, prefix], [userId, boardId, prefix + '\uffff']));
-  }
-  await write(database, store => {
+async function deleteDrafts(ranges: readonly IDBKeyRange[]) {
+  await write(await openDatabase(), store => {
     const board = store.index('board');
     for (const range of ranges) {
       const request = board.openKeyCursor(range);
@@ -172,6 +165,21 @@ export async function clearBoardDrafts(userId: string, boardId: string, scope: s
       };
     }
   });
+}
+
+/** Départ volontaire : plus aucun brouillon de ce compte pour ce tableau, quelle que soit sa portée. Un tableau de clés vient après tout texte. */
+export function forgetBoardDrafts(userId: string, boardId: string) {
+  return deleteDrafts([IDBKeyRange.bound([userId, boardId], [userId, boardId, []])]);
+}
+
+export async function clearBoardDrafts(userId: string, boardId: string, scope: string) {
+  // On a confirmed scope revocation, every matching ciphertext can be deleted without opening its key.
+  const ranges = personalVersions.map(version => boardKey(userId, boardId, personalScope(scope, version)));
+  for (const version of ssoVersions) {
+    const prefix = ssoPrefix(version) + JSON.stringify([scope]).slice(0, -1) + ',';
+    ranges.push(IDBKeyRange.bound([userId, boardId, prefix], [userId, boardId, prefix + '\uffff']));
+  }
+  await deleteDrafts(ranges);
 }
 
 export class BoardOutbox {

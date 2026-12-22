@@ -83,7 +83,7 @@ export function scenePlacementInput(value) {
 
 export function createScenePlacements({
   db, sceneLimit, transaction, requireBoard, requireWriteBoard, privateRound, statement, revisionTime, writeOperation, requireUnreferenced,
-  areaHolds, withGridPermits, textFormats, tables, boardTags,
+  areaHolds, withGridPermits, textFormats, tables, boardTags, requireTool,
 }) {
   /** Ajouts d’autres gestes qui disparaîtraient avec leur objet : personne chargée d’une carte, notes de présentation d’une zone. */
   const attached = db.prepare(`SELECT 1 FROM board_card_assignees WHERE board_id = :boardId AND object_id IN (SELECT value FROM json_each(:targets))
@@ -141,6 +141,8 @@ export function createScenePlacements({
       if (proof.request !== requestDigest) throw conflict();
       return { receipt: receipt(id, 'place', previous.revision + proof.size - 1), commits: [] };
     }
+    // Rétablir une pose annulée remet les mêmes objets : comme après une suppression, aucun outil n’est demandé.
+    if (objects.some(object => !statement.objectById.get(board.id, object.id))) requireTool(board.id, userId);
     requireSpace(board.id, objects);
     const tagged = boardTags.adopt(board.id, stickyTags);
     const commits = writeAll(board, userId, gridIds, objects.map((source, index) => {

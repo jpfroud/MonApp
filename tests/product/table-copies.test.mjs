@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { deletedObjectRecoveryWindowMs } from '../../server/deleted-objects.mjs';
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
+import { copyOperationId } from '../../server/participant-tools.mjs';
 import { createStore } from '../../server/store.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
@@ -261,6 +262,21 @@ test('une page ancienne retire et rend encore une zone dont le tableau a des col
   const [created] = await author.publish(create(author.scope, [formatted], [described(formatted.id)]));
   await old.refused(remove(old.scope, created.revision, [formatted], undefined, { requireRecovery: true }), 'rich_text_changed');
   assert.deepEqual(await f.stored(formatted.id), described(formatted.id), 'Des cellules mises en forme ne partent pas sans être décrites.');
+});
+
+test('sans l’outil Tableau, on double encore un tableau avec un post-it, sans pouvoir en poser un autre', async t => {
+  const f = await fixture(t);
+  const [author, participant] = await Promise.all([f.connect(f.owner), f.connect(f.editor)]);
+  await author.publish(create(author.scope, [table, note], [described()]));
+  const setting = await f.call(f.owner, `${f.path}/workshop/tools?participantTools=1`, 'PATCH',
+    { expectedVersion: 0, draftScope: author.scope, active: true, hidden: ['tables'] });
+  assert.equal(setting.status, 200, setting.data.code);
+  const copies = [{ ...table, id: 'copie', y: 500 }, { ...note, id: 'double', y: 500 }];
+  const fresh = create(participant.scope, copies, [described('copie')]);
+  await participant.refused(fresh, 'workshop_tool_restricted');
+  const operations = [table, note].map(({ id }, index) => ({ id: copyOperationId(id, randomUUID()), kind: 'create', object: copies[index] }));
+  await participant.publish({ ...fresh, id: operations[0].id, operations });
+  assert.deepEqual(await f.stored('copie'), described('copie'));
 });
 
 test('l’historique rend un tableau avec ses colonnes et ses cellules, puis tout s’efface après le délai', async t => {

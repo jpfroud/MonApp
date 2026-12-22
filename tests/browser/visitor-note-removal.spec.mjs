@@ -334,6 +334,26 @@ test('guest sticky menu opens the existing text, size and color controls without
   } finally { await Promise.all(cleanup.map(fn => fn())); }
 });
 
+/**
+ * Retient les images jusqu’à Entrée, puis les fait passer juste avant la tâche où le champ de frappe prend le clavier.
+ * La CI rencontre parfois cet ordre ; ici il est certain, dans les trois moteurs.
+ */
+const framesBeforeTyping = page => page.evaluate(() => {
+  const [frame, later] = [window.requestAnimationFrame.bind(window), window.setTimeout.bind(window)];
+  let frames = [];
+  let released = false;
+  window.addEventListener('keyup', event => { released ||= event.key === 'Enter'; }, true);
+  window.requestAnimationFrame = callback => frames ? -frames.push(callback) : frame(callback);
+  window.setTimeout = (callback, delay, ...values) => later(() => {
+    if (released && !delay && frames) {
+      const ready = frames;
+      frames = undefined;
+      ready.forEach(run => run(performance.now()));
+    }
+    callback(...values);
+  }, delay);
+});
+
 test('guest sticky menu keeps formatting independent of comments and removal and withdraws access on lock', async ({ browser }) => {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const cleanup = [];
@@ -367,6 +387,14 @@ test('guest sticky menu keeps formatting independent of comments and removal and
     await expectBoardFocused(page);
     await canvas(page).press('Shift+F10');
     await expect(menu).toHaveCount(0);
+    // Le panneau garde le clavier qu’il vient de prendre : la largeur tapée n’irait pas dans le post-it.
+    await framesBeforeTyping(page);
+    await openMenu(page, f.intact);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(width).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(width).toHaveCount(0);
     await openMenu(page, f.intact);
     expect((await f.owner.request.delete(f.path + '/visitor-link/' + grant.link.id, { headers: f.headers })).status()).toBe(200);
     await expect(menu).toHaveCount(0);
