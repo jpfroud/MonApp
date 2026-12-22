@@ -12,9 +12,12 @@ const reviewedExpressions = new Map([
   ['pako@2.2.0', { declared: '(MIT AND Zlib)' }],
   ['rgbcolor@1.0.1', { declared: 'MIT OR SEE LICENSE IN FEEL-FREE.md', selected: 'MIT' }],
 ]);
-// Dessins recopiés dans server/icons par scripts/generate-icon-library.mjs : aucun paquet installé ne les déclare.
+// Dessins recopiés dans server/icons par scripts/generate-icon-library.mjs : leur version ne suit pas celle des paquets installés.
 const vendoredComponents = [{
-  name: '@tabler/icons', version: '3.52.0', license: 'MIT',
+  name: 'lucide-react', version: '1.83.0', licenses: ['ISC', 'MIT'],
+  notice: { path: 'dist/licenses/lucide-react-1.83.0.txt', sha256: 'b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57' },
+}, {
+  name: '@tabler/icons', version: '3.52.0', licenses: ['MIT'],
   notice: { path: 'dist/licenses/tabler-icons-3.52.0.txt', sha256: 'b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db' },
 }];
 const [root] = JSON.parse(readFileSync(0, 'utf8'));
@@ -55,11 +58,11 @@ function files(directory) {
 }
 
 inventory(root.dependencies);
-for (const { name, version, license, notice } of vendoredComponents) {
+for (const { name, version, licenses, notice } of vendoredComponents) {
   const reference = packageUrl(name, version);
   checkNotice(name, version, notice);
   components.set(reference, {
-    type: 'library', name, version, purl: reference, 'bom-ref': reference, licenses: [{ license: { id: license } }],
+    type: 'library', name, version, purl: reference, 'bom-ref': reference, licenses: licenses.map(id => ({ license: { id } })),
     properties: [{ name: 'monapp:vendored', value: 'server/icons' }],
   });
 }

@@ -105,7 +105,8 @@ test('le serveur refuse un identifiant inconnu, un dessin retouché et tout ce q
 
   const retouched = Buffer.from(rows);
   retouched[97 * 100 + 50] ^= 0x01;
-  const wrongSum = deflateSync(rows);
+  const packed = deflateSync(rows);
+  const wrongSum = Buffer.from(packed);
   wrongSum[wrongSum.length - 1] ^= 1;
   const refused = {
     'un pixel changé': change('IDAT', deflateSync(retouched)),
@@ -113,6 +114,8 @@ test('le serveur refuse un identifiant inconnu, un dessin retouché et tout ce q
     'une ligne de plus': change('IDAT', deflateSync(Buffer.concat([rows, rows.subarray(0, 97)]))),
     'une image qui gonfle': change('IDAT', deflateSync(Buffer.alloc(3_000_000), { level: 9 })),
     'une somme fausse': change('IDAT', wrongSum),
+    'des octets cachés avant la somme': change('IDAT', Buffer.concat([packed.subarray(0, -4), Buffer.alloc(8, 65), packed.subarray(-4)])),
+    'des octets cachés après la somme': change('IDAT', Buffer.concat([packed, Buffer.alloc(8, 65)])),
     'des pixels illisibles': change('IDAT', Buffer.alloc(200, 7)),
     'aucun pixel': change('IDAT', Buffer.alloc(0)),
     'l’identifiant d’une autre icône': change('tEXt', Buffer.from('Icon\0heart')),
@@ -139,6 +142,20 @@ test('le serveur refuse un identifiant inconnu, un dessin retouché et tout ce q
   assert.equal(recolorsPictogram(url, libraryIcon('heart', '#d03a54')), false);
   assert.throws(() => encodeIcon('rocket', 'M0 0A1 1 0 0 0 1 1', '#243e52'), RangeError);
   assert.throws(() => encodeIcon('rocket', iconPaths.get('rocket'), 'red'), RangeError);
+});
+
+test('une image piégée ne coûte guère plus au serveur qu’une icône', () => {
+  const url = libraryIcon('rocket', '#243e52');
+  const pixels = deflateSync(Buffer.alloc(4_200_000), { level: 9 });
+  const bomb = png(blocks(url).map(block => block.type === 'IDAT' ? { ...block, data: pixels } : block));
+  assert.ok(bomb.length > 5_500 && bomb.length <= maxIconLength);
+  const cost = value => Math.min(...Array.from({ length: 5 }, () => {
+    const start = performance.now();
+    for (let turn = 0; turn < 20; turn++) recolorsPictogram(value, recolorPictogram(value, '#d03a54'));
+    return performance.now() - start;
+  }));
+  // Décompresser ses 4 Mo en entier demandait trente fois plus de temps.
+  assert.ok(cost(bomb) < 8 * cost(url));
 });
 
 test('la recherche ignore accents, majuscules, ligatures et pluriel', () => {

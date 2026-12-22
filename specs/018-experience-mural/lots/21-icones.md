@@ -67,7 +67,7 @@ La recherche d’images sur Internet, que Mural propose dans son panneau Images,
 | 30 icônes courantes, puis 25 catégories repliées | Tout afficher d’un coup | Mural montre des exemples courants avant la recherche. Replier évite de charger 507 Ko de tracés | Ouvrir des catégories d’office |
 | 60 résultats, puis « Afficher plus d’icônes » | Tout afficher | « Flèche » en trouve plus de 200 | Une constante dans `IconBrowser.tsx` |
 | Sans icône pour tous les mots, montrer les plus proches et le dire | Ne rien montrer | « Réunion zoologique » donne au moins « réunion » | Un test dans `IconBrowser.tsx` |
-| La recherche compare des débuts de mots | Chercher aussi au milieu des mots | « or » trouverait « ordinateur », mais aussi « fort » et « bord » | `search.ts` |
+| La recherche compare des mots entiers, puis des débuts de mots | Chercher aussi au milieu des mots | « or » ramènerait « fort » et « bord » | `search.ts` |
 | Corriger le canevas au-delà de 64 images | Le signaler au lot 20 | Un tableau de 65 icônes différentes se redessinait sans fin. La bibliothèque aurait rendu ce cas courant | `src/canvas-images.ts` |
 
 ## Résultat
@@ -85,6 +85,6 @@ La recherche d’images sur Internet, que Mural propose dans son panneau Images,
 | Ouvrir une catégorie | | 7 409 à 36 296 |
 | Une icône posée, en moyenne | 1 846 | 1 702 |
 
-Sur le serveur, la liste fermée ajoute 16 ms au démarrage et 7 Mo de mémoire. Contrôler une recoloration prend environ 1 ms.
+Sur le serveur, la liste fermée ajoute 16 ms au démarrage et 7 Mo de mémoire. Contrôler une recoloration prend 0,7 ms la première fois qu’une icône est vue, 0,2 ms ensuite.
 
 RESTE

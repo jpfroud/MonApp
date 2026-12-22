@@ -11,10 +11,11 @@ const script = fileURLToPath(new URL('../../scripts/build-record.mjs', import.me
 const noticeName = 'licenses/bufbuild-protobuf-1.10.1.txt';
 const packagedNotice = `dist/${noticeName}`;
 const upstreamNotice = new URL(`../../public/${noticeName}`, import.meta.url);
-const iconNotice = await readFile(new URL('../../public/licenses/tabler-icons-3.52.0.txt', import.meta.url), 'utf8');
+const iconNotices = Object.fromEntries(await Promise.all(['lucide-react-1.83.0.txt', 'tabler-icons-3.52.0.txt'].map(async file =>
+  [file, await readFile(new URL('../../public/licenses/' + file, import.meta.url), 'utf8')])));
 const expression = '(Apache-2.0 AND BSD-3-Clause)';
 
-async function buildRecord(t, { name = '@bufbuild/protobuf', version = '1.10.1', license = expression, notice, icons = iconNotice, container = true } = {}) {
+async function buildRecord(t, { name = '@bufbuild/protobuf', version = '1.10.1', license = expression, notice, icons = iconNotices, container = true } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'monapp-build-record-'));
   assert.match(relative(tmpdir(), directory), /^monapp-build-record-[a-zA-Z0-9]+$/u);
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -30,7 +31,7 @@ async function buildRecord(t, { name = '@bufbuild/protobuf', version = '1.10.1',
   }
   await mkdir(join(directory, 'dist/licenses'));
   if (notice !== undefined) await writeFile(join(directory, packagedNotice), notice);
-  if (icons !== null) await writeFile(join(directory, 'dist/licenses/tabler-icons-3.52.0.txt'), icons);
+  for (const [file, text] of Object.entries(icons)) await writeFile(join(directory, 'dist/licenses', file), text);
   const path = join(directory, 'dependency');
   await mkdir(path);
   await writeFile(join(path, 'package.json'), JSON.stringify({ name, version, license }));
@@ -59,18 +60,23 @@ test('build record refuses an absent or altered notice for the reviewed Buf rele
   }
 });
 
-test('build record lists the vendored icon drawings and requires their notice', async (t) => {
-  const { directory, result } = await buildRecord(t, { name: 'exemple', version: '1.0.0', license: 'MIT', icons: iconNotice.replaceAll('\n', '\r\n') });
+test('build record lists the copied icon drawings, whatever Lucide is installed, and requires both notices', async (t) => {
+  const icons = Object.fromEntries(Object.entries(iconNotices).map(([file, text]) => [file, text.replaceAll('\n', '\r\n')]));
+  const { directory, result } = await buildRecord(t, { name: 'lucide-react', version: '9.0.0', license: 'ISC', icons });
   assert.equal(result.status, 0, result.stderr);
   const bom = JSON.parse(await readFile(join(directory, '.local/build-record/sbom.json'), 'utf8'));
   assert.deepEqual(bom.components.map(({ purl, licenses }) => [purl, licenses]), [
     ['pkg:npm/%40tabler/icons@3.52.0', [{ license: { id: 'MIT' } }]],
-    ['pkg:npm/exemple@1.0.0', [{ license: { id: 'MIT' } }]],
+    ['pkg:npm/lucide-react@1.83.0', [{ license: { id: 'ISC' } }, { license: { id: 'MIT' } }]],
+    ['pkg:npm/lucide-react@9.0.0', [{ license: { id: 'ISC' } }]],
   ]);
-  for (const icons of [null, iconNotice.replace('MIT', 'Autre')]) {
-    const refused = await buildRecord(t, { name: 'exemple', version: '1.0.0', license: 'MIT', icons });
-    assert.equal(refused.result.status, 1);
-    assert.match(refused.result.stderr, /Notice de licence absente ou différente : @tabler\/icons@3\.52\.0/u);
+  for (const [file, component] of [['lucide-react-1.83.0.txt', 'lucide-react@1.83.0'], ['tabler-icons-3.52.0.txt', '@tabler/icons@3.52.0']]) {
+    const { [file]: text, ...others } = iconNotices;
+    for (const icons of [others, { ...iconNotices, [file]: text.replace('copyright', 'autre') }]) {
+      const refused = await buildRecord(t, { name: 'exemple', version: '1.0.0', license: 'MIT', icons });
+      assert.equal(refused.result.status, 1);
+      assert.ok(refused.result.stderr.includes('Notice de licence absente ou différente : ' + component));
+    }
   }
 });
 
