@@ -8,10 +8,10 @@ registerHooks({ resolve(specifier, context, next) {
 const { findShortcuts, shortcutSections } = await import('../../src/help/shortcuts.ts');
 const { keyName } = await import('../../src/help/key-names.ts');
 
-const everything = { edit: true, notesOnly: false, copy: true, style: true, clearNotes: true, lock: true, shapes: true, images: true, drawing: true, laser: true,
+const everything = { edit: true, voting: false, board: true, notesOnly: false, copy: true, style: true, clearNotes: true, lock: true, shapes: true, images: true, drawing: true, laser: true,
   chat: true, animatorLock: true };
 const nothing = Object.fromEntries(Object.keys(everything).map(right => [right, false]));
-const reader = { ...nothing, copy: true };
+const reader = { ...nothing, board: true, copy: true };
 const viewTools = [{ id: 'select', label: 'Sélection', shortcut: 'V' }, { id: 'hand', label: 'Déplacer la vue', shortcut: 'H' }];
 const sticky = { id: 'sticky', label: 'Post-it', shortcut: 'N' };
 const tools = [...viewTools, sticky, { id: 'pen', label: 'Dessiner', shortcut: 'P' }, { id: 'stamp', label: 'Sans touche' }];
@@ -36,12 +36,12 @@ test('a reader sees no command that changes the board', () => {
   assert.deepEqual(labels(sections.filter(({ id }) => id === 'edit')), ['Copier la sélection']);
   assert.equal(sections.find(({ id }) => id === 'tools').hint, undefined);
   const list = labels(sections);
-  for (const label of ['Annuler', 'Dupliquer', 'Supprimer', 'Écrire à côté de son curseur', 'Pointer au laser', 'Passer de la flèche au crayon, et retour']) {
+  for (const label of ['Annuler', 'Dupliquer', 'Supprimer', 'Écrire à côté de son curseur, sans rien de sélectionné', 'Pointer au laser', 'Passer de la flèche au crayon, et retour']) {
     assert.ok(!list.includes(label), label);
   }
   assert.ok(list.includes('Déplacer la vue'));
   // Une classification qui interdit la copie retire aussi la copie et l’export.
-  const closed = shortcutSections(nothing, viewTools);
+  const closed = shortcutSections({ ...nothing, board: true }, viewTools);
   assert.ok(!titles(closed).includes('Modifier'));
   assert.ok(!labels(closed).includes('Exporter le tableau'));
 });
@@ -53,6 +53,23 @@ test('a private round keeps the notes and drops what waits for its end', () => {
   }
   for (const label of ['Rectangle', 'Titre', 'Image de l’ordinateur', 'Tirer une copie', 'Copier le style', 'Verrouiller ou déverrouiller', 'Verrou d’animateur',
     'Vider les post-it sélectionnés', 'Gras, italique, souligné', 'Commencer une liste', 'Post-it suivant, à la fin du texte', 'Entrer dans une zone ou un groupe', 'Passer de la flèche au crayon, et retour']) assert.ok(!list.includes(label), label);
+});
+
+test('someone who votes finds the gestures of the vote, and nothing that would stay without effect', () => {
+  const sections = shortcutSections({ ...everything, edit: false, voting: true, style: false, clearNotes: false, lock: false, laser: false, chat: false, animatorLock: false }, viewTools);
+  assert.deepEqual(titles(sections), ['Général', 'Voter', 'Se déplacer et zoomer', 'Présenter', 'Au clavier et avec un lecteur d’écran']);
+  assert.deepEqual(labels(sections.filter(({ id }) => id === 'vote' || id === 'reader')),
+    ['Voter pour un objet', 'Retirer un vote', 'Déplacer la vue pendant le vote', 'Revenir au tableau', 'Résumer le tableau']);
+  assert.ok(!labels(sections).includes('Voir la sélection de près'));
+  assert.ok(!titles(shortcutSections(everything, tools)).includes('Voter'));
+});
+
+test('the canvas of a shared presentation announces only the keys it keeps', () => {
+  const list = labels(shortcutSections({ ...everything, board: false, clearNotes: false, lock: false, animatorLock: false }, tools));
+  for (const label of ['Exporter le tableau', 'Passer de la flèche à la main, et retour', 'Passer de la flèche au crayon, et retour', 'Post-it carré', 'Titre', 'Relier plusieurs objets à la suite',
+    'Menu de la sélection ou du tableau', 'Agrandir ou réduire', 'Mettre au premier plan', 'Ajouter ou modifier un lien', 'Déplacer la vue, sans rien de sélectionné',
+    'Revenir au tableau', 'Objet suivant ou précédent', 'Résumer le tableau']) assert.ok(!list.includes(label), label);
+  for (const label of ['Post-it', 'Post-it à l’endroit voulu', 'Écrire dans l’objet sélectionné', 'Annuler', 'Dupliquer', 'Grouper', 'Supprimer', 'Zoomer, dézoomer', 'Voir tout le contenu']) assert.ok(list.includes(label), label);
 });
 
 test('what a workshop removed leaves the list with it', () => {

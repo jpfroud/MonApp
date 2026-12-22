@@ -191,6 +191,7 @@ import StandaloneCreateBoard, { CreateBoardDialog, CreateOrganizationDialog, Cre
 import { countBoards, filterRooms, homeSections, matchesBoard, openedBoards, readOpenings, rememberOpening, type HomeView, type Organization, type Room, type RoomFilter } from './home/home-data';
 import { useFirstSteps } from './first-steps/use-first-steps';
 import { helpAddress, openHelp } from './help/help-address';
+import { isBackToBoard } from './keyboard/back-to-board';
 import HomeSearch from './home/HomeSearch';
 import HomeShell from './home/HomeShell';
 import HomeSidebar, { CreateButtons } from './home/HomeSidebar';
@@ -2582,11 +2583,6 @@ function SelectionMenuButton({ label, expanded, large, onActivate, icon = 'more'
       }
       if (!disabled && (event.detail === 0 || !press?.opened)) onActivate(event.currentTarget);
     }}><Icon name={icon} size={18}/></button>;
-}
-
-function isCanvasFocusShortcut(event: KeyboardEvent) {
-  return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing
-    && !event.getModifierState('AltGraph') && (event.key === '=' || event.code === 'Equal');
 }
 
 function mergeComment(comments: Comment[], comment: Comment) {
@@ -8064,6 +8060,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const canvasOnlyAvailable = contentReady && status === 'live' && !presenting && !presentationOpen
     && !boardCallOpen && !recordingOpen && !privateRoundActive && !navigationFrame;
   const canvasOnlyActive = canvasOnly && canvasOnlyAvailable;
+  // Ce que le clavier peut faire sur le tableau ; la liste des raccourcis s’y fie aussi.
+  const boardKeys = !presenting && !sharedCanvas && !coverPicking && !accessLost && !loggingOut;
+  const lockKeys = boardKeys && canEdit && status === 'live' && !privateRoundActive && !navigationFrame && !breakoutSession;
   const drawing = canEdit && !presenting && (tool === 'pen' || tool === 'highlight' || tool === 'eraser');
   const viewIsHeld = Boolean(following && followControls.heldBy === following.userId
     && !voting.joined && !presenting && !navigationFrame && !privateRoundActive);
@@ -11817,7 +11816,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (event.target instanceof Element && event.target.closest('dialog[open], .board-call-panel, .board-call-loading, .board-call-trigger')) return;
       if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)))) return;
-      if (!sharedCanvas && !accessLost && !loggingOut && isCanvasFocusShortcut(event)
+      if (!sharedCanvas && !accessLost && !loggingOut && isBackToBoard(event)
         && !(event.target instanceof Element && event.target.closest('form, dialog, [role="dialog"]'))) {
         event.preventDefault();
         if (!event.repeat) focusBoardSurface();
@@ -16988,13 +16987,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           selectionToolbarBars={canvasBars}
           selectionToolbarSideBoundary={compactBoard ? undefined : boardToolbar}
           wheelMode={canvasWheelMode} dragPans={canvasDragPans} touchPans={compactBoard}
-          keyboardPan={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
+          keyboardPan={boardKeys && !dialog}
           keyboardLaser={canLaser && !coverPicking && !dialog && !projectionVeiled && !presentationOffer
             ? presenting ? 'presentation' : 'board' : undefined}
           onTemporaryLaser={setTemporaryLaser}
           prepareConnectorDrop={prepareConnectorDrop}
           onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}
-          keyboardCreation={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
+          keyboardCreation={boardKeys && !dialog}
           onCreationShortcut={runCanvasCreationShortcut}
           onPlaceText={insertCanvasObject}
           toolPanel={toolPanel === 'sticky' || toolPanel === 'text' ? toolPanel : undefined} toolPanelHost={toolPanelHost} onToolPanelClose={closeToolPanel}
@@ -17173,13 +17172,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
         blockShortcuts={desktopOutlineOpen || (panel === 'people' ? 'plain' : panel === 'comments' && !!commentPinFocus)}
         closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' || panel === 'shortcuts' ? 'idle' : undefined}>
-        {panel === 'shortcuts' && (ShortcutsPanel ? <ShortcutsPanel heading={shortcutsHeading}
+        {panel === 'shortcuts' && (ShortcutsPanel ? <ShortcutsPanel heading={shortcutsHeading} close={closeBoardPanel} focusBoard={focusBoardSurface}
           tools={commandTools.filter(({ id }) => id === 'select' || id === 'hand' || (canEdit && (!privateRoundActive || id === 'sticky')
             && workshopCanvasToolVisible(id, workshopDrawingAllowed, workshopShapesAllowed)))}
-          can={{ edit: canEdit, notesOnly: privateRoundActive, copy: canReplicateContent, style: canReplicateSelection && !privateRoundActive,
-            clearNotes: canReplicateSelection && !privateRoundActive && sync.stickyClearBatches, lock: status === 'live' && !privateRoundActive,
-            shapes: workshopShapesAllowed, images: workshopImagesAllowed, drawing: workshopDrawingAllowed, laser: canLaser, chat: canChat,
-            animatorLock: ownerLocks && !privateRoundActive }}/>
+          can={{ edit: canEdit, voting: voting.joined, board: boardKeys, notesOnly: privateRoundActive, copy: canReplicateContent,
+            style: canReplicateSelection && !privateRoundActive, lock: lockKeys, animatorLock: lockKeys && ownerLocks,
+            clearNotes: lockKeys && canReplicateSelection && sync.stickyClearBatches && !sharedPresentation && !presentationOffer,
+            shapes: workshopShapesAllowed, images: workshopImagesAllowed, drawing: workshopDrawingAllowed, laser: canLaser, chat: canChat }}/>
           : shortcutsLoadError && <p className="panel-empty" role="alert">La liste n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>)}
         {panel === 'people' && <PeoplePanel people={panelPeople()} blocked={followBlocked} held={viewIsHeld} follow={followFromPanel}
           ask={canAskFocus && followControls.available ? person => requestFocusFromPanel('ask', person) : undefined}

@@ -3349,6 +3349,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     requestDraw();
   }
 
+  /** La vue d’ensemble suit la même règle que le parcours : ni objet invisible, ni objet hors d’atteinte. */
+  function miniatureObjects() {
+    const { objects, syncedCopies } = current.current;
+    return objects.map(object => presentedObject(object, syncedCopies)).filter(object => canvasObjectNavigable(object));
+  }
+
   function navigateMinimap(point: Vector) {
     manualNavigation();
     const { width, height } = dimensions.current;
@@ -8463,7 +8469,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         position: 'absolute', top: 0, left: 0, width: ERASER_RADIUS * 2, height: ERASER_RADIUS * 2, pointerEvents: 'none',
         border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#2f66e81b',
       }}/>}
-      {props.showMinimap && (props.navigationFrame || props.cameraCommand?.action !== 'focus') && <Minimap ref={minimap} objects={props.objects} background={props.background} limits={props.canvasBounds} onNavigate={navigateMinimap}/>}
+      {props.showMinimap && <Minimap ref={minimap} objects={props.objects} copies={props.syncedCopies} shown={miniatureObjects} background={props.background}
+        limits={props.navigationFrame ?? props.canvasBounds} closed={Boolean(props.navigationFrame) || !props.showOutsideCanvas} onNavigate={navigateMinimap}/>}
       {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>
