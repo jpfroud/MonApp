@@ -69,7 +69,8 @@ import AccountSessions from './AccountSessions';
 import BoardReadGrants from './BoardReadGrants';
 import ArchiveLibrary from './ArchiveLibrary';
 import { OwnerAccessRequests, RequestBoardAccess } from './AccessRequests';
-import BoardOwnership from './BoardOwnership';
+import ShareDialog from './sharing/ShareDialog';
+import { useBoardModule } from './use-board-module';
 import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from './BoardContextMenu';
 import BoardReactions, { reactionChoices, ReactionsPicker } from './BoardReactions';
 import StickyNoteReactions, { StickyReactionPicker } from './StickyNoteReactions';
@@ -277,8 +278,6 @@ const loadNoteSummary = () => import('./NoteSummaryDialog');
 const loadWorkspaceLibrary = () => import('./WorkspaceLibrary');
 const loadCardTable = () => import('./BoardCardTable');
 const loadFrameStage = () => import('./FrameStage');
-const loadVisitorLinkControls = () => import('./VisitorLinkControls');
-const loadBoardGroupGrants = () => import('./BoardGroupGrants');
 const loadBoardWorkshop = () => import('./BoardWorkshop');
 const loadBreakoutFrames = () => import('./BreakoutFrames');
 const loadActivityParticipation = () => import('./ActivityParticipation');
@@ -297,20 +296,6 @@ const loadOrgChartImport = () => import('./OrgChartImport');
 const loadOfficeBoardImport = () => import('./OfficeBoardImport');
 const loadPdfBoardImport = () => import('./PdfBoardImport');
 const loadDiagramBatchImport = () => import('./DiagramBatchImport');
-
-function useBoardModule<T>(open: boolean, load: () => Promise<T>) {
-  const [module, setModule] = useState<T>();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (!open || module) return;
-    let closed = false;
-    setFailed(false);
-    void load().then(loaded => { if (!closed) setModule(loaded); })
-      .catch(() => { if (!closed) setFailed(true); });
-    return () => { closed = true; };
-  }, [load, module, open]);
-  return [module, failed] as const;
-}
 
 class ApiRequestError extends Error {
   constructor(readonly status: number, message: string, readonly details?: unknown) { super(message); }
@@ -1075,7 +1060,7 @@ function LibraryBoardDialog({ kind, boardId, trigger, user, close, changed }: {
   </Dialog>;
   const { board, members } = data;
   const setBoard = (next: BoardSummary) => setData(current => current && { ...current, board: { ...current.board, ...next } });
-  if (kind === 'share') return <ShareDialog board={board} accountId={user.id} members={members} memberReadFailed={false} canShare={board.role === 'owner'}
+  if (kind === 'share') return <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={data.memberRoleChanges === true} members={members} memberReadFailed={false} canShare={board.role === 'owner'}
       allowVisitorLinks={Boolean(data.visitorLinks)} allowVisitorContribution={data.visitorContribution === true} visitorAccessRevision={0}
       directGrants={data.directGrants ?? true} accessRequestRevision={0} close={() => { close(); changed(transferred.current ? 'Propriété transférée. Vous avez le rôle éditeur.' : ''); trigger.focus({ preventScroll: true }); }}
       onMembers={next => setData(current => current && { ...current, members: next })} notify={setMessage} message={message}
@@ -16961,7 +16946,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }}>{'items' in confirmCopy.input && confirmCopy.input.paste ? 'Confirmer le collage' : 'Confirmer la duplication'}</button>}
     </div> : (notice || exportingPptx || linkedFormatsOmitted) && <div className="toast" role="status">{notice || (exportingPptx
       ? 'Préparation de la présentation PowerPoint…' : 'Certaines copies liées s’affichent sans toute leur mise en forme.')}</div>}
-    {dialog === 'share' && <ShareDialog board={board} accountId={user.id} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} allowVisitorLinks={allowVisitorLinks}
+    {dialog === 'share' && <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={initialSnapshot.memberRoleChanges === true} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} allowVisitorLinks={allowVisitorLinks}
       allowVisitorContribution={allowVisitorContribution} visitorAccessRevision={visitorAccessRevision} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
       updateReplicationAccess({ role: next.role, restricted: Boolean(next.classification?.restrictReplication) });
       setBoard(next);
@@ -18303,199 +18288,6 @@ function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, fo
       {error && <p className="form-error" role="alert">{error}</p>}
     </form>}
   </div>;
-}
-
-function ShareDialog({ board, accountId, members, memberReadFailed, canShare, allowVisitorLinks, allowVisitorContribution, visitorAccessRevision,
-  directGrants, accessRequestRevision, close, onMembers, onBoard, notify, message }: {
-  /** Retour affiché dans la fenêtre, quand rien d’autre ne le montre. */ message?: string;
-  board: BoardSummary; accountId: string; members?: Member[]; memberReadFailed: boolean; canShare: boolean;
-  allowVisitorLinks: boolean; allowVisitorContribution: boolean; visitorAccessRevision: number; directGrants: boolean; accessRequestRevision: number;
-  close: () => void; onMembers: (members: Member[]) => void; onBoard: (board: BoardSummary) => void; notify: (message: string) => void;
-}) {
-  const linkHeading = useId();
-  const linkDescription = useId();
-  const grantHeading = useId();
-  const [error, setError] = useState('');
-  const [linkError, setLinkError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [role, setRole] = useState<Exclude<Role, 'owner'>>('editor');
-  const [invitationRole, setInvitationRole] = useState<Exclude<Role, 'owner'>>('editor');
-  const [copied, setCopied] = useState(false);
-  const [invitationCopied, setInvitationCopied] = useState(false);
-  const [invitation, setInvitation] = useState<{ url: string; role: Exclude<Role, 'owner'> } | null>(null);
-  const invitationInput = useRef<HTMLInputElement>(null);
-  const invitationButton = useRef<HTMLButtonElement>(null);
-  const [revokeMember, setRevokeMember] = useState<Member | null>(null);
-  const openedAsOwner = useRef(canShare);
-  const canManageGroups = canShare && Boolean(board.organizationId);
-  const [organizationVisitorAccess, setOrganizationVisitorAccess] = useState<
-    { scope: string; state: 'checked'; links: boolean; contribution: boolean }
-    | { scope: string; state: 'unavailable' }>();
-  const visitorAccessScope = JSON.stringify([board.id, board.organizationId, board.spaceId, board.classification?.id,
-    board.classification?.restrictReplication, accountId, visitorAccessRevision]);
-  const organizationAccess = organizationVisitorAccess?.scope === visitorAccessScope ? organizationVisitorAccess : undefined;
-  const organizationPolicy = organizationAccess?.state === 'checked' ? organizationAccess : undefined;
-  const showVisitorLinks = board.organizationId ? organizationPolicy?.links === true : allowVisitorLinks;
-  const offerVisitorContribution = board.organizationId ? organizationPolicy?.contribution === true : allowVisitorContribution;
-  let visitorAvailabilityMessage = 'Les liens sans compte sont désactivés sur cette instance.';
-  if (board.organizationId) {
-    if (!organizationAccess) visitorAvailabilityMessage = 'Vérification de l’accès sans compte…';
-    else if (organizationAccess.state === 'unavailable') visitorAvailabilityMessage = 'Impossible de vérifier l’accès sans compte.';
-    else visitorAvailabilityMessage = 'Les liens sans compte sont indisponibles pour ce tableau d’organisation.';
-  }
-  const [visitorModule, visitorLoadError] = useBoardModule(canShare && showVisitorLinks, loadVisitorLinkControls);
-  const VisitorLinkControls = visitorModule?.default;
-  const [groupModule, groupLoadError] = useBoardModule(canManageGroups, loadBoardGroupGrants);
-  const BoardGroupGrants = groupModule?.default;
-
-  useEffect(() => {
-    if (!canManageGroups) return;
-    const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
-    const path = `/boards/${encodeURIComponent(board.id)}?metadata=1&members=0`;
-    void request<Pick<Snapshot, 'visitorLinks' | 'visitorContribution'>>(path, 'GET', undefined, signal, { 'X-MonApp-Account': accountId })
-      .then(data => {
-        if (!signal.aborted) setOrganizationVisitorAccess({ scope: visitorAccessScope, state: 'checked',
-          links: data.visitorLinks === true, contribution: data.visitorContribution === true });
-      }).catch(() => {
-        if (!controller.signal.aborted) setOrganizationVisitorAccess({ scope: visitorAccessScope, state: 'unavailable' });
-      });
-    return () => controller.abort();
-  }, [accountId, board.id, canManageGroups, visitorAccessScope]);
-
-  useEffect(() => {
-    if (invitation && document.activeElement === invitationButton.current) invitationInput.current?.focus();
-  }, [invitation]);
-
-  useEffect(() => {
-    if (canShare) { openedAsOwner.current = true; return; }
-    if (!openedAsOwner.current) return;
-    openedAsOwner.current = false;
-    notify('Propriété transférée. Vous avez le rôle éditeur.');
-    close();
-  }, [canShare, close, notify]);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!directGrants) return;
-    const form = event.currentTarget;
-    const fields = new FormData(form);
-    setBusy(true);
-    setError('');
-    try {
-      const data = await request<{ members: Member[] }>(`/boards/${encodeURIComponent(board.id)}/share`, 'POST', { email: String(fields.get('email') ?? '').trim(), role: fields.get('role') }, undefined, { 'X-MonApp-Account': accountId });
-      onMembers(data.members);
-      form.reset();
-      setRole('editor');
-      notify('Accès mis à jour.');
-    } catch (error) { setError(errorText(error)); }
-    finally { setBusy(false); }
-  }
-
-  async function copyLink() {
-    setLinkError('');
-    try { await navigator.clipboard.writeText(boardLink(board.id).href); setCopied(true); }
-    catch { setCopied(false); setLinkError('Le lien est disponible dans la barre d’adresse.'); }
-  }
-
-  async function createInvitation() {
-    setError('');
-    setBusy(true);
-    setInvitationCopied(false);
-    try {
-      const { token } = await request<{ token: string; expiresAt: string }>(`/boards/${encodeURIComponent(board.id)}/invite`, 'POST', { role: invitationRole }, undefined, { 'X-MonApp-Account': accountId });
-      const url = new URL(window.location.href);
-      url.search = '';
-      url.hash = `invite=${token}`;
-      setInvitation({ url: url.href, role: invitationRole });
-    } catch (error) { setError(errorText(error)); }
-    finally { setBusy(false); }
-  }
-
-  async function copyInvitation() {
-    if (!invitation) return;
-    try { await navigator.clipboard.writeText(invitation.url); setInvitationCopied(true); }
-    catch { invitationInput.current?.select(); setError('Sélectionnez et copiez le lien affiché.'); }
-  }
-
-  async function revoke() {
-    if (!revokeMember) return;
-    setError('');
-    setBusy(true);
-    try {
-      const data = await request<{ members: Member[] }>(`/boards/${encodeURIComponent(board.id)}/share?email=${encodeURIComponent(revokeMember.email)}`, 'DELETE', undefined, undefined, { 'X-MonApp-Account': accountId });
-      onMembers(data.members);
-      setRevokeMember(null);
-      const remaining = data.members.find(member => member.userId === revokeMember.userId);
-      notify(remaining ? `Accès direct retiré. Rôle actif · ${roles[remaining.role]}.` : 'Accès retiré.');
-    } catch (error) { setError(errorText(error)); }
-    finally { setBusy(false); }
-  }
-
-  return <Dialog title="Partager le tableau" icon="share" onClose={close}>
-    <p className="dialog-subtitle">{board.name}</p>
-    <section className="share-link-section" aria-labelledby={linkHeading}>
-      <div>
-        <h3 id={linkHeading}>Lien privé du tableau</h3>
-        <p id={linkDescription} className="field-hint">Réservé aux personnes qui ont déjà accès.</p>
-      </div>
-      <button type="button" className="button button-secondary" aria-describedby={linkDescription} onClick={() => void copyLink()}><Icon name={copied ? 'check' : 'link'} size={16}/><span aria-live="polite">{copied ? 'Lien privé copié' : 'Copier le lien privé'}</span></button>
-      {linkError && <p className="form-error" role="alert">{linkError}</p>}
-    </section>
-    {canShare && showVisitorLinks && (VisitorLinkControls ? <VisitorLinkControls boardId={board.id} accountId={accountId} request={request} canContribute={offerVisitorContribution}/>
-      : visitorLoadError ? <p className="form-error" role="alert">Les réglages du lien visiteur n’ont pas pu être chargés.</p>
-        : <p className="field-hint" role="status">Chargement des réglages du lien visiteur…</p>)}
-    {canShare && !showVisitorLinks && <p className="field-hint" role="status">{visitorAvailabilityMessage}</p>}
-    {!canShare && <p className="share-active-role">Votre rôle <strong>{roles[board.role]}</strong></p>}
-    {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
-    {canShare && directGrants && <section className="share-grant-section" aria-labelledby={grantHeading}>
-      <h3 id={grantHeading}>Donner accès par e-mail</h3>
-      <form className="share-form" onSubmit={submit}>
-        <label>Adresse e-mail<input name="email" type="email" required autoComplete="off" placeholder="collègue@exemple.fr"/></label>
-        <label>Rôle<select name="role" value={role} onChange={event => setRole(event.target.value as Exclude<Role, 'owner'>)} disabled={busy}><option value="editor">Éditeur</option><option value="commenter">Commentateur</option><option value="viewer">Lecteur</option></select></label>
-        <button className="button button-primary" disabled={busy}>Donner accès</button>
-        <p className="field-hint">La personne doit avoir un compte Canevif.</p>
-      </form>
-    </section>}
-    <div className="share-members"><h3>Personnes ayant accès {members && <span>{members.length}</span>}</h3>{members ? <ul>{members.map(member => {
-      const direct = canShare && member.role !== 'owner' && (!board.organizationId || member.directRole);
-      const scope = member.inheritedRole || member.groupRole ? 'direct ' : '';
-      return <li key={member.userId}><Avatar name={member.name} small/><span><strong>{member.name}</strong><small>{member.email}</small>
-        {member.inheritedRole && <small>Salon · {roles[member.inheritedRole]}</small>}
-        {member.groupRole && <small>Groupe · {roles[member.groupRole]}</small>}</span><span className="access-role">{roles[member.role]}</span>
-        {direct && <IconButton icon="close" label={`Retirer l’accès ${scope}de ${member.name}`} onClick={() => setRevokeMember(member)} disabled={busy}/>}</li>;
-    })}</ul> : <p className="field-hint" role="status">{memberReadFailed ? 'La liste des accès est indisponible.' : 'Chargement des accès…'}</p>}</div>
-    {revokeMember && <div className="revoke-prompt"><p>Retirer l’accès {revokeMember.inheritedRole || revokeMember.groupRole ? 'direct ' : ''}de {revokeMember.name} à ce tableau ?</p><div className="button-row"><button type="button" className="button button-secondary" onClick={() => setRevokeMember(null)}>Annuler</button><button type="button" className="button button-danger" disabled={busy} onClick={() => void revoke()}>Retirer l’accès {(revokeMember.inheritedRole || revokeMember.groupRole) && 'direct'}</button></div></div>}
-    {canShare && <>
-      <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision}/>
-      <details className="share-advanced">
-        <summary>Options avancées</summary>
-        <div className="share-advanced-content">
-          <div className="invite-link">
-            <h3>Invitation à usage unique</h3>
-            <p className="field-hint">La personne obtient le rôle sélectionné en utilisant ce lien dans les 24 h.</p>
-            <div className="share-form invite-heading">
-              <label>Rôle de l’invitation<select value={invitationRole} onChange={event => setInvitationRole(event.target.value as Exclude<Role, 'owner'>)} disabled={busy}><option value="editor">Éditeur</option><option value="commenter">Commentateur</option><option value="viewer">Lecteur</option></select></label>
-              <button ref={invitationButton} type="button" className="button button-secondary" aria-disabled={busy} onClick={() => { if (!busy) void createInvitation(); }}><Icon name="link" size={15}/> Créer un lien d’invitation</button>
-            </div>
-            {invitation && <div className="invitation-output"><label>Invitation · {roles[invitation.role]}<input ref={invitationInput} readOnly data-testid="invite-link-output" value={invitation.url} onFocus={event => event.target.select()}/></label><button type="button" className="button button-primary" onClick={() => void copyInvitation()}><Icon name={invitationCopied ? 'check' : 'copy'} size={15}/>{invitationCopied ? 'Invitation copiée' : 'Copier l’invitation'}</button></div>}
-          </div>
-          {canManageGroups && (BoardGroupGrants ? <BoardGroupGrants boardId={board.id} accountId={accountId}/>
-            : groupLoadError ? <p className="form-error" role="alert">Les accès par groupe n’ont pas pu être chargés.</p>
-              : <p className="field-hint" role="status">Chargement des accès par groupe…</p>)}
-          <BoardOwnership boardId={board.id} accountId={accountId} members={members ?? emptyMembers} onTransferred={result => {
-            onBoard(result.board);
-            onMembers(result.members);
-            notify('Propriété transférée. Vous avez le rôle éditeur.');
-            close();
-          }}/>
-        </div>
-      </details>
-    </>}
-    {error && <p className="form-error" role="alert">{error}</p>}
-    {message !== undefined && <p className="field-hint" role="status">{message}</p>}
-    <div className="dialog-actions"><button type="button" className="button button-primary" onClick={close}>Terminé</button></div>
-  </Dialog>;
 }
 
 function BoardDetailsDialog({ board, accountId, ownerName, canEdit, trigger, close, onSaved }: { board: BoardSummary; accountId: string; ownerName?: string; canEdit: boolean; trigger: HTMLElement | null; close: () => void; onSaved: (board: BoardSummary) => void }) {

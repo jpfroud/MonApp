@@ -149,12 +149,11 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await owner.goto(`/?board=${boardId}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
     const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
-    const links = share.getByRole('region', { name: 'Lien visiteur sans compte', exact: true });
+    const links = share.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
     await owner.locator('#share-board').click();
-    const access = links.getByRole('combobox', { name: 'Droit du lien visiteur', exact: true });
-    await expect(access).toHaveValue('read');
-    await access.selectOption({ label: 'Peut contribuer' });
-    await button(links, 'Créer un lien visiteur').click();
+    const access = links.getByRole('combobox');
+    await expect(access).toHaveValue('none');
+    await access.selectOption({ label: 'Peut modifier' });
     const link = links.getByRole('textbox', { name: 'Lien de contribution', exact: true });
     await expect(link).toBeVisible();
     await expect(link).not.toBeEditable();
@@ -599,7 +598,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await expect.poll(guestScene).toEqual(finishedScene);
 
     await owner.locator('#share-board').click();
-    await button(links, 'Retirer le lien visiteur').click();
+    await access.selectOption({ label: 'Aucun accès' });
     await expect(links.getByText('Lien retiré.', { exact: true })).toBeVisible();
     await expect.poll(() => events.some(event => event.connection === active && event.type === 'ended')).toBe(true);
     await expect.poll(() => events.some(event => event.connection === active && event.type === 'close')).toBe(true);

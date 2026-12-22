@@ -302,7 +302,7 @@ export async function share(page, email, role) {
   const dialog = page.getByRole('dialog', { name: 'Partager le tableau' });
   await dialog.getByLabel('Adresse e-mail').fill(email);
   await dialog.locator('select[name="role"]').selectOption(role);
-  await dialog.getByRole('button', { name: 'Donner accès' }).click();
+  await dialog.getByRole('button', { name: 'Inviter', exact: true }).click();
   await expect(dialog.getByText(email)).toBeVisible();
   await dialog.getByRole('button', { name: 'Terminé', exact: true }).click();
 }

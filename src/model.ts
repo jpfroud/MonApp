@@ -356,6 +356,7 @@ export interface Snapshot {
   startView?: BoardView | null;
   revision: number;
   directGrants?: boolean;
+  memberRoleChanges?: true;
   visitorLinks?: boolean;
   visitorContribution?: true;
   visitorNoteComments?: true;

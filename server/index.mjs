@@ -1729,7 +1729,7 @@ export function createMonAppServer({
           const includeMembers = !metadataOnly || url.searchParams.get('members') !== '0';
           const snapshot = store.snapshot(boardId, user.id, { metadataOnly, includeMembers },
             organizationMemberPrincipal(request, user, hash));
-          return json(response, 200, { ...snapshot, directGrants: !secureCookies,
+          return json(response, 200, { ...snapshot, directGrants: !secureCookies, memberRoleChanges: true,
             boardNoteGrants: allowsBoardNoteGrants?.(request) ? snapshot.boardNoteGrants : undefined,
             ...(allowsRecording?.(request) ? { recordingAvailable: true } : {}),
           });
@@ -1761,6 +1761,17 @@ export function createMonAppServer({
           requirePrincipalSession(request, principal);
           if (!roles.has(role)) throw invalid('Rôle de partage invalide.');
           const members = store.grant(boardId, user.id, emailAddress(email), role, principal);
+          live.refreshMembers(boardId);
+          return json(response, 200, { members });
+        }
+        if (method === 'PATCH' && !itemId) {
+          if (principal.accountPins?.length !== 1 || principal.accountPins[0] !== user.id) {
+            throw new RequestError(403, 'board_account_changed', 'Rouvrez le tableau avec le compte actif.');
+          }
+          const { userId: memberId, role, expectedRole, ...rest } = await readJson(request, false, 1_024);
+          requirePrincipalSession(request, principal);
+          if (Object.keys(rest).length || !roles.has(role) || !roles.has(expectedRole)) throw invalid('Rôle de partage invalide.');
+          const members = store.changeMemberRole(boardId, user.id, identifier(memberId), role, expectedRole, principal);
           live.refreshMembers(boardId);
           return json(response, 200, { members });
         }

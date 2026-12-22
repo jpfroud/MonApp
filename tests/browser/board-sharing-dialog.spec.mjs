@@ -1,9 +1,25 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, registerByApi } from './support.mjs';
 
 const sharing = page => page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const accountOf = async page => (await (await page.request.get('/api/auth/me')).json()).user.id;
 
-test('the board URL is private, direct grants have their own role and invitation options open from the keyboard', async ({ page, browser, baseURL }) => {
+async function openSharing(page, boardId) {
+  await page.goto(`/?board=${boardId}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await page.locator('#share-board').click();
+  return sharing(page);
+}
+
+async function recordCopies(page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { async writeText(text) { window.copiedBoardLink = text; } } });
+  });
+}
+
+test('the board link is private, people are invited with their own right and invitation options open from the keyboard', async ({ page, browser, baseURL }) => {
   const memberContext = await browser.newContext({ baseURL });
   try {
     const member = await memberContext.newPage();
@@ -11,34 +27,27 @@ test('the board URL is private, direct grants have their own role and invitation
     await registerByApi(page, 'Sam Organisation');
     const boardId = await createBoardByApi(page, 'Atelier privé');
     await page.setViewportSize({ width: 414, height: 800 });
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'clipboard', {
-        value: { async writeText(text) { window.copiedBoardLink = text; } },
-      });
-    });
+    await recordCopies(page);
 
-    await page.goto(`/?board=${boardId}`);
-    await expect(page.locator('#connection-status')).toContainText('En direct');
-    await page.locator('#share-board').click();
-    const dialog = sharing(page);
-    const link = dialog.getByRole('region', { name: 'Lien privé du tableau', exact: true });
-    const copy = link.getByRole('button', { name: 'Copier le lien privé', exact: true });
-    await expect(copy).toHaveAccessibleDescription('Réservé aux personnes qui ont déjà accès.');
+    const dialog = await openSharing(page, boardId);
+    const copy = button(dialog, 'Copier le lien');
+    await expect(copy).toHaveAccessibleDescription('Le lien est réservé aux personnes qui ont déjà accès.');
+    const anyone = dialog.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
     const visitorUnavailable = 'Les liens sans compte sont désactivés sur cette instance.';
-    await expect(dialog.getByText(visitorUnavailable, { exact: true })).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Créer un lien visiteur', exact: true })).toHaveCount(0);
+    await expect(anyone.getByText(visitorUnavailable, { exact: true })).toBeVisible();
+    await expect(anyone.getByRole('combobox')).toHaveCount(0);
     await copy.click();
-    await expect(link.getByRole('button', { name: 'Lien privé copié', exact: true })).toBeVisible();
+    await expect(button(dialog, 'Lien copié')).toBeVisible();
     const copied = await page.evaluate(() => window.copiedBoardLink);
     expect(copied).toBe(new URL(`/?board=${boardId}`, baseURL).href);
     await member.goto(copied);
     await expect(member.getByRole('alert')).toContainText('Tableau introuvable');
 
-    const direct = dialog.getByRole('region', { name: 'Donner accès par e-mail', exact: true });
+    const direct = dialog.getByRole('region', { name: 'Inviter des personnes', exact: true });
     const role = direct.getByRole('combobox', { name: 'Rôle', exact: true });
-    await role.selectOption('commenter');
-    const advanced = dialog.getByText('Options avancées', { exact: true });
-    const createInvitation = dialog.getByRole('button', { name: 'Créer un lien d’invitation', exact: true });
+    await role.selectOption({ label: 'Peut commenter' });
+    const advanced = dialog.getByText('Réglages avancés', { exact: true });
+    const createInvitation = button(dialog, 'Créer un lien d’invitation');
     await expect(createInvitation).toHaveCount(0);
     await advanced.press('Enter');
     const invitationRole = dialog.getByRole('combobox', { name: 'Rôle de l’invitation', exact: true });
@@ -46,7 +55,7 @@ test('the board URL is private, direct grants have their own role and invitation
     await invitationRole.selectOption('viewer');
     await expect(role).toHaveValue('commenter');
     await createInvitation.press('Enter');
-    const invitation = dialog.getByRole('textbox', { name: 'Invitation · Lecteur', exact: true });
+    const invitation = dialog.getByRole('textbox', { name: 'Invitation · Peut voir', exact: true });
     await expect(invitation).toHaveValue(/#invite=[a-f0-9]{64}$/u);
     await expect(invitation).toBeFocused();
     await advanced.press('Enter');
@@ -54,16 +63,79 @@ test('the board URL is private, direct grants have their own role and invitation
     await expect(advanced).toBeFocused();
 
     await direct.getByLabel('Adresse e-mail').fill(memberEmail);
-    await direct.getByRole('button', { name: 'Donner accès', exact: true }).click();
+    await direct.getByLabel('Adresse e-mail').press('Enter');
     await expect(dialog.getByText(memberEmail, { exact: true })).toBeVisible();
     await member.goto(copied);
     await expect(member.locator('#connection-status')).toContainText('En direct');
     await member.locator('#share-board').click();
     const memberDialog = sharing(member);
     await expect(memberDialog.getByText('Votre rôle Commentateur', { exact: true })).toBeVisible();
-    await expect(memberDialog.getByRole('button', { name: 'Copier le lien privé', exact: true })).toBeVisible();
+    await expect(button(memberDialog, 'Copier le lien')).toBeVisible();
     await expect(memberDialog.getByText(visitorUnavailable, { exact: true })).toHaveCount(0);
-    await expect(memberDialog.getByText('Options avancées', { exact: true })).toHaveCount(0);
-    await expect(memberDialog.getByRole('button', { name: 'Donner accès', exact: true })).toHaveCount(0);
+    await expect(memberDialog.getByText('Réglages avancés', { exact: true })).toHaveCount(0);
+    await expect(button(memberDialog, 'Inviter')).toHaveCount(0);
+    await expect(memberDialog.getByRole('combobox', { name: /^Droit/u })).toHaveCount(0);
   } finally { await memberContext.close(); }
+});
+
+test('several addresses are invited at once, an unknown one stays to correct, then a right changes and an access ends on its own line', async ({ page, browser, baseURL }) => {
+  const contexts = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
+  try {
+    const [first, second] = await Promise.all(contexts.map(context => context.newPage()));
+    const [firstEmail, secondEmail] = await Promise.all([registerByApi(first, 'Alix Terrain'), registerByApi(second, 'Bao Support')]);
+    await registerByApi(page, 'Charlie Propriété');
+    const boardId = await createBoardByApi(page, 'Atelier partagé');
+    const dialog = await openSharing(page, boardId);
+    const unknown = `${randomUUID()}@example.test`;
+    const addresses = dialog.getByLabel('Adresse e-mail');
+    await addresses.fill(`${firstEmail}, ${unknown}, ${secondEmail}`);
+    await button(dialog, 'Inviter').click();
+    await expect(dialog.getByRole('alert')).toHaveText(`Non ajoutée : ${unknown}. Aucun compte accessible ne correspond à cette adresse.`);
+    await expect(addresses).toHaveValue(unknown);
+    await expect(dialog.getByText(firstEmail, { exact: true })).toBeVisible();
+    await expect(dialog.getByText(secondEmail, { exact: true })).toBeVisible();
+
+    await first.goto(`/?board=${boardId}`);
+    await expect(first.locator('#connection-status')).toContainText('En direct');
+    const tools = first.getByRole('button', { name: /^Post-it/u }).first();
+    await expect(tools).toBeEnabled();
+    await dialog.getByRole('combobox', { name: 'Droit de Alix Terrain', exact: true }).selectOption({ label: 'Peut voir' });
+    await expect(dialog.getByText('Droit de Alix Terrain modifié.', { exact: true })).toBeVisible();
+    await first.locator('#share-board').click();
+    await expect(sharing(first).getByText('Votre rôle Lecteur', { exact: true })).toBeVisible();
+
+    await button(dialog, 'Retirer l’accès de Bao Support').click();
+    const confirmation = dialog.getByRole('group', { name: 'Retirer l’accès de Bao Support ?', exact: true });
+    await button(confirmation, 'Annuler').click();
+    await expect(confirmation).toHaveCount(0);
+    await button(dialog, 'Retirer l’accès de Bao Support').click();
+    await button(confirmation, 'Retirer l’accès').click();
+    await expect(dialog.getByText(secondEmail, { exact: true })).toHaveCount(0);
+    expect((await second.request.get(`/api/boards/${boardId}`)).status()).toBe(404);
+  } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
+test('a right changed elsewhere is refused and reported without overwriting it', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const member = await context.newPage();
+    const email = await registerByApi(member, 'Dany Essai');
+    const memberId = await accountOf(member);
+    await registerByApi(page, 'Eden Propriété');
+    const boardId = await createBoardByApi(page, 'Atelier concurrent');
+    const path = `/api/boards/${boardId}/share`;
+    expect((await page.request.post(path, { data: { email, role: 'editor' } })).status()).toBe(200);
+    const headers = { 'X-MonApp-Account': await accountOf(page) };
+    const dialog = await openSharing(page, boardId);
+    const right = dialog.getByRole('combobox', { name: 'Droit de Dany Essai', exact: true });
+    await expect(right).toHaveValue('editor');
+    // Un autre onglet du propriétaire répond juste avant : la fenêtre ne doit pas écraser ce choix.
+    await page.route(`**${path}`, async route => {
+      expect((await page.request.patch(path, { headers, data: { userId: memberId, role: 'viewer', expectedRole: 'editor' } })).status()).toBe(200);
+      await route.continue();
+    }, { times: 1 });
+    await right.selectOption('commenter');
+    await expect(dialog.getByRole('alert')).toHaveText('Cet accès a changé entre-temps. Vérifiez la liste, puis recommencez.');
+    await expect(right).toHaveValue('viewer');
+  } finally { await context.close(); }
 });

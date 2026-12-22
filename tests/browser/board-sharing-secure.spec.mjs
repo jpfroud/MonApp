@@ -1,0 +1,153 @@
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { temporaryDatabase } from '../product/support.mjs';
+import { createBoardByApi, registerByApi } from './support.mjs';
+import { makeVisitorApp } from './visitor-app.mjs';
+
+const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+
+test.use({ trace: 'off', screenshot: 'off' });
+test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+
+/** Instance HTTPS : comme en production, l’ajout direct y est refusé et les liens sans compte y sont possibles. */
+async function secureApp(browser, people, run) {
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(name => readFile(join(certificates, name))));
+  const database = await temporaryDatabase();
+  const contexts = [];
+  let app;
+  const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  try {
+    tls.listen(0, '127.0.0.1');
+    await once(tls, 'listening');
+    const baseURL = `https://127.0.0.1:${tls.address().port}`;
+    app = makeVisitorApp(baseURL, database.path);
+    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+    for (let index = 0; index < people; index++) contexts.push(await browser.newContext({ baseURL, ignoreHTTPSErrors: true, serviceWorkers: 'block', reducedMotion: 'reduce' }));
+    await run(await Promise.all(contexts.map(context => context.newPage())), baseURL);
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  }
+}
+
+async function openSharing(page, boardId) {
+  await page.goto(`/?board=${boardId}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await page.locator('#share-board').click();
+  return page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+}
+
+test('on a secure instance an address prepares a single-use invitation with its message, then its right changes in place', async ({ browser }) => {
+  await secureApp(browser, 3, async ([owner, guest, late]) => {
+    await Promise.all([registerByApi(owner, 'Gaël Propriété'), registerByApi(guest, 'Inès Terrain'), registerByApi(late, 'Jo Retard')]);
+    const boardId = await createBoardByApi(owner, 'Atelier & « suite »');
+    const dialog = await openSharing(owner, boardId);
+    const invite = dialog.getByRole('region', { name: 'Inviter des personnes', exact: true });
+    await button(invite, 'Ajouter un message').click();
+    await invite.getByLabel('Message de l’invitation').fill('À demain,\nmerci.');
+    await invite.getByLabel('Adresse e-mail').fill('ines@example.test, jo@example.test');
+    await invite.getByLabel('Rôle', { exact: true }).selectOption({ label: 'Peut commenter' });
+    await button(invite, 'Inviter').click();
+    const prepared = invite.getByRole('group', { name: 'Invitations prêtes', exact: true });
+    await expect(prepared.getByRole('listitem')).toHaveCount(2);
+    const mail = new URL(await prepared.getByRole('link', { name: 'Écrire à ines@example.test', exact: true }).getAttribute('href'));
+    expect([mail.protocol, mail.pathname, mail.searchParams.get('subject')]).toEqual(['mailto:', 'ines@example.test', 'Invitation au tableau « Atelier & « suite » »']);
+    const body = mail.searchParams.get('body');
+    expect(body).toMatch(/^À demain,\r\nmerci\.\r\n\r\n/u);
+    const [address] = body.match(/https:\S+#invite=[a-f0-9]{64}/u);
+    // Personne n’est ajouté avant d’avoir ouvert l’invitation.
+    await expect(dialog.getByRole('region', { name: /^Personnes ayant accès/u }).getByRole('listitem')).toHaveCount(1);
+
+    await guest.goto(address);
+    await expect(guest.locator('#connection-status')).toContainText('En direct');
+    await late.goto(address);
+    await expect(late.getByText('Cette invitation a expiré ou a déjà été utilisée.')).toBeVisible();
+
+    const right = dialog.getByRole('combobox', { name: 'Droit de Inès Terrain', exact: true });
+    await expect(right).toHaveValue('commenter');
+    await right.selectOption({ label: 'Peut modifier' });
+    await expect(dialog.getByText('Droit de Inès Terrain modifié.', { exact: true })).toBeVisible();
+    await expect(guest.getByRole('button', { name: 'Post-it (N)', exact: true })).toBeEnabled();
+  });
+});
+
+test('anyone with the link gets nothing by default, then the chosen right until the link is replaced or closed', async ({ browser }) => {
+  await secureApp(browser, 2, async ([owner, guest]) => {
+    await registerByApi(owner, 'Kim Propriété');
+    const boardId = await createBoardByApi(owner, 'Atelier ouvert');
+    let dialog = await openSharing(owner, boardId);
+    const anyone = () => dialog.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
+    const access = () => anyone().getByRole('combobox');
+    const address = name => anyone().getByRole('textbox', { name, exact: true });
+    const opens = async url => {
+      await guest.goto('about:blank');
+      await guest.goto(url);
+      await guest.getByRole('button', { name: /^Ouvrir/u }).click();
+    };
+    await expect(access()).toHaveValue('none');
+    await expect(anyone().getByRole('option')).toHaveText(['Aucun accès', 'Peut voir', 'Peut modifier']);
+    await expect(button(dialog, 'Copier le lien')).toBeVisible();
+    await expect(button(dialog, 'Copier le lien visiteur')).toHaveCount(0);
+
+    await access().selectOption({ label: 'Peut voir' });
+    await expect(address('Lien de lecture seule')).toHaveValue(/\/visiteur#visiteur=[\w-]{43}$/u);
+    const first = await address('Lien de lecture seule').inputValue();
+    await expect(button(dialog, 'Copier le lien visiteur')).toBeVisible();
+    await expect(button(dialog, 'Copier le lien privé')).toBeVisible();
+    await opens(first);
+    await expect(guest.getByText('Lecture seule', { exact: true })).toBeVisible();
+
+    // L’adresse se retrouve en rouvrant la fenêtre ; après un rechargement, elle n’est plus connue de personne.
+    await button(dialog, 'Terminé').click();
+    await owner.locator('#share-board').click();
+    await expect(address('Lien de lecture seule')).toHaveValue(first);
+    dialog = await openSharing(owner, boardId);
+    await expect(access()).toHaveValue('read');
+    await expect(address('Lien de lecture seule')).toHaveCount(0);
+    await expect(anyone().getByText('L’adresse de ce lien n’est affichée qu’à sa création.')).toBeVisible();
+
+    const prompt = anyone().getByRole('group', { name: 'Créer un nouveau lien visiteur ?', exact: true });
+    await access().selectOption({ label: 'Peut modifier' });
+    await button(prompt, 'Annuler').click();
+    await expect(access()).toHaveValue('read');
+    await expect(guest.getByText('Lecture seule', { exact: true })).toBeVisible();
+    await access().selectOption({ label: 'Peut modifier' });
+    await button(prompt, 'Créer un nouveau lien').click();
+    await expect(address('Lien de contribution')).toHaveValue(/&contribution=1$/u);
+    const second = await address('Lien de contribution').inputValue();
+    // Une visite en lecture seule relit son accès toutes les dix secondes.
+    await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible({ timeout: 13_000 });
+    await opens(first);
+    await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible();
+
+    await dialog.getByText('Réglages avancés', { exact: true }).click();
+    const settings = dialog.getByRole('region', { name: 'Réglages du lien visiteur', exact: true });
+    await settings.getByRole('combobox', { name: 'Expiration du lien', exact: true }).selectOption({ label: '1 heure' });
+    await settings.getByRole('checkbox', { name: 'Protéger par une phrase secrète', exact: true }).check();
+    await button(settings, 'Créer un nouveau lien').click();
+    const renewal = settings.getByRole('group', { name: 'Créer un nouveau lien visiteur ?', exact: true });
+    await renewal.getByLabel('Phrase secrète', { exact: true }).fill('trop court');
+    await button(renewal, 'Créer un nouveau lien').click();
+    await expect(anyone().getByRole('alert')).toHaveText('La phrase secrète doit compter au moins 12 caractères visibles.');
+    // Un refus de saisie ne coupe pas le lien en service.
+    await opens(second);
+    await expect(guest.getByTestId('board-canvas')).toBeVisible();
+    await renewal.getByLabel('Phrase secrète', { exact: true }).fill('Une phrase de recette');
+    await button(renewal, 'Créer un nouveau lien').click();
+    await expect(anyone().getByText(/Phrase secrète demandée\.$/u)).toBeVisible();
+    await expect(address('Lien de contribution')).not.toHaveValue(second);
+    await opens(await address('Lien de contribution').inputValue());
+    await expect(guest.getByLabel('Phrase secrète du lien', { exact: true })).toBeVisible();
+
+    await access().selectOption({ label: 'Aucun accès' });
+    await expect(anyone().getByText('Lien retiré.', { exact: true })).toBeVisible();
+    await expect(button(dialog, 'Copier le lien')).toBeVisible();
+    await expect(button(dialog, 'Copier le lien visiteur')).toHaveCount(0);
+  });
+});

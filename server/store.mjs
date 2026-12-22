@@ -7255,6 +7255,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return members(boardId, userId, 'owner');
       });
     },
+    /** Change le droit d’une personne qui a déjà un accès direct. N’ajoute jamais personne : sans cet accès, la réponse ne dit rien d’un compte. */
+    changeMemberRole(boardId, userId, memberId, role, expectedRole, principal) {
+      return transaction(() => {
+        requireBoardWithSso(boardId, userId, (value) => value === 'owner', principal);
+        const member = memberId !== userId && members(boardId, userId, 'owner').find(item => item.userId === memberId);
+        const current = member && (member.directRole === undefined ? member.role : member.directRole);
+        if (!current || current !== expectedRole || !organizations.canJoinBoard(boardId, memberId)) {
+          throw new RequestError(409, 'member_access_changed', 'Cet accès a changé entre-temps. Vérifiez la liste, puis recommencez.');
+        }
+        updateMembership(boardId, memberId, role, { auditActorId: userId });
+        return members(boardId, userId, 'owner');
+      });
+    },
     createInvite(boardId, userId, role, tokenHash, expiresAt, principal) {
       return transaction(() => {
         requireBoardWithSso(boardId, userId, (value) => value === 'owner', principal);

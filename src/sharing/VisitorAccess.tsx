@@ -1,0 +1,92 @@
+import { Globe } from 'lucide-react';
+import { useId } from 'react';
+import type { VisitorAccess, VisitorLinkCapacity, VisitorLinkHours, VisitorLinkState } from './use-visitor-link';
+
+const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+const accessNames: Record<VisitorAccess, string> = { none: 'Aucun accès', read: 'Peut voir', contribute: 'Peut modifier' };
+
+function PassphraseField({ visitor, disabled }: { visitor: VisitorLinkState; disabled: boolean }) {
+  const hint = useId();
+  return <div className="share-link-passphrase">
+    <label>Phrase secrète<input ref={visitor.passphrase} type="password" autoComplete="new-password" disabled={disabled} aria-describedby={hint}/></label>
+    <p id={hint} className="field-hint">Au moins 12 caractères visibles. Transmettez-la séparément du lien.</p>
+  </div>;
+}
+
+function ReplacementPrompt({ visitor }: { visitor: VisitorLinkState }) {
+  return <div className="share-confirm" role="group" aria-label="Créer un nouveau lien visiteur ?">
+    <p>L’adresse actuelle cessera de fonctionner. Les visiteurs présents devront ouvrir la nouvelle.</p>
+    {visitor.settings.protect && <PassphraseField visitor={visitor} disabled={visitor.busy}/>}
+    <div className="button-row">
+      <button type="button" className="button button-secondary" onClick={visitor.cancel}>Annuler</button>
+      <button type="button" className="button button-primary" disabled={visitor.busy} onClick={visitor.confirm}>Créer un nouveau lien</button>
+    </div>
+  </div>;
+}
+
+/** « Toute autre personne avec le lien » : le choix s’applique aussitôt. `unavailable` dit pourquoi le réglage manque. */
+export function VisitorAccessRow({ visitor, canContribute, unavailable }: { visitor: VisitorLinkState; canContribute: boolean; unavailable?: string }) {
+  const heading = useId();
+  const description = useId();
+  const { access, link } = visitor;
+  const hint = unavailable ?? (visitor.loading ? 'Lecture du lien visiteur…'
+    : link === undefined ? 'L’accès par lien n’a pas pu être vérifié.'
+      : link === null ? 'Seules les personnes ci-dessus peuvent ouvrir ce tableau.'
+        : `Sans compte, jusqu’au ${dateFormat.format(new Date(link.expiresAt))}.${access === 'contribute'
+          ? ' Les visiteurs ajoutent et modifient des post-it, des textes et des formes simples.' : ''}${link.protected ? ' Phrase secrète demandée.' : ''}`);
+  return <section className="share-anyone" aria-labelledby={heading}>
+    <div className="share-anyone-row">
+      <span className="share-anyone-icon" aria-hidden="true"><Globe size={17}/></span>
+      <div>
+        <h3 id={heading}>Toute autre personne avec le lien</h3>
+        <p id={description} className="field-hint" role={unavailable ? 'status' : undefined}>{hint}</p>
+      </div>
+      {unavailable ? <span className="access-role">Aucun accès</span> : <select aria-labelledby={heading} aria-describedby={description}
+        value={access} disabled={visitor.loading || visitor.busy || link === undefined}
+        onChange={event => visitor.choose(event.currentTarget.value as VisitorAccess)}>
+        <option value="none">{accessNames.none}</option>
+        <option value="read">{accessNames.read}</option>
+        {(canContribute || access === 'contribute') && <option value="contribute">{accessNames.contribute}</option>}
+      </select>}
+    </div>
+    {access === 'contribute' && !canContribute && <p className="field-hint">La contribution est indisponible sur ce tableau : ce lien ne permet plus d’écrire.</p>}
+    {visitor.replacement?.from === 'access' && <ReplacementPrompt visitor={visitor}/>}
+    {visitor.failure && <p className="form-error" role="alert">{visitor.failure}</p>}
+    {!unavailable && !visitor.loading && link === undefined && <button type="button" className="text-button" onClick={visitor.reload}>Actualiser le lien visiteur</button>}
+    {visitor.address && <label className="share-anyone-address"><span className="sr-only">{access === 'contribute' ? 'Lien de contribution' : 'Lien de lecture seule'}</span>
+      <input readOnly value={visitor.address} onFocus={event => event.currentTarget.select()}/></label>}
+    {link && !visitor.address && !visitor.failure && (access !== 'contribute' || canContribute) && <p className="field-hint">L’adresse de ce lien n’est affichée qu’à sa création. Pour la partager de nouveau, créez un nouveau lien dans les réglages avancés.</p>}
+    {visitor.notice && <p className="field-hint" role="status">{visitor.notice}</p>}
+  </section>;
+}
+
+export function VisitorLinkSettings({ visitor }: { visitor: VisitorLinkState }) {
+  const heading = useId();
+  const commentsHint = useId();
+  const { settings, link } = visitor;
+  const disabled = visitor.loading || visitor.busy || link === undefined;
+  return <section className="share-link-settings" aria-labelledby={heading}>
+    <h3 id={heading}>Réglages du lien visiteur</h3>
+    <div className="share-link-options">
+      <label>Expiration du lien<select value={settings.hours} disabled={disabled}
+        onChange={event => visitor.changeSettings({ hours: Number(event.currentTarget.value) as VisitorLinkHours })}>
+        <option value="1">1 heure</option><option value="24">24 heures</option><option value="168">7 jours</option>
+      </select></label>
+      {visitor.largeWorkshopAvailable && <label>Capacité du lien<select value={settings.capacity} disabled={disabled}
+        onChange={event => visitor.changeSettings({ capacity: Number(event.currentTarget.value) as VisitorLinkCapacity })}>
+        <option value="50">50 invités</option><option value="120">120 invités</option>
+      </select></label>}
+    </div>
+    <label className="checkbox-field"><input type="checkbox" checked={settings.protect} disabled={disabled}
+      onChange={event => visitor.changeSettings({ protect: event.currentTarget.checked })}/> Protéger par une phrase secrète</label>
+    {settings.protect && !link && <PassphraseField visitor={visitor} disabled={disabled}/>}
+    {visitor.commentsAvailable && <label className="checkbox-field" aria-describedby={commentsHint}><input type="checkbox" checked={settings.noteComments} disabled={disabled} aria-describedby={commentsHint}
+      onChange={event => visitor.changeSettings({ noteComments: event.currentTarget.checked })}/> Autoriser les commentaires visiteurs</label>}
+    {visitor.commentsAvailable && <p id={commentsHint} className="field-hint">Avec « Peut modifier » seulement.</p>}
+    {link ? <>
+      <p className="field-hint">Un lien garde les réglages de sa création.</p>
+      {visitor.replacement?.from === 'settings' ? <ReplacementPrompt visitor={visitor}/>
+        : <button type="button" className="button button-secondary" disabled={disabled} onClick={visitor.renew}>Créer un nouveau lien</button>}
+    </> : <p className="field-hint">Ces réglages s’appliquent au prochain lien.</p>}
+  </section>;
+}
