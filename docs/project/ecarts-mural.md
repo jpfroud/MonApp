@@ -36,33 +36,40 @@ Plus graves qu’un écart : du contenu se perd, se montre à tort ou reste bloq
 
 ## Lots proposés
 
-Fiches prêtes dans [`specs/018-experience-mural/lots/`](../../specs/018-experience-mural/lots/). « Après » dit ce qui doit être fini avant ; le reste peut avancer en même temps, y compris à côté des lots 08 à 16.
+Fiches prêtes dans [`specs/018-experience-mural/lots/`](../../specs/018-experience-mural/lots/). « Après » dit ce qui doit être fini avant ; le reste peut avancer en même temps, y compris à côté des lots 08 à 16. `max` là où une erreur montrerait un contenu privé ou ouvrirait un accès.
 
-| Ordre | Lot | Écarts 1 / 2 / 3 | Après |
-|---|---|---|---|
-| 1 | [21 Écrire sans réfléchir](../../specs/018-experience-mural/lots/21-ecrire.md) | 5 / 3 / 1 | rien |
-| 1 | [35 Exports, versions, journal](../../specs/018-experience-mural/lots/35-exports-versions-journal.md) | 0 / 8 / 2 | rien |
-| 1 | [20 Icônes et émojis](../../specs/018-experience-mural/lots/20-icones-emojis.md) | 2 / 0 / 0 | rien |
-| 1 | [19 Bibliothèque de contenu](../../specs/018-experience-mural/lots/19-bibliotheque.md) | 1 / 1 / 0 | rien |
-| 1 | [33 Zones et grilles](../../specs/018-experience-mural/lots/33-zones.md) | 2 / 7 / 4 | rien ; son point 3 débloque le 29 |
-| 1 | [28 Premiers pas et aide](../../specs/018-experience-mural/lots/28-premiers-pas-aide.md) | 3 / 2 / 9 | rien pour les points 1 à 4 ; 21 et 29 pour le point 5 |
-| 1 | [32 Fenêtre Actions](../../specs/018-experience-mural/lots/32-fenetre-actions.md) | 0 / 1 / 0 | rien |
-| 2 | [29 Déplacer, dupliquer, aligner](../../specs/018-experience-mural/lots/29-deplacer.md) | 3 / 4 / 0 | 21, et 33 point 3 |
-| 2 | [31 Tableaux](../../specs/018-experience-mural/lots/31-tableaux.md) | 4 / 11 / 3 | 21 |
-| 2 | [27 Téléphone](../../specs/018-experience-mural/lots/27-telephone.md) | 1 / 7 / 3 | 21 |
-| 2 | [36 Accueil et salons](../../specs/018-experience-mural/lots/36-accueil-salons.md) | 3 / 11 / 5 | 15 |
-| 2 | [25 Coller et déposer](../../specs/018-experience-mural/lots/25-coller-deposer.md) | 2 / 8 / 7 | 16 |
-| 2 | [23 Barre, menus, verrous](../../specs/018-experience-mural/lots/23-barre-menus-verrous.md) | 0 / 7 / 10 | 13 et 16 |
-| 2 | [22 Commentaires sur le tableau](../../specs/018-experience-mural/lots/22-commentaires-canevas.md) | 2 / 2 / 0 | 08 ; pas en même temps que 23 |
-| 3 | [24 Cartes mentales](../../specs/018-experience-mural/lots/24-cartes-mentales.md) | 6 / 6 / 0 | 21 et 29 |
-| 3 | [34 Formes, liaisons, dessin](../../specs/018-experience-mural/lots/34-formes-liaisons-dessin.md) | 1 / 6 / 3 | 29 |
-| 3 | [30 Animer, compléments](../../specs/018-experience-mural/lots/30-animer-complements.md) | 1 / 10 / 6 | 08 et 14 |
-| 3 | [26 Inviter, être prévenu, compte](../../specs/018-experience-mural/lots/26-partage-compte-notifications.md) | 2 / 7 / 6 | 09, 11 et 14 |
-| 3 | [37 Documents](../../specs/018-experience-mural/lots/37-documents.md) | 1 / 1 / 2 | 25 |
-| 4 | [38 Objets dans les cellules](../../specs/018-experience-mural/lots/38-objets-dans-cellules.md) | 1 / 1 / 1 | 31 ; pas avec 24, 29 ou 33 |
-| 4 | [39 Tableau dynamique, planificateur](../../specs/018-experience-mural/lots/39-tableau-dynamique-planificateur.md) | 0 / 2 / 0 | 31 et 33 |
+| Ordre | Lot | Écarts 1 / 2 / 3 | Après | Effort conseillé |
+|---|---|---|---|---|
+| 1 | [21 Écrire sans réfléchir](../../specs/018-experience-mural/lots/21-ecrire.md) | 5 / 3 / 1 | rien | `high` |
+| 1 | [35 Exports, versions, journal](../../specs/018-experience-mural/lots/35-exports-versions-journal.md) | 0 / 8 / 2 | rien | `high` |
+| 1 | [20 Icônes et émojis](../../specs/018-experience-mural/lots/20-icones-emojis.md) | 2 / 0 / 0 | rien | `medium` |
+| 1 | [19 Bibliothèque de contenu](../../specs/018-experience-mural/lots/19-bibliotheque.md) | 1 / 1 / 0 | rien | `max` |
+| 1 | [33 Zones et grilles](../../specs/018-experience-mural/lots/33-zones.md) | 2 / 7 / 4 | rien ; son point 3 débloque le 29 | `high` |
+| 1 | [28 Premiers pas et aide](../../specs/018-experience-mural/lots/28-premiers-pas-aide.md) | 3 / 2 / 9 | rien pour les points 1 à 4 ; 21 et 29 pour le point 5 | `medium` |
+| 1 | [32 Fenêtre Actions](../../specs/018-experience-mural/lots/32-fenetre-actions.md) | 0 / 1 / 0 | rien | `medium` |
+| 2 | [29 Déplacer, dupliquer, aligner](../../specs/018-experience-mural/lots/29-deplacer.md) | 3 / 4 / 0 | 21, et 33 point 3 | `high` |
+| 2 | [31 Tableaux](../../specs/018-experience-mural/lots/31-tableaux.md) | 4 / 11 / 3 | 21 | `high` |
+| 2 | [27 Téléphone](../../specs/018-experience-mural/lots/27-telephone.md) | 1 / 7 / 3 | 21 | `medium` |
+| 2 | [36 Accueil et salons](../../specs/018-experience-mural/lots/36-accueil-salons.md) | 3 / 11 / 5 | 15 | `high` |
+| 2 | [25 Coller et déposer](../../specs/018-experience-mural/lots/25-coller-deposer.md) | 2 / 8 / 7 | 16 | `high` |
+| 2 | [23 Barre, menus, verrous](../../specs/018-experience-mural/lots/23-barre-menus-verrous.md) | 0 / 7 / 10 | 13 et 16 | `high` |
+| 2 | [22 Commentaires sur le tableau](../../specs/018-experience-mural/lots/22-commentaires-canevas.md) | 2 / 2 / 0 | 08 ; pas en même temps que 23 | `high` |
+| 3 | [24 Cartes mentales](../../specs/018-experience-mural/lots/24-cartes-mentales.md) | 6 / 6 / 0 | 21 et 29 | `high` |
+| 3 | [34 Formes, liaisons, dessin](../../specs/018-experience-mural/lots/34-formes-liaisons-dessin.md) | 1 / 6 / 3 | 29 | `high` |
+| 3 | [30 Animer, compléments](../../specs/018-experience-mural/lots/30-animer-complements.md) | 1 / 10 / 6 | 08 et 14 | `max` |
+| 3 | [26 Inviter, être prévenu, compte](../../specs/018-experience-mural/lots/26-partage-compte-notifications.md) | 2 / 7 / 6 | 09, 11 et 14 | `max` |
+| 3 | [37 Documents](../../specs/018-experience-mural/lots/37-documents.md) | 1 / 1 / 2 | 25 | `high` |
+| 4 | [38 Objets dans les cellules](../../specs/018-experience-mural/lots/38-objets-dans-cellules.md) | 1 / 1 / 1 | 31 ; pas avec 24, 29 ou 33 | `high` |
+| 4 | [39 Tableau dynamique, planificateur](../../specs/018-experience-mural/lots/39-tableau-dynamique-planificateur.md) | 0 / 2 / 0 | 31 et 33 | `medium` |
 
-**À ajouter aux fiches en cours** : 08, 09, 11 et 14. Les écarts marqués « à compléter » plus bas n’y figurent pas encore ; ils ont été envoyés à la session parente.
+### À ajouter aux lots en cours
+
+Leurs fiches ne disent pas encore ces points, marqués « à compléter » dans les tableaux.
+
+- **08** : un clic sur un avatar suit la personne, le menu vient au survol ; Entrée envoie un commentaire ; « Répondre » donne le clavier au champ.
+- **09** : la présentation suit le plan, et marche avec un plan vide ; plein écran d’office, barre au survol avec minuteur, plan et confettis ; consigne de l’étape affichée ; Échap range le laser sans fermer la présentation ; dans le plan, ↑ ↓, double-clic pour renommer, vignettes, groupe.
+- **11** : le visiteur a un avatar, visible des autres, suit et se fait suivre ; il voit minuteur, laser, curseurs, réactions et présentation commune ; il ajoute une image et colle par le clic droit.
+- **14** : un lecteur ne voit pas le menu Animer ; mode privé, rassembler, laser et plan sont réservés aux animateurs.
 
 ## Méthode
 
