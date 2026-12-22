@@ -69,6 +69,7 @@ La [référence](../reference-mural.md) dit la même chose : section 2 (« On cl
 
 5. `src/typing/clicked-text.ts` : passage visé par un, deux ou trois clics. `Canvas.tsx` lui donne la position dans le texte peint.
 6. Tab : une condition en moins dans l’éditeur.
+7. Fenêtre « Raccourcis clavier » : la frappe directe, Tab, Échap et le zoom y figurent.
 
 Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 px, commit local.
 
@@ -86,6 +87,7 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 | Au doigt, deux touchers ouvrent la saisie, un seul choisit | Ouvrir au deuxième toucher simple | Le clavier de l’écran ne doit pas surgir pendant qu’on déplace une note | `caretPress` dans `Canvas.tsx` |
 | Tab ajoute la note suivante depuis n’importe où dans le texte | Garder la fin du texte seulement | C’est le geste de l’aide, et le double-clic choisit maintenant un mot. Les specs 001 et 015 sont mises d’accord | Une condition dans l’éditeur de `Canvas.tsx` |
 | Annuler, dans un texte ouvert où rien n’a changé, revient sur le geste d’avant : la zone ou la note à peine posée disparaît | Laisser Annuler au champ, sans effet visible | Tracer une zone puis Ctrl+Z l’annulait avant ce lot : il fallait le garder | `editorChanged` dans `Canvas.tsx` |
+| Une note ou une zone retirée par « Annuler » quitte aussitôt la sélection | Attendre la réponse du serveur | Une lettre tapée juste après s’écrivait dans l’objet en train de disparaître, au lieu de choisir l’outil | `withoutRemoved` dans `App.tsx` |
 | `C`, `H`, `X`, `Z` tapés s’écrivent ; tenus une demi-seconde, ou tenus en appuyant sur le tableau, ils font leur geste | Les réserver toujours au geste | L’aide documente les deux | `holdDelay` dans `src/typing/use-typing-field.ts` |
 | Une ligne ou un connecteur garde double-clic ou Entrée pour son texte | Écrire dès la première lettre | Page de l’aide non lue. Un connecteur neuf reste sélectionné : `C` doit pouvoir en tracer un autre | `writesOnType` dans `Canvas.tsx` |
 | Une zone existante se renomme par double-clic ; un tableau choisi par sa bordure ne reçoit pas la frappe | Écrire dans le titre ou la première cellule | C’est ce que dit l’aide. Cliquer dans une zone la sélectionne : une lettre la renommerait par accident | Même fonction |
@@ -102,6 +104,7 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 ## Limites connues
 
 - L’accent d’une touche morte se perd sur la première lettre dans trois cas : objet choisi au clavier, tablette tactile avec clavier physique, curseur resté sur un bouton de la barre. Dès la deuxième lettre, tout est juste.
+- Pendant un tour privé, sa propre note déjà posée est un élément à part, sans champ discret : l’accent d’une touche morte s’y perd aussi sur la première lettre.
 - Une copie liée de carte ne reçoit pas la frappe : son texte se modifie sur l’original.
 - Une zone en grille est confirmée par le serveur. Une lettre tapée avant que son titre s’ouvre garde son effet de raccourci.
 - Au téléphone, une note posée dans une zone en grille ou pendant un tour privé ouvre le clavier, sans zoom.
