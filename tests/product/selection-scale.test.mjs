@@ -56,3 +56,32 @@ test('the keyboard scales around the middle of the selection', () => {
   const boxes = scaledFromMiddle(grid, 1.5);
   assert.deepEqual(boundsOf(boxes), { x: 14, y: 14, w: 516, h: 516 });
 });
+
+test('the letters of a text follow the scale and stop the selection at their limits', () => {
+  const title = { ...note('title', 0, 0, 200, 30), type: 'text', fontSize: 20 };
+  const plain = { ...note('plain', 0, 200, 200, 30), type: 'text' };
+  const objects = [title, plain, note('beside', 300, 0)];
+  const sizes = places => [places.get('title').fontSize, places.get('plain').fontSize, places.get('beside').w];
+  const whole = selectionBounds(objects);
+  const end = scale => ({ x: whole.w * scale, y: whole.h * scale });
+  assert.deepEqual(sizes(scaledSelection(objects, 'se', end(2))), [40, 46, 320]);
+  // La plus petite lettre s’arrête à 8, la plus grande à 128 : tout le reste s’arrête avec elle.
+  assert.deepEqual(sizes(scaledSelection(objects, 'se', end(0.1))).map(size => Number(size.toFixed(6))), [8, 9.2, 64]);
+  assert.equal(scaledSelection(objects, 'se', end(50)).get('plain').fontSize, 128);
+});
+
+test('a drawing and a line keep their course, their attachment sides and no smallest size', () => {
+  const stroke = { ...note('stroke', 10, 10, 40, 0), type: 'pen', points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 40, y: 0 }] };
+  const sides = [{ x: 0, y: 0 }, { x: -1, y: 0 }];
+  const line = { ...note('line', 60, 10, 30, 20), type: 'connector', toId: 'elsewhere', points: [{ x: 0, y: 20 }, { x: 30, y: 0 }, ...sides] };
+  const places = scaledSelection([stroke, line], 'se', { x: 10 + 80 / 2, y: 10 + 20 / 2 });
+  assert.deepEqual(places.get('stroke'), { x: 10, y: 10, w: 20, h: 0, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 20, y: 0 }] });
+  assert.deepEqual(places.get('line'), { x: 35, y: 10, w: 15, h: 10, points: [{ x: 0, y: 10 }, { x: 15, y: 0 }, ...sides] });
+  const tiny = [...scaledSelection([stroke, line], 'se', { x: -500, y: -500 }).values()];
+  assert.ok(Math.abs(selectionBounds(tiny).w - 16) < 1e-9, 'the whole drawing stays visible');
+});
+
+test('the frame shown on screen commands the scale, even larger than the objects', () => {
+  const places = scaledSelection([note('a', 20, 20)], 'se', { x: 400, y: 400 }, { x: 0, y: 0, w: 200, h: 200 });
+  assert.deepEqual(places.get('a'), { x: 40, y: 40, w: 320, h: 320 });
+});
