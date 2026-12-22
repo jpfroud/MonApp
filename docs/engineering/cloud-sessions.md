@@ -52,11 +52,28 @@ L’effort d’une session se fixe à sa création. Si un lot se révèle plus d
 
 1. `scripts/agent/prepare.sh`, puis lire **le fichier du lot**, la [carte du code](../../specs/018-experience-mural/carte-du-code.md) et les seules sections citées de la [référence Mural](../../specs/018-experience-mural/reference-mural.md). Relire les pages publiques indiquées si un détail manque.
 2. Développer par petites tranches, regarder chaque écran, écrire les tests des comportements modifiés.
-3. Avant de livrer : `pnpm check`, `pnpm build`, `scripts/agent/product-suite.sh`, les parcours navigateur touchés, puis une relecture du diff par l’agent `enterprise-reviewer` si le lot est significatif.
+3. Avant de livrer : `pnpm check`, `pnpm build`, `scripts/agent/product-suite.sh`, les parcours navigateur touchés sous les trois moteurs (voir ci-dessous), puis une relecture du diff par l’agent `enterprise-reviewer` si le lot est significatif.
 4. Remplir « Résultat » et « Décisions prises en autonomie » dans le fichier du lot : ce qui est fait, les contrôles réellement passés, les écarts qui restent. Cocher ses tâches dans `tasks.md`.
 5. Intégrer `origin/codex/canevif-suite-v3`, pousser sur cette branche. La [PR nº 5](https://github.com/jpfroud/MonApp/pull/5) existe déjà : ne pas en ouvrir d’autre.
 6. Envoyer à la session parente un message de quinze lignes au plus : commit, fait, contrôles, écarts, décisions prises.
 7. Au-delà d’environ 200 000 jetons de contexte, livrer ce qui est prêt, écrire ce qui reste dans le fichier du lot et rendre la main. Une nouvelle sous-session finira.
+
+## Trois moteurs, comme en CI
+
+La CI joue chaque parcours sous Chromium, Firefox et WebKit, et `CI Success` les exige tous. Avant de pousser, jouer ainsi les parcours touchés, avec les noms de `tests/browser` sans extension :
+
+```bash
+BROWSERS=all scripts/agent/browser-suite.sh voting board-options:71
+```
+
+- `nom:ligne` joue un seul scénario : la ligne est exactement celle de son `test(`, telle que la CI l’affiche. Une autre ligne ne joue rien, et la commande le signale par un échec.
+- Sans `BROWSERS`, Chromium seul, pour travailler vite. `BROWSERS="firefox webkit"` joue les deux autres.
+- Firefox et WebKit s’installent au premier appel, en moins d’une minute, aux versions de la CI (`scripts/agent/engines.sh`).
+- Le texte est rendu comme en CI (`scripts/agent/fonts.conf`). Le conteneur possède la police Inter et n’ajuste pas les lettres à la grille : sans ce réglage, des écarts d’un ou deux pixels n’apparaissent qu’en CI.
+- Le Chromium préinstallé n’a pas exactement la version de celui de la CI (révision 1243 au lieu de 1254). Firefox et WebKit ont la même. En cas de doute sous Chromium, la CI fait foi.
+- `newCDPSession` n’existe que sous Chromium. L’autorisation `clipboard-write` aussi, et Firefox refuse également `clipboard-read` : un parcours qui s’en sert échoue sous ces moteurs.
+
+`node scripts/agent/ci-report.mjs [passe] [--causes]` résume une passe, dit si le dernier push en attend une autre, et la compare aux cinq précédentes : échecs nouveaux, répétés, disparus.
 
 ## Ce qui coûte
 

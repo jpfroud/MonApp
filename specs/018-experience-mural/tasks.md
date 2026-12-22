@@ -2,7 +2,7 @@
 
 ## Lots
 
-Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur : le code de T01 à T13 est écrit, ses parcours restent à rejouer (lot 02).
+Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur. T04 attend la bibliothèque de contenu (lot 17).
 
 | Lot | Tâches | Après | Effort | État |
 |---|---|---|---|---|
@@ -27,22 +27,22 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 
 ## Tranche 1 · Coquille et gestes
 
-- [ ] T01 Barre du titre : accueil, renommage sur place, menu du tableau, classification, annuler, rétablir, Actions
-- [ ] T02 Barre d’actions : Animer, Plan, Présenter, Commentaires, Personnes, Partager, Aide, compte
-- [ ] T03 Barre d’outils en deux blocs, « Plus d’outils », repli compact en bas
+- [x] T01 Barre du titre : accueil, renommage sur place, menu du tableau, classification, annuler, rétablir, Actions
+- [x] T02 Barre d’actions : Animer, Plan, Présenter, Commentaires, Personnes, Partager, Aide, compte
+- [x] T03 Barre d’outils en deux blocs, « Plus d’outils », repli compact en bas
 - [ ] T04 Panneaux d’outils : notes, texte, formes et connecteurs, icônes, images, carte mentale, tableaux et zones, bibliothèque, importer
-- [ ] T05 Présence en bas au centre, navigation en bas à droite, mode concentration
-- [ ] T06 Volets flottants, sans onglets ni ouverture automatique
-- [ ] T07 Post-it carré jaune, `Échap` conserve le texte, `Tab` enchaîne
-- [ ] T08 Navigation : cadre de sélection, déplacement, détection souris et pavé tactile
-- [ ] T09 Apparence de la sélection et raccourcis de Mural
-- [ ] T10 Mode dessin avec barre dédiée
+- [x] T05 Présence en bas au centre, navigation en bas à droite, mode concentration
+- [x] T06 Volets flottants, sans onglets ni ouverture automatique
+- [x] T07 Post-it carré jaune, `Échap` conserve le texte, `Tab` enchaîne
+- [x] T08 Navigation : cadre de sélection, déplacement, détection souris et pavé tactile
+- [x] T09 Apparence de la sélection et raccourcis de Mural
+- [x] T10 Mode dessin avec barre dédiée
 
 ## Tranche 2 · Objets
 
-- [ ] T11 Barre d’objet par famille, une ligne, sous-panneaux
-- [ ] T12 Sélection multiple : filtre, ranger, aligner, réglages communs
-- [ ] T13 Menus contextuels courts avec sous-menus
+- [x] T11 Barre d’objet par famille, une ligne, sous-panneaux
+- [x] T12 Sélection multiple : filtre, ranger, aligner, réglages communs
+- [x] T13 Menus contextuels courts avec sous-menus
 - [x] T25 Zones : prendre, emporter, montrer, supprimer avec ou sans contenu
 - [x] T26 Tableaux saisis en place, légendes d’image, étiquettes, bascule libre ou grille
 - [ ] T31 Fenêtre de collage illustrée, changer le collage, espacement à la souris, poignées de l’ensemble, taille automatique plafonnée
@@ -68,7 +68,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 
 ## Clôture
 
-- [ ] T27 Parcours navigateur adaptés à la nouvelle interface
+- [x] T27 Parcours navigateur adaptés à la nouvelle interface
 - [ ] T22 Suites produit et navigateurs, accessibilité, trois moteurs
 - [ ] T23 Revue indépendante et revue de sécurité
 - [ ] T24 Documentation, préversion et guide OpenShift
