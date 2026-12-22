@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Prépare les fichiers d'une préversion à partir d'un commit exact : image Linux amd64, guide, SBOM, empreintes. Ne publie rien.
-#   scripts/agent/preversion.sh <commit> <dossier neuf> <contrôles.md>
-# <contrôles.md> : les contrôles réellement passés sur ce commit ; il termine le guide.
+#   scripts/agent/preversion.sh <commit> <dossier neuf> [<contrôles.md>]
+# <contrôles.md> : les contrôles réellement passés sur ce commit ; il termine le guide. Sans lui, le script s'arrête après l'image.
+# PREVERSION_IMAGE désigne une image déjà construite pour ce commit, par exemple celle que garde .github/workflows/preversion.yml :
+# le paquet contient alors exactement celle qui a été contrôlée.
 # Docker doit tourner. MONAPP_NODE_IMAGE remplace l'image de construction, par exemple pour y ajouter le certificat d'un proxy :
 # elle doit prolonger celle du Dockerfile, car son programme Node est livré. TRIVY_IMAGE et TRIVY_CACHE désignent un scanner et
 # sa base déjà téléchargés. PREVERSION_GUIDE remplace le guide du commit, quand il a été écrit après lui.
 set -euo pipefail
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
-commit=$(git -C "$repo" rev-parse --verify "$1^{commit}") out=$2 checks=$(realpath -e "$3")
+commit=$(git -C "$repo" rev-parse --verify "$1^{commit}")
+out=$2 checks=${3:+$(realpath -e "$3")}
 short=${commit:0:7} image=canevif:recette-${commit:0:7} tag=recette-canevif-${commit:0:7}
 [ ! -e "$out" ] || { echo "Le dossier $out existe déjà."; exit 1; }
-[ -s "$checks" ] || { echo "Le fichier des contrôles est vide : $checks"; exit 1; }
+[ -z "$checks" ] || [ -s "$checks" ] || { echo "Le fichier des contrôles est vide : $checks"; exit 1; }
 mkdir -p "$out"; out=$(realpath "$out"); source=$out/source package=$out/paquet
 mkdir "$source" "$package"
 git -C "$repo" archive --format=tar "$commit" | tar -x -C "$source"
@@ -23,7 +26,9 @@ if [ -n "${MONAPP_NODE_IMAGE:-}" ]; then
   [ "$(layers "$MONAPP_NODE_IMAGE" | head -n "$(wc -l <<< "$expected")")" = "$expected" ] \
     || { echo "MONAPP_NODE_IMAGE ne prolonge pas $pinned."; exit 1; }
 fi
+[ -z "${PREVERSION_IMAGE:-}" ] || docker load --input "$PREVERSION_IMAGE" > /dev/null
 if [ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null)" != "$commit" ]; then
+  [ -z "${PREVERSION_IMAGE:-}" ] || { echo "$PREVERSION_IMAGE ne contient pas l'image de $commit."; exit 1; }
   docker buildx build --platform linux/amd64 --load --provenance=false --sbom=false --progress=plain --network host \
     ${MONAPP_NODE_IMAGE:+--build-arg MONAPP_NODE_IMAGE="$MONAPP_NODE_IMAGE"} ${HTTPS_PROXY:+--build-arg HTTPS_PROXY --build-arg HTTP_PROXY="$HTTPS_PROXY"} \
     --label "org.opencontainers.image.revision=$commit" --target production --tag "$image" "$source" > "$out/construction.log" 2>&1 \
@@ -31,6 +36,7 @@ if [ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainer
 fi
 docker save --output "$package/canevif-linux-amd64.tar" "$image"
 config=sha256:$(tar -xOf "$package/canevif-linux-amd64.tar" manifest.json | jq -er '.[0].Config' | grep -oE '[0-9a-f]{64}')
+[ -n "$checks" ] || { echo "$tag · image $config"; exit 0; }
 
 docker run --rm --network none -v "$package:/paquet:ro" -v "${TRIVY_CACHE:?}:/cache" "${TRIVY_IMAGE:?}" \
   image --cache-dir /cache --offline-scan --skip-db-update --skip-java-db-update --skip-version-check --quiet \
