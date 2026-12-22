@@ -243,3 +243,79 @@ test('a cut connection keeps what the guest is typing, then the saved text follo
     await expect.poll(async () => (await board.scene()).objects[0].text).toBe('Tapé pendant la coupure');
   });
 });
+
+/** Pixels d’une couleur dans un rectangle du tableau : ombres et poignées n’y comptent pas. */
+const inkIn = (stage, box, color) => stage.canvas.evaluate((element, { x, y, w, h, color }) => {
+  const { width, height } = element.getBoundingClientRect();
+  const scale = element.width / width;
+  const { data } = element.getContext('2d').getImageData(Math.floor((width / 2 + x) * scale), Math.floor((height / 2 + y) * scale), Math.ceil(w * scale), Math.ceil(h * scale));
+  let painted = 0;
+  for (let index = 0; index < data.length; index += 4) {
+    if (data[index + 3] === 255 && `#${[0, 1, 2].map(channel => data[index + channel].toString(16).padStart(2, '0')).join('')}` === color) painted++;
+  }
+  return painted;
+}, { ...box, color });
+
+test('a stroke and the style of a line reach every canvas, and each guest undoes only their own gestures', async ({ browser }) => {
+  const [from, to] = [note('Départ', -300, -80), note('Arrivée', 140, 80)];
+  await withBoard(browser, { objects: [from, to] }, async board => {
+    const { address } = await board.link();
+    const guest = await board.open();
+    await enterVisit(guest, address, { name: 'Ana' });
+    const second = await board.open();
+    await enterVisit(second, address, { name: 'Léo' });
+    await board.owner.goto(`/?board=${board.boardId}`);
+    await expect(board.owner.locator('#connection-status')).toContainText('En direct');
+    const mine = await canvasStage(guest);
+    const others = [await canvasStage(second), await canvasStage(board.owner)];
+    const saved = async type => (await board.scene()).objects.find(object => object.type === type);
+    const ink = async type => { const { stroke, color } = await saved(type); return stroke ?? color; };
+    let color;
+    const everywhere = async (box, expected) => {
+      for (const stage of [mine, ...others]) await expect.poll(async () => await inkIn(stage, box, color) > 0).toBe(expected);
+    };
+
+    await visitorTool(guest, 'draw').click();
+    await mine.drag([-303, 307], [297, 307]);
+    await expect.poll(async () => (await saved('pen'))?.points.length ?? 0).toBeGreaterThan(1);
+    color = await ink('pen');
+    const stroke = { x: 3, y: 304, w: 6, h: 6 };
+    await everywhere(stroke, true);
+    await expect(button(second, 'Annuler (Ctrl+Z)')).toBeDisabled();
+    await guest.keyboard.press('Control+z');
+    await everywhere(stroke, false);
+    await guest.keyboard.press('Control+Shift+z');
+    await everywhere(stroke, true);
+    await button(guest.getByRole('toolbar', { name: 'Outils de dessin', exact: true }), 'Terminer le dessin').click();
+
+    await mine.canvas.press('l');
+    await mine.drag([-220, 0], [220, 160]);
+    await expect.poll(() => saved('connector')).toMatchObject({ fromId: from.id, toId: to.id });
+    color = await ink('connector');
+    const choose = async (setting, choice) => {
+      await button(guest, setting).click();
+      await guest.getByRole('menu', { name: setting, exact: true }).getByRole('menuitemradio', { name: choice, exact: true }).click();
+    };
+    // Mesures loin des bords : la montée du trajet à angle droit, et de part et d’autre du trait à ses deux bouts.
+    const [corner, start, finish] = [{ x: -3, y: 23, w: 6, h: 10 }, { x: -137, y: 3, w: 14, h: 8 }, { x: 123, y: 163, w: 14, h: 8 }];
+    await everywhere(corner, true);
+    await everywhere(start, false);
+    await everywhere(finish, true);
+    await choose('Départ du trait', 'Flèche');
+    await everywhere(start, true);
+    await choose('Arrivée du trait', 'Sans flèche');
+    await everywhere(finish, false);
+    await choose('Trajet', 'Courbe');
+    await everywhere(corner, false);
+    await expect.poll(() => saved('connector')).toMatchObject({ lineRoute: 'curve', lineStartArrow: 'arrow', lineEndArrow: 'none' });
+    await second.reload();
+    others[0] = await canvasStage(second);
+    await everywhere(start, true);
+    await everywhere(finish, false);
+    await everywhere(corner, false);
+    await guest.keyboard.press('Control+z');
+    await everywhere(corner, true);
+    expect(await saved('connector')).toMatchObject({ lineStartArrow: 'arrow', lineEndArrow: 'none' });
+    await expect(button(second, 'Annuler (Ctrl+Z)')).toBeDisabled();
+  });
+});

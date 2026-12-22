@@ -206,3 +206,69 @@ test('a colour typed while a new note is being saved stays in its field, and is 
     expect(writes.map(({ operations }) => operations.map(({ kind }) => kind))).toEqual([['create'], ['update']]);
   });
 });
+
+test('a link being drawn is dropped when its start disappears or when it ends during a cut, never when the cut is over', async ({ browser }) => {
+  const [from, other, to] = [note('Départ', -300, -80), note('Autre départ', -300, 160), note('Arrivée', 140, -80)];
+  await together(browser, { objects: [from, other, to] }, async ({ board, guest, writes, stage, member }) => {
+    const lines = async () => (await board.scene()).objects.filter(({ type }) => type === 'connector');
+    await stage.canvas.press('l');
+    await stage.grab([-220, 0], [220, 0]);
+    await expect.poll(() => stage.painted(7, 0)).not.toBe(0);
+    await member.erase(from.id);
+    await expect.poll(() => stage.painted(-286, -66)).toBe(0);
+    await guest.mouse.up();
+    await expect.poll(() => stage.painted(7, 0)).toBe(0);
+
+    // L’outil reste en main, comme pour un membre. Relâché pendant une coupure, le tracé suivant ne s’enregistre pas et la page le dit.
+    let down = true;
+    board.hooks.intercept = (request, response) => {
+      if (!down || request.url !== '/api/visitors/board') return false;
+      response.statusCode = 503;
+      response.end('{}');
+      return true;
+    };
+    await stage.grab([-220, 240], [220, 0]);
+    await expect.poll(() => stage.painted(0, 126)).not.toBe(0);
+    board.liveSockets.at(-1).destroy();
+    await expect(guest.getByText('Reconnexion…', { exact: true })).toBeAttached();
+    await guest.mouse.up();
+    await expect(guest.getByRole('alert')).toContainText('La synchronisation du tableau est en attente.');
+    down = false;
+    await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
+    await expect.poll(() => stage.painted(0, 126)).toBe(0);
+    expect(writes).toEqual([]);
+    expect(await lines()).toEqual([]);
+
+    // Une coupure déjà réparée au moment de relâcher ne coûte rien.
+    await stage.grab([-220, 240], [220, 0]);
+    const opened = board.liveSockets.length;
+    board.liveSockets.at(-1).destroy();
+    await expect.poll(() => board.liveSockets.length).toBe(opened + 1);
+    await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
+    await guest.mouse.up();
+    await expect.poll(lines).toMatchObject([{ fromId: other.id, toId: to.id }]);
+    expect(writes).toHaveLength(1);
+  });
+});
+
+test('a note replaced before its creation is confirmed belongs to the person who replaced it', async ({ browser }) => {
+  await together(browser, {}, async ({ board, guest, writes, stage, member }) => {
+    const held = board.holdNextReply();
+    await stage.dblclick(0, 0);
+    await expect(editor(guest)).toBeFocused();
+    await expect.poll(() => held.saved).toBe(true);
+    const [created] = (await board.scene()).objects;
+    await button(guest, 'Couleur du post-it').click();
+    await expect(palette(guest)).toBeVisible();
+    const replaced = { id: created.id, type: 'sticky', text: 'Remplacée', x: created.x, y: created.y, w: created.w, h: created.h, color: '#bde9e1' };
+    await member.replace(replaced);
+    await expect.poll(() => stage.painted(created.x + 14, created.y + 14)).toBe('#bde9e1');
+    held.release();
+    await expect(button(guest, 'Annuler (Ctrl+Z)')).toBeEnabled();
+    await guest.keyboard.press('Escape');
+    await editor(guest).press('Escape');
+    await expect(editor(guest)).toHaveCount(0);
+    expect((await board.scene()).objects).toMatchObject([replaced]);
+    expect(writes).toHaveLength(1);
+  });
+});

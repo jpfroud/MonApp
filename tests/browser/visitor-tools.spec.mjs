@@ -371,3 +371,48 @@ test('a shape takes a fill and an outline apart, and undoing leaves no trace of 
     await expect.poll(current).toEqual({ ...shape, x: -40, y: -20, fill: '#bde4ae' });
   });
 });
+
+test('the note panel offers more colours and a round format, and a double click still gives a square note', async ({ browser }) => {
+  await visit(browser, {}, async ({ guest, objects, panel, stage }) => {
+    await visitorTool(guest, 'sticky').click();
+    await button(panel, 'Rond').click();
+    await expect(button(panel, 'Rond')).toHaveAttribute('aria-pressed', 'true');
+    const more = button(panel, 'Plus de couleurs');
+    await more.click();
+    await expect(button(panel, 'Post-it Menthe')).toBeFocused();
+    await guest.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+    await expect(button(panel, 'Post-it Menthe')).toHaveCount(0);
+    await more.click();
+    await button(panel, 'Post-it Framboise').click();
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Escape');
+    await expect.poll(() => objects('sticky')).toMatchObject([{ shape: 'ellipse', w: 160, h: 160, color: '#efa9c4' }]);
+    await stage.dblclick(400, 200);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Escape');
+    await expect.poll(async () => (await objects('sticky')).map(({ shape = 'carré' }) => shape).sort()).toEqual(['carré', 'ellipse']);
+    await visitorTool(guest, 'sticky').click();
+    await expect(button(panel, 'Carré')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+test('in a very small window every colour of a note stays within reach of the keyboard', async ({ browser }) => {
+  await visit(browser, { objects: [sticky('Idée', -80, -80)], context: { viewport: { width: 414, height: 320 } } }, async ({ guest, stage, objects }) => {
+    await stage.click(0, 0);
+    await button(guest, 'Couleur du post-it').press('Enter');
+    const palette = guest.getByRole('group', { name: 'Couleur du post-it', exact: true });
+    const swatches = palette.getByRole('button');
+    await expect(palette.locator(':focus')).toHaveCount(1);
+    for (const swatch of await swatches.all()) {
+      await swatch.focus();
+      await expect.poll(() => swatch.evaluate(element => {
+        const [inner, outer] = [element, element.closest('[role="group"][aria-label="Couleur du post-it"]')].map(one => one.getBoundingClientRect());
+        return inner.top >= Math.max(0, outer.top) && inner.bottom <= Math.min(innerHeight, outer.bottom) && inner.left >= Math.max(0, outer.left) && inner.right <= Math.min(innerWidth, outer.right);
+      }), await swatch.getAttribute('aria-label')).toBe(true);
+    }
+    await button(palette, 'Appliquer la couleur Menthe').press('Enter');
+    await expect.poll(async () => (await objects('sticky'))[0].fill).toBe('#bde9e1');
+    await expect(button(guest, 'Couleur du post-it')).toBeFocused();
+  });
+});

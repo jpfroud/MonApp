@@ -217,3 +217,32 @@ test('a server without the general command leaves the board readable, says so, a
     await expect(visitorTool(guest, 'sticky')).toBeVisible();
   });
 });
+
+test('the selection menu opens from the keyboard without moving the view, and closes with the visit', async ({ browser }) => {
+  const [chosen, mark] = [sticky('Choisie', -80, -80), sticky('Repère', -700, 240, { color: '#cbdcfa' })];
+  await visit(browser, { objects: [chosen, mark] }, async ({ board, guest, writes, stage, linkId }) => {
+    const menu = guest.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    await stage.click(0, 0);
+    await expect(button(guest, 'Couleur du post-it')).toBeVisible();
+    // Espace maintenu : glisser déplace la vue, jamais un objet. L’objet choisi sort de l’écran.
+    await guest.keyboard.down('Space');
+    await stage.drag([-600, -300], [200, -300]);
+    await guest.keyboard.up('Space');
+    await expect.poll(() => stage.painted(114, 254)).toBe('#cbdcfa');
+    await guest.keyboard.press('Shift+F10');
+    await expect(menu.getByRole('menuitem', { name: 'Dupliquer', exact: true })).toBeVisible();
+    expect(await stage.painted(114, 254)).toBe('#cbdcfa');
+    await guest.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(stage.canvas).toBeFocused();
+    expect(await stage.painted(114, 254)).toBe('#cbdcfa');
+
+    await stage.click(180, 320, { button: 'right' });
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    expect((await board.revoke(linkId)).status()).toBe(200);
+    await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible();
+    await expect(menu).toHaveCount(0);
+    await expect(stage.canvas).toHaveCount(0);
+    expect(writes).toEqual([]);
+  });
+});

@@ -125,6 +125,14 @@ test('a tag someone else adds at the same moment stays, and the same tag in anot
     // Annuler rend la liste d’avant ce geste, sans l’étiquette de l’invité.
     await stage.canvas.press('Control+z');
     await expect.poll(async () => (await note(source.id)).tags).toEqual(['À revoir', 'Urgent']);
+
+    // Une étiquette déjà employée sur le tableau se reprend d’un clic sur une autre note.
+    await stage.click(120, 0);
+    await open.click();
+    const known = button(guest.getByRole('group', { name: 'Étiquettes du post-it', exact: true }), 'Urgent');
+    await expect(known).toHaveAttribute('aria-pressed', 'false');
+    await known.click();
+    await expect.poll(async () => (await board.scene()).objects.find(({ text }) => text === 'Deux').tags).toEqual(['Client', 'Urgent']);
   });
 });
 

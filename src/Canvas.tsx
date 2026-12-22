@@ -7377,6 +7377,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       if (action.type === 'connector' && !click) {
         const from = action.sourceId ? objectsById.current.get(action.sourceId) : undefined;
+        // L’objet de départ a disparu pendant le tracé : il n’y a plus rien à relier.
+        if (action.sourceId && !from) return;
         const target = connectorTargetAt(action.end, from?.id);
         const to = target?.object;
         // Relâcher sur l'objet de départ, son libellé peint compris, annule le geste.

@@ -39,6 +39,22 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
     };
     return lost;
   }
+  /** Le serveur enregistre la prochaine commande d’un invité, mais sa réponse attend `release()`. */
+  function holdNextReply() {
+    const held = { saved: false, release: () => {} };
+    hooks.intercept = (request, response) => {
+      if (request.method !== 'POST' || request.url !== visitorNotesPath) return false;
+      hooks.intercept = undefined;
+      const end = response.end.bind(response);
+      response.end = (...body) => {
+        held.saved = true;
+        held.release = () => end(...body);
+        return response;
+      };
+      return false;
+    };
+    return held;
+  }
   /** Retient la prochaine commande d’un invité jusqu’à `release()`. */
   function holdNextWrite() {
     const held = { arrived: false, release: () => {} };
@@ -154,7 +170,7 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
       async replace(object) { await erase(object.id); await send({ kind: 'create', object }); } };
   }
   const revoke = linkId => owner.request.delete(`${boardPath}/visitor-link/${linkId}`, { headers });
-  return { origin, hooks, liveSockets, loseNextReply, holdNextWrite, switchServer, member, owner, headers, boardId, boardPath, open, close, scene, savedLabel, link, revoke, watchWrites };
+  return { origin, hooks, liveSockets, loseNextReply, holdNextReply, holdNextWrite, switchServer, member, owner, headers, boardId, boardPath, open, close, scene, savedLabel, link, revoke, watchWrites };
 }
 
 /** Un téléphone tactile : la page des invités y reprend les barres compactes des membres. */
