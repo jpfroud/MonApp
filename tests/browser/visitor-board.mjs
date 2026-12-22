@@ -9,15 +9,44 @@ import { registerByApi } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 export const visitorCertificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+export const visitorNotesPath = '/api/visitors/notes';
 
 /**
  * Un tableau, son propriétaire et autant d’invités que voulu, sur l’origine HTTPS qu’exige un lien visiteur.
  * `hooks.intercept(request, response)` rend `true` quand le parcours répond lui-même à la place du serveur.
  */
-export async function visitorBoard(browser, { objects = [], v13Styles = false, name = 'Atelier ouvert', viewport = { width: 1440, height: 900 }, startView = { x: 0, y: 0, zoom: 1 } } = {}) {
+export async function visitorBoard(browser, { objects = [], textFormats = [], gridAreas = [], v13Styles = false, name = 'Atelier ouvert', viewport = { width: 1440, height: 900 }, startView = { x: 0, y: 0, zoom: 1 } } = {}) {
   const [key, cert, database] = await Promise.all([readFile(join(visitorCertificates, 'server.key')), readFile(join(visitorCertificates, 'server.pem')), temporaryDatabase()]);
   const contexts = [];
   const hooks = { intercept: undefined };
+  /** Le serveur traite la prochaine commande d’un invité, mais sa réponse se coupe avant d’arriver. */
+  function loseNextReply() {
+    const lost = {};
+    hooks.intercept = (request, response) => {
+      if (request.method !== 'POST' || request.url !== visitorNotesPath) return false;
+      hooks.intercept = undefined;
+      response.end = body => {
+        Object.assign(lost, { status: response.statusCode, data: JSON.parse(String(body)) });
+        const { socket } = response;
+        response.write('{', () => socket.end());
+        return response;
+      };
+      return false;
+    };
+    return lost;
+  }
+  /** Retient la prochaine commande d’un invité jusqu’à `release()`. */
+  function holdNextWrite() {
+    const held = { arrived: false, release: () => {} };
+    hooks.intercept = (request, response) => {
+      if (request.method !== 'POST' || request.url !== visitorNotesPath) return false;
+      hooks.intercept = undefined;
+      held.arrived = true;
+      held.release = () => app.server.emit('request', request, response);
+      return true;
+    };
+    return held;
+  }
   let app;
   const tls = createServer({ key, cert }, (request, response) => {
     if (!hooks.intercept?.(request, response)) app.server.emit('request', request, response);
@@ -45,11 +74,20 @@ export async function visitorBoard(browser, { objects = [], v13Styles = false, n
   await registerByApi(owner, 'Lou Atelier');
   const { user } = await (await owner.request.get('/api/auth/me')).json();
   const headers = { 'X-MonApp-Account': user.id, Origin: origin };
-  const imported = await owner.request.post('/api/boards/import', { headers, data: { name, objects } });
-  expect(imported.status()).toBe(201);
+  const imported = await owner.request.post('/api/boards/import', { headers, data: { format: 'canevif-board', version: 3, name,
+    scene: { objects, textFormats, gridAreas } } });
+  expect(imported.status(), await imported.text()).toBe(201);
   const boardId = (await imported.json()).board.id;
   const boardPath = `/api/boards/${boardId}`;
   if (startView) expect((await owner.request.put(`${boardPath}/start-view`, { data: startView })).status()).toBe(200);
+  /** Commandes d’écriture envoyées par une page invitée, dans l’ordre. */
+  function watchWrites(page) {
+    const writes = [];
+    page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === visitorNotesPath) writes.push(request.postDataJSON());
+    });
+    return writes;
+  }
   /** Scène enregistrée, telle qu’un membre la relit. */
   const scene = async () => (await owner.request.get(boardPath)).json();
   async function link(options = {}) {
@@ -58,7 +96,8 @@ export async function visitorBoard(browser, { objects = [], v13Styles = false, n
     const { token, link: { id } } = await response.json();
     return { id, address: `/visiteur#visiteur=${token}${options.role === 'read' ? '' : '&contribution=1'}` };
   }
-  return { origin, hooks, owner, headers, boardId, boardPath, open, close, scene, link };
+  const revoke = linkId => owner.request.delete(`${boardPath}/visitor-link/${linkId}`, { headers });
+  return { origin, hooks, loseNextReply, holdNextWrite, owner, headers, boardId, boardPath, open, close, scene, link, revoke, watchWrites };
 }
 
 /** Entre sur le tableau comme le ferait une personne : l’adresse, puis le bouton. */
@@ -67,6 +106,31 @@ export async function enterVisit(page, address, { name } = {}) {
   if (name) await page.getByLabel('Votre nom (facultatif)').fill(name);
   await page.getByRole('button', { name: /^(Entrer en visiteur|Ouvrir en lecture seule)$/u }).click();
   await expect(page.getByTestId('board-canvas')).toBeVisible();
+}
+
+/** Gestes à la souris dans le repère du tableau, à la vue de départ des parcours : zoom 1, origine au centre. */
+export async function canvasStage(page) {
+  const canvas = page.getByTestId('board-canvas');
+  const { x: left, y: top, width, height } = await canvas.boundingBox();
+  const at = (x, y) => ({ x: left + width / 2 + x, y: top + height / 2 + y });
+  async function grab(from, to) {
+    const [start, end] = [at(...from), at(...to)];
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move((start.x + end.x) / 2, (start.y + end.y) / 2, { steps: 3 });
+    await page.mouse.move(end.x, end.y, { steps: 3 });
+  }
+  return { canvas, at, grab,
+    click: (x, y, options) => page.mouse.click(at(x, y).x, at(x, y).y, options),
+    dblclick: (x, y) => page.mouse.dblclick(at(x, y).x, at(x, y).y),
+    async drag(from, to) { await grab(from, to); await page.mouse.up(); },
+    /** Couleur réellement peinte à un point du tableau. */
+    painted: (x, y) => canvas.evaluate((element, point) => {
+      const { width, height } = element.getBoundingClientRect();
+      const [r, g, b] = element.getContext('2d').getImageData(Math.floor((width / 2 + point.x) * element.width / width),
+        Math.floor((height / 2 + point.y) * element.height / height), 1, 1).data;
+      return '#' + [r, g, b].map(channel => channel.toString(16).padStart(2, '0')).join('');
+    }, { x, y }) };
 }
 
 /** Commande de la barre d’outils, la même que celle des membres. */

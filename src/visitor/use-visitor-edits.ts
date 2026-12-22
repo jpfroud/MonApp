@@ -316,11 +316,11 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     const area = objects.find(object => object.id === source.frameParentId);
     if (isGridArea(area)) return undefined;
     const x = nextStickyX(source, objects);
-    const { y, w, h, color, fill, shape, textColor, fontWeight, fontStyle, textAlign, fontSize } = source;
+    const { y, w, h, color, fill, stroke, strokeWidth, shape, textColor, fontWeight, fontStyle, textAlign, fontSize } = source;
     if (objects.some(object => object.locked && isGridArea(object) && object.x < x + w && object.x + object.w > x
       && object.y < y + h && object.y + object.h > y)) return undefined;
     const contained = area && x >= area.x && y >= area.y && x + w <= area.x + area.w && y + h <= area.y + area.h;
-    const note: BoardObject = { id: crypto.randomUUID(), type: 'sticky', text: '', x, y, w, h, color, fill, shape, textColor, fontWeight, fontStyle,
+    const note: BoardObject = { id: crypto.randomUUID(), type: 'sticky', text: '', x, y, w, h, color, fill, stroke, strokeWidth, shape, textColor, fontWeight, fontStyle,
       textAlign, fontSize, ...(contained && { frameParentId: area.id }) };
     return enqueue('edit', [{ id: crypto.randomUUID(), kind: 'create', object: note }]) ? note : undefined;
   }, [enqueue]);
