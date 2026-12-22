@@ -285,6 +285,38 @@ test('une réaction peinte sur une étiquette ne montre que ses personnes', asyn
   await expect(page.getByRole('tooltip')).toHaveText(['Entretiens avec les clients']);
   await hoverTags(page, under, 20);
   await expect(page.getByRole('tooltip')).toHaveText([/Camille|Vous/]);
+  // L’outil main lit les étiquettes, pas les réactions : sur l’une d’elles, il ne montre rien.
+  await page.keyboard.press('h');
+  await hoverTags(page, under, 100);
+  await expect(page.getByRole('tooltip')).toHaveText(['Entretiens avec les clients']);
+  await hoverTags(page, under, 20);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+});
+
+test('un clic devenu impossible pendant l’appui se dit', async ({ page, baseURL }) => {
+  const notes = [note('Un', -400), note('Deux', -200)];
+  await registerByApi(page, 'Camille');
+  const { board } = await importBoard(page, notes, [{ label: 'Client' }, { label: 'Urgent' }]);
+  await openAtStartView(page, board.id);
+  await live(page);
+  await select(page, notes[0]);
+  await page.keyboard.down('Shift');
+  await select(page, notes[1]);
+  await page.keyboard.up('Shift');
+  await button(page, 'Étiquettes de la sélection').click();
+  const peer = await elsewhere(page, baseURL, board.id);
+  try {
+    await button(page, 'Urgent').hover();
+    await page.mouse.down();
+    await peer.write({ kind: 'update', objectId: notes[1].id, patch: { tags: ['Client'] }, expectedTags: [] });
+    await expect(button(page, 'Client')).toHaveAttribute('aria-pressed', 'mixed');
+    await button(page, 'Urgent').hover();
+    await page.mouse.up();
+    await expect(page.getByRole('alert')).toHaveText('Non enregistré : Urgent. Réessayez.');
+    await button(page, 'Urgent').click();
+    await expect(button(page, 'Urgent')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  } finally { await peer.close(); }
 });
 
 test('un visiteur voit les couleurs de ses post-it', async ({ browser }) => {

@@ -20,8 +20,8 @@ type Bar = {
   /** Rend la main au texte en cours de saisie, sinon au canevas. */
   leave: () => void;
   hold: (command: HeldCommand) => void;
-  /** Retire des commandes retenues, sans rien annoncer. */
-  release: (commands: readonly HeldCommand[]) => void;
+  /** Retire des commandes retenues, sans rien annoncer. Faux si aucune n’attendait plus. */
+  release: (commands: readonly HeldCommand[]) => boolean;
   /** Une écriture vient de partir ou d’aboutir sans que l’écran, en retard d’une image, ne le montre. */
   unsettled: () => boolean;
   /** Annonce une commande retenue que le dernier état ne permet plus. */
@@ -54,7 +54,7 @@ type Readiness = {
 /**
  * Retient une commande demandée pendant une saisie ou un enregistrement, puis l’exécute une seule fois à partir de l’état confirmé.
  * Plusieurs commandes retenues partent une à une, dans l’ordre des demandes. Un changement de sélection ou une attente trop longue
- * les abandonne, en le disant. L’appel rend de quoi retirer la commande tant qu’elle n’est pas partie.
+ * les abandonne, en le disant. L’appel rend de quoi retirer la commande : faux si elle est déjà partie.
  */
 export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => void,
   { busy, disabled = false, endsText = false, view = false, dropped }: Readiness & {
@@ -70,7 +70,7 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => voi
   latest.current = { run, ready, dropped };
   return (...args: Args) => {
     const typing = endsText ? editing : undefined;
-    if (!typing && (busy === undefined || !busy && !unsettled())) { run(...args); return () => {}; }
+    if (!typing && (busy === undefined || !busy && !unsettled())) { run(...args); return () => false; }
     const command: HeldCommand = { owner, view, ready: unsettled => latest.current.ready(unsettled), run: () => latest.current.run(...args),
       dropped: () => latest.current.dropped?.(...args) };
     hold(command);
@@ -133,8 +133,10 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
   const lagging = useCallback(() => Boolean(waiting.current.unsettled?.()), []);
   const release = useCallback((commands: readonly HeldCommand[]) => {
     const others = (current: readonly HeldCommand[]) => current.filter(command => !commands.includes(command));
-    waiting.current.held = others(waiting.current.held);
+    const { held } = waiting.current;
+    waiting.current.held = others(held);
     setHeld(others);
+    return waiting.current.held.length < held.length;
   }, []);
   const context = useMemo<Bar>(() => ({ owner: target, open, host, show, close, leave, hold, release, unsettled: lagging, drop }),
     [target, open, host, show, close, leave, hold, release, lagging, drop]);

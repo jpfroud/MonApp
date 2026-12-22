@@ -1,8 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { choosePaletteCommand, registerByApi, showObjectProperties } from './support.mjs';
+import { choosePaletteCommand, grantByApi, registerByApi, showObjectProperties, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+
+/** Retient les images de la page : l’état reçu du serveur n’est plus affiché, jusqu’à `releaseFixtureFrames`. */
+const holdFrames = page => page.evaluate(() => {
+  const schedule = window.requestAnimationFrame.bind(window);
+  const delayed = [];
+  window.requestAnimationFrame = callback => schedule(() => delayed.push(callback));
+  window.releaseFixtureFrames = () => {
+    window.requestAnimationFrame = schedule;
+    delayed.forEach(callback => schedule(callback));
+  };
+});
+const releaseFrames = page => page.evaluate(() => window.releaseFixtureFrames());
 
 test('keyboard resizing preserves the center, aspect ratio and confirmed post-it dimensions', async ({ page }) => {
   await registerByApi(page, 'Taille au clavier');
@@ -61,31 +73,22 @@ test('keyboard resizing preserves the center, aspect ratio and confirmed post-it
   await expect.poll(async () => (await scene()).revision).toBe(original.revision + 1);
   await testSize(rectangle, 1.1);
   await expect.poll(rectangleExpanded).toBe(true);
-  await page.evaluate(() => {
-    const schedule = window.requestAnimationFrame.bind(window);
-    const delayed = [];
-    window.requestAnimationFrame = callback => schedule(() => delayed.push(callback));
-    window.releaseFixtureFrames = () => {
-      window.requestAnimationFrame = schedule;
-      delayed.forEach(callback => schedule(callback));
-    };
-  });
+  await holdFrames(page);
   try {
     await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
     await expect.poll(() => read(rectangle.id)).toMatchObject(rectangle);
     await expect.poll(() => receipts.has(original.revision + 2)).toBe(true);
     expect(await rectangleExpanded()).toBe(true);
+    // La touche part de la taille confirmée, même si l’écran montre encore l’ancienne.
     const beforeStaleShortcut = writes.length;
     await canvas.press('Control+Alt+Shift+Minus');
-    await expect(page.getByText('Attendez la synchronisation de la forme avant de la redimensionner.', { exact: true })).toBeVisible();
-    expect(writes).toHaveLength(beforeStaleShortcut);
+    await expect.poll(async () => (await scene()).revision).toBe(original.revision + 3);
+    expect(writes).toHaveLength(beforeStaleShortcut + 1);
+    await testSize(rectangle, 1 / 1.1);
   } finally {
-    await page.evaluate(() => window.releaseFixtureFrames());
+    await releaseFrames(page);
   }
   await expect.poll(rectangleExpanded).toBe(false);
-  await canvas.press('Control+Alt+Shift+Minus');
-  await expect.poll(async () => (await scene()).revision).toBe(original.revision + 3);
-  await testSize(rectangle, 1 / 1.1);
 
   await select(locked);
   const beforeLocked = writes.length;
@@ -125,6 +128,58 @@ test('keyboard resizing preserves the center, aspect ratio and confirmed post-it
   await canvas.press('Control+Alt+Shift+Equal');
   expect(writes).toHaveLength(beforeBounded);
   await testSize(rectangle, 1 / 1.1);
+});
+
+test('a resize key waits until the change of another person is shown', async ({ page, browser, baseURL }) => {
+  const rectangle = { id: randomUUID(), type: 'rect', x: -80, y: -40, w: 160, h: 80, fill: '#e15a31' };
+  const context = await browser.newContext({ baseURL });
+  try {
+    const member = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Clara Taille'), registerByApi(member, 'Denis Largeur')]);
+    const imported = await page.request.post('/api/boards/import', { data: { name: 'Taille partagée', objects: [rectangle] } });
+    expect(imported.status()).toBe(201);
+    const { board: { id } } = await imported.json();
+    expect((await page.request.put(`/api/boards/${id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await grantByApi(page, id, email, 'editor');
+    await member.goto('/');
+    const [writes, received] = [[], new Set()];
+    page.on('websocket', socket => {
+      if (!socket.url().includes('/live')) return;
+      socket.on('framesent', ({ payload }) => {
+        const { type } = JSON.parse(String(payload));
+        if (type.startsWith('op')) writes.push(type);
+      });
+      socket.on('framereceived', ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        for (const { revision } of message.type === 'ops' ? message.operations : message.type === 'op' ? [message] : []) received.add(revision);
+      });
+    });
+    await page.goto(`/?board=${id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    const canvas = page.getByTestId('board-canvas');
+    const box = await canvas.boundingBox();
+    await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
+    const widened = () => canvas.evaluate((surface, x) => {
+      const ratio = surface.width / surface.clientWidth;
+      return [...surface.getContext('2d').getImageData(Math.floor((surface.clientWidth / 2 + x) * ratio), Math.floor((surface.clientHeight / 2 - 20) * ratio), 1, 1).data];
+    }, 130);
+
+    await holdFrames(page);
+    try {
+      const revision = await writeAs(member, id, { kind: 'update', objectId: rectangle.id, patch: { w: 240 } });
+      await expect.poll(() => received.has(revision)).toBe(true);
+      await canvas.press('Control+Alt+Shift+Equal');
+      await expect(page.getByText('Attendez la synchronisation de la forme avant de la redimensionner.', { exact: true })).toBeVisible();
+      expect(writes).toEqual([]);
+    } finally {
+      await releaseFrames(page);
+    }
+    await expect.poll(widened).toEqual([225, 90, 49, 255]);
+    await canvas.press('Control+Alt+Shift+Equal');
+    await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects[0].w).toBeCloseTo(264, 4);
+  } finally {
+    await context.close();
+  }
 });
 
 test('Shift keeps free shape proportions around the opposite corner through preview, commit and undo', async ({ page }) => {
