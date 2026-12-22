@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, undoReady } from './support.mjs';
+import { grantByApi, registerByApi, slowReceipts, undoReady } from './support.mjs';
 
 test.use({ viewport: { width: 1360, height: 860 } });
 
@@ -122,6 +122,17 @@ test('a group moves by its empty space, a locked note stays where it is', async 
   await expectPlaces(page, board, [...moved(group, 80, 20), ...moved([free], 10, 10), locked]);
 });
 
+test('a group held by a locked member lets the rest of the selection go', async ({ page }) => {
+  await registerByApi(page, 'Anne Retenue');
+  const groupId = randomUUID();
+  const group = [note('Retenue', -300, -200, { groupId }), note('Verrouillée', -20, -60, { groupId, locked: true })];
+  const free = note('Libre', -300, 120);
+  const { board, canvas } = await boardWith(page, [...group, free]);
+  await choose(page, canvas, free, group[0]);
+  await pull(page, canvas, { x: -240, y: -188 }, 40, 30);
+  await expectPlaces(page, board, [...group, ...moved([free], 40, 30)]);
+});
+
 test('a line drawn across the selection keeps its own drag', async ({ page }) => {
   await registerByApi(page, 'Anne Flèche');
   const arrow = { id: randomUUID(), type: 'connector', x: -340, y: -240, w: 560, h: 440, points: [{ x: 0, y: 0 }, { x: 560, y: 440 }] };
@@ -143,7 +154,7 @@ test('an area that crosses the selection gives way to it, a small one inside kee
   await choose(page, canvas, ...notes);
   await pull(page, canvas, { x: -60, y: -10 }, 0, 24);
   await expectPlaces(page, board, [large, locked, small, ...moved(notes, 0, 24)]);
-  await pull(page, canvas, { x: -240, y: 24 }, 0, -24);
+  await pull(page, canvas, { x: -240, y: 40 }, 0, -24);
   await expectPlaces(page, board, [large, locked, small, ...notes]);
   await pull(page, canvas, { x: -20, y: 50 }, 20, 0);
   await expectPlaces(page, board, [large, locked, ...moved([small], 20, 0), ...notes]);
@@ -210,6 +221,20 @@ test('a shape that carries the selection stays in place, and a click still takes
   await expectPlaces(page, board, [...moved([carrier], -20, 0), ...moved(notes, 40, 30)]);
 });
 
+test('a table that carries the selection stays in place, and its cell opens at the first click', async ({ page }) => {
+  await registerByApi(page, 'Anne Tableau');
+  const table = { id: randomUUID(), type: 'table', x: -400, y: -260, w: 800, h: 520, text: 'monapp-table/1\n' + JSON.stringify([['', ''], ['', '']]) };
+  const notes = scattered();
+  const { board, canvas } = await boardWith(page, [table, ...notes]);
+  await choose(page, canvas, ...notes);
+  await pull(page, canvas, empty, 40, 30);
+  await expectPlaces(page, board, [table, ...moved(notes, 40, 30)]);
+  const point = await screenPoint(canvas, empty);
+  await page.mouse.click(point.x, point.y);
+  await expect(page.getByTestId('table-cell-editor')).toBeFocused();
+  await expect(several(page)).toHaveCount(0);
+});
+
 test('Alt pulls copies out of the empty space and leaves the originals', async ({ page }) => {
   await registerByApi(page, 'Anne Copie');
   const notes = scattered();
@@ -225,6 +250,40 @@ test('Alt pulls copies out of the empty space and leaves the originals', async (
   await page.keyboard.up('Alt');
   await expect.poll(async () => (await scene(page, board)).objects.map(({ text }) => text).sort()).toEqual(['Bas', 'Bas', 'Droite', 'Droite', 'Haut', 'Haut']);
   await expectPlaces(page, board, notes);
+});
+
+test('a copy asked before the server has answered waits, a plain Alt click says nothing', async ({ page }) => {
+  await registerByApi(page, 'Anne Attente');
+  const notes = scattered();
+  const receipts = await slowReceipts(page);
+  const { board, canvas } = await boardWith(page, notes);
+  const wait = page.getByText('La copie doit attendre. Réessayez dans un instant.', { exact: true });
+  await canvas.press('Control+a');
+  await expect(several(page)).toBeVisible();
+  receipts.hold();
+  await pull(page, canvas, empty, 30, 20);
+  const status = page.locator('#connection-status');
+  await expect(status).toHaveText('Synchronisation');
+  const start = await screenPoint(canvas, { x: empty.x + 30, y: empty.y + 20 });
+  await page.keyboard.down('Alt');
+  await page.mouse.click(start.x, start.y);
+  await page.mouse.move(start.x + 90, start.y + 90, { steps: 3 });
+  await page.evaluate(() => new Promise(painted => requestAnimationFrame(() => requestAnimationFrame(painted))));
+  await expect(wait).toHaveCount(0);
+  const copy = async () => {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 200, start.y + 150, { steps: 4 });
+    await page.mouse.up();
+  };
+  await copy();
+  await expect(wait).toBeVisible();
+  receipts.resume();
+  await expect(status).toHaveText('En direct');
+  await copy();
+  await page.keyboard.up('Alt');
+  await expect.poll(async () => (await scene(page, board)).objects.length).toBe(6);
+  await expectPlaces(page, board, moved(notes, 30, 20));
 });
 
 test('Alt never moves what it cannot copy, and says so', async ({ page }) => {

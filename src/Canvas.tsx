@@ -59,6 +59,7 @@ import { clearRichCanvasLayouts, drawRichCanvasText, moveRichCanvasCaret, preloa
   textBoxHeight } from './board-rich-text-canvas';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
 import { isEditableRichTextLabelType, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { isDragCopySource } from '../server/note-drag.mjs';
 import BoardRichTextLinks from './BoardRichTextLinks';
 import { BoardRichTextToolbar } from './BoardRichTextToolbar';
 import { boardRichTextLinks } from './board-rich-text-links';
@@ -2155,6 +2156,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const [textLinkPreview, setTextLinkPreview] = useState<{ link: CanvasTextLink; object: BoardObject; point: Vector } | null>(null);
   /** Appui sur l’objet déjà seul choisi : relâché sur place, il met le curseur dans le texte. */
   const caretPress = useRef<{ id: string; screen: Vector } | null>(null);
+  const refusedCopy = useRef<{ message: string; screen: Vector } | null>(null);
   const textLinkPress = useRef<{ link: CanvasTextLink; screen: Vector; at: number; object: BoardObject; chooseObject: boolean } | null>(null);
   const paintedReactions = useRef<{ camera: Viewport; observedRevision: number; targets: PaintedReaction[] } | null>(null);
   const reactionHovered = useRef(false);
@@ -4370,11 +4372,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return enclosingObjectBounds(objects, objectsById.current, 0, (object, indexed) => objectBounds(object, indexed, viewport.current.zoom));
   }
 
-  /** Dans le cadre d’une sélection, un objet n’est qu’un fond s’il est verrouillé ou l’entoure toute ; une zone, dès qu’elle en dépasse. Un trait, jamais. */
+  /** Dans le cadre d’une sélection, un objet n’est qu’un fond s’il ne peut pas bouger ou l’entoure toute ; une zone, dès qu’elle en dépasse. Un trait, jamais. */
   function selectionBackdrop(object: BoardObject) {
     const { selectedIds } = current.current;
     if (object.locked) return true;
-    if (selectedIds.includes(object.id) || object.type === 'pen' || lineObject(object)) return false;
+    if (selectedIds.includes(object.id)) return !canMove(object);
+    if (object.type === 'pen' || lineObject(object)) return false;
     const frame = selectionFrame(selectedIds.flatMap(id => objectsById.current.get(id) ?? []));
     const box = objectBounds(object, objectsById.current, viewport.current.zoom);
     const surrounds = (outer: Box, inner: Box) => contains(outer, inner) && contains(outer, { x: inner.x + inner.width, y: inner.y + inner.height });
@@ -6799,6 +6802,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     mindMapBranchPress.current = null;
     caretPress.current = null;
+    refusedCopy.current = null;
     if (pendingSuggestion.current) {
       // The dismissing click must not start another connector or place the previous tool's object.
       event.preventDefault();
@@ -7104,7 +7108,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         interaction.current = { kind: 'duplicate-objects', sources, start, end: start, ...copy };
         canvas.style.cursor = 'copy';
         requestDraw();
-      } else if (grip) current.current.onInteractionError?.('Cette sélection ne se copie pas en la glissant. Essayez Ctrl+D.');
+      } else if (grip) refusedCopy.current = { screen, message: sources.every(source => isDragCopySource(source, current.current.objectDragCopies))
+        ? 'La copie doit attendre. Réessayez dans un instant.' : 'Cette sélection ne se copie pas en la glissant. Essayez Ctrl+D.' };
       event.preventDefault();
       return;
     }
@@ -7284,6 +7289,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (textLinkPress.current && distance(textLinkPress.current.screen, screen) > linkPressTravel) textLinkPress.current = null;
     if (caretPress.current && distance(caretPress.current.screen, screen) > linkPressTravel) caretPress.current = null;
+    if (refusedCopy.current && distance(refusedCopy.current.screen, screen) > contextDragThreshold) {
+      if (event.buttons & 1) current.current.onInteractionError?.(refusedCopy.current.message);
+      refusedCopy.current = null;
+    }
     let action = interaction.current;
     if (isSecondaryGesture(action) && event.type !== 'pointerup' && !(event.buttons & 2)) {
       finishPointer(event, false);
@@ -7616,9 +7625,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (action.background) backgroundClick.current = true;
         if (action.toolbar && !action.toolbar.moved) current.current.selectionToolbarMove?.place?.();
         const still = distance(action.start, action.pointer ?? action.start) * viewport.current.zoom <= 3;
-        const table = still && !action.toolbar && action.ids.length === 1 && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey
-          ? objectsById.current.get(action.ids[0]) : undefined;
+        // Un tableau qui porte toute la sélection s’ouvre au premier clic, comme sans elle.
+        const beneath = action.clickSelection?.length === 1 && !action.ids.includes(action.clickSelection[0]) ? action.clickSelection : undefined;
+        const chosen = beneath ?? action.ids;
+        const table = still && !action.toolbar && chosen.length === 1 && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey
+          ? objectsById.current.get(chosen[0]) : undefined;
         const cell = canWriteCells(table) ? tableCellAt(table, action.start, viewport.current.zoom) : undefined;
+        if (cell && beneath) onSelection(beneath);
         if (cell) openTableCell(table!, cell);
         else if (current.current.tableCells?.selection) current.current.tableCells.change(null);
         if (cell) return;

@@ -10917,7 +10917,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         && !cursorChatPrivate.current && !diagramPresentation.current.local && !diagramPresentation.current.shared
         && !diagramPresentation.current.offerId && sync.noteDragCopies
         && sources.every((source, index) => isDragCopySource(source, sync.objectDragCopies) && workshopCreationAllowed(source.type)
-          && sync.objects.get(source.id) === source
+          && confirmedProjectedObject(sync, source)
           && sync.richTextFormats.get(source.id) === formats[index] && !sync.pendingByObject.has(source.id)
           && sync.richTextAttempt?.op.objectId !== source.id && !getSyncedCopySource(source.id) && !linkedCopyIds.has(source.id)));
     };

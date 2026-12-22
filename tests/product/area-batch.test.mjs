@@ -13,12 +13,13 @@ const change = (object, patch) => ({ id: randomUUID(), kind: 'update', objectId:
 const create = object => ({ id: randomUUID(), kind: 'create', object });
 const remove = object => ({ id: randomUUID(), kind: 'delete', objectId: object.id });
 
-async function workshop(t, objects) {
+async function workshop(t, objects, textFormats) {
   const database = await temporaryDatabase();
   const app = await startServer(database.path);
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, reader] = await Promise.all(['Inès', 'Maël'].map(name => account(app.url, name)));
-  const imported = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name: 'Zones', objects } });
+  const imported = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', headers: { 'X-MonApp-Account': owner.id },
+    body: textFormats ? { format: 'canevif-board', version: 2, name: 'Zones', scene: { objects, textFormats } } : { name: 'Zones', objects } });
   assert.equal(imported.status, 201);
   const { id } = imported.data.board;
   assert.equal((await request(app.url, `/api/boards/${id}/share`, { cookie: owner.cookie, method: 'POST',
@@ -49,7 +50,9 @@ async function workshop(t, objects) {
   }
   const organize = body => request(app.url, `/api/boards/${id}/grid-areas`, { cookie: owner.cookie, method: 'POST', body,
     headers: { 'X-MonApp-Account': owner.id } });
-  return { writer, viewer, scene, apply, refuse, organize };
+  const formats = async () => (await request(app.url, `/api/boards/${id}/native-archive`, { cookie: owner.cookie,
+    headers: { 'X-MonApp-Account': owner.id, 'X-MonApp-Native-Archive-Version': '2' } })).data.textFormats;
+  return { writer, viewer, scene, apply, refuse, organize, formats };
 }
 
 test('an area gesture only creates or removes areas and only changes a layout', () => {
@@ -147,15 +150,17 @@ test('objects inside an area keep every command and never need to leave it', { t
 test('a turned text leaves its area as it grows, and a refused change never comes back for ever', { timeout: 12_000 }, async t => {
   const zone = area('zone');
   const text = { id: 'text', type: 'text', x: 80, y: 80, w: 200, h: 40, text: 'Bonjour', fontSize: 20, rotation: 30, rotationActive: true, frameParentId: zone.id };
-  const { writer, viewer, scene } = await workshop(t, [zone, text]);
+  const textFormats = [{ objectId: text.id, format: { version: 1, label: { basis: text.text, runs: [{ start: 0, end: 3, bold: true }] } } }];
+  const { writer, viewer, scene, formats } = await workshop(t, [zone, text], textFormats);
   const single = async op => {
     writer.send({ type: 'op', op });
     await viewer.next(message => message.type === 'op' && message.op.id === op.id);
+    assert.deepEqual(await formats(), textFormats, 'the words keep their format');
     return (await scene()).get(op.objectId);
   };
   const place = { x: 80, y: 80, w: 1000, h: 200, fontSize: 100 };
   const grown = await single(change(text, { ...place, frameParentId: null }));
-  assert.deepEqual([grown.w, grown.fontSize, grown.frameParentId], [1000, 100, null]);
+  assert.deepEqual([grown.w, grown.fontSize, grown.frameParentId, grown.rotation], [1000, 100, null, 30]);
   const { x, y, w, h, fontSize } = text;
   const back = await single(change(grown, { x, y, w, h, fontSize, frameParentId: zone.id }));
   assert.deepEqual([back.w, back.fontSize, back.frameParentId, back.rotation], [200, 20, zone.id, 30]);
