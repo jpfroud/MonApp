@@ -1,0 +1,59 @@
+# Carte du code
+
+Repères pour travailler sur la [spécification 018](spec.md) sans relire les gros fichiers. Chercher les noms avec `grep -n`, puis n’ouvrir que les passages utiles.
+
+## Règles d’édition
+
+- `src/App.tsx` (17 700 lignes), `src/Canvas.tsx` (7 900), `src/app.css`, `src/model.ts`, `src/canvas.css`, `src/board-svg.ts`, `src/connection-line.ts`, `src/sticky-appearance.ts`, `src/board-visio-export.ts` et `docs/plans/current.md` sont en **CRLF**. Conserver les fins de ligne ; un diff qui touche tout le fichier est une erreur. Les autres sources sont en LF.
+- TypeScript strict, `lib` ES2022 : pas de `findLast`. `node --test` charge les `.ts`, pas les `.tsx`. Un test qui charge un `.ts` aux imports sans extension reprend le motif `registerHooks` de `tests/product/line-end.test.mjs`.
+- Textes de l’interface en français. L’utilisateur lit « zone », jamais « cadre » ; le type reste `frame` dans les données.
+
+## Outils
+
+| Besoin | Commande |
+|---|---|
+| Préparer un conteneur neuf | `scripts/agent/prepare.sh` |
+| Types, construction | `pnpm check`, `pnpm build` (sert aussi de mise à jour au serveur d’essai) |
+| Serveur d’essai | `scripts/agent/serve.sh restart` après une modification de `server/` |
+| Regarder un écran | `scripts/agent/browser.mjs` : `start`, `board`, `seed`, `shot` |
+| Suite produit | `scripts/agent/product-suite.sh` (environ 2 min) |
+| Parcours navigateur | `MONAPP_TEST_PORT=43xx pnpm exec playwright test -c scripts/agent/playwright.config.mjs tests/browser/<fichier>` |
+
+Mettre `/opt/node24/bin` en tête du `PATH`. Ne jamais lancer `playwright install` : Firefox et WebKit passent par l’image Docker Playwright. Après `seed`, attendre 500 ms avant un raccourci de vue.
+
+## Interface
+
+**Coquille** · `src/board-shell/` : `BoardToolbar`, `ToolPanel`, `BoardTitle`, `BoardMenu`, `Popover`, `PresenceBar`, `NavigationBar`, `ShapesPanel`, `TablesPanel`, `ImagesPanel`, `IconsPanel`, `DrawBar`, `PlacementPreview`. Jetons CSS : `--shell-gap`, `--shell-bar`, `--tool-size`, `--bar-shadow`, `--selection`. Ces composants affichent seulement ; `BoardEditor` garde l’état et les commandes, et `VisitorBoard` doit pouvoir les reprendre.
+
+**Barre d’objet** · `src/object-bar/` : `ObjectBar`, `BarGroup`, `BarAction`, `BarPanel`, `BarMenu`, `ChoiceList`, `useWhenReady` (une commande demandée pendant une écriture attend son tour), `TextControls`, `FontSizeControl`, `ColorControl`, `ColorPanel`, `WidthControl`, `PatternControl`, `RouteControl`, `EndControl`, `LockControl`, `ArrangeControl`, `FilterControl`, `ResizeControl`, `TypeControl`, `ShapeControl`, `TagPicker`, `AreaControls`, `ConnectorControls`.
+
+**`src/App.tsx`** · composition des barres : `stickyControls`, `textControls`, `shapeControls`, `connectorControls`, `drawingControls`, `imageControls`, `noteGroupControls`, `mixedGroupControls`, `selectionControls`, `barControls`. Menus : `contextActions`, `canvasContextActions`, `menuItem`, `menuFolder`, rendus par `src/BoardContextMenu.tsx`. Animer et panneaux : `facilitateActions`, `openWorkshop`, `openParticipants`, `toggleToolPanel`, `moreToolGroups`. Écritures : `enqueueOperations`, `atomicBatchMessage`, `dispatchPending`, `invertOperation`, `HistoryEntry`. Drapeaux du serveur : `SyncState` et la lecture du message `snapshot`.
+
+**`src/Canvas.tsx`** · `onPointerDown`, `onPointerMove`, `finishPointer`, `hitTest`, `areaAt`, `mappedObjects`, `prepareMove`, `prepareFrameMove`, `moveSelection`, `dropFrameSelection`, `dropFrameObject`, `resizedGeometry`, `positionSelectionToolbar`, `drawScene`. La saisie reste un `<textarea>` invisible (`canvas-text-editor`) ; le curseur et la sélection sont peints par `paintTextCaret`.
+
+**Modules utiles** · `src/frame-layout.ts` (zones), `src/selection-marks.ts` (poignées, points de connexion, cadenas), `src/line-end.ts`, `src/connector-route.ts`, `src/canvas-object-style.ts` (`orderObjects`, valeurs par défaut), `src/board-rich-text-canvas.ts`, `src/text-resize.ts`, `src/color-grid.ts`, `src/shape-options.ts`, `src/workshop-sections.ts`, `src/use-compact-board.ts`.
+
+## Serveur
+
+- **Schéma figé.** `server/store.mjs` compare le schéma SQLite exact : une table, une colonne ou un index de plus bloque la bascule. Les données nouvelles vont dans des champs JSON existants que l’image `856a63a` sait relire. Tout autre choix passe par un contrat optionnel (`docs/operations/rolling.md`) et une validation humaine.
+- **Un comportement nouveau se négocie** par un drapeau du message `snapshot` (`server/live.mjs`), lu dans `src/App.tsx`. Présents : `connectorDropLines`, `lineEndRelease`, `areaBatches`. Sans drapeau, l’interface garde l’ancien comportement ou masque la commande.
+- **Zones** : `server/area-batch.mjs`, `server/frame-hierarchy.mjs` (600 objets, 12 niveaux), `applyAreaBatch`, `areaAround`, `areaHolds`, `managedByGrid`, `followVisitorArea` dans `server/store.mjs`.
+- **Modification simple** d’une ligne : `fromId` et `toId` acceptent `null` pour détacher. Les points 3 et 4 de `points` portent les côtés de départ et d’arrivée, `(0,0)` pour automatique.
+- **`frameParentId`** ne change qu’avec `expectedFrameLayout`. Un lot atomique ordinaire tient 200 opérations, un lot de zone 600.
+- **Texte enrichi** : l’opération `op-rich-text` ne porte que `text`. **Lots de post-it** : une seule famille de réglage par lot.
+- **Verrou d’animation** : contrat `sqlite-v2`, limité aux post-it, textes et ellipses posés sur le tableau. Les rectangles demandent la migration facultative `sqlite-v3`, désactivée.
+- **Animation** : `server/workshop.mjs` (minuteur, propriétaire seulement), `server/activities.mjs` (sondages et activités), `server/private-workshop.mjs` (manche privée : 200 notes, 20 par auteur, 1 000 caractères).
+- **Visiteurs** : `server/visitor-links.mjs`, `server/visitor-note-history.mjs`, `server/visitor-note-operations.mjs`, côté navigateur `src/VisitorBoard.tsx` et `src/use-visitor-notes.ts`.
+
+## Décisions en vigueur
+
+- Clic sur un outil : ouvre son panneau sans quitter la sélection. Placer un objet ferme le panneau et lance la saisie. `N` et `T` arment l’outil et montrent le même panneau.
+- Un seul volet flottant à droite, jamais ouvert tout seul, sans rétrécir le canevas.
+- Post-it par défaut : carré jaune 160 × 160. La dernière taille créée est gardée, ainsi que la couleur et la forme des notes voisines : demande du propriétaire.
+- Pas de poignée de rotation à la souris ; elle n’apparaît qu’au toucher.
+- La même barre d’objet reste en place pendant la saisie. Les choix de verrou s’appliquent tout de suite.
+- Un lien `#object=<id>` centre et sélectionne sans ouvrir les propriétés.
+
+## Limites pendant une bascule
+
+L’image `856a63a` refuse de modifier un objet pivoté rangé dans une zone, et de déplacer ou remplir une zone de plus de 200 objets. Elle peut refuser à un visiteur un post-it rectangulaire au nouveau rapport 5/3. À reporter dans le guide de la préversion.

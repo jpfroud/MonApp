@@ -1,4 +1,16 @@
 # Plan actif et passage de relais
+## 22 décembre 2026 · Zones côté serveur, et travail réparti en sous-sessions
+
+**Reprise.** Suivre la [méthode des sous-sessions](../engineering/cloud-sessions.md) : une session parente légère lance une sous-session par lot du [tableau des lots](../../specs/018-experience-mural/tasks.md). Chaque lot a sa fiche ; la [référence Mural](../../specs/018-experience-mural/reference-mural.md) et la [carte du code](../../specs/018-experience-mural/carte-du-code.md) évitent de tout relire. `scripts/agent/prepare.sh` prépare un conteneur neuf.
+
+**Fait (`02d875b`).** Le serveur range, déplace et vide une zone en un seul lot atomique. Les objets d’une zone libre gardent toutes leurs commandes et la limite passe de 200 à 600 objets. Une note sortie d’une zone par un invité quitte cette zone. Aucun changement de schéma SQLite. **Rien de visible encore** : le navigateur ne s’en sert pas, c’est l’objet du lot 01.
+
+**Vérifications.** Suite produit complète : 1 930 tests, 1 872 réussis, 58 ignorés, aucun échec. TypeScript et construction. Mesure locale sur 599 objets : 99 ms pour les ranger, 66 ms pour les déplacer. Parcours navigateur non rejoués depuis la refonte (lot 02). CI hébergée non lancée : la PR nº 5 est en conflit avec sa base sur deux documents (lot 04).
+
+**Bascule.** L’image `856a63a` refuse de modifier un objet pivoté rangé dans une zone, et de déplacer ou remplir une zone de plus de 200 objets.
+
+**Mural.** L’accès direct au service est écarté : ses conditions d’utilisation (article 2.5) interdisent de s’en servir pour construire un produit concurrent. La référence reste la documentation publique.
+
 ## 22 décembre 2026 · Barres d’objet, menus et liaisons recalés sur Mural
 
 Deuxième tranche de la [spécification 018](../../specs/018-experience-mural/spec.md), toujours sans changement de schéma SQLite et non publiée en préversion.

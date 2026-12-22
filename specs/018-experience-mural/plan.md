@@ -27,6 +27,8 @@ BoardEditor (état, commandes, synchronisation)
 7. **Compatibilité** : une capacité annoncée par l’interface (`?voting=1`, comme `?timerPause=1`) évite qu’un onglet resté ouvert sur l’ancienne interface reçoive une activité inconnue. Une route absente répond 404 et l’interface masque la commande.
 8. **Marges de cadrage** : `fit()` et `focusFrame()` calculent aujourd’hui un centrage symétrique. Ils reçoivent l’espace réellement libre entre les barres flottantes, pour que « Tout afficher », la recherche et le plan ne cachent rien sous une barre.
 9. **Préférences locales retirées** : `canvas-dock-placement` et `canvas-startup-panel` ne sont plus lues. Les clés restantes dans un navigateur sont sans effet.
+10. **Liaisons** : les côtés de départ et d’arrivée occupent les points 3 et 4 de `points`, ignorés par l’image précédente. Déplacer ou détacher un bout est une mise à jour ordinaire. Drapeaux `connectorDropLines` et `lineEndRelease`.
+11. **Zones** : un geste sur une zone est un seul lot atomique `op-batch-area`, annoncé par `areaBatches`. Une zone libre et son contenu réunissent jusqu’à 600 objets, qui gardent toutes leurs commandes. Seules les zones en grille restreignent leurs notes.
 
 ## Risques
 

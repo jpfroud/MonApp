@@ -1,0 +1,132 @@
+# Référence Mural
+
+Ce que Mural propose, relevé dans sa documentation publique le 22 décembre 2026. C’est l’étalon de la [spécification 018](spec.md) : un geste, un menu ou un emplacement trop différent est un défaut.
+
+## Sources et limites
+
+- Documentation publique seulement : `https://support.mural.co/s/article/<nom>`. Relire les pages citées au début d’un lot, elles changent.
+- **Ne pas se connecter à Mural pour ce travail**, ni avec un compte, ni par un lien visiteur. L’article 2.5 des [conditions d’utilisation](https://www.mural.co/terms/terms-of-service) défend d’accéder au service pour construire un produit concurrent.
+- Ne reprendre ni image, ni icône, ni texte de Mural. Canevif garde son identité : barre d’outils graphite, marque sarcelle, un seul bleu pour l’outil actif et la sélection.
+
+## 1. Coquille du tableau
+
+Tout flotte sur un canevas presque blanc à points.
+
+- **En haut à gauche**, une barre blanche : retour à l’accueil · nom du mural (clic pour renommer) et chevron du menu · classification · annuler · rétablir · éclair « Actions » (Ctrl+/).
+- **Menu du titre** : Rechercher (Ctrl+F) | Créer, Dupliquer | Favoris, Télécharger (Ctrl+E) | Publier comme modèle, Envoyer vers un écran | Informations ›, Options ›, Navigation › (automatique par défaut, souris, pavé tactile, « cliquer et glisser pour déplacer ») | Journal d’activité, Versions | Supprimer.
+- **En haut à droite** : Facilitate (icône et libellé) | Plan, Présenter, Commentaires, Personnes | bouton Partager | Aide | avatar.
+- **À gauche**, barre d’outils sombre en deux blocs arrondis, centrée verticalement : sélection, main | modèles, post-it, texte, formes, icônes, images, cartes mentales, tableaux et zones, dessin, bibliothèque, importer. « … » seulement si la hauteur manque. Outil actif : carré bleu arrondi. Bulles sombres à droite.
+- **En bas au centre** : réactions, avatars (étoile pour l’animation), inviter. **En bas à droite** : tout afficher · carte, −, zoom %, +, mode concentration.
+- **Mode concentration** : les barres du haut et la présence disparaissent ; le logo, la barre d’outils et le bouton du mode restent.
+
+Pages : `introduction-to-the-canvas-and-navigation`, `introduction-to-objects`, `navigate-your-mural-and-canvas`.
+
+## 2. Panneaux d’outils
+
+Un clic ouvre un panneau blanc à côté de la barre, avec titre, courte description et ✕. On clique ou on glisse une tuile sur le canevas.
+
+- **Post-it** : onglets carré, rectangle, rond ; grille de couleurs. Un double-clic sur le canevas crée une note qui reprend la couleur et la forme des notes voisines.
+- **Texte** : titre, paragraphe (largeur fixe, hauteur selon le contenu), commentaire.
+- **Formes** : recherche, sections repliables (connecteurs, formes, organigramme, bulles, icônes de nuage), réglage « points de connexion » en bas.
+- **Icônes** : recherche et grille. **Images** : recherche, onglets, dépôt et collage.
+- **Tableaux et zones** : tableau, zone libre, zone en grille. Le titre d’une zone se tape tout de suite.
+- **Bibliothèque de contenu** : recherche, vignettes ; on y enregistre par clic droit › Ajouter à.
+
+Pages : `add-a-sticky-note`, `add-text-to-your-canvas`, `working-with-shapes`, `add-icons`, `add-images-to-your-mural`, `add-a-table`, `create-a-new-area`, `create-and-reuse-content-with-the-content-library`.
+
+## 3. Barre d’objet
+
+Une ligne blanche au-dessus de la sélection, la même pendant la saisie. Bouton ouvert ou actif : carré noir, icône blanche. Les réglages s’ouvrent juste dessous.
+
+- **Post-it** : déplacer · verrou ▾ · − Auto + (8 à 256, valeur saisissable) · format · gras · lien · alignement · bordure · couleur · étiquettes · réaction · changer de type · taille.
+- **Texte** : déplacer · verrou · − 60 + · format · gras · lien · couleur · alignement · fond · changer de type.
+- **Zone** : déplacer · verrou · − 36 + (titre) · fond · couleur du contour · épaisseur · trait plein ou tirets · afficher le titre · disposition libre ou grille.
+- **Tableau** : couleur et épaisseur des bordures, fond (tableau, ligne, colonne ou cellules), texte. Un clic sur la bordure choisit le tableau, un clic dans une cellule y écrit. Maj étend le choix de cellules. Fusionner, défusionner, ajouter un post-it dans une cellule.
+- **Image** : recadrer, légende, lien. La légende s’édite aussi par clic droit.
+- **Nœud de carte mentale** : disposition horizontale ou verticale.
+- **Plusieurs objets** : déplacer · verrou · filtrer par type · ranger ▾ (ligne, colonne, grille, par type) · aligner ▾ · A− · A+ · format · alignement · bordure · couleur · étiquettes · changer de type · taille.
+- **Verrouillé** : le cadenas seul, et un cadenas en bas à droite de l’objet. Deux niveaux : animateurs seulement (Ctrl+Maj+S), tout membre (Ctrl+Maj+L).
+- **Palette** : 8 colonnes, transparent, gris, pastels, moyens, foncés ; « Vos couleurs » avec + (nom, HEX, carré, teinte, opacité), clic droit pour modifier ou supprimer.
+- **Étiquettes** : icône, texte de 25 caractères, couleur ; 20 par post-it, 200 par mural.
+
+Pages : `customize-sticky-notes`, `organize-sticky-notes-with-tags`, `react-to-a-sticky-note`, `customize-an-area`, `change-an-area-s-layout`, `add-content-to-your-table`, `format-table-design`, `merge-and-unmerge-table-cells`, `add-edit-or-hide-image-captions`, `crop-an-image`, `switch-object-type`, `arrange-align-and-distribute-content`, `choose-custom-colors`, `lock-and-unlock-objects`.
+
+## 4. Menus contextuels
+
+- **Objet** : Informations › (auteur, dernier éditeur, activité) · Copier le lien | Ajouter du contenu › (commentaire, bouton lien) | Organiser › · Verrouiller › · Modifier le texte · Passer au croquis | Dupliquer (Ctrl+D) · Copier › | Télécharger (Ctrl+E) · Ajouter à › | Supprimer.
+- **Canevas** : post-it, titre, commentaire, zone, coller, télécharger, afficher la grille, aligner sur la grille.
+- **Bouton lien** : pastille en bas à droite de l’objet. **Croquis** : la vue zoome sur la note, un clic dehors termine.
+
+Pages : `link-an-object`, `hyperlink-text`, `draw-on-a-sticky-note`, `moving-objects-backward-or-forward`.
+
+## 5. Sélection et liaisons
+
+- Contour bleu, poignées carrées aux coins (et sur les côtés pour un texte), quatre points de connexion ronds à 14 px. Aucune poignée de rotation : on survole un coin. Contour pointillé autour de plusieurs objets.
+- Ligne sélectionnée : un rond bleu plein à chaque bout, sans cadre. Glisser vers un point accroche la ligne. `C` maintenu trace une liaison ; lâchée dans le vide, elle propose un objet relié.
+
+## 6. Zones
+
+- Une zone prend les objets **entièrement à l’intérieur** : déposés un par un ou en groupe, présents quand on la crée, la déplace ou l’agrandit, ou ajoutés par clic droit. Un objet sorti de la zone la quitte. Déplacer une zone emporte son contenu et les zones imbriquées.
+- Pendant le geste, la zone de destination prend un contour bleu et les objets qui seront pris se teintent en bleu ; ceux qui dépassent encore ne changent pas. La barre d’objet s’estompe.
+- Titre en haut à gauche, à l’intérieur, en gras. Un clic dans le vide de la zone la sélectionne. On la redimensionne par les coins ou les bords.
+- **Supprimer** ouvre une petite fenêtre : la zone seule (à gauche), annuler, la zone et son contenu (rouge, à droite).
+- Passer de libre à grille range les objets ; de grille à libre, ils gardent leur place.
+
+Pages : `about-areas`, `add-objects-into-an-area`, `delete-an-area`, `customize-an-area`.
+
+## 7. Texte, carte mentale, dessin
+
+- **Texte** : les coins changent la taille du texte et du cadre, les côtés la largeur seule. Listes `* `, `- `, `1. ` avec Tab sur trois niveaux. Collage Markdown.
+- **Post-it** : double-clic pour écrire, Tab enchaîne une note du même style.
+- **Carte mentale** : Tab crée un enfant, Entrée un voisin, + autour du nœud ; glisser pour rattacher ; replier ; supprimer un nœud supprime sa branche.
+- **Dessin** (D) : les barres laissent place à une barre en haut au centre : annuler, rétablir | stylo, marqueur, surligneur | gomme | épaisseur, couleur, réglages | « Terminer ».
+
+## 8. Gestes et raccourcis
+
+Glisser dans le vide trace une sélection ; Espace ou la main déplace la vue. Molette : zoom à la souris, déplacement au pavé tactile, détection automatique.
+
+Ctrl+Z et Ctrl+Maj+Z · Ctrl+C, X, V, D · Ctrl+] et Ctrl+[ · Alt+glisser duplique · Alt+Maj+glisser duplique la zone seule · Ctrl+A, Ctrl+Maj+A avec les verrouillés · Ctrl+G, Ctrl+Maj+G · Maj ou Ctrl+clic ajoute · Maj+glisser trace une sélection · flèches, Maj+flèches · Alt+1 tout, Alt+2 sélection, Ctrl+Alt+0 100 % · Z+glisser zoome · Ctrl pendant un geste coupe les repères · Ctrl+Alt+N, M, X post-it · Ctrl+Alt+H, T titre, texte · Ctrl+Alt+R, O formes · Ctrl+Alt+L, C lignes · H laser · Ctrl+F · Ctrl+/ · ? raccourcis · Ctrl+Entrée menu contextuel.
+
+Pages : `keyboard-shortcuts`, `override-auto-alignment-lines`, `pop-out-mural-objects`.
+
+## 9. Animation
+
+**Menu Facilitate** : Minuteur · Mode privé · Vote › · Verrouillage › · Pointeur laser (H) · Barre personnalisée.
+
+- **Minuteur** : durée − +, son et essai, démarrer. Le compte à rebours est visible de tous ; un clic permet d’ajouter du temps, changer le son, mettre en pause, arrêter. À la fin, « temps écoulé » en rouge.
+- **Vote** : lancé par l’animation. Nom, nombre de votes, qui peut clore, types d’objets, tout le canevas ou une sélection. Les autres voient une invitation, puis cliquent un objet pour voter et Maj+clic pour retirer. Barre noire : session, votes restants, qui vote encore, clore. Bulle de compte au coin haut droit. Résultats en plein écran : sessions à gauche, objets classés avec votes et votants uniques, export CSV (rang, votes, votants, texte, type). Un visiteur vote sans pouvoir lancer. Le vote est anonyme.
+- **Mode privé** : chacun écrit sur le canevas sans voir le contenu des autres, dont on ne montre que le contour. Choix de révéler les auteurs à la fin (non par défaut). Barre noire permanente, confirmation avant de révéler. Pas d’étiquettes pendant ce mode.
+- **Verrouillage** : « Verrouiller des objets » : tous ou par type, et qui peut déverrouiller ; « Déverrouiller » avec le même choix.
+- **Barre personnalisée** : un interrupteur et une case par outil visible des participants.
+
+Pages : `introduction-to-facilitation`, `facilitation-superpowers`, `use-the-timer-to-time-box-activities`, `voting-sessions`, `private-mode`, `facilitator-lock-your-content`, `custom-toolbar`, `highlight-content-with-the-laser-pointer`.
+
+## 10. Personnes, commentaires, recherche, plan
+
+Volets blancs flottants à droite, un seul à la fois.
+
+- **Personnes** : en ligne et hors ligne ; un clic montre la fiche et le rôle (voir, modifier, animer). Depuis un avatar : suivre. Le sien : être suivi, rassembler, réactions, curseurs. Bandeau « n personnes vous suivent » avec reprendre et libérer ; « vous suivez X » avec arrêter, et cadre de couleur autour du canevas.
+- **Commentaires** : onglets ouverts et résolus, flèches précédent et suivant.
+- **Rechercher** : nombre de résultats, ‹ ›, remplacer, filtres par type, couleur, étiquette, dernier éditeur ; les autres objets s’estompent.
+- **Plan de présentation** : cartes numérotées avec consignes, œil pour masquer, ⋮, sous-étapes, bouton Présenter en bas. **Barre de présentation** : ‹ 1/5 ›, laser, minuteur, confettis, replier, plan, terminer.
+
+Pages : `follow-collaborators`, `summon-collaborators-in-a-mural`, `hide-cursors-on-the-canvas`, `comment-and-tag-collaborators`, `find-content-in-a-mural`, `about-mural-outlines`, `presentation-mode`.
+
+## 11. Partage et informations
+
+Fenêtre « Partager » : inviter par adresse avec un rôle · qui a accès · « toute autre personne avec le lien » (aucun accès, modifier, voir) · réglages avancés (mot de passe, expiration) · copier le lien. Pages : `share-a-link-to-your-mural`, `invite-a-visitor-to-your-mural`, `password-protect-visitor-links`, `visitor-link-expiration`, `version-history`, `use-the-activity-log-and-recover-content`.
+
+## 12. Accueil
+
+- **Barre du haut** : logo, recherche centrale, aide, notifications, avatar. **À gauche** : « Nouveau mural » ▾ ; Accueil, Récents, Favoris, Modèles ; espace de travail ; Murals, Salons.
+- **Centre** : « Ouverts récemment », tuiles (aperçu, titre, ⋮, avatar, « modifié il y a… », espace). Menu ⋮ : favoris, partager, informations, dupliquer, déplacer, archiver, renommer, supprimer ou quitter.
+- **Salons** : nouveau salon, tuiles, filtres tous, favoris, ouverts, privés. **Création** : nom et emplacement.
+
+Pages : `introduction-to-the-mural-dashboard`, `create-a-mural`, `search-for-murals-rooms-and-templates`, `star-a-mural-template-or-room`, `move-a-mural`, `archive-or-unarchive-a-mural`.
+
+## 13. Visiteur et mobile
+
+- **Visiteur** : nom et avatar d’animal, sans compte. Même coquille ; ni animation, ni bibliothèque de l’espace.
+- **Téléphone** : barre du bas avec post-it (ajoute, zoome, ouvre le clavier), dessin, photo, réactions ; avatars pour suivre. Pour voter : toucher ajoute, appui long retire.
+
+Pages : `accessing-a-mural-as-a-visitor`, `what-is-a-visitor-in-mural`, `using-mural-on-a-mobile-device`, `using-mural-on-an-interactive-display`.

@@ -1,5 +1,24 @@
 # Tâches · 018 Expérience du tableau au plus près de Mural
 
+## Lots
+
+Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur : le code de T01 à T13 est écrit, ses parcours restent à rejouer (lot 02).
+
+| Lot | Tâches | Après | État |
+|---|---|---|---|
+| [01 Zones](lots/01-zones.md) | T25 | | serveur livré, navigateur à écrire |
+| [02 Parcours navigateur](lots/02-parcours-navigateur.md) | T27, T01 à T13 | | à faire, en parallèle du 01 |
+| [03 Objets](lots/03-objets.md) | T26 | 01 | à faire |
+| [04 Préversion](lots/04-preversion.md) | T24 | 01, 02, 03 | à faire |
+| [05 Animation](lots/05-animation.md) | T14 | 01 | à faire |
+| [06 Vote](lots/06-vote.md) | T15 | 05 | à faire |
+| [07 Mode privé](lots/07-mode-prive.md) | T16 | 06 | à faire |
+| [08 Personnes, commentaires, recherche](lots/08-personnes-commentaires-recherche.md) | T17, T18 | 03 | à faire |
+| [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | à faire |
+| [10 Accueil](lots/10-accueil.md) | T20 | | à faire, en parallèle d’un lot du tableau |
+| [11 Visiteur](lots/11-visiteur.md) | T21 | 01, 03 | à faire |
+| [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | à faire, puis arrêt pour la recette du propriétaire |
+
 ## Tranche 1 · Coquille et gestes
 
 - [ ] T01 Barre du titre : accueil, renommage sur place, menu du tableau, classification, annuler, rétablir, Actions
@@ -18,6 +37,8 @@
 - [ ] T11 Barre d’objet par famille, une ligne, sous-panneaux
 - [ ] T12 Sélection multiple : filtre, ranger, aligner, réglages communs
 - [ ] T13 Menus contextuels courts avec sous-menus
+- [ ] T25 Zones : prendre, emporter, montrer, supprimer avec ou sans contenu
+- [ ] T26 Tableaux saisis en place, légendes d’image, étiquettes, bascule libre ou grille
 
 ## Tranche 3 · Collaboration
 
@@ -35,6 +56,7 @@
 
 ## Clôture
 
+- [ ] T27 Parcours navigateur adaptés à la nouvelle interface
 - [ ] T22 Suites produit et navigateurs, accessibilité, trois moteurs
 - [ ] T23 Revue indépendante et revue de sécurité
 - [ ] T24 Documentation, préversion et guide OpenShift
