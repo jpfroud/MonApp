@@ -117,7 +117,7 @@ test('paragraph sides keep the font and a corner scales the rich preview with ex
   await expect.poll(archive).toMatchObject({ objects: [larger], textFormats, revision: before.revision + 5 });
 });
 
-test('rotated heading preserves its opposite grip, cancels and stops on loss of edit access', async ({ page, browser, baseURL }) => {
+test('rotated heading keeps the corner its text starts from, cancels and stops on loss of edit access', async ({ page, browser, baseURL }) => {
   const { object, textFormats, archive, surface, board, url } = await setup(page, { title: true });
   await page.getByTestId('board-canvas').press('Shift+F10');
   await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Rotation du texte');
@@ -274,7 +274,49 @@ test('a delayed receipt blocks the next text gesture until the server confirms t
   expect(writes[1].expectedFrameLayout.textResize.w).toBeCloseTo(300, 0);
 });
 
-test('a size asked from the bar during a delayed receipt waits for its turn and undoes separately', async ({ page }) => {
+const barSize = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })
+  .getByRole('spinbutton', { name: 'Taille du texte', exact: true });
+for (const [way, size, ask] of [
+  ['bar button', 24, page => button(page, 'Augmenter la taille du texte').click()],
+  ['bar field', 30, async page => { await barSize(page).fill('30'); await barSize(page).press('Enter'); }],
+]) {
+  test(`a size asked from the ${way} during a delayed receipt waits for its turn and undoes separately`, async ({ page }) => {
+    const writes = [];
+    let release;
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      const server = socket.connectToServer();
+      socket.onMessage(wire => {
+        const message = JSON.parse(String(wire));
+        if (message.type === 'op' && message.op.kind === 'update') writes.push(message.op);
+        server.send(wire);
+      });
+      server.onMessage(wire => {
+        const message = JSON.parse(String(wire));
+        if (!release && writes.length && message.op?.id === writes[0].id) release = () => socket.send(wire);
+        else socket.send(wire);
+      });
+    });
+    const { archive } = await setup(page);
+    const screen = await project(page);
+    await page.mouse.move(...screen(120, 0));
+    await page.mouse.down();
+    await page.mouse.move(...screen(180, 0), { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(() => Boolean(release)).toBe(true);
+    const wider = (await archive()).objects[0];
+    await ask(page);
+    const sent = await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))).then(() => writes.length);
+    expect(sent).toBe(1);
+    release();
+    await expect.poll(async () => (await archive()).objects[0].fontSize).toBe(size);
+    expect(writes.filter(({ patch }) => patch.fontSize !== undefined).map(({ patch }) => patch.fontSize)).toEqual([size]);
+    await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await archive()).objects[0]).toEqual(wider);
+  });
+}
+
+test('a size asked from the bar is dropped aloud when the earlier receipt never comes', async ({ page }) => {
   const writes = [];
   let release;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
@@ -297,15 +339,21 @@ test('a size asked from the bar during a delayed receipt waits for its turn and 
   await page.mouse.move(...screen(180, 0), { steps: 4 });
   await page.mouse.up();
   await expect.poll(() => Boolean(release)).toBe(true);
-  const wider = (await archive()).objects[0];
+  const dropped = page.getByText('Commande non appliquée : l’enregistrement précédent n’est pas terminé. Réessayez ensuite.', { exact: true });
+  await page.clock.install();
   await button(page, 'Augmenter la taille du texte').click();
-  const sent = await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))).then(() => writes.length);
-  expect(sent).toBe(1);
+  await page.clock.runFor(7000);
+  await expect(dropped).toHaveCount(0);
+  await page.clock.runFor(1500);
+  await expect(dropped).toBeVisible();
   release();
-  await expect.poll(async () => (await archive()).objects[0].fontSize).toBe(24);
   await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
-  await button(page, 'Annuler (Ctrl+Z)').click();
-  await expect.poll(async () => (await archive()).objects[0]).toEqual(wider);
+  await page.clock.runFor(1000);
+  expect(writes).toHaveLength(1);
+  expect((await archive()).objects[0].fontSize).toBeUndefined();
+  // La commande suivante passe normalement.
+  await button(page, 'Augmenter la taille du texte').click();
+  await expect.poll(async () => (await archive()).objects[0].fontSize).toBe(24);
 });
 
 test('undoing a manual font size preserves the earlier width history and implicit size', async ({ page }) => {
@@ -337,7 +385,7 @@ test('undoing a manual font size preserves the earlier width history and implici
   // La hauteur suit la nouvelle taille : deux écritures, reprises par un seul « Annuler ».
   await expect.poll(async () => (await archive()).revision).toBe(before.revision + 3);
   const [larger] = (await archive()).objects;
-  expect(larger).toEqual({ ...wider, fontSize: 30, h: larger.h });
+  expect(larger).toEqual({ ...wider, fontSize: 30, h: 45 });
   expect(larger.h).toBeGreaterThan(wider.h);
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(async () => (await archive()).revision).toBe(before.revision + 5);

@@ -130,7 +130,23 @@ test('a narrow tactile branch keeps the color and style controls reachable', asy
     await color.tap();
     const palette = toolbar.getByRole('group', { name: 'Couleur de la liaison de carte mentale', exact: true });
     await button(palette, 'Appliquer la couleur Menthe').tap();
-    await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(object => object.id === child.id).mindMapBranchStyle?.stroke).toBe('#bde9e1');
+    const style = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(object => object.id === child.id).mindMapBranchStyle;
+    await expect.poll(async () => (await style())?.stroke).toBe('#bde9e1');
+    // Les autres réglages de la liaison s’ouvrent au doigt, chacun entier dans l’écran.
+    for (const [name, choice, field, value] of [['Style du trait', 'Tirets', 'linePattern', 'dashed'], ['Épaisseur du trait', '4 px', 'strokeWidth', 4],
+      ['Arrivée du trait', 'Flèche', 'lineEndArrow', 'arrow']]) {
+      const setting = button(toolbar, name);
+      await setting.scrollIntoViewIfNeeded();
+      await setting.tap();
+      const choices = toolbar.getByRole('menu', { name, exact: true });
+      const box = await choices.boundingBox();
+      expect(box.x, name).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, name).toBeLessThanOrEqual(390);
+      expect(box.y, name).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height, name).toBeLessThanOrEqual(844);
+      await choices.getByRole('menuitemradio', { name: choice, exact: true }).tap();
+      await expect.poll(async () => (await style())?.[field], name).toBe(value);
+    }
   } finally { await context.close(); await app.close(); }
 });
 

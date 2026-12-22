@@ -79,13 +79,16 @@ function distance(view, { x, y, w, h }) {
   return view ? Math.hypot(view.x - x - w / 2, view.y - y - h / 2) * view.zoom : Infinity;
 }
 
-/** Le canevas occupe toute la fenêtre : `right` est le bord qu’un volet laisse libre. */
-function fitsInCanvas(view, target, canvas, right) {
+/** Une zone cadrée arrive au centre de la surface libre, à moins de 300 px de celui de la fenêtre ; les autres vues restent bien plus loin. */
+const isFramed = (view, target) => distance(view, target) < 300;
+
+/** Le canevas passe sous les barres : seule la surface qu’elles et le volet laissent libre, `free`, montre la cible. */
+function fitsInCanvas(view, target, free) {
   if (!view || view.zoom <= 1) return false;
-  const left = canvas.width / 2 + (target.x - view.x) * view.zoom;
-  const top = canvas.height / 2 + (target.y - view.y) * view.zoom;
-  return left >= 16 && top >= 16 && left + target.w * view.zoom <= right - 16
-    && top + target.h * view.zoom <= canvas.height - 16;
+  const left = free.width / 2 + (target.x - view.x) * view.zoom;
+  const top = free.height / 2 + (target.y - view.y) * view.zoom;
+  return left >= free.left + 16 && top >= free.top + 16 && left + target.w * view.zoom <= free.right - 16
+    && top + target.h * view.zoom <= free.bottom - 16;
 }
 
 const clipboard = (control, type) => control.evaluate((target, action) => {
@@ -121,9 +124,9 @@ test('enchaîner deux cadrages dans le volet garde les tuiles, le focus et la sc
   const plan = await open(page, board.url);
   await expect(page.getByRole('dialog', { name: 'Plan de présentation', exact: true })).toHaveCount(0);
   const canvas = page.getByTestId('board-canvas');
-  const surface = await canvas.boundingBox();
-  const free = (await plan.boundingBox()).x - surface.x;
-  expect(free).toBeGreaterThan(surface.width / 2);
+  const free = await freeAreaCenter(page);
+  expect(free.right).toBeGreaterThan(free.width / 2);
+  expect(free.right).toBeLessThanOrEqual((await plan.boundingBox()).x - (await canvas.boundingBox()).x);
 
   const tiles = button(plan, 'Tuiles');
   await tiles.press('Enter');
@@ -131,7 +134,8 @@ test('enchaîner deux cadrages dans le volet garde les tuiles, le focus et la sc
   const second = button(plan, 'Cadrer ' + board.note.text);
   for (const [step, target] of [[first, board.area], [second, board.note]]) {
     await step.press('Enter');
-    await expect.poll(() => fitsInCanvas(views.at(-1), target, surface, free)).toBe(true);
+    await expect.poll(() => fitsInCanvas(views.at(-1), target, free)).toBe(true);
+    expect(isFramed(views.at(-1), target)).toBe(true);
     await expect(step).toBeFocused();
     await expect(step).toHaveAttribute('aria-current', 'true');
     await expect(tiles).toHaveAttribute('aria-pressed', 'true');
@@ -227,7 +231,7 @@ test('un zoom récent prime sur un cadrage du plan en cours de vérification', a
     await expect.poll(() => views.at(-1)?.zoom).toBeGreaterThan(board.start.zoom);
     release.resolve();
     await expect(step).toBeEnabled();
-    expect(views.some(view => distance(view, board.area) < 32)).toBe(false);
+    expect(views.some(view => isFramed(view, board.area))).toBe(false);
     await expect(plan).toBeVisible();
   } finally { release.resolve(); }
 });
@@ -353,7 +357,7 @@ for (const reason of ['repère retiré', 'génération différente']) {
     await page.goto(removed ? board.address : board.wrong);
     await expect(page.getByText(unavailable, { exact: true })).toBeVisible();
     await expect.poll(() => views.at(-1)).toMatchObject(board.start);
-    expect(views.some(view => distance(view, board.area) < 32)).toBe(false);
+    expect(views.some(view => isFramed(view, board.area))).toBe(false);
   });
 }
 
@@ -384,7 +388,7 @@ test('une lecture en retard ne remplace pas le cadrage demandé entre-temps par 
     await page.unrouteAll({ behavior: 'wait' });
     await expect.poll(() => settled).toBe(true);
     await expect.poll(() => distance(views.at(-1), board.note)).toBeLessThan(32);
-    expect(views.some(view => distance(view, board.area) < 32)).toBe(false);
+    expect(views.some(view => isFramed(view, board.area))).toBe(false);
     await expect(text).toHaveValue(board.note.text);
     await expect(page.getByText(unavailable)).toHaveCount(0);
   } finally { release.resolve(); }
@@ -443,6 +447,6 @@ test('un ancien lien ne zone pas la même zone restaurée puis épinglée à nou
     await page.goto(board.address);
     await expect(page.getByText(unavailable, { exact: true })).toBeVisible();
     await expect.poll(() => views.at(-1)).toMatchObject(board.start);
-    expect(views.some(view => distance(view, area) < 32)).toBe(false);
+    expect(views.some(view => isFramed(view, area))).toBe(false);
   } finally { await writer.close(); }
 });

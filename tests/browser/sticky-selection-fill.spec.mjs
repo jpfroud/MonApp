@@ -158,25 +158,36 @@ test('one palette changes compatible notes together and restores their exact mix
   await expect.poll(() => heldOperations).toBe(2);
   await expect(hexField).toHaveCount(0);
   await expect(colors).toBeFocused();
+  // Une couleur demandée pendant l’envoi attend sa réception : rien ne part avant.
+  await colors.press('Enter');
+  await button(palette, 'Appliquer la couleur Menthe').press('Enter');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(writes).toHaveLength(2);
+  await expect.poll(scene).toEqual(fills('#335577', 4));
   holdCustom = false;
   heldReceipts.forEach(deliver => deliver());
+  await expect(colors).toHaveAccessibleDescription('Couleur actuelle menthe.');
+  await expect.poll(scene).toEqual(fills('#bde9e1', 6));
+  expect(writes).toHaveLength(3);
+  // Elle garde sa propre étape d’annulation.
+  await button(page, 'Annuler (Ctrl+Z)').click();
   await expect(colors).toHaveAccessibleDescription('Couleur actuelle #335577.');
-  await expect.poll(scene).toEqual(fills('#335577', 4));
+  await expect.poll(scene).toEqual(fills('#335577', 8));
   const undo = button(page, 'Annuler (Ctrl+Z)');
   await undo.click();
-  await expect.poll(scene).toEqual(fills('#d8d2fc', 6));
+  await expect.poll(scene).toEqual(fills('#d8d2fc', 10));
   await undo.click();
-  await expect.poll(scene).toEqual({ revision: before.revision + 8, objects: before.objects });
+  await expect.poll(scene).toEqual({ revision: before.revision + 12, objects: before.objects });
   await expect(colors).toHaveAccessibleDescription(mixed);
   const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
   await redo.click();
-  await expect.poll(scene).toEqual(fills('#d8d2fc', 10));
+  await expect.poll(scene).toEqual(fills('#d8d2fc', 14));
   await redo.click();
-  const after = fills('#335577', 12);
+  const after = fills('#335577', 16);
   await expect.poll(scene).toEqual(after);
 
   const selectionIds = [first.id, other.id].sort();
-  expect(writes).toHaveLength(6);
+  expect(writes).toHaveLength(8);
   for (const packet of writes) {
     expect(packet.type).toBe('op-batch');
     expect(packet.operations.map(operation => operation.objectId).sort()).toEqual(selectionIds);
@@ -199,5 +210,5 @@ test('one palette changes compatible notes together and restores their exact mix
   await expect(colors).toHaveCount(0);
   await expect(hex).toHaveCount(0);
   await expect.poll(scene).toEqual(after);
-  expect(writes).toHaveLength(6);
+  expect(writes).toHaveLength(8);
 });

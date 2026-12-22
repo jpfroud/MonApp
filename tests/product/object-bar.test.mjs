@@ -63,6 +63,7 @@ test('restoring the original ink is a single write, even over colored passages',
     return { updates, edits };
   };
   const passage = [{ start: 0, end: 7, color: '#345678' }];
+  // Écart ouvert, à trancher par le propriétaire : la couleur d’origine est écrite en clair, donc elle ne suit plus un fond sombre.
   assert.deepEqual(restore(null, { textColor: '#d92d20' }), { updates: [{ textColor: '#29263d' }], edits: [] });
   assert.deepEqual(restore(null, {}), { updates: [], edits: [] });
   assert.deepEqual(restore(passage, {}), { updates: [], edits: [null] });

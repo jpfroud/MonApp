@@ -134,7 +134,7 @@ async function expectNoFamily(page) {
 }
 
 test('a Shift-selected pair of mind-map nodes receives complete scalar styling with exact atomic undo and redo', async ({ page, browser, baseURL }) => {
-  const board = await seed(page);
+  const board = await seed(page, { secondStyle: { fontSize: 30 } });
   const context = await browser.newContext({ baseURL, viewport: { width: 1300, height: 840 }, reducedMotion: 'reduce' });
   try {
     const reader = await context.newPage();
@@ -163,8 +163,8 @@ test('a Shift-selected pair of mind-map nodes receives complete scalar styling w
       history.push(objects);
     }
     await button(toolbar(page), 'Augmenter la taille du texte').press('Enter');
-    // 17 et 22 rejoignent chacun leur palier suivant, ici le même.
-    await changed({ fontSize: 24 });
+    // 17 et 30 rejoignent chacun leur propre palier suivant.
+    await changed((object, index) => ({ fontSize: index ? 36 : 24 }));
     await size.fill('30');
     await size.press('Enter');
     await changed({ fontSize: 30 });
@@ -413,16 +413,18 @@ test('a Shift-selected text and rotated shape receive one font family while pres
     await expect(fonts(page).getByRole('button', { pressed: true })).toHaveText('Monospace');
     await mono.press('Escape');
     await expect(buttonFormat).toBeFocused();
-    await expect.poll(async () => (await board.read()).revision).toBe(original.revision + 3);
+    // Le texte se remet à la hauteur de ses lignes, une seule fois et sans y revenir à l’annulation : la police ne change rien d’autre.
+    const fitted = original.objects.map(object => object.id === board.first.id ? { ...object, h: 69 } : object);
+    await expect.poll(board.read).toEqual({ revision: original.revision + 3, objects: fitted });
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(readFormats).toEqual(before);
-    const undone = await board.read();
+    await expect.poll(board.read).toEqual({ revision: original.revision + 5, objects: fitted });
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(readFormats).toEqual(expected);
-    // Le texte se remet à la hauteur de ses lignes, une seule fois : la police ne change rien d’autre.
-    expect(undone.objects.map(({ h, ...object }) => object)).toEqual(original.objects.map(({ h, ...object }) => object));
+    await expect.poll(board.read).toEqual({ revision: original.revision + 7, objects: fitted });
     expect(view.writes.filter(packet => packet.type !== 'op').map(packet => packet.type)).toEqual(Array(3).fill('op-batch-object-rich-font'));
-    expect(view.writes.filter(packet => packet.type === 'op').every(({ op }) => op.objectId === board.first.id && Object.keys(op.patch).join() === 'h')).toBe(true);
+    const heights = view.writes.filter(packet => packet.type === 'op').map(({ op }) => [op.objectId, op.patch]);
+    expect(heights).toEqual([[board.first.id, { h: 69 }]]);
     await view.canvas.press('Escape');
     await view.edit(board.second);
     const editor = page.getByTestId('canvas-text-editor');
@@ -458,7 +460,7 @@ test('a prior server retains single text formatting while hiding the collective 
   expect(writes).toEqual([]);
 });
 
-test('a prior server receives the common controls as one ordinary batch, undone and redone in one step', async ({ page }) => {
+test('a prior server receives the common controls as one ordinary operation per node, undone and redone in one step', async ({ page }) => {
   const board = await seed(page);
   await page.routeWebSocket('**/api/boards/*/live?*', route => {
     const server = route.connectToServer();
@@ -479,11 +481,12 @@ test('a prior server receives the common controls as one ordinary batch, undone 
   await button(palette(page, 'Couleur du contour'), 'Appliquer la couleur Pétrole').click();
   const changed = before.objects.map(object => ({ ...object, stroke: '#075957' }));
   await expect.poll(board.read).toEqual({ revision: before.revision + 2, objects: changed });
-  expect(writes.every(packet => (packet.operations ?? [packet.op]).every(operation => !operation.expectedFrameLayout?.mindMapStyle))).toBe(true);
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(board.read).toEqual({ revision: before.revision + 4, objects: before.objects });
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
   await expect.poll(board.read).toEqual({ revision: before.revision + 6, objects: changed });
+  expect(writes.map(packet => packet.type)).toEqual(Array(6).fill('op'));
+  expect(writes.some(({ op }) => op.expectedFrameLayout?.mindMapStyle)).toBe(false);
 });
 
 test('a prior server can keep scalar node styles without offering the collective family action', async ({ page }) => {

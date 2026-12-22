@@ -6,9 +6,13 @@ export const fontSizes = [8, 16, 24, 36, 48, 60, 72, 96, 128];
 export const minimumFontSize = 8;
 export const maximumFontSize = 128;
 
-/** Palier suivant de la liste, quelle que soit la taille exacte de départ. */
-export function steppedFontSize(size: number, direction: 1 | -1) {
-  return direction > 0 ? fontSizes.find(step => step > size + 0.5) ?? maximumFontSize
+/**
+ * Palier suivant de la liste, quelle que soit la taille exacte de départ ; rien quand la limite est atteinte ou déjà passée,
+ * car une taille automatique descend sous le plus petit palier et réduire l’agrandirait.
+ */
+export function steppedFontSize(size: number, direction: 1 | -1, maximum = maximumFontSize) {
+  if (direction > 0 ? size >= maximum : size <= minimumFontSize) return undefined;
+  return direction > 0 ? Math.min(maximum, fontSizes.find(step => step > size + 0.5) ?? maximum)
     : [...fontSizes].reverse().find(step => step < size - 0.5) ?? minimumFontSize;
 }
 
@@ -45,8 +49,8 @@ export default function FontSizeControl({ id = 'font-size', label, value, shown,
   const advanceNow = useWhenReady((direction: 1 | -1) => {
     if (step) step(direction);
     else if (size !== undefined) {
-      const next = Math.min(maximum, steppedFontSize(size, direction));
-      if (next !== value) change(next);
+      const next = steppedFontSize(size, direction, maximum);
+      if (next !== undefined && next !== value) change(next);
     }
   }, { busy });
 

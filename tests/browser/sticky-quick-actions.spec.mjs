@@ -105,7 +105,7 @@ test('dragging the toolbar handle previews, cancels and drops a note into a fram
 
   try {
     await startHandleDrag(page, handle, dx, dy);
-    // La note suit la poignée, teintée comme tout objet que la zone survolée va prendre.
+    // La note suit la poignée, teintée comme tout objet que la zone survolée va prendre : #71d2ae sous #2f66e8 à 38 %.
     await expect.poll(pixel).toEqual([88, 169, 196, 255]);
     expect(await scene(page, boardId)).toEqual(before);
     await page.keyboard.press('Escape');
@@ -358,11 +358,14 @@ test('right-click gives each account the permitted sticky actions and comments t
     const address = await registerByApi(commenter, 'Commentatrice de note');
     await grantByApi(page, boardId, address, 'commenter');
     const target = await open(commenter, boardId);
+    // La barre du commentateur garde les réactions, sans poignée de déplacement.
+    await at(target, center(sticky));
+    await expect(button(commenter, 'Réactions du post-it')).toBeVisible();
+    await expect(button(commenter, 'Déplacer la note')).toHaveCount(0);
     await at(target, center(sticky), 'right');
     await expect(await command(commenter, 'Commentaire')).toBeVisible();
     for (const name of ['Couper', 'Coller ici', 'Mettre au premier plan']) await expect(await command(commenter, name)).toHaveCount(0);
     for (const name of ['Verrouiller', 'Déverrouiller', 'Dupliquer', 'Vider le contenu', 'Supprimer']) await expect(item(commenter, name)).toHaveCount(0);
-    await expect(button(commenter, 'Déplacer la note')).toHaveCount(0);
     await (await command(commenter, 'Commentaire')).click();
     const compose = commenter.getByRole('textbox', { name: 'Commentaire', exact: true });
     await expect(compose).toBeFocused();
@@ -539,7 +542,7 @@ test('la lecture d’animation retardée ne remplace pas le verrou ordinaire con
     await page.waitForFunction(() => typeof window.releaseAnimationLock === 'function');
     await button(toolbar(editor), 'Verrouiller la note').click();
     await expect(toolbar(page, true)).toBeVisible();
-    expect(await page.evaluate(() => typeof window.releaseAnimationLock())).toBe('boolean');
+    expect(await page.evaluate(() => window.releaseAnimationLock())).toBe(false);
     await expect(page.getByText('L’objet a changé. Relisez le verrou.', { exact: true })).toBeVisible();
     await button(toolbar(page, true), locks).press('Enter');
     await expect(page.getByRole('menuitemradio', { name: members, exact: true })).toHaveAttribute('aria-checked', 'true');
@@ -574,6 +577,7 @@ test('facilitator lock from the note menu and keyboard verifies the target and r
     await expect(await command(editor, animators)).toHaveCount(0);
     await editor.keyboard.press('Escape');
     await second.press('Control+Shift+s');
+    await expect(editor.getByRole('dialog')).toHaveCount(0);
     await at(canvas, center(sticky), 'right');
     await expect(await command(page, animators)).toBeVisible();
     for (let level = 0; level < 2; level++) await page.keyboard.press('Escape');
@@ -616,10 +620,13 @@ test('a late lock inspection cannot replace a newer export dialog', async ({ pag
   const canvas = await open(page, id);
   await at(canvas, center(sticky));
   await canvas.press('Control+Shift+s');
-  const dialog = page.getByRole('dialog', { name: 'Verrou d’animation', exact: true });
   await expect(toolbar(page, true)).toBeVisible();
 
   const path = '/api/boards/' + id + '/object-lock/' + sticky.id;
+  const writes = [];
+  page.on('request', request => {
+    if (request.method() === 'PUT' && new URL(request.url()).pathname === path) writes.push(request.postDataJSON());
+  });
   // Hold a real response after decoding so all engines can release it even when fetch has been aborted.
   await page.evaluate(lockPath => {
     const original = window.fetch;
@@ -649,7 +656,13 @@ test('a late lock inspection cannot replace a newer export dialog', async ({ pag
   expect(await page.evaluate(() => window.releaseLockReading())).toBe(true);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(exporting.getByRole('searchbox')).toBeFocused();
-  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  // La lecture arrivée trop tard ne lève pas le verrou : son niveau, relu sur le serveur, n’a pas changé.
+  await page.keyboard.press('Escape');
+  await expect(exporting).toHaveCount(0);
+  await button(toolbar(page, true), locks).press('Enter');
+  await expect(page.getByRole('menuitemradio', { name: animators, exact: true })).toHaveAttribute('aria-checked', 'true');
+  expect(writes).toEqual([]);
   expect((await placed(page, id, sticky)).locked).toBe(true);
 });
 
@@ -672,8 +685,9 @@ test('quick facilitator lock supports root text and ellipses and skips framed co
   await at(canvas, center(nested), 'right');
   await expect(item(page, 'Verrouiller')).toBeVisible();
   await expect(await command(page, animators)).toHaveCount(0);
-  await expect(button(toolbar(page), locks)).toHaveCount(0);
   await page.keyboard.press('Escape');
+  await expect(button(toolbar(page), 'Verrouiller la note')).toBeVisible();
+  await expect(button(toolbar(page), locks)).toHaveCount(0);
   const { revision } = await scene(page, id);
   await canvas.press('Control+Shift+s');
   // Le verrou ordinaire suivant est la seule écriture : le raccourci réservé n’en a produit aucune.
@@ -702,6 +716,7 @@ test('ordinary single shape locks are available in the toolbar, context menu and
 
     for (const shape of [rectangle, oval]) {
       await at(readerCanvas, center(shape), 'right');
+      await expect(selectionMenu(reader)).toBeVisible();
       await expect(item(reader, 'Verrouiller')).toHaveCount(0);
       await expect(item(reader, 'Déverrouiller')).toHaveCount(0);
       await reader.keyboard.press('Escape');
@@ -731,7 +746,7 @@ test('ordinary single shape locks are available in the toolbar, context menu and
     await item(editor, 'Déverrouiller').click();
     await expect(editor.getByText('Le verrou d’animation se gère dans les propriétés.', { exact: true })).toBeVisible();
     await expectLocked(oval, true);
-    await expect(editor.getByRole('dialog', { name: 'Verrou d’animation', exact: true })).toHaveCount(0);
+    await expect(editor.getByRole('dialog')).toHaveCount(0);
 
     await button(page, unlock).click();
     await expectLocked(oval, false);
@@ -758,6 +773,7 @@ test('ordinary text lock is accessible directly and keeps facilitator protection
     const expectLocked = locked => expect.poll(async () => Boolean((await placed(page, id, paragraph)).locked)).toBe(locked);
 
     await at(readerCanvas, center(paragraph), 'right');
+    await expect(selectionMenu(reader)).toBeVisible();
     await expect(item(reader, 'Verrouiller')).toHaveCount(0);
     await reader.keyboard.press('Escape');
     await readerCanvas.press('Control+Shift+l');
@@ -785,7 +801,7 @@ test('ordinary text lock is accessible directly and keeps facilitator protection
     await item(editor, 'Déverrouiller').click();
     await expect(editor.getByText('Le verrou d’animation se gère dans les propriétés.', { exact: true })).toBeVisible();
     await expectLocked(true);
-    await expect(editor.getByRole('dialog', { name: 'Verrou d’animation' })).toHaveCount(0);
+    await expect(editor.getByRole('dialog')).toHaveCount(0);
 
     await button(page.getByRole('group', { name: 'Commandes de la sélection', exact: true }), unlock).click();
     await expectLocked(false);
@@ -824,6 +840,7 @@ test('standalone native object locks work from the toolbar, context menu and key
     const point = object => object.points ? { x: object.x + 50, y: object.y } : center(object);
     for (const object of objects) {
       await at(readerCanvas, point(object), 'right');
+      await expect(selectionMenu(reader)).toBeVisible();
       await expect(item(reader, 'Verrouiller')).toHaveCount(0);
       await reader.keyboard.press('Escape');
       await readerCanvas.press('Control+Shift+l');
@@ -906,7 +923,10 @@ test('grouped, contained, mirrored and connected objects take the ordinary lock 
     await expect.poll(locked).toEqual([]);
   }
   const unlocked = list => list.map(({ locked, ...object }) => object);
-  expect(unlocked((await scene(page, id)).objects)).toEqual(unlocked(before.objects));
+  const after = await scene(page, id);
+  expect(unlocked(after.objects)).toEqual(unlocked(before.objects));
+  // Neuf objets, un verrou puis sa levée : aucune autre écriture.
+  expect(after.revision).toBe(before.revision + 18);
   await page.goto(`/?board=${id}#object=${independent.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect(button(page, 'Verrouiller l’objet')).toBeVisible();

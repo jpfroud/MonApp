@@ -37,7 +37,7 @@ test('le tableau s’ouvre clavier sur le canevas, et un panneau d’outil se re
   await expect(surface(page)).toBeFocused();
   // Aucun clic : le raccourci de l’outil agit déjà.
   await page.keyboard.press('n');
-  await expect(surface(page)).toHaveCSS('cursor', /crosshair|url/u);
+  await expect(surface(page)).toHaveCSS('cursor', 'crosshair');
   await page.keyboard.press('Escape');
 
   const trigger = button(page, 'Formes et connecteurs');
@@ -94,6 +94,20 @@ test('pendant la saisie, un clic place le curseur là où le texte peint est vis
   await registerByApi(page, 'Autrice du texte');
   const text = { id: randomUUID(), type: 'text', x: -200, y: -20, w: 400, h: 36, text: 'Préparer la feuille de route', textAlign: 'left', fontSize: 24 };
   const id = await install(page, [text]);
+  // Abscisse, en pixels d’écran, de chaque intervalle entre deux caractères tels que le canevas les peint.
+  await page.addInitScript(label => {
+    const paint = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (value, x, y, ...rest) {
+      if (this.canvas.dataset.testid === 'board-canvas' && value === label) {
+        const matrix = this.getTransform(), { left } = this.canvas.getBoundingClientRect();
+        const width = this.measureText(value).width;
+        const start = x - (this.textAlign === 'center' ? width / 2 : this.textAlign === 'right' || this.textAlign === 'end' ? width : 0);
+        window.paintedStops = Array.from({ length: value.length + 1 }, (_, index) =>
+          left + (matrix.a * (start + this.measureText(value.slice(0, index)).width) + matrix.e) / devicePixelRatio);
+      }
+      return paint.call(this, value, x, y, ...rest);
+    };
+  }, text.text);
   await open(page, id);
   const editor = page.getByTestId('canvas-text-editor');
   const center = await at(page, 0, -2);
@@ -112,6 +126,12 @@ test('pendant la saisie, un clic place le curseur là où le texte peint est vis
     const [start, end] = await click(x);
     expect(end).toBe(start);
     positions.push(start);
+    // Le curseur va à l’intervalle peint le plus proche du clic.
+    const target = (await at(page, x, 0)).x;
+    const stops = await page.evaluate(() => window.paintedStops);
+    expect(stops).toHaveLength(text.text.length + 1);
+    const nearest = stops.reduce((best, stop, index) => Math.abs(stop - target) < Math.abs(stops[best] - target) ? index : best, 0);
+    expect(start, `clic à ${x}`).toBe(nearest);
   }
   expect(positions[0]).toBe(0);
   expect(positions.at(-1)).toBe(text.text.length);

@@ -563,6 +563,8 @@ test('un objet supprimé entre-temps retire l’étape de verrou sans bloquer la
   const first = board.path + '/object-lock/' + board.objects[0].id;
   await expect.poll(async () => (await (await page.request.get(first, { headers: board.headers })).json()).mode).toBe('open');
   await expect(undo(page)).toBeDisabled();
+  // L’étape devenue impossible n’a rien changé au troisième objet.
+  expect(await modesOf(page, { ...board, objects: [board.objects[0], board.objects[2]] })).toEqual(['open', 'facilitator']);
 });
 
 test('une annulation coupée au milieu garde son étape et reprend là où elle s’est arrêtée', async ({ page }) => {

@@ -3,7 +3,7 @@ import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const trigger = page => button(page, 'Tableaux et zones');
-const palette = page => page.locator('#tables-panel');
+const palette = page => page.getByRole('group', { name: 'Tableaux et zones', exact: true });
 const choice = (page, name) => button(palette(page), name);
 const canvas = page => page.getByTestId('board-canvas');
 const preview = page => page.getByTestId('placement-preview');
@@ -276,6 +276,11 @@ test('la molette annule l’aperçu en cours et laisse le zoom s’appliquer', a
   await page.mouse.up();
   expect((await scene(page, boardId)).revision).toBe(before.revision);
   await expect(palette(page)).toBeVisible();
-  await choice(page, 'Zone libre').press('Enter');
+
+  // Un cran de molette pendant un simple appui, sans glisser, laisse le clic poser la zone.
+  await choice(page, 'Zone libre').hover();
+  await page.mouse.down();
+  await page.mouse.wheel(0, 40);
+  await page.mouse.up();
   await expect.poll(async () => (await scene(page, boardId)).objects).toHaveLength(1);
 });

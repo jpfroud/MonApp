@@ -63,8 +63,8 @@ test('a reader can restore the compact controls and open a keyboard search', asy
     await reader.getByTestId('board-canvas').press('Control+f');
     await expect(reader.getByRole('searchbox', { name: 'Rechercher un objet' })).toBeFocused();
     await expect(active).toHaveCount(0);
-    // Sur téléphone, le mode d’accès se lit dans la fiche de présence.
-    await expect(reader.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeHidden();
+    // L’accès se lit près du titre, et dans la fiche de présence.
+    await expect(reader.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeVisible();
     await button(reader, 'Fermer le volet').click();
     await button(reader, 'Camille Lecture (vous)').click();
     await expect(reader.getByRole('menu', { name: 'Vos options de présence', exact: true })).toBeVisible();

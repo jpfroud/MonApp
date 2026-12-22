@@ -311,7 +311,7 @@ export async function openBoardHistory(page) {
   await (await openBoardMenu(page)).getByRole('button', { name: 'Historique', exact: true }).click();
 }
 
-/** Centre de la surface que les barres et le volet laissent visible : c’est là que la vue cadre un objet. En pixels, depuis le coin du canevas. */
+/** Surface que les barres et le volet laissent visible, et son centre : c’est là que la vue cadre un objet. En pixels, depuis le coin du canevas. */
 export async function freeAreaCenter(page) {
   return page.getByTestId('board-canvas').evaluate(canvas => {
     const box = canvas.getBoundingClientRect();
@@ -324,6 +324,7 @@ export async function freeAreaCenter(page) {
     const bottom = Math.max(0, box.bottom - (bar('.board-bottom')?.top ?? box.bottom));
     const left = compact ? 0 : Math.max(0, Math.ceil((bar('.board-toolbar')?.right ?? box.left) - box.left));
     const right = compact ? 0 : Math.max(0, Math.ceil(box.right - (bar('.side-panel-column')?.left ?? box.right)));
-    return { x: (left + box.width - right) / 2, y: (top + box.height - bottom) / 2, width: box.width, height: box.height };
+    return { x: (left + box.width - right) / 2, y: (top + box.height - bottom) / 2, width: box.width, height: box.height,
+      left, top, right: box.width - right, bottom: box.height - bottom };
   });
 }

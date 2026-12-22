@@ -32,7 +32,7 @@ async function startDrag(page, color, target) {
 
 test('le connecteur temporaire rend le format du post-it et le focus du canevas', async ({ page }) => {
   const { scene } = await open(page);
-  await note(page).click();
+  await surface(page).press('n');
   const round = button(palette(page), 'Rond');
   await round.click();
   await page.keyboard.press('Alt+Equal');
@@ -57,8 +57,7 @@ test('le connecteur temporaire rend le format du post-it et le focus du canevas'
   await page.mouse.up();
   await expect(round).toHaveAttribute('aria-pressed', 'true');
   await expect(surface(page)).toBeFocused();
-  await page.keyboard.press('n');
-  await expect(round).toHaveAttribute('aria-pressed', 'true');
+  // L’outil Post-it est toujours armé : le clic pose la note sans le reprendre.
   await surface(page).click();
   await expect(editor(page)).toBeFocused();
   await editor(page).fill('Rond');
@@ -181,6 +180,13 @@ test('keyboard and tap create at the center on a phone, preserving the existing 
     await expect(editor(page)).toBeFocused();
     await editor(page).press('Escape');
     await expect.poll(async () => (await scene()).objects[1]).toMatchObject({ color: '#cbdcfa', w: 212, h: 128 });
+    // Au doigt, le panneau ouvert n’arme pas l’outil : toucher le tableau le referme sans rien poser.
+    await note(page).tap();
+    await button(palette(page), 'Carré').tap();
+    await surface(page).tap({ position: { x: 56, y: 170 } });
+    await expect(palette(page)).toHaveCount(0);
+    await expect(editor(page)).toHaveCount(0);
+    expect((await scene()).objects).toHaveLength(2);
     // N arme l’outil : le toucher suivant pose la note à cet endroit.
     await surface(page).press('n');
     await button(palette(page), 'Carré').tap();
@@ -369,6 +375,9 @@ test('off-canvas release, Escape and a viewer leave the board unchanged', async 
     await expect(palette(page)).toHaveCount(0);
     await expect(editor(page)).toHaveCount(0);
     await surface(page).press('n');
+    await expect(button(palette(page), 'Post-it Jaune')).toBeFocused();
+    // La première couleur arrête la flèche gauche : la grille ne boucle pas.
+    await page.keyboard.press('ArrowLeft');
     await expect(button(palette(page), 'Post-it Jaune')).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(button(palette(page), 'Post-it Abricot')).toBeFocused();

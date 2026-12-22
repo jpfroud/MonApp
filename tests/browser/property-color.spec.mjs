@@ -332,6 +332,7 @@ test.describe('touch', () => {
     const boundsExtra = await palette.boundingBox();
     expect(boundsExtra.x).toBeGreaterThanOrEqual(0);
     expect(boundsExtra.x + boundsExtra.width).toBeLessThanOrEqual(390);
+    expect(boundsExtra.y).toBeGreaterThanOrEqual(0);
     expect(boundsExtra.y + boundsExtra.height).toBeLessThanOrEqual(844);
     for (const swatch of await palette.getByRole('button').all()) expect((await swatch.boundingBox()).height).toBeGreaterThanOrEqual(40);
     const mist = button(palette, 'Appliquer la couleur Brume');

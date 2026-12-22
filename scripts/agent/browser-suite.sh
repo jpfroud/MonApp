@@ -3,6 +3,7 @@
 # scripts/agent/browser-suite.sh [nom…]     noms de tests/browser sans extension ; tous les fichiers sans argument
 # nom:ligne rejoue un seul scénario : plusieurs scénarios d’un même fichier passent ainsi en parallèle.
 # JOBS : nombre de fichiers simultanés (4). PORT_BASE : premier port (4400). Les journaux restent dans .local/logs/browser.
+# Chromium refuse certains ports (5060, 5061, 6000…) : une plage qui en contient un est refusée d’emblée, au lieu d’échouer à l’ouverture.
 cd "$(dirname "$0")/../.." || exit 1
 [ -d /opt/node24/bin ] && export PATH="/opt/node24/bin:$PATH"
 # Certificats jetables : sans eux, les parcours visiteurs, TLS et OIDC se déclarent ignorés.
@@ -10,6 +11,9 @@ if [ -z "${MONAPP_OIDC_BROWSER_CERTS:-}" ]; then certificates=$(scripts/agent/tl
 export results=.local/logs/browser base=${PORT_BASE:-4400}
 mkdir -p "$results"
 if [ $# -eq 0 ]; then set -- $(ls tests/browser/*.spec.mjs | xargs -n1 basename -s .spec.mjs); fi
+for port in 1719 1720 1723 2049 3659 4045 4190 5060 5061 6000 6566 6665 6666 6667 6668 6669 6679 6697 10080; do
+  if [ "$port" -gt "$base" ] && [ "$port" -le $((base + $#)) ]; then echo "PORT_BASE=$base : Chromium refuse le port $port de cette plage." >&2; exit 1; fi
+done
 for name in "$@"; do rm -f "$results/$name.log"; done
 one() {
   local file=${1%%:*} line=${1#"${1%%:*}"}

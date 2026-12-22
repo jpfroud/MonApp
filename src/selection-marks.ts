@@ -74,7 +74,6 @@ export function drawConnectionPoints(context: CanvasRenderingContext2D, object: 
   context.restore();
 }
 
-/** Contour en pointillé qui réunit plusieurs objets sélectionnés. */
 /** Une ligne sélectionnée ne s’encadre pas : elle montre ses deux extrémités, pleines quand on peut les tirer. */
 export function drawLineEnds(context: CanvasRenderingContext2D, ends: readonly Point[], movable: boolean) {
   context.save();
@@ -90,6 +89,7 @@ export function drawLineEnds(context: CanvasRenderingContext2D, ends: readonly P
   context.restore();
 }
 
+/** Contour en pointillé qui réunit plusieurs objets sélectionnés. */
 export function drawGroupOutline(context: CanvasRenderingContext2D, { x, y, width, height }: Box) {
   const padding = 12;
   context.save();

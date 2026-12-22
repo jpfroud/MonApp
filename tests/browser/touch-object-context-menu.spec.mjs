@@ -131,8 +131,7 @@ test('a touch reader opens contextual properties without acquiring editing actio
     const email = await registerByApi(reader, 'Alex Lecture tactile');
     await grantByApi(page, boardId, email, 'viewer');
     const { canvas, writes } = await openBoard(reader, boardId);
-    // La mention est rangée hors de l’écran étroit ; l’absence d’outils de création la remplace.
-    await expect(reader.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeAttached();
+    await expect(reader.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeVisible();
     await expect(button(reader, 'Post-it (N)')).toHaveCount(0);
     const before = await snapshot(reader, boardId);
     await tapObject(canvas, text);
@@ -146,7 +145,9 @@ test('a touch reader opens contextual properties without acquiring editing actio
     await reader.keyboard.press('Escape');
     await dismissToTrigger(reader);
     await openSelectionMenu(reader);
-    await (await contextCommand(menu(reader), 'Propriétés')).tap();
+    // Au doigt, le premier toucher ouvre le sous-menu et le second choisit.
+    await action(reader, 'Informations').tap();
+    await action(reader, 'Propriétés').tap();
     await expect(menu(reader)).toHaveCount(0);
     const selected = properties(reader).getByRole('textbox', { name: 'Texte', exact: true });
     await expect(selected).toHaveValue(text.text);
@@ -167,7 +168,7 @@ test('a remote removal closes the touch menu and restores canvas focus', async (
     const { canvas, writes } = await openBoard(reader, boardId);
     await tapObject(canvas, shape);
     await openSelectionMenu(reader);
-    await expect(menu(reader).locator('[role="menuitem"]:focus')).toHaveCount(1);
+    await expect(action(reader, 'Informations')).toBeFocused();
 
     const bounds = await ownerCanvas.boundingBox();
     expect(bounds).toBeTruthy();
