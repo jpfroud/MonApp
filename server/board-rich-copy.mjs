@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { orderGridCutObjects } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
+import { normalizeNativeTables } from './board-native-tables.mjs';
 import { atomicLifecycleOperations, boardObjectInput, identifier, invalid, requireRecord, signature } from './validation.mjs';
 
 const createKeys = ['id', 'kind', 'object', 'prototypeBranchVersion', 'gridPlace'];
@@ -17,7 +18,8 @@ export function richCopyBatchInput(input, id, kind, gridMode,
     throw invalid('Indiquez les suppressions à annuler.');
   }
   const recoveryMode = sketchCut ? { mode: 'sketch-cut', scope: identifier(input.draftScope) } : { mode: 'local-removal' };
-  if (Object.keys(input).length !== (restores ? 6 : 5) + Number(gridCopy && kind === 'create') + Number(dragNotes)
+  const withTables = kind === 'create' && !dragNotes && Object.hasOwn(input, 'tables');
+  if (Object.keys(input).length !== (restores ? 6 : 5) + Number(gridCopy && kind === 'create') + Number(dragNotes) + Number(withTables)
     || !Object.hasOwn(input, field)) throw invalid('Copie enrichie invalide.');
   const operations = atomicLifecycleOperations(input.operations, kind, { requireDeleteGeneration: gridCopy && !gridCut });
   if (operations[0].id !== id) throw invalid('L’identifiant du lot doit être celui de sa première opération.');
@@ -29,6 +31,7 @@ export function richCopyBatchInput(input, id, kind, gridMode,
     const objects = operations.map(({ object }) => object);
     if (sketchCut) requireSketch(objects);
     const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects, { shapeLabels });
+    const tables = withTables ? { tables: normalizeNativeTables(input.tables, objects) } : undefined;
     const deletions = restores ? expectedDeletions(input.expectedDeletions, operations) : undefined;
     if (dragNotes) {
       const { observedRevision, sources } = requireRecord(input.noteDrag);
@@ -42,24 +45,26 @@ export function richCopyBatchInput(input, id, kind, gridMode,
         digest: fingerprint(id, kind, operations, { noteDrag, textFormats, scope: identifier(input.draftScope) }) };
     }
     if (localRemoval) {
-      return { operations, textFormats, deletions, localRemoval, sketchCut,
-        digest: fingerprint(id, kind, operations, { ...recoveryMode, textFormats, deletions }) };
+      return { operations, textFormats, ...tables, deletions, localRemoval, sketchCut,
+        digest: fingerprint(id, kind, operations, { ...recoveryMode, textFormats, ...tables, deletions }) };
     }
     if (gridCopy) {
       const { gridIds, gridAreas } = checkedGridCopy(input.gridAreas, objects, kind);
       const attached = attachNativeGridAreas(objects, gridAreas);
       return { operations: operations.map((operation, index) => ({ ...operation, object: attached[index] })),
-        textFormats, deletions, gridIds, digest: fingerprint(id, kind, operations, { gridAreas, textFormats, deletions,
+        textFormats, ...tables, deletions, gridIds, digest: fingerprint(id, kind, operations, { gridAreas, textFormats, ...tables, deletions,
           scope: identifier(input.draftScope) }) };
     }
-    return { operations, textFormats, deletions,
-      digest: fingerprint(id, kind, operations, restores ? { textFormats, deletions } : textFormats) };
+    // Sans tableau, l’empreinte reste celle des versions précédentes : leurs commandes se confirment encore.
+    return { operations, textFormats, ...tables, deletions,
+      digest: fingerprint(id, kind, operations, restores || tables ? { textFormats, ...tables, ...(restores && { deletions }) } : textFormats) };
   }
   const scene = requireRecord(input.expectedScene);
   const { observedRevision } = scene;
   const requireRecovery = Object.hasOwn(scene, 'requireRecovery');
   const workshopCopyUndo = Object.hasOwn(scene, 'workshopCopyUndo') ? identifier(scene.workshopCopyUndo) : undefined;
-  if (Object.keys(scene).length !== (requireRecovery ? 4 : 3) + Number(gridCopy) + Number(Boolean(workshopCopyUndo))
+  const describesTables = Object.hasOwn(scene, 'tables');
+  if (Object.keys(scene).length !== (requireRecovery ? 4 : 3) + Number(gridCopy) + Number(Boolean(workshopCopyUndo)) + Number(describesTables)
     || (localRemoval && !requireRecovery)
     || (workshopCopyUndo && (!localRemoval || sketchCut))
     || (requireRecovery && (gridCopy || scene.requireRecovery !== true))
@@ -75,6 +80,7 @@ export function richCopyBatchInput(input, id, kind, gridMode,
   if (objects.some(object => !object)) throw invalid(gridCopy ? 'Indiquez tous les objets du lot.' : 'Indiquez les objets exacts de la coupe enrichie.');
   if (sketchCut) requireSketch(objects);
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, objects, { shapeLabels });
+  const tables = describesTables ? { tables: normalizeNativeTables(scene.tables, objects) } : undefined;
   const expected = { observedRevision, objects, ...(requireRecovery && { requireRecovery: true }),
     ...(workshopCopyUndo && { workshopCopyUndo }) };
   if (localRemoval) {
@@ -82,8 +88,8 @@ export function richCopyBatchInput(input, id, kind, gridMode,
     if (orderGridCutObjects(restoreOrder, { allowExternalFrames: true }).some((object, index) => object !== restoreOrder[index])) {
       throw invalid('L’ordre de suppression ne permet pas de rétablir les objets et leurs dépendances.');
     }
-    return { operations, textFormats, expected, localRemoval, sketchCut,
-      digest: fingerprint(id, kind, operations, { ...recoveryMode, ...expected, textFormats }) };
+    return { operations, textFormats, ...tables, expected, localRemoval, sketchCut,
+      digest: fingerprint(id, kind, operations, { ...recoveryMode, ...expected, textFormats, ...tables }) };
   }
   if (gridCopy) {
     const { gridIds, gridAreas } = checkedGridCopy(scene.gridAreas, objects, kind);
@@ -93,11 +99,11 @@ export function richCopyBatchInput(input, id, kind, gridMode,
         throw invalid('L’ordre de coupe ne permet pas de rétablir les objets et leurs dépendances.');
       }
     }
-    return { operations, textFormats, gridIds, gridCut, expected: { ...expected, objects: attachNativeGridAreas(objects, gridAreas) },
-      digest: fingerprint(id, kind, operations, { ...expected, gridAreas, textFormats, scope: identifier(input.draftScope),
+    return { operations, textFormats, ...tables, gridIds, gridCut, expected: { ...expected, objects: attachNativeGridAreas(objects, gridAreas) },
+      digest: fingerprint(id, kind, operations, { ...expected, gridAreas, textFormats, ...tables, scope: identifier(input.draftScope),
         ...(gridCut && { mode: 'cut' }) }) };
   }
-  return { operations, textFormats, expected, digest: fingerprint(id, kind, operations, { ...expected, textFormats }) };
+  return { operations, textFormats, ...tables, expected, digest: fingerprint(id, kind, operations, { ...expected, textFormats, ...tables }) };
 }
 
 function requireSketch(objects) {
