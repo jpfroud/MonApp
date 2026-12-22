@@ -278,16 +278,19 @@ test('a locked area under a text receives votes, an interrupted vote leaves late
 
     // Une réponse perdue après l’enregistrement ne compte pas deux fois et ne perd pas le vote.
     let lost = 0;
+    let cut = 0;
     const loseAnswer = async route => {
       if (route.request().method() !== 'POST' || lost > 0) return route.continue();
       lost += 1;
       await route.fetch();
       await route.abort();
+      cut += 1;
     };
     await member.route('**/voting', loseAnswer);
     await press(member, area);
     await expect(bar(member)).toContainText('Tous vos votes sont placés');
-    await expect.poll(() => lost).toBe(1);
+    // La coupure elle-même, pas seulement son début : sinon le rechargement la rencontre.
+    await expect.poll(() => cut).toBe(1);
     await expect(bar(member).getByRole('alert')).toHaveCount(0, { timeout: 20_000 });
     await member.unroute('**/voting', loseAnswer);
     await member.reload();
