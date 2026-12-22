@@ -800,11 +800,12 @@ test('adding a heading from the background menu opens native text at the pointer
     await action(boardActions(page), 'Ajouter un titre').click();
     const editor = page.getByTestId('canvas-text-editor');
     await expect(editor).toBeFocused();
-    // Une seule ligne quelle que soit la police : deux lignes ajusteraient la hauteur dans une seconde écriture.
-    await editor.fill('Revue');
+    await editor.fill('Préparer la revue');
     await editor.press('Control+Enter');
     await expect.poll(async () => (await snapshot(page, boardId)).objects)
-      .toMatchObject([{ type: 'text', text: 'Revue', fontSize: 30, fontWeight: 'bold' }]);
+      .toMatchObject([{ type: 'text', text: 'Préparer la revue', fontSize: 30, fontWeight: 'bold' }]);
+    // La hauteur suit le texte dans une seconde écriture.
+    await expect(page.locator('#connection-status')).toHaveText('En direct');
     const [title] = (await snapshot(page, boardId)).objects;
     expect(Math.abs(title.x - point.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(title.y - point.y)).toBeLessThanOrEqual(1);
