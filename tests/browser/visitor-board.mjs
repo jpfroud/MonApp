@@ -15,14 +15,15 @@ export const visitorNotesPath = '/api/visitors/notes';
 
 /**
  * Un tableau, son propriétaire et autant d’invités que voulu, sur l’origine HTTPS qu’exige un lien visiteur.
- * `hooks.intercept(request, response)` rend `true` quand le parcours répond lui-même à la place du serveur.
+ * `hooks.intercept(request, response)` rend `true` quand le parcours répond lui-même à la place du serveur ;
+ * `hooks.refuseLive` coupe toute nouvelle liaison en direct d’un invité.
  */
 export async function visitorBoard(browser, { objects = [], textFormats = [], gridAreas = [], v13Styles = false, name = 'Atelier ouvert', viewport = { width: 1440, height: 900 }, startView = { x: 0, y: 0, zoom: 1 } } = {}) {
   const [key, cert, database] = await Promise.all([readFile(join(visitorCertificates, 'server.key')), readFile(join(visitorCertificates, 'server.pem')), temporaryDatabase()]);
   const contexts = [];
   const members = [];
   const retired = [];
-  const hooks = { intercept: undefined };
+  const hooks = { intercept: undefined, refuseLive: false };
   /** Le serveur traite la prochaine commande d’un invité, mais sa réponse se coupe avant d’arriver. */
   function loseNextReply() {
     const lost = {};
@@ -86,7 +87,10 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
   /** Liaisons en direct des invités, dans l’ordre : couper l’une d’elles simule une panne de réseau. */
   const liveSockets = [];
   tls.on('upgrade', (request, socket, head) => {
-    if (request.url.startsWith('/api/visitors/live')) liveSockets.push(socket);
+    if (request.url.startsWith('/api/visitors/live')) {
+      liveSockets.push(socket);
+      if (hooks.refuseLive) return socket.destroy();
+    }
     app.server.emit('upgrade', request, socket, head);
   });
   const listening = once(tls, 'listening');
