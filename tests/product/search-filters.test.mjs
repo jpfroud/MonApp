@@ -14,7 +14,8 @@ const hook = registerHooks({
   },
 });
 const { catalogueChoices, catalogueLimit, colorChoices, colorName, editorChoices, emptySearch, findObjects, hasFilter, isSearching, kindChoices, leadingChoices,
-  nextReplaceable, readObjectEditors, replaceableObjects, searchScene, tagChoices, textQuery, withKind, withoutFilters } = await import('../../src/board-panels/search-filters.ts');
+  nextReplaceable, readObjectEditors, replaceableObjects, sceneWithin, searchScene, tagChoices, textQuery, withKind, withoutFilters } = await import('../../src/board-panels/search-filters.ts');
+const { canvasBoundsContainCenter } = await import('../../src/canvas-bounds.ts');
 const { replaceObjectText } = await import('../../src/board-find.ts');
 hook.deregister();
 
@@ -145,6 +146,24 @@ test('a synced copy is searched as its original, and an unreadable one is neithe
   // Son intitulé neutre se cherche encore ; le type de la forme qui la porte, non.
   assert.deepEqual(found(shown, { text: 'copie liée' }).map(({ id }) => id), [lost.id]);
   assert.deepEqual(found(shown, { text: 'rectangle' }), []);
+});
+
+test('a group kept in its area finds, counts and rewrites only what is centred there', () => {
+  const area = { x: 0, y: 0, w: 1_000, h: 600 };
+  const inside = [note('Même texte', { tags: ['Lot'] }), note('Même texte', { x: -80, y: 540 }), object('rect', { text: 'Même texte', x: 920 })];
+  const outside = [note('Même texte', { x: -81, tags: ['Lot', 'Ailleurs'] }), object('text', { text: 'Même texte', x: 2_000 }), object('ellipse', { text: 'Même texte', y: 541, fill: '#d9413b' })];
+  const [near, far] = [object('rect', { text: 'Copie liée' }), object('rect', { text: 'Copie liée', x: 5_000 })];
+  const whole = scene([...inside, ...outside, near, far], { linkedCopyIds: new Set([near.id, far.id]) });
+  const shown = sceneWithin(whole, item => canvasBoundsContainCenter(area, item));
+  assert.deepEqual(shown.objects, [...inside, near]);
+  assert.deepEqual([...shown.unavailable], [near.id]);
+  assert.deepEqual(counts(kindChoices(shown)), { 'Post-it': 2, Formes: 1 });
+  assert.deepEqual(counts(colorChoices(shown, emptySearch).choices), { Blanc: 1, Jaune: 2 });
+  assert.deepEqual(counts(tagChoices(shown, {})), { Lot: 1 });
+  const results = found(shown, { text: 'même texte' });
+  assert.deepEqual(results, inside);
+  assert.deepEqual(replaceableObjects(results, new Set([near.id, far.id])), inside);
+  assert.equal(found(whole, { text: 'même texte' }).length, 6);
 });
 
 test('text search ignores accents and reads names and tags, unless the exact text is wanted', () => {

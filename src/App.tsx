@@ -37,7 +37,7 @@ import NavigationBar from './board-shell/NavigationBar';
 import ActionsPanel, { type PanelAction } from './board-shell/PanelActions';
 import BoardPanel from './board-panels/BoardPanel';
 import SearchPanel from './board-panels/SearchPanel';
-import { emptySearch, findObjects, isSearching, nextReplaceable, readObjectEditors, replaceableObjects, searchScene, textQuery, type BoardSearch } from './board-panels/search-filters';
+import { emptySearch, findObjects, isSearching, nextReplaceable, readObjectEditors, replaceableObjects, sceneWithin, searchScene, textQuery, type BoardSearch } from './board-panels/search-filters';
 import { foldSearch } from './board-panels/fold-search';
 import { noFollowControls, updateFollowControls, type FollowControlRequest } from './board-panels/follow-state';
 import FollowBar, { FollowFrame } from './board-panels/FollowBar';
@@ -148,7 +148,7 @@ import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSna
 import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste } from './external-board-paste';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
-import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
+import { boardCanvasRectangle, canvasBoundsContainCenter, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { isLabelRotationType, isShapeRotationTarget, rotatedShapeBounds, shapeRotationDegrees, type RotatableObject } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor, isTextBackgroundTarget } from '../server/text-background.mjs';
 import { imageSizeBatchType, imageSizeWithinCanvas, isImageSizeTarget, proportionalImageSize, type ImageSizeGuard } from '../server/image-sizing.mjs';
@@ -7115,14 +7115,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       bounds = connectionLineBounds(object, linked);
     }
-    if (destination && typeof destination !== 'string' && destination.frame) {
-      const { frame } = destination;
-      const centerX = bounds.x + bounds.w / 2;
-      const centerY = bounds.y + bounds.h / 2;
-      if (centerX < frame.x || centerX > frame.x + frame.w || centerY < frame.y || centerY > frame.y + frame.h) {
-        setNotice('Cet objet est en dehors de la zone de votre groupe.');
-        return false;
-      }
+    if (destination && typeof destination !== 'string' && destination.frame && !canvasBoundsContainCenter(destination.frame, bounds)) {
+      setNotice('Cet objet est en dehors de la zone de votre groupe.');
+      return false;
     }
     revealMindMapObject(object);
     resumeNavigation();
@@ -12779,14 +12774,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const searchedScene = useMemo(() => panel === 'outline' ? searchScene({ objects: mindMapView.objects, linkedCopyIds, syncedCopies,
     textFormats: scene.richTextFormats, textBackgrounds: scene.textBackgrounds, background }) : undefined,
     [background, linkedCopyIds, mindMapView.objects, panel, scene.richTextFormats, scene.textBackgrounds, syncedCopies]);
+  // Un groupe retenu dans sa zone ne trouve, ne compte et ne remplace rien ailleurs. Sans recherche, sa liste reste entière.
+  const reachableScene = useMemo(() => {
+    if (!searchedScene || !navigationFrame) return searchedScene;
+    const indexed = new Map(objects.map(object => [object.id, object]));
+    return sceneWithin(searchedScene, object => canvasBoundsContainCenter(navigationFrame, isConnectionLine(object) ? connectionLineBounds(object, indexed) : object));
+  }, [navigationFrame, objects, searchedScene]);
   const objectEditors = useMemo(() => searchEditors && readObjectEditors(searchEditors, mindMapView.objects, { linkedCopyIds, bounds: declaredCanvasBounds }),
     [declaredCanvasBounds, linkedCopyIds, mindMapView.objects, searchEditors]);
   // Tant que les auteurs ne sont pas lus, leur filtre n’écarte rien ; le choix reste, et reprend avec eux.
   const activeSearch = useMemo(() => objectEditors || !boardSearch.editor ? boardSearch : { ...boardSearch, editor: undefined }, [boardSearch, objectEditors]);
   const searchedEditors = activeSearch.editor && objectEditors;
   const searchedText = useMemo(() => textQuery(activeSearch, replacing), [activeSearch, replacing]);
-  const outlineObjects = useMemo(() => searchedScene ? findObjects(searchedScene, activeSearch, searchedText, searchedEditors, objectLabel) : [],
-    [activeSearch, searchedEditors, searchedScene, searchedText]);
+  const outlineObjects = useMemo(() => !searchedScene || !reachableScene ? [] : isSearching(activeSearch)
+    ? findObjects(reachableScene, activeSearch, searchedText, searchedEditors, objectLabel) : searchedScene.objects,
+    [activeSearch, reachableScene, searchedEditors, searchedScene, searchedText]);
   const replaceable = useMemo(() => replacing && searchedText.pattern ? replaceableObjects(outlineObjects, linkedCopyIds, scene.richTextFormats) : [],
     [linkedCopyIds, outlineObjects, replacing, scene.richTextFormats, searchedText]);
   function changeBoardSearch(patch: Partial<BoardSearch>) {
@@ -12822,7 +12824,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (object.opacity === 0) return false;
       if (!area || !indexed) return true;
       const bounds = isConnectionLine(object) ? connectionLineBounds(object, indexed) : object;
-      return canvasBoundsContainPoint(area, { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 });
+      return canvasBoundsContainCenter(area, bounds);
     }).map(object => object.id);
   }, [canShowOutlineResults, declaredCanvasBounds, mindMapView.objects, outlineObjects, showOutsideCanvas]);
   const searchMatchIds = useMemo(() => outlineCanvasMatches.length ? new Set(outlineCanvasMatches) : undefined, [outlineCanvasMatches]);
@@ -16649,8 +16651,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           gather={canGather ? person => requestFocusFromPanel('gather', person) : undefined}
           invite={() => setDialog('share')} manageAccess={boardOwner ? () => setDialog('share') : undefined}/>}
         {desktopOutlineOpen && <div className="panel-body presentation-outline-panel-body">{presentationOutlineContent}</div>}
-        {panel === 'outline' && searchedScene && <SearchPanel field={outlineSearchInput} ready={contentReady} search={activeSearch} change={changeBoardSearch}
-          scene={searchedScene} editors={objectEditors} results={{ total: outlineObjects.length, index: outlineResultIndex, enter: enterOutlineResult,
+        {panel === 'outline' && searchedScene && reachableScene && <SearchPanel field={outlineSearchInput} ready={contentReady} search={activeSearch} change={changeBoardSearch}
+          scene={reachableScene} editors={objectEditors} results={{ total: outlineObjects.length, index: outlineResultIndex, enter: enterOutlineResult,
             step: activeOutlineResults && outlineObjects.length ? stepOutlineResult : undefined, selectAll: outlineCanvasMatches.length ? selectOutlineResults : undefined }}
           replacement={canEdit ? { open: replaceVisible, toggle: () => { showReplace(current => !current); setOutlinePage(1); }, text: replacement, change: setReplacement,
             replace: replaceable.length && !syncingBatch ? replaceMatchingText : undefined, readOnly: searchedText.pattern && replacing ? outlineObjects.length - replaceable.length : 0 } : undefined}

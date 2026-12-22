@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, expectBoardFocused, grantByApi, openBoardSearch, openFacilitation, registerByApi, setCanvasWheelMode, showObjectProperties } from './support.mjs';
+import { armTool, expectBoardFocused, grantByApi, openBoardSearch, openFacilitation, registerByApi, searchChoice, setCanvasWheelMode, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const lockStatus = page => page.getByText('Navigation limitée à la zone du groupe.', { exact: true });
@@ -321,6 +321,73 @@ test('compact Plan keeps the assigned camera scope when a result lies outside it
     expect(wire.views.slice(outgoing).every(view => viewFits(view, assigned, screen))).toBe(true);
     const snapshot = await (await editor.request.get(`/api/boards/${board.id}`)).json();
     expect(snapshot.revision).toBe(0);
+  } finally { await context.close(); }
+});
+
+test('a group held in its area finds, counts and rewrites nothing outside it', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', locale: 'fr-FR' });
+  try {
+    const editor = await context.newPage();
+    const editorName = 'Lina Remplacement';
+    const [, email] = await Promise.all([registerByApi(page, 'Nora Animation'), registerByApi(editor, editorName)]);
+    const frames = separatedFrames();
+    const [assigned, outside] = frames;
+    const note = (area, text, dx, fields) => ({ id: randomUUID(), type: 'sticky', text, frameParentId: area.id, x: area.x + dx, y: area.y + 250, w: 200, h: 130, ...fields });
+    const inside = [note(assigned, 'Carte du groupe', 250), note(assigned, 'Carte du groupe, suite', 600)];
+    const other = note(outside, 'Carte du groupe', 250, { fill: '#cbdcfa' });
+    const alone = { ...inside[0], id: randomUUID(), frameParentId: undefined, x: 10_000 };
+    // Enregistrée au départ de la zone, cette liaison est surtout dessinée dehors.
+    const link = { id: randomUUID(), type: 'connector', text: 'Carte du groupe', fromId: inside[0].id, toId: other.id, x: inside[0].x, y: inside[0].y, w: 0, h: 0 };
+    const created = await page.request.post('/api/boards/import', { data: { name: 'Remplacer dans la zone du groupe', objects: [...frames, ...inside, other, alone, link] } });
+    expect(created.status()).toBe(201);
+    const { board } = await created.json();
+    await grantByApi(page, board.id, email, 'editor');
+    await Promise.all([page, editor].map(async view => {
+      await view.goto(`/?board=${board.id}`);
+      await expect(view.locator('#connection-status')).toContainText('En direct');
+    }));
+    const host = await startLockedGroups(page, editorName, frames);
+    await expect(lockStatus(editor)).toBeVisible();
+
+    const plan = await openBoardSearch(editor);
+    const search = plan.getByRole('searchbox', { name: 'Rechercher un objet' });
+    const rows = plan.locator('.outline-list li');
+    const notes = searchChoice(plan, 'Type', 'Post-it');
+    // La liste sans recherche reste entière ; les nombres ne disent que ce que le groupe peut atteindre.
+    await expect(plan.getByText('7 éléments', { exact: true })).toBeVisible();
+    await expect(rows).toHaveCount(7);
+    await expect(notes).toHaveAccessibleName('Post-it, 2 objets');
+    await expect(searchChoice(plan, 'Type', 'Zones')).toHaveAccessibleName('Zones, 1 objet');
+    await expect(searchChoice(plan, 'Type', 'Connecteurs')).toHaveCount(0);
+    await expect(searchChoice(plan, 'Couleur', 'Bleu')).toHaveCount(0);
+    await search.fill('carte du groupe');
+    await expect(plan.getByText('2 résultats', { exact: true })).toBeVisible();
+    await expect(rows).toHaveCount(2);
+
+    const texts = async () => {
+      const { objects } = await (await editor.request.get(`/api/boards/${board.id}`)).json();
+      return Object.fromEntries(objects.map(({ id, text }) => [id, text]));
+    };
+    const untouched = Object.fromEntries([...frames, other, alone, link].map(({ id, text }) => [id, text]));
+    await button(plan, 'Remplacer du texte').click();
+    await plan.getByRole('textbox', { name: 'Remplacer par', exact: true }).fill('Fiche');
+    await search.fill('carte');
+    const place = plan.locator('.search-results');
+    const replace = button(plan.getByRole('form', { name: 'Remplacer', exact: true }), 'Remplacer');
+    await replace.click();
+    await expect(place).toContainText('Résultat 1 sur 2');
+    await replace.click();
+    await expect(place).toContainText('Résultat 1 sur 1');
+    await expect.poll(texts).toEqual({ ...untouched, [inside[0].id]: 'Fiche du groupe', [inside[1].id]: inside[1].text });
+    await button(plan, 'Tout remplacer').click();
+    await expect(place).toContainText('Aucun objet correspondant.');
+    await expect.poll(texts).toEqual({ ...untouched, [inside[0].id]: 'Fiche du groupe', [inside[1].id]: 'Fiche du groupe, suite' });
+
+    // Une fois le groupe libéré, la même recherche porte sur tout le tableau.
+    await button(host, 'Terminer les groupes').click();
+    await expect(lockStatus(editor)).toHaveCount(0);
+    await expect(place).toContainText('3 résultats');
+    await expect(notes).toHaveAccessibleName('Post-it, 4 objets');
   } finally { await context.close(); }
 });
 

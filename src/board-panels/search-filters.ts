@@ -3,7 +3,7 @@ import type { BoardBackground } from '../board-background';
 import { chartSearchText } from '../board-chart-view';
 import { boardDocumentPreview } from '../board-document-preview';
 import { matchesObjectText, objectSearchColor, objectSearchInk, textSearchPattern, type SearchColorMode } from '../board-find';
-import { canvasBoundsContainPoint } from '../canvas-bounds';
+import { canvasBoundsContainCenter } from '../canvas-bounds';
 import { colorGrid, gridColorName } from '../color-grid';
 import type { BoardObject, SyncedCopyContent } from '../model';
 import { countKinds, objectKind, objectKindLabels, type ObjectKind } from '../object-kinds';
@@ -82,6 +82,12 @@ export function searchScene({ objects, linkedCopyIds, syncedCopies, textFormats,
     if (!colors) known[part].set(object.id, colors = readColors(object, part));
     return colors;
   } };
+}
+
+/** La même scène, réduite aux objets à portée. */
+export function sceneWithin(scene: SearchScene, reachable: (object: BoardObject) => boolean): SearchScene {
+  const objects = scene.objects.filter(reachable);
+  return { ...scene, objects, unavailable: new Set(objects.flatMap(({ id }) => scene.unavailable.has(id) ? [id] : [])) };
 }
 
 /** `hint` : valeur d’une couleur nommée. */
@@ -167,7 +173,7 @@ export function readObjectEditors(snapshot: NoteEditorSnapshot, objects: readonl
   const editors = new Map(snapshot.editors.map(editor => [editor.objectId, editor]));
   return new Map(objects.flatMap(object => {
     if (linkedCopyIds.has(object.id) || object.type !== 'sticky' && (!snapshot.nativeObjects || !nativeEditorTypes.includes(object.type)
-      || object.opacity === 0 || bounds && !canvasBoundsContainPoint(bounds, { x: object.x + object.w / 2, y: object.y + object.h / 2 }))) return [];
+      || object.opacity === 0 || bounds && !canvasBoundsContainCenter(bounds, object))) return [];
     const editor = editors.get(object.id);
     const person = editor !== undefined && 'key' in editor;
     return [[object.id, { key: person ? editor.key : editor?.kind ?? 'unknown', name: noteEditorName(editor), person }] as const];

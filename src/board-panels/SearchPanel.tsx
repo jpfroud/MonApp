@@ -98,6 +98,7 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
   search: BoardSearch;
   /** Seuls les champs donnés changent : un auteur choisi reste choisi pendant qu’il ne peut pas être lu. */
   change: (patch: Partial<BoardSearch>) => void;
+  /** Objets que la recherche peut trouver et compter. */
   scene: SearchScene;
   /** Auteurs que le serveur accepte de nommer. Absent pendant un mode privé ou avant la première lecture. */
   editors?: ReadonlyMap<string, ObjectEditor>;
@@ -228,7 +229,7 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
         <div className="search-family__heading"><h3>{searching ? 'Objets trouvés' : 'Objets'}</h3>{pages}</div>
         <ul className="outline-list">{children}</ul>
       </div>}
-      {ready && !scene.objects.length && <p className="panel-empty">Les objets apparaîtront ici.</p>}
+      {ready && !searching && !total && <p className="panel-empty">Les objets apparaîtront ici.</p>}
     </div>
   </div>;
 }
