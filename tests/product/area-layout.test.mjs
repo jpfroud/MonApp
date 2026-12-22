@@ -25,6 +25,11 @@ async function fixture(t, objects) {
       await connection.open;
       return { ...connection, initial: await connection.next(message => message.type === 'snapshot') };
     },
+    send: async (connection, op) => {
+      const draftScope = connection.initial.draftScope;
+      connection.send({ type: 'op', draftScope, op: { id: randomUUID(), ...op } });
+      return connection.next(message => message.type === 'op' && message.op.objectId === (op.objectId ?? op.object.id) || message.type === 'op' && message.op.object?.id === op.object?.id);
+    },
     async restart() { await app.close(); app = await startServer(database.path); },
   };
 }
@@ -90,24 +95,52 @@ test('a grid turned free leaves its notes in place and lets them move alone', as
   assert.equal(find(await f.snapshot(), 'a').x, moved.x + 7);
 });
 
+test('undo survives a recreated note and a missing parent area', async t => {
+  const f = await fixture(t, [{ id: 'dehors', type: 'frame', text: 'Grande', x: 0, y: 0, w: 900, h: 900 }, { ...area, frameParentId: 'dehors' }, ...notes]);
+  const made = await f.apply(f.owner, toGrid(await f.snapshot()));
+  assert.equal(made.status, 200);
+  const grid = await f.snapshot();
+  const { inverse } = made.data.receipt;
+  const again = scope => ({ ...inverse, id: randomUUID(), draftScope: scope });
+  const freed = await f.apply(f.owner, again(grid.draftScope));
+  assert.equal(freed.status, 200);
+  const editor = await f.open(f.owner);
+  const note = find(await f.snapshot(), 'a');
+  await f.send(editor, { kind: 'delete', objectId: 'a' });
+  const { frameParentId } = note;
+  await f.send(editor, { kind: 'create', object: note });
+  assert.equal(find(await f.snapshot(), 'a')?.frameParentId, frameParentId);
+  const redone = await f.apply(f.owner, { ...freed.data.receipt.inverse, id: randomUUID(), draftScope: grid.draftScope });
+  assert.equal(redone.status, 200, JSON.stringify(redone.data));
+
+  await f.send(editor, { kind: 'delete', objectId: 'dehors' });
+  const undone = await f.apply(f.owner, { ...redone.data.receipt.inverse, id: randomUUID(), draftScope: grid.draftScope });
+  assert.equal(undone.status, 200, JSON.stringify(undone.data));
+  const free = find(await f.snapshot(), area.id);
+  assert.deepEqual([free.x, free.w, free.h, free.frameParentId ?? null, free.gridArea], [area.x, area.w, area.h, null, undefined]);
+  assert.equal(undone.data.receipt.inverse.expected.parentId, null);
+});
+
 test('a layout change refuses stale, locked, and unsupported contents without writing', async t => {
-  for (const [label, objects, change, status] of [
-    ['périmé', [area, ...notes], command => { command.expected.notes[0].x += 1; }, 409],
+  for (const [label, objects, change, code] of [
+    ['périmé', [area, ...notes], command => { command.expected.notes[0].x += 1; }, 'grid_area_changed'],
     ['incomplet', [area, ...notes], command => {
       for (const side of [command.expected, command.next]) side.notes = side.notes.filter(item => item.id !== 'c');
       command.next.noteIds = ['a', 'b'];
-    }, 409],
-    ['ordre inconnu', [area, ...notes], command => { command.next.noteIds = ['a', 'b', 'x']; }, 400],
-    ['déjà libre', [area, ...notes], command => { command.next.noteIds = null; }, 400],
-    ['verrouillé', [area, ...notes.slice(0, 2), { ...notes[2], locked: true }], () => {}, 409],
-    ['autre objet', [area, ...notes.slice(0, 2), { ...notes[2], type: 'rect' }], () => {}, 409],
+    }, 'grid_area_changed'],
+    ['ordre inconnu', [area, ...notes], command => { command.next.noteIds = ['a', 'b', 'x']; }],
+    ['déjà libre', [area, ...notes], command => { command.next.noteIds = null; }],
+    ['verrouillé', [area, ...notes.slice(0, 2), { ...notes[2], locked: true }], () => {}, 'object_locked'],
+    ['autre objet', [area, ...notes.slice(0, 2), { ...notes[2], type: 'rect' }], () => {}, 'area_layout_unavailable'],
   ]) {
     await t.test(label, async t => {
       const f = await fixture(t, objects);
       const scene = await f.snapshot();
       const command = toGrid(scene);
       change(command);
-      assert.equal((await f.apply(f.owner, command)).status, status);
+      const refused = await f.apply(f.owner, command);
+      assert.equal(refused.status, code ? 409 : 400);
+      if (code) assert.equal(refused.data.code, code);
       assert.deepEqual((await f.snapshot()).objects, scene.objects);
     });
   }

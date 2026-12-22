@@ -60,7 +60,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     draft.current = { id: object.id, row: cell.row, column: cell.column, before: cell.text, text: selection.refused, base: object.text, refused: selection.refused };
     latestDraft.current?.(true);
     repaint(value => value + 1);
-  }, [selection]);
+    // Le tableau peint peut arriver après le refus : la cellule n’existe alors qu’au rendu suivant.
+  }, [selection, !cell]);
   useLayoutEffect(() => {
     const input = field.current;
     if (!input) return;
@@ -139,7 +140,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
         latestDraft.current?.(true);
         repaint(value => value + 1);
       }}
-      onBlur={save}
+      // Changer de fenêtre n’abandonne pas un texte refusé : seul un départ de la cellule le fait.
+      onBlur={() => { if (draft.current?.refused === undefined || draft.current.text !== draft.current.refused) save(); }}
       onKeyDown={press}
       onKeyUp={event => event.stopPropagation()}
       onPointerDown={event => {

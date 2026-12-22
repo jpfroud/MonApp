@@ -14,7 +14,7 @@
 
 ## Résultat
 
-**Lot non terminé.** Livrés : le point 1 et une partie du point 8. Les points 2 à 7 ne sont pas commencés.
+**Lot livré, sauf la fin du point 7** (dernière section).
 
 **Fait, point 1.** Fonctions pures dans `src/table-style.ts`, saisie dans `src/table-cells/`, barre dans `src/object-bar/TableControls.tsx`, dessin commun au tableau et au SVG (`layoutTable`).
 
@@ -32,7 +32,6 @@
 **Écarts des tableaux.**
 
 - La mise en forme du texte porte sur tout le tableau, pas sur une cellule. Une cellule enrichie se modifie encore dans les propriétés. Aucun post-it ne se pose dans une cellule.
-- Une copie liée d’un tableau ne reprend ni les couleurs ni les fusions de sa source.
 - Avec des colonnes typées, ou quand le style est conservé depuis les propriétés, une commande peut demander deux annulations.
 - Le choix des couleurs et des épaisseurs ne se parcourt pas aux flèches.
 
@@ -40,20 +39,31 @@
 
 - Annuler la suppression d’une zone dont le contenu dépasse environ 512 Kio rend les objets un par un ; un refus au milieu laisse un retour partiel, et l’étape a déjà quitté l’historique.
 - Le redimensionnement par la taille du texte, celui d’un groupe et celui d’un objet pivoté ne changent pas la zone.
-- `applyAreaBatch` contrôle l’atelier privé avant de reconnaître un envoi répété : une répétition peut être refusée au lieu d’être confirmée.
-- Une zone en grille ne suit pas la zone libre où elle est posée. Le serveur et l’image `856a63a` exigent qu’elle n’ait pas de parent ; le changer empêcherait le retour à cette image.
 
 **Contrôle de la session parente (`6b740a0`).** `table-cells`, `area-content` et `table-notes` : 19 réussis, 1 échec. Le scénario « une colonne de dates garde sa règle » a échoué une fois sur 16 : la cellule B3 se rouvre vide au lieu de rendre « bientôt ».
 
-**À traiter en premier.**
+**Suite du lot : « À traiter en premier », fait.**
 
-- Trouver la cause de cet échec intermittent (le texte refusé ne doit jamais se perdre, même si la réponse du serveur croise un autre rendu), la corriger et la couvrir par un test déterministe. Allonger une attente ne suffit pas.
-- Zone en grille posée dans une zone libre : essayer de l’emporter par sa position, dans le même lot atomique, sans lui donner de parent. C’est déjà la règle des objets non rattachés au début du geste (lot 01, point 2), et le retour à `856a63a` resterait possible.
-- Copie liée d’un tableau : reprendre couleurs et fusions de la source, si le format le permet.
-- Faire relire les corrections de la relecture précédente avec le diff de la suite.
+- Le texte refusé tardivement revient toujours dans sa cellule : le nettoyage de la saisie passait après sa remise. Échec reproduit, corrigé, couvert par un parcours déterministe.
+- Une zone en grille suit la zone libre où elle est posée, par sa position et dans le même lot, sans parent (drapeau `areaGrids`). Elle reste en place si elle, ou un de ses post-it, est verrouillée ou liée. Un lot de zone répété est reconnu avant tout contrôle.
+- La copie liée d’un tableau reprend couleurs et fusions.
 
-**Reste à faire, dans l’ordre conseillé.**
+**Suite du lot : points 2 à 8.**
 
-1. Point 8 : « cadre » → « zone » dans les textes affichés et les messages du serveur (environ 237 lignes candidates dans `src` et `server`, tests à aligner avec le lot 02) ; parcours de la forme reliée créée dans une zone et du collage enrichi.
-2. Points 2 à 6, tels qu’écrits plus haut.
-3. Point 7 : rien n’a été regardé à l’écran.
+- **Point 2.** Légende et description d’une image depuis la barre et le clic droit, légende masquable. Elle utilise `text`, `imageAlt` et `textColor` : aucun champ nouveau (`src/image-caption.ts`).
+- **Point 3.** « Disposition de la zone » dans la barre : libre ou en grille, sur place, avec le même identifiant, le même titre et le même style (`server/area-layout-command.mjs`, `src/area-layout.ts`, route `area-layouts`, drapeau `areaLayouts`).
+- **Point 4.** Étiquettes : icône facultative placée dans le libellé, ✓, renommage et suppression sur tout le tableau en une action annulable (`src/object-bar/TagPicker.tsx`).
+- **Point 5.** Le volet Propriétés et le texte des cellules utilisent `ColorPanel` et `gridColorName`. Plus aucune palette ne propose de couleur translucide.
+- **Point 6.** Sélection bleutée sur post-it jaune, titre de zone en place pendant sa saisie, marques de texte et styles en double retirés, raccourcis par catégorie, « Actions (Ctrl+/) » par catégorie avec recherche.
+- **Point 7, en partie.** Regardés : groupe avec un verrou, étiquettes d’une note, volet de lien, menu contextuel et sous-menu, faible hauteur, lecture seule, légende, grille, palettes.
+- **Point 8.** « Cadre » → « zone » dans les textes affichés et les messages du serveur, « cadre de sélection » gardé. Parcours ajoutés : forme reliée et collage enrichi dans une zone.
+
+**Écarts de la suite.**
+
+- Étiquettes : pas de couleur par étiquette, faute de champ où la ranger ; des pastilles de couleur figurent parmi les icônes. Limites gardées : 8 étiquettes de 32 caractères par note (20 de 25 chez Mural). Au-delà de 200 post-it, ou si l’un d’eux est verrouillé ou lié, la modification sur tout le tableau est refusée avec un message.
+- La grille ne range que des post-it droits et hors groupe ; sinon la bascule est refusée avec un message. Une zone mise en grille quitte sa zone parente, et l’annulation l’y remet.
+- `Ctrl+Z` pressé avant la réponse du serveur à un changement de grille n’annule pas ce changement (déjà vrai pour les grilles).
+- Un tableau placé dans une **zone** liée ne reprend toujours ni couleurs ni fusions : il faudrait une nouvelle version de projection.
+- La légende se pose sur le bas de l’image ; l’export PowerPoint modifiable n’a pas été vérifié. Une ancienne image qui avait un texte l’affiche désormais en légende.
+
+@@SUITE@@

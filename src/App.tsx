@@ -1762,6 +1762,9 @@ const richTextConflictNotice: Record<RichTextConflict, string> = {
   object_not_found: 'L’objet d’origine a été supprimé.',
 };
 const emptyRichTextFormats: ReadonlyMap<string, BoardLabelTextFormat> = new Map();
+/** Refus définitifs d’une disposition : garder l’étape bloquerait toutes les précédentes. */
+const refusedLayoutCodes = new Set(['grid_area_changed', 'area_layout_unavailable', 'frame_parent_unavailable',
+  'frame_hierarchy_cycle', 'frame_hierarchy_depth', 'frame_hierarchy_limit']);
 const emptyTextBackgrounds: ReadonlyMap<string, string> = new Map();
 const emptyTableTextFormats: ReadonlyMap<string, BoardCellTextFormat> = new Map();
 const staleRichSelectionCodes = new Set(['rich_text_changed', 'object_replaced', 'object_not_found', 'object_exists', 'synced_copy_read_only']);
@@ -7659,7 +7662,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } catch (error) {
       if (error instanceof ApiRequestError && error.status < 500) gridHistoryRetry.current = undefined;
       const details = error instanceof ApiRequestError ? error.details : undefined;
-      if (details && typeof details === 'object' && 'code' in details && details.code === 'grid_area_changed') {
+      if (details && typeof details === 'object' && 'code' in details && refusedLayoutCodes.has(String(details.code))) {
         const from = direction === 'undo' ? setUndoHistory : setRedoHistory;
         from(history => history.filter(candidate => candidate !== entry));
       }
@@ -9979,16 +9982,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       return { rows: next };
     }, message => {
-      const [{ row, column, text }] = edits;
+      const [{ text, base, ...origin }] = edits;
       const table = getProjectedObject(sync, id);
+      // La cellule a pu changer de place pendant l’envoi.
+      const place = base === undefined || table?.type !== 'table' ? origin : followCell(parseTableText(base), parseTableText(table.text ?? ''), origin);
       const ids = selectionContext.current.selectedIds;
       // Le texte refusé revient dans sa cellule ; si elle n’est plus là, le message le rend.
       // Un autre texte refusé, encore à corriger, garde sa cellule.
       const waiting = latestOpenedCells.current;
-      const free = waiting?.refused === undefined || waiting.anchor.row === row && waiting.anchor.column === column;
-      if (edits.length === 1 && text && free && table?.type === 'table' && !table.locked && ids.length === 1 && ids[0] === id
-        && layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).cells.some(cell => cell.row === row && cell.column === column)) {
-        setOpenedCells({ id, anchor: { row, column }, focus: { row, column }, refused: text });
+      const free = waiting?.refused === undefined || waiting.anchor.row === place?.row && waiting.anchor.column === place?.column;
+      if (edits.length === 1 && text && free && place && table?.type === 'table' && !table.locked && ids.length === 1 && ids[0] === id
+        && layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).cells.some(cell => cell.row === place.row && cell.column === place.column)) {
+        const { row, column } = place;
+        // Deux refus peuvent arriver avant le prochain rendu.
+        latestOpenedCells.current = { id, anchor: { row, column }, focus: { row, column }, refused: text };
+        setOpenedCells(latestOpenedCells.current);
         setNotice(`${message} Corrigez le texte, ou appuyez sur Échap pour l’abandonner.`);
       } else setNotice(edits.length === 1 && text ? `${message} Texte non enregistré : « ${text} »` : message);
     });
@@ -13861,6 +13869,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!notes.length) { accept(); return true; }
     if (notes.length > 200) return refuse('Cette étiquette figure sur plus de 200 post-it. Retirez-la d’abord d’une partie d’entre eux.');
     if (notes.some(note => note.locked || linkedCopyIds.has(note.id))) return refuse('Un post-it verrouillé ou lié porte cette étiquette. Déverrouillez-le ou détachez-le, puis réessayez.');
+    if (notes.some(note => note.opacity === 0 || note.w <= 0 || note.h <= 0 || declaredCanvasBounds
+      && !canvasBoundsContainPoint(declaredCanvasBounds, { x: note.x + note.w / 2, y: note.y + note.h / 2 }))) {
+      return refuse('Un post-it transparent ou placé hors du canevas porte cette étiquette. Rendez-le visible, puis réessayez.');
+    }
     if (notes.some(note => sync.pendingByObject.has(note.id))) return refuse('Attendez l’enregistrement en cours, puis réessayez.');
     const changes = notes.map(note => {
       const current = note.tags ?? [];
@@ -14812,7 +14824,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const writes = text !== (image.text ?? '');
     if (!writes && !describes) return;
     const saved = enqueueOperations([newOperation({ kind: 'update', objectId: image.id,
-      patch: { ...(writes && { text, ...(!hasImageCaption(image) && imageCaptionPatch(false)) }), ...(describes && { imageAlt }) },
+      patch: { ...(writes && { text, ...imageCaptionPatch(false) }), ...(describes && { imageAlt }) },
       ...(writes && { expectedText: image.text ?? null }), ...(describes && { expectedImageAlt: image.imageAlt ?? null }) })], true, undefined,
     { reject: message => setNotice(`${message || 'La légende n’a pas pu être enregistrée.'} Texte non enregistré : « ${text || imageAlt} »`) });
     if (!saved) setNotice(`La légende n’a pas pu être enregistrée. Texte non enregistré : « ${text || imageAlt} »`);
