@@ -53,4 +53,51 @@ Rester dans `tests/` autant que possible : le lot 01 modifie `src/App.tsx` et `s
 
 ## Résultat
 
-À remplir par la sous-session : nombre de fichiers et de scénarios rejoués, réussis, en échec, et défauts corrigés.
+**État au 22 décembre 2026 : lot non terminé.** T27 reste ouverte, T01 à T13 aussi.
+
+Passe complète, Chromium seul, après l’intégration du lot 01 et avant le lot 03 : 348 fichiers, **743 scénarios réussis, 307 en échec, 108 non exécutés**. 242 fichiers sans échec, 106 avec. Le premier passage, noms déjà convertis, donnait 321 réussis et 672 en échec. Firefox et WebKit n’ont pas été rejoués. Suite produit : 1 890 réussis, 0 échec, 58 ignorés.
+
+**108 scénarios jamais joués ici** : ceux des visiteurs (`visitor-*`) et des parcours TLS ou OIDC demandent `MONAPP_OIDC_BROWSER_CERTS` et `NODE_EXTRA_CA_CERTS`, créés dans la CI par `tests/support/new-oidc-test-cert.ps1`. Un fichier compté « sans échec » peut donc n’avoir rien prouvé.
+
+### Reprendre
+
+`scripts/agent/browser-suite.sh nom1 nom2` lance des fichiers en parallèle (`JOBS`, `PORT_BASE`, `MONAPP_ACTION_TIMEOUT=8000`) et donne une ligne par échec ; `browser-summary.mjs` relit les journaux. Les aides sont dans `tests/browser/support.mjs` : `contextCommand`, `openBoardSearch`, `selectFromSearch`, `showObjectProperties`, `openCommandPalette`, `openFacilitation`, `openActivity`, `armTool`.
+
+1. **Jamais adaptés, 83 fichiers et 257 échecs** : tous ceux en échec de `personal-color-palette-real` à `zone-palette`, par ordre alphabétique, hors parcours de zones du lot 01.
+2. **Commencés, non traités, 12 fichiers et 36 échecs** : `mind-map-branch-style`, `mind-map-style-selection`, `object-destination`, `object-recovery`, `org-chart-csv`, `org-chart-export`, `organization-classification-automation`, `organization-proof-live`, `outline-ink-search`, `outline-navigation`, `paragraph-color`, `personal-color-palette`.
+3. **Défauts connus** ci-dessous, leurs parcours restent rouges exprès.
+4. **Apparus à la dernière passe, cause à établir** : `canvas-shape-proportions:330` (une révision de trop), `canvas-sticky-resize:160`, `frame-appearance:88`, revus à la relance. `canvas-text-background-exports` et `touch-navigation` ont échoué puis réussi ; dans le second, l’écart de 30 px peut venir de la nouvelle mesure des barres au chargement.
+5. Rejouer les visiteurs avec les certificats, puis une passe complète.
+
+Mettre en commun : propriétés d’une sélection multiple (`showSelectionProperties`), centre de l’espace libre, panneau « Format du texte ». Retirer les attentes fixes (`waitForTimeout`) de `area-content.spec.mjs`, venues du lot 01.
+
+### Défauts corrigés dans l’application
+
+- Suppr sur un avatar de présence supprimait l’objet sélectionné.
+- Visionneuse de diagramme recouverte par le canevas, commandes hors d’atteinte.
+- Premier centrage sans tenir compte de la barre d’outils ni de la barre du bas.
+- « Annuler le croquis » sous la barre du haut.
+- Verrou de groupe périmé abandonné sans message.
+- Sous-menu ouvert au clavier refermé par un survol en attente.
+- Focus : « Plus d’outils » allait sur « Fermer », l’historique perdait le focus ; l’infobulle s’ajoutait au nom du titre ; le menu du titre s’ouvrait par-dessus un panneau d’outils.
+- Barre d’un lecteur annoncée « Mise en forme de la sélection ».
+
+Seul le sous-menu a un nouveau test. Les autres sont couverts par des parcours existants, sauf la fermeture du panneau d’outils, à vérifier.
+
+### Défauts ouverts
+
+- **Le plus gênant, `canvas-rich-text`** : après une modification concurrente du texte brut, le brouillon enrichi ne peut plus être abandonné et le tableau ne peut plus être quitté. `src/App.tsx` rend `false` au lieu de `'conflict'` à l’enregistrement, donc `Canvas.tsx` ne pose jamais `conflicted`.
+- `canvas-rich-text` : « Appliquer » un lien perd le focus (`LinkForm`, `TextControls.tsx`) ; Tab au niveau de liste maximal ferme l’éditeur (`richToolbar.current` absent).
+- `bpmn-shapes` : le premier objet posé depuis un panneau sur un tableau vide fait sauter la vue (`placeFromPanel`) ; un symbole de 88 × 88 coupe son texte sans points de suspension.
+- `canvas-connector-attachments` : l’ancien tracé revient pendant une image au lâcher d’une extrémité (`onMoveFinished` non appelé).
+- `facilitator-lock-batches:268` : au menu, des verrous posés puis levés par un pair pendant l’appui annulent le geste sans message ; rien n’est modifié.
+- `board` (2) : avatar à 390 px dont les initiales manquent au nom annoncé ; focus perdu quand la personne quitte le tableau.
+- Vocabulaire : « Cadre sans titre », « Dans le cadre », « Limiter la navigation au cadre du groupe ».
+
+### Attentes réécrites à faire valider par le propriétaire
+
+- Un post-it n’a plus que cinq encres : ni couleur personnelle, ni couleur libre, ni retour à l’encre d’origine. Ces scénarios portent maintenant sur un rectangle, ils ne montreraient donc plus la perte.
+- `Ctrl+Maj+L` sur un lot mixte verrouille tout au lieu de déverrouiller ; le choix « Seuls les animateurs » s’applique sans aperçu, verrous ordinaires compris. `docs/project/parite-usage-mural.md` décrit encore l’ancien raccourci.
+- À 360 et 390 px, « Format du texte » recouvre une partie du texte de la note. L’ancien test l’interdisait, le nouveau ne le vérifie plus.
+- Au toucher, plus de commande pour copier le style d’un passage ni pour enchaîner le post-it suivant ; le croquis au clavier n’est plus accessible en usage courant.
+- Une personne en lecture ne voit plus les outils de création, au lieu de les voir désactivés.
