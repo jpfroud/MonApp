@@ -17,6 +17,8 @@ import { stickyTagKey } from './sticky-tags';
 import { stickyBorderInk, type StickyFormat } from './sticky-appearance';
 import VisitorNoteSize from './VisitorNoteSize';
 import { stickyFormat } from './sticky-appearance';
+import { coveredView, withoutCovered } from './outline/covers';
+import OutlineCovers from './outline/OutlineCovers';
 import VisitorNoteTextStyle from './VisitorNoteTextStyle';
 import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from './VisitorNoteComments';
 import VisitorShapeActions from './VisitorShapeActions';
@@ -411,6 +413,13 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     else refresh();
   };
   const notes = useVisitorNotes(snapshot, connection, snapshotRead, readyEpoch, refresh, confirmed, closeVisit);
+  const boardObjects = contributionLink ? notes.objects : snapshot?.objects;
+  const outlineCovers = snapshot?.outlineCovers;
+  const covered = useMemo(() => coveredView(boardObjects ?? [], outlineCovers), [boardObjects, outlineCovers]);
+  const visibleObjects = useMemo(() => withoutCovered(boardObjects ?? [], covered.hidden), [boardObjects, covered]);
+  useLayoutEffect(() => {
+    if (covered.hidden.size) setSelectedIds(ids => ids.some(id => covered.hidden.has(id)) ? ids.filter(id => !covered.hidden.has(id)) : ids);
+  }, [covered]);
   const connectedScope = connection?.scope;
   // Une coupure du direct ne fait pas quitter le vote : le lien et sa portée restent les mêmes.
   const votingScope = connectedScope ?? snapshotRead?.scope;
@@ -440,7 +449,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const richTextFormats = useMemo(() => textFormats?.length
     ? new Map(textFormats.map(({ objectId, format }) => [objectId, format])) : undefined, [textFormats]);
   const openedObject = snapshot && readTarget && snapshot.board.id === readTarget.boardId && snapshot.linkId === readTarget.linkId
-    ? findReadable(snapshot.objects, readTarget.id) : undefined;
+    ? findReadable(withoutCovered(snapshot.objects, covered.hidden), readTarget.id) : undefined;
   const commentRead = useRef({ connection, snapshotRead });
   useLayoutEffect(() => { commentRead.current = { connection, snapshotRead }; }, [connection, snapshotRead]);
   const commentAuthorized = useCallback((target: VisitorCommentTarget, epoch: symbol) => {
@@ -952,7 +961,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         </div><a href="/" className="button button-secondary">Mes tableaux</a>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void leave()}>Fermer la visite</button></header>
       <main ref={canvasArea} aria-label={`Tableau ${snapshot.board.name}`} onKeyDown={onCanvasShortcut}>
-        <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background}
+        <Canvas objects={visibleObjects} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} background={snapshot.board.background}
           richTextFormats={richTextFormats} richTextScope={richTextScope} richTextLists={Boolean(richTextScope)}
           beginRichText={notes.beginRichText}
           appendSticky={snapshot.contribution?.noteRichText && !commentTarget && !openedObject
@@ -1068,7 +1077,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         {openedObject && <VisitorReadingDialog key={`${openedObject.type}:${openedObject.id}`} object={openedObject}
           trigger={readOrigin.current} close={closeReader}/>}
         {connectorPickerEpoch && connectorPickerEpoch === connectorEpoch && <VisitorConnectorPicker
-          objects={snapshot.objects} anchors={notes.connectorAnchors} close={closeConnectorPicker} restoreFocus={restoreConnectorFocus}
+          objects={withoutCovered(snapshot.objects, covered.hidden)} anchors={notes.connectorAnchors} close={closeConnectorPicker} restoreFocus={restoreConnectorFocus}
           connect={(from, to) => {
             const id = notes.connect(connectorPickerEpoch, from, to);
             if (!id) return false;

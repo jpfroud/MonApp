@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { test } from 'node:test';
+
+const sources = new URL('../../src/', import.meta.url).href;
+const hook = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith('.') && context.parentURL?.startsWith(sources) && !/\.[cm]?[jt]sx?$/u.test(specifier)) {
+      const typescript = new URL(`${specifier}.ts`, context.parentURL);
+      if (existsSync(typescript)) return nextResolve(typescript.href, context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+const { coveredView, underCover, withoutCovered } = await import('../../src/outline/covers.ts');
+hook.deregister();
+const { concealCovered } = await import('../../server/outline-covered-view.mjs');
+
+const item = (id, type, x, y, w, h, fields = {}) => ({ id, type, x, y, w, h, ...fields });
+const area = item('zone', 'frame', 0, 0, 400, 300);
+const inner = item('sous-zone', 'frame', 20, 20, 150, 100, { frameParentId: 'zone' });
+const deep = item('fond', 'sticky', 30, 30, 40, 40, { frameParentId: 'sous-zone' });
+const dropped = item('posé', 'text', 300, 200, 60, 40);
+const crossing = item('à cheval', 'sticky', 380, 250, 100, 100);
+const away = item('ailleurs', 'sticky', 600, 0, 100, 100);
+const turned = item('tournée', 'rect', 350, 10, 45, 280, { rotation: 45, rotationActive: true });
+const line = item('liaison', 'connector', 60, 60, 600, 10, { fromId: 'fond', toId: 'ailleurs' });
+const free = item('trait', 'connector', 500, 200, 80, 10, { fromId: 'ailleurs' });
+const board = [area, inner, deep, dropped, crossing, away, turned, line, free];
+const ids = objects => objects.map(object => object.id);
+
+test('une zone masquée cache tout son contenu et les liaisons qui y mènent, rien d’autre', () => {
+  const { hidden, panels } = coveredView(board, [{ id: 'zone', generation: 0 }]);
+  assert.deepEqual([...hidden].sort(), ['fond', 'liaison', 'posé', 'sous-zone', 'zone']);
+  assert.deepEqual(ids(panels), ['zone']);
+  // Un objet à cheval, même tourné, reste visible : le cache ne dépasse jamais de la zone.
+  assert.deepEqual(ids(withoutCovered(board, hidden)), ['à cheval', 'ailleurs', 'tournée', 'trait']);
+});
+
+test('révéler une zone laisse sa sous-zone masquée, et un seul cache s’affiche tant que les deux le sont', () => {
+  const both = [{ id: 'zone', generation: 0 }, { id: 'sous-zone', generation: 0 }];
+  assert.deepEqual(ids(coveredView(board, both).panels), ['zone']);
+  const { hidden, panels } = coveredView(board, both.slice(1));
+  assert.deepEqual([...hidden].sort(), ['fond', 'liaison', 'sous-zone']);
+  assert.deepEqual(ids(panels), ['sous-zone']);
+});
+
+test('un post-it masqué ne cache que lui, et rien ne change sans cache', () => {
+  assert.deepEqual([...coveredView(board, [{ id: 'ailleurs', generation: 0 }]).hidden].sort(), ['ailleurs', 'liaison', 'trait']);
+  for (const covers of [undefined, [], [{ id: 'supprimé', generation: 0 }]]) {
+    const { hidden, panels } = coveredView(board, covers);
+    assert.equal(hidden.size + panels.length, 0);
+    assert.equal(withoutCovered(board, hidden), board);
+  }
+});
+
+test('une vue publique remplace l’étape masquée par une zone neutre et ne transmet rien de son contenu', () => {
+  const secret = [{ ...area, text: 'Budget secret', linkUrl: 'https://exemple.test/secret' }, ...board.slice(1), { ...turned, id: 'étape', text: 'Réponse secrète' }];
+  const { objects, hidden } = concealCovered(secret, [{ id: 'zone', generation: 0 }, { id: 'étape', generation: 0 }]);
+  assert.deepEqual(ids(objects), ['zone', 'à cheval', 'ailleurs', 'tournée', 'trait', 'étape']);
+  assert.deepEqual(objects[0], { id: 'zone', type: 'frame', x: 0, y: 0, w: 400, h: 300, text: 'Étape masquée', fill: '#dde6eb', stroke: '#a9bac5' });
+  assert.deepEqual([objects[5].type, objects[5].text], ['frame', 'Étape masquée']);
+  assert.ok(objects[5].x < turned.x && objects[5].w > turned.w, 'la zone neutre couvre aussi un objet tourné');
+  assert.equal(JSON.stringify(objects).includes('secr'), false);
+  assert.equal(hidden.has('fond'), true);
+  assert.equal(concealCovered(secret, []).objects, secret);
+});
+
+test('un objet naît sous un cache quand son centre y tombe', () => {
+  assert.equal(underCover([area], item('neuf', 'sticky', 350, 250, 80, 80)), true);
+  assert.equal(underCover([area], item('neuf', 'sticky', 380, 250, 80, 80)), false);
+  assert.equal(underCover([], away), false);
+});

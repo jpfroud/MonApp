@@ -1,4 +1,5 @@
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import type { OutlineCover } from '../server/outline-covered-view.mjs';
 import type { BoardBackground } from './board-background';
 import type { BoardNoteTextStyle, BoardObject, BoardView } from './model';
 
@@ -60,6 +61,8 @@ export interface VisitorSnapshot {
   board: { id: string; name: string; background?: BoardBackground };
   startView: BoardView | null;
   revision: number;
+  /** Étapes masquées, pour un lien de contribution. Un lien de lecture reçoit un tableau déjà privé de leur contenu. */
+  outlineCovers?: OutlineCover[];
   objects: BoardObject[];
   textFormats?: { objectId: string; format: BoardLabelTextFormat }[];
   role?: 'contribute';

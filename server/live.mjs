@@ -214,6 +214,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       objectTypeConversions: true, shapeRotation: true, labelRotation: true,
       ...(client.presentationOutline && { presentationOutline: true }),
       ...(client.presentationOutlineOrder && { presentationOutlineOrder: true }),
+      ...(client.outlineCovers && { outlineCovers: store.presentationOutline.covers(client.boardId) }),
       ...(client.presentationOutlineParagraphs && { presentationOutlineParagraphs: true }),
       ...(client.presentationOutlineFrames && { presentationOutlineFrames: true }),
       ...(client.presentationOutlineFocus && { presentationOutlineFocus: true }),
@@ -1683,6 +1684,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const objectShapeParagraphs = url.searchParams.getAll('objectShapeParagraphs');
       const presentationOutline = url.searchParams.getAll('presentationOutline');
       const presentationOutlineOrder = url.searchParams.getAll('presentationOutlineOrder');
+      const outlineCovers = url.searchParams.getAll('outlineCovers');
       const presentationOutlineParagraphs = url.searchParams.getAll('presentationOutlineParagraphs');
       const presentationOutlineFrames = url.searchParams.getAll('presentationOutlineFrames');
       const presentationOutlineFocus = url.searchParams.getAll('presentationOutlineFocus');
@@ -1754,6 +1756,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationComments: commentsSupported,
         presentationOutline: outlineSupported,
         presentationOutlineOrder: outlineSupported && presentationOutlineOrder.length === 1 && presentationOutlineOrder[0] === '1',
+        outlineCovers: outlineSupported && outlineCovers.length === 1 && outlineCovers[0] === '1',
         presentationOutlineParagraphs: outlineParagraphs,
         presentationOutlineFrames: outlineFrames,
         presentationOutlineFocus: outlineFocus,
@@ -1896,6 +1899,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (client.presentationOutline && canDeliver(client) && canReceiveContribution(client)) send(client, message);
       }
       if (room && !metadata) presentations.outlineChanged(room);
+    },
+    publishOutlineCovers(boardId, covers) {
+      const message = JSON.stringify({ type: 'presentation-outline-covers-changed', covers });
+      for (const client of rooms.get(boardId)?.clients ?? []) {
+        if (client.outlineCovers && canDeliver(client) && canReceiveContribution(client)) send(client, message);
+      }
     },
     presentationQuizContext(boardId, { presentation, frame, step }) {
       const room = rooms.get(boardId);

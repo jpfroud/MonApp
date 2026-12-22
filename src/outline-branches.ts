@@ -8,6 +8,8 @@ export type BranchRow = OutlineRow & {
   level: number;
   siblings: number[];
   rank: number;
+  /** Numéro affiché sur la carte : 2, puis 2.1 pour sa première sous-étape. */
+  number: string;
   branchEnd: number;
   expandable: boolean;
   expanded: boolean;
@@ -44,6 +46,7 @@ export function visibleBranches(sources: OutlineRow[], expandedKeys: Set<string>
     const key = JSON.stringify([step.id, step.generation]);
     const expandable = !tiles && children.has(step.id);
     const row = { ...step, key, level: parent ? parent.level + 1 : 1, siblings, rank: siblings.length,
+      number: `${parent ? `${parent.number}.` : ''}${siblings.length + 1}`,
       branchEnd: rows.length, expandable, expanded: expandable && expandedKeys.has(key) };
     siblings.push(rows.length);
     groups.set(step.parentId, siblings);

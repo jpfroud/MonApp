@@ -1,0 +1,8 @@
+import type { BoardObject } from '../src/model';
+
+/** Étape du plan masquée par l’animation. La génération distingue un objet supprimé puis rétabli. */
+export type OutlineCover = { id: string; generation: number };
+export type CoveredView = { hidden: ReadonlySet<string>; panels: BoardObject[] };
+export const hiddenStepLabel: string;
+export function coveredView(objects: BoardObject[], covers: readonly OutlineCover[] | undefined): CoveredView;
+export function concealCovered(objects: BoardObject[], covers: readonly OutlineCover[] | undefined): { hidden: ReadonlySet<string>; objects: BoardObject[] };

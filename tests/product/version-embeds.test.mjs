@@ -589,6 +589,37 @@ test('live viewers revalidate ETags, receive bounded current objects and keep th
   await expectStatus(f.send(publicApi(frozen.id), { token: frozen.token }), 200);
 });
 
+test('a live publication never sends the content of a hidden step of the plan', { timeout: 12_000 }, async t => {
+  const f = await fixture(t, false, true);
+  const [open, secret] = [frame('Contexte', 0), frame('Budget réservé', 900)];
+  const note = { id: randomUUID(), type: 'sticky', text: 'Montant réservé', x: 960, y: 80, w: 120, h: 90, frameParentId: secret.id };
+  const board = await f.importBoard([open, secret, note]);
+  const publication = liveAttempt();
+  await expectStatus(f.write(manageLive(board), f.owner, publication.body), 201);
+  const read = async options => {
+    const response = await f.send(liveApi(publication.body.id), { token: publication.token, ...options });
+    assert.equal(response.status, 200);
+    return response;
+  };
+  const first = await read();
+  assert.deepEqual(first.data.frameIds, [open.id, secret.id]);
+
+  const { data: scene } = await expectStatus(f.send(board, { actor: f.owner }), 200);
+  const outline = board + '/presentation-outline';
+  const { data: { outline: { version } } } = await expectStatus(f.send(outline, { actor: f.owner, headers: { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' } }), 200);
+  const plan = await expectStatus(f.send(outline, { method: 'PATCH', actor: f.owner, headers: { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' },
+    body: { action: 'add', kind: 'frame', objectId: secret.id, observedRevision: scene.revision, expectedVersion: version, draftScope: scene.draftScope } }), 200);
+  const { id: objectId, generation } = plan.data.outline.steps[0];
+  await expectStatus(f.write(outline + '/covers', f.owner, { action: 'hide', objectId, generation, draftScope: scene.draftScope }, 'PATCH'), 200);
+
+  const hidden = await read({ headers: { 'If-None-Match': first.headers.etag } });
+  assert.equal(hidden.raw.includes('réservé'), false);
+  assert.deepEqual(hidden.data.objects.map(({ id, text }) => [id, text]), [[open.id, 'Contexte'], [secret.id, 'Étape masquée']]);
+  assert.deepEqual(hidden.data.frameIds, [open.id, secret.id]);
+  await expectStatus(f.write(outline + '/covers', f.owner, { action: 'reveal', objectId, generation, draftScope: scene.draftScope }, 'PATCH'), 200);
+  assert.equal((await read()).headers.etag, first.headers.etag);
+});
+
 test('live publications retire on expiry, archive or ownership change and cannot expose organizations', { timeout: 18_000 }, async t => {
   const f = await fixture(t, false, true);
   const successor = await f.register('Nouveau propriétaire de recette');

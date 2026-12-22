@@ -207,6 +207,8 @@ import { createMindMapBranch, createMindMapRoot, isMindMapNode, mindMapAncestors
 import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
 import PresentationOutline, { type PresentationOutlineState } from './PresentationOutline';
 import { outlineSources } from './outline-branches';
+import { coveredView, underCover, withoutCovered, type OutlineCover } from './outline/covers';
+import OutlineCovers from './outline/OutlineCovers';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
 import type { OutlineTitleProof } from './OutlineTitleEditor';
 import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags';
@@ -3456,7 +3458,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const richCellHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string }>(null);
   const { objects } = scene;
   const [collapsedMindMapBranches, setCollapsedMindMapBranches] = useState<ReadonlySet<string>>(() => new Set());
-  const mindMapView = useMemo(() => projectMindMapView(objects, collapsedMindMapBranches), [objects, collapsedMindMapBranches]);
+  const unfoldedView = useMemo(() => projectMindMapView(objects, collapsedMindMapBranches), [objects, collapsedMindMapBranches]);
+  const [outlineCovers, setOutlineCovers] = useState<OutlineCover[] | undefined>(initialSnapshot.outlineCovers);
+  const coveredIds = useMemo(() => new Set(outlineCovers?.map(step => step.id)), [outlineCovers]);
+  const coveredSteps = useMemo(() => coveredView(objects, outlineCovers), [objects, outlineCovers]);
+  const coverPanels = useRef(coveredSteps.panels);
+  coverPanels.current = coveredSteps.panels;
+  /** Vue du canevas : sans les branches repliées ni les étapes masquées. Les exports gardent tout le tableau. */
+  const mindMapView = useMemo(() => coveredSteps.hidden.size ? { ...unfoldedView,
+    objects: withoutCovered(unfoldedView.objects, coveredSteps.hidden),
+    hidden: new Set([...unfoldedView.hidden, ...coveredSteps.hidden]) } : unfoldedView, [unfoldedView, coveredSteps]);
   const [presentationFrames, setPresentationFrames] = useState(() => initialSnapshot.objects.filter(object => object.type === 'frame'));
   const [presentationSequence, setPresentationSequence] = useState<PresentationSequence>();
   const [presentationOutline, setPresentationOutline] = useState<PresentationOutlineState>();
@@ -5145,6 +5156,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         objectShapeConversionTargets: '1', objectShapeParagraphs: '1',
         presentationOutline: '1',
         presentationOutlineOrder: '1',
+        outlineCovers: '1',
         presentationOutlineParagraphs: '1', presentationOutlineFrames: '1',
         presentationOutlineFocus: '1',
         presentationOutlineParagraphFocus: '1', presentationOutlineFrameFocus: '1', presentationOutlineFrameVeil: '1',
@@ -5631,6 +5643,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }
           if (operation.kind !== 'update') {
             outlineGenerations.current?.set(objectId, operation.kind === 'create' ? revision : null);
+            // Supprimé, l’objet quitte le plan. Rétabli, il y revient sans son cache.
+            setOutlineCovers(current => current?.some(step => step.id === objectId) ? current.filter(step => step.id !== objectId) : current);
             setPresentationOutline(current => {
               if (!current?.steps.some(step => step.id === objectId)) return current;
               return { ...current, steps: current.steps.filter(step => step.id !== objectId) };
@@ -5797,6 +5811,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.labelRotation = state.shapeRotation && data.labelRotation === true;
             state.presentationOutline = data.presentationOutline === true;
             state.presentationOutlineOrder = state.presentationOutline && data.presentationOutlineOrder === true;
+            setOutlineCovers(Array.isArray(data.outlineCovers) ? data.outlineCovers : undefined);
             state.presentationOutlineParagraphs = state.presentationOutline && data.presentationOutlineParagraphs === true;
             state.presentationOutlineFrames = state.presentationOutlineParagraphs && data.presentationOutlineFrames === true;
             state.parentAreaOutline = state.parentAreas && state.presentationOutlineFrames && data.parentAreaOutline === true;
@@ -6237,6 +6252,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             clearSharedOutlineCue();
             setOutlineRefresh(value => value + 1);
             return;
+          case 'presentation-outline-covers-changed':
+            if (Array.isArray(data.covers)) setOutlineCovers(data.covers);
+            return;
           case 'presentation-outline-instructions-changed':
           case 'presentation-outline-titles-changed':
             setOutlineRefresh(value => value + 1);
@@ -6507,6 +6525,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ? !workshopCreationAllowed(op.object.type) || op.object.type === 'image' && !workshopToolAllowed('images')
       : op.kind === 'update' && Object.hasOwn(op.patch, 'url') && getProjectedObject(sync, op.objectId)?.type === 'image' && !workshopToolAllowed('images'))) {
       setNotice(workshopToolUnavailable);
+      return false;
+    }
+    if (track && coverPanels.current.length && operations.some(op => op.kind === 'create' && underCover(coverPanels.current, op.object))) {
+      setNotice('Rien ne peut être ajouté ici tant que cette étape est masquée.');
       return false;
     }
     // Mode privé : ce qui naît sur le tableau reste à son auteur. Annuler une suppression rétablit en revanche un objet commun.
@@ -7485,6 +7507,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     });
   }
 
+  function coverOutlineStep(id: string, generation: number, hide: boolean) {
+    const draftScope = sync.draftScope;
+    if (!canEditOutline || !draftScope || outlineRows?.get(id)?.generation !== generation) return;
+    // Le tableau de chacun, celui-ci compris, change à l’annonce du serveur.
+    void runPresentationOutlineAction(true, async signal => {
+      await request(`${presentationOutlinePath}/covers`, 'PATCH', { action: hide ? 'hide' : 'reveal', objectId: id, generation, draftScope },
+        AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+    }, error => setOutlineOrderStatus(errorText(error)));
+  }
+
   function movePresentationOutlineStep(id: string, anchorId: string, side: 'before' | 'after') {
     const note = outlineRows?.get(id)?.note;
     const anchor = outlineRows?.get(anchorId)?.note;
@@ -7767,7 +7799,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     restoreCanvasControlsFocus.current = false;
     canvasOnlyTrigger.current?.focus({ preventScroll: true });
   }, [canvasOnlyActive]);
-  const canvasObjects = activeShared && presenting ? objects : mindMapView.objects;
+  const canvasObjects = activeShared && presenting ? withoutCovered(objects, coveredSteps.hidden) : mindMapView.objects;
   const visibleSlides = useMemo(() => {
     if (!activeShared) return slideFrames;
     const visible = new Map(presentationFrames.map(frame => [frame.id, frame]));
@@ -11784,7 +11816,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     try {
       const output = captureVisualExport();
       if (!output.roomAvailable()) return;
-      let selection = frameContentSelection(mindMapView.objects, ids).filter(object => object.opacity !== 0);
+      let selection = frameContentSelection(unfoldedView.objects, ids).filter(object => object.opacity !== 0);
       let area: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'> | undefined;
       if (declaredCanvasBounds && !showOutsideCanvas) {
         const limits = declaredCanvasBounds;
@@ -15771,6 +15803,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       save: canEditOutline ? saveOutlineInstruction : undefined } : undefined}
     titleAccess={canEditOutline && scopedOutline?.titlesSupported ? { outlineVersion: scopedOutline.version,
       read: readOutlineTitle, save: saveOutlineTitle } : undefined}
+    covers={outlineCovers && { hidden: coveredIds, toggle: board.role === 'owner' && canEditOutline ? coverOutlineStep : undefined }}
+    onPresent={!remoteOutline && !presentationOpen ? () => presentBoard() : undefined}
     error={outlineError || undefined} onOpen={focusPresentationOutlineSource} onRemove={id => changePresentationOutline('remove', id)}
     onRetry={() => setOutlineRefresh(value => value + 1)}/>;
 
@@ -15793,7 +15827,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   /** Sans zone à présenter, « Présenter » mène au plan, qui explique comment en préparer. */
-  function presentBoard(trigger: HTMLButtonElement) {
+  function presentBoard(trigger?: HTMLButtonElement) {
     if (presentationFrames.length) void startPresentation();
     else {
       if (!desktopOutlineOpen) openPresentationOutline(trigger);
@@ -16257,7 +16291,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           stickyReactionAction={stickyReactionAction}
           voting={voting.joined && voting.round ? { press: voting.press, accepts: object => acceptsVote(voting.round!, object) } : undefined}
           voteMarks={voteMarks}
-          world={privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit}/>}
+          world={(coveredSteps.panels.length > 0 || (privateRoundActive && !presenting)) && <>
+            <OutlineCovers panels={coveredSteps.panels}/>
+            {privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit}/>}
+          </>}
           placePrivateNote={privateRoundActive ? placePrivateNote : undefined}
           commentPins={commentPinsAvailable && !voting.joined ? commentPins : undefined}
           onOpenCommentPin={commentPinsAvailable ? openCommentPin : undefined}

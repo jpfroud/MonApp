@@ -67,6 +67,7 @@ import { discoveryReportQuery } from './organization-discovery-report.mjs';
 import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
 import { presentationFramesInput, presentationSequenceBodyLimit, presentationSequenceInput } from './presentation-sequence.mjs';
 import { presentationOutlineInput } from './presentation-outline.mjs';
+import { outlineCoverInput } from './outline-covers.mjs';
 import { outlineInstructionBodyLimit, outlineInstructionInput, outlineInstructionTarget } from './presentation-outline-instructions.mjs';
 import { presenterNoteInput } from './presenter-notes.mjs';
 import { privateWorkshopAction } from './private-workshop.mjs';
@@ -476,6 +477,11 @@ export function createMonAppServer({
       live.publishOrganizationChange(userId);
       visitorLive?.invalidate();
     }
+  }
+
+  function publishOutlineCovers(boardId, covers) {
+    live.publishOutlineCovers(boardId, covers);
+    visitorLive?.invalidate();
   }
 
   function publishGroupAccess(access) {
@@ -1730,6 +1736,8 @@ export function createMonAppServer({
           const snapshot = store.snapshot(boardId, user.id, { metadataOnly, includeMembers },
             organizationMemberPrincipal(request, user, hash));
           return json(response, 200, { ...snapshot, directGrants: !secureCookies, memberRoleChanges: true,
+            // Dès la première image : sans cela, le contenu d’une étape masquée se verrait un instant à l’ouverture.
+            ...(!metadataOnly && { outlineCovers: store.presentationOutline.covers(boardId) }),
             boardNoteGrants: allowsBoardNoteGrants?.(request) ? snapshot.boardNoteGrants : undefined,
             ...(allowsRecording?.(request) ? { recordingAvailable: true } : {}),
           });
@@ -2308,11 +2316,18 @@ export function createMonAppServer({
         break;
       }
       case 'presentation-outline': {
-        if ((itemId && itemId !== 'instructions') || (url.search && (itemId !== 'instructions' || method !== 'GET'))
-          || (method !== 'GET' && method !== 'PATCH')) break;
+        if ((itemId && itemId !== 'instructions' && itemId !== 'covers') || (url.search && (itemId !== 'instructions' || method !== 'GET'))
+          || (method !== 'GET' && method !== 'PATCH') || (itemId === 'covers' && method !== 'PATCH')) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'presentation_outline_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        }
+        if (itemId === 'covers') {
+          const input = outlineCoverInput(await readJson(request, false, 512));
+          requirePrincipalSession(request, principal);
+          const { covers, changed } = store.presentationOutline.setCover(boardId, user.id, input, principal, live.hasActiveBreakout(boardId));
+          if (changed) publishOutlineCovers(boardId, covers);
+          return json(response, 200, { covers });
         }
         const paragraphHeaders = request.headersDistinct['x-monapp-outline-paragraphs'];
         if (paragraphHeaders && (paragraphHeaders.length !== 1 || paragraphHeaders[0] !== '1')) throw invalid('Format de repère invalide.');
@@ -2353,8 +2368,9 @@ export function createMonAppServer({
         requirePrincipalSession(request, principal);
         const breakoutActive = live.hasActiveBreakout(boardId);
         if (!input) return json(response, 200, { outline: store.presentationOutline.read(boardId, user.id, principal, breakoutActive, outlineOptions) });
-        const { outline, changed } = store.presentationOutline.set(boardId, user.id, input, principal, breakoutActive, outlineOptions);
+        const { outline, changed, covers } = store.presentationOutline.set(boardId, user.id, input, principal, breakoutActive, outlineOptions);
         if (changed) live.publishPresentationOutline(boardId, input.action === 'rename' ? 'titles' : undefined);
+        if (covers) publishOutlineCovers(boardId, covers);
         return json(response, 200, { outline });
       }
       case 'presentation-sequence': {

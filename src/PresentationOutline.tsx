@@ -1,5 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from 'react';
-import { EyeOff } from 'lucide-react';
+import { useId, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { Eye, EyeOff, LayoutGrid, List, Play } from 'lucide-react';
 import { objectBodyFill, textStyle } from './canvas-object-style';
 import { frameAppearance } from '../server/frame-appearance.mjs';
 import type { BoardObject } from './model';
@@ -9,9 +10,11 @@ import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from '.
 import { stickyTextLayout } from './sticky-text-layout';
 import { visibleBranches, type OutlineRow } from './outline-branches';
 import { useOutlineMove } from './use-outline-move';
+import { sourceLabel as outlineLabel, stepLabel } from './outline/step-label';
 import BoardContextMenu, { type BoardContextAction } from './BoardContextMenu';
 import './presentation.css';
 import './outline-move.css';
+import './outline/outline-panel.css';
 
 export type PresentationOutlineState = {
   version: string;
@@ -59,14 +62,10 @@ type Props = {
   onOpen: (id: string, generation: number) => void;
   onRemove: (id: string) => void;
   onRetry: () => void;
+  /** Étapes masquées sur le tableau. Sans `toggle`, elles sont signalées et leur contenu n’est pas nommé. */
+  covers?: { hidden: ReadonlySet<string>; toggle?: (id: string, generation: number, hide: boolean) => void };
+  onPresent?: () => void;
 };
-
-function outlineLabel(note: BoardObject) {
-  const label = note.text?.trim().replace(/\s+/gu, ' ') || (note.type === 'frame' ? 'Zone sans titre'
-    : note.type === 'text' ? 'Paragraphe sans texte' : 'Post-it sans texte');
-  const excerpt = label.match(/^.{1,112}/u)?.[0] ?? label;
-  return excerpt === label ? label : `${excerpt.trimEnd()}…`;
-}
 
 function StepPreview({ note, label, members, widthLimit = 128 }: { note: BoardObject; label: string; members?: BoardObject[]; widthLimit?: number }) {
   const paragraph = note.type === 'text';
@@ -120,12 +119,31 @@ function StepPreview({ note, label, members, widthLimit = 128 }: { note: BoardOb
   </span>;
 }
 
+/** Emplacement d’une saisie en cours : elle suit sa carte sans être recréée, donc sans perdre son texte. */
+function EditorSlot({ host }: { host: HTMLElement }) {
+  const place = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { place.current?.append(host); }, [host]);
+  return <div ref={place} className="outline-editor-slot"/>;
+}
+
 export default function PresentationOutline({ panel, areaObjects, rows: sources, stepAddress, loading, busy, canEdit, present, presentVeiled, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
-  onRemove, onRetry }: Props) {
+  onRemove, onRetry, covers, onPresent }: Props) {
   const [tiles, setTiles] = useState(false);
   const instructionId = useId();
   const [expandedKeys, setExpandedKeys] = useState(() => new Set<string>());
   const rows = visibleBranches(sources, expandedKeys, tiles);
+  const currentId = panel?.currentId;
+  // L’étape présentée ou sélectionnée reste visible, même rangée sous une autre.
+  useLayoutEffect(() => {
+    const byId = new Map(sources.map(step => [step.id, step]));
+    const branch: string[] = [];
+    for (let parent = currentId && byId.get(currentId)?.parentId; parent; parent = byId.get(parent)?.parentId) {
+      const step = byId.get(parent);
+      if (step) branch.push(JSON.stringify([step.id, step.generation]));
+    }
+    if (branch.length) setExpandedKeys(previous => branch.every(key => previous.has(key)) ? previous : new Set([...previous, ...branch]));
+    // Une seule fois par étape : la replier ensuite reste possible.
+  }, [currentId]);
   useLayoutEffect(() => {
     if (!expandedKeys.size) return;
     const available = new Set(sources.map(step => JSON.stringify([step.id, step.generation])));
@@ -166,9 +184,16 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
     }
   }
 
+  const [instructionHost] = useState(() => document.createElement('div'));
   const [instruction, setInstruction] = useState<(OutlineInstructionTarget & { trigger: HTMLButtonElement })>();
   const [titleTarget, setTitleTarget] = useState<(OutlineInstructionTarget & { trigger: HTMLButtonElement })>();
   const [titleStatus, setTitleStatus] = useState('');
+  // Le message le plus récent prend la ligne.
+  useLayoutEffect(() => {
+    if (!orderStatus) return;
+    setTitleStatus('');
+    setCopy(current => current?.fallback ? current : undefined);
+  }, [orderStatus]);
   const listButton = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<{ key: string; trigger: HTMLButtonElement }>();
   useLayoutEffect(() => {
@@ -227,8 +252,9 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
     else listButton.current?.focus({ preventScroll: true });
   }
 
-  function closeTitle() {
+  function closeTitle(restoreFocus = true) {
     setTitleTarget(undefined);
+    if (!restoreFocus) return;
     if (titleTarget?.trigger.isConnected) titleTarget.trigger.focus({ preventScroll: true });
     else listButton.current?.focus({ preventScroll: true });
   }
@@ -256,43 +282,49 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
     }
   }
   const action = present ? 'Présenter' : 'Cadrer';
+  const concealed = (id: string) => !covers?.toggle && Boolean(covers?.hidden.has(id));
+  const titleEditor = titleAccess && titleNote && <OutlineTitleEditor key={JSON.stringify([titleNote.id, titleNote.generation])} target={titleNote}
+    sourceLabel={outlineLabel(titleNote.note)} initial={{ title: titleNote.title ?? null, titleVersion: titleNote.titleVersion ?? null,
+      outlineVersion: titleAccess.outlineVersion }} access={titleAccess} onClose={closeTitle} onSaved={(text, restoreFocus) => {
+      setCopy(undefined);
+      setTitleStatus(text ? 'Titre du repère enregistré.' : 'Titre du repère réinitialisé.');
+      closeTitle(restoreFocus);
+    }}/>;
+  const instructionEditor = instructionAccess && instructionNote && <OutlineInstruction key={JSON.stringify([instructionNote.id, instructionNote.generation])}
+    id={instructionNote.id} generation={instructionNote.generation} label={stepLabel(instructionNote, concealed(instructionNote.id))}
+    access={instructionAccess} onClose={closeInstruction}/>;
   const canPresentFrameVeiled = (note: BoardObject) => note.type === 'frame' && !note.frameParentId && !note.gridArea
     && presentVeiled?.frameIds.includes(note.id);
   return <div className="presentation-sequence">
-    {busy && <p className="field-hint" role="status">Mise à jour du plan…</p>}
-    {orderStatus && <p className="field-hint" role="status">{orderStatus}</p>}
-    {titleStatus && <p className="field-hint" role="status">{titleStatus}</p>}
-    {showCopy && copy && (copy.fallback ? <div className="outline-address">
+    {showCopy && copy?.fallback && <div className="outline-address">
       <label>Adresse du repère<input ref={address} readOnly value={copy.fallback} onFocus={event => event.currentTarget.select()}/></label>
       <span>Copiez ce lien pour une personne qui a déjà accès au tableau.</span>
       <button type="button" className="button button-secondary" onClick={() => {
         setCopy(undefined);
         (copy.trigger.isConnected ? copy.trigger : listButton.current)?.focus({ preventScroll: true });
       }}>Fermer le lien</button>
-    </div> : <p className="field-hint" role="status">Lien du repère copié.</p>)}
-    {titleAccess && titleNote && <OutlineTitleEditor key={JSON.stringify([titleNote.id, titleNote.generation])} target={titleNote}
-      sourceLabel={outlineLabel(titleNote.note)} initial={{ title: titleNote.title ?? null, titleVersion: titleNote.titleVersion ?? null,
-        outlineVersion: titleAccess.outlineVersion }} access={titleAccess} onClose={closeTitle} onSaved={text => {
-        setTitleStatus(text ? 'Titre du repère enregistré.' : 'Titre du repère réinitialisé.');
-        closeTitle();
-      }}/>}
-    {instructionAccess && instructionNote && <OutlineInstruction key={JSON.stringify([instructionNote.id, instructionNote.generation])}
-      id={instructionNote.id} generation={instructionNote.generation} label={instructionNote.title ?? outlineLabel(instructionNote.note)}
-      access={instructionAccess} onClose={closeInstruction}/>}
+    </div>}
+    {tiles && titleEditor}
+    {instructionEditor && (tiles || !rows.some(row => row.id === instructionNote.id)) && <EditorSlot host={instructionHost}/>}
     {rows.length ? <>
       {presentVeiled && rows.some(({ note }) => canPresentFrameVeiled(note)) && <p className="field-hint">
         Le voile concerne uniquement les personnes qui suivent la présentation commune.
       </p>}
       <div className="presentation-outline-view" role="group" aria-label="Affichage du plan de présentation">
-        {onMove && rows.length > 1 && <span className="presentation-outline-position" role="status">{order.message}</span>}
-        <button ref={listButton} type="button" className="button button-secondary" aria-pressed={!tiles} onClick={() => setTiles(false)}>Liste</button>
-        <button type="button" className="button button-secondary" aria-pressed={tiles} onClick={() => setTiles(true)}>Tuiles</button>
+        {/* Une seule ligne réservée : un message qui pousserait la liste ferait manquer le second clic d’un double-clic. */}
+        <span className="presentation-outline-position" role="status" data-busy={busy || undefined}>{busy ? 'Mise à jour du plan…'
+          : order.message || (showCopy && !copy?.fallback ? 'Lien du repère copié.' : titleStatus || orderStatus)}</span>
+        <button ref={listButton} type="button" className="button button-secondary" aria-label="Liste" title="Liste" aria-pressed={!tiles}
+          onClick={() => setTiles(false)}><List size={17} aria-hidden="true"/></button>
+        <button type="button" className="button button-secondary" aria-label="Tuiles" title="Tuiles" aria-pressed={tiles}
+          onClick={() => setTiles(true)}><LayoutGrid size={16} aria-hidden="true"/></button>
       </div>
       <ol ref={order.list} className={tiles ? 'presentation-sequence-list presentation-outline-tiles' : 'presentation-sequence-list'} role="list"
         aria-label="Repères du plan de présentation" aria-busy={busy} onScroll={() => { if (menu) closeMenu(true); }}>
-        {rows.map(({ id, generation, note, instructionPreview, title, level, rank, siblings, key, expandable, expanded }, index) => {
-          const sourceLabel = outlineLabel(note);
-          const label = title ?? sourceLabel;
+        {rows.map(({ id, generation, note, instructionPreview, title, level, rank, number, siblings, key, expandable, expanded }, index) => {
+          const covered = covers?.hidden.has(id);
+          const label = stepLabel({ note, title }, concealed(id));
+          const editingTitle = !tiles && titleNote?.id === id && titleEditor;
           const instructionAction = instructionAccess?.save ? instructionPreview ? 'Modifier' : 'Ajouter' : 'Lire';
           const canOpenInstruction = instructionAccess && (instructionAccess.save || instructionPreview);
           const canPresentVeiled = canPresentFrameVeiled(note);
@@ -332,7 +364,7 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
               <circle cx="5" cy="16" r="1.6"/><circle cx="11" cy="16" r="1.6"/>
             </svg>
           </button>;
-          const current = panel?.currentId === id || undefined;
+          const current = currentId === id || undefined;
           const stepButton = {
             'aria-current': current, disabled: !panel && busy, 'aria-disabled': panel && busy ? true : undefined,
             onFocus: panel ? (event: FocusEvent<HTMLButtonElement>) => { focusedStep.current = event.currentTarget; } : undefined,
@@ -340,9 +372,21 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
               if (event.relatedTarget) focusedStep.current = null;
             } : undefined,
             onClick: () => { if (!busy) onOpen(id, generation); },
+            onDoubleClick: titleAccess ? (event: MouseEvent<HTMLButtonElement>) => {
+              setTitleStatus('');
+              setTitleTarget({ id, generation, trigger: event.currentTarget });
+            } : undefined,
           };
+          const eye = covers && (covers.toggle
+            ? <button type="button" className="button button-secondary" aria-label={`${covered ? 'Révéler' : 'Masquer'} ${label}`}
+              title={covered ? 'Révéler l’étape sur le tableau' : 'Masquer l’étape sur le tableau'} aria-pressed={covered} aria-disabled={busy}
+              onClick={() => { if (!busy) covers.toggle?.(id, generation, !covered); }}>
+              {covered ? <EyeOff size={17} aria-hidden="true"/> : <Eye size={17} aria-hidden="true"/>}
+            </button>
+            : covered && <span className="outline-step-hidden" title="Étape masquée"><EyeOff size={17} aria-hidden="true"/></span>);
           return <li key={key} data-outline-index={index} aria-level={level}
-            data-outline-source={order.marker?.source === index || undefined} data-insert={order.insertion(index)}>
+            data-outline-source={order.marker?.source === index || undefined} data-insert={order.insertion(index)} data-covered={covered || undefined}>
+            {!tiles && <span className="outline-step-number" aria-hidden="true">{number}</span>}
             {!tiles && grip}
             {expandable && <button type="button" className="presentation-branch-toggle" disabled={busy}
               aria-label={`${expanded ? 'Replier' : 'Déplier'} ${label}`} aria-expanded={expanded} onClick={() => toggleBranch(key)}>
@@ -352,20 +396,22 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
             </button>}
             {tiles ? <button type="button" className="presentation-outline-tile" aria-label={`${action} ${label}`}
               {...stepButton}>
-              <StepPreview note={note} label={sourceLabel} members={areas.get(note.id)} widthLimit={panel ? 88 : undefined}/>
-              {(title || note.type === 'frame') && <span className="presentation-outline-tile-title" aria-hidden="true">{label}</span>}
+              {covered ? <span className="outline-tile-cover" aria-hidden="true"><EyeOff size={22}/></span>
+                : <StepPreview note={note} label={outlineLabel(note)} members={areas.get(note.id)} widthLimit={panel ? 88 : undefined}/>}
+              {(title || covered || note.type === 'frame') && <span className="presentation-outline-tile-title" aria-hidden="true">{label}</span>}
             </button>
-              : <button type="button" className="presentation-sequence-name outline-focus" aria-label={`${action} ${label}`}
+              : editingTitle || <button type="button" className="presentation-sequence-name outline-focus" aria-label={`${action} ${label}`}
                 aria-describedby={instructionPreview ? `${instructionId}-${index}` : undefined}
                 title={present ? 'Présenter ce repère' : 'Cadrer sur le tableau'} {...stepButton}>
-                <OutlineIcon name={present ? 'present' : 'focus'}/>
                 <span className="presentation-row-label">
                   <strong>{label}</strong>
                   {instructionPreview && <span id={`${instructionId}-${index}`} className="presentation-outline-instruction-preview">{instructionPreview}</span>}
                 </span>
               </button>}
-            {(tiles && grip || hasMenu) && <div className="presentation-sequence-controls">
+            {(tiles && grip || hasMenu || eye) && <div className="presentation-sequence-controls">
+              {tiles && <span className="outline-step-number" aria-hidden="true">{number}</span>}
               {tiles && grip}
+              {eye}
               {!tiles && canPresentVeiled && <button type="button" className="button button-secondary"
                 aria-label={`Présenter ${label} sous voile`} title="Présenter sous voile dans la projection commune"
                 aria-disabled={busy} onClick={() => { if (!busy) presentVeiled?.open(id, generation); }}>
@@ -385,9 +431,18 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
               {activeMenu && !busy && <BoardContextMenu anchor={activeMenu.trigger}
                 label={`Actions pour ${label}`} actions={actions} close={closeMenu}/>}
             </div>}
+            {!tiles && instructionNote?.id === id && instructionEditor && <EditorSlot host={instructionHost}/>}
           </li>;
         })}
       </ol>
-    </> : !busy && <p className="field-hint" role="status">Aucun repère dans le plan de présentation.</p>}
+    </> : !busy && <div className="outline-empty">
+      <p className="field-hint" role="status">Aucun repère dans le plan de présentation.</p>
+      {canEdit && <p>Faites un clic droit sur une zone, un post-it ou un texte, puis « Ajouter à » et « Plan de présentation ».
+        L’ordre du plan devient celui de la présentation.</p>}
+    </div>}
+    {instructionEditor && createPortal(instructionEditor, instructionHost)}
+    {onPresent && <div className="outline-footer">
+      <button type="button" className="button button-primary" onClick={onPresent}><Play size={16} aria-hidden="true"/>Présenter</button>
+    </div>}
   </div>;
 }

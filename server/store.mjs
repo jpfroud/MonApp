@@ -4835,6 +4835,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const liveBoardEmbeds = createLiveBoardEmbeds(db, { transaction, requireCurrentSession, appOrigin: liveBoardEmbedsOrigin, now: versionOptions.now,
     requireOwner: (boardId, userId) => requireBoard(boardId, userId, role => role === 'owner'), readBackground: boardAppearance.read,
+    readOutlineCovers: presentationOutline.covers,
   });
   const roomChat = createRoomChat(db, { requireBoard: requireBoardWithSso, canComment, transaction });
   const quizTiming = createPresentationQuizTiming(db);
@@ -4865,6 +4866,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const visitorLinks = createVisitorLinks(db, {
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
     organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
+    readOutlineCovers: presentationOutline.covers,
     historyV13Available: visitorHistoryV13Available, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
     accountActive, privateRound: privateWorkshop.isActive,
     breakoutActive: visitorBreakoutActive,

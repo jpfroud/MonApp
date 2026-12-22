@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { boardObjectInput, invalid, RequestError, requireRecord } from './validation.mjs';
 import { embedParentOrigin, versionEmbedId } from './version-embeds.mjs';
+import { concealCovered } from './outline-covered-view.mjs';
 
 const dayMs = 86_400_000;
 const leaseLimitMs = 8_000;
@@ -114,7 +115,7 @@ function publicObjects(rows) {
   });
 }
 
-export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCurrentSession, readBackground, appOrigin = null, now = Date.now }) {
+export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCurrentSession, readBackground, readOutlineCovers = () => [], appOrigin = null, now = Date.now }) {
   const personal = `b.archived = 0
     AND NOT EXISTS (SELECT 1 FROM organization_boards o WHERE o.board_id = b.id)
     AND NOT EXISTS (SELECT 1 FROM board_classifications c WHERE c.board_id = b.id)
@@ -157,9 +158,11 @@ export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCu
   }
 
   function payload(boardId, name, expiresAt) {
-    const objects = publicObjects(objectRows.iterate(maximumObjectBytes, boardId, maximumRows + 1));
+    const source = publicObjects(objectRows.iterate(maximumObjectBytes, boardId, maximumRows + 1));
+    const { objects } = concealCovered(source, readOutlineCovers(boardId));
+    const shown = new Set(objects.map(object => object.id));
     const body = JSON.stringify({ title: name, objects,
-      frameIds: objects.filter(object => object.type === 'frame' && !object.frameParentId).map(object => object.id),
+      frameIds: source.filter(object => object.type === 'frame' && !object.frameParentId && shown.has(object.id)).map(object => object.id),
       background: readBackground(boardId), expiresAt: iso(expiresAt) });
     if (Buffer.byteLength(body) > maximumBytes) throw projectionLimit();
     return body;

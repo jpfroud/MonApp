@@ -357,6 +357,8 @@ export interface Snapshot {
   revision: number;
   directGrants?: boolean;
   memberRoleChanges?: true;
+  /** Étapes du plan masquées sur le tableau ; absent d’un serveur qui ne sait pas les masquer. */
+  outlineCovers?: { id: string; generation: number }[];
   visitorLinks?: boolean;
   visitorContribution?: true;
   visitorNoteComments?: true;
@@ -512,6 +514,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'board-visitor-links-changed' }
   | { type: 'note-editor-badges-changed'; hasBadges: boolean }
   | { type: 'synced-copies-added' | 'synced-copies-invalidated' }
+  | { type: 'presentation-outline-covers-changed'; covers: { id: string; generation: number }[] }
   | { type: 'presentation-sequence-changed' | 'presentation-outline-changed' | 'presentation-outline-instructions-changed'
     | 'presentation-outline-titles-changed' }
   | { type: 'document-suggestions-changed'; objectId: string }

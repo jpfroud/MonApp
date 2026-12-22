@@ -90,6 +90,10 @@ Exécuter les transitions SQLite explicites une par une, contrôler `/api/ready`
 
 Le style optionnel des liaisons est stocké dans le JSON du nœud enfant, sans DDL. Les nouveaux binaires savent lire et préserver ce champ. Laisser `MONAPP_MIND_MAP_BRANCH_STYLES` désactivé pendant la bascule depuis une version qui ne reconnaît pas le champ. Après disponibilité de tous les nouveaux réplicas et retrait des anciens, déployer la même image avec `MONAPP_MIND_MAP_BRANCH_STYLES=1` pour proposer l’édition. Un ancien navigateur reçoit la projection compatible et peut continuer les opérations historiques du nœud. Après activation, conserver une image de repli qui reconnaît ce champ et la même configuration d’écriture. La procédure de retour vers une version antérieure à ce bridge est distincte et ne doit pas servir sur un volume comportant les nouveaux styles.
 
+### Étapes masquées du plan de présentation
+
+Le masquage d'une étape est un champ `hidden` ajouté à l'entrée du plan, dans le JSON existant, sans DDL ni option. L'image `856a63a` lit ces entrées et ignore le champ. Elle ne le conserve pas : la première modification du plan faite par un ancien réplica (ajout, déplacement, retrait) enlève tous les caches de ce tableau, et ses clients voient le contenu. Pendant une bascule progressive ou un retour arrière, ne pas compter sur une étape masquée et remettre les caches après coup. Le contenu des objets n'est jamais modifié. Un cache est un rideau d'animation, pas un droit d'accès : les membres et les visiteurs qui contribuent reçoivent le contenu. Seuls un lien visiteur en lecture et une publication en direct en sont privés par le serveur.
+
 ### Bridge des compteurs de réactions (sans activation)
 
 Le bridge reconnaît le schéma historique et les quatre variantes avec palette, avec ou sans verrous V3 et historique visiteur V13. Pour chacune de ces quatre variantes il accepte aussi l'ajout exact de la table privée de compteurs et de ses quatre déclencheurs. Chaque migration doit avoir été observée et reconnue séparément. Le démarrage n'installe pas ce contrat. Les commandes personnelles de réaction et le vidage de contenu v1 continuent de fonctionner.

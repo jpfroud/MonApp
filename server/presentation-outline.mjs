@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
 import { createOutlineInstructions, outlineInstructionSchema } from './presentation-outline-instructions.mjs';
 import { createOutlineTitles, outlineTitleInput, outlineTitleSchema } from './presentation-outline-titles.mjs';
+import { createOutlineCovers, requireRevealed } from './outline-covers.mjs';
 
 const stepLimit = 10_000;
 const storedOutlineLimit = 2 * 1024 * 1024;
@@ -86,6 +87,8 @@ export function presentationOutlineInput(value, options = {}) {
 }
 
 const reference = ({ id, generation, kind }) => kind ? { id, generation, kind } : { id, generation };
+// Chaque écriture du plan garde le masquage, même demandée par un client qui l’ignore.
+const storedStep = step => step.hidden ? { ...reference(step), hidden: true } : reference(step);
 
 function publicOutline(boardId, live, options) {
   const nesting = options.nesting && supportsKind('frame', options);
@@ -137,7 +140,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
   const currentSteps = db.prepare(`
     -- Preserve the pinned type while its object is converted. Only a matching type can expose the step.
     SELECT item.id, item.created_revision AS generation, NULLIF(${stepType}, 'sticky') AS kind,
-      json_extract(item.payload, '$.frameParentId') AS parentId,
+      json_extract(item.payload, '$.frameParentId') AS parentId, json_extract(rank.value, '$.hidden') AS hidden,
       (${stepType} = ${objectType} AND ${eligiblePin}) AS eligible
     FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
@@ -181,6 +184,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     return currentSteps.all(boardId).filter(({ id, generation }) => !linkedCopy(boardId, id, generation));
   }
 
+  const covers = createOutlineCovers({ transaction, writeBoard, liveSteps, saveOutline });
+
   function currentOutline(boardId, options) {
     return publicOutline(boardId, liveSteps(boardId), options);
   }
@@ -190,7 +195,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     grantWrite.run(boardId);
     grantFrameWrite.run(boardId);
     try {
-      if (steps.length) write.run(boardId, JSON.stringify(steps));
+      if (steps.length) write.run(boardId, JSON.stringify(steps.map(storedStep)));
       else clear.run(boardId);
     } finally {
       endFrameWrite.run(boardId);
@@ -230,17 +235,20 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       requireStepCapacity(live);
       const roots = new Set(input.noteIds);
       return {
-        version: createHash('sha256').update(JSON.stringify(live)).digest('hex'),
+        // Masquer ou révéler ne change ni l’ordre ni la place de la zone à créer.
+        version: createHash('sha256').update(JSON.stringify(live.map(({ hidden: _, ...step }) => step))).digest('hex'),
         nestedStepCount: live.filter(step => step.eligible && step.kind === 'frame' && step.parentId === null && roots.has(step.id)).length,
         append(generation) {
           const frame = oneStep.get(boardId, input.requestId);
           if (frame?.kind !== 'frame' || frame.generation !== generation || linkedCopy(boardId, frame.id, generation)) {
             throw outlineObjectChanged();
           }
-          saveOutline(boardId, [...live.map(reference), reference(frame)]);
+          saveOutline(boardId, [...live, frame]);
         },
       };
     },
+    covers: covers.list,
+    setCover: covers.set,
     pinnedObject(boardId, id, generation, kind) {
       if (kind !== 'sticky' && kind !== 'text' && kind !== 'frame') return null;
       const row = pinnedObject.get(boardId, id, generation, kind);
@@ -298,7 +306,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
           return result(titles.change(boardId, input));
         }
         // Edit the full live order. Hidden, nested and unnegotiated steps keep their metadata.
-        const steps = live.map(reference);
+        const steps = [...live];
         if (action === 'move') {
           const siblings = current.steps.filter(step => step.parentId === candidate.parentId);
           const visibleFrom = siblings.findIndex(step => step.id === objectId);
@@ -306,27 +314,33 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
           if (visibleFrom < 0 || visibleAnchor < 0) throw outlineObjectChanged();
           if (visibleFrom === visibleAnchor + (side === 'after' ? 1 : -1)) return result(false);
           // Flat clients insert into the whole order. Nested moves only replace slots held by the same siblings.
-          const order = options.nesting ? siblings.map(reference) : steps;
+          const ids = new Set(siblings.map(item => item.id));
+          const order = options.nesting ? steps.filter(step => ids.has(step.id)) : steps;
           const from = order.findIndex(step => step.id === objectId);
           const [step] = order.splice(from, 1);
           const anchor = order.findIndex(item => item.id === anchorId);
           order.splice(anchor + Number(side === 'after'), 0, step);
           if (!options.nesting) return save(order);
-          const ids = new Set(siblings.map(item => item.id));
           let index = 0;
           return save(steps.map(item => ids.has(item.id) ? order[index++] : item));
         }
         if (Boolean(pinned) === (action === 'add')) return result(false);
-        if (action === 'remove') return save(steps.filter(step => step.id !== objectId));
+        if (action === 'remove') {
+          const removed = live.find(step => step.id === objectId);
+          requireRevealed(removed, board.role);
+          const saved = save(steps.filter(step => step !== removed));
+          return removed.hidden ? { ...saved, covers: covers.list(boardId) } : saved;
+        }
         // An explicit pin after conversion replaces the old type, even in a full outline.
         const replaced = steps.findIndex(step => step.id === objectId && step.generation === candidate.generation);
-        if (replaced >= 0) {
+        const former = steps[replaced];
+        if (former) {
           steps.splice(replaced, 1);
           instructions.discard(boardId, objectId, candidate.generation);
           titles.discard(boardId, objectId, candidate.generation);
         }
         requireStepCapacity(steps);
-        return save([...steps, reference(candidate)]);
+        return save([...steps, { ...candidate, hidden: former?.hidden }]);
       });
     },
   };

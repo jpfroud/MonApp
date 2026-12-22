@@ -6,6 +6,7 @@ import { hasRichTextLinks } from './board-rich-text.mjs';
 import { isVisitorBasicShape, isVisitorConnectorAnchor, isVisitorRemovableNote, isVisitorStickyTagTarget, isVisitorStickyShapeValue, visitorStickyShape, isVisitorStyledConnector,
   visitorFreeTextStyleHistoryType } from './visitor-note-operations.mjs';
 import { visitorCommentInput, visitorCommentSchema } from './visitor-comments.mjs';
+import { concealCovered } from './outline-covered-view.mjs';
 
 const cookieName = '__Host-monapp_visitor';
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/u;
@@ -337,7 +338,7 @@ function readStickyGeometryReceipt(patch) {
 
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView,
   iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, requireReceiptTarget, organizationPolicy, requireCurrentSession,
-  visitorComments, requireCommentTarget, allowPen = () => false, contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, now = Date.now }) {
+  visitorComments, requireCommentTarget, allowPen = () => false, contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
@@ -463,6 +464,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
     const background = readBackground(id);
     const startView = readStartView(id);
+    const outlineCovers = readOutlineCovers(id);
     const history = session.contribution
       ? noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null, supportsFreeText, supportsBasicShapes,
         supportsShapeColors, supportsConnectors, supportsConnectors && supportsConnectorStyles, supportsNoteRemoval, supportsPen,
@@ -494,6 +496,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     const stickyShapeHistory = history?.stickyShape ? { history: history.stickyShape } : null;
     const scope = contribution ? contributionScope(sessionHash) : null;
     const version = hash('snapshot', JSON.stringify([snapshotProjectionVersion, linkId, id, name, revision, background, startView,
+      ...(outlineCovers.length ? [['outlineCovers', outlineCovers]] : []),
       ...(contribution ? [scope, contribution] : []), ...(freeText ? [freeText.history] : []),
       ...(freeTextStyle ? [['freeTextStyle', freeTextStyle.history]] : []),
       ...(basicShapes ? [['basicShapes', basicShapes.history]] : []), ...(shapeColors ? [['shapeColors', shapeColors.history]] : []),
@@ -504,14 +507,15 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       ...(stickyStrokeWidthHistory ? [['stickyStrokeWidthHistory', stickyStrokeWidthHistory.history]] : []),
       ...(stickyShapeHistory ? [['stickyShapeHistory', stickyShapeHistory.history]] : [])]));
     const visit = { linkId, version, expiresAt: isoDate(expiry), ...contributionRole(session) };
-    return { visit, board: { id, name, background }, startView, revision, scope, contribution, freeText, freeTextStyle, basicShapes, shapeColors,
+    return { visit, board: { id, name, background }, startView, outlineCovers, revision, scope, contribution, freeText, freeTextStyle, basicShapes, shapeColors,
       connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory, stickyShapeHistory };
   }
 
   function projectionBasis(context, budget) {
-    const { board, visit, startView, revision, scope, contribution, freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory, stickyShapeHistory } = context;
+    const { board, visit, startView, outlineCovers, revision, scope, contribution, freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory, stickyShapeHistory } = context;
     const { history, ...permissions } = contribution;
     const metadataVersion = hash('projection-metadata', JSON.stringify([snapshotProjectionVersion, board, startView, visit.linkId,
+      ...(outlineCovers.length ? [['outlineCovers', outlineCovers]] : []),
       visit.expiresAt, permissions, Boolean(freeText), Boolean(basicShapes), Boolean(shapeColors), ...(freeTextStyle ? ['freeTextStyle'] : []), ...(connectors ? [true] : []),
       ...(connectorStyles ? ['connectorStyles'] : []), ...(noteRemoval ? ['noteRemoval'] : []), ...(pen ? [['pen', pen.writable]] : []), ...(stickyTagsHistory ? ['stickyTagsHistory'] : []),
       ...(stickyStrokeHistory ? ['stickyStrokeHistory'] : []),
@@ -524,7 +528,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     return transaction(() => {
       const session = authorizedSession(sessionHash, linkPin, now());
       const context = snapshotContext(session, sessionHash, ...capabilities);
-      const { visit, board, startView, revision, contribution, freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory, stickyShapeHistory } = context;
+      const { visit, board, startView, outlineCovers, revision, contribution, freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory, stickyShapeHistory } = context;
       if (visit.version === cachedVersion) return { unchanged: true, ...visit };
 
       let bytes = 0;
@@ -613,8 +617,12 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       if (removalReferences?.size) {
         for (const permission of notes) if (removalReferences.has(permission.id)) delete permission.removable;
       }
-      const snapshot = { ...visit, board, startView, revision, objects,
-        ...(textFormats.length > 0 && { textFormats }),
+      // Un contributeur garde le tableau complet et son rideau, comme un membre ; un simple lecteur ne reçoit pas ce qui est masqué.
+      const shown = contribution ? { objects, hidden: new Set() } : concealCovered(objects, outlineCovers);
+      const formats = textFormats.filter(({ objectId }) => !shown.hidden.has(objectId));
+      const snapshot = { ...visit, board, startView, revision, objects: shown.objects,
+        ...(contribution && outlineCovers.length > 0 && { outlineCovers }),
+        ...(formats.length > 0 && { textFormats: formats }),
         ...(contribution && { contribution: { ...contribution, notes, ...(freeText && { freeText }), ...(freeTextStyle && { freeTextStyle }), ...(basicShapes && { basicShapes }),
           ...(shapeColors && { shapeColors }), ...(connectors && { connectors }), ...(connectorStyles && { connectorStyles }),
           ...(noteRemoval && { noteRemoval }), ...(pen && { pen }), ...(stickyTagsHistory && { stickyTagsHistory }), ...(stickyStrokeHistory && { stickyStrokeHistory }), ...(stickyStrokeWidthHistory && { stickyStrokeWidthHistory }), ...(stickyShapeHistory && { stickyShapeHistory }) } }) };
