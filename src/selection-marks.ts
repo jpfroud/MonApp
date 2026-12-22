@@ -1,5 +1,6 @@
 import type { BoardObject, Point } from './model';
 import { connectionSides, sideMiddle, type ConnectionSide } from './connector-route';
+import { spacingAxes, spacingIntervals, type SpacingAxis, type SpacingGrid } from './selection-spacing';
 import { rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 
 type Viewport = Point & { zoom: number };
@@ -89,15 +90,62 @@ export function drawLineEnds(context: CanvasRenderingContext2D, ends: readonly P
   context.restore();
 }
 
-/** Contour en pointillé qui réunit plusieurs objets sélectionnés. */
-export function drawGroupOutline(context: CanvasRenderingContext2D, { x, y, width, height }: Box) {
-  const padding = 12;
+/** Distance entre une sélection multiple et son cadre. Les poignées sont centrées sur les coins du cadre. */
+export const groupOutlinePadding = 5;
+
+/** Contour en pointillé qui réunit plusieurs objets sélectionnés, avec une poignée par coin quand la sélection se redimensionne. */
+export function drawGroupOutline(context: CanvasRenderingContext2D, { x, y, width, height }: Box, handles: boolean) {
+  const [left, top] = [x - groupOutlinePadding, y - groupOutlinePadding];
+  const [right, bottom] = [x + width + groupOutlinePadding, y + height + groupOutlinePadding];
   context.save();
   context.strokeStyle = selectionColor;
   context.lineWidth = 1.5;
   context.lineCap = 'round';
   context.setLineDash([1, 5]);
-  context.strokeRect(x - padding, y - padding, width + 2 * padding, height + 2 * padding);
+  context.strokeRect(left, top, right - left, bottom - top);
+  if (handles) {
+    context.setLineDash([]);
+    context.fillStyle = '#fff';
+    for (const [cornerX, cornerY] of [[left, top], [right, top], [right, bottom], [left, bottom]]) {
+      context.beginPath();
+      context.roundRect(cornerX - 4, cornerY - 4, 8, 8, 2);
+      context.fill();
+      context.stroke();
+    }
+  }
+  context.restore();
+}
+
+/** Objet pris dans une sélection multiple : un filet sur son bord. Le cadre et les poignées sont ceux de l’ensemble. */
+export function drawGroupMember(context: CanvasRenderingContext2D, { x, y, width, height }: Box) {
+  context.save();
+  context.strokeStyle = selectionColor;
+  context.lineWidth = 1;
+  context.strokeRect(x - 0.5, y - 0.5, width + 1, height + 1);
+  context.restore();
+}
+
+/** Un trait au milieu de chaque intervalle. Celui que l’on tire se remplit ; celui que l’on survole s’épaissit. */
+export function drawSpacing(context: CanvasRenderingContext2D, grid: SpacingGrid, camera: Viewport,
+  marked?: { axis: SpacingAxis; index: number; pulled: boolean }) {
+  context.save();
+  context.fillStyle = '#2f66e833';
+  context.strokeStyle = selectionColor;
+  for (const axis of spacingAxes) {
+    spacingIntervals(grid, axis).forEach((interval, index) => {
+      const x = interval.x * camera.zoom + camera.x;
+      const y = interval.y * camera.zoom + camera.y;
+      const width = interval.width * camera.zoom;
+      const height = interval.height * camera.zoom;
+      const active = marked?.axis === axis && marked.index === index;
+      if (active && marked.pulled) context.fillRect(x, y, width, height);
+      context.lineWidth = active ? 2.5 : 1;
+      context.beginPath();
+      if (axis === 'x') { context.moveTo(x + width / 2, y); context.lineTo(x + width / 2, y + height); }
+      else { context.moveTo(x, y + height / 2); context.lineTo(x + width, y + height / 2); }
+      context.stroke();
+    });
+  }
   context.restore();
 }
 

@@ -395,7 +395,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; pasteChanges?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -691,6 +691,8 @@ export interface CanvasProps {
   /** Mode privé : un nouveau post-it reste hors de la scène commune. */
   placePrivateNote?: (note: BoardObject) => boolean;
   selectionToolbar?: ReactNode;
+  /** Petit bouton posé au coin bas droit de la sélection. */
+  selectionCorner?: ReactNode;
   /** La barre met aussi en forme le texte en cours de saisie et reste affichée pendant celle-ci. */
   selectionToolbarEditsText?: boolean;
   /** Poignée de déplacement ; un clic sans glisser confie l’objet au pointeur, s’il s’y prête. */
@@ -730,6 +732,8 @@ export interface CanvasProps {
   onInteractionError?: (message: string) => void;
   /** `area` : un seul geste crée, déplace, agrandit ou vide une zone. */
   onOperations?: (operations: BoardOperation[], area?: boolean) => void;
+  /** Opérations indépendantes d’un même geste : envoyées une à une, annulées ensemble. */
+  onSeparateOperations?: (operations: BoardOperation[]) => void;
   onMoveFinished?: () => void;
   /** Un texte saisi vient d’être accepté : la scène peut le montrer tout de suite. */
   onTextFinished?: () => void;
