@@ -574,6 +574,11 @@ export interface CameraCommand {
   action: 'in' | 'out' | 'fit' | 'selection' | 'reset' | 'zoom' | 'focus' | 'center' | 'follow' | 'start';
   token: number;
   animate?: boolean;
+  /**
+   * La vue se recadre quand la fenêtre change de taille. `fit` : si `true`, tant que personne ne l’a déplacée.
+   * `focus` : sauf si `false`.
+   */
+  hold?: boolean;
   canApply?: () => boolean;
   bounds?: { x: number; y: number; w: number; h: number };
   selectionIds?: readonly string[];

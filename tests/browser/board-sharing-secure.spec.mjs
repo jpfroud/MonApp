@@ -45,6 +45,13 @@ test('on a secure instance an address prepares a single-use invitation with its 
     await right.selectOption({ label: 'Peut modifier' });
     await expect(dialog.getByText('Droit de Inès Terrain modifié.', { exact: true })).toBeVisible();
     await expect(guest.getByRole('button', { name: 'Post-it (N)', exact: true })).toBeEnabled();
+
+    // L’invitation a déjà servi : en préparer une autre ne change pas le droit déjà donné, et la fenêtre le dit.
+    await invite.getByLabel('Adresse e-mail').fill('ines@example.test');
+    await invite.getByLabel('Rôle', { exact: true }).selectOption({ label: 'Peut voir' });
+    await button(invite, 'Inviter').click();
+    await expect(invite.getByText('L’invitation précédente de ines@example.test avait déjà servi ou expiré. Si cette personne est déjà dans la liste, changez son droit ci-dessous.', { exact: true })).toBeVisible();
+    await expect(right).toHaveValue('editor');
   });
 });
 
@@ -55,10 +62,10 @@ test('inviting the same address again replaces the former link, and a pending in
     const dialog = await openSharing(owner, boardId);
     const invite = dialog.getByRole('region', { name: 'Inviter des personnes', exact: true });
     const prepared = invite.getByRole('group', { name: 'Invitations prêtes', exact: true });
-    const mail = prepared.getByRole('link', { name: 'Écrire à ines@example.test', exact: true });
-    const send = async right => {
+    const mail = prepared.getByRole('link', { name: /^Écrire à ines@example\.test$/iu });
+    const send = async (right, address = 'ines@example.test') => {
       const former = await mail.count() ? await mail.getAttribute('href') : '';
-      await invite.getByLabel('Adresse e-mail').fill('ines@example.test');
+      await invite.getByLabel('Adresse e-mail').fill(address);
       await invite.getByLabel('Rôle', { exact: true }).selectOption({ label: right });
       await button(invite, 'Inviter').click();
       await expect(prepared.getByRole('listitem').getByText(right, { exact: true })).toBeVisible();
@@ -70,7 +77,8 @@ test('inviting the same address again replaces the former link, and a pending in
       await guest.goto(address);
       await expect(guest.getByText('Cette invitation a expiré ou a déjà été utilisée.')).toBeVisible();
     };
-    const strong = await send('Peut modifier');
+    // La même adresse, écrite avec d’autres majuscules, désigne la même personne.
+    const strong = await send('Peut modifier', 'Ines@Example.test');
     const weak = await send('Peut voir');
     await expect(prepared.getByRole('listitem')).toHaveCount(1);
     await refused(strong);

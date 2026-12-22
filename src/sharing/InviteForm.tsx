@@ -31,6 +31,7 @@ export function InviteForm({ boardId, boardName, accountId, request, directGrant
   const [copied, setCopied] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [joined, setJoined] = useState<string[]>([]);
   const path = `/boards/${encodeURIComponent(boardId)}`;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -43,6 +44,7 @@ export function InviteForm({ boardId, boardName, accountId, request, directGrant
     setError('');
     const left = [...emails];
     const refused: string[] = [];
+    const used: string[] = [];
     let reason = '';
     const headers = { 'X-MonApp-Account': accountId };
     for (const email of emails) {
@@ -52,9 +54,9 @@ export function InviteForm({ boardId, boardName, accountId, request, directGrant
           onMembers(members);
         } else {
           // Inviter de nouveau remplace : l’ancien lien, peut-être plus permissif, ne reste pas valable à côté du nouveau.
-          const former = invitations.find(item => item.email === email);
+          const former = invitations.find(item => item.email.toLowerCase() === email.toLowerCase());
           if (former) {
-            await cancelInvitations(request, { boardId, accountId }, former.token);
+            if (!await cancelInvitations(request, { boardId, accountId }, former.token)) used.push(email);
             setInvitations(current => current.filter(item => item !== former));
           }
           const { token } = await request<{ token: string }>(`${path}/invite`, 'POST', { role }, undefined, headers);
@@ -70,6 +72,7 @@ export function InviteForm({ boardId, boardName, accountId, request, directGrant
     }
     setAddresses(left.join(', '));
     setError(refused.length ? emails.length > 1 ? `Non ajoutée : ${refused.join(', ')}. ${reason}` : reason : '');
+    setJoined(used);
     if (left.length < emails.length) notify(directGrants ? 'Accès mis à jour.' : 'Invitation prête à envoyer.');
     setBusy(false);
   }
@@ -105,6 +108,8 @@ export function InviteForm({ boardId, boardName, accountId, request, directGrant
       <p id={hint} className="field-hint">Canevif n’envoie pas de courrier : il prépare une invitation, que vous transmettez.</p>
     </>}
     {error && <p className="form-error" role="alert">{error}</p>}
+    {joined.length > 0 && <p className="field-hint" role="status">L’invitation précédente de {joined.join(', ')} avait déjà servi ou expiré.
+      Si cette personne est déjà dans la liste, changez son droit ci-dessous.</p>}
     {invitations.length > 0 && <div className="share-prepared" role="group" aria-label="Invitations prêtes">
       <ul>{invitations.map(invitation => <li key={invitation.email}>
         <span><strong>{invitation.email}</strong><small>{roleRights[invitation.role]}</small></span>

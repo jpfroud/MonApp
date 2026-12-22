@@ -20,11 +20,13 @@ export function workshopLiveDeadline(timer?: WorkshopTimerState): WorkshopLiveDe
 }
 
 /** Compte à rebours visible de tous ; un clic ouvre ses réglages, ou le masque une fois le temps écoulé. */
-export default function LiveTimer({ timer, open, toggle, onHide, idle }: {
+export default function LiveTimer({ timer, open, toggle, onHide, onShown, idle }: {
   timer: WorkshopLiveDeadline;
   open: boolean;
   toggle: (anchor: HTMLButtonElement) => void;
   onHide: () => void;
+  /** Vrai tant qu’il a quelque chose à montrer. */
+  onShown?: (shown: boolean) => void;
   /** Ce qui revient à sa place quand il n’a plus rien à montrer. */
   idle?: ReactNode;
 }) {
@@ -69,6 +71,11 @@ export default function LiveTimer({ timer, open, toggle, onHide, idle }: {
   const finished = seconds === 0;
   const shown = !finished || open || (dismissed !== deadline && remaining > -finishDisplayMs);
   useEffect(() => shown ? () => hide.current() : undefined, [shown]);
+  useLayoutEffect(() => {
+    if (!shown) return;
+    onShown?.(true);
+    return () => onShown?.(false);
+  }, [shown, onShown]);
 
   if (!shown) return idle;
   const label = finished ? 'Masquer le minuteur' : 'Régler le minuteur';

@@ -111,10 +111,15 @@ test('the bar carries the countdown and a celebration reaches everyone', async (
     await button(card, 'Démarrer le minuteur').click();
     for (const view of [page, reader]) await expect(bar(view).getByRole('timer')).toBeVisible();
     await expect(button(bar(page), 'Minuteur')).toHaveCount(0);
-    // Le temps écoulé et masqué, le bouton qui relance un minuteur revient.
-    await button(bar(page), 'Masquer le minuteur').click();
-    await expect(button(bar(page), 'Minuteur')).toBeVisible();
+    // Le temps écoulé et masqué, le bouton qui relance un minuteur revient, le clavier reste dans la barre et elle peut s’effacer.
+    await button(bar(page), 'Masquer le minuteur').press('Enter');
+    await expect(button(bar(page), 'Minuteur')).toBeAttached();
     await expect(bar(page).getByRole('timer')).toHaveCount(0);
+    await expect(bar(page)).toBeFocused();
+    const { width, height } = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    await page.mouse.move(width / 2, height - 20);
+    await page.mouse.move(width / 2, height / 3);
+    await expect(bar(page).locator('.presentation__controls')).toHaveCSS('opacity', '0');
   } finally { await context.close(); }
 });
 
@@ -145,6 +150,28 @@ test('a presentation keeps its place when the plan changes, and shows the whole 
   await expect(bar(page)).toContainText('Tableau entier');
   await expect(steps(page)).toHaveCount(0);
   await expect(button(page, 'Étape suivante').or(button(page, 'Zone suivante'))).toBeDisabled();
+});
+
+test('on a phone the plan closes when the presentation starts, and opens again from the bar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Lou Animation');
+  const areas = [zone('Ouverture', 0), zone('Bilan', 520)];
+  const board = await plannedBoard(page, areas, areas);
+  const plan = await openPlan(page, board.id);
+  await presentInWindow(page, plan);
+  await shown(page, 'Ouverture');
+  await expect(plan).toHaveCount(0);
+  await page.keyboard.press('ArrowRight');
+  await shown(page, 'Bilan');
+  await button(page, 'Plan de présentation').click();
+  // Choisir une étape la montre : la fenêtre du plan se referme.
+  await button(plan, 'Présenter Ouverture').click();
+  await shown(page, 'Ouverture');
+  await expect(plan).toHaveCount(0);
+  await button(page, 'Quitter la présentation').click();
+  await expect(bar(page)).toHaveCount(0);
+  await expect(plan).toHaveCount(0);
 });
 
 test('a right click adds any single object to the plan, which names it, shows it and hides it', async ({ page }) => {

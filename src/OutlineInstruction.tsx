@@ -90,7 +90,7 @@ export default function OutlineInstruction({ id, generation, label, written, acc
       <button type="button" className="button button-secondary" onClick={onClose}>Fermer la consigne</button>
     </div>
     {save && <p className="field-hint">Les membres qui peuvent lire le Plan voient cette consigne.</p>}
-    {!save && !record && !failure && <p className="field-hint" role="status">Chargement de la consigne…</p>}
+    {(!save || existing) && !record && !failure && <p className="field-hint" role="status">Chargement de la consigne…</p>}
     {save ? <form onSubmit={event => { event.preventDefault(); void submit(); }}>
       <label>Texte de la consigne<textarea ref={editor} rows={5} maxLength={2000} value={draft} disabled={saving}
         readOnly={!record && existing} aria-describedby="outline-instruction-title"

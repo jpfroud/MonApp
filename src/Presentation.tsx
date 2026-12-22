@@ -14,9 +14,11 @@ interface Props {
   /** Titres du plan quand la présentation le suit, plutôt que l’ordre des zones. */
   titles?: ReadonlyMap<string, string>;
   plan?: { open: boolean; toggle: (origin: HTMLButtonElement) => void };
-  /** Rend le compte à rebours en cours, sinon le bouton reçu, qui permet de le lancer. */
-  renderTimer: (idle: ReactNode) => ReactNode;
+  /** Rend le compte à rebours en cours, sinon le bouton reçu, qui permet de le lancer. `onShown` dit lequel des deux est affiché. */
+  renderTimer: (idle: ReactNode, onShown: (shown: boolean) => void) => ReactNode;
   onTimer?: (origin: HTMLButtonElement) => void;
+  /** Un menu ouvert depuis la barre la garde affichée. */
+  busy?: boolean;
   onCelebrate?: () => void;
   /** Consigne de l’étape affichée, au-dessus de la barre. */
   renderInstruction?: (frame: BoardObject) => ReactNode;
@@ -77,7 +79,7 @@ function frameForKey(frames: BoardObject[], current: string, key: string) {
   return frames[index + direction]?.id ?? current;
 }
 
-export default function Presentation({ frames, currentId: frameId, onCurrent: setFrameId, titles, plan, renderTimer, onTimer, onCelebrate, renderInstruction, onDock,
+export default function Presentation({ frames, currentId: frameId, onCurrent: setFrameId, titles, plan, renderTimer, onTimer, busy = false, onCelebrate, renderInstruction, onDock,
   startFullscreen, onFocus, onWhole, onExit, onEscape, onReact, laserActive, onLaser, renderNotes, shared, onHandOff, onCanvas, onVeil, comments, quiz }: Props) {
   const controls = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
@@ -143,8 +145,6 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const activeWidth = active?.w;
   const activeHeight = active?.h;
   const planOpen = plan?.open === true;
-  // Une étape se recadre d’elle-même quand l’écran change ; le tableau entier, non.
-  const wholeScreen = activeId === undefined && fullscreen;
   callbacks.current = { frames, onFocus, onWhole, onEscape, onDock, shared };
 
   useLayoutEffect(() => {
@@ -164,7 +164,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
     const frame = callbacks.current.frames.find(item => item.id === activeId);
     if (frame) callbacks.current.onFocus(frame);
     else if (!callbacks.current.shared) callbacks.current.onWhole();
-  }, [activeId, activeX, activeY, activeWidth, activeHeight, planOpen, dockHeight, wholeScreen]);
+  }, [activeId, activeX, activeY, activeWidth, activeHeight, planOpen, dockHeight]);
 
   // Le navigateur refuse le plein écran sans geste récent : la présentation reste alors dans la fenêtre, sans message.
   useEffect(() => { if (startFullscreen && document.fullscreenEnabled && !document.fullscreenElement) void enterFullscreen().catch(() => {}); }, []);
@@ -205,9 +205,9 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
 
   // Le compte à rebours prend la place du bouton qui vient de le lancer : le clavier reste dans la barre.
   const timerButton = onTimer && <button className="presentation__button" type="button" title="Minuteur" aria-label="Minuteur" onClick={event => onTimer(event.currentTarget)}><Icon name="timer"/></button>;
-  const timer = renderTimer(timerButton);
-  const timed = timer !== timerButton;
-  const bar = useBarReveal(controls, timed || notesOpen || commentsOpen || veiled);
+  const [timed, setTimed] = useState(false);
+  const timer = renderTimer(timerButton, setTimed);
+  const bar = useBarReveal(controls, timed || busy || notesOpen || commentsOpen || veiled);
   useLayoutEffect(() => {
     if (document.activeElement === document.body) controls.current?.focus({ preventScroll: true });
   }, [folded, timed]);

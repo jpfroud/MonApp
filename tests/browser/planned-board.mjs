@@ -30,7 +30,11 @@ export async function plannedBoard(page, objects, steps) {
 export async function openPlan(page, id) {
   await page.goto(`/?board=${id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.getByRole('button', { name: 'Plan de présentation', exact: true }).click();
+  // Sous 840 px, le plan se range dans « Plus de commandes ».
+  if (page.viewportSize().width < 840) {
+    await page.getByRole('button', { name: /^Plus de commandes/u }).click();
+    await page.getByRole('menuitem', { name: 'Plan de présentation', exact: true }).click();
+  } else await page.getByRole('button', { name: 'Plan de présentation', exact: true }).click();
   const plan = presentationOutlinePanel(page);
   await expect(plan.getByRole('list', { name: 'Repères du plan de présentation' })).toBeVisible();
   return plan;

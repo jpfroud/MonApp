@@ -70,6 +70,7 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
   const [open, setOpen] = useState<Window>();
   const [notice, setNotice] = useState('');
   const cache = useRef(new Map<string, VersionContent>());
+  const missing = useRef(new Set<string>());
 
   useLayoutEffect(() => {
     const dialog = root.current;
@@ -137,10 +138,14 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
         const oldest = cache.current.keys().next().value;
         if (cache.current.size > cachedVersions && oldest) cache.current.delete(oldest);
         setContent(result);
+        setContentError('');
       }, error => {
         if (controller.signal.aborted) return;
         setContentError(errorText(error, momentarily));
-        if (unavailable(error)) setReload(value => value + 1);
+        // Supprimée ailleurs, elle sort de la liste relue. Encore listée, la relire en boucle ne la rendrait pas.
+        if (!unavailable(error) || missing.current.has(id)) return;
+        missing.current.add(id);
+        setReload(value => value + 1);
       });
     }, 120);
     return () => { controller.abort(); window.clearTimeout(timer); };

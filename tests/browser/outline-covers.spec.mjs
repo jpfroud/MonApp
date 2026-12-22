@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
 import { certificates, secureApp } from './secure-app.mjs';
-import { armTool, chooseOutlineAction, grantByApi, openBoardSearch, presentationOutlinePanel, registerByApi } from './support.mjs';
+import { armTool, chooseOutlineAction, grantByApi, openBoardSearch, openOutlineActions, presentationOutlinePanel, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const curtains = page => page.getByRole('img', { name: 'Étape masquée', exact: true });
@@ -21,10 +21,14 @@ test('the owner hides a step for everyone, from the first image, until it is rev
     const [, editorEmail, readerEmail] = await Promise.all([registerByApi(owner, 'Lou Animation'), registerByApi(editor, 'Jo Édition'), registerByApi(reader, 'Ari Lecture')]);
     const { area, inside, answer, question } = scene();
     const board = await plannedBoard(owner, [area, inside, answer, question], [area, answer]);
+    const instruction = 'Comparez le pilote et l’abandon.';
+    await board.instruct(area, instruction);
     await grantByApi(owner, board.id, editorEmail, 'editor');
     await grantByApi(owner, board.id, readerEmail, 'viewer');
     const [ownerPlan, readerPlan] = await Promise.all([openPlan(owner, board.id), openPlan(reader, board.id)]);
     await expect(readerPlan.getByRole('button', { name: /^(Masquer|Révéler) / })).toHaveCount(0);
+    await chooseOutlineAction(readerPlan, 'Décision', 'Lire la consigne');
+    await expect(readerPlan.locator('.presentation-outline-instruction-text')).toHaveText(instruction);
 
     await button(ownerPlan, 'Masquer Décision').click();
     await button(ownerPlan, 'Masquer Réponse 42').click();
@@ -33,6 +37,13 @@ test('the owner hides a step for everyone, from the first image, until it is rev
     // Le nom d’une zone reste lisible ; le texte d’un post-it en est le contenu, il disparaît aussi du plan.
     await expect(readerPlan.getByRole('listitem')).toContainText(['Décision', 'Étape masquée']);
     await expect(readerPlan.getByText('Réponse 42')).toHaveCount(0);
+    // La consigne se tait avec l’étape, même ouverte. Le propriétaire la garde, pour la préparer.
+    await expect(readerPlan.getByText(instruction)).toHaveCount(0);
+    const actions = await openOutlineActions(readerPlan, 'Décision');
+    await expect(actions.getByRole('menuitem', { name: 'Copier le lien', exact: true })).toBeVisible();
+    await expect(actions.getByRole('menuitem', { name: /consigne/u })).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+    await expect(ownerPlan.getByText(instruction, { exact: true })).toBeVisible();
     await button(readerPlan, 'Tuiles').click();
     await expect(readerPlan.getByText('Réponse 42')).toHaveCount(0);
     // Un clic y mène, sur le rideau, sans rien sélectionner de ce qu’il cache.
@@ -70,6 +81,8 @@ test('the owner hides a step for everyone, from the first image, until it is rev
     await button(ownerPlan, 'Révéler Réponse 42').click();
     for (const page of [owner, reader, editor]) await expect(curtains(page)).toHaveCount(0);
     await expect(readerPlan.getByRole('listitem')).toContainText(['Décision', 'Réponse 42']);
+    await button(readerPlan, 'Liste').click();
+    await expect(readerPlan.getByText(instruction, { exact: true })).toBeVisible();
     await expect((await openBoardSearch(editor)).getByRole('button', { name: /On garde le pilote/u })).toBeVisible();
     expect((await (await owner.request.get(board.path)).json()).objects).toHaveLength(4);
   } finally { await Promise.all(contexts.map(context => context.close())); }

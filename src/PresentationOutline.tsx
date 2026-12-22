@@ -248,7 +248,10 @@ export default function PresentationOutline({ panel, currentId, areaObjects, row
     else onOpen(step.id, step.generation);
   }
 
-  const instructionNote = instruction && sources.find(row => row.id === instruction.id && row.generation === instruction.generation);
+  /** Contenu caché à cette personne : le propriétaire, lui, garde la main sur l’étape qu’il masque. */
+  const concealed = (id: string) => !covers?.toggle && Boolean(covers?.content.has(id));
+  const instructionNote = instruction && !concealed(instruction.id)
+    ? sources.find(row => row.id === instruction.id && row.generation === instruction.generation) : undefined;
   const titleNote = titleTarget && sources.find(row => row.id === titleTarget.id && row.generation === titleTarget.generation);
   const focusedStep = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -312,7 +315,6 @@ export default function PresentationOutline({ panel, currentId, areaObjects, row
     }
   }
   const action = present ? 'Présenter' : 'Cadrer';
-  const concealed = (id: string) => !covers?.toggle && Boolean(covers?.content.has(id));
   const titleEditor = titleAccess && titleNote && <OutlineTitleEditor key={JSON.stringify([titleNote.id, titleNote.generation])} target={titleNote}
     sourceLabel={outlineLabel(titleNote.note)} initial={{ title: titleNote.title ?? null, titleVersion: titleNote.titleVersion ?? null,
       outlineVersion: titleAccess.outlineVersion }} access={titleAccess} onClose={closeTitle} onSaved={(text, restoreFocus) => {
@@ -352,12 +354,13 @@ export default function PresentationOutline({ panel, currentId, areaObjects, row
       </div>
       <ol ref={order.list} className={tiles ? 'presentation-sequence-list presentation-outline-tiles' : 'presentation-sequence-list'} role="list"
         aria-label="Repères du plan de présentation" aria-busy={busy} onScroll={() => { if (menu) closeMenu(true); }}>
-        {rows.map(({ id, generation, note, instructionPreview, title, level, rank, number, siblings, key, expandable, expanded }, index) => {
+        {rows.map(({ id, generation, note, instructionPreview: written, title, level, rank, number, siblings, key, expandable, expanded }, index) => {
           const covered = covers?.hidden.has(id);
+          const instructionPreview = concealed(id) ? undefined : written;
           const label = stepLabel({ note, title }, concealed(id));
           const editingTitle = !tiles && titleNote?.id === id && titleEditor;
           const instructionAction = instructionAccess?.save ? instructionPreview ? 'Modifier' : 'Ajouter' : 'Lire';
-          const canOpenInstruction = instructionAccess && (instructionAccess.save || instructionPreview);
+          const canOpenInstruction = instructionAccess && !concealed(id) && (instructionAccess.save || instructionPreview);
           const canPresentVeiled = canPresentFrameVeiled(note);
           const hasMenu = Boolean(titleAccess || canOpenInstruction || stepAddress || canEdit || canPresentVeiled);
           const activeMenu = hasMenu && menu?.key === key ? menu : undefined;

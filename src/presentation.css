@@ -57,6 +57,16 @@
 .presentation__instruction { width: min(680px, calc(100vw - 28px)); }
 .presentation__instruction:empty { display: none; }
 
+/* Le volet Plan descend jusqu’à la barre : la consigne se décale juste assez pour ne pas passer dessous. */
+@media (min-width: 840px) {
+  .board-app[data-panel='presentation-outline'] .presentation__instruction {
+    --panel-edge: calc(var(--board-side-panel-width) + var(--shell-gap) + 14px);
+    --card-width: min(680px, calc(100vw - var(--panel-edge) - 14px));
+    width: var(--card-width);
+    translate: min(0px, calc(50vw - var(--card-width) / 2 - var(--panel-edge)));
+  }
+}
+
 .step-instruction {
   display: flex;
   align-items: flex-start;

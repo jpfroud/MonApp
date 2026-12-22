@@ -197,6 +197,37 @@ test('a version deleted or renamed in another tab leaves the history open on a s
   await expect(button(history, 'Afficher la version Version finale')).toBeVisible();
 });
 
+test('an unreadable version is read again once, and the message goes away as soon as it can be read', async ({ browser, baseURL }) => {
+  // Sous WebKit, une réponse posée par la page ne passe pas devant le service worker.
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    const { path, complete, save } = await fixture(page, [sticky('Clients', 0, 0)]);
+    const empty = await save('Après le tri');
+    const refusals = { [complete.id]: 1, [empty.id]: Infinity };
+    const reads = { [complete.id]: 0, [empty.id]: 0 };
+    for (const { id } of [complete, empty]) await page.route(`**${path}/versions/${id}`, route => {
+      reads[id] += 1;
+      return reads[id] > refusals[id] ? route.continue() : route.fulfill({ status: 404, json: { error: 'Version introuvable.' } });
+    });
+    const history = await openVersionHistory(page);
+    await page.clock.install();
+    await button(history, 'Afficher la version Avant le tri').click();
+    await expect.poll(() => reads[complete.id]).toBe(2);
+    await expect(history.getByRole('alert')).toHaveCount(0);
+
+    // Toujours listée et toujours illisible : elle ne se redemande pas en boucle.
+    await button(history, 'Afficher la version Après le tri').click();
+    await expect.poll(() => reads[empty.id]).toBe(2);
+    await expect(history.getByRole('alert')).toBeVisible();
+    for (let again = 0; again < 3; again += 1) {
+      await page.clock.fastForward(2_000);
+      await page.evaluate(() => fetch('/api/health').then(response => response.text()));
+    }
+    expect(reads[empty.id]).toBe(2);
+  } finally { await context.close(); }
+});
+
 test('two fingers move the view while recovered objects wait to be placed', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Native multi-touch is injected via the Chromium DevTools Protocol.');
   const { scene } = await fixture(page, [sticky('Clients', 0, 0)]);
