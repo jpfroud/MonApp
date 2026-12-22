@@ -63,7 +63,7 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
       can.voting && { label: 'Retirer un vote', keys: '`Maj` + clic', also: 'enlever annuler' },
       can.voting && { label: 'Déplacer la vue pendant le vote', keys: 'Glisser', also: 'main bouger' },
     ]) },
-    { id: 'tools', title: 'Outils', hint: can.edit ? 'Avec un post-it, une forme ou un texte sélectionné, une lettre s’écrit dedans au lieu de changer d’outil.' : undefined,
+    { id: 'tools', title: 'Outils', hint: can.edit ? 'Avec un seul post-it, texte, forme ou carte sélectionné, ce que vous tapez s’écrit dedans. Échap rend ces touches aux outils.' : undefined,
       shortcuts: listed(can.voting ? [] : [
         ...tools.map(({ id, label, shortcut }) => shortcut !== undefined && { label, keys: `\`${shortcut}\``, also: toolWords[id] }),
         can.board && { label: 'Passer de la flèche à la main, et retour', keys: '`Alt` + `M`' },

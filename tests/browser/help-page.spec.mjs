@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, openAtStartView, registerByApi } from './support.mjs';
 import { chooseAccountCommand } from './home-support.mjs';
@@ -13,6 +14,11 @@ const search = page => page.getByRole('searchbox', { name: 'Rechercher dans l’
 const text = page => page.getByRole('main');
 const addressed = (page, hash) => expect.poll(() => new URL(page.url()).hash).toBe(hash);
 const scrolled = page => page.evaluate(() => window.scrollY);
+const answers = page => text(page).getByRole('listitem').getByRole('link');
+async function expectAccessible(page) {
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) }))).toEqual([]);
+}
 
 /** L’aide s’ouvre dans un nouvel onglet : le tableau reste où il est. */
 async function openedBeside(page, open) {
@@ -43,12 +49,14 @@ test('the help is read without an account, topic by topic, each with its address
   await text(page).getByRole('navigation', { name: 'Rubriques voisines', exact: true }).getByRole('link', { name: 'Mode privé', exact: true }).click();
   await expect(heading(page, 'Mode privé')).toBeVisible();
 
-  // Une adresse reçue ouvre sa rubrique ; une rubrique inconnue ramène à la liste.
-  await page.goto('/aide#post-it');
+  // Une adresse reçue ouvre sa rubrique, montrée aussi dans la liste de gauche ; une rubrique inconnue le dit et propose les autres.
+  await page.goto('/aide#telephone');
   await page.reload();
-  await expect(heading(page, 'Post-it')).toBeVisible();
+  await expect(heading(page, 'Sur un téléphone')).toBeVisible();
+  await expect(link(topics(page), 'Sur un téléphone')).toBeInViewport({ ratio: 0.9 });
   await page.goto('/aide#autrefois');
   await expect(heading(page, 'Que voulez-vous faire ?')).toBeVisible();
+  await expect(text(page)).toContainText('Cette rubrique n’existe plus. Voici les autres.');
   expect(requests.filter(path => path.startsWith('/api/'))).toEqual([]);
 });
 
@@ -72,10 +80,12 @@ test('every topic of the help shows its text, and its links lead somewhere', asy
 
 test('the search of the help answers while typing, by mouse and by keyboard', async ({ page }) => {
   await page.goto('/aide');
+  // Le nombre de réponses s’annonce dans une zone présente dès l’ouverture : sinon un lecteur d’écran se tait.
+  await expect(text(page).getByRole('status')).toHaveText('');
   await search(page).fill('Comment relier deux post-it ?');
   await expect(heading(page, 'Résultats')).toBeVisible();
   await expect(text(page).getByRole('status')).toHaveText(/^\d+ rubriques trouvées\.$/u);
-  const results = text(page).getByRole('listitem').getByRole('link');
+  const results = answers(page);
   await expect(results.first()).toContainText('Flèches et liens');
   await expect(results.first().locator('mark').first()).toHaveText('relier');
   await results.first().click();
@@ -93,6 +103,7 @@ test('the search of the help answers while typing, by mouse and by keyboard', as
 
   await search(page).fill('xylophone');
   await expect(heading(page, 'Aucune rubrique ne correspond')).toBeVisible();
+  await expect(text(page).getByRole('status')).toHaveText('Aucune rubrique ne correspond.');
   await search(page).press('Enter');
   await expect(heading(page, 'Aucune rubrique ne correspond')).toBeVisible();
   await search(page).press('Escape');
@@ -102,7 +113,74 @@ test('the search of the help answers while typing, by mouse and by keyboard', as
   await expect(heading(page, 'Que voulez-vous faire ?')).toBeVisible();
 });
 
-test('the help is read with the keyboard alone, and going back returns to the link followed', async ({ page }) => {
+test('going back finds the page as it was left, its height, its search and the link followed', async ({ page }) => {
+  // Une fenêtre basse : la rubrique, les cartes et la liste de gauche dépassent toutes l’écran.
+  await page.setViewportSize({ width: 1200, height: 460 });
+  await page.goto('/aide#selection');
+  const next = text(page).getByRole('navigation', { name: 'Rubriques voisines', exact: true }).getByRole('link', { name: 'Couleurs et mise en forme', exact: true });
+  await next.click();
+  await expect(heading(page, 'Couleurs et mise en forme')).toBeFocused();
+  expect(await scrolled(page)).toBe(0);
+  await page.goBack();
+  await expect(next).toBeFocused();
+  await expect(next).toBeInViewport({ ratio: 1 });
+  // En avançant, la rubrique se lit depuis son titre : elle n’a pas été quittée par un lien.
+  await page.goForward();
+  await expect(heading(page, 'Couleurs et mise en forme')).toBeFocused();
+  expect(await scrolled(page)).toBe(0);
+  const listed = link(topics(page), 'Sur un téléphone');
+  await listed.click();
+  await expect(heading(page, 'Sur un téléphone')).toBeFocused();
+  await page.goBack();
+  await expect(heading(page, 'Couleurs et mise en forme')).toBeVisible();
+  await expect(listed).toBeFocused();
+
+  // Une recherche commencée au milieu d’une rubrique montre ses réponses depuis la première.
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect.poll(() => scrolled(page)).toBeGreaterThan(100);
+  await search(page).fill('minuteur');
+  await expect(heading(page, 'Résultats')).toBeInViewport({ ratio: 1 });
+  expect(await scrolled(page)).toBe(0);
+  await search(page).press('ArrowDown');
+  await expect(answers(page).first()).toBeFocused();
+  await answers(page).first().press('ArrowDown');
+  const second = answers(page).nth(1);
+  await expect(second).toBeFocused();
+  await second.press('Enter');
+  await expect(heading(page, 'Résultats')).toHaveCount(0);
+  await page.goBack();
+  await expect(search(page)).toHaveValue('minuteur');
+  await expect(second).toBeFocused();
+  await second.press('ArrowUp');
+  await answers(page).first().press('ArrowUp');
+  await expect(search(page)).toBeFocused();
+});
+
+test('a topic opens in another tab without changing the one being read', async ({ page }) => {
+  await page.goto('/aide#post-it');
+  await expect(heading(page, 'Post-it')).toBeVisible();
+  const [other] = await Promise.all([page.context().waitForEvent('page'), link(topics(page), 'Vote').click({ modifiers: ['ControlOrMeta'] })]);
+  await expect(heading(other, 'Vote')).toBeVisible();
+  await expect(heading(page, 'Post-it')).toBeVisible();
+  await addressed(page, '#post-it');
+  await other.close();
+});
+
+test('a help that did not load is tried again at the topic asked for', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    const code = /\/assets\/HelpPage-[^/]+\.js$/u;
+    await page.route(code, route => route.abort());
+    await page.goto('/aide#vote');
+    await expect(page.getByRole('alert')).toHaveText('L’aide n’a pas pu être chargée.');
+    await page.unroute(code);
+    await button(page, 'Réessayer').click();
+    await expect(heading(page, 'Vote')).toBeVisible();
+  } finally { await context.close(); }
+});
+
+test('the help is read with the keyboard alone', async ({ page }) => {
   await page.goto('/aide');
   await expect(heading(page, 'Que voulez-vous faire ?')).toBeVisible();
   const skip = link(page, 'Aller au texte');
@@ -118,11 +196,15 @@ test('the help is read with the keyboard alone, and going back returns to the li
   await expect(heading(page, 'Pointeur laser')).toBeFocused();
   expect(await scrolled(page)).toBe(0);
   await page.goBack();
-  await expect(heading(page, 'Que voulez-vous faire ?')).toBeVisible();
   await expect(card).toBeFocused();
   await expect(card).toBeInViewport({ ratio: 1 });
-  await page.goForward();
-  await expect(heading(page, 'Pointeur laser')).toBeVisible();
+  await expectAccessible(page);
+  await page.goto('/aide#ecran');
+  await expect(heading(page, 'Se repérer sur un tableau')).toBeVisible();
+  await expectAccessible(page);
+  await search(page).fill('vote');
+  await expect(heading(page, 'Résultats')).toBeVisible();
+  await expectAccessible(page);
 });
 
 test('the help fits a phone, and each target is large enough for a finger', async ({ browser, baseURL }) => {
@@ -134,8 +216,9 @@ test('the help fits a phone, and each target is large enough for a finger', asyn
     await expect(heading(page, 'Que voulez-vous faire ?')).toBeVisible();
     await expect(topics(page)).toBeHidden();
     expect(await fits()).toBe(0);
-    const heights = await page.locator('.help-header a, .help-header input, .help-main a').evaluateAll(targets => targets.map(target => target.getBoundingClientRect().height));
-    expect(Math.min(...heights)).toBeGreaterThanOrEqual(34);
+    const small = () => page.locator('.help-header a, .help-header input, .help-header button, .help-main a, .help-main button').evaluateAll(targets => targets
+      .filter(target => target.getBoundingClientRect().height < 44).map(target => target.textContent || target.ariaLabel));
+    expect(await small()).toEqual([]);
 
     await text(page).getByRole('link', { name: /^Sur un téléphone/u }).tap();
     await expect(heading(page, 'Sur un téléphone')).toBeVisible();
@@ -145,7 +228,10 @@ test('the help fits a phone, and each target is large enough for a finger', asyn
     await page.goto('/aide#ecran');
     await expect(page.getByRole('img', { name: /^Écran d’un tableau/u })).toBeVisible();
     expect(await fits()).toBe(0);
+    expect(await small()).toEqual([]);
     await search(page).fill('lignes et colonnes');
+    await expect(heading(page, 'Résultats')).toBeVisible();
+    expect(await small()).toEqual([]);
     await text(page).getByRole('link', { name: /^Tableau en lignes et colonnes/u }).tap();
     await expect(heading(page, 'Tableau en lignes et colonnes')).toBeVisible();
     expect(await fits()).toBe(0);
@@ -162,14 +248,14 @@ test('the help opens beside the board, the home page and the list of shortcuts',
 
   await openAtStartView(page, id);
   await button(page, 'Aide').click();
-  await openedBeside(page, () => page.getByRole('menu', { name: 'Aide', exact: true }).getByRole('menuitem', { name: 'Documentation', exact: true }).click());
+  await openedBeside(page, () => page.getByRole('menu', { name: 'Aide', exact: true }).getByRole('menuitem', { name: 'Documentation (nouvel onglet)', exact: true }).click());
   await page.keyboard.press('?');
-  await openedBeside(page, () => link(shortcutsPanel(page), 'Ouvrir la documentation').click());
+  await openedBeside(page, () => link(shortcutsPanel(page), 'Ouvrir la documentation dans un nouvel onglet').click());
   await expect(page).toHaveURL(new RegExp(`board=${id}`, 'u'));
   await expect(page.locator('#connection-status')).toContainText('En direct');
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(link(page, 'Aide')).toHaveCount(0);
-  await openedBeside(page, () => chooseAccountCommand(page, 'Aide'));
+  await openedBeside(page, () => chooseAccountCommand(page, 'Aide (nouvel onglet)'));
 });

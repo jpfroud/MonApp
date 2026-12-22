@@ -1,9 +1,10 @@
 import { Accessibility, ArrowLeft, ArrowRight, BoxSelect, ChartColumn, CircleQuestionMark, Clock, Crosshair, Download, Eye, Frame, Hand, History, Image, Keyboard, LayoutGrid, LibraryBig, Lock, MapPin,
   MessageCircle, Network, Palette, PencilLine, Presentation, Search, Shapes, Smartphone, Smile, SmilePlus, Spline, Star, StickyNote, Table2, Tag, Type, Upload, UserRoundPlus, UsersRound,
   VenetianMask, Vote, X, type LucideIcon } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Mark } from '../ui';
 import { findTopics, highlighted, searchWords } from './find-topics';
+import { helpAddress } from './help-address';
 import { Keys } from './Keys';
 import ScreenMap from './ScreenMap';
 import { helpSections, helpTopics, type HelpIcon, type HelpPart, type HelpTopic } from './topics';
@@ -31,54 +32,73 @@ const TopicIcon = ({ topic }: { topic: HelpTopic }) => {
 const currentId = () => window.location.hash.slice(1);
 const linesOf = ({ lines }: HelpPart) => lines.map(line => <li key={line}><Words value={line}/></li>);
 
+/** Ce que l’on quitte en suivant un lien : l’historique du navigateur le garde, et un retour en arrière le retrouve. */
+type Left = { query: string; scroll: number; /** Rang du lien suivi dans la page ; -1 si la réponse s’est ouverte depuis le champ. */ link: number };
+const linksOfPage = () => [...document.querySelectorAll('.help-page a')] as HTMLAnchorElement[];
+
 /** Documentation : une rubrique par outil, dont l’adresse finit par le nom. Elle s’ouvre à côté du tableau et sans compte. */
 export default function HelpPage() {
   const [id, setId] = useState(currentId);
   const [query, setQuery] = useState('');
   const title = useRef<HTMLHeadingElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  /** Rubriques ouvertes depuis l’arrivée. La première laisse le clavier et la page où le navigateur les met. */
-  const [visits, setVisits] = useState(0);
-  const shown = useRef(id);
-  /** Un lien de la page a été suivi ; sinon, c’est l’historique du navigateur qui avance ou recule. */
-  const followed = useRef(false);
+  const opened = useRef<HTMLAnchorElement>(null);
+  /** Absent à l’arrivée : le navigateur place alors lui-même le clavier et la page. */
+  const [visit, setVisit] = useState<{ left?: Left }>();
   const at = helpTopics.findIndex(topic => topic.id === id);
   const topic = helpTopics[at];
   const words = searchWords(query);
   const found = query.trim() ? findTopics(helpTopics, query) : undefined;
+  const count = !found ? '' : found.length > 1 ? `${found.length} rubriques trouvées.` : found.length ? 'Une rubrique trouvée.' : 'Aucune rubrique ne correspond.';
 
-  function show() {
-    setQuery('');
+  function show(left?: Left) {
+    setQuery(left?.query ?? '');
     setId(currentId());
-    setVisits(count => count + 1);
+    setVisit({ left });
   }
   useEffect(() => {
-    window.addEventListener('hashchange', show);
-    return () => window.removeEventListener('hashchange', show);
+    const travel = ({ state }: PopStateEvent) => show(state?.left);
+    window.addEventListener('popstate', travel);
+    return () => window.removeEventListener('popstate', travel);
   }, []);
   useEffect(() => { document.title = `${topic ? `${topic.title} — ` : ''}Aide de Canevif`; }, [topic]);
+  // La liste de gauche défile à part : la rubrique ouverte y reste visible.
+  useEffect(() => { opened.current?.scrollIntoView({ block: 'nearest' }); }, [topic]);
   useEffect(() => {
-    if (!visits) return;
-    const back = !followed.current && [...document.querySelectorAll<HTMLAnchorElement>('.help-main a')].find(({ hash }) => hash === `#${shown.current}`);
-    followed.current = false;
-    shown.current = currentId();
-    // Un retour en arrière revient au lien suivi, au milieu de la liste.
-    if (back) { back.focus(); return; }
-    window.scrollTo(0, 0);
-    title.current?.focus({ preventScroll: true });
-  }, [visits]);
+    if (!visit) return;
+    const { left } = visit;
+    window.scrollTo(0, left?.scroll ?? 0);
+    (left ? linksOfPage()[left.link] ?? search.current : title.current)?.focus();
+  }, [visit]);
 
-  function go(next: string) {
-    followed.current = true;
-    // Un résultat peut mener à la rubrique déjà ouverte derrière la recherche : l’adresse ne change pas, seuls les résultats se referment.
-    if (next === currentId()) show();
-    else window.location.hash = next;
+  function go(next: string, from?: HTMLAnchorElement) {
+    if (next !== currentId() || query) {
+      const left: Left = { query, scroll: window.scrollY, link: from ? linksOfPage().indexOf(from) : -1 };
+      window.history.replaceState({ left }, '');
+      window.history.pushState(null, '', helpAddress(next));
+    }
+    show();
   }
-  const link = (next: string) => ({ href: `#${next}`, onClick: (event: MouseEvent) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+  const link = (next: string) => ({ href: `#${next}`, onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    go(next);
+    go(next, event.currentTarget);
   } });
+  /** Les réponses se lisent depuis le haut, où que l’on soit dans une rubrique. */
+  function look(next: string) {
+    setQuery(next);
+    window.scrollTo(0, 0);
+  }
+  /** ↓ et ↑ passent du champ aux réponses, et d’une réponse à l’autre. */
+  function browse(event: KeyboardEvent<HTMLElement>) {
+    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (!step || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const stops = [search.current, ...document.querySelectorAll<HTMLElement>('.help-found a')];
+    const next = stops[stops.indexOf(event.target as HTMLElement) + step];
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  }
 
   return <div className="help-page">
     <a className="help-skip" href="#contenu-aide" onClick={event => { event.preventDefault(); title.current?.focus(); }}>Aller au texte</a>
@@ -86,13 +106,14 @@ export default function HelpPage() {
       <a className="help-brand" {...link('')}><Mark/><span><strong>Canevif</strong> Aide</span></a>
       <div className="help-search" role="search">
         <Search size={18} aria-hidden="true"/>
-        <input ref={search} type="search" aria-label="Rechercher dans l’aide" placeholder="Que voulez-vous faire ?" value={query} onChange={event => setQuery(event.target.value)}
+        <input ref={search} type="search" aria-label="Rechercher dans l’aide" placeholder="Que voulez-vous faire ?" value={query} onChange={event => look(event.target.value)}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return;
-            if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); }
+            if (event.key === 'Escape' && query) { event.preventDefault(); look(''); }
             if (event.key === 'Enter' && found?.length) go(found[0].topic.id);
+            browse(event);
           }}/>
-        {query && <button type="button" className="icon-button" aria-label="Effacer la recherche" onClick={() => { setQuery(''); search.current?.focus(); }}>
+        {query && <button type="button" className="icon-button" aria-label="Effacer la recherche" onClick={() => { look(''); search.current?.focus(); }}>
           <X size={16} aria-hidden="true"/></button>}
       </div>
       <a className="button button-secondary help-home" href="/">Mes tableaux</a>
@@ -101,15 +122,18 @@ export default function HelpPage() {
     <nav className="help-topics" aria-label="Rubriques">
       {helpSections.map(section => <section key={section.title}>
         <h2>{section.title}</h2>
-        <ul>{section.topics.map(entry => <li key={entry.id}><a {...link(entry.id)} aria-current={entry === topic ? 'page' : undefined}>{entry.title}</a></li>)}</ul>
+        <ul role="list">{section.topics.map(entry => <li key={entry.id}><a {...link(entry.id)} ref={entry === topic ? opened : undefined}
+          aria-current={entry === topic ? 'page' : undefined}>{entry.title}</a></li>)}</ul>
       </section>)}
     </nav>
 
     <main className="help-main">
+      {/* Toujours présent : une zone qui naît avec son texte n’est pas lue. */}
+      <p className="sr-only" role="status">{count}</p>
       {found ? <section aria-label="Résultats">
         <h1 ref={title} tabIndex={-1}>{found.length ? 'Résultats' : 'Aucune rubrique ne correspond'}</h1>
-        <p role="status" className="help-summary">{found.length > 1 ? `${found.length} rubriques trouvées.` : found.length ? 'Une rubrique trouvée.' : 'Essayez un autre mot, ou parcourez les rubriques.'}</p>
-        <ul className="help-found">{found.map(({ topic: entry, excerpt }) => <li key={entry.id}><a {...link(entry.id)}>
+        {found.length ? <p className="help-summary" aria-hidden="true">{count}</p> : <p className="help-summary">Essayez un autre mot, ou parcourez les rubriques.</p>}
+        <ul className="help-found" role="list" onKeyDown={browse}>{found.map(({ topic: entry, excerpt }) => <li key={entry.id}><a {...link(entry.id)}>
           <TopicIcon topic={entry}/><span><strong><Found text={entry.title} words={words}/></strong> <Found text={excerpt} words={words}/></span></a></li>)}</ul>
         {!found.length && <p><button type="button" className="text-button" onClick={() => go('')}>Voir toutes les rubriques</button></p>}
       </section> : topic ? <article>
@@ -132,10 +156,10 @@ export default function HelpPage() {
         </nav>
       </article> : <>
         <h1 ref={title} tabIndex={-1}>Que voulez-vous faire ?</h1>
-        <p className="help-summary">Choisissez une rubrique, ou cherchez un mot dans toute l’aide.</p>
+        <p className="help-summary">{id ? 'Cette rubrique n’existe plus. Voici les autres.' : 'Choisissez une rubrique, ou cherchez un mot dans toute l’aide.'}</p>
         {helpSections.map(section => <section key={section.title}>
           <h2>{section.title}</h2>
-          <ul className="help-cards">{section.topics.map(entry => <li key={entry.id}><a {...link(entry.id)}><TopicIcon topic={entry}/><span><strong>{entry.title}</strong> <Words value={entry.summary}/></span></a></li>)}</ul>
+          <ul className="help-cards" role="list">{section.topics.map(entry => <li key={entry.id}><a {...link(entry.id)}><TopicIcon topic={entry}/><span><strong>{entry.title}</strong> <Words value={entry.summary}/></span></a></li>)}</ul>
         </section>)}
       </>}
     </main>

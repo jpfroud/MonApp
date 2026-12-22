@@ -182,7 +182,7 @@ test('home fits 390 px and its navigation opens over the page', async ({ page })
   await showHome(page, 'Salons');
   await expect(page.getByRole('heading', { name: 'Aucun salon pour l’instant' })).toBeVisible();
   await expect(opener).toHaveAttribute('aria-expanded', 'false');
-  const [help] = await Promise.all([page.context().waitForEvent('page'), chooseAccountCommand(page, 'Aide')]);
+  const [help] = await Promise.all([page.context().waitForEvent('page'), chooseAccountCommand(page, 'Aide (nouvel onglet)')]);
   await expect(help.getByRole('heading', { name: 'Que voulez-vous faire ?', exact: true })).toBeVisible();
   await help.close();
   await chooseLibraryImport(page, 'Mermaid');

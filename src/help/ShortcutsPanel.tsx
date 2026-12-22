@@ -73,6 +73,6 @@ export default function ShortcutsPanel({ can, tools, heading, close, focusBoard 
         </section>;
       })}
     </div>
-    <a className="shortcuts-panel__help" href={helpAddress()} target="_blank" rel="noopener">Ouvrir la documentation<ExternalLink size={15} aria-hidden="true"/></a>
+    <a className="shortcuts-panel__help" href={helpAddress()} target="_blank" rel="noopener">Ouvrir la documentation<span className="sr-only"> dans un nouvel onglet</span><ExternalLink size={15} aria-hidden="true"/></a>
   </div>;
 }

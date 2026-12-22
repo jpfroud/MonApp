@@ -22,44 +22,56 @@ export type HelpTopic = {
 export const helpSections: readonly { title: string; topics: readonly HelpTopic[] }[] = [
   { title: 'Débuter', topics: [
     {
-      id: 'tableaux', title: 'Créer et retrouver ses tableaux', icon: 'boards', also: 'accueil salon favoris dossier archiver dupliquer renommer',
+      id: 'tableaux', title: 'Créer et retrouver ses tableaux', icon: 'boards', also: 'accueil salon favoris dossier archiver supprimer dupliquer renommer quitter partir organisation couverture description compte déconnexion session',
       summary: 'Tous vos tableaux se trouvent sur la page d’accueil, avec ceux que l’on partage avec vous.',
       parts: [
         { title: 'Créer', lines: [
           '« Nouveau tableau » demande un nom et un emplacement, puis ouvre le tableau.',
-          'La flèche à côté propose de créer un salon ou d’importer un tableau.',
+          'La flèche à côté propose « Nouveau salon » et « Importer ». Un premier salon demande de créer d’abord une organisation.',
         ] },
         { title: 'Retrouver', lines: [
           'La recherche du haut propose les tableaux et les salons pendant que vous écrivez. `Entrée` cherche aussi dans les textes et les commentaires.',
           '« Récents » montre les tableaux ouverts depuis ce navigateur. L’étoile d’un tableau le garde dans « Favoris ».',
         ] },
         { title: 'Ranger', lines: [
-          'Un salon réunit les tableaux d’une équipe et leurs accès.',
-          'Le menu ⋮ d’un tableau sert à le renommer, le dupliquer, gérer ses accès, le changer de salon ou l’archiver.',
-          'Pour en ranger plusieurs, faites `Mod` + clic sur chacun, ou `Maj` + clic pour prendre tout l’intervalle. `Échap` quitte la sélection.',
+          'Un salon réunit les tableaux d’une équipe et leurs accès. « Accès et réglages », en haut du salon, y ajoute les membres de l’organisation.',
+          'Le menu … d’un tableau sert à le renommer, le dupliquer, gérer ses accès ou l’archiver. Un tableau d’organisation peut aussi changer de salon.',
+          '`Mod` + clic sélectionne plusieurs tableaux, `Maj` + clic prend tout l’intervalle. Vous pouvez alors les mettre en favoris ou télécharger leurs sauvegardes. `Échap` quitte la sélection.',
+          'Sur le tableau, « Options du tableau » donne aussi « Informations du tableau », pour le décrire, et « Couverture du tableau », dans « Affichage », pour choisir son image.',
+        ] },
+        { title: 'Archiver ou quitter', lines: [
           'Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.',
+          '« Quitter le tableau », dans le menu …, vous retire d’un tableau que l’on partage avec vous. Vos objets y restent. Pour y revenir, il faudra une nouvelle invitation.',
+        ] },
+        { title: 'Votre compte', lines: [
+          '« Mon compte », en haut à droite, contient « Se déconnecter ». Sur l’accueil, « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs.',
         ] },
       ],
-      who: 'Renommer, dupliquer, déplacer et archiver reviennent au propriétaire du tableau.',
+      who: 'Renommer, dupliquer, déplacer, archiver et choisir la couverture reviennent au propriétaire du tableau. L’accès à un salon revient au propriétaire de l’organisation.',
       see: ['partage', 'importer'],
     },
     {
-      id: 'ecran', title: 'Se repérer sur un tableau', icon: 'screen', also: 'interface menu barre bouton où',
+      id: 'ecran', title: 'Se repérer sur un tableau', icon: 'screen', also: 'interface menu barre bouton où débuter premiers pas tutoriel guide absent manque grisé impossible modifier lecture seule',
       summary: 'Cinq groupes de commandes entourent le tableau. Sur un téléphone, les outils passent en bas.',
       parts: [
         { title: 'Autour du tableau', numbered: true, lines: [
           'Le tableau : son nom, « Options du tableau », « Annuler », « Rétablir » et « Actions ».',
-          'L’équipe : « Animer », « Plan de présentation », « Présenter », « Commentaires », « Personnes », « Partager » et « Aide ».',
+          'L’équipe : « Plan de présentation », « Présenter », « Commentaires », « Personnes », « Partager », « Aide » et « Mon compte ». « Animer » s’y ajoute pour les personnes qui animent.',
           'Les outils : sélectionner, déplacer la vue, puis tout ce qui s’ajoute.',
           'Les présents : « Réagir », qui est là, et inviter quelqu’un.',
           'La vue : « Tout afficher », « Vue d’ensemble », le zoom et « Mode concentration ».',
         ] },
         { title: 'Sur un objet', lines: [
           'Un objet sélectionné montre une barre au-dessus de lui : couleur, texte, verrou et ce qui lui est propre.',
-          'Un clic droit donne toutes ses commandes. Dans le vide, il donne celles du tableau.',
+          'Un clic droit donne le reste : copier, organiser, télécharger, supprimer. Dans le vide, il ajoute un post-it, un titre ou une zone.',
         ] },
         { title: 'Une commande introuvable', lines: [
-          '`Mod` + `/` ouvre « Actions » : écrivez ce que vous voulez faire, puis `Entrée`.',
+          '`Mod` + `/` ouvre « Actions » : tapez un mot du nom d’un outil, d’un import ou d’un export, puis `Entrée`.',
+          '« Lecture seule » ou « Commentaire », à côté du nom du tableau, veut dire que vous ne pouvez pas le modifier : les outils d’ajout et « Annuler » sont absents. « Partager » permet de demander un autre rôle.',
+          'Pendant un atelier, les personnes qui animent peuvent aussi retirer des outils aux autres.',
+        ] },
+        { title: 'Les premiers gestes', lines: [
+          '« Guide de démarrage », dans « Aide », les montre un par un sur votre tableau, si vous pouvez le modifier.',
         ] },
         { title: 'Plus de place', lines: [
           '« Mode concentration » ne laisse que les outils. `Échap` ramène le reste.',
@@ -73,14 +85,15 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'Se déplacer', lines: [
           'Maintenez `Espace` et glissez. Le bouton droit et celui du milieu font la même chose.',
-          '« Déplacer la vue », ou `H`, garde la main ouverte. « Sélection », ou `V`, la referme.',
+          '« Déplacer la vue », ou `H` : chaque glisser déplace alors la vue. « Sélection », ou `V`, revient à la flèche.',
           'Sur un pavé tactile, glissez avec deux doigts. Sur un téléphone, un seul suffit.',
           'Sans rien de sélectionné, les flèches du clavier déplacent aussi la vue.',
         ] },
         { title: 'Zoomer', lines: [
-          '`Mod` + molette zoome sous le pointeur. Au clavier, `+` et `−`. Au doigt, pincez.',
+          'La molette zoome sous le pointeur. Sur un pavé tactile, pincez, ou faites `Mod` + défilement. Au clavier, `+` et `−`.',
           'Maintenez `Z` et entourez ce que vous voulez voir de près.',
-          '« Tout afficher », ou `0`, montre tout le contenu. Un clic sur le pourcentage propose des niveaux de zoom.',
+          '« Tout afficher », ou `0`, montre tout le contenu, et `Alt` + `2` la sélection. Un clic sur le pourcentage propose des niveaux de zoom.',
+          'Maintenez `X` et survolez un objet : une loupe le montre de près, sans changer la vue.',
         ] },
         { title: 'La mini-carte', lines: [
           '« Vue d’ensemble » ouvre une carte du tableau, avec la couleur de chaque objet.',
@@ -92,7 +105,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
   ] },
   { title: 'Ajouter', topics: [
     {
-      id: 'post-it', title: 'Post-it', icon: 'note', also: 'note idée papier sticky série couleur carré rond',
+      id: 'post-it', title: 'Post-it', icon: 'note', also: 'postit note idée papier sticky série couleur carré rond',
       summary: 'Une idée par papier : écrivez, choisissez une couleur, puis rapprochez ce qui va ensemble.',
       parts: [
         { title: 'En poser un', lines: [
@@ -131,8 +144,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['style', 'contenus'],
     },
     {
-      id: 'formes', title: 'Formes', icon: 'shapes', also: 'rectangle cercle ellipse carré losange triangle organigramme bpmn processus schéma diagramme',
-      summary: 'Des formes simples, celles d’un organigramme et celles d’un processus BPMN.',
+      id: 'formes', title: 'Formes', icon: 'shapes', also: 'rectangle cercle ellipse carré losange triangle organigramme bpmn processus schéma diagramme tourner rotation pivoter',
+      summary: 'Des formes simples, et celles d’un organigramme ou d’un processus de travail.',
       parts: [
         { title: 'En ajouter', lines: [
           'Ouvrez « Formes et connecteurs » : un clic pose la forme au centre, un glisser choisit l’endroit.',
@@ -140,7 +153,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '`R` ou `O`, puis un glisser dans le vide, trace un rectangle ou une ellipse à la bonne taille.',
         ] },
         { title: 'La modifier', lines: [
-          'Tirez un coin pour changer sa taille, et la poignée ronde pour la tourner.',
+          'Tirez un coin pour changer sa taille. Pour tourner un rectangle ou une ellipse à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe.',
           'Sélectionnez-la et tapez pour écrire dedans.',
           '« Changer de type » la remplace par une autre forme, ou par un post-it, sans perdre le texte.',
         ] },
@@ -155,7 +168,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Sélectionnez un objet, puis tirez un des quatre points qui l’entourent jusqu’à un autre objet.',
           'Lâché dans le vide, le trait propose de créer l’objet qui manque.',
           'Maintenez `C` et glissez d’un objet à l’autre pour en relier plusieurs à la suite.',
-          'Si les points n’apparaissent pas, activez « Points de connexion » en bas de « Formes et connecteurs ».',
+          'Une zone, un objet verrouillé ou une idée de carte mentale n’ont pas ces points. Ailleurs, vérifiez « Points de connexion », en bas de « Formes et connecteurs ».',
         ] },
         { title: 'Tracer librement', lines: [
           '« Ligne », « Flèche droite », « Connecteur coudé » et « Connecteur courbe » se tracent d’un glisser, avec ou sans objet au bout.',
@@ -172,9 +185,9 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Crayon, surligneur et gomme, dans une barre qui remplace les autres le temps du dessin.',
       parts: [
         { title: 'Dessiner', lines: [
-          '« Dessiner », ou `D`, ouvre la barre du dessin. « Terminer le dessin », `D` ou `Échap` la referme.',
+          '« Dessiner », ou `D`, ouvre la barre du dessin. « Terminer le dessin » ou `Échap` la referme.',
           'Choisissez « Crayon », « Surligneur » ou « Gomme », puis la couleur et l’épaisseur.',
-          '« Convertir les tracés réguliers en formes », dans « Réglages du dessin », change un rond ou un carré dessiné à la main en forme nette.',
+          'Avec le crayon, « Réglages du dessin » propose « Convertir les tracés réguliers en formes » : un rond ou un carré dessiné à la main devient net.',
         ] },
         { title: 'Corriger', lines: [
           'La gomme retire un trait entier.',
@@ -194,33 +207,38 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Une image pèse 12 Mo au plus. Une image animée devient fixe.',
         ] },
         { title: 'Ajouter un fichier', lines: [
-          '« PDF, vidéo et fichiers », dans « Importer », ouvre « Fichiers du tableau » : ajoutez-y vos documents, jusqu’à 8 Mo chacun.',
+          '« PDF, vidéo et fichiers », dans « Importer », ouvre « Fichiers du tableau » : des PDF, des images, des vidéos MP4 ou WebM et des fichiers TXT ou CSV, 8 Mo au plus chacun.',
           'Une vidéo peut se placer sur le tableau. Les pages d’un PDF s’extraient en images.',
+          'Un fichier Word ou Excel a sa propre ligne dans « Importer ».',
         ] },
         { title: 'Régler une image', lines: [
-          'Dans sa barre, « Recadrer l’image » et « Ajouter une légende ».',
+          'Dans sa barre, « Recadrer l’image » ne garde que la partie utile.',
+          '« Ajouter une légende », au même endroit, contient aussi sa « Description », que les lecteurs d’écran liront.',
           'Double-cliquez-la pour en choisir une autre : elle garde sa place et sa taille.',
-          'Au clic droit, « Informations » puis « Propriétés » : écrivez son « Texte alternatif », que les lecteurs d’écran liront.',
         ] },
       ],
       see: ['icones', 'importer', 'accessibilite'],
     },
     {
-      id: 'icones', title: 'Icônes', icon: 'icons', also: 'pictogramme symbole dessin',
+      id: 'icones', title: 'Icônes', icon: 'icons', also: 'pictogramme symbole dessin logo',
       summary: 'Des pictogrammes à la couleur de votre choix, pour repérer une idée d’un coup d’œil.',
       parts: [{ title: 'En ajouter', lines: [
-        'Ouvrez « Icônes » et écrivez un mot dans « Rechercher un pictogramme » : idée, équipe, risque…',
-        'Choisissez la couleur, puis cliquez l’icône ou glissez-la sur le tableau.',
+        'Ouvrez « Icônes » et écrivez un mot dans « Rechercher un pictogramme » : idée, équipe, risque… `Entrée` pose la première icône trouvée.',
+        'Sans rien écrire, vous voyez les « Courantes », puis toutes les autres, rangées par catégorie.',
+        'Cliquez une icône pour la poser au centre, ou glissez-la à l’endroit voulu.',
+      ] }, { title: 'Sa couleur', lines: [
+        '« Couleur du pictogramme », en haut du volet, vaut pour les prochaines. Celle d’une icône déjà posée se change dans sa barre.',
       ] }],
       see: ['images'],
     },
     {
-      id: 'zones', title: 'Zones', icon: 'area', also: 'cadre section regrouper colonne partie page diapositive grille',
+      id: 'zones', title: 'Zones', icon: 'area', also: 'cadre section regrouper entourer colonne partie page diapositive grille',
       summary: 'Une zone délimite une partie du tableau. Ce qu’elle contient se déplace avec elle.',
       parts: [
         { title: 'En créer une', lines: [
           'Dans « Tableaux et zones », prenez « Zone libre », ou « Zone en grille » pour des post-it rangés tout seuls.',
           'Ou appuyez sur `F` et entourez les objets à réunir.',
+          'Ou sélectionnez au moins deux objets : au clic droit, « Ajouter à » puis « Nouvelle zone » les entoure.',
           'Double-cliquez son titre pour la nommer.',
         ] },
         { title: 'La remplir', lines: [
@@ -229,8 +247,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Quand vous la supprimez, vous choisissez de garder son contenu ou non.',
         ] },
         { title: 'S’en servir', lines: [
-          'Chaque zone devient une page de la présentation et des exports.',
-          '« Nouvelle zone », au clic droit sur une sélection, dans « Ajouter à », l’entoure d’un coup.',
+          'Chaque zone devient une page de la présentation et des exports, sauf si elle est placée dans une autre.',
         ] },
       ],
       see: ['presentation', 'exporter'],
@@ -249,7 +266,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Cliquez le bord du tableau pour le sélectionner en entier.',
         ] },
         { title: 'Le transformer', lines: [
-          '« Lignes et colonnes », dans sa barre, en ajoute ou en retire.',
+          '« Lignes et colonnes », dans sa barre, en ajoute. Pour en retirer une, cliquez d’abord une de ses cellules.',
           '`Maj` + clic étend le choix à plusieurs cellules : « Fusionner les cellules » les réunit, et le fond peut ne changer que pour elles.',
         ] },
       ],
@@ -262,7 +279,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'La faire pousser', lines: [
           'Cliquez « Carte mentale » et écrivez l’idée centrale.',
           '`Tab` ajoute une idée qui en découle, `Entrée` une idée au même niveau.',
-          'À la souris, « Ajouter un nœud enfant » et « Ajouter un nœud voisin » sont dans la barre de l’idée.',
+          'À la souris, la barre de l’idée a « Ajouter un nœud enfant », pour une idée qui en découle, et « Ajouter un nœud voisin », pour une idée au même niveau.',
         ] },
         { title: 'La réorganiser', lines: [
           'Déplacez une idée où vous voulez : ses liens la suivent.',
@@ -295,7 +312,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [{ title: 'S’en servir', lines: [
         'Sélectionnez un ou plusieurs post-it, puis cliquez l’étiquette dans leur barre.',
         '« Nouvelle étiquette » en crée une, avec une couleur et, au choix, une icône. Celles du tableau sont proposées en dessous.',
-        'Changer le nom ou la couleur d’une étiquette la change sur tout le tableau.',
+        'Le menu ⋮ d’une étiquette la modifie ou la supprime, sur tout le tableau.',
         'La recherche du tableau retrouve les post-it d’une étiquette.',
       ] }],
       see: ['recherche', 'post-it'],
@@ -323,11 +340,11 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'Dans un tableau', lines: [
           '« Importer », dans les outils, accepte une image, un PDF, une vidéo, un classeur Excel, un fichier CSV et un document Word.',
-          '« Diagramme Mermaid », « Page Draw.io » et « Organigramme CSV » deviennent des formes et des liens que vous pouvez modifier.',
+          '« Diagramme Mermaid », « Page Draw.io » et « Organigramme CSV » reprennent un schéma fait ailleurs : il devient des formes et des liens que vous pouvez modifier.',
           'Une image se glisse aussi directement sur le tableau.',
         ] },
         { title: 'Un tableau entier', lines: [
-          'Sur l’accueil, la flèche à côté de « Nouveau tableau » en crée un depuis un fichier Canevif, PowerPoint, Visio, Draw.io, PDF ou Mermaid.',
+          'Sur l’accueil, la flèche à côté de « Nouveau tableau », puis « Importer », en crée un depuis un fichier Canevif, PowerPoint, Visio, Draw.io, PDF ou Mermaid.',
         ] },
       ],
       see: ['images', 'lignes-colonnes', 'exporter'],
@@ -335,24 +352,29 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
   ] },
   { title: 'Organiser', topics: [
     {
-      id: 'selection', title: 'Sélectionner, aligner et grouper', icon: 'select', also: 'choisir plusieurs ranger distribuer espacer grille guide copier coller dupliquer supprimer effacer devant derrière ordre',
+      id: 'selection', title: 'Sélectionner, aligner et grouper', icon: 'select', also: 'choisir objet plusieurs ranger distribuer espacer grille guide copier couper coller dupliquer supprimer effacer devant derrière ordre regrouper adresse url',
       summary: 'Prenez plusieurs objets d’un coup, puis rangez-les d’un clic.',
       parts: [
         { title: 'Sélectionner', lines: [
-          'Glissez dans le vide : tout ce que le cadre touche est sélectionné. Une zone doit y tenir en entier.',
+          'Glissez dans le vide : tout ce que le rectangle touche est sélectionné. Une zone n’est prise que si elle y tient en entier.',
+          'Dans une zone, gardez `Maj` enfoncée, sinon la zone se déplace.',
           '`Mod` ou `Maj` + clic ajoute ou retire un objet. `Mod` + `A` prend tout, sauf ce qui est verrouillé.',
           'Quand la sélection mélange les types, « Filtrer par type » n’en garde qu’un.',
         ] },
         { title: 'Ranger', lines: [
           '« Aligner la sélection » met les objets sur une même ligne ou les espace également.',
-          '« Ranger la sélection » en fait une rangée, une colonne ou une grille, ou les regroupe par type.',
+          '« Ranger la sélection » en fait une rangée, une colonne ou une grille. Pour des post-it, elle les regroupe aussi par couleur, par étiquette, par auteur ou par mots-clés.',
           'Pour voir des traits quand un objet s’aligne avec ses voisins, activez « Aligner sur les autres objets » dans « Apparence du tableau ».',
           '`Mod` + `G` les groupe : ils se sélectionnent et se déplacent ensemble. `Mod` + `Maj` + `G` les sépare.',
-          '« Mettre au premier plan » et « Mettre à l’arrière-plan », au clic droit, changent ce qui passe devant.',
+          'Au clic droit, « Organiser » contient « Mettre au premier plan » et « Mettre à l’arrière-plan ».',
         ] },
         { title: 'Copier', lines: [
-          '`Mod` + `C` puis `Mod` + `V` copie, même d’un tableau à l’autre. `Mod` + `D` duplique à côté.',
-          'Maintenez `Alt` et glissez un objet pour en tirer une copie.',
+          '`Mod` + `C` puis `Mod` + `V` copie, même d’un tableau à l’autre. `Mod` + `X` coupe, `Mod` + `D` duplique à côté.',
+          'Maintenez `Alt` et glissez un post-it, un texte ou une forme simple pour en tirer une copie.',
+        ] },
+        { title: 'Faire un lien', lines: [
+          'Au clic droit, « Copier le lien » donne une adresse qui ouvre le tableau sur cet objet.',
+          '« Lien associé », dans « Ajouter du contenu », attache à l’objet une adresse à ouvrir.',
         ] },
         { title: 'Supprimer', lines: [
           '`Suppr` supprime la sélection. `Mod` + `Z` la ramène.',
@@ -376,23 +398,23 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['selection', 'texte'],
     },
     {
-      id: 'verrou', title: 'Verrouiller', icon: 'lock', also: 'bloquer protéger cadenas fixer animateur figer',
+      id: 'verrou', title: 'Verrouiller', icon: 'lock', also: 'déverrouiller débloquer libérer bloquer protéger cadenas fixer animateur figer',
       summary: 'Un objet verrouillé ne bouge plus et ne se modifie plus par accident.',
       parts: [
         { title: 'Un objet', lines: [
-          'Le cadenas de sa barre le verrouille. `Mod` + `Maj` + `L` aussi.',
-          'La flèche à côté du cadenas ouvre « Options de verrouillage ».',
+          'Le cadenas de sa barre le verrouille, un second clic le libère. `Mod` + `Maj` + `L` fait de même.',
+          'Sur certains objets, une personne qui anime voit une flèche à côté du cadenas : elle choisit qui pourra déverrouiller, tout membre ou seulement les animateurs.',
         ] },
         { title: 'Tout un tableau', lines: [
           '« Verrouillage », dans « Animer », verrouille ou déverrouille tous les objets, ou certains types seulement.',
         ] },
       ],
-      who: 'Le verrou d’animateur n’est posé et retiré que par le propriétaire du tableau.',
+      who: 'Il faut pouvoir modifier le tableau. « Verrouillage » et le choix de qui déverrouille reviennent aux personnes qui animent.',
       see: ['atelier', 'selection'],
     },
     {
       id: 'recherche', title: 'Rechercher dans un tableau', icon: 'search', also: 'trouver filtrer filtre remplacer plan liste objet étiquette couleur auteur',
-      summary: 'Retrouvez un objet par son texte, son type, sa couleur, son étiquette ou la personne qui l’a modifié.',
+      summary: 'Retrouvez un objet par son texte, son type, sa couleur, son étiquette ou, pour un post-it, un texte ou une forme, la personne qui l’a modifié.',
       parts: [
         { title: 'Chercher', lines: [
           '`Mod` + `F` ouvre la recherche. Écrivez un mot : `Entrée` va au résultat suivant, `Maj` + `Entrée` au précédent.',
@@ -401,13 +423,14 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Agir sur les résultats', lines: [
           '« Tout sélectionner » les prend d’un coup, pour les colorer, les déplacer ou les supprimer.',
-          '« Remplacer du texte » change un mot, dans un objet ou dans tous.',
+          '« Remplacer » change un mot, dans un objet ou dans tous. Les textes mis en forme, les tableaux et les objets verrouillés restent comme ils sont.',
         ] },
       ],
+      who: 'Remplacer demande de pouvoir modifier le tableau.',
       see: ['etiquettes', 'vue'],
     },
     {
-      id: 'historique', title: 'Annuler et retrouver une version', icon: 'history', also: 'erreur défaire restaurer sauvegarde récupérer supprimé corbeille version',
+      id: 'historique', title: 'Annuler et retrouver une version', icon: 'history', also: 'erreur défaire restaurer sauvegarde sauvegarder enregistrer récupérer supprimé corbeille version',
       summary: 'Le tableau s’enregistre tout seul. Vous pouvez revenir sur vos gestes, ou sur un état plus ancien.',
       parts: [
         { title: 'Annuler', lines: [
@@ -416,9 +439,12 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Revenir plus loin', lines: [
           '« Historique », dans « Options du tableau », montre les dernières modifications.',
-          '« Suppressions récupérables » rend un objet supprimé depuis moins de 30 minutes.',
-          'Une version se garde toute seule pendant le travail, au plus une par heure, pendant 90 jours. « Enregistrer une version » en garde une sous un nom.',
-          'Une version s’ouvre en aperçu et se compare au tableau actuel. « Restaurer en copie privée » l’ouvre dans un nouveau tableau, sans toucher au tableau actuel.',
+          'La liste « Afficher l’activité » propose « Suppressions récupérables » : les 100 derniers objets supprimés, depuis moins de 30 minutes.',
+        ] },
+        { title: 'Les versions', lines: [
+          'Une version se garde toute seule pendant le travail, puis quand la dernière personne qui modifie s’en va. Les 90 plus récentes restent, 90 jours au plus.',
+          '« Enregistrer une version » en garde une sous un nom, 20 au plus.',
+          '« Aperçu », à côté d’une version, la montre et la compare au tableau actuel. « Restaurer en copie privée » l’ouvre dans un nouveau tableau, sans toucher au vôtre.',
         ] },
       ],
       who: 'Récupérer un objet demande de pouvoir modifier. Les versions reviennent au propriétaire.',
@@ -427,20 +453,25 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
   ] },
   { title: 'Travailler à plusieurs', topics: [
     {
-      id: 'partage', title: 'Partager un tableau', icon: 'share', also: 'inviter collaborer travailler ensemble accès droit rôle lien éditeur lecteur lecture visiteur mail équipe',
+      id: 'partage', title: 'Partager un tableau', icon: 'share', also: 'inviter envoyer collaborer travailler ensemble accès droit rôle lien éditeur lecteur lecture animateur visiteur mail e-mail email courriel équipe transférer propriété',
       summary: 'Donnez à chaque personne le rôle dont elle a besoin.',
       parts: [
         { title: 'Inviter', lines: [
           'Dans « Partager », ouvrez « Options avancées », choisissez un rôle, puis « Créer un lien d’invitation ».',
-          'Ce lien sert une seule fois, dans les 24 heures. Créez-en un par personne.',
+          'Copiez-le avec « Copier l’invitation » et envoyez-le. Il sert une seule fois, dans les 24 heures : créez-en un par personne.',
           '« Copier le lien privé » donne l’adresse du tableau : elle n’ouvre qu’aux personnes qui ont déjà un accès.',
           'Une personne sans accès qui suit ce lien peut vous en demander un : la demande apparaît dans « Partager ».',
         ] },
         { title: 'Les rôles', lines: [
           'Le propriétaire modifie, anime et gère les accès.',
+          'L’animateur modifie et anime. Le propriétaire le choisit parmi les éditeurs, à côté de son nom.',
           'L’éditeur ajoute et modifie des objets.',
           'Le commentateur lit et commente.',
           'Le lecteur lit, et peut voter ou répondre à une activité.',
+        ] },
+        { title: 'Changer un accès', lines: [
+          'La croix à côté d’un nom retire son accès. Ses objets restent sur le tableau.',
+          '« Transférer la propriété », dans « Options avancées », confie le tableau à une autre personne. Vous en devenez éditeur.',
         ] },
       ],
       who: 'Seul le propriétaire donne ou retire un accès.',
@@ -452,37 +483,41 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'Suivre quelqu’un', lines: [
           'Cliquez son portrait : votre vue suit la sienne. Déplacez-vous vous-même pour arrêter.',
-          'Survolez un portrait pour voir les autres options : l’amener à vous ou lui proposer de vous suivre.',
+          'Survolez un portrait : un éditeur peut proposer à cette personne de le suivre, une personne qui anime peut l’amener sur sa vue.',
         ] },
         { title: 'Rassembler', lines: [
           '« Personnes » donne la liste complète, avec le rôle de chacun.',
-          '« Demander à être suivi », au même endroit, le propose à tout le monde.',
-          '« Rassembler les participants ici », dans « Animer », amène tout le monde sur votre vue.',
+          'Au même endroit, un éditeur trouve « Demander à être suivi », et une personne qui anime « Rassembler tout le monde ici ».',
+          'Quand on vous suit et que vous animez, « Prendre la main » garde tout le monde sur votre vue. « Rendre la main » laisse de nouveau chacun se déplacer.',
         ] },
         { title: 'Les curseurs', lines: [
           'Dans « Options du tableau », « Affichage » : « Afficher les curseurs » pour ceux des autres, « Partager mon curseur » pour le vôtre.',
-          '`,` ouvre une bulle à côté de votre curseur : écrivez, tout le monde la lit.',
+          'Sans rien de sélectionné, `,` ouvre une bulle à côté de votre curseur : écrivez, tout le monde la lit.',
         ] },
       ],
-      who: 'Rassembler tout le monde revient au propriétaire du tableau.',
+      who: 'Écrire à côté de son curseur ou proposer sa vue demande de pouvoir modifier. Amener les autres sur sa vue revient aux personnes qui animent.',
       see: ['partage', 'presentation'],
     },
     {
-      id: 'commentaires', title: 'Commentaires', icon: 'comment', also: 'discussion répondre mention notification résoudre fil arobase',
+      id: 'commentaires', title: 'Commentaires et discussion', icon: 'comment', also: 'chat message conversation répondre mention notification prévenir activité résoudre fil arobase',
       summary: 'Discutez à propos d’un objet sans écrire dessus.',
       parts: [
         { title: 'Commenter', lines: [
           'Sélectionnez un objet, ouvrez « Commentaires », écrivez, puis « Publier ». Une bulle reste accrochée à l’objet.',
-          'Sans sélection, le commentaire porte sur tout le tableau.',
-          'Tapez @ et un nom pour prévenir une personne.',
+          'Sans sélection, ou avec plusieurs objets, le commentaire porte sur tout le tableau.',
+          'Tapez @, puis choisissez la personne dans la liste : elle est prévenue dans « Activité ».',
         ] },
         { title: 'Suivre les échanges', lines: [
-          '« Commentaires », en haut, réunit tous les fils du tableau. Un clic sur une bulle ouvre ceux de son objet.',
-          '« Résoudre » ferme un fil qui a trouvé sa réponse. « Rouvrir » le ramène.',
-          '« Suivre le fil » vous prévient des réponses.',
+          'Un clic sur une bulle ouvre « Commentaires » à la discussion de cet objet.',
+          '« Résoudre » ferme un fil et retire sa bulle, « Rouvrir » la ramène. Un commentateur ne ferme que les fils qu’il a ouverts.',
+          '« Suivre le fil » vous prévient des réponses. « Notifications du tableau », dans « Options du tableau » puis « Accès et collaboration », vous fait suivre tous les fils.',
+          '« Activité », sous « Mon compte », réunit ce qui vous concerne sur tous vos tableaux.',
+        ] },
+        { title: 'Parler à tout le monde', lines: [
+          '« Discussion du tableau », dans « Options du tableau », est une conversation commune, sans lien avec un objet.',
         ] },
       ],
-      who: 'Le lecteur lit les commentaires sans pouvoir en écrire.',
+      who: 'Le lecteur lit les commentaires et la discussion sans pouvoir écrire.',
       see: ['reactions', 'partage'],
     },
     {
@@ -496,23 +531,27 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['commentaires', 'vote'],
     },
   ] },
-  { title: 'Animer un atelier', topics: [
+  { title: 'Ateliers', topics: [
     {
-      id: 'atelier', title: 'Préparer un atelier', icon: 'workshop', also: 'animer animation facilitateur groupes sous-groupes participants limiter outils',
+      id: 'atelier', title: 'Animer un atelier', icon: 'workshop', also: 'préparer animer animation animateur facilitateur coanimateur groupes sous-groupes participants limiter outils',
       summary: '« Animer », en haut du tableau, réunit ce qui sert à conduire une séance.',
       parts: [
+        { title: 'Qui anime', lines: [
+          'Le propriétaire du tableau anime toujours. Il peut donner ce rôle à des éditeurs : dans « Personnes », il clique un nom, puis coche « Peut animer ».',
+          'Une étoile signale les personnes qui animent.',
+          'Les autres n’ont pas le menu « Animer ». « Atelier », dans « Options du tableau », leur donne les activités et les résultats des votes.',
+        ] },
         { title: 'Avant de commencer', lines: [
           '« Verrouillage » fixe le décor pour que personne ne le déplace.',
-          '« Outils des participants » ne laisse aux autres que les outils utiles à la séance.',
-          '« Vue de départ », dans « Options du tableau » puis « Affichage », choisit ce que l’on voit en arrivant.',
+          '« Outils des participants » retire aux autres les outils que vous décochez. Dupliquer un objet déjà posé reste possible.',
+          '« Vue de départ », dans « Options du tableau » puis « Affichage », permet au propriétaire de choisir ce que l’on voit en arrivant.',
         ] },
         { title: 'Pendant', lines: [
           '« Minuteur », « Vote », « Mode privé » et « Activités » se lancent quand vous en avez besoin.',
-          '« Groupes d’atelier » répartit les personnes dans des zones, une par groupe.',
+          '« Groupes d’atelier » répartit entre au moins deux zones les personnes qui peuvent modifier le tableau.',
           '« Rassembler les participants ici » amène tout le monde sur votre vue.',
         ] },
       ],
-      who: 'Le propriétaire dispose de tout. Un éditeur ne voit que ce qu’il peut lancer.',
       see: ['minuteur', 'vote', 'mode-prive', 'verrou'],
     },
     {
@@ -521,30 +560,35 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [{ title: 'S’en servir', lines: [
         'Dans « Animer », ouvrez « Minuteur », choisissez une durée, puis « Démarrer le minuteur ». Deux heures au plus.',
         'Un clic sur le compte à rebours permet d’ajouter une minute, de mettre en pause ou d’arrêter.',
-        'Chaque personne choisit son propre « Son de fin », ou aucun.',
+        '« Son de fin » vaut pour tout le monde. Au même endroit, chacun peut « Couper le son sur cet appareil ».',
       ] }],
-      who: 'Le propriétaire du tableau règle le minuteur.',
+      who: 'Le minuteur se règle quand on anime. Tout le monde le voit.',
       see: ['atelier', 'vote'],
     },
     {
-      id: 'vote', title: 'Vote', icon: 'vote', also: 'voter choisir prioriser classement résultats décision anonyme',
+      id: 'vote', title: 'Vote', icon: 'vote', also: 'voter choisir choix prioriser classement résultats décision anonyme',
       summary: 'Chacun place ses voix sur les objets du tableau. Le classement arrive à la fin.',
       parts: [
         { title: 'Le lancer', lines: [
-          'Dans « Animer », ouvrez « Vote » : un nom, le nombre de votes par personne, puis « Lancer le vote ».',
+          'Dans « Animer », ouvrez « Vote », puis « Lancer un vote » : un nom, le nombre de votes par personne, puis « Lancer le vote ».',
           'Sélectionnez d’abord des objets ou une zone pour ne faire voter que sur eux.',
+          '« Terminer », dans la barre du vote, l’arrête pour tout le monde.',
         ] },
         { title: 'Voter', lines: [
-          'Cliquez un objet pour lui donner une voix, `Maj` + clic pour la reprendre. Au doigt, touchez, ou appuyez longuement pour retirer.',
-          '« Voter depuis une liste » fait la même chose au clavier.',
+          'Cliquez « Participer » dans la barre du vote, puis un objet pour lui donner une voix. `Maj` + clic la reprend.',
+          'Au doigt, touchez l’objet, ou appuyez longuement pour retirer votre voix.',
+          '« Voter depuis une liste » fait la même chose au clavier. « Revenir au tableau » vous rend la main.',
         ] },
         { title: 'Lire le résultat', lines: [
-          'Le vote est anonyme. Le classement s’affiche à la fin, sur le tableau et dans une liste.',
-          'Avec moins de trois votants, il n’est pas gardé : il révélerait les choix de chacun.',
-          '« Résultats des votes », dans « Animer », retrouve les votes précédents.',
+          'Le vote est anonyme. À la fin, « Voir les résultats » ouvre le classement, et « Afficher sur le tableau » pose les totaux sur les objets, pour vous seul.',
+          'À un ou deux votants, le résultat peut révéler le choix de chacun : attendez d’être au moins trois.',
+          '« Résultats des votes » retrouve les votes précédents, à côté de « Lancer un vote », ou dans « Options du tableau » puis « Atelier ».',
+        ] },
+        { title: 'Poser une question', lines: [
+          '« Question à choix », dans « Animer » puis « Vote », demande de choisir une des réponses que vous proposez, sans passer par les objets. Les autres y répondent dans « Options du tableau » puis « Atelier ».',
         ] },
       ],
-      who: 'Le propriétaire lance le vote. Tout le monde peut voter, lecteurs compris.',
+      who: 'Une personne qui anime lance le vote et le termine. Elle peut aussi laisser les éditeurs le terminer. Tout le monde peut voter, lecteurs compris.',
       see: ['atelier', 'reactions'],
     },
     {
@@ -560,21 +604,28 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '« Mes post-it en liste » réunit les vôtres, pour les relire ou les écrire au clavier.',
         ] },
         { title: 'Révéler', lines: [
-          '« Tout révéler » montre tous les post-it en même temps. « Révéler les miens » ne montre que les vôtres, si cela a été permis.',
+          'Une personne qui anime clique « Tout révéler » : tous les post-it apparaissent en même temps.',
+          '« Révéler les miens » montre les vôtres avant la fin, si elle l’a permis.',
         ] },
       ],
-      who: 'Il faut pouvoir modifier le tableau pour écrire en privé.',
+      who: 'Le mode privé se lance quand on anime. Pour y écrire, il faut pouvoir modifier le tableau.',
       see: ['atelier', 'post-it'],
     },
     {
       id: 'activites', title: 'Activités : sondage, quiz, nuage de mots', icon: 'quiz', also: 'question réponse échelle matrice classement participation',
       summary: 'Posez une question à tout le monde, puis comparez les réponses.',
-      parts: [{ title: 'En ouvrir une', lines: [
-        'Dans « Animer », ouvrez « Activités », puis « Créer une activité » : sondage, quiz, nuage de mots, échelle, classement, matrice ou texte libre.',
-        '« Démarrer l’activité » l’ouvre aux participants, une seule à la fois. « Clore l’activité » arrête les réponses.',
-        'Les résultats paraissent ensuite, sans nom.',
-      ] }],
-      who: 'Tout le monde peut répondre, lecteurs compris.',
+      parts: [
+        { title: 'En ouvrir une', lines: [
+          'Ouvrez « Activités » : dans « Animer » si vous animez, sinon dans « Options du tableau » puis « Atelier ».',
+          '« Créer une activité » propose un sondage, un quiz, un nuage de mots, une échelle, un classement, une matrice ou un texte libre.',
+          '« Démarrer l’activité » l’ouvre aux participants, une seule à la fois.',
+        ] },
+        { title: 'Répondre', lines: [
+          'Chacun ouvre « Activités » au même endroit, et répond.',
+          '« Clore l’activité » arrête les réponses. Les résultats paraissent ensuite, sans nom.',
+        ] },
+      ],
+      who: 'Créer une activité demande de pouvoir modifier le tableau. Tout le monde peut répondre, lecteurs compris.',
       see: ['vote', 'presentation'],
     },
     {
@@ -582,19 +633,19 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Les zones du tableau deviennent des pages, dans l’ordre que vous choisissez.',
       parts: [
         { title: 'Présenter', lines: [
-          '« Présenter » montre la première zone en grand. `→` et `←` passent de l’une à l’autre, `Échap` termine.',
-          'Personne d’autre ne la voit. « Lancer une présentation commune », dans « Animer », propose à toutes les personnes présentes de la suivre.',
+          'Il faut au moins une zone. « Présenter » montre la première en grand. `→` et `←` passent de l’une à l’autre, `Échap` termine.',
+          'Personne d’autre ne la voit. « Lancer une présentation commune » propose à toutes les personnes présentes de la suivre : dans « Animer », ou dans « Options du tableau » puis « Atelier ».',
         ] },
         { title: 'Préparer', lines: [
           '« Ordre de présentation », dans « Options du tableau » puis « Vues et présentation », classe les zones et retire celles à ne pas montrer.',
-          '« Notes du présentateur » garde un texte que vous seul voyez.',
+          'Pendant la présentation, « Notes du présentateur » garde un texte pour chaque zone, que vous seul voyez.',
         ] },
         { title: 'Suivre un plan', lines: [
           '« Plan de présentation », en haut, garde la liste des étapes d’une séance : des post-it, des textes ou des zones.',
-          'Ajoutez-en une au clic droit, avec « Ajouter à ». Un clic sur une étape y amène la vue.',
+          'Pour en ajouter une, faites un clic droit sur un objet, « Ajouter à », puis « Plan de présentation ». Un clic sur une étape y amène la vue.',
         ] },
       ],
-      who: 'Tout le monde peut présenter sur son écran. Lancer une présentation commune demande de pouvoir modifier.',
+      who: 'Tout le monde peut présenter sur son écran et lire le plan. Lancer une présentation commune demande de pouvoir modifier. Le plan et l’ordre des zones se préparent quand on anime.',
       see: ['zones', 'laser', 'exporter'],
     },
     {
@@ -604,6 +655,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         'Maintenez `H` et déplacez la souris : les autres voient la traînée.',
         '« Pointeur laser », dans « Animer », le garde allumé. Le bouton existe aussi pendant une présentation.',
       ] }],
+      who: 'Il est réservé aux personnes qui animent. Tout le monde voit la traînée.',
       see: ['presentation', 'personnes'],
     },
   ] },
@@ -613,23 +665,24 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Emportez le tableau dans le format qu’il vous faut.',
       parts: [
         { title: 'Tout le tableau', lines: [
-          'Dans « Options du tableau », ouvrez « Exporter » : PNG, PDF, PowerPoint, SVG ou CSV.',
-          '« Exporter les zones en PDF » et « Exporter les zones en PowerPoint » font une page par zone.',
-          '« Exporter en PowerPoint modifiable » garde des textes et des formes que l’on peut retoucher.',
+          'Dans « Options du tableau », ouvrez « Exporter », ou faites `Mod` + `E` : PNG pour une image, PDF pour imprimer, PowerPoint pour présenter, CSV pour un tableur. SVG garde une image nette à toute taille.',
+          '« Exporter les zones en PDF » et « Exporter les zones en PowerPoint » font une page par zone. Une zone placée dans une autre n’a pas la sienne.',
+          '« Exporter en PowerPoint modifiable » fait une diapositive par zone, avec des textes et des formes que l’on peut retoucher.',
         ] },
         { title: 'Une partie', lines: [
           'Au clic droit sur une sélection, « Télécharger » en fait une image PNG ou SVG.',
           'Dans « Options du tableau », « Exporter » propose aussi la sélection en CSV, en Mermaid ou en Visio.',
         ] },
         { title: 'Garder ou transférer', lines: [
-          '« Exporter le tableau (JSON) » fait un fichier que l’accueil sait reprendre.',
+          '« Exporter le tableau (JSON) » fait une copie de sauvegarde. Pour la rouvrir : sur l’accueil, la flèche à côté de « Nouveau tableau », puis « Importer ».',
         ] },
       ],
+      who: 'Dans une organisation, l’export peut être réservé au propriétaire du tableau.',
       see: ['importer', 'zones'],
     },
     {
       id: 'affichage', title: 'Régler l’affichage', icon: 'view', also: 'grille fond sombre nuit thème couleur souris pavé tactile molette limite préférence',
-      summary: 'Le fond est commun à toute l’équipe. La grille, les guides et la souris ne concernent que vous.',
+      summary: 'Le fond est commun à toute l’équipe. La grille, les traits d’alignement et la souris ne concernent que vous.',
       parts: [
         { title: 'Le tableau', lines: [
           'Dans « Options du tableau », « Affichage » puis « Apparence du tableau » : le fond, les limites de l’espace de travail et la grille.',
@@ -640,6 +693,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Dans « Options du tableau », « Navigation » choisit ce que font la molette et le glisser dans le vide.',
         ] },
       ],
+      who: 'Changer le fond demande de pouvoir modifier. Les limites reviennent au propriétaire.',
       see: ['vue', 'selection'],
     },
   ] },
@@ -652,10 +706,10 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '`N` : post-it. `T` : texte. `D` : dessin. `V` : revenir à la sélection.',
           '`Mod` + `Z` : annuler. `Mod` + `D` : dupliquer. `Suppr` : supprimer.',
           '`Espace` + glisser : déplacer la vue. `0` : tout afficher.',
-          '`Mod` + `/` : trouver n’importe quelle action par son nom.',
+          '`Mod` + `/` : trouver un outil, un import ou un export par son nom.',
         ] },
         { title: 'Bon à savoir', lines: [
-          'Avec un post-it, une forme ou un texte sélectionné, une lettre s’écrit dedans. `Échap` rend les lettres aux outils.',
+          'Avec un seul post-it, texte, forme ou carte sélectionné, ce que vous tapez s’écrit dedans, `0` et `?` compris. `Échap` rend ces touches au tableau.',
           'Le nom d’un bouton rappelle son raccourci quand vous le survolez.',
           'La liste sur le tableau ne montre que ce que votre rôle permet, et elle a sa propre recherche.',
         ] },
@@ -667,11 +721,11 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Un tableau se parcourt et se modifie sans souris.',
       parts: [
         { title: 'Parcourir', lines: [
-          '`Alt` + `=` place le focus sur le tableau.',
+          '`Alt` + `=` ramène le clavier sur le tableau.',
           '`Alt` + `→` ou `←` sélectionne l’objet suivant ou précédent. `Alt` + `D` dit alors lequel c’est.',
           '`Alt` + `↓` ou `↑` va au premier objet d’un autre type : du premier post-it au premier texte, par exemple.',
           '`Alt` + `H` entre dans une zone ou un groupe, `Alt` + `Maj` + `H` en sort.',
-          '`Alt` + `R` change l’ordre de lecture : par calque, par position ou par création.',
+          '`Alt` + `R` change l’ordre de lecture : selon ce qui passe devant, selon la position ou selon la date de création.',
         ] },
         { title: 'Écouter', lines: [
           '`Alt` + `I` compte les objets du tableau, type par type. `Alt` + `D` annonce le type et le début du texte de l’objet sélectionné, `Alt` + `C` le texte entier.',
@@ -693,13 +747,13 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Les gestes', lines: [
           'Glissez avec un doigt pour vous déplacer, pincez avec deux pour zoomer.',
           'Touchez un objet pour le sélectionner, touchez-le deux fois pour écrire dedans.',
-          '« Plus d’actions pour la sélection », dans la barre de l’objet, remplace le clic droit.',
+          'Le bouton …, au bout de la barre de l’objet, remplace le clic droit.',
         ] },
         { title: 'Les commandes', lines: [
           'En bas : « Post-it », « Dessiner », « Photo », « Texte » et les formes. « Plus d’outils » contient le reste.',
           '« Post-it » en pose un, prêt à écrire. Un appui long sur ce bouton propose les couleurs et les formats.',
           '« Photo » prend une photo ou en choisit une, et la pose sur le tableau.',
-          '« Plus de commandes », en haut à droite, réunit l’animation, la présentation, les commentaires, les personnes et l’aide.',
+          '« Plus de commandes », en haut à droite, réunit la présentation, les commentaires, les personnes et l’aide, avec l’animation si vous animez.',
         ] },
         { title: 'Sur une grande tablette', lines: [
           'L’écran est disposé comme sur un ordinateur. Glissez avec deux doigts pour vous déplacer : un seul doigt sélectionne.',
