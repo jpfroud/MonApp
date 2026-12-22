@@ -1,0 +1,34 @@
+.spacing-sliders {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.spacing-slider {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 3px;
+}
+
+.spacing-slider:focus-visible {
+  outline: 2px solid var(--selection);
+  outline-offset: 1px;
+  background: #2f66e833;
+}
+
+/* Même pastille que sous le pointeur. */
+.spacing-slider:focus-visible::after {
+  content: attr(data-value);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: #22283a;
+  color: #fff;
+  font: 600 12px/20px system-ui, sans-serif;
+}

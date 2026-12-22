@@ -74,7 +74,7 @@ import { createPublicIngress, requireCanonicalOrigin } from './public-ingress.mj
 import { createRoomChatHints, roomChatBodyLimit, roomChatInput, roomChatQuery } from './room-chat.mjs';
 import { createScimHandler, scimOptions } from './scim-http.mjs';
 import { startViewInput } from './start-view.mjs';
-import { stickyReactionInput, stickyReactionToggleInput } from './sticky-reactions.mjs';
+import { stickyReactionInput, stickyReactionNamesInput, stickyReactionToggleInput } from './sticky-reactions.mjs';
 import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
 import { createStore } from './store.mjs';
 import { publishRollingAssets } from './rolling-assets.mjs';
@@ -374,7 +374,7 @@ export function createMonAppServer({
   const keywordExecutor = createNoteKeywordExecutor();
   const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
     rolling: Boolean(rollingAsset),
-    mindMapBranchStyles,
+    mindMapBranchStyles, stickyReactionNames: env.MONAPP_STICKY_REACTION_NAMES !== '0',
     visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, visitorHistoryV13StylesEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
     visitorBreakoutActive: boardId => live.hasActiveBreakout(boardId),
     directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
@@ -1447,11 +1447,13 @@ export function createMonAppServer({
         const objectId = identifier(segment(itemId));
         if (method === 'GET') {
           const revision = url.searchParams.get('revision');
-          if (url.searchParams.size !== 1 || !/^(?:0|[1-9][0-9]*)$/u.test(revision ?? '') || !Number.isSafeInteger(Number(revision))) {
+          const named = store.stickyReactions.namesAvailable && stickyReactionNamesInput(url.searchParams.get('names'));
+          if (url.searchParams.size !== (named ? 2 : 1) || !/^(?:0|[1-9][0-9]*)$/u.test(revision ?? '') || !Number.isSafeInteger(Number(revision))) {
             throw invalid('Révision du post-it invalide.');
           }
-          limitStickyReactions('read', user.id);
-          return json(response, 200, store.stickyReactions.read(boardId, user.id, principal, objectId, Number(revision)));
+          // Survoler les réactions n’épuise pas les lectures du volet.
+          limitStickyReactions(typeof named === 'string' ? 'names' : 'read', user.id);
+          return json(response, 200, store.stickyReactions.read(boardId, user.id, principal, objectId, Number(revision), named));
         }
         if (url.search) break;
         limitStickyReactions('write', user.id);

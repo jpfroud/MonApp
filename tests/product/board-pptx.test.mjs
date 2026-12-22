@@ -51,3 +51,16 @@ test('PowerPoint bounds render dimensions, media, file inputs and aborts', async
   await assert.rejects(renderBoardPresentationPptx(Array(25).fill(large)), /24 Mio/u);
   await assert.rejects(renderBoardPresentationPptx([valid], AbortSignal.abort()), { name: 'AbortError' });
 });
+
+test('the whole-board image falls back to a smaller size instead of failing', async () => {
+  const { boardImageSides, largestImage } = await import('../../src/board-export/largest-image.ts');
+  const asked = [];
+  assert.equal(await largestImage(async side => {
+    asked.push(side);
+    if (side > 4096) throw new Error('mémoire');
+    return `image ${side}`;
+  }), 'image 4096');
+  assert.deepEqual(asked, [8192, 4096]);
+  await assert.rejects(largestImage(async () => { throw new Error('rendu impossible'); }), /rendu impossible/u);
+  assert.equal(boardPresentationPptxLimits.maxImageSide, boardImageSides[0]);
+});
