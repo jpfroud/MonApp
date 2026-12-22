@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectBoardFocused } from './support.mjs';
 import { canvasStage, enterVisit, newId, visitorBoard, visitorCertificates, visitorTool } from './visitor-board.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -222,7 +223,10 @@ test('content copied from another application asks how to arrive, and a copied o
     await guest.keyboard.press('Escape');
     await stage.canvas.focus();
     await pasteExternal(guest, 'Un\nDeux\nTrois');
-    await guest.getByRole('button', { name: /^Un post-it par ligne/u }).or(guest.getByRole('menuitem', { name: /^Un post-it par ligne/u })).click();
+    const options = guest.getByRole('dialog', { name: 'Options de collage', exact: true });
+    await expect(button(options, 'Coller en un paragraphe')).toBeVisible();
+    await button(options, 'Coller en post-it').click();
+    await expect(options).toHaveCount(0);
     await expect.poll(async () => (await objects('sticky')).map(({ text }) => text).sort()).toEqual(['Deux', 'Original', 'Trois', 'Un']);
     expect(writes.at(-1).operations).toHaveLength(3);
     await stage.canvas.press('Control+z');
@@ -330,7 +334,7 @@ test('two objects can be linked without a pointer, and Escape drops a link being
     await button(dialog, 'Relier').press('Enter');
     await expect(dialog).toHaveCount(0);
     await expect.poll(() => objects('connector')).toMatchObject([{ fromId: from.id, toId: second.id, lineAnchors: 'outline' }]);
-    await expect(stage.canvas).toBeFocused();
+    await expectBoardFocused(guest);
     await guest.keyboard.press('Control+z');
     await expect.poll(() => objects('connector')).toEqual([]);
 
@@ -422,5 +426,105 @@ test('in a very small window every colour of a note stays within reach of the ke
     await button(palette, 'Appliquer la couleur Menthe').press('Enter');
     await expect.poll(async () => (await objects('sticky'))[0].fill).toBe('#bde9e1');
     await expect(button(guest, 'Couleur du post-it')).toBeFocused();
+  });
+});
+
+test('typing on a selected note writes in it, while a note with a link leaves the key to the board', async ({ browser }) => {
+  const [open, linked] = [sticky('Une ', -300, -80), sticky('Voir la page', 60, -80)];
+  await visit(browser, { objects: [open, linked] }, async ({ board, guest, objects, panel, stage, writes }) => {
+    const words = async id => (await objects()).find(object => object.id === id).text;
+    await (await board.member()).format(linked.id, null, { version: 1, label: { basis: linked.text, runs: [{ start: 0, end: 4, link: 'https://interne.example.test/' }] } });
+    await stage.click(-220, 0);
+    await expect(guest.getByTestId('canvas-typing-field')).toBeFocused();
+    // « n » est aussi le raccourci du post-it.
+    await guest.keyboard.type('nouvelle idée');
+    await expect(editor(guest)).toHaveValue('Une nouvelle idée');
+    await expect(panel).toHaveCount(0);
+    await guest.keyboard.press('Escape');
+    await expect.poll(() => words(open.id)).toBe('Une nouvelle idée');
+    expect(writes).toHaveLength(1);
+    await button(guest, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(() => words(open.id)).toBe('Une ');
+
+    const count = writes.length;
+    await stage.click(140, 0);
+    await expect(guest.locator('.object-bar')).toBeVisible();
+    await expect(guest.getByTestId('canvas-typing-field')).toHaveCount(0);
+    await guest.keyboard.press('n');
+    await expect(button(panel, 'Post-it Bleu')).toBeVisible();
+    await expect(editor(guest)).toHaveCount(0);
+    expect(await words(linked.id)).toBe(linked.text);
+    expect(writes).toHaveLength(count);
+  });
+});
+
+test('a tool dragged from the bar drops its last choice where the guest lets go', async ({ browser }) => {
+  await visit(browser, {}, async ({ guest, objects, panel, stage, writes }) => {
+    const preview = guest.getByTestId('placement-preview');
+    async function pull(tool, x, y) {
+      const box = await visitorTool(guest, tool).boundingBox();
+      const target = stage.at(x, y);
+      await guest.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await guest.mouse.down();
+      await guest.mouse.move(target.x, target.y, { steps: 5 });
+      await expect(preview).toBeVisible();
+    }
+    const middle = ({ x, y, w, h }) => [Math.round(x + w / 2), Math.round(y + h / 2)];
+    await pull('sticky', -300, -120);
+    expect(writes).toHaveLength(0);
+    await guest.mouse.up();
+    await expect(preview).toHaveCount(0);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.type('Posé');
+    await guest.keyboard.press('Escape');
+    await expect.poll(async () => (await objects('sticky')).map(note => [note.text, ...middle(note)])).toEqual([['Posé', -300, -120]]);
+
+    await visitorTool(guest, 'shapes').click();
+    await button(panel, 'Losange').click();
+    await expect.poll(async () => (await objects('rect')).map(({ shape }) => shape)).toEqual(['diamond']);
+    await guest.keyboard.press('Escape');
+    await pull('shapes', 260, 160);
+    await guest.mouse.up();
+    await expect.poll(async () => (await objects('rect')).map(({ shape }) => shape)).toEqual(['diamond', 'diamond']);
+    expect(middle((await objects('rect')).at(-1))).toEqual([260, 160]);
+    await guest.keyboard.press('Escape');
+
+    // Relâché hors du tableau, l’outil ne pose rien.
+    const count = writes.length;
+    const box = await visitorTool(guest, 'text').boundingBox();
+    await guest.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await guest.mouse.down();
+    await guest.mouse.move(box.x + 4, box.y + 60, { steps: 4 });
+    await guest.mouse.up();
+    await expect(editor(guest)).toHaveCount(0);
+    expect(writes).toHaveLength(count);
+  });
+});
+
+test('« Coller ici » reads the clipboard of the device, and falls back on what was copied during the visit', async ({ browser }) => {
+  const note = sticky('Modèle', -300, -80);
+  await visit(browser, { objects: [note] }, async ({ guest, objects, stage }) => {
+    // Chaque moteur demande son accord à sa façon : le parcours fournit lui-même la réponse du presse-papiers.
+    const clipboard = content => guest.evaluate(entries => {
+      const items = entries && [{ types: Object.keys(entries), getType: async type => new Blob([entries[type]], { type }) }];
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        read: async () => { if (!items) throw new DOMException('Refusé', 'NotAllowedError'); return items; }, writeText: async () => {} } });
+    }, content);
+    const paste = async (x, y) => {
+      await stage.click(x, y, { button: 'right' });
+      await guest.getByRole('menuitem', { name: 'Coller ici', exact: true }).click();
+    };
+    await clipboard({ 'text/plain': 'Venu d’ailleurs' });
+    await paste(200, 160);
+    await expect.poll(async () => (await objects('text')).map(({ text }) => text)).toEqual(['Venu d’ailleurs']);
+
+    await clipboard(null);
+    await stage.click(420, -260);
+    await paste(200, -200);
+    await expect(guest.getByText('Utilisez Ctrl+V ou ⌘V pour coller depuis le presse-papiers.')).toBeVisible();
+    await stage.click(-220, 0, { button: 'right' });
+    await guest.getByRole('menuitem', { name: 'Copier', exact: true }).click();
+    await paste(200, -200);
+    await expect.poll(async () => (await objects('sticky')).map(({ text }) => text)).toEqual(['Modèle', 'Modèle']);
   });
 });

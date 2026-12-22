@@ -1,9 +1,10 @@
-import type { BoardSummary, Snapshot } from '../model';
+import { unpackPreview, type PackedPreview, type PreviewObject } from '../../server/board-preview-format.mjs';
+import type { BoardObject, BoardSummary, Snapshot } from '../model';
 
 export type PreviewState = { url?: string; failed?: boolean };
 const width = 480;
 const height = 300;
-const limits = { kept: 120, objects: 1200, svgBytes: 6_000_000, simultaneous: 2, bytes: 4_000_000 };
+const limits = { kept: 120, objects: 1200, svgBytes: 6_000_000, simultaneous: 2, bytes: 6_000_000, decoding: 6_000 };
 
 /** Images du compte connecté, gardées en mémoire et jetées au changement de compte. */
 let owner: string | undefined;
@@ -44,12 +45,28 @@ function endTurn() {
   else running--;
 }
 
+/** Un texte illisible se devine : un trait léger par ligne, quatre au plus. */
+function scribbles({ id, type, x, y, w, h, layer, color, textColor, textAlign, fontSize = 17 }: BoardObject, lines: number): BoardObject[] {
+  const count = Math.min(4, Math.ceil(lines));
+  const spacing = Math.max(1, lines / count) * fontSize * 1.3;
+  const align = textAlign ?? (type === 'text' ? 'left' : 'center');
+  const stroke = textColor ?? (type === 'text' ? color : undefined) ?? '#29263d';
+  return Array.from({ length: count }, (_, line) => {
+    const width = w * (type === 'sticky' || type === 'rect' ? 0.66 : 0.85) * (line < count - 1 ? 1 : 0.4 + 0.6 * Math.min(1, lines - line));
+    const left = align === 'left' ? 0 : align === 'right' ? w - width : (w - width) / 2;
+    return { id: `${id}-${line}`, type: 'pen', layer, x: x + left, w: width, h: 0, points: [{ x: 0, y: 0 }, { x: width, y: 0 }],
+      y: y + (type === 'text' ? 0 : (h - count * spacing) / 2) + (line + 0.5) * spacing, stroke, strokeWidth: spacing * 0.3, opacity: 0.42 };
+  });
+}
+
 async function paint(svg: Blob): Promise<Blob | null> {
   const source = URL.createObjectURL(svg);
   try {
     const image = new Image();
     image.src = source;
-    await image.decode();
+    // Une image démesurée ne retient pas la place des suivantes : son tableau garde l’illustration.
+    const decoded = await Promise.race([image.decode().then(() => true), new Promise<false>(resolve => { setTimeout(resolve, limits.decoding, false); })]);
+    if (!decoded) return null;
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -80,6 +97,25 @@ async function readLimited(response: Response): Promise<string | null> {
   }
 }
 
+/**
+ * Lit ce qui se voit d’un tableau dans une tuile : le serveur l’allège et borne la réponse. Un serveur plus ancien ne connaît
+ * pas cette lecture ; le tableau entier la remplace alors, jusqu’à une taille raisonnable. `null` signale un échec.
+ */
+async function readObjects(accountId: string, boardId: string, signal: AbortSignal): Promise<PreviewObject[] | null> {
+  const path = `/api/boards/${encodeURIComponent(boardId)}`;
+  const options: RequestInit = { credentials: 'same-origin', headers: { 'X-MonApp-Account': accountId },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]) };
+  let response = await fetch(`${path}/preview`, options);
+  const unknown = response.status === 404 && (await response.json().catch(() => null))?.code === 'not_found';
+  if (unknown) response = await fetch(path, options);
+  if (!response.ok) return null;
+  const text = await readLimited(response);
+  if (text === null) return [];
+  if (!unknown) return unpackPreview(JSON.parse(text) as PackedPreview);
+  const { objects } = JSON.parse(text) as Pick<Snapshot, 'objects'>;
+  return objects.length > limits.objects ? [] : objects;
+}
+
 /** Dessine le contenu d’un tableau ; sans adresse, il est vide ou trop lourd, et `failed` signale une lecture à reprendre. */
 export async function readBoardPreview(accountId: string, board: Pick<BoardSummary, 'id' | 'updatedAt'>, signal: AbortSignal): Promise<PreviewState> {
   if (owner !== accountId) { clearBoardPreviews(); owner = accountId; }
@@ -89,15 +125,12 @@ export async function readBoardPreview(accountId: string, board: Pick<BoardSumma
   await takeTurn(signal);
   try {
     signal.throwIfAborted();
-    const response = await fetch(`/api/boards/${encodeURIComponent(board.id)}`, { credentials: 'same-origin',
-      headers: { 'X-MonApp-Account': accountId }, signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]) });
-    if (!response.ok) return { failed: true };
-    const text = await readLimited(response);
-    const { objects } = (text === null ? { objects: [] } : JSON.parse(text)) as Pick<Snapshot, 'objects'>;
+    const objects = await readObjects(accountId, board.id, signal);
+    if (!objects) return { failed: true };
     let state: PreviewState = {};
-    if (objects.length > 0 && objects.length <= limits.objects) {
+    if (objects.length) {
       const { renderBoardSvg } = await import('../board-svg');
-      const svg = renderBoardSvg(objects);
+      const svg = renderBoardSvg(objects.flatMap(({ lines, ...object }) => lines ? [object, ...scribbles(object, lines)] : [object]));
       const picture = svg.size <= limits.svgBytes ? await paint(svg) : null;
       if (picture) state = { url: URL.createObjectURL(picture) };
     }

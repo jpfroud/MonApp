@@ -12,7 +12,9 @@ import BoardMenu from '../board-shell/BoardMenu';
 import BoardTitle from '../board-shell/BoardTitle';
 import DrawBar from '../board-shell/DrawBar';
 import NavigationBar from '../board-shell/NavigationBar';
+import PasteOptions from '../board-shell/PasteOptions';
 import PresenceBar, { type PresencePerson } from '../board-shell/PresenceBar';
+import type { LastChoices } from '../board-shell/quick-place';
 import { connectorChoices, type ConnectorChoice } from '../board-shell/ShapesPanel';
 import { defaultBrushPresets, type BrushTool } from '../brush-settings';
 import { isConnectionLine } from '../connection-line';
@@ -26,6 +28,7 @@ import { visitorConnectorObject } from '../visitor-connector';
 import { shapeOptions } from '../shape-options';
 import { defaultStickyDimensions } from '../sticky-appearance';
 import ObjectBar, { BarGroup } from '../object-bar/ObjectBar';
+import { holdsBoardFocus } from '../typing/typed-keys';
 import { Mark } from '../ui';
 import { useCompactBoard } from '../use-compact-board';
 import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from '../VisitorNoteComments';
@@ -48,7 +51,6 @@ const toolShortcuts = new Map<string, Tool>([['v', 'select'], ['h', 'hand'], ['n
   ['l', 'connector'], ['p', 'pen'], ['e', 'eraser']]);
 const insertShortcuts = new Map<string, Parameters<CanvasModule['createCanvasObjectAt']>[1]>([['KeyH', 'heading'], ['KeyT', 'paragraph'], ['KeyR', 'rect'], ['KeyO', 'ellipse']]);
 const lens = new Map<Tool, string>([['frame', 'Zone libre'], ['ellipse', 'Ellipse'], ['connector', 'Connecteur'], ['line', 'Ligne'], ['arrow', 'Flèche']]);
-const isBoardSurface = (target: EventTarget | null) => target instanceof HTMLCanvasElement && target.classList.contains('monapp-canvas__surface');
 const editsField = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/u.test(target.tagName));
 const inDialog = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('dialog[open]'));
 const noAction = () => {};
@@ -89,6 +91,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const [chosenPanel, setPanel] = useState<VisitorPanel | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [nodeToEdit, setNodeToEdit] = useState<string | null>(null);
+  const [lastChoices, setLastChoices] = useState<LastChoices>({});
+  const rememberChoice = useCallback((choice: LastChoices) => setLastChoices(previous => ({ ...previous, ...choice })), []);
   const [labelRequest, setLabelRequest] = useState<{ object: BoardObject }>();
   const [grid, setGrid] = useState(() => readGridPreferences(''));
   const [minimap, setMinimap] = useState(false);
@@ -159,7 +163,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     : selection.find(object => !isConnectionLine(object) && object.type !== 'pen') ?? selection[0];
   const canPlace = selected !== undefined && writable && (selected.type === 'sticky' ? !selected.groupId : ['text', 'rect', 'ellipse'].includes(selected.type));
   const placed = canPlace && placing === selected && !context ? placing : undefined;
-  const gestures = useVisitorGestures({ editing, objects, selection, module, say, select: setSelectedIds, type: setNodeToEdit });
+  const gestures = useVisitorGestures({ editing, objects, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
+    show: bounds => command('center', { bounds }) });
   const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
   const background = snapshot.board.background ?? defaultBoardBackground;
   const tags = useMemo(() => [...new Set(editing.objects.flatMap(object => object.tags ?? []))].slice(0, 150).sort(new Intl.Collator('fr').compare), [editing.objects]);
@@ -251,7 +256,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       { group: 'Ajout', label: 'Ajouter un post-it', icon: <StickyNote size={16}/>, run: () => void createSticky(point) },
       { group: 'Ajout', label: 'Ajouter un titre', icon: <Type size={16}/>, run: () => void gestures.insert(point, 'heading') },
       { group: 'Ajout', label: 'Ajouter une zone', icon: <Frame size={16}/>, run: () => void gestures.insert(point, 'frame') },
-      { group: 'Copie', label: 'Coller ici', icon: <ClipboardPaste size={16}/>, disabled: !gestures.canPaste, run: () => gestures.pasteKept(point) }] : []),
+      { group: 'Copie', label: 'Coller ici', icon: <ClipboardPaste size={16}/>, run: () => void gestures.pasteHere(point) }] : []),
     { group: 'Affichage', label: 'Tout afficher', icon: <Maximize size={16}/>, shortcut: 'Alt+1', run: () => command('fit') },
     { group: 'Affichage', label: 'Afficher la grille', icon: <Table2 size={16}/>, checked: grid.style !== 'none', checkType: 'checkbox',
       run: () => setGrid(current => ({ ...current, style: current.style === 'none' ? 'dots' : 'none' })) },
@@ -289,7 +294,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         if (key === 'Delete' || key === 'Backspace') event.preventDefault();
         return;
       }
-      const onCanvas = isBoardSurface(target) || target === document.body;
+      const onCanvas = holdsBoardFocus(target) || target === document.body;
       const letter = key.toLowerCase();
       if (modified && altKey && !shiftKey && !altGraph && onCanvas) {
         if (code === 'Digit0') return act(() => command('reset'));
@@ -307,6 +312,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         else if (key === (shiftKey ? 'ArrowDown' : '[')) act(() => gestures.arrangeSelection('back'));
         return;
       }
+      if (canEdit && onCanvas && placement.current?.write(event)) return;
       if (altKey && !modified && !shiftKey && onCanvas) {
         if (code === 'Digit1') act(() => command('fit'));
         else if (code === 'Digit2' && selection.length) act(() => command('selection', { selectionIds: selection.map(({ id }) => id) }));
@@ -343,8 +349,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     clipboard.current = event => {
       const { target, clipboardData: data } = event;
       if (!data || !canEdit || dialog || linkFrom || opened || inDialog(target) || editsField(target) || blocksCanvasShortcuts(target)) return;
-      const area = canvasArea.current?.getBoundingClientRect();
-      const handled = event.type === 'paste' ? gestures.paste(data, viewCenter.current, { x: area ? area.left + area.width / 2 : 8, y: area ? area.top + area.height / 2 : 8 })
+      const handled = event.type === 'paste' ? gestures.paste(data, viewCenter.current)
         : window.getSelection()?.isCollapsed !== false && gestures.copy(data, event.type === 'cut');
       if (handled) event.preventDefault();
     };
@@ -421,7 +426,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       <div className="canvas-area" ref={element => { canvasArea.current = element; setSurface(element); }} data-dark={'ink' in boardBackgrounds[background] || undefined}
         onPointerDownCapture={event => {
           setTouch(event.pointerType === 'touch');
-          if (isBoardSurface(event.target) && chosenPanel) setPanel(null);
+          if (holdsBoardFocus(event.target) && chosenPanel) setPanel(null);
         }}>
         <Canvas objects={objects} background={background} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
           richTextLists={contributes} richTextShapeLabels={contributes} beginRichText={editing.beginRichText} submitRichText={editing.submitRichText}
@@ -435,7 +440,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           getStickySizeForDoubleClick={gestures.stickySize} canReuseStickyPaper={() => canEdit} freeNotesOverGrids
           stickyResizeRevision={canEdit ? snapshot.revision : undefined} textResizeRevision={canEdit ? snapshot.revision : undefined}
           onSelection={setSelectedIds} onToolChange={next => { if (allowed(next)) setTool(next); }}
-          onOperation={gestures.operation} onOperations={gestures.operations} onEraseStrokes={gestures.erase} onDeleteSelection={() => gestures.remove()}
+          onOperation={gestures.operation} onOperations={gestures.operations} onSeparateOperations={next => gestures.operations(next)} onEraseStrokes={gestures.erase} onDeleteSelection={() => gestures.remove()}
           onMindMapBranch={tools?.shapes ? gestures.growMindMap : undefined} nodeToEdit={nodeToEdit}
           connectionLabelEditRequest={labelRequest && selected?.id === labelRequest.object.id ? labelRequest : undefined}
           onDropLocalImage={canEdit && tools?.images ? (file, point) => void gestures.importImages([file], point) : undefined}
@@ -461,7 +466,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}
           toolPanel={panel === 'sticky' || panel === 'text' ? panel : undefined} toolPanelHost={panelHost}
           onToolPanelClose={restoreFocus => { setTool(current => current === 'sticky' || current === 'text' ? 'select' : current); closePanel(restoreFocus); }}
-          placement={placement} connectorStyle={connector.style} connectionPoints={connectionPoints}
+          placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} connectorStyle={connector.style} connectionPoints={connectionPoints}
           cameraCommand={cameraCommand} onZoomChange={setZoom} onViewCenter={point => { viewCenter.current = point; }}
           gridStyle={grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={false} showMinimap={minimap}
           onContextMenu={voting.joined ? undefined : openContext} onInteractionError={say} onPresence={noAction}
@@ -470,11 +475,12 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           <span>{shownTool === 'connector' ? 'Tracez d’un objet à l’autre · Échap pour annuler' : 'Cliquez ou tracez sur le tableau · Échap pour annuler'}</span></div>}
       </div>
       {objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><StickyNote size={28} aria-hidden="true"/></span>
-        <h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>Double-cliquez où vous voulez pour ajouter un post-it.</p>}</div>}
+        <h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>{compact ? 'Touchez le post-it, en bas, pour écrire votre première idée.'
+          : 'Double-cliquez où vous voulez pour ajouter un post-it.'}</p>}</div>}
       <VisitorTools module={module} editing={editing} enabled={canEdit} tool={shownTool} connector={connector} panel={panel} compact={compact} objects={editing.objects}
         surface={surface} placement={placement} bar={toolbar} host={panelHost} connectionPoints={{ enabled: connectionPoints, change: setConnectionPoints }}
-        chooseTool={chooseTool} toggle={togglePanel} close={() => { setTool('select'); closePanel(true); }} dismiss={() => { setPanel(null); focusCanvas(); }}
-        arm={choice => { setConnector(choice); setTool('connector'); }}
+        chooseTool={chooseTool} toggle={togglePanel} show={setPanel} close={() => { setTool('select'); closePanel(true); }} dismiss={() => { setPanel(null); focusCanvas(); }}
+        arm={choice => { setConnector(choice); setTool('connector'); }} last={lastChoices} remember={rememberChoice} stickySize={gestures.stickySize} report={say}
         create={(object, then) => { if (busyTyping()) return false; return gestures.create([object], then); }}
         pickImage={pickImage} dropImages={files => void gestures.importImages(files, viewCenter.current)} center={center}/>
       {drawing && <DrawBar tool={shownTool} choose={setTool} pens={tools?.drawing ?? false} brush={brushes[brush]}
@@ -504,11 +510,6 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           shown={voting.closed ?? undefined} hideResults={voting.dismissEnded}/>}
       {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })}
         label={context.objectId ? 'Actions de la sélection' : 'Actions du tableau'} actions={context.objectId ? objectActions() : boardActions(context.point)} close={closeContext}/>}
-      {gestures.externalPaste && canEdit && <BoardContextMenu x={gestures.externalPaste.anchor.x} y={gestures.externalPaste.anchor.y} label="Collage externe"
-        preview={gestures.externalPaste.plan.preview} close={() => gestures.closeExternalPaste()}
-        actions={gestures.externalPaste.plan.modes.map(mode => ({ label: { table: 'Coller en grille', 'cell-notes': 'Un post-it par cellule', 'row-notes': 'Un post-it par ligne',
-          paragraphs: 'Paragraphes séparés', block: 'Un bloc de texte' }[mode.kind], icon: mode.kind === 'table' ? <Table2 size={16}/> : mode.kind.endsWith('notes') ? <StickyNote size={16}/> : <Type size={16}/>,
-          run: () => gestures.applyExternalPaste(mode) }))}/>}
       {commentTarget && <VisitorNoteComments target={commentTarget} epoch={commentEpoch} readyEpoch={readyEpoch} watch={watchComments}
         draft={commentDraft && sameCommentTarget(commentTarget, commentDraft.target) ? commentDraft : undefined} changeDraft={setCommentDraft}
         retryUntil={commentRetryUntil} isAuthorized={commentAuthorized} unavailable={closeComments} close={closeComments} restoreFocus={focusCanvas}/>}
@@ -518,6 +519,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       event.currentTarget.value = '';
       void gestures.importImages(files, viewCenter.current);
     }}/>
+    {gestures.externalPaste && canEdit && <PasteOptions plan={gestures.externalPaste.plan} error={gestures.externalPaste.error}
+      restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')} choose={gestures.applyExternalPaste} close={gestures.closeExternalPaste}/>}
     {opened && isReadable(opened) && <VisitorReader key={opened.id} object={opened} trigger={reader.trigger} close={() => setReader(undefined)}/>}
     {gestures.areaRemoval && <AreaRemovalDialog {...gestures.areaRemoval} onClose={() => { gestures.cancelRemoval(); focusCanvas(); }}
       onRemove={content => { gestures.remove(selection, content); focusCanvas(); }}/>}

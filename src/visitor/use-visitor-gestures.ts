@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { arrange, type Arrangement } from '../arrange';
 import { clipboardSelectionCenter } from '../clipboard';
 import { imageFromFile, isLocalImageType, localImageDropBatchLimit, localImageFileLimit, placeImageDropBatch } from '../board-files';
-import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste } from '../external-board-paste';
+import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
 import { createMindMapBranch, type MindMapRelation } from '../mind-map';
 import type { BoardObject, BoardOperation, CanvasProps, Point } from '../model';
 import { defaultStickyColor } from '../sticky-appearance';
@@ -15,6 +15,7 @@ import type { VisitorEditing } from './use-visitor-edits';
 
 type CanvasModule = typeof import('../Canvas');
 type PlacementKind = Parameters<CanvasModule['createCanvasObjectAt']>[1];
+type PastedBounds = ReturnType<typeof placeExternalBoardPaste>['bounds'];
 type Copied = { id: string; objects: BoardObject[]; formats: VisitorEditing['formats'] };
 /** Repère posé dans le presse-papiers : le contenu copié, lui, ne quitte pas la page. */
 const clipboardMark = 'application/x-canevif-visite';
@@ -24,8 +25,27 @@ const recopied = 'Ces objets ne sont plus dans le presse-papiers de cette visite
 
 const text = (error: unknown) => error instanceof Error ? error.message : 'Cette action n’a pas abouti.';
 
+async function readClipboard() {
+  const data = new DataTransfer();
+  if (typeof navigator.clipboard.read !== 'function') {
+    data.setData('text/plain', await navigator.clipboard.readText());
+    return data;
+  }
+  const items = await navigator.clipboard.read();
+  const plain = items.find(({ types }) => types.includes('text/plain'));
+  if (plain) data.setData('text/plain', await (await plain.getType('text/plain')).text());
+  if (plain?.types.includes('text/html')) {
+    const html = await plain.getType('text/html').catch(() => undefined);
+    if (html && html.size <= spreadsheetHtmlLimit) data.setData('text/html', await html.text());
+  }
+  const picture = items.find(({ types }) => types.some(type => type.startsWith('image/')));
+  const type = picture?.types.find(kind => kind.startsWith('image/'));
+  if (picture && type) data.items.add(new File([await picture.getType(type)], 'image', { type }));
+  return data;
+}
+
 /** Gestes d’un invité sur la scène : chacun part en une fois et s’annule en une fois. */
-export function useVisitorGestures({ editing, objects, selection, module, say, select, type }: {
+export function useVisitorGestures({ editing, objects, selection, module, say, select, type, show }: {
   editing: VisitorEditing;
   /** Scène affichée, objets protégés compris. */
   objects: BoardObject[];
@@ -35,10 +55,12 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
   select: (ids: string[]) => void;
   /** Ouvre la saisie de l’objet qui vient d’être posé. */
   type: (id: string) => void;
+  /** Centre la vue sur ce qui vient d’être collé. */
+  show: (bounds: PastedBounds) => void;
 }) {
   const [kept, setKept] = useState<Copied>();
   const [areaRemoval, setAreaRemoval] = useState<{ title: string; count: number; mixed: boolean }>();
-  const [externalPaste, setExternalPaste] = useState<{ plan: ExternalBoardPaste; point: Point; anchor: Point }>();
+  const [externalPaste, setExternalPaste] = useState<{ plan: ExternalBoardPaste; point: Point; error?: string }>();
   const [openedCells, setOpenedCells] = useState<TableCellSelection | null>(null);
   const [reading, setReading] = useState(false);
   /** Dernière taille de post-it enregistrée pendant la visite : le prochain post-it la reprend, comme pour un membre. */
@@ -66,7 +88,7 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
     let object = module.createCanvasObjectAt(point, kind);
     // Au clavier, l’objet se centre dans la vue ; depuis un menu, il part du point choisi.
     if (centered && kind !== 'line') object = module.createCanvasObjectAt({ x: point.x - object.w / 2, y: point.y - object.h / 2 }, kind);
-    return create([object], object.type === 'text' ? 'type' : undefined);
+    return create([object], object.type === 'text' || object.type === 'frame' ? 'type' : undefined);
   }
 
   function rememberSize({ w, h }: Pick<BoardObject, 'w' | 'h'>) {
@@ -171,7 +193,7 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
     };
   });
 
-  function paste(data: DataTransfer, point: Point, anchor: Point) {
+  function paste(data: DataTransfer, point: Point) {
     setExternalPaste(undefined);
     const mark = data.getData(clipboardMark);
     if (mark) {
@@ -199,7 +221,7 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
       }
       const plan = prepareExternalBoardPaste(plain, spreadsheet);
       if (plan) {
-        setExternalPaste({ plan, point, anchor });
+        setExternalPaste({ plan, point });
         return true;
       }
       if (plain.length > 8192) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
@@ -208,10 +230,32 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
     return true;
   }
 
-  function applyExternalPaste(mode: ExternalBoardPaste['modes'][number]) {
+  /** Depuis le menu, la page lit elle-même le presse-papiers ; à défaut, elle reprend ce qui a été copié pendant la visite. */
+  const pasted = useRef<(data: DataTransfer | undefined, point: Point) => void>(() => undefined);
+  useLayoutEffect(() => {
+    pasted.current = (data, point) => {
+      if (data && paste(data, point)) return;
+      if (kept) place(kept.objects, kept.formats, point);
+      else say(data ? 'Le presse-papiers est vide.' : 'Utilisez Ctrl+V ou ⌘V pour coller depuis le presse-papiers.');
+    };
+  });
+  async function pasteHere(point: Point) {
+    let data: DataTransfer | undefined;
+    try { data = await readClipboard(); }
+    catch { data = undefined; }
+    pasted.current(data, point);
+  }
+
+  function applyExternalPaste(mode: ExternalPasteMode) {
     if (!externalPaste) return;
-    try { create(placeExternalBoardPaste(mode, externalPaste.point, defaultStickyColor).objects); }
-    catch (error) { say(text(error)); }
+    try {
+      const { objects: laid, bounds } = placeExternalBoardPaste(mode, externalPaste.point, defaultStickyColor, undefined, module.fittedTextHeight);
+      const gesture = creationGesture(objects, laid);
+      if ('refusal' in gesture) throw new Error(gesture.refusal);
+      if (!create(laid)) throw new Error('Le tableau n’est pas prêt à recevoir ce collage. Réessayez après la synchronisation.');
+      setExternalPaste(undefined);
+      show(bounds);
+    } catch (error) { setExternalPaste({ ...externalPaste, error: text(error) }); }
   }
 
   function arrangeSelection(action: Arrangement) {
@@ -254,8 +298,7 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
   }
 
   const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells };
-  return { create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, canPaste: kept !== undefined,
-    pasteKept: (point: Point) => { if (kept) place(kept.objects, kept.formats, point); }, placeCopy, importImages, arrangeSelection, growMindMap, changeTable,
+  return { create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, pasteHere, placeCopy, importImages, arrangeSelection, growMindMap, changeTable,
     duplicate: () => place(withContent(), editing.formats), stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,
     areaRemoval, cancelRemoval: () => setAreaRemoval(undefined), externalPaste, applyExternalPaste, closeExternalPaste: () => setExternalPaste(undefined) };
 }

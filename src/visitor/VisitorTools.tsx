@@ -1,14 +1,17 @@
-import { Hand, Image as ImageIcon, MousePointer2, Network, PencilLine, Shapes, Smile, StickyNote, Table2, Type, Upload } from 'lucide-react';
+import { Camera, Hand, Image as ImageIcon, MousePointer2, Network, Palette, PencilLine, Shapes, Smile, StickyNote, Table2, Type, Upload } from 'lucide-react';
 import { useState, type ReactNode, type RefObject } from 'react';
 import BoardToolbar, { type BoardTool } from '../board-shell/BoardToolbar';
 import { emojiImage } from '../board-shell/emojis';
 import IconsPanel, { type PictogramChoice } from '../board-shell/IconsPanel';
 import ImagesPanel, { type ImagePanelChoice } from '../board-shell/ImagesPanel';
-import ActionsPanel from '../board-shell/PanelActions';
+import ActionsPanel, { type PanelAction } from '../board-shell/PanelActions';
+import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from '../board-shell/quick-place';
 import ShapesPanel, { isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from '../board-shell/ShapesPanel';
 import TablesPanel, { type TablesPanelChoice } from '../board-shell/TablesPanel';
 import { creationInk, memberShapeStyle } from '../canvas-object-style';
 import { createMindMapRoot } from '../mind-map';
+import { shapeSections } from '../shape-options';
+import { defaultStickyColor, defaultStickyDimensions } from '../sticky-appearance';
 import type { BoardObject, CanvasPlacementSurface, Point, Tool } from '../model';
 import type { PlaceChoice, PlacementPointer } from '../use-placement-drag';
 import type { VisitorEditing } from './use-visitor-edits';
@@ -17,7 +20,7 @@ export type VisitorPanel = 'sticky' | 'text' | 'shapes' | 'icons' | 'images' | '
 
 /** Barre d’outils et panneaux des membres, sans l’animation, les composants réservés aux membres ni les imports qu’ils ouvrent. */
 export default function VisitorTools({ module, editing, enabled, tool, connector, panel, compact, objects, surface, placement, bar, host, connectionPoints,
-  chooseTool, toggle, close, dismiss, arm, create, pickImage, dropImages, center }: {
+  chooseTool, toggle, show, close, dismiss, arm, last, remember, stickySize, report, create, pickImage, dropImages, center }: {
   module: typeof import('../Canvas');
   editing: VisitorEditing;
   /** Faux pendant une coupure ou un tour privé : les outils restent en place, sans agir. */
@@ -34,10 +37,16 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   connectionPoints: { enabled: boolean; change: (enabled: boolean) => void };
   chooseTool: (tool: Tool) => void;
   toggle: (panel: VisitorPanel, trigger: HTMLButtonElement, keyboard: boolean) => void;
+  show: (panel: VisitorPanel) => void;
   /** Referme et rend le focus au bouton ; `dismiss` referme sans déplacer le focus. */
   close: () => void;
   dismiss: () => void;
   arm: (choice: ConnectorChoice) => void;
+  /** Dernier choix fait avec chaque outil : le glisser depuis la barre le pose de nouveau. */
+  last: LastChoices;
+  remember: (choice: LastChoices) => void;
+  stickySize: () => Pick<BoardObject, 'w' | 'h'> | undefined;
+  report: (message: string) => void;
   create: (object: BoardObject, then?: 'type') => boolean;
   pickImage: () => void;
   dropImages: (files: readonly File[]) => void;
@@ -50,32 +59,39 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   const { tools } = editing;
   const shapeTool = tool === 'rect' || tool === 'ellipse' || tool === 'connector' || tool === 'line' || tool === 'arrow';
   const panelTool = (id: VisitorPanel, label: string, icon: ReactNode, extra?: Partial<BoardTool>): BoardTool => ({ id, label, icon,
-    expanded: panel === id, disabled: !enabled, run: (trigger, keyboard) => toggle(id, trigger, keyboard), ...extra });
+    expanded: panel === id, disabled: !enabled, run: (trigger, keyboard) => toggle(id, trigger, keyboard), drag: drags[id], ...extra });
   const navigation: BoardTool[] = [
     { id: 'select', label: 'Sélection', shortcut: 'V', icon: <MousePointer2 size={20}/>, active: tool === 'select' && !panel, run: () => chooseTool('select') },
     { id: 'hand', label: 'Déplacer la vue', shortcut: 'H', icon: <Hand size={20}/>, active: tool === 'hand', run: () => chooseTool('hand') },
   ];
-  const creation: BoardTool[] = tools ? [
-    panelTool('sticky', 'Post-it', <StickyNote size={20}/>, { shortcut: 'N' }),
-    panelTool('text', 'Texte', <Type size={20}/>, { shortcut: 'T' }),
-    ...(tools.shapes ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && !panel || undefined })] : []),
-    ...(tools.images ? [panelTool('icons', 'Icônes', <Smile size={20}/>), panelTool('images', 'Images', <ImageIcon size={20}/>)] : []),
-    ...(tools.shapes ? [{ id: 'mind-map', label: 'Carte mentale', icon: <Network size={20}/>, disabled: !enabled, run: () => {
-      dismiss();
-      create(createMindMapRoot(crypto.randomUUID(), center()), 'type');
-    } }] : []),
-    panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>, { active: tool === 'frame' && !panel || undefined }),
-    ...(tools.drawing ? [{ id: 'draw', label: 'Dessiner', shortcut: 'P', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
-      disabled: !enabled, run: () => chooseTool(lastPen) }] : []),
-    ...(tools.images ? [panelTool('import', 'Importer', <Upload size={20}/>)] : []),
-  ] : [];
+  const stickyChoice = () => last.sticky ?? { color: defaultStickyColor, ...(stickySize() ?? defaultStickyDimensions) };
+  const addMindMap = (point: Point) => {
+    if (!create(createMindMapRoot(crypto.randomUUID(), point), 'type')) return false;
+    dismiss();
+    return true;
+  };
+  /** Barre du bas : toucher « Post-it » écrit la note tout de suite. Couleurs et formats s’ouvrent d’un appui long ou depuis « Plus d’outils ». */
+  const stickyTool = () => panelTool('sticky', 'Post-it', <StickyNote size={20}/>, { shortcut: 'N', ...(compact && {
+    expanded: panel === 'sticky' || undefined,
+    hold: trigger => toggle('sticky', trigger, false),
+    run: () => {
+      if (panel === 'sticky') { close(); return; }
+      chooseTool('select');
+      placement.current?.writeSticky(stickyChoice());
+    },
+  }) });
+  const drawTools = (): BoardTool[] => tools?.drawing ? [{ id: 'draw', label: 'Dessiner', shortcut: 'P', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
+    disabled: !enabled, run: () => chooseTool(lastPen) }] : [];
+  /** Le téléphone propose alors lui-même ses photos ou son appareil. */
+  const photoTools = (): BoardTool[] => tools?.images ? [{ id: 'photo', label: 'Photo', icon: <Camera size={20}/>, disabled: !enabled, run: () => { dismiss(); pickImage(); } }] : [];
 
-  function finish(object: BoardObject) {
-    if (!create(object)) return false;
+  function finish(object: BoardObject, then?: 'type') {
+    if (!create(object, then)) return false;
     dismiss();
     return true;
   }
   const placeShape: PlaceChoice<ShapePanelChoice> = (choice, position, commit) => {
+    if (commit) remember({ shapes: choice });
     if (isConnectorChoice(choice)) {
       if (!position) return void arm(choice);
       return placement.current?.place({ w: 162, h: 0, refusal: 'Déposez le connecteur à l’intérieur du canevas.',
@@ -90,22 +106,55 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
     return placement.current?.place({ w, h, refusal, create: origin => finish({ id: crypto.randomUUID(), type: 'image', ...origin, w, h, url, imageAlt: label,
       ...(bare && { fill: '#00000000', strokeWidth: 0 }) }) }, position, commit);
   }
-  const placeIcon: PlaceChoice<PictogramChoice> = (choice, position, commit) =>
-    placePicture({ ...choice, w: 72, h: 72 }, true, 'Déposez le pictogramme à l’intérieur du canevas.', position, commit);
+  const placeIcon: PlaceChoice<PictogramChoice> = (choice, position, commit) => {
+    if (commit) remember({ icons: choice });
+    return placePicture({ ...choice, w: 72, h: 72 }, true, 'Déposez le pictogramme à l’intérieur du canevas.', position, commit);
+  };
   const placeImage: PlaceChoice<ImagePanelChoice> = (choice, position, commit) => {
+    if (commit) remember({ images: choice });
     // Un emoji n’est dessiné qu’au moment de le poser.
     const url = choice.kind === 'image' ? choice.url : commit ? emojiImage(choice.emoji) : '';
     if (url !== undefined) return placePicture({ ...choice, url }, choice.kind === 'emoji', 'Déposez l’image à l’intérieur du canevas.', position, commit);
   };
   const placeTable: PlaceChoice<TablesPanelChoice> = (kind, position, commit) => {
+    if (commit) remember({ tables: kind });
     if (kind === 'table') return placement.current?.place({ ...module.panelObjectSize('table'), refusal: 'Déposez le tableau à l’intérieur du canevas.',
-      create: origin => finish(module.createPanelObject('table', origin)) }, position, commit);
+      create: origin => finish(module.createPanelObject('table', origin), 'type') }, position, commit);
     return placement.current?.place({ ...module.panelObjectSize('frame'), contained: true, refusal: 'Déposez toute la zone à l’intérieur du canevas.',
-      create: origin => finish(module.createCanvasObjectAt(origin, 'frame')) }, position, commit);
+      create: origin => finish(module.createCanvasObjectAt(origin, 'frame'), 'type') }, position, commit);
   };
 
+  /** Glisser un outil de la barre pose le dernier objet choisi avec lui, ou son premier choix. */
+  const drags: Partial<Record<string, () => ToolDrag>> = {
+    sticky: () => toolDrag('sticky', stickyChoice(), (...target) => placement.current?.placeSticky(...target)),
+    text: () => toolDrag('text', last.text ?? 'paragraph', (...target) => placement.current?.placeText(...target)),
+    shapes: () => toolDrag('shapes', last.shapes ?? shapeSections[0].choices[0], placeShape),
+    icons: () => last.icons ? toolDrag('icons', last.icons, placeIcon) : firstIconDrag(placeIcon, () => report('Catalogue indisponible. Rouvrez les icônes.')),
+    // Sans image déjà posée, il n’y a rien à glisser : le panneau s’ouvre pour en choisir une.
+    images: () => last.images ? toolDrag('images', last.images, placeImage)
+      : { place: (_position, commit) => { if (commit) show('images'); return undefined; }, silhouette: () => ({}) },
+    tables: () => toolDrag('tables', last.tables ?? 'table', placeTable),
+    'mind-map': () => toolDrag('mind-map', createMindMapRoot('', { x: 0, y: 0 }), ({ w, h }, position, commit) => placement.current?.place({ w, h,
+      refusal: 'Déposez la carte mentale à l’intérieur du canevas.', create: ({ x, y }) => addMindMap({ x: x + w / 2, y: y + h / 2 }) }, position, commit)),
+  };
+  const creation: BoardTool[] = tools ? [
+    stickyTool(),
+    ...(compact ? [...drawTools(), ...photoTools()] : []),
+    panelTool('text', 'Texte', <Type size={20}/>, { shortcut: 'T' }),
+    ...(tools.shapes ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && !panel || undefined })] : []),
+    ...(tools.images ? [panelTool('icons', 'Icônes', <Smile size={20}/>), panelTool('images', 'Images', <ImageIcon size={20}/>)] : []),
+    ...(tools.shapes ? [{ id: 'mind-map', label: 'Carte mentale', icon: <Network size={20}/>, disabled: !enabled, drag: drags['mind-map'], run: () => { addMindMap(center()); } }] : []),
+    panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>, { active: tool === 'frame' && !panel || undefined }),
+    ...(compact ? [] : drawTools()),
+    ...(tools.images ? [panelTool('import', 'Importer', <Upload size={20}/>)] : []),
+  ] : [];
+  const overflowed: PanelAction[] = [
+    ...(compact ? [{ id: 'sticky-panel', label: 'Post-it : couleurs et formats', icon: <Palette size={18}/>, disabled: !enabled, run: (button: HTMLButtonElement) => toggle('sticky', button, true) }] : []),
+    ...creation.filter(({ id }) => hidden.includes(id)).map(({ id, label, icon, disabled, run }) => ({ id, label, icon, disabled, run: (button: HTMLButtonElement) => run(button, true) })),
+  ];
+
   return <div className="board-tools">
-    <BoardToolbar ref={bar} horizontal={compact} navigation={navigation} tools={creation}
+    <BoardToolbar ref={bar} surface={surface} horizontal={compact} navigation={navigation} tools={creation}
       more={{ expanded: panel === 'more', toggle: (trigger, keyboard) => toggle('more', trigger, keyboard), onOverflow: setHidden }}/>
     <div className="tool-panel-host" ref={host}>
       {panel === 'shapes' && <ShapesPanel place={placeShape} surface={surface} active={tool === 'connector' ? connector.id : undefined} close={close} connectionPoints={connectionPoints}/>}
@@ -115,8 +164,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
       {panel === 'tables' && <TablesPanel available={kind => kind !== 'grid'} place={placeTable} surface={surface} close={close}/>}
       {panel === 'import' && <ActionsPanel id="import-panel" title="Importer" hint="Récupérez vos fichiers sur le tableau." close={close} groups={[{ actions: [
         { id: 'image', label: 'Image', hint: 'PNG, JPEG, GIF, WebP ou AVIF', icon: <ImageIcon size={18}/>, run: () => { dismiss(); pickImage(); } }] }]}/>}
-      {panel === 'more' && <ActionsPanel id="more-tools-panel" title="Plus d’outils" close={close} groups={[{ actions: creation.filter(({ id }) => hidden.includes(id))
-        .map(({ id, label, icon, disabled, run }) => ({ id, label, icon, disabled, run: button => run(button, true) })) }]}/>}
+      {panel === 'more' && <ActionsPanel id="more-tools-panel" title="Plus d’outils" close={close} groups={[{ actions: overflowed }]}/>}
     </div>
   </div>;
 }

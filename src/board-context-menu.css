@@ -73,6 +73,7 @@
   padding-top: 5px;
   border-top: 1px solid #e6ecf1;
 }
+.board-context-menu .board-context-menu__check { margin-inline-start: auto; color: #00706c; }
 .board-context-menu__chevron {
   width: 7px;
   height: 7px;
@@ -85,19 +86,6 @@
 }
 .board-context-menu__chevron--back { margin-inline: 4px 0; rotate: -135deg; }
 .board-context-menu .board-context-menu__back { margin-bottom: 5px; border-radius: 7px 7px 0 0; box-shadow: 0 1px #e6ecf1; font-weight: 650; }
-
-.board-context-menu__preview {
-  display: -webkit-box;
-  overflow: hidden;
-  margin-bottom: 4px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  color: #48606e;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
 
 .board-context-menu .board-context-menu__danger {
   margin-top: 4px;

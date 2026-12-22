@@ -279,3 +279,25 @@ test('a note replaced before its creation is confirmed belongs to the person who
     expect(writes).toHaveLength(1);
   });
 });
+
+test('undo and redo do not wait for the change of another person to load', async ({ browser }) => {
+  const mine = note('Idée', -80, -80);
+  await together(browser, { objects: [mine] }, async ({ board, guest, member, object, stage, writes }) => {
+    const place = async () => (await object(mine.id)).x;
+    await stage.drag([0, 0], [160, 0]);
+    await expect.poll(place).toBe(80);
+    await expect(button(guest, 'Annuler (Ctrl+Z)')).toBeEnabled();
+    for (const [kind, act, x] of [['undo', () => guest.keyboard.press('Control+z'), -80],
+      ['redo', () => button(guest, 'Rétablir (Ctrl+Maj+Z)').click(), 80]]) {
+      const reading = board.holdNextRead();
+      await member.create({ id: newId(), type: 'rect', shape: 'rectangle', x: 300, y: x, w: 60, h: 40, color: '#cbdcfa' });
+      await expect.poll(() => reading.arrived).toBe(true);
+      await act();
+      await expect.poll(() => writes.at(-1).kind).toBe(kind);
+      await expect.poll(place).toBe(x);
+      reading.release();
+      await expect.poll(() => stage.painted(x + 14, -66)).toBe('#fff1a5');
+      await expect(button(guest, kind === 'undo' ? 'Rétablir (Ctrl+Maj+Z)' : 'Annuler (Ctrl+Z)')).toBeEnabled();
+    }
+  });
+});

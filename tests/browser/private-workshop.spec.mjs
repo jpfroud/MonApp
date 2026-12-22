@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { openBoardHistory, openBoardSearch, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
+import { armTool, openBoardHistory, openBoardSearch, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { tapVisitorNote } from './visitor-board.mjs';
 
@@ -77,7 +77,7 @@ async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
   }
-  const read = async (view, suffix = '') => (await view.page.request.get(path + suffix)).json();
+  const read = async (view, suffix = '') => (await view.page.request.get(path + suffix, { maxRetries: 1 })).json();
   return { owner, member, reader, visitor, path, read };
 }
 
@@ -468,7 +468,7 @@ test('starting a round never takes the text someone is typing', async ({ browser
     await expect(bar(page)).toHaveCount(0);
 
     // Texte mis en forme : le mode privé suspend la mise en forme, le brouillon reste à copier.
-    await page.keyboard.press('n');
+    await armTool(page, 'n');
     await page.mouse.click(960, 560);
     await page.keyboard.type('Un mot ');
     await page.keyboard.press('Control+b');
@@ -485,7 +485,7 @@ test('starting a round never takes the text someone is typing', async ({ browser
     // Post-it refusé : la page apprend la manche, puis le refus. La frappe continue dans la note privée.
     live.hold();
     await startRound(owner.page);
-    await page.keyboard.press('n');
+    await armTool(page, 'n');
     await page.mouse.click(500, 640);
     await page.keyboard.type('Refusé');
     await live.waitFor('sticky_private_workshop');
@@ -512,11 +512,12 @@ test('a table cell and a visitor’s note survive the start of a round while som
   await withWorkshop(browser, undefined, async ({ owner, member, visitor, read }) => {
     const texts = async type => (await read(owner)).objects.filter(object => object.type === type).map(object => object.text);
     const editor = visitor.page.getByTestId('canvas-text-editor');
-    const write = async (x, y, text) => {
-      await tapVisitorNote(visitor.page, { x, y });
+    const write = async text => {
+      await tapVisitorNote(visitor.page);
+      await expect(editor).toBeFocused();
       await visitor.page.keyboard.type(text);
     };
-    await write(120, 560, 'Avant la pause');
+    await write('Avant la pause');
     await member.page.evaluate(id => { location.hash = `object=${id}`; }, table.id);
     await showObjectProperties(member.page);
     const cell = member.page.getByRole('textbox', { name: 'Cellule B2', exact: true });
@@ -540,7 +541,7 @@ test('a table cell and a visitor’s note survive the start of a round while som
     await expect(bar(visitor.page)).toHaveCount(0);
 
     // Laissé ouvert, il reprend où il en était.
-    await write(260, 560, 'Pendant ');
+    await write('Pendant ');
     await startRound(owner.page);
     await expect(editor).toHaveJSProperty('readOnly', true);
     await revealAll(owner.page);

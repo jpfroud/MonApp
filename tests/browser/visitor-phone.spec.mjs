@@ -3,6 +3,7 @@ import { canvasStage, enterVisit, fingerStroke, newId, phoneContext, placeVisito
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const editor = page => page.getByTestId('canvas-text-editor');
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const sticky = (text, x, y, extra) => ({ id: newId(), type: 'sticky', text, x, y, w: 160, h: 160, color: '#fff1a5', ...extra });
 test.use({ actionTimeout: 10_000, trace: 'off', screenshot: 'off' });
 test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
@@ -92,12 +93,12 @@ test('on a phone the panels open above the tools, close with their own button, a
     expect(sheet.y + sheet.height).toBeLessThanOrEqual(tools.y + 1);
     await button(panel, 'Rectangle arrondi').tap();
     await expect.poll(async () => (await objects()).map(({ type }) => type)).toEqual(['rect']);
-    await visitorTool(guest, 'sticky').tap();
+    await visitorTool(guest, 'more').tap();
+    await expect(button(panel, 'Tableaux et zones')).toBeVisible();
     await panel.getByRole('button', { name: /^(Fermer|Quitter)/u }).first().tap();
     await expect(panel).toHaveCount(0);
 
-    await visitorTool(guest, 'more').tap();
-    await button(panel, 'Dessiner').tap();
+    await visitorTool(guest, 'draw').tap();
     const bar = guest.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
     await expect(bar).toBeVisible();
     await expect(guest.getByRole('toolbar', { name: 'Outils de tableau', exact: true })).toBeHidden();
@@ -105,5 +106,56 @@ test('on a phone the panels open above the tools, close with their own button, a
     await expect.poll(async () => (await objects()).filter(({ type }) => type === 'pen').length).toBe(1);
     await button(bar, 'Terminer le dessin').tap();
     await expect(guest.getByRole('toolbar', { name: 'Outils de tableau', exact: true })).toBeVisible();
+  });
+});
+
+test('on a phone touching the note tool writes at once, and a long press opens the colours', async ({ browser }) => {
+  await visit(browser, {}, async ({ guest, objects, stage, writes }) => {
+    const zoom = guest.locator('.zoom-percent');
+    const colours = guest.getByRole('group', { name: 'Créer un post-it', exact: true });
+    await visitorTool(guest, 'sticky').tap();
+    // Le curseur est pris pendant le toucher : sans cela, un téléphone n’ouvre pas son clavier.
+    expect(await editor(guest).evaluate(field => field === document.activeElement)).toBe(true);
+    await expect(colours).toHaveCount(0);
+    await expect(zoom).toHaveText('200%');
+    await guest.keyboard.insertText('Première');
+    await guest.touchscreen.tap(195, 640);
+    await expect(editor(guest)).toHaveCount(0);
+    await expect(zoom).toHaveText('100%');
+    await expect.poll(async () => (await objects()).map(({ text }) => text)).toEqual(['Première']);
+
+    const box = await visitorTool(guest, 'sticky').boundingBox();
+    await guest.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await guest.mouse.down();
+    await expect(colours).toBeVisible();
+    await guest.mouse.up();
+    await button(colours, 'Post-it Bleu').tap();
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Escape');
+    const fills = async () => (await objects()).map(({ fill, color }) => fill ?? color);
+    await expect.poll(async () => (await fills()).length).toBe(2);
+    const [first, blue] = await fills();
+    expect(blue).not.toBe(first);
+    // La note suivante reprend cette couleur.
+    await visitorTool(guest, 'sticky').tap();
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Escape');
+    await expect.poll(fills).toEqual([first, blue, blue]);
+    await visitorTool(guest, 'more').tap();
+    await button(guest, 'Post-it : couleurs et formats').tap();
+    await expect(colours).toBeVisible();
+    // Le bouton referme le panneau au lieu d’ajouter une note derrière lui.
+    await visitorTool(guest, 'sticky').tap();
+    await expect(colours).toHaveCount(0);
+    await expect(editor(guest)).toHaveCount(0);
+    expect(await objects()).toHaveLength(3);
+
+    const count = writes.length;
+    const chooser = guest.waitForEvent('filechooser');
+    await visitorTool(guest, 'photo').tap();
+    await (await chooser).setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: pixel });
+    await expect.poll(async () => (await objects()).at(-1).type).toBe('image');
+    expect(writes).toHaveLength(count + 1);
+    await expect(stage.canvas).toBeVisible();
   });
 });

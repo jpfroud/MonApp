@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { openBoardSearch, registerByApi } from './support.mjs';
-import { manageOrganization } from './home-support.mjs';
+import { chooseOrganization, manageOrganization } from './home-support.mjs';
 import { visitorTool } from './visitor-board.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -105,12 +105,10 @@ test('opening an organization visitor policy enables contribution on an already-
     await member.goto(`/?board=${board.id}`);
     await expect(member.locator('#connection-status')).toContainText('En direct');
     await settings.goto('/');
-    await manageOrganization(settings, organization.id);
+    await chooseOrganization(settings, organization.id);
     await expect(button(settings.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
-    const policyTitle = 'Liens visiteurs de l’organisation';
-    const policySummary = settings.locator('summary').filter({ hasText: policyTitle });
-    const panel = settings.locator('details').filter({ has: policySummary });
-    await policySummary.click();
+    await manageOrganization(settings, undefined, 'Partage et visiteurs');
+    const panel = settings.getByRole('region', { name: 'Liens visiteurs de l’organisation', exact: true });
     const mode = panel.getByRole('combobox', { name: 'Accès par lien visiteur', exact: true });
     const save = button(panel, 'Enregistrer');
     await expect(mode).toHaveValue('closed');

@@ -67,6 +67,18 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
     };
     return held;
   }
+  /** Retient la prochaine lecture du tableau par un invité jusqu’à `release()`. */
+  function holdNextRead() {
+    const held = { arrived: false, release: () => {} };
+    hooks.intercept = (request, response) => {
+      if (request.method !== 'GET' || !request.url.startsWith('/api/visitors/board')) return false;
+      hooks.intercept = undefined;
+      held.arrived = true;
+      held.release = () => app.server.emit('request', request, response);
+      return true;
+    };
+    return held;
+  }
   let app;
   const tls = createServer({ key, cert }, (request, response) => {
     if (!hooks.intercept?.(request, response)) app.server.emit('request', request, response);
@@ -170,7 +182,7 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
       async replace(object) { await erase(object.id); await send({ kind: 'create', object }); } };
   }
   const revoke = linkId => owner.request.delete(`${boardPath}/visitor-link/${linkId}`, { headers });
-  return { origin, hooks, liveSockets, loseNextReply, holdNextReply, holdNextWrite, switchServer, member, owner, headers, boardId, boardPath, open, close, scene, savedLabel, link, revoke, watchWrites };
+  return { origin, hooks, liveSockets, loseNextReply, holdNextReply, holdNextWrite, holdNextRead, switchServer, member, owner, headers, boardId, boardPath, open, close, scene, savedLabel, link, revoke, watchWrites };
 }
 
 /** Un téléphone tactile : la page des invités y reprend les barres compactes des membres. */

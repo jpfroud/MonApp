@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openBoardHistory, openBoardSearch } from './support.mjs';
+import { expectBoardFocused, openBoardHistory, openBoardSearch } from './support.mjs';
 import { canvasStage, enterVisit, newId, visitorBoard, visitorCertificates, visitorTool } from './visitor-board.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -48,7 +48,7 @@ test('a guest writes, moves, colours and undoes without an account while a membe
     await stage.drag([-180, -90], [-58, -4]);
     const moved = { ...note, x: note.x + 122, y: note.y + 86 };
     await expect.poll(notes).toEqual([moved]);
-    await expect(stage.canvas).toBeFocused();
+    await expectBoardFocused(guest);
     await guest.keyboard.press('Control+z');
     await expect.poll(notes).toEqual([note]);
     await button(guest, 'Rétablir (Ctrl+Maj+Z)').click();
@@ -197,7 +197,7 @@ test('a member’s lock stops the gesture in progress and closes the object to g
     await expect(menu.getByRole('menuitem', { name: 'Supprimer', exact: true })).toHaveCount(0);
     await expect(menu.getByRole('menuitem', { name: 'Zoomer sur la sélection', exact: true })).toBeVisible();
     await guest.keyboard.press('Escape');
-    await expect(stage.canvas).toBeFocused();
+    await expectBoardFocused(guest);
   });
 });
 
@@ -243,7 +243,7 @@ test('the selection menu opens from the keyboard without moving the view, and cl
     expect(await stage.painted(114, 254)).toBe('#cbdcfa');
     await guest.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
-    await expect(stage.canvas).toBeFocused();
+    await expectBoardFocused(guest);
     expect(await stage.painted(114, 254)).toBe('#cbdcfa');
 
     await stage.click(180, 320, { button: 'right' });
