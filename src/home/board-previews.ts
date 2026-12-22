@@ -1,5 +1,5 @@
 import { unpackPreview, type PackedPreview, type PreviewObject } from '../../server/board-preview-format.mjs';
-import { readTagColors, type TagColors } from '../board-tags';
+import { readTagColors, type TagColors } from '../board-tags.ts';
 import type { BoardObject, BoardSummary, Snapshot } from '../model';
 
 export type PreviewState = { url?: string; failed?: boolean };
