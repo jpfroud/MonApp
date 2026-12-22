@@ -69,5 +69,29 @@ export async function enterVisit(page, address, { name } = {}) {
   await expect(page.getByTestId('board-canvas')).toBeVisible();
 }
 
+/** Commande de la barre d’outils, la même que celle des membres. */
+export const visitorTool = (page, name) => page.locator(`[data-tool="${name}"]`);
+
+/** Le raccourci arme le post-it ; le clic ou le toucher suivant choisit sa place et ouvre la saisie. */
+export async function placeVisitorNote(page, position) {
+  const canvas = page.getByTestId('board-canvas');
+  await canvas.press('n');
+  await canvas.click({ position });
+  await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
+}
+
+/** Au téléphone, deux touchers rapprochés posent un post-it et ouvrent la saisie. */
+export async function tapVisitorNote(page, { x, y }) {
+  await page.touchscreen.tap(x, y);
+  await page.touchscreen.tap(x, y);
+  await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
+}
+
+/** La visite se ferme depuis le menu de l’avatar. */
+export async function leaveVisit(page) {
+  await page.getByRole('button', { name: /^Votre visite : /u }).click();
+  await page.getByRole('menuitem', { name: 'Fermer la visite', exact: true }).click();
+}
+
 export const savedObject = (board, id) => async () => (await board.scene()).objects.find(object => object.id === id);
 export const newId = () => randomUUID();

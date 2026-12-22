@@ -348,7 +348,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const pickImage = () => imageInput.current?.click();
   const helpActions: BoardContextAction[] = [{ label: 'Raccourcis clavier', icon: <Keyboard size={16}/>, shortcut: '?', run: () => setDialog('shortcuts') }];
   const visitorActions: BoardContextAction[] = [
-    ...(contributes ? [{ label: 'Changer de nom', icon: <Pencil size={16}/>, run: () => setDialog('name') }] : []),
+    { label: 'Changer de nom', icon: <Pencil size={16}/>, run: () => setDialog('name') },
     { label: 'Se connecter ou créer un compte', icon: <LogIn size={16}/>, run: () => window.location.assign('/') },
     { label: 'Fermer la visite', icon: <DoorOpen size={16}/>, disabled: visit.busy, run: () => void visit.leave() },
   ];
@@ -394,7 +394,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       </div>
       <div className="board-bar board-actions" role="group" aria-label="Commandes du tableau">
         {!compact && <BarButton label="Aide" icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={openBarMenu('help')}/>}
-        <BarButton label={`Votre visite : ${ownName}`} hint={ownName} className="account-button" icon={contributes ? <VisitorAvatar identity={identity}/> : <DoorOpen size={20} aria-hidden="true"/>}
+        <BarButton label={`Votre visite : ${ownName}`} hint={ownName} className="account-button" icon={<VisitorAvatar identity={identity}/>}
           popup="menu" expanded={barMenu?.id === 'visitor'} onClick={openBarMenu('visitor')}/>
       </div>
       {barMenu && <BoardContextMenu anchor={barMenu.anchor} align="end" label={barMenu.id === 'help' ? 'Aide' : 'Votre visite'}
@@ -409,7 +409,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         }}>
         <Canvas objects={objects} background={background} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
           richTextLists={contributes} richTextShapeLabels={contributes} beginRichText={editing.beginRichText} submitRichText={editing.submitRichText}
-          onRichTextDraftChange={dirty => { drafting.current = dirty; }}
+          onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft}
           appendSticky={canEdit && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}
           tableCells={canEdit ? gestures.tableCells : undefined}
           selectedIds={selection.map(({ id }) => id)} peers={[]} canEdit={canEdit} tool={shownTool} shape={shape}

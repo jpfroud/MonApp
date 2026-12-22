@@ -94,7 +94,7 @@ async function visitTags(browser, run, touch = false, intercept, styles = true) 
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/visitors/notes') writes.push(request.postDataJSON());
     });
     await guest.goto('/visiteur#visiteur=' + grant.token + '&contribution=1');
-    await button(guest, 'Ouvrir pour contribuer').click();
+    await button(guest, 'Entrer en visiteur').click();
     await expect(button(guest, 'Post-it')).toBeEnabled();
     const canvas = guest.getByTestId('board-canvas');
     if (touch) {

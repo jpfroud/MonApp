@@ -26,7 +26,8 @@ export default function VisitorEntry({ visit, contributes, identity, rename, chi
     window.addEventListener('pagehide', clear);
     return () => { window.removeEventListener('pagehide', clear); clear(); };
   }, []);
-  useEffect(() => { if (needsPassphrase) passphraseField.current?.focus(); }, [needsPassphrase]);
+  // Le champ est inactif pendant l’envoi : il reprend le focus à la première demande comme après un refus.
+  useEffect(() => { if (needsPassphrase && !busy) passphraseField.current?.focus(); }, [needsPassphrase, busy]);
 
   function enter(event: FormEvent) {
     event.preventDefault();
@@ -35,7 +36,7 @@ export default function VisitorEntry({ visit, contributes, identity, rename, chi
     if (needsPassphrase && !passphrase) return;
     // La phrase ne reste jamais dans la page après son envoi.
     if (field) field.value = '';
-    if (contributes) rename(cleanVisitorName(name));
+    rename(cleanVisitorName(name));
     void visit.redeem(passphrase);
   }
 
@@ -44,13 +45,13 @@ export default function VisitorEntry({ visit, contributes, identity, rename, chi
     <h1>{contributes ? 'Rejoindre le tableau' : 'Ouvrir un tableau partagé'}</h1>
     <p>{contributes ? 'Contribuez sans créer de compte.' : 'Accès en lecture seule par lien visiteur.'}</p>
     <form className="visitor-redeem" autoComplete="off" onSubmit={enter}>
-      {contributes && <div className="visitor-identity">
+      <div className="visitor-identity">
         <VisitorAvatar identity={{ ...identity, name: cleanVisitorName(name) }} large/>
         <label>Votre nom (facultatif)
           <input value={name} maxLength={visitorNameLimit} autoComplete="off" disabled={busy} placeholder={visitorName({ ...identity, name: '' })}
             onChange={event => setName(event.currentTarget.value)}/>
         </label>
-      </div>}
+      </div>
       {needsPassphrase && <label>Phrase secrète du lien
         <input ref={passphraseField} type="password" autoComplete="off" autoCapitalize="none" spellCheck={false}
           aria-describedby={failure ? 'visitor-landing-feedback' : undefined} required disabled={busy}/>
@@ -58,6 +59,7 @@ export default function VisitorEntry({ visit, contributes, identity, rename, chi
       <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Ouverture…' : contributes ? 'Entrer en visiteur' : 'Ouvrir en lecture seule'}</button>
     </form>
     {alert}
+    {children}
     <p className="visitor-account">Vous avez un compte Canevif ? <a href="/">Se connecter</a></p>
   </Card>;
   return <Card>

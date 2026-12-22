@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { canonicalFillColor } from './canvas-object-style';
 import { gridColorName } from './color-grid';
@@ -142,7 +142,6 @@ function CustomFillEditor({ id, activeColor, choose }: {
   </form>;
 }
 
-// A visitor's choices are limited to the session and object. This component never opens the account palette.
 export function PropertyColorControl({ color, target, label, disabled, onChoose, captureChoice = false }: {
   color: string;
   target?: 'text' | 'stroke';

@@ -110,7 +110,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
         : edit.kind === 'update' ? edit.patch.text : undefined;
       return text ? [text] : [];
     })).filter(text => text.trim());
-    if (texts.length) setDrafts(current => [...current, ...texts].slice(-20));
+    if (texts.length) setDrafts(current => [...current, ...texts.filter(text => !current.includes(text))].slice(-20));
   }, []);
 
   /** Retire un geste refusé et ceux qui dépendaient d’un objet qu’il devait créer. */
@@ -335,6 +335,12 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     saving: runtime.current.entries.some(({ receipt }) => !receipt),
     notice, setNotice, dismissNotice: useCallback(() => setNotice(undefined), []), retry: resume,
     drafts, clearDrafts: useCallback(() => setDrafts([]), []),
+    /** Texte que le canevas referme sans pouvoir l’enregistrer. */
+    keepDraft: useCallback((text: string) => {
+      if (!text.trim()) return;
+      setDrafts(current => current.includes(text) ? current : [...current, text].slice(-20));
+      setNotice({ text: 'Votre texte n’est pas enregistré. Copiez-le avant de fermer le brouillon.' });
+    }, []),
   };
 }
 export type VisitorEditing = ReturnType<typeof useVisitorEdits>;

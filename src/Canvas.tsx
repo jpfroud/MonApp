@@ -3739,7 +3739,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   useLayoutEffect(() => () => {
     const active = editing.current;
-    if (active?.connectorLabel && active.value !== (active.object.text ?? '')) active.connectorLabel.preserve(active.value);
+    if (!active || active.value === (active.object.text ?? '')) return;
+    if (active.connectorLabel) active.connectorLabel.preserve(active.value);
+    else current.current.onDraftKept?.(active.value);
   }, []);
 
   useLayoutEffect(() => {
@@ -5711,10 +5713,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   /** Quitte la saisie en gardant le texte. Un brouillon que l’on ne peut plus enregistrer reste abandonnable. */
   function leaveEditing() {
-    const { canEdit, notePermissions } = current.current;
+    const { canEdit, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
     const active = editing.current;
     // Contribution en pause : le champ se ferme sans pouvoir enregistrer, son texte reste à copier.
-    if (active?.rich && !canEdit && active.value !== (active.object.text ?? '')) notePermissions?.preserveDraft(active.value);
+    if (active?.rich && !canEdit && active.value !== (active.object.text ?? '')) onDraftKept?.(active.value);
     stopEditing(canEdit || !active?.rich, { explicit: true });
   }
 
@@ -5784,8 +5786,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     requestDraw();
     if (!sameScope || !save) return;
     if ((object.text ?? '') === value) { afterSave?.(); return; }
-    const { canEdit, notePermissions } = current.current;
-    if (!canEdit) { notePermissions?.preserveDraft(value); return; }
+    const { canEdit, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
+    if (!canEdit) { onDraftKept?.(value); return; }
     const guarded = lineObject(object) || object.type === 'card' || isRichShapeEdit(active);
     if (guarded && !hasEditableTextTarget(object)) return;
     const patch = { text: value };
@@ -5793,7 +5795,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       ...(guarded || notePermissions ? { expectedText: object.text ?? null } : {}),
     };
     const accepted = notePermissions ? notePermissions.commit(operation, active.noteObservation) : current.current.onOperation(operation);
-    if (accepted === false) notePermissions?.preserveDraft(value);
+    if (accepted === false) onDraftKept?.(value);
     // Le champ se ferme : sans le nouveau texte dans la même image, l’objet se vide et sa barre bouge un instant.
     else current.current.onTextFinished?.();
   }

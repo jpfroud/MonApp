@@ -168,7 +168,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
 
     expect(await guestContext.cookies(origin)).toEqual([]);
     await guest.goto(destination.href);
-    const open = button(guest, 'Ouvrir pour contribuer');
+    const open = button(guest, 'Entrer en visiteur');
     await expect(open).toBeVisible();
     await expect(guest).toHaveURL(`${origin}/visiteur`);
     expect((await guest.request.get(publicBoard)).status()).toBe(401);
@@ -690,7 +690,7 @@ test('a guest confirms and undoes sticky typography without editing the rich lab
     expect(linkResponse.status()).toBe(201);
     const { token, link } = await linkResponse.json();
     await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
-    await button(guest, 'Ouvrir pour contribuer').click();
+    await button(guest, 'Entrer en visiteur').click();
     await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
     await expect(guest.getByText('En direct', { exact: true })).toBeVisible();
 
@@ -1008,7 +1008,7 @@ test('rich visitor labels preserve lists and style without exposing link destina
         socket.on('framereceived', ({ payload }) => { destinationInFrame ||= String(payload).includes(secretDestination); });
       });
       await page.goto(`/visiteur#visiteur=${token}${role === 'contribute' ? '&contribution=1' : ''}`);
-      await button(page, role === 'contribute' ? 'Ouvrir pour contribuer' : 'Ouvrir en lecture seule').click();
+      await button(page, role === 'contribute' ? 'Entrer en visiteur' : 'Ouvrir en lecture seule').click();
       await expect(page.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
       await expect(canvas(page)).toBeVisible();
       const read = async () => {
@@ -1175,7 +1175,7 @@ test('a guest styles a selection while private links and concurrent position sta
       });
     });
     await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
-    await button(guest, 'Ouvrir pour contribuer').click();
+    await button(guest, 'Entrer en visiteur').click();
     await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
     await expect(guest.getByText('En direct', { exact: true })).toBeVisible();
     const guestCanvas = canvas(guest);
@@ -1472,7 +1472,7 @@ test('a guest creates and formats free text while a legacy tab keeps sticky perm
     expect(issued.status()).toBe(201);
     const { link, token } = await issued.json();
     await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
-    await button(guest, 'Ouvrir pour contribuer').click();
+    await button(guest, 'Entrer en visiteur').click();
     await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
     await expect(guest.getByText('En direct', { exact: true })).toBeVisible();
     expect(await (await guest.request.get('/api/auth/me')).json()).toEqual({ user: null });
@@ -1709,7 +1709,7 @@ test('a guest places, moves, and resizes shapes while a reader follows', async (
     await expect(owner.locator('#connection-status')).toContainText('En direct');
     const writeLink = await issue('contribute');
     await guest.goto(`/visiteur#visiteur=${writeLink.token}&contribution=1`);
-    await button(guest, 'Ouvrir pour contribuer').click();
+    await button(guest, 'Entrer en visiteur').click();
     await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
     const actions = guest.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
     const shapes = actions.getByRole('combobox', { name: 'Formes', exact: true });
@@ -1951,7 +1951,7 @@ test('a guest changes shape colors independently and restores an absent fill', a
     expect(issued.status()).toBe(201);
     const { link, token } = await issued.json();
     await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
-    await button(guest, 'Ouvrir pour contribuer').click();
+    await button(guest, 'Entrer en visiteur').click();
     await expect(guest.getByRole('heading', { name, exact: true })).toBeVisible();
     const surface = canvas(guest);
     const bounds = await surface.boundingBox();
@@ -2192,7 +2192,7 @@ test('a guest applies projected changes and recovers with one authorized read', 
     expect(issued.status()).toBe(201);
     const { link, token } = await issued.json();
     await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
-    await button(guest, 'Ouvrir pour contribuer').click();
+    await button(guest, 'Entrer en visiteur').click();
     await guest.bringToFront();
     await expect(guest.getByRole('heading', { name, exact: true })).toBeVisible();
     const appliedCount = () => sent.filter(event => event.type === 'projection-applied').length;

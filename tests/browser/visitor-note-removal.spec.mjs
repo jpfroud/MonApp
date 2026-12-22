@@ -121,7 +121,7 @@ async function fixture(browser, cleanup) {
     });
     await page.goto(`/visiteur#visiteur=${grant.token}${role === 'contribute' ? '&contribution=1' : ''}`);
     await page.bringToFront();
-    await button(page, role === 'contribute' ? 'Ouvrir pour contribuer' : 'Ouvrir en lecture seule').click();
+    await button(page, role === 'contribute' ? 'Entrer en visiteur' : 'Ouvrir en lecture seule').click();
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     await expect(canvas(page)).toBeVisible();
     expect(await (await page.request.get('/api/auth/me')).json()).toEqual({ user: null });

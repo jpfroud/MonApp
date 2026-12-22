@@ -115,7 +115,7 @@ async function fixture(browser, cleanup) {
     const observer = observeGuest(visitor);
     await visitor.goto(`/visiteur#visiteur=${grant.token}${role === 'contribute' ? '&contribution=1' : ''}`);
     await visitor.bringToFront();
-    await button(visitor, role === 'contribute' ? 'Ouvrir pour contribuer' : 'Ouvrir en lecture seule').click();
+    await button(visitor, role === 'contribute' ? 'Entrer en visiteur' : 'Ouvrir en lecture seule').click();
     await expect(visitor.getByRole('heading', { name, exact: true })).toBeVisible();
     await expect(canvas(visitor)).toBeVisible();
     expect(await (await visitor.request.get('/api/auth/me')).json()).toEqual({ user: null });

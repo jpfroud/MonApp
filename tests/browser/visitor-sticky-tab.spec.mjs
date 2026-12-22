@@ -67,7 +67,7 @@ async function visit(browser, run, { text = 'Départ', list, paper, obstacle = f
       if (request.method() === 'POST' && new URL(request.url()).pathname === notesPath) writes.push(request.postDataJSON());
     });
     await guest.goto('/visiteur#visiteur=' + token + '&contribution=1');
-    await button(guest, 'Ouvrir pour contribuer').click();
+    await button(guest, 'Entrer en visiteur').click();
     await expect(button(guest, 'Post-it')).toBeEnabled();
     expect((await (await guest.request.get('/api/auth/me')).json()).user).toBeNull();
     const canvas = guest.getByTestId('board-canvas');

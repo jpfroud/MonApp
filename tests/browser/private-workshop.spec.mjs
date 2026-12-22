@@ -7,6 +7,7 @@ import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
 import { openBoardHistory, openBoardSearch, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
+import { tapVisitorNote } from './visitor-board.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -70,7 +71,7 @@ async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 
   }
   const { token } = await (await owner.page.request.post(`${path}/visitor-link`, { headers, data: { role: 'contribute', durationHours: 1 } })).json();
   await visitor.page.goto(`/visiteur#visiteur=${token}&contribution=1`);
-  await button(visitor.page, 'Ouvrir pour contribuer').click();
+  await button(visitor.page, 'Entrer en visiteur').click();
   await expect(visitor.page.getByTestId('board-canvas')).toBeVisible();
   for (const { page } of [owner, member, reader]) {
     await page.goto(`/?board=${board.id}`);
@@ -512,9 +513,7 @@ test('a table cell and a visitor’s note survive the start of a round while som
     const texts = async type => (await read(owner)).objects.filter(object => object.type === type).map(object => object.text);
     const editor = visitor.page.getByTestId('canvas-text-editor');
     const write = async (x, y, text) => {
-      await button(visitor.page, 'Post-it').tap();
-      await visitor.page.touchscreen.tap(x, y);
-      await expect(editor).toBeFocused();
+      await tapVisitorNote(visitor.page, { x, y });
       await visitor.page.keyboard.type(text);
     };
     await write(120, 560, 'Avant la pause');

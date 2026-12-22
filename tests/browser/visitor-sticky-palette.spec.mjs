@@ -49,7 +49,7 @@ async function visit(browser, role, mobile, run, prepare) {
     });
     const editable = role === 'contribute';
     await guest.goto('/visiteur#visiteur=' + grant.token + (editable ? '&contribution=1' : ''));
-    await button(guest, editable ? 'Ouvrir pour contribuer' : 'Ouvrir en lecture seule').click();
+    await button(guest, editable ? 'Entrer en visiteur' : 'Ouvrir en lecture seule').click();
     const canvas = guest.getByTestId('board-canvas');
     await expect(canvas).toBeVisible();
     if (editable) await expect(button(guest, 'Post-it')).toBeEnabled();
