@@ -118,4 +118,27 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 
 ## Résultat
 
-À remplir.
+Livré le 22 décembre 2026 : points 1 à 4 et tableau neuf vide dans `01ecd06c`, curseur, Tab et annulation dans `5c22715e`. Rien ne change côté serveur ni dans les tableaux existants.
+
+| Point | Ce qu’on voit |
+|---|---|
+| Frappe directe | Une note, une forme, un texte, une carte ou un nœud est choisi : la première lettre s’écrit à la fin de son texte, accents et majuscules compris. Sinon, `N`, `T` et les autres choisissent un outil, comme avant. |
+| Zone et tableau neufs | Le titre de la zone est ouvert et la frappe le remplace. Le tableau naît vide, sa première cellule ouverte ; Tab passe à la suivante. |
+| Glisser depuis la barre | Post-it, Texte, Formes, Icônes, Images, Carte mentale et Tableaux se glissent. L’aperçu suit le pointeur ; l’objet posé reçoit aussitôt la frappe. |
+| Téléphone | Toucher « Post-it » pose la note, s’en approche et ouvre le clavier. « Dessiner » et « Photo » sont dans la barre du bas. Pour leur faire place, « Icônes », « Images », « Carte mentale » et « Tableaux et zones » passent sous « Plus d’outils ». |
+| Curseur | Un clic dans le texte d’un objet déjà choisi y place le curseur ; deux prennent le mot, trois tout le texte. |
+| Tab | Dans une note écrite, Tab ouvre la suivante, autant de fois que voulu. |
+| Raccourcis clavier | La liste montre ces gestes. |
+
+### Essais d’autres lots adaptés
+
+La lettre d’un outil s’écrit maintenant dans la note choisie, et un deuxième clic sur son texte place le curseur. Les essais qui comptaient sur l’ancien comportement ont été adaptés ; ce qu’ils vérifient n’a pas changé.
+
+- **Lettre d’un outil après une sélection** : `armTool` (`tests/browser/support.mjs`) désélectionne d’abord.
+- **Focus rendu au tableau** : `expectBoardFocused` accepte le canevas ou le champ discret.
+- **Nouveau choix d’une note déjà choisie** : clic dans sa marge, pas sur son texte.
+- **Barre du téléphone** : les couleurs du post-it et « Icônes » s’ouvrent depuis « Plus d’outils » (`sticky-palette`, `board-options`, `pictogram-picker`).
+
+### Contrôles
+
+À compléter.

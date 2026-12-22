@@ -1124,7 +1124,7 @@ test('a reader exports only the selected scene in PNG and SVG from the context m
     const scene = [
       { id: randomUUID(), type: 'sticky', text: 'AtlasVert', x: -250, y: -70, w: 175, h: 140 },
       frame,
-      { id: randomUUID(), type: 'rect', text: 'DansLeCadre', x: 42, y: -28, w: 135, h: 66, frameParentId: frame.id },
+      { id: randomUUID(), type: 'rect', text: 'DansLeCadre', x: 20, y: -28, w: 170, h: 66, frameParentId: frame.id },
       { id: randomUUID(), type: 'sticky', text: 'TémoinTransparent', x: 49, y: -17, w: 55, h: 40, opacity: 0, frameParentId: frame.id },
       { id: randomUUID(), type: 'sticky', text: 'TémoinHorsLimites', x: 950, y: -8, w: 100, h: 88, frameParentId: frame.id },
       { id: randomUUID(), type: 'sticky', text: 'TémoinEnDehors', x: 280, y: 170, w: 180, h: 130 },
@@ -1575,7 +1575,8 @@ test('Alt drag places a paragraph, a shape and a note as one copy', async ({ pag
   }));
   await expect.poll(async () => (await readObjects()).slice(sources.length)).toEqual(expected);
   expect((await readObjects()).slice(0, sources.length)).toEqual(before.objects);
-  expect(writes).toEqual(['op-batch-duplicate-notes']);
+  // Le serveur peut répondre avant que Playwright n’ait signalé le message envoyé.
+  await expect.poll(() => writes).toEqual(['op-batch-duplicate-notes']);
   await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
   await canvas.press('Control+z');
   await expect.poll(readObjects).toEqual(before.objects);

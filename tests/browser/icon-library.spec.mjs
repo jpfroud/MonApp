@@ -46,7 +46,7 @@ async function show(page) {
 /** Au téléphone, l’outil est rangé dans « Plus d’outils ». */
 async function showOnPhone(page) {
   await button(page, 'Plus d’outils').tap();
-  await page.getByRole('group', { name: 'Plus d’outils', exact: true }).getByRole('button', { name: /^Icônes/u }).tap();
+  await button(page, 'Icônes').tap();
 }
 /** Noms des scripts chargés, sans leur empreinte. */
 const scripts = page => page.evaluate(() => performance.getEntriesByType('resource')
