@@ -122,7 +122,7 @@ La session parente a rattaché ces écarts à des lots déjà ouverts. Chacun a 
 - **Canevif** : version `42681b1`, essayée à la souris et au clavier dans Chromium, à 1440 × 900 puis à 390 × 844 avec toucher, sur des comptes inventés. Captures gardées en local. Les numéros de ligne des fiches valent pour cette version.
 - **Poids** : 1, se voit dans les dix premières minutes ; 2, courant ; 3, rare. C’est une estimation, comme l’ordre ci-dessus.
 - **Lot** : celui qui couvre l’écart. « Transmis » : envoyé à une session en cours. « Après accord » et « externe » renvoient aux deux sections qui suivent les tableaux. « Gardé » : écart voulu.
-- **Contrôle** : deux relectures indépendantes ont comparé les écarts et les fiches avant leur raccourcissement ; leurs constats sont intégrés. Les fiches 22 et 23, écrites ensuite, n’ont pas été relues.
+- **Contrôle** : deux relectures indépendantes ont comparé les écarts et les fiches avant leur raccourcissement ; leurs constats sont intégrés. Les fiches 22, 23 et 42, écrites ensuite, n’ont pas encore été relues.
 
 ## Relevé par domaine
 
