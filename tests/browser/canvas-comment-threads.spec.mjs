@@ -507,6 +507,10 @@ test('le champ d’une réponse garde son Annuler ; ailleurs sur la carte et dan
   await next.press('t');
   await expect(button(page, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
   await button(card(page), 'Fermer').click();
+  // Un clic sur une note déjà choisie y écrirait : le vide la rend d’abord.
+  const empty = await screenPoint(page, { x: -200, y: 120 });
+  await page.mouse.click(empty.x, empty.y);
+  await expect(page.locator('.monapp-canvas__selection-toolbar')).toBeHidden();
 
   await remove();
   await pin(page, thread).click();
