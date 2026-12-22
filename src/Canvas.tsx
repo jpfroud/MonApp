@@ -5020,6 +5020,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return units.map(({ members, box }) => ({ members, box: { x: box.x + dx, y: box.y + dy, w: box.width, h: box.height } }));
   }
 
+  /** Un objet redimensionné quitte la zone dont il dépasse et entre dans celle qui l’entoure désormais. */
+  function resizedIntoArea<Patch extends object>(object: BoardObject, box: { x: number; y: number; w: number; h: number }, patch: Patch = box as unknown as Patch) {
+    if (!current.current.areaBatches || object.groupId || lineObject(object) || object.type === 'frame' || shapeRotationDegrees(object)
+      || current.current.linkedCopyIds?.has(object.id)) return { patch };
+    const parentId = frameDropParent(orderedObjects.current, object, box, areaLimit())?.id ?? null;
+    if (parentId === (object.frameParentId ?? null)) return { patch };
+    return { patch: { ...patch, frameParentId: parentId }, expectedFrameLayout: frameLayoutGuard(object) };
+  }
+
   function dropFrameObject({ source, revision }: NonNullable<Extract<Interaction, { kind: 'move' }>['frameObject']>, dx: number, dy: number, autoParent: boolean) {
     const { layoutObjects, onOperation, onInteractionError } = current.current;
     const latest = objectsById.current.get(source.id);
@@ -7164,7 +7173,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (action.textRevision !== undefined) {
         if (!textResizeCurrent(action.object)) return;
         if (patch.fontSize === undefined) {
-          onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch: { x, y, w, h } });
+          onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, ...resizedIntoArea(object, { x, y, w, h }) });
           return;
         }
         const accepted = onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
@@ -7177,7 +7186,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       const rememberSize = object.type === 'sticky' && action.object.type === 'sticky'
         && !current.current.linkedCopyIds?.has(object.id) && sizeChanged;
-      onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch }, rememberSize ? 'sticky-resize' : undefined);
+      onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, ...resizedIntoArea(object, { x, y, w, h }, patch) }, rememberSize ? 'sticky-resize' : undefined);
     } else {
       const permissions = current.current.notePermissions;
       if (permissions && basicShape(action.type) && (!action.shapeEpoch || action.shapeEpoch !== permissions.basicShapesEpoch)) return;

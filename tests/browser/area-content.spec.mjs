@@ -300,6 +300,35 @@ test('les objets d’une zone s’alignent, et ceux qu’on y crée lui appartie
   await expect.poll(async () => (await layout(page, board)).Nouvelle?.[2]).toBe('Zone');
 });
 
+test('redimensionner un objet le fait entrer dans la zone qui l’entoure, ou en sortir', async ({ page }) => {
+  const { board, canvas } = await start(page, [area('Zone', -300, -300, 600, 500), item('rect', 'Forme', 150, -100, 120, 100, { shape: 'rectangle' })]);
+  const mouse = await pointer(page, canvas);
+  const corner = async (from, to) => {
+    await mouse.click({ x: from.x - 50, y: from.y - 40 });
+    await mouse.drag({ x: from.x + 6, y: from.y + 6 }, { x: to.x + 6, y: to.y + 6 });
+    await page.waitForTimeout(300);
+  };
+  await expectLayout(page, board, { Forme: [150, -100, null] });
+  await corner({ x: 270, y: 0 }, { x: 250, y: -20 });
+  await expectLayout(page, board, { Forme: [150, -100, 'Zone'] });
+  await corner({ x: 250, y: -20 }, { x: 420, y: 60 });
+  await expectLayout(page, board, { Forme: [150, -100, null] });
+  await page.keyboard.press('Control+z');
+  await expectLayout(page, board, { Forme: [150, -100, 'Zone'] });
+});
+
+test('avec Ctrl, un objet posé sur une zone n’y entre pas', async ({ page }) => {
+  const { board, canvas } = await start(page, [area('Zone', -300, -300, 900, 600), note('Libre', -600, 0)]);
+  const mouse = await pointer(page, canvas);
+  await mouse.press({ x: -550, y: 50 }, { x: 50, y: 150 });
+  await page.keyboard.down('Control');
+  await page.mouse.move(...mouse.at({ x: 60, y: 150 }));
+  await page.mouse.up();
+  await page.keyboard.up('Control');
+  await expect.poll(async () => (await layout(page, board)).Libre[2]).toBeNull();
+  await expect.poll(async () => (await layout(page, board)).Libre[0]).toBeGreaterThan(-100);
+});
+
 test('sans lot de zone sur le serveur, les gestes gardent leur comportement précédent', async ({ page }) => {
   await page.routeWebSocket(/\/live/u, socket => {
     const server = socket.connectToServer();

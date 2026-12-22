@@ -1923,6 +1923,7 @@ interface SyncState {
   connectorDropLines: boolean;
   lineEndRelease: boolean;
   areaBatches: boolean;
+  areaRemovals: boolean;
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
   stickyFillBatches: boolean;
@@ -3803,7 +3804,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     objectShapeParagraphs: false,
     frameAppearance: false,
     mindMapBranchStyles: false,
-    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
+    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
     richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false, richDeleteBatches: false,
@@ -4325,7 +4326,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           continue;
         }
       }
-      if (batchId && atomic?.area && !state.areaBatches) {
+      const wholeArea = atomic?.area && atomic.operations.every(op => op.kind === atomic.operations[0].kind && op.kind !== 'update')
+        && atomic.operations.some(op => op.kind === 'delete' ? state.objects.get(op.objectId)?.type !== 'frame' : op.kind === 'create' && op.object.type !== 'frame');
+      if (batchId && atomic?.area && (!state.areaBatches || wholeArea && !state.areaRemovals)) {
         const message = 'Ce serveur ne peut pas reprendre le geste de zone en attente.';
         rejectBatch(state, batchId, message, 'area_batch_unavailable');
         setNotice(message);
@@ -5091,6 +5094,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.frameObjectDrops = false;
         state.frameObjectDropBatches = false;
         state.areaBatches = false;
+        state.areaRemovals = false;
         state.gridAreas = false;
         state.gridAreaNoteCreation = false;
         state.gridAreaRoundNotes = false;
@@ -5439,6 +5443,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.connectorDropLines = state.connectorDropActions && data.connectorDropLines === true;
             state.lineEndRelease = data.lineEndRelease === true;
             state.areaBatches = data.areaBatches === true;
+            state.areaRemovals = data.areaRemovals === true;
             state.connectorStepActions = data.connectorStepActions === true;
             state.stickyResizeBatches = data.stickyResizeBatches === true;
             state.stickyFillBatches = data.stickyFillBatches === true;
@@ -8983,8 +8988,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       } catch (error) { setNotice(errorText(error)); }
       return;
     }
-    const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
-    if (queued && !entry.atomic && !guarded) accept();
+    // Un contenu trop lourd pour un seul message revient objet par objet, toujours en une étape d’historique.
+    const atomic = entry.atomic && !(entry.area && operations.every(({ kind }) => kind === 'create')
+      && new TextEncoder().encode(JSON.stringify(operations)).byteLength > atomicLifecycleMessageLimit - 1024);
+    const queued = enqueueOperations(operations, false, atomic ? completion : undefined, guarded ? completion : undefined);
+    if (queued && !atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, sendStickyClear, sendSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
@@ -10312,6 +10320,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     if (withContent) removed = orderGridCutObjects(removed, { allowExternalFrames: true }).reverse();
     removed.sort((left, right) => Number(isCardMirror(right)) - Number(isCardMirror(left)));
+    // La zone et son contenu partent ensemble ou restent ensemble.
+    if (withContent && sync.areaRemovals && areaGestures.current) {
+      if (enqueueAtomic(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })), true)) onSelection([]);
+      return;
+    }
     if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) onSelection([]);
   }, [canEdit, editGridArea, enqueueAtomic, enqueueOperations, getSelection, onSelection, sync]);
 

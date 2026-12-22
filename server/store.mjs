@@ -7333,11 +7333,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
         if (privateWorkshop.isActive(boardId)) throw frameDropPrivateWorkshop();
+        const whole = operations.every(({ kind }) => kind === 'delete');
+        let areas = 0, present = 0;
         for (const { kind, objectId } of operations) {
           if (kind !== 'delete') continue;
           const row = statement.objectById.get(boardId, objectId);
-          if (row && !row.deleted && JSON.parse(row.payload).type !== 'frame') throw invalid('Une action de zone ne peut supprimer que des zones.');
+          if (!row || row.deleted) continue;
+          const { type, locked } = JSON.parse(row.payload);
+          present += 1;
+          if (type === 'frame') areas += 1;
+          else if (!whole) throw invalid('Une action de zone ne peut supprimer que des zones.');
+          if (whole && locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
         }
+        if (whole && present && !areas) throw invalid('Une action de zone doit supprimer une zone.');
         return writeOperationBatch(board, userId, operations, id, scope, { areaBatch: true });
       });
       if (result.rejection) throw result.rejection;
