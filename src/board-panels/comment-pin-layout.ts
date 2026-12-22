@@ -1,0 +1,100 @@
+import type { Point } from '../model';
+
+export type ScreenBox = Point & { width: number; height: number };
+
+const edge = 8;
+const stackGap = 4;
+const attempts = 24;
+const limit = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
+
+/** Une pastille d’objet mord sur son bord droit, sous la poignée du coin et au-dessus du point de connexion. */
+function objectPinSpot(box: ScreenBox, size: number, rank: number): Point {
+  return { x: box.x + box.width - Math.min(12, box.width / 3), y: box.y + Math.min(12, box.height / 3) + rank * (size + stackGap) };
+}
+
+/** Une pastille de point libre pose sa pointe, en bas à gauche, exactement sur ce point. */
+export function pointPinSpot(point: Point, size: number): Point {
+  return { x: point.x, y: point.y - size };
+}
+
+function overlaps(spot: Point, size: number, box: ScreenBox) {
+  return spot.x < box.x + box.width && spot.x + size > box.x && spot.y < box.y + box.height && spot.y + size > box.y;
+}
+
+/**
+ * Place chaque pastille au plus près de son attache : hors des barres, et assez loin des autres pour rester visable.
+ * Aucune n’est retirée faute de place : elle recouvre alors sa voisine.
+ */
+export function layoutCommentPins(pins: readonly { id: string; box: ScreenBox; objectId?: string }[], { width, height, size, spacing, obstacles }: {
+  width: number;
+  height: number;
+  size: number;
+  /** Écart minimal entre deux pastilles. */
+  spacing: number;
+  obstacles: readonly ScreenBox[];
+}) {
+  const spots = new Map<string, Point>();
+  const ranks = new Map<string, number>();
+  const placed: Point[] = [];
+
+  const inside = ({ x, y }: Point): Point => ({
+    x: Math.round(limit(x, edge, Math.max(edge, width - size - edge))),
+    y: Math.round(limit(y, edge, Math.max(edge, height - size - edge))),
+  });
+
+  /** Places voisines du premier gêneur, ou rien si la place est libre. */
+  function detours(spot: Point): Point[] | undefined {
+    const bar = obstacles.find(box => overlaps(spot, size, box));
+    if (bar) return [
+      { x: bar.x + bar.width + stackGap, y: spot.y }, { x: bar.x - size - stackGap, y: spot.y },
+      { x: spot.x, y: bar.y + bar.height + stackGap }, { x: spot.x, y: bar.y - size - stackGap },
+    ];
+    const pin = placed.find(other => Math.abs(other.x - spot.x) < spacing && Math.abs(other.y - spot.y) < spacing);
+    return pin && [
+      { x: pin.x + spacing, y: spot.y }, { x: spot.x, y: pin.y + spacing },
+      { x: spot.x, y: pin.y - spacing }, { x: pin.x - spacing, y: spot.y },
+    ];
+  }
+
+  function nearest(wanted: Point) {
+    const start = inside(wanted);
+    const seen = new Set<string>();
+    const waiting = [start];
+    const far = (spot: Point) => Math.hypot(spot.x - wanted.x, spot.y - wanted.y);
+    for (let attempt = 0; waiting.length && attempt < attempts; attempt++) {
+      let next = 0;
+      for (let index = 1; index < waiting.length; index++) if (far(waiting[index]) < far(waiting[next])) next = index;
+      const [spot] = waiting.splice(next, 1);
+      const around = detours(spot);
+      if (!around) return spot;
+      for (const candidate of around.map(inside)) {
+        const key = `${candidate.x} ${candidate.y}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        waiting.push(candidate);
+      }
+    }
+    return start;
+  }
+
+  for (const { id, box, objectId } of pins) {
+    const rank = objectId ? ranks.get(objectId) ?? 0 : 0;
+    if (objectId) ranks.set(objectId, rank + 1);
+    const spot = nearest(objectId ? objectPinSpot(box, size, rank) : pointPinSpot(box, size));
+    placed.push(spot);
+    spots.set(id, spot);
+  }
+  return spots;
+}
+
+/** La carte s’ouvre à droite de la pastille, sinon à gauche, sans jamais quitter la zone libre. */
+export function commentCardSpot(pin: Point, size: number, card: { width: number; height: number }, free: ScreenBox): Point {
+  const right = pin.x + size + edge;
+  const left = pin.x - card.width - edge;
+  const lastX = free.x + free.width - card.width - edge;
+  const x = right <= lastX ? right : left >= free.x + edge ? left : lastX;
+  return {
+    x: Math.round(limit(x, free.x + edge, Math.max(free.x + edge, lastX))),
+    y: Math.round(limit(pin.y - edge, free.y + edge, Math.max(free.y + edge, free.y + free.height - card.height - edge))),
+  };
+}

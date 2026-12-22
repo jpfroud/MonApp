@@ -205,10 +205,15 @@ export interface CursorOverlay {
   repaint?: () => void;
 }
 
+/** Un commentaire se pose sur un objet ou à un point libre du tableau. */
+export type CommentPlace = { objectId: string } | { position: Point };
+
 export interface Comment {
   id: string;
   boardId: string;
   objectId: string | null;
+  /** Point libre ; `objectId` est alors vide. */
+  position?: Point;
   parentId: string | null;
   userId: string;
   authorName: string;
@@ -229,7 +234,7 @@ export type InboxNotification = {
   createdAt: string;
   read: boolean;
 } & (
-  | { kind: 'mention' | 'board-mention' | 'thread-reply' | 'board-comment'; commentId: string; objectId: string | null }
+  | { kind: 'mention' | 'board-mention' | 'thread-reply' | 'board-comment'; commentId: string; objectId: string | null; position?: Point }
   | { kind: 'card-assignment'; commentId: null; objectId: string }
 );
 
@@ -499,6 +504,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     layerStepBatches?: true;
     stickyClearBatches?: true;
     stickyTagBatches?: true;
+    commentPlaces?: true;
     stickyAppearanceBatches?: true;
     tableIndependentCopies?: true; tableIndependentCopyBatches?: true;
     objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
@@ -594,12 +600,16 @@ export interface ConnectorDropDraft {
   commit: (drop: ConnectorDrop) => boolean;
 }
 
+/** Pastille d’un fil ouvert. */
 export type CanvasCommentPin = {
-  objectId: string;
-  commentId: string;
+  /** Premier commentaire du fil, ou `new` pour celui qui s’écrit. */
+  id: string;
+  place: CommentPlace;
   count: number;
   authorName: string;
+  color: string;
   preview?: string;
+  movable: boolean;
 };
 
 /** Objet proposé par un panneau d’outil : cliqué, il arrive au centre ; glissé, à l’endroit du dépôt. */
@@ -616,13 +626,21 @@ export type CanvasPlacementSurface = {
     (Point & { width: number; height: number }) | undefined;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
+  /** Rectangle de l’objet sur le tableau, liaison comprise. */
+  bounds: (id: string) => NonNullable<CameraCommand['bounds']> | undefined;
 };
 
 export interface CanvasProps {
   /** Cellules ouvertes à la saisie dans un tableau. */
   tableCells?: TableCellsControl;
   commentPins?: readonly CanvasCommentPin[];
-  onOpenCommentPin?: (pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) => void;
+  onOpenCommentPin?: (id: string) => void;
+  onMoveCommentPin?: (id: string, place: CommentPlace) => void;
+  /** Fil en cours de lecture ou de saisie, et sa carte, que le canevas garde à côté de la pastille. */
+  commentCard?: { id: string; place?: CommentPlace; element: HTMLElement | null };
+  /** Pastille qui recevra le clavier dès qu’elle sera affichée. */
+  commentPinFocus?: RefObject<string | null>;
+  onPlaceComment?: (place: CommentPlace) => void;
   stickyReactionCounts?: StickyReactionCounts;
   stickyReactionAction?: { observedRevision: number; activate: (objectId: string, kind: ReactionKind, observedRevision: number) => void };
   reportStickyReactionViewport?: (objectIds: readonly string[]) => void;

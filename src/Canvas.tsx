@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent } from 'react';
-import { MessageCircle } from 'lucide-react';
-import type { BoardObject, BoardOperation, CanvasCommentPin, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
+import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, CommentPlace, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
   ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
@@ -46,6 +45,9 @@ import { wheelGesture, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
 import TextPalette, { type TextChoice } from './TextPalette';
+import CommentPins, { type CommentAim, type CommentPinsHandle } from './board-panels/CommentPins';
+import { pointPinSpot } from './board-panels/comment-pin-layout';
+import { commentPoint } from './board-panels/comment-threads';
 import type { PlacementPointer } from './use-placement-drag';
 import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
   stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
@@ -2068,45 +2070,6 @@ type CanvasNotePermissions = {
 };
 
 
-function CommentPinButton({ pin, read, open, focusSurface }: {
-  pin: CanvasCommentPin;
-  read: () => BoardObject | undefined;
-  open: (source: BoardObject, trigger: HTMLButtonElement) => void;
-  focusSurface: () => void;
-}) {
-  const button = useRef<HTMLButtonElement>(null);
-  const pressed = useRef<{ source: BoardObject | undefined; commentId: string } | undefined>(undefined);
-  const label = pin.count === 1 ? 'Ouvrir 1 fil de commentaires' : `Ouvrir ${pin.count} fils de commentaires`;
-
-  useLayoutEffect(() => {
-    const trigger = button.current;
-    return () => { if (trigger && document.activeElement === trigger) focusSurface(); };
-  }, [focusSurface]);
-
-  function prepare() {
-    pressed.current = { source: read(), commentId: pin.commentId };
-  }
-
-  return <div className="canvas-comment-pin" hidden>
-    <button ref={button} type="button" tabIndex={-1} aria-label={label}
-      data-testid="canvas-comment-pin" data-object-id={pin.objectId} data-pin-label={label}
-      title={pin.preview ? `${pin.authorName} · ${pin.preview}` : pin.authorName}
-      onPointerDown={event => { if (event.isPrimary && event.button === 0) prepare(); }}
-      onPointerCancel={() => { pressed.current = undefined; }}
-      onKeyDown={event => { if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) prepare(); }}
-      onClick={event => {
-        const observed = pressed.current;
-        pressed.current = undefined;
-        const source = read();
-        if (!source || (observed && (observed.source !== source || observed.commentId !== pin.commentId))) return;
-        open(source, event.currentTarget);
-      }}>
-      <MessageCircle aria-hidden="true" size={16}/>
-      <span aria-hidden="true">{pin.count}</span>
-    </button>
-  </div>;
-}
-
 export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNotePermissions }) {
   const chosenTool = props.toolBeforeConnector ?? props.tool;
   const noteResizeTarget = props.notePermissions?.resize?.target;
@@ -2166,14 +2129,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (textLinkPreview && !displayedTextLink) setTextLinkPreview(null);
   }, [textLinkPreview, displayedTextLink]);
   const selectionToolbar = useRef<HTMLDivElement>(null);
-  const commentPinLayer = useRef<HTMLDivElement>(null);
+  const commentPins = useRef<CommentPinsHandle>(null);
   const voteMarkLayer = useRef<HTMLDivElement>(null);
   const worldLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
   const commentPinObstacles = useRef<Box[]>([]);
   const selectionToolbarBounds = useRef<Box | undefined>(undefined);
-  const hasCommentPins = Boolean(props.commentPins?.length);
-  const focusSurface = useCallback(() => surface.current?.focus({ preventScroll: true }), []);
+  const hasCommentPins = Boolean(props.commentPins);
   // Les barres flottent sur le canevas : leurs marges guident la barre de l’objet et le cadrage.
   const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0, leftInset: 0, rightInset: 0 });
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
@@ -3053,63 +3015,49 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function positionCommentPins(camera: Viewport) {
-    const layer = commentPinLayer.current;
-    if (!layer) return;
+    if (!commentPins.current) return;
     const { width, height } = dimensions.current;
-    const hide = Boolean(interaction.current || editing.current || touchGesture.current.navigating || current.current.stickySketchMode);
     const view = sceneView(camera, width, height, 0);
-    const index = objectsById.current;
-    const hitSize = 44;
-    const edge = 8;
-    const occupied = commentPinObstacles.current.slice();
-    if (selectionToolbarBounds.current) occupied.push(selectionToolbarBounds.current);
+    const index = mappedObjects(interaction.current);
+    const area = current.current.navigationFrame ?? activeBoardBounds();
+    const toolbar = selectionToolbarBounds.current;
+    commentPins.current.position({
+      width, height, free: freeArea(), settled: !cameraMotion.current,
+      hidden: Boolean(touchGesture.current.navigating || current.current.stickySketchMode),
+      obstacles: toolbar ? [...commentPinObstacles.current, toolbar] : commentPinObstacles.current,
+      locate: place => {
+        if ('position' in place) return {
+          box: { ...toScreen(place.position, camera), width: 0, height: 0 },
+          visible: contains(view, place.position) && (!area || canvasBoundsContainPoint(area, place.position)),
+        };
+        const object = index.get(place.objectId);
+        if (!object || !canvasObjectNavigable(object, index)) return;
+        const box = commentedBox(object, index, camera);
+        return {
+          box: lineObject(object) ? { x: box.x + box.width / 2, y: box.y + box.height / 2, width: 0, height: 0 } : box,
+          visible: objectIsVisible(object, view, index, camera.zoom), text: object.text,
+        };
+      },
+    });
+  }
 
-    function openSlot(object: BoardObject) {
-      const box = objectBounds(object, index, camera.zoom);
-      const screen = toScreen({ x: box.x, y: box.y + box.height / 2 }, camera);
-      const right = screen.x + box.width * camera.zoom + edge;
-      const left = screen.x - hitSize - edge;
-      const sides = right + hitSize <= width - edge || left < edge ? [right, left] : [left, right];
-      const dockEdge = selectionToolbarSize.current.leftInset;
-      if (dockEdge && right < dockEdge + edge) sides.push(dockEdge + edge);
-      const centerY = screen.y - hitSize / 2;
-      for (const y of [centerY, centerY - hitSize - edge, centerY + hitSize + edge]) {
-        for (const x of sides) {
-          const slot = {
-            x: Math.round(clamp(x, edge, width - hitSize - edge)),
-            y: Math.round(clamp(y, edge, height - hitSize - edge)),
-            width: hitSize,
-            height: hitSize,
-          };
-          if (!occupied.some(obstacle => intersects(slot, obstacle))) return slot;
-        }
-      }
-      return undefined;
-    }
+  function commentedBox(object: BoardObject, index: Map<string, BoardObject>, camera: Viewport) {
+    const { x, y, width, height } = objectBounds(object, index, camera.zoom);
+    return { ...toScreen({ x, y }, camera), width: width * camera.zoom, height: height * camera.zoom };
+  }
 
-    for (const element of layer.children) {
-      if (!(element instanceof HTMLDivElement)) continue;
-      const button = element.firstElementChild;
-      if (!(button instanceof HTMLButtonElement)) continue;
-      const object = index.get(button.dataset.objectId ?? '');
-      const slot = !hide && object && width >= hitSize + 2 * edge && height >= hitSize + 2 * edge
-        && canvasObjectNavigable(object) && objectIsVisible(object, view, index, camera.zoom) ? openSlot(object) : undefined;
-      if (!object || !slot) {
-        if (button === document.activeElement) focusSurface();
-        if (!element.hidden) element.hidden = true;
-        if (button.tabIndex !== -1) button.tabIndex = -1;
-        continue;
-      }
-      occupied.push(slot);
-      const transform = `translate(${slot.x}px, ${slot.y}px)`;
-      if (element.style.transform !== transform) element.style.transform = transform;
-      const label = button.dataset.pinLabel ?? '';
-      const subject = object.text?.trim().replace(/\s+/gu, ' ').slice(0, 60);
-      const description = subject ? `${label} sur « ${subject} »` : label;
-      if (button.getAttribute('aria-label') !== description) button.setAttribute('aria-label', description);
-      if (element.hidden) element.hidden = false;
-      if (button.tabIndex !== 0) button.tabIndex = 0;
-    }
+  /** Objet ou point libre sous une pastille glissée. */
+  function aimComment(pointer: PlacementPointer): CommentAim | undefined {
+    const canvas = surface.current;
+    if (!canvas) return;
+    const [target] = canvas.ownerDocument.elementsFromPoint(pointer.clientX, pointer.clientY)
+      .filter(element => !element.closest('.canvas-comment-pins, .comment-card'));
+    const camera = viewport.current;
+    const point = toWorld(localPoint(pointer, canvas), camera);
+    if (target !== canvas || !pointInCanvas(point)) return;
+    const object = hitTest(point, false, false, true);
+    if (object && canvasObjectNavigable(object)) return { place: { objectId: object.id }, box: commentedBox(object, objectsById.current, camera) };
+    return { place: { position: commentPoint(point) } };
   }
 
   function positionSelectionToolbar(anchor: Box | undefined, parentTop?: number) {
@@ -3749,12 +3697,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useLayoutEffect(() => {
     if (surface.current) surface.current.style.cursor = toolCursor(current.current);
   }, [Boolean(props.voting)]);
-
-  useLayoutEffect(() => {
-    if (!props.commentPins?.length) return;
-    commentPinsNeedPosition.current = true;
-    requestDraw(false);
-  }, [props.commentPins]);
 
   useLayoutEffect(() => {
     const toolbar = selectionToolbar.current;
@@ -4825,6 +4767,28 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     return { ...toScreen(corner, camera), width: size.w * camera.zoom, height: size.h * camera.zoom };
+  }
+
+  function placePaletteComment(pointer: PlacementPointer | undefined, commit: boolean) {
+    const canvas = surface.current;
+    const { onPlaceComment, onToolPanelClose, onInteractionError } = current.current;
+    if (!canvas || !onPlaceComment || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating) return;
+    const { width, height } = dimensions.current;
+    const center = toWorld({ x: width / 2, y: height / 2 }, viewport.current);
+    const aim: CommentAim | undefined = pointer ? aimComment(pointer)
+      : pointInCanvas(center) ? { place: { position: commentPoint(center) } } : undefined;
+    if (commit) {
+      if (aim) {
+        manualNavigation();
+        onPlaceComment(aim.place);
+        onToolPanelClose?.();
+      } else if (!pointer) onInteractionError?.('Posez le commentaire à l’intérieur du canevas.');
+      return;
+    }
+    if (!aim || !pointer) return;
+    const size = 36;
+    const { x, y } = localPoint(pointer, canvas);
+    return { ...pointPinSpot({ x, y }, size), width: size, height: size, target: aim.box };
   }
 
   function placePaletteSticky(choice: StickyChoice, position: PlacementPointer | undefined, commit: boolean) {
@@ -7053,7 +7017,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (!touch.points.size) {
         touch.navigating = false;
         canvas.style.cursor = space.current ? 'grab' : toolCursor(current.current);
-        if (commentPinLayer.current) {
+        if (commentPins.current) {
           commentPinsNeedPosition.current = true;
           requestDraw(false);
         }
@@ -7778,6 +7742,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!active || active.connectorLabel || active.object.id !== id) return undefined;
     stopEditing(false);
     return active.value;
+  }, bounds: id => {
+    const object = objectsById.current.get(id);
+    const box = object && objectBounds(object, objectsById.current);
+    return box && { x: box.x, y: box.y, w: box.width, h: box.height };
   } }));
 
   const activeRichPermission = edit?.rich && props.notePermissions?.richTextWritable?.(edit.object.id);
@@ -8005,7 +7973,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
       {(chosenTool === 'text' || props.toolPanel === 'text') && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink
         && !props.notePlacement && !props.stickySketchMode && paletteControls &&
-        <TextPalette controls={paletteControls} place={placePaletteText} suspended={placementPaletteSuspended} close={leavePlacementPalette}/>}
+        <TextPalette controls={paletteControls} place={placePaletteText} placeComment={props.onPlaceComment && placePaletteComment}
+          suspended={placementPaletteSuspended} close={leavePlacementPalette}/>}
       {(chosenTool === 'sticky' || props.toolPanel === 'sticky') && props.canEdit && (props.keyboardCreation || stickyEpoch) && !props.prototypeLink && !props.notePlacement
         && !props.stickySketchMode && paletteControls &&
         <StickyPalette controls={paletteControls} visitorEpoch={stickyEpoch} roundNotes={roundNotes}
@@ -8025,15 +7994,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         {stickySketchLimit && <span role="status">Le croquis a atteint sa limite.</span>}
       </div>}
       <canvas className="monapp-canvas__object-preview" aria-hidden="true" data-testid="canvas-object-preview" ref={objectPreview} hidden/>
-      {hasCommentPins && <div className="canvas-comment-pins" ref={commentPinLayer}>
-        {props.commentPins?.map(pin => <CommentPinButton key={pin.objectId} pin={pin} focusSurface={focusSurface}
-          read={() => objectsById.current.get(pin.objectId)}
-          open={(source, trigger) => {
-            if (source !== objectsById.current.get(pin.objectId) || !canvasObjectNavigable(source)
-              || !current.current.commentPins?.includes(pin)) return;
-            current.current.onOpenCommentPin?.(pin, source, trigger);
-          }}/>)}
-      </div>}
+      {props.commentPins && <CommentPins ref={commentPins} pins={props.commentPins} card={props.commentCard} focusRequest={props.commentPinFocus}
+        surface={() => surface.current} open={props.onOpenCommentPin} move={props.onMoveCommentPin} aim={aimComment}
+        reposition={() => {
+          commentPinsNeedPosition.current = true;
+          requestDraw(false);
+        }}
+        scroll={distance => {
+          manualNavigation();
+          setCamera({ ...viewport.current, y: viewport.current.y - distance }, 'command');
+        }}/>}
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">
         {[...props.voteMarks].map(([id, count]) => <span key={id} className="canvas-vote-mark" data-testid="canvas-vote-mark" data-object-id={id} hidden>{count}</span>)}

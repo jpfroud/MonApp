@@ -63,13 +63,6 @@
   box-shadow: 0 12px 32px #1f344b38, 0 2px 6px #1f344b24;
 }
 
-.canvas-comment-pins {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-}
-
 .canvas-vote-marks { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
 .canvas-vote-mark {
   position: absolute;
@@ -88,45 +81,6 @@
   font-variant-numeric: tabular-nums;
 }
 .canvas-vote-mark[hidden] { display: none; }
-
-.canvas-comment-pin {
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-}
-
-.canvas-comment-pin[hidden] { display: none; }
-
-.canvas-comment-pin button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: 34px;
-  min-height: 34px;
-  padding-inline: 5px;
-  border: 1px solid #91bbba;
-  border-radius: 12px;
-  background: #edf8f7;
-  color: #155856;
-  box-shadow: 0 2px 6px #20384920;
-  pointer-events: auto;
-  font: 600 .75rem system-ui, sans-serif;
-  cursor: pointer;
-}
-
-.canvas-comment-pin button:hover,
-.canvas-comment-pin button:focus-visible {
-  border-color: #12746c;
-  background: #d3efea;
-}
-
-@media (pointer: coarse) {
-  .canvas-comment-pin button { min-width: 44px; min-height: 44px; }
-}
 
 .monapp-canvas__selection-toolbar {
   position: absolute;
