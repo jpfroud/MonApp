@@ -80,7 +80,8 @@ export function layoutCommentPins(pins: readonly { id: string; box: ScreenBox; o
   for (const { id, box, objectId } of pins) {
     const rank = objectId ? ranks.get(objectId) ?? 0 : 0;
     if (objectId) ranks.set(objectId, rank + 1);
-    const spot = nearest(objectId ? objectPinSpot(box, size, rank) : pointPinSpot(box, size));
+    // Une ligne n’a que son milieu : la pastille y pose sa pointe, comme sur un point libre.
+    const spot = nearest(objectId && box.width + box.height > 0 ? objectPinSpot(box, size, rank) : pointPinSpot(box, size));
     placed.push(spot);
     spots.set(id, spot);
   }

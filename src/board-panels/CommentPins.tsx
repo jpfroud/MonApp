@@ -81,10 +81,11 @@ export default function CommentPins({ ref, pins, card, focusRequest, surface, op
     }));
     const dragged = drag.current;
     const options = { width: scene.width, height: scene.height, size, spacing: size === 44 ? 44 : 24, obstacles: scene.obstacles };
-    const spots = layoutCommentPins(scene.hidden ? [] : pins.flatMap(({ id, place }) => {
+    const shown = scene.hidden ? [] : pins.flatMap(({ id, place }) => {
       const found = located.get(id);
       return found?.visible && id !== dragged?.id ? [{ id, box: found.box, ...('objectId' in place && { objectId: place.objectId }) }] : [];
-    }), options);
+    });
+    const spots = layoutCommentPins(shown, options);
     if (dragged) {
       const area = root.getBoundingClientRect();
       dragged.aim = aim(dragged.pointer);
@@ -133,7 +134,9 @@ export default function CommentPins({ ref, pins, card, focusRequest, surface, op
       cardElement.style.removeProperty('transform');
       if (spot && scene.settled && !dragged && revealed.current !== card.id) {
         revealed.current = card.id;
-        const covered = spot.y + size + edge - (cardElement.getBoundingClientRect().top - root.getBoundingClientRect().top);
+        // Sa vraie attache, sans les barres : une fois la vue défilée, elles ne l’écartent plus.
+        const { y } = layoutCommentPins(shown, { ...options, height: Infinity, obstacles: [] }).get(card.id) ?? spot;
+        const covered = y + size + edge - (cardElement.getBoundingClientRect().top - root.getBoundingClientRect().top);
         if (covered > 0) scroll(covered);
       }
     } else {

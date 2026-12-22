@@ -3736,8 +3736,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         selectionToolbarSize.current = { width, height, topInset, bottomInset, leftInset, rightInset };
       }
       if (hasCommentPins) {
+        // Sous la barre du bas se rangent les outils d’un petit écran.
         commentPinObstacles.current = [topBounds, rightBounds, bottomBounds, sideBounds].flatMap(box => box?.width && box.height
-          ? [{ x: box.left - canvasBounds.left, y: box.top - canvasBounds.top, width: box.width, height: box.height }]
+          ? [{ x: box.left - canvasBounds.left, y: box.top - canvasBounds.top, width: box.width, height: box === bottomBounds ? bottomInset : box.height }]
           : []);
         commentPinsNeedPosition.current = true;
       }

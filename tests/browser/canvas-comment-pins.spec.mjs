@@ -4,13 +4,12 @@ import { chooseContextCommand, grantByApi, openBoardHistory, registerByApi, setC
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const panel = page => page.getByRole('complementary', { name: 'Commentaires', exact: true });
+const card = page => page.getByRole('dialog', { name: /^Fil de /u });
 const pins = page => page.getByTestId('canvas-comment-pin');
 const pin = (page, object) => pins(page).and(page.locator(`[data-object-id="${object.id}"]`));
-const message = (page, text) => panel(page).locator('.comment-message').filter({ hasText: text });
-
-function pinName(count) {
-  return new RegExp(`^Ouvrir ${count} fil${count === 1 ? '' : 's'} de commentaires(?: sur «[^»]+»)?$`);
-}
+const threadPin = (page, thread) => pins(page).and(page.locator(`[data-comment-id="${thread.id}"]`));
+const message = (scope, text) => scope.locator('.comment-message').filter({ hasText: text });
+const pinName = (author, count, object) => `Ouvrir le fil de ${author} : ${count} message${count === 1 ? '' : 's'}, sur « ${object.text} »`;
 
 async function fixture(page) {
   const first = { id: randomUUID(), type: 'sticky', text: 'Préparer l’accueil', x: -210, y: -108, w: 168, h: 126, fill: '#f9e1a9' };
@@ -82,9 +81,9 @@ function paintedBounds(canvas, fill) {
   }, color);
 }
 
-function rightEdgeOffset(marker, painted) {
-  return { x: marker.x - painted.x - painted.width,
-    y: marker.y + marker.height / 2 - painted.y - painted.height / 2 };
+/** Écart entre la pastille et le coin en haut à droite de son objet. */
+function cornerOffset(marker, painted) {
+  return { x: marker.x - painted.x - painted.width, y: marker.y - painted.y };
 }
 
 test('un lecteur ouvre les fils au clavier et retrouve le focus après une résolution en direct', async ({ page, browser, baseURL }, testInfo) => {
@@ -99,14 +98,19 @@ test('un lecteur ouvre les fils au clavier et retrouve le focus après une réso
     await postComment(page, path, 'Rappel général pour les participants.');
     const canvas = await open(reader, board);
     const firstThread = await postComment(page, path, 'Qui prépare les documents ?', first);
-    const reply = await postComment(page, path, 'Je peux préparer les documents.', first, firstThread);
+    const reply = await postComment(page, path, 'Je peux préparer les documents.', undefined, firstThread);
     const secondThread = await postComment(page, path, 'Quel matériel faut-il apporter ?', first);
-    const trigger = pin(reader, first);
+    const trigger = threadPin(reader, firstThread);
+    const secondTrigger = threadPin(reader, secondThread);
     await expect(trigger).toBeVisible();
     await expect(trigger).toHaveRole('button');
-    await expect(trigger).toHaveAccessibleName(pinName(2));
+    await expect(trigger).toHaveAccessibleName(pinName('Camille Atelier', 2, first));
+    await expect(secondTrigger).toHaveAccessibleName(pinName('Camille Atelier', 1, first));
     await expect(pin(reader, second)).toHaveCount(0);
-    await expect(pins(reader).filter({ visible: true })).toHaveCount(1);
+    await expect(pins(reader).filter({ visible: true })).toHaveCount(2);
+    // Deux fils sur un même objet se tiennent l’un sous l’autre.
+    const [upper, lower] = await Promise.all([trigger.boundingBox(), secondTrigger.boundingBox()]);
+    expect(lower.y).toBeGreaterThanOrEqual(upper.y + upper.height);
 
     await canvas.focus();
     for (let step = 0; step < 12 && !await trigger.evaluate(element => element === document.activeElement); step++) {
@@ -117,35 +121,44 @@ test('un lecteur ouvre les fils au clavier et retrouve le focus après une réso
       await reader.screenshot({ path: testInfo.outputPath('fils-sur-le-canevas.png') });
     }
     await reader.keyboard.press('Enter');
-    const firstMessage = message(reader, firstThread.text);
-    await expect(firstMessage).toBeFocused();
-    await expect(panel(reader).getByRole('textbox', { name: 'Commentaire', exact: true })).toHaveCount(0);
-    await expect(button(panel(reader), 'Résoudre')).toHaveCount(0);
-    await expect(button(panel(reader), 'Répondre')).toHaveCount(0);
-
-    await resolveComment(page, path, firstThread, true);
-    await expect(trigger).toHaveAccessibleName(pinName(1));
-    await expect(firstMessage).toBeFocused();
-    await reader.keyboard.press('Escape');
+    await expect(card(reader)).toBeFocused();
+    await expect(card(reader)).toHaveAccessibleName(`Fil de Camille Atelier sur « ${first.text} »`);
+    await expect(message(card(reader), firstThread.text)).toBeVisible();
+    await expect(message(card(reader), reply.text)).toBeVisible();
+    await expect(message(card(reader), secondThread.text)).toHaveCount(0);
     await expect(panel(reader)).toHaveCount(0);
+    await expect(card(reader).getByRole('textbox')).toHaveCount(0);
+    await expect(button(card(reader), 'Résoudre le fil')).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+    await expect(card(reader)).toHaveCount(0);
     await expect(trigger).toBeFocused();
 
-    await reader.keyboard.press('Space');
-    const secondMessage = message(reader, secondThread.text);
-    await expect(secondMessage).toBeFocused();
-    await resolveComment(page, path, secondThread, true);
+    // La lecture n’est pas coupée par une résolution venue d’ailleurs ; sans pastille, le clavier rejoint le canevas.
+    await reader.keyboard.press('Enter');
+    await resolveComment(page, path, firstThread, true);
     await expect(trigger).toHaveCount(0);
-    await expect(secondMessage).toBeFocused();
-    await button(panel(reader), 'Fermer le volet').click();
+    await expect(card(reader).getByText('Résolu', { exact: true })).toBeVisible();
+    await expect(card(reader)).toBeFocused();
+    await expect(secondTrigger).toBeVisible();
+    await reader.keyboard.press('Escape');
+    await expect(card(reader)).toHaveCount(0);
+    await expect(canvas).toBeFocused();
+
+    await secondTrigger.press('Space');
+    await expect(message(card(reader), secondThread.text)).toBeVisible();
+    await resolveComment(page, path, secondThread, true);
+    await expect(pins(reader)).toHaveCount(0);
+    await button(card(reader), 'Fermer').click();
     await expect(canvas).toBeFocused();
 
     const reopened = await resolveComment(page, path, firstThread, false);
-    await expect(trigger).toHaveAccessibleName(pinName(1));
+    await expect(trigger).toHaveAccessibleName(pinName('Camille Atelier', 2, first));
     const deletion = await page.request.delete(`${path}/comments/${reopened.id}?expectedVersion=${reopened.version}`);
     expect(deletion.ok()).toBe(true);
+    await expect(trigger).toHaveAccessibleName(pinName('Camille Atelier', 1, first));
     await trigger.click();
-    await expect(message(reader, 'Commentaire supprimé')).toBeFocused();
-    await expect(message(reader, reply.text)).toBeVisible();
+    await expect(message(card(reader), 'Commentaire supprimé')).toBeVisible();
+    await expect(message(card(reader), reply.text)).toBeVisible();
   } finally { await context.close(); }
 });
 
@@ -165,10 +178,11 @@ test('une pastille suit le post-it après un déplacement distant et reste ancr�
       const marker = await trigger.boundingBox();
       const painted = await paintedBounds(canvas, first.fill);
       if (!marker || !painted) return null;
-      const offset = rightEdgeOffset(marker, painted);
+      const offset = cornerOffset(marker, painted);
       initial = { marker, painted, offset };
-      return { right: offset.x > 0 && offset.x < marker.width, centered: Math.abs(offset.y) <= 1 };
-    }).toEqual({ right: true, centered: true });
+      // La pastille mord sur le bord droit, sous le coin.
+      return { overlaps: offset.x < 0 && offset.x > -marker.width / 2, below: offset.y > 0 && offset.y + marker.height < painted.height };
+    }).toEqual({ overlaps: true, below: true });
     const { marker: before, painted: paintedBefore, offset } = initial;
 
     const from = await noteCenter(ownerCanvas, first);
@@ -192,8 +206,8 @@ test('une pastille suit le post-it après un déplacement distant et reste ancr�
       const painted = await paintedBounds(canvas, first.fill);
       const marker = await trigger.boundingBox();
       if (!painted || !marker) return Infinity;
-      const zoomedOffset = rightEdgeOffset(marker, painted);
-      return Math.max(Math.abs(painted.width - paintedAfter.width * 1.5),
+      const zoomedOffset = cornerOffset(marker, painted);
+      return Math.max(Math.abs(painted.width - paintedAfter.width * 1.5), Math.abs(marker.width - before.width),
         Math.abs(zoomedOffset.x - offset.x), Math.abs(zoomedOffset.y - offset.y));
     }).toBeLessThanOrEqual(1.5);
 
@@ -285,7 +299,9 @@ test('à 390 px, la pastille reste accessible à côté de la commande Tout affi
   const before = await paintedBounds(canvas, first.fill);
   expect(searchBox && before).toBeTruthy();
   const target = { x: searchBox.x + searchBox.width / 2, y: searchBox.y + searchBox.height / 2 };
-  const defaultAnchor = painted => ({ x: painted.x + painted.width + 30, y: painted.y + painted.height / 2 });
+  const mark = await trigger.boundingBox();
+  const offset = cornerOffset(mark, before);
+  const defaultAnchor = painted => ({ x: painted.x + painted.width + offset.x + mark.width / 2, y: painted.y + offset.y + mark.height / 2 });
   const initial = defaultAnchor(before);
 
   await canvas.hover();
@@ -306,38 +322,53 @@ test('à 390 px, la pastille reste accessible à côté de la commande Tout affi
     await page.screenshot({ path: testInfo.outputPath('fils-et-recherche-390.png') });
   }
   await trigger.click();
-  await expect(message(page, comment.text)).toBeFocused();
+  await expect(message(card(page), comment.text)).toBeVisible();
+  // Sur un petit écran, la carte tient en bas et laisse sa pastille à découvert.
+  await expect.poll(async () => {
+    const [sheet, opened] = await Promise.all([card(page).boundingBox(), trigger.boundingBox()]);
+    return { covered: opened.y + opened.height > sheet.y, bottom: sheet.y + sheet.height <= 844 && sheet.y + sheet.height > 844 - 24 };
+  }).toEqual({ covered: false, bottom: true });
 });
 
-test('consulter le fil d’un autre objet préserve la cible du brouillon', async ({ page }) => {
+test('consulter un autre fil garde le brouillon pour le prochain commentaire', async ({ page }) => {
   await registerByApi(page, 'Camille Commentaires');
   const { board, path, first, second } = await fixture(page);
   const thread = await postComment(page, path, 'L’ordre des essais est-il définitif ?', second);
   const canvas = await open(page, board);
   const point = await noteCenter(canvas, first);
-  await page.mouse.click(point.x, point.y, { button: 'right' });
-  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Commentaire');
-  const compose = panel(page).getByRole('textbox', { name: 'Commentaire', exact: true });
-  await expect(compose).toBeFocused();
+  const bubble = page.getByRole('dialog', { name: `Nouveau commentaire sur « ${first.text} »`, exact: true });
+  const compose = bubble.getByRole('textbox', { name: 'Commentaire', exact: true });
+  const comment = async () => {
+    await page.mouse.click(point.x, point.y, { button: 'right' });
+    await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Ajouter un commentaire');
+    await expect(compose).toBeFocused();
+  };
+  await comment();
   const draft = 'Les documents d’accueil sont prêts.';
   await compose.fill(draft);
   const zoom = page.getByRole('button', { name: /^Niveau de zoom/ });
   await expect(zoom).toHaveText('100%');
   await pin(page, second).click();
-  await expect(message(page, thread.text)).toBeFocused();
-  await expect(compose).toHaveValue(draft);
+  await expect(message(card(page), thread.text)).toBeVisible();
+  await expect(bubble).toHaveCount(0);
+  await expect(page.getByText('Brouillon gardé : il revient au prochain commentaire.', { exact: true })).toBeVisible();
   await expect(zoom).toHaveText('100%');
+  await comment();
+  await expect(compose).toHaveValue(draft);
 
   const posted = page.waitForResponse(response => new URL(response.url()).pathname === `${path}/comments`
     && response.request().method() === 'POST');
-  await button(panel(page), 'Publier').click();
+  await button(bubble, 'Envoyer').click();
   const response = await posted;
   expect(response.status()).toBe(201);
   expect((await response.json()).comment).toMatchObject({ objectId: first.id, text: draft });
-  await expect(pin(page, first)).toHaveAccessibleName(pinName(1));
+  await expect(pin(page, first)).toHaveAccessibleName(pinName('Camille Commentaires', 1, first));
+  await expect(pin(page, first)).toBeFocused();
+  await button(page, 'Commentaires').click();
+  await expect(message(panel(page), thread.text)).toBeVisible();
   await panel(page).getByRole('checkbox', { name: 'Objet sélectionné uniquement', exact: true }).check();
-  await expect(message(page, draft)).toBeVisible();
-  await expect(message(page, thread.text)).toHaveCount(0);
+  await expect(message(panel(page), draft)).toBeVisible();
+  await expect(message(panel(page), thread.text)).toHaveCount(0);
 });
 
 test('l’aperçu d’une version conserve un canevas sans pastille du tableau courant', async ({ page }) => {
