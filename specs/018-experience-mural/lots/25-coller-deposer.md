@@ -17,7 +17,7 @@
 ## À livrer
 
 1. **Adresse collée ou lâchée seule → carte** : icône de lien, nom du site, adresse raccourcie, bouton « Ouvrir ». La personne peut remplacer le titre. Une adresse Canevif montre le nom du tableau si on y a accès. Au clic droit : « Convertir en texte ». Aucune page extérieure n’est lue ni affichée.
-2. **Le premier objet d’un tableau vide reste où on le pose**, image, forme ou texte : la vue ne saute plus.
+2. **La première image d’un tableau vide reste où on la lâche** ou la colle : la vue ne saute plus. Une forme glissée depuis le panneau tombe déjà juste.
 3. **Copier vers un autre logiciel** donne du texte lisible : une ligne par objet, les cellules d’un tableau séparées par des tabulations. Recoller dans Canevif, dans un autre onglet ou un autre navigateur, rend les objets complets. « Copier le texte » existe aussi pour un tableau, une zone et une carte.
 4. **GIF animé** : il bouge sur le tableau. Bouton pause sur l’objet, et image fixe quand le système demande moins d’animations. Exports et aperçus : première image.
 5. **SVG** : fichier ou code collé, posé en image nette jusqu’à 400 %. ICO accepté. HEIC accepté si le navigateur le lit ; sinon, un message propose de l’enregistrer en JPEG.
@@ -37,7 +37,7 @@ Chacun de ces points ferait entrer un site extérieur dans le tableau. Politique
 ## Où dans le code
 
 - Collage : `pasteBoardContent` (`src/App.tsx`, 11 113), avant `prepareExternalBoardPaste`. La carte est une forme avec `linkUrl`, champ existant.
-- Vue qui saute : `initialViewEstablished` (`src/Canvas.tsx`, 3 511) recadre au premier objet, sauf pour un post-it en saisie.
+- Vue qui saute : `initialViewEstablished` (`src/Canvas.tsx`, 3 511) recadre au premier objet. La pose d’une forme l’évite déjà (4 748 et 6 613) ; le dépôt et le collage d’une image, non.
 - Presse-papiers : `writeSelectionPayload` (`src/clipboard.ts`, 145) met le code interne dans `text/plain`. Y mettre `selectionPlainText` (84) ; garder le code dans un format interne et, caché, dans `text/html`, car certains navigateurs perdent le premier. Lire encore l’ancien format.
 - Fichiers : `onLocalFileDragOver` et `onLocalFileDrop` (`src/Canvas.tsx`, 4 198 et 4 213), `supportedTypes` (`src/board-files.ts`, 3), `accept` (`src/App.tsx`, 16 893). Tout est converti en WebP. Le serveur accepte déjà le GIF, 750 000 caractères au plus (`server/validation.mjs`, 1 147).
 - SVG : le dessiner par une balise image, qui ne lance aucun script et ne charge rien, puis enregistrer l’image obtenue. Ne jamais placer le code dans la page.
