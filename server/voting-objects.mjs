@@ -6,8 +6,6 @@ import { parseTableText } from './table-text.mjs';
 export const votesPerPersonLimit = 20;
 export const votingSelectionLimit = 200;
 export const votingNameLimit = 80;
-/** En dessous, un total désignerait un choix : une personne seule, ou une autre par soustraction de son propre vote. */
-export const votersToReveal = 3;
 /** Familles proposées au réglage, dans l’ordre d’affichage. Les lignes et les cartes mentales suivent leurs objets. */
 export const votableKinds = ['sticky', 'text', 'shape', 'image', 'card', 'table', 'frame', 'other'];
 

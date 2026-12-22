@@ -31,7 +31,8 @@ async function fixture(t) {
       sockets.push({ live });
       await live.open;
       const { draftScope } = await live.next(({ type }) => type === 'snapshot');
-      return { live, frames, create: object => live.send({ type: 'op', draftScope, op: { id: randomUUID(), kind: 'create', object } }) };
+      const write = op => live.send({ type: 'op', draftScope, op: { id: randomUUID(), ...op } });
+      return { live, frames, draftScope, write, create: object => write({ kind: 'create', object }) };
     },
   };
 }
@@ -54,6 +55,10 @@ test('the style envelope is invisible, compact, impossible to type and safe to m
   assert.deepEqual(unpackPrivateNote(packPrivateNote('', plain)), { text: '', style: plain });
   assert.equal(privateNoteText(packPrivateNote('Collé', style)).includes('\u{e0001}'), false);
   assert.equal(unpackPrivateNote('\u{e0001}tronqué').text, '\u{e0001}tronqué');
+  // Un marqueur caché entre deux moitiés de caractère se reforme après le filtre : il reste du texte, jamais un style.
+  const forged = privateNoteText(`\udb40\u{e0001}\udc01${'\u{e0021}'.repeat(9)}Faux`);
+  assert.ok(forged.startsWith('\u{e0001}'));
+  assert.deepEqual(unpackPrivateNote(packPrivateNote(forged, plain)), { text: forged, style: plain });
   for (const wrong of [null, {}, { ...plain, color: 'red' }, { ...plain, w: 5 }, { ...plain, h: 9000 }, { ...plain, round: 1 }]) {
     assert.throws(() => privateNoteStyleInput(wrong));
   }
@@ -164,4 +169,62 @@ test('a revealed note joins the free area around it and never blocks the reveal'
   const { objects } = (await f.send(f.viewer, f.path)).data;
   const parent = text => objects.find(object => object.text === text).frameParentId;
   assert.deepEqual([parent('dedans'), parent('bord'), parent('verrou')], ['grande', undefined, undefined]);
+});
+
+test('the server refuses a shared sticky during the round, from a page that does not know about it', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const sticky = (id, text) => ({ id, type: 'sticky', text, x: 0, y: 0, w: 160, h: 160, color: '#fff1a5' });
+  const other = await f.listen(f.editor);
+  const { live, draftScope, create, write } = await f.listen(f.author);
+  const applied = (kind, id) => live.next(({ type, op }) => type === 'op' && op.kind === kind && (op.object?.id ?? op.objectId) === id);
+  create(sticky('avant', 'Déjà commun'));
+  await applied('create', 'avant');
+  write({ kind: 'delete', objectId: 'avant' });
+  await applied('delete', 'avant');
+  const { round } = (await f.round(f.owner, start())).data;
+  const { revision } = (await f.send(f.editor, f.path)).data;
+
+  create(sticky('public', secret));
+  assert.equal((await live.next(({ type }) => type === 'error')).code, 'sticky_private_workshop');
+  live.send({ type: 'op-batch-create', id: randomUUID(), draftScope, operations: ['lot-1', 'lot-2'].map(id => ({ id: randomUUID(), kind: 'create', object: sticky(id, secret) })) });
+  assert.equal((await live.next(({ type }) => type === 'batch-error')).code, 'sticky_private_workshop');
+  assert.equal((await f.send(f.editor, f.path)).data.revision, revision);
+  assert.ok(!JSON.stringify((await f.send(f.editor, `${f.path}/history`)).data).includes(secret));
+
+  // Annuler une suppression rétablit un objet que tous connaissaient.
+  create(sticky('avant', 'Déjà commun'));
+  await applied('create', 'avant');
+  await other.live.next(({ type, op, revision: at }) => type === 'op' && op.object?.id === 'avant' && at > revision);
+  assert.ok(other.frames.every(frame => !frame.includes(secret)));
+  assert.equal((await f.round(f.owner, { action: 'close', roundId: round.id })).status, 200);
+  create(sticky('ensuite', 'De nouveau commun'));
+  await applied('create', 'ensuite');
+});
+
+test('an anonymous reveal follows the place of the notes, never the order in which they were written', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const { round } = (await f.round(f.owner, start())).data;
+  for (const [user, text, x] of [[f.author, 'A1', 900], [f.editor, 'B1', 100], [f.author, 'A2', 500]]) {
+    assert.equal((await f.round(user, { ...save(round.id, text, text, { style: plain }), x, y: 0 })).status, 200);
+  }
+  assert.equal((await f.round(f.owner, { action: 'close', roundId: round.id })).status, 200);
+  assert.deepEqual((await f.send(f.viewer, f.path)).data.objects.map(({ text }) => text), ['B1', 'A2', 'A1']);
+});
+
+test('a pause keeps the spaces being typed, and only the notes present count towards the limit', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const { round } = (await f.round(f.owner, start({ allowSelfReveal: true }))).data;
+  const typed = await f.round(f.author, save(round.id, 'n0', 'Bonjour \n', { style: plain }));
+  assert.equal(typed.data.notes[0].text, 'Bonjour \n');
+  const add = id => f.round(f.author, save(round.id, id, id, { style: plain }));
+  for (let index = 1; index < 20; index++) assert.equal((await add(`n${index}`)).status, 200);
+  const refused = await add('n20');
+  assert.deepEqual([refused.status, refused.data.code], [409, 'private_workshop_limit']);
+  assert.equal((await f.round(f.author, { action: 'delete-note', roundId: round.id, noteId: 'n3' })).status, 200);
+  assert.equal((await add('n20')).status, 200);
+  const again = await add('n3');
+  assert.deepEqual([again.status, again.data.code], [409, 'private_note_closed'], 'un identifiant retiré ne ressert pas');
+  assert.equal((await f.round(f.author, { action: 'reveal-own', roundId: round.id })).status, 200);
+  assert.ok((await f.send(f.viewer, f.path)).data.objects.some(({ text }) => text === 'Bonjour'));
+  assert.equal((await add('n21')).status, 200, 'une note révélée libère une place');
 });

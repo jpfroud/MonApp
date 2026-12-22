@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
 import { registerByApi } from './support.mjs';
@@ -12,6 +13,7 @@ const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const bar = page => page.getByRole('region', { name: 'Vote en cours', exact: true });
 const mark = (page, object) => page.locator(`[data-testid="canvas-vote-mark"][data-object-id="${object.id}"]`);
+const warning = 'À un ou deux votants, le résultat peut révéler le choix de chacun.';
 
 test.use({ trace: 'off', screenshot: 'off' });
 
@@ -101,7 +103,7 @@ async function openVote(browser, size, cleanup, extra = []) {
     await owner.getByRole('menuitem', { name: 'Lancer un vote', exact: true }).click();
     return owner.getByRole('dialog', { name: 'Lancer un vote', exact: true });
   }
-  return { owner, member, visitor, sent, objects, press, openSetup, path, account };
+  return { owner, member, visitor, sent, objects, press, openSetup, path, account, databasePath: database.path };
 }
 
 for (const size of Object.keys(sizes)) {
@@ -115,11 +117,15 @@ for (const size of Object.keys(sizes)) {
       const setup = await openSetup();
       await setup.getByLabel('Nom du vote').fill('Que livrer d’abord ?');
       await button(setup, 'Un vote de moins').click();
+      await expect(setup).toContainText(warning);
       await button(setup, 'Lancer le vote').click();
       await expect(bar(owner)).toContainText('2 votes restants');
 
+      // Chacun est prévenu avant de voter, visiteur compris.
       for (const view of [member, visitor]) {
         await expect(bar(view)).toContainText('2 votes par personne');
+        await expect(bar(view)).toContainText(warning);
+        await expect(button(bar(view), 'Participer')).toHaveAccessibleDescription(`Vote anonyme. ${warning}`);
         await expect(button(bar(view), 'Terminer')).toHaveCount(0);
       }
       for (const view of [member, visitor]) await button(bar(view), 'Participer').click();
@@ -161,13 +167,17 @@ for (const size of Object.keys(sizes)) {
       await button(bar(owner), 'Terminer').click();
       const closing = owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true });
       await expect(closing).toContainText('2 votants jusqu’ici');
-      await expect(closing).toContainText('à partir de 3 votants');
+      await expect(closing).toContainText(warning);
       await button(closing, 'Continuer').click();
+      for (const view of [owner, member, visitor]) await expect(bar(view)).toContainText(warning);
       await press(owner, home);
-      await expect(bar(owner)).toContainText('3 votants');
+      for (const view of [owner, member, visitor]) {
+        await expect(bar(view)).toContainText('3 votants');
+        await expect(bar(view)).not.toContainText(warning);
+      }
       await button(bar(owner), 'Terminer').click();
       await expect(closing).toContainText('3 votants jusqu’ici');
-      await expect(closing).not.toContainText('à partir de');
+      await expect(closing).not.toContainText(warning);
       await button(closing, 'Terminer').click();
       const results = owner.getByRole('dialog', { name: 'Résultats des votes', exact: true });
       const rows = results.getByRole('row');
@@ -175,7 +185,7 @@ for (const size of Object.keys(sizes)) {
       await expect(rows.nth(1)).toContainText(home.text);
       await expect(rows.nth(1).getByRole('cell').nth(2)).toHaveText('3');
       await expect(rows.nth(1).getByRole('cell').nth(3)).toHaveText('3');
-      for (const secret of ['Mina', 'Nour']) await expect(results).not.toContainText(secret);
+      for (const secret of ['Mina', 'Nour', warning]) await expect(results).not.toContainText(secret);
       const downloading = owner.waitForEvent('download');
       await button(results, 'Exporter en CSV').click();
       const csv = await readFile(await (await downloading).path(), 'utf8');
@@ -196,12 +206,12 @@ for (const size of Object.keys(sizes)) {
   });
 }
 
-test('a vote limited to a selection is replayed, hides the choice of a single voter and disappears once deleted', async ({ browser }) => {
+test('a vote limited to a selection is replayed, shows the totals of a single voter after a warning and disappears once deleted', async ({ browser }) => {
   test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
   test.setTimeout(90_000);
   const cleanup = [];
   try {
-    const { owner, member, objects, press, openSetup, path, account } = await openVote(browser, '1440', cleanup);
+    const { owner, member, visitor, objects, press, openSetup, path, account, databasePath } = await openVote(browser, '1440', cleanup);
     const [home, offline, pdf] = objects;
     await press(owner, home);
     await owner.keyboard.down('Shift');
@@ -227,16 +237,110 @@ test('a vote limited to a selection is replayed, hides the choice of a single vo
     await expect(bar(owner)).toContainText('1 votant');
     await button(bar(owner), 'Terminer').click();
     const closing = owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true });
-    await expect(closing).toContainText('Le classement s’affiche à partir de 3 votants');
+    await expect(closing).toContainText('1 votant jusqu’ici');
+    await expect(closing).toContainText(warning);
     await button(closing, 'Terminer').click();
     const results = owner.getByRole('dialog', { name: 'Résultats des votes', exact: true });
-    await expect(results).toContainText('Moins de 3 personnes ont voté.');
+    await expect(results).toContainText('1 vote · 1 votant · 3 par personne');
+    await expect(results).toContainText(warning);
+    await expect(results.getByRole('row')).toHaveCount(2);
+    await expect(results.getByRole('row').nth(1)).toContainText(offline.text);
+    await expect(results).not.toContainText('Mina');
+    const downloading = owner.waitForEvent('download');
+    await button(results, 'Exporter en CSV').click();
+    expect(await readFile(await (await downloading).path(), 'utf8'))
+      .toBe(`\uFEFF"Rang","Votes","Votants","Texte","Type"\r\n"1","1","1","${offline.text}","Post-it"\r\n`);
+    await button(results, 'Afficher sur le tableau').click();
+    await expect(mark(owner, offline)).toHaveText('1');
+    const shown = owner.getByRole('region', { name: 'Résultat du vote', exact: true });
+    await expect(shown).toContainText('Vote terminé · 1 votant');
+    await expect(mark(visitor, offline)).toHaveText('1');
+
+    // Un vote clos quand les petits totaux n’étaient pas gardés le dit toujours.
+    const { sessions: [{ id }] } = await (await owner.request.get(`${path}/voting/history`, { headers: account })).json();
+    const database = new DatabaseSync(databasePath);
+    try {
+      database.prepare('UPDATE board_activities SET results = ? WHERE id = ?').run(JSON.stringify({ responseCount: 1, withheld: true, entries: [] }), id);
+    } finally { database.close(); }
+    await button(shown, 'Résultats').click();
+    await expect(results).toContainText('Moins de 3 personnes ont voté. Le classement révélerait leur choix : il n’a pas été conservé.');
     await expect(results.getByRole('row')).toHaveCount(0);
-    await expect(results).not.toContainText(offline.text);
+    await expect(button(results, 'Exporter en CSV')).toHaveCount(0);
     await button(results, 'Supprimer ce vote').click();
     await button(results, 'Supprimer ce vote').click();
     await expect(results).toContainText('Aucun vote terminé');
     expect((await (await owner.request.get(`${path}/voting/history`, { headers: account })).json()).sessions).toEqual([]);
+  } finally { for (const step of cleanup.reverse()) await step(); }
+});
+
+test('the launcher votes as soon as the bar shows, even when a reading answers before the launch', async ({ browser }) => {
+  test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
+  test.setTimeout(90_000);
+  const cleanup = [];
+  try {
+    const { owner, member, objects, press, openSetup, path, account } = await openVote(browser, '1440', cleanup);
+    const [home, offline, pdf] = objects;
+    const setup = await openSetup();
+
+    // Une lecture part avant le lancement et répond après lui ; la réponse du lancement n’arrive qu’une fois les votes partis.
+    const [reading, launched, voted, resumed] = Array.from({ length: 4 }, () => Promise.withResolvers());
+    cleanup.push(() => { for (const { resolve } of [launched, voted, resumed]) resolve(); });
+    let phase = 'before';
+    const reorder = async route => {
+      const request = route.request();
+      if (request.method() === 'GET') {
+        if (phase === 'before') {
+          phase = 'reading';
+          reading.resolve();
+          await launched.promise;
+        } else if (phase === 'answered') await resumed.promise;
+        return route.continue();
+      }
+      if (request.postDataJSON().action !== 'start') return route.continue();
+      const response = await route.fetch();
+      launched.resolve();
+      await voted.promise;
+      phase = 'answered';
+      return route.fulfill({ response });
+    };
+    await owner.route('**/voting', reorder);
+    await reading.promise;
+    await button(setup, 'Lancer le vote').click();
+    await expect(bar(owner)).toContainText('3 votes restants');
+    for (const object of [home, offline, pdf]) await press(owner, object);
+    for (const object of [home, offline, pdf]) await expect(mark(owner, object)).toHaveText('1');
+    await expect(bar(owner)).toContainText('Tous vos votes sont placés · 1 votant');
+
+    // La réponse tardive ferme le réglage sans effacer ces votes, et le bulletin reste modifiable.
+    voted.resolve();
+    await expect(setup).toHaveCount(0);
+    for (const object of [home, offline, pdf]) await expect(mark(owner, object)).toHaveText('1');
+    await owner.keyboard.down('Shift');
+    await press(owner, pdf);
+    await owner.keyboard.up('Shift');
+    await expect(mark(owner, pdf)).toHaveCount(0);
+    resumed.resolve();
+    await expect(bar(owner)).toContainText('1 vote restant');
+    await expect(bar(owner).getByRole('alert')).toHaveCount(0);
+    const read = async () => (await (await owner.request.get(`${path}/voting`, { headers: account })).json()).active;
+    await expect.poll(async () => (await read()).mine.votes).toEqual([home.id, offline.id].sort());
+    await owner.unroute('**/voting', reorder);
+
+    // Un lancement resté sans réponse n’engage pas la personne : le vote trouvé ensuite lui est proposé.
+    expect((await owner.request.post(`${path}/voting`, { headers: account, data: { action: 'close', id: (await read()).id } })).status()).toBe(200);
+    await button(owner, 'Voir les résultats').click();
+    await button(owner.getByRole('dialog', { name: 'Résultats des votes', exact: true }), 'Fermer').click();
+    const again = await openSetup();
+    const loseAnswer = async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      await route.fetch();
+      return route.abort();
+    };
+    await owner.route('**/voting', loseAnswer);
+    await button(again, 'Lancer le vote').click();
+    await expect(button(bar(member), 'Participer')).toBeVisible();
+    await expect(button(bar(owner), 'Participer')).toBeVisible();
+    await owner.unroute('**/voting', loseAnswer);
   } finally { for (const step of cleanup.reverse()) await step(); }
 });
 
@@ -278,16 +382,19 @@ test('a locked area under a text receives votes, an interrupted vote leaves late
 
     // Une réponse perdue après l’enregistrement ne compte pas deux fois et ne perd pas le vote.
     let lost = 0;
+    let cut = 0;
     const loseAnswer = async route => {
       if (route.request().method() !== 'POST' || lost > 0) return route.continue();
       lost += 1;
       await route.fetch();
       await route.abort();
+      cut += 1;
     };
     await member.route('**/voting', loseAnswer);
     await press(member, area);
     await expect(bar(member)).toContainText('Tous vos votes sont placés');
-    await expect.poll(() => lost).toBe(1);
+    // La coupure elle-même, pas seulement son début : sinon le rechargement la rencontre.
+    await expect.poll(() => cut).toBe(1);
     await expect(bar(member).getByRole('alert')).toHaveCount(0, { timeout: 20_000 });
     await member.unroute('**/voting', loseAnswer);
     await member.reload();

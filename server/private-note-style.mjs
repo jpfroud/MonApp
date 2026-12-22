@@ -33,13 +33,13 @@ export function privateNoteStyleInput(input) {
   return { w: side(w), h: side(h), color: color.toLowerCase(), round };
 }
 
-/** Un texte saisi ne peut pas imiter l’enveloppe. */
-export const privateNoteText = text => text.replace(markers, '').trim();
+/** Un texte saisi ne peut pas imiter l’enveloppe. Ses espaces restent : la saisie continue pendant l’enregistrement. */
+export const privateNoteText = text => text.replace(markers, '');
 
 export function packPrivateNote(text, style) {
   const plain = Object.entries(defaultPrivateNoteStyle).every(([key, value]) => style[key] === value);
   // Une note encore vide garde son enveloppe : la colonne de texte ne doit pas être vide pour l’image précédente.
-  if (plain && text) return text;
+  if (plain && text.trim() && !text.startsWith(marker)) return text;
   return `${marker}${digits(Number(style.round), 1)}${digits(style.w, 2)}${digits(style.h, 2)}${digits(Number.parseInt(style.color.slice(1), 16), 4)}${text}`;
 }
 

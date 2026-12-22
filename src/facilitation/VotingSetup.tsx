@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Minus, Plus } from 'lucide-react';
-import { votableKind, votableKinds, votersToReveal, votesPerPersonLimit, votingNameLimit, votingSelectionLimit, type VotableKind } from '../../server/voting-objects.mjs';
+import { votableKind, votableKinds, votesPerPersonLimit, votingNameLimit, votingSelectionLimit, type VotableKind } from '../../server/voting-objects.mjs';
 import type { BoardObject } from '../model';
 import { objectKindLabels } from '../object-kinds';
 import type { VotingStart } from './voting-api';
+import { fewVotersWarning } from './voting-text';
 
 /** Objets visés par la sélection : une zone désigne son contenu, ou elle-même si elle est vide. */
 export function votableSelection(objects: readonly BoardObject[], selectedIds: readonly string[]) {
@@ -77,8 +78,8 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
       <label><input type="radio" name="voting-closers" checked={closers === 'owner'} onChange={() => setClosers('owner')}/>Moi seulement</label>
       <label><input type="radio" name="voting-closers" checked={closers === 'editors'} onChange={() => setClosers('editors')}/>Toute personne qui modifie le tableau</label>
     </fieldset>
+    <p className="field-hint">{targets ? `Le vote est anonyme : seuls les totaux sont montrés. ${fewVotersWarning}` : 'Aucun objet du tableau ne correspond.'}</p>
     {error && <p className="form-error" role="alert">{error}</p>}
     <button type="submit" className="button button-primary" disabled={busy || !targets}>{busy ? 'Lancement…' : 'Lancer le vote'}</button>
-    <p className="field-hint">{targets ? `Le vote est anonyme : personne ne voit qui a choisi quoi. Le classement s’affiche à partir de ${votersToReveal} votants.` : 'Aucun objet du tableau ne correspond.'}</p>
   </form>;
 }

@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Download, Eye, Trash2, X } from 'lucide-react';
-import { votersToReveal } from '../../server/voting-objects.mjs';
 import { downloadFile } from '../board-files';
 import { requestVoting, VotingRequestError, type VotingAccess, type VotingResults as Results, type VotingSummary } from './voting-api';
-import { ranked, voteCount, voteKindLabels, voterCount, votingCsv } from './voting-text';
+import { fewVoters, fewVotersWarning, ranked, voteCount, voteKindLabels, voterCount, votingCsv } from './voting-text';
 import './voting.css';
 
 const dates = new Intl.DateTimeFormat('fr', { dateStyle: 'medium', timeStyle: 'short' });
@@ -78,7 +77,8 @@ export default function VotingResults({ access, initialId, canManage, voteOpen, 
         <section aria-label="Classement" aria-busy={!results}>
           {results && <>
             <div className="voting-results__heading"><div><h3>{results.name}</h3>
-              <p>{results.withheld ? voterCount(results.voters ?? 0) : results.entries ? `${voteCount(results.voteCount ?? 0)} · ${voterCount(results.voters ?? 0)} · ${results.votes} par personne` : 'Résultat indisponible'}</p></div>
+              <p>{results.withheld ? voterCount(results.voters ?? 0) : results.entries ? `${voteCount(results.voteCount ?? 0)} · ${voterCount(results.voters ?? 0)} · ${results.votes} par personne` : 'Résultat indisponible'}</p>
+              {entries.length > 0 && fewVoters(results.voters ?? 0) && <p>{fewVotersWarning}</p>}</div>
               <div className="voting-results__actions">
                 {results.entries && results.entries.length > 0 && <>
                   <button type="button" className="button button-secondary" disabled={voteOpen} title={voteOpen ? 'Possible après le vote en cours' : undefined} onClick={() => show(results)}><Eye size={16} aria-hidden="true"/>Afficher sur le tableau</button>
@@ -89,7 +89,7 @@ export default function VotingResults({ access, initialId, canManage, voteOpen, 
                   : <button type="button" className="facilitation-icon" aria-label="Supprimer ce vote" title="Supprimer ce vote" onClick={() => setConfirming(true)}><Trash2 size={18} aria-hidden="true"/></button>)}
               </div></div>
             {!results.entries ? <p className="voting-results__empty">Ce vote a été clos pendant une mise à jour de Canevif. Ses totaux ne peuvent pas être affichés.</p>
-              : results.withheld ? <p className="voting-results__empty">Moins de {votersToReveal} personnes ont voté. Le classement révélerait leur choix : il n’a pas été conservé.</p>
+              : results.withheld ? <p className="voting-results__empty">Moins de 3 personnes ont voté. Le classement révélerait leur choix : il n’a pas été conservé.</p>
               : !entries.length ? <p className="voting-results__empty">Personne n’a voté pendant cette session.</p>
               : <table><thead><tr><th scope="col">Rang</th><th scope="col">Objet</th><th scope="col">Votes</th><th scope="col">Votants</th></tr></thead>
                 <tbody>{entries.map(entry => <tr key={entry.objectId}><td>{entry.rank}</td>

@@ -4230,7 +4230,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const votingAccess = useMemo(() => memberVoting(board.id, user.id), [board.id, user.id]);
   const voting = useVoting(accessLost || loggingOut ? null : votingAccess);
   const privateMode = usePrivateMode({ boardId: board.id, accountId: user.id, enabled: !accessLost && !loggingOut, active: privateRoundActive, revision: privateWorkshopRevision });
-  const { add: addPrivateNotes, select: selectPrivateNote, undo: undoPrivateNote, redo: redoPrivateNote } = privateMode;
+  const { hasUnsaved: hasPrivateWork, reclaim: reclaimPrivateNotes, add: addPrivateNotes, select: selectPrivateNote, undo: undoPrivateNote, redo: redoPrivateNote } = privateMode;
   /** Vrai pendant le vote de cette personne : son curseur, son laser et sa vue trahiraient ses choix. */
   const votingPrivately = useRef(false);
   votingPrivately.current = voting.joined;
@@ -4468,17 +4468,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const hasRichTextWork = useCallback(() => cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
     || Boolean(sync.richTextWrite || sync.richCellWrite), [sync]);
   const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || fileJobs.current > 0 ||
-    noteClusterWriting.current || gridAreaWriting.current || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
-    [hasConnectorStepWork, hasPresenterDraft, hasRichTextWork, sync]);
+    noteClusterWriting.current || gridAreaWriting.current || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
+    [hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, sync]);
   const canLeave = useCallback(() => {
     if (!hasLocalWork()) return true;
     if (hasConnectorStepWork()) setNotice('Confirmez la commande de connecteur avant de quitter le tableau.');
     else if (hasRichTextWork()) setNotice(cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current ? 'Enregistrez ou annulez le brouillon de texte avant de quitter le tableau.'
       : 'Attendez la confirmation du texte avant de quitter le tableau.');
+    else if (hasPrivateWork()) setNotice('Un post-it privé n’est pas encore enregistré. Attendez un instant, ou retirez-le, avant de quitter le tableau.');
     else setNotice(hasPresenterDraft() ? 'Enregistrez ou abandonnez vos notes de présentation avant de quitter le tableau.'
       : 'Attendez la synchronisation des modifications avant de quitter le tableau.');
     return false;
-  }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft, hasRichTextWork]);
+  }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork]);
 
   const warnDraftStorage = useCallback(() => {
     if (draftWarningShown.current) return;
@@ -4489,14 +4490,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => {
     const unregister = registerLeaveGuard(canLeave);
     function beforeUnload(event: BeforeUnloadEvent) {
-      if (sync.terminal || (!hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !gridAreaWriting.current
+      if (sync.terminal || (!hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !gridAreaWriting.current
         && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
       event.returnValue = true;
     }
     window.addEventListener('beforeunload', beforeUnload);
     return () => { unregister(); window.removeEventListener('beforeunload', beforeUnload); };
-  }, [canLeave, hasConnectorStepWork, hasPresenterDraft, hasRichTextWork, registerLeaveGuard, sync]);
+  }, [canLeave, hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, registerLeaveGuard, sync]);
 
   const readLocalFile = useCallback(async <T,>(load: () => Promise<T>) => {
     fileJobs.current++;
@@ -6333,6 +6334,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               break;
             }
             const refused = data.opId ? state.pending.get(data.opId) : undefined;
+            // Posé juste avant l’annonce du mode privé : personne ne l’a vu, son auteur le garde.
+            if (data.code === 'sticky_private_workshop' && refused?.kind === 'create') {
+              // Avec le texte saisi depuis, encore en attente lui aussi.
+              const note = privateNoteFrom(getProjectedObject(state, refused.object.id) ?? refused.object);
+              finishPending(state, refused.id, undefined, data.message, data.code);
+              reclaimPrivateNotes([note]);
+              break;
+            }
             // La zone a disparu ou s’est fermée entre-temps : l’objet reste sur le tableau, sans zone.
             if (refused?.kind === 'create' && refused.object.frameParentId && !state.batchByOperation.has(refused.id)
               && areaRefusals.has(data.code) && recreateOutsideArea.current(refused)) break;
@@ -6340,7 +6349,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setNotice(data.opId && !data.code.startsWith('card_dependency_') && !data.code.startsWith('frame_stage_') && !data.code.startsWith('synced_copy_') && !data.code.startsWith('prototype_branch_')
               && !['card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies'].includes(data.code) ? 'Une modification n’a pas pu être enregistrée.' : data.message);
             break;
-          case 'batch-error':
+          case 'batch-error': {
             if (data.code === 'write_scope_changed') {
               state.writeAllowed = false;
               setEditingReady(false);
@@ -6356,9 +6365,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               }
               break;
             }
+            const hidden = data.code === 'sticky_private_workshop' ? (state.pendingBatches.get(data.id)?.operations ?? [])
+              .flatMap(op => op.kind === 'create' && op.object.type === 'sticky' ? [privateNoteFrom(op.object)] : []) : [];
             rejectBatch(state, data.id, data.message, data.code);
+            if (hidden.length) { reclaimPrivateNotes(hidden); break; }
             setNotice(data.message || 'La modification groupée n’a pas pu être enregistrée.');
             break;
+          }
         }
         refresh();
       });
@@ -6407,7 +6420,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     discardConversion, discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
     applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, dismissBoardCall, sendBoardCall, updateReplicationAccess,
     clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft, receiveWorkshopTools,
-    publishComments, acceptComment]);
+    publishComments, acceptComment, reclaimPrivateNotes]);
 
   useEffect(() => {
     if (!notice) return;
@@ -11089,6 +11102,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return true;
       }
       if (text.length > 8192) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
+      if (cursorChatPrivate.current) {
+        // Un bloc de texte serait visible de tous : le texte collé devient un post-it privé.
+        const { w, h } = defaultStickyDimensions;
+        createObjects([{ id: crypto.randomUUID(), type: 'sticky', text, x: point.x - w / 2, y: point.y - h / 2, w, h, color: defaultStickyColor }]);
+        return true;
+      }
       const width = 320;
       const height = Math.max(64, text.split(/\r?\n/).reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 24)), 0) * 32 + 20);
       createObjects([{ id: crypto.randomUUID(), type: 'text', text, x: point.x - width / 2, y: point.y - height / 2, w: width, h: height }]);
@@ -16323,7 +16342,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {!loggingOut && !accessLost && !coverPicking && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
           objects={objects} touch={canvasTouchInput || compactBoard} shown={shownVotes}
           openResults={id => setVotingResults({ id })} hideResults={() => { setShownVotes(undefined); voting.dismissEnded(); }}/>}
-        {!loggingOut && !accessLost && !presenting && <PrivateBar mode={privateMode} active={privateRoundActive} getCenter={getViewCenter}/>}
+        {!loggingOut && !presenting && <PrivateBar mode={privateMode} active={privateRoundActive && !accessLost} getCenter={getViewCenter}/>}
         {privateRoundActive && !loggingOut && !accessLost && !presenting && canEdit && !privateMode.editingId && <PrivateNoteBar mode={privateMode} focusCanvas={focusBoardSurface}/>}
         {votingResults && !loggingOut && !accessLost && <VotingResults access={votingAccess} initialId={votingResults.id} canManage={boardOwner} voteOpen={Boolean(voting.round)}
           exists={id => Boolean(getProjectedObject(sync, id))} close={() => { setVotingResults(undefined); voting.dismissEnded(); }}

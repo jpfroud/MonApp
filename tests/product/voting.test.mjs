@@ -107,7 +107,7 @@ test('members vote within their rights and closure ranks the objects', async t =
   assert.equal((await f.voting(viewer, board, { action: 'close', id: shared.id })).status, 403);
   assert.equal((await f.voting(editor, board, { action: 'close', id: shared.id })).status, 200);
   assert.deepEqual((await f.voting(viewer, board, undefined, '/history')).data.sessions.map(({ id, voters, voteCount }) => [id, voters, voteCount]),
-    [[shared.id, 1, null], [session.id, 3, 5]]);
+    [[shared.id, 1, 1], [session.id, 3, 5]]);
   assert.equal((await f.voting(editor, board, { action: 'delete', id: session.id })).status, 403);
   assert.equal((await f.voting(owner, board, { action: 'delete', id: session.id })).status, 200);
   assert.equal((await f.voting(owner, board, undefined, `/${session.id}`)).status, 404);
@@ -264,27 +264,60 @@ test('no member, owner included, can link a voter to a vote through the API, the
   assertHidden(logged.slice(marker).join('\n'), ['choix-', editor.id, viewer.id, editor.name, viewer.name, editor.email], 'le journal');
 });
 
-test('fewer than three voters leave no detail that would name a choice', async t => {
+test('the totals are kept from the first voter, without a name, an account or a ballot', async t => {
   const f = await fixture(t);
-  const [owner, editor, viewer] = await Promise.all(['Nour', 'Luc', 'Mina'].map(f.account));
+  const [owner, editor, viewer] = await Promise.all(['Nour Animation', 'Luc Bulletin', 'Mina Bulletin'].map(f.account));
   const board = await f.board(owner);
   for (const user of [editor, viewer]) await f.share(owner, board, user, 'viewer');
   for (const id of ['alpha', 'beta']) f.object(board, id);
-  for (const voters of [[viewer], [viewer, owner]]) {
+  const ballots = [[viewer, ['beta', 'beta']], [owner, ['alpha', 'beta']], [editor, ['alpha', 'alpha', 'alpha']]];
+  for (const [voters, voteCount, ranking] of [
+    [0, 0, []],
+    [1, 2, [['beta', 2, 1]]],
+    [2, 4, [['beta', 3, 2], ['alpha', 1, 1]]],
+    [3, 7, [['alpha', 4, 2], ['beta', 3, 2]]],
+  ]) {
     const session = opening();
     await f.voting(owner, board, session);
-    for (const user of voters) await f.voting(user, board, ballot(session.id, ['beta', 'beta']));
+    for (const [user, votes] of ballots.slice(0, voters)) assert.equal((await f.voting(user, board, ballot(session.id, votes))).status, 200);
+    const { mine, ...open } = (await f.voting(editor, board)).data.active;
+    assert.equal(open.voters, voters);
+    assert.deepEqual(mine.votes, voters === 3 ? ballots[2][1] : [], 'chacun ne relit que son bulletin');
+    assertHidden(open, ['alpha', 'beta'], `le vote en cours à ${voters}`);
+    assert.equal((await f.voting(editor, board, undefined, `/${session.id}`)).status, 404, 'aucun total avant la clôture');
+
     const closed = await f.voting(owner, board, { action: 'close', id: session.id });
-    const read = await f.voting(owner, board, undefined, `/${session.id}`);
-    assert.deepEqual([read.data.session.voters, read.data.session.voteCount, read.data.session.entries, read.data.session.withheld], [voters.length, null, [], true]);
-    const { sessions } = (await f.voting(owner, board, undefined, '/history')).data;
-    assert.deepEqual([sessions[0].voters, sessions[0].voteCount], [voters.length, null]);
-    assertHidden([closed.data, read.data, sessions, f.db.prepare('SELECT results FROM board_activities WHERE id = ?').get(session.id)], ['alpha', 'beta'], `${voters.length} votant`);
+    const stored = f.db.prepare('SELECT results FROM board_activities WHERE id = ?').get(session.id).results;
+    assert.deepEqual(Object.keys(JSON.parse(stored)).sort(), ['entries', 'responseCount', 'voteCount']);
+    const read = [];
+    for (const reader of [owner, viewer]) {
+      const { session: results } = (await f.voting(reader, board, undefined, `/${session.id}`)).data;
+      assert.deepEqual([results.voters, results.voteCount, results.withheld], [voters, voteCount, false]);
+      assert.deepEqual(results.entries.map(entry => [entry.objectId, entry.count, entry.voters]), ranking);
+      const { sessions } = (await f.voting(reader, board, undefined, '/history')).data;
+      assert.deepEqual([sessions[0].id, sessions[0].voters, sessions[0].voteCount], [session.id, voters, voteCount]);
+      read.push(results, sessions);
+    }
+    assertHidden([closed.data, read, stored], [owner, editor, viewer].flatMap(user => [user.id, user.name, user.email]), `le résultat à ${voters}`);
+    assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_activity_responses').get().total, 0, 'aucun bulletin ne reste');
   }
-  const empty = opening();
-  await f.voting(owner, board, empty);
-  await f.voting(owner, board, { action: 'close', id: empty.id });
-  assert.equal((await f.voting(owner, board, undefined, `/${empty.id}`)).data.session.withheld, false, 'personne n’a voté : rien à cacher');
+});
+
+test('a session closed when small totals were withheld stays without totals', async t => {
+  const f = await fixture(t);
+  const [owner, viewer] = await Promise.all(['Nour', 'Mina'].map(f.account));
+  const board = await f.board(owner);
+  await f.share(owner, board, viewer, 'viewer');
+  f.object(board, 'alpha');
+  const session = opening();
+  await f.voting(owner, board, session);
+  f.db.prepare('UPDATE board_activities SET closed_at = opened_at, results = ? WHERE id = ?')
+    .run(JSON.stringify({ responseCount: 2, withheld: true, entries: [] }), session.id);
+  for (const reader of [owner, viewer]) {
+    const { session: results } = (await f.voting(reader, board, undefined, `/${session.id}`)).data;
+    assert.deepEqual([results.voters, results.voteCount, results.entries, results.withheld], [2, null, [], true]);
+    assert.deepEqual((await f.voting(reader, board, undefined, '/history')).data.sessions.map(({ voters, voteCount }) => [voters, voteCount]), [[2, null]]);
+  }
 });
 
 test('a person who loses access can no longer vote nor read, and excluding people does not isolate a ballot', async t => {

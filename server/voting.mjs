@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { openingHash, plainText, uuid } from './activities.mjs';
 import { identifier, invalid, requireRecord, RequestError } from './validation.mjs';
-import { acceptsVote, votableKind, votableKinds, votersToReveal, votesPerPersonLimit, voteText, votingNameLimit, votingSelectionLimit } from './voting-objects.mjs';
+import { acceptsVote, votableKind, votableKinds, votesPerPersonLimit, voteText, votingNameLimit, votingSelectionLimit } from './voting-objects.mjs';
 
 /**
  * Votes sur les objets d’un tableau (docs/adr/0003-votes-sur-les-objets.md).
@@ -10,7 +10,8 @@ import { acceptsVote, votableKind, votableKinds, votersToReveal, votesPerPersonL
  * objets choisis, séparés par des espaces : l’image précédente le lit comme une réponse libre.
  *
  * Anonymat : pendant le vote, un bulletin n’est rendu qu’à son auteur et seul le nombre de votants est public.
- * La clôture ne garde que des totaux, et seulement le nombre de votants s’ils sont trop peu, puis efface tous les bulletins.
+ * La clôture ne garde que des totaux, puis efface tous les bulletins. À un ou deux votants, ces totaux peuvent désigner
+ * un choix : l’interface prévient avant de voter et avant de terminer.
  */
 const voterLimit = 2000;
 const resultEntryLimit = 100;
@@ -144,7 +145,10 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
       mine: { version: ballot?.version ?? 0, votes: ballot ? createReader(boardId, scope).votes(ballot.value) : [] } };
   }
 
-  /** Résultat relu ; `null` si l’image précédente a clos la session sans connaître les votes. */
+  /**
+   * Résultat relu ; `null` si l’image précédente a clos la session sans connaître les votes. `withheld` marque une
+   * session close quand les totaux de moins de trois votants n’étaient pas gardés : il n’en reste que leur nombre.
+   */
   function readResults(row) {
     const results = JSON.parse(row.results);
     return results.withheld || Number.isSafeInteger(results.voteCount) ? results : null;
@@ -221,14 +225,13 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
         for (const id of new Set(votes)) totals.get(id).voters++;
       }
     }
-    const withheld = responseCount > 0 && responseCount < votersToReveal;
-    const ranked = withheld ? [] : [...totals].map(([objectId, { count, voters }]) => {
+    const ranked = [...totals].map(([objectId, { count, voters }]) => {
       const object = JSON.parse(payloadById.get(boardId, objectId).payload);
       return { label: voteText(object).slice(0, labelLimit).toWellFormed() || 'Objet sans texte', count, voters, objectId, kind: votableKind(object) };
       // L’égalité se départage par l’identifiant, jamais par l’ordre d’arrivée des bulletins.
     }).sort((left, right) => right.count - left.count || right.voters - left.voters || (left.objectId < right.objectId ? -1 : 1));
     const omitted = Math.max(0, ranked.length - resultEntryLimit);
-    close.run(Math.max(Date.now(), row.opened_at), JSON.stringify({ responseCount, ...(withheld ? { withheld } : { voteCount }), entries: ranked.slice(0, resultEntryLimit),
+    close.run(Math.max(Date.now(), row.opened_at), JSON.stringify({ responseCount, voteCount, entries: ranked.slice(0, resultEntryLimit),
       ...(omitted && { omittedEntryCount: omitted }) }), boardId, row.id);
     // Le déclencheur de clôture a comparé les totaux aux bulletins : ils n’ont plus d’usage.
     for (const [table, ordinal] of counted) table.drop.run(ordinal);

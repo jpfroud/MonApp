@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ListChecks, Plus, Trash2, VenetianMask } from 'lucide-react';
 import type { Point } from '../model';
 import FacilitationWindow from './FacilitationWindow';
-import { privateNoteLimits } from './private-mode-api';
+import { privateNoteLimits, type PrivateNote } from './private-mode-api';
 import { nextPrivateNote } from './PrivateNotes';
 import PrivateNotice from './PrivateNotice';
 import type { PrivateMode } from './use-private-mode';
@@ -41,15 +41,28 @@ export function PrivateSetup({ mode, active, canStart, blocked, started }: {
   </form>;
 }
 
+function PrivateListItem({ note, index, mode, removed }: { note: PrivateNote; index: number; mode: PrivateMode; removed: () => void }) {
+  const before = useRef<PrivateNote>(undefined);
+  const { endTyping } = mode;
+  // Une saisie s’annule d’un bloc, même si la fenêtre se ferme avant de quitter le champ.
+  const finish = () => { if (before.current) endTyping(note.id, before.current); before.current = undefined; };
+  const finishing = useRef(finish);
+  finishing.current = finish;
+  useEffect(() => () => finishing.current(), []);
+  return <li style={{ borderColor: note.color }}>
+    <textarea rows={2} aria-label={`Texte du post-it ${index + 1}`} placeholder="Écrire ici" maxLength={privateNoteLimits.text} value={note.text}
+      onFocus={() => { before.current = note; }} onBlur={finish} onChange={event => mode.change(note.id, { text: event.target.value }, true)}/>
+    <button type="button" className="facilitation-icon" aria-label={`Supprimer le post-it ${index + 1}`} onClick={() => { mode.remove(note.id); removed(); }}><Trash2 size={16} aria-hidden="true"/></button>
+  </li>;
+}
+
 /** Les mêmes notes sans viser le tableau : au clavier, au lecteur d’écran ou sur un petit écran. */
 function PrivateList({ mode, getCenter }: { mode: PrivateMode; getCenter: () => Point }) {
   const { notes } = mode;
+  const addButton = useRef<HTMLButtonElement>(null);
   return <>
-    <button type="button" className="button button-secondary" data-initial-focus onClick={() => mode.add([nextPrivateNote(notes, getCenter())])}><Plus size={16} aria-hidden="true"/>Ajouter un post-it</button>
-    {notes.length ? <ul className="private-list" aria-label="Mes post-it privés">{notes.map((note, index) => <li key={note.id} style={{ borderColor: note.color }}>
-      <textarea rows={2} aria-label={`Texte du post-it ${index + 1}`} placeholder="Écrire ici" maxLength={privateNoteLimits.text} value={note.text} onChange={event => mode.change(note.id, { text: event.target.value }, true)}/>
-      <button type="button" className="facilitation-icon" aria-label={`Supprimer le post-it ${index + 1}`} onClick={() => mode.remove(note.id)}><Trash2 size={16} aria-hidden="true"/></button>
-    </li>)}</ul> : <p className="field-hint">Vous n’avez pas encore de post-it privé.</p>}
+    <button ref={addButton} type="button" className="button button-secondary" data-initial-focus onClick={() => mode.add([nextPrivateNote(notes, getCenter())])}><Plus size={16} aria-hidden="true"/>Ajouter un post-it</button>
+    {notes.length ? <ul className="private-list" aria-label="Mes post-it privés">{notes.map((note, index) => <PrivateListItem key={note.id} note={note} index={index} mode={mode} removed={() => addButton.current?.focus()}/>)}</ul> : <p className="field-hint">Vous n’avez pas encore de post-it privé.</p>}
     {mode.error && <p className="form-error" role="alert">{mode.error}</p>}
     <p className="field-hint">{notes.length} sur {privateNoteLimits.perPerson}. Vos textes s’enregistrent seuls.</p>
   </>;
@@ -62,12 +75,14 @@ export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateM
   const { round, permissions, notes, outlines, busy, error, unsaved } = mode;
   useEffect(() => { setList(null); setConfirming(undefined); }, [round?.id]);
 
-  if (!active) return unsaved.length ? <section className="voting-bar private-bar" data-wide aria-label="Mode privé terminé">
+  // Fin de la manche ou perte du droit d’écrire : l’auteur garde d’abord la main sur son texte.
+  if (unsaved.length && !(active && permissions?.canSubmit)) return <section className="voting-bar private-bar" data-wide aria-label="Mode privé terminé">
     <VenetianMask size={20} aria-hidden="true"/>
-    <p role="alert"><strong>Le mode privé est terminé</strong><span>{count(unsaved.length)} n’a pas eu le temps d’être enregistré.</span></p>
+    <p role="alert"><strong>{active ? 'Vous ne pouvez plus écrire' : 'Le mode privé est terminé'}</strong><span>Texte non confirmé : {count(unsaved.length)}. Regardez le tableau avant de le reposer.</span></p>
     <div><button type="button" className="voting-bar__quiet" onClick={() => void navigator.clipboard?.writeText(unsaved.join('\n\n')).catch(() => undefined)}>Copier le texte</button>
       <button type="button" className="voting-bar__main" onClick={mode.dismissUnsaved}>Fermer</button></div>
-  </section> : null;
+  </section>;
+  if (!active) return null;
 
   const others = outlines.length ? `${count(outlines.length)} des autres` : 'rien des autres pour l’instant';
   if (!round || !permissions?.canSubmit) return <PrivateNotice detail={round && outlines.length ? `${count(outlines.length)} à découvrir à la fin` : 'Les post-it apparaîtront à la fin'}/>;

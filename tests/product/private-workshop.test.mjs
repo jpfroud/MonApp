@@ -188,5 +188,6 @@ test('if a private publication fails midway, no public note or revision escapes 
   assert.equal((await workshop(owner, close)).status, 200);
   const published = await board(owner);
   assert.equal(published.data.revision, 2);
-  assert.deepEqual(published.data.objects.map(({ text }) => text), ['Première note', 'Deuxième note']);
+  // Manche sans auteurs, deux notes à la même place : leur ordre ne redit pas celui de l’écriture.
+  assert.deepEqual(published.data.objects.map(({ text }) => text).sort(), ['Deuxième note', 'Première note']);
 });
