@@ -1,0 +1,137 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getApiError } from '../model';
+import type { Organization, Room, RoomRecord } from './home-data';
+
+export const organizationsPath = '/api/organizations';
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
+}
+
+export async function request<T>(path: string, signal: AbortSignal, method = 'GET', body?: unknown, headers?: Record<string, string>): Promise<T> {
+  const response = await fetch(path, {
+    method, credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
+    headers: { ...headers, ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+  });
+  const data: unknown = await response.json().catch(() => null);
+  if (!response.ok || (response.status !== 204 && !data)) {
+    const code = data !== null && typeof data === 'object' && 'code' in data && typeof data.code === 'string' ? data.code : undefined;
+    throw new ApiError(response.status, response.status < 500 && !response.ok
+      ? getApiError(data, 'Cette action est indisponible.') : 'Le service des salons est indisponible.', code);
+  }
+  return data as T;
+}
+
+/** Relit une donnée au retour de la connexion ou de la fenêtre. */
+export function useRevalidation(refresh: () => void) {
+  useEffect(() => {
+    function onVisible() { if (!document.hidden) refresh(); }
+    window.addEventListener('online', refresh);
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [refresh]);
+}
+
+export function useCollection<T>(path: string | null, key: string, accountId: string, revision = 0) {
+  const reading = useRef<AbortController | null>(null);
+  const [state, setState] = useState<{ path: string; accountId: string; items: T[] | null; error: string; denied: boolean } | null>(null);
+  const refresh = useCallback(() => {
+    if (!path) return;
+    reading.current?.abort();
+    const read = new AbortController();
+    reading.current = read;
+    void request<Record<string, T[]>>(path, read.signal, 'GET', undefined, { 'X-MonApp-Account': accountId }).then(data => {
+      if (!Array.isArray(data[key])) throw new Error('La liste est indisponible.');
+      if (!read.signal.aborted) setState({ path, accountId, items: data[key], error: '', denied: false });
+    }).catch((error: unknown) => {
+      if (!read.signal.aborted) setState({ path, accountId, items: null,
+        error: error instanceof Error ? error.message : 'La liste est indisponible.',
+        denied: error instanceof ApiError && [401, 403, 404].includes(error.status),
+      });
+    });
+  }, [path, key, accountId]);
+
+  useEffect(() => {
+    refresh();
+    return () => reading.current?.abort();
+  }, [refresh, revision]);
+  useRevalidation(refresh);
+
+  function update(apply: (items: T[]) => T[]) {
+    if (!path) return;
+    reading.current?.abort();
+    setState(previous => ({ path, accountId, items: apply(previous?.path === path && previous.accountId === accountId ? previous.items ?? [] : []),
+      error: '', denied: false }));
+  }
+
+  const current = state?.path === path && state.accountId === accountId ? state : null;
+  return { items: current?.items ?? null, error: current?.error ?? '', denied: current?.denied ?? false, refresh, update };
+}
+
+type RoomReading = { rooms: ReadonlyMap<string, readonly RoomRecord[]>; error: string };
+
+/** Organisations du compte et salons accessibles dans chacune. */
+export function useWorkspaces(accountId: string) {
+  const organizations = useCollection<Organization>(organizationsPath, 'organizations', accountId);
+  const [reading, setReading] = useState<RoomReading | null>(null);
+  const items = organizations.items;
+  const signature = items?.map(item => item.id).join(' ');
+  const latest = useRef(items);
+  latest.current = items;
+  const active = useRef<AbortController | null>(null);
+
+  const refreshRooms = useCallback(() => {
+    if (signature === undefined) return;
+    active.current?.abort();
+    const read = new AbortController();
+    active.current = read;
+    const ids = (latest.current ?? []).map(item => item.id);
+    void Promise.allSettled(ids.map(id => request<{ spaces: RoomRecord[] }>(`${organizationsPath}/${encodeURIComponent(id)}/spaces`,
+      read.signal, 'GET', undefined, { 'X-MonApp-Account': accountId }))).then(results => {
+      if (read.signal.aborted) return;
+      setReading(previous => {
+        const rooms = new Map<string, readonly RoomRecord[]>();
+        let error = '';
+        results.forEach((result, index) => {
+          const id = ids[index];
+          if (result.status === 'fulfilled' && Array.isArray(result.value.spaces)) { rooms.set(id, result.value.spaces); return; }
+          const failure = result.status === 'rejected' ? result.reason : undefined;
+          // Un accès retiré vide la liste ; une panne garde la dernière connue.
+          if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) return;
+          rooms.set(id, previous?.rooms.get(id) ?? []);
+          error = failure instanceof ApiError ? failure.message : 'Certains salons n’ont pas pu être chargés.';
+        });
+        return { rooms, error };
+      });
+    });
+  }, [accountId, signature]);
+
+  useEffect(() => {
+    refreshRooms();
+    return () => active.current?.abort();
+  }, [refreshRooms]);
+  useRevalidation(refreshRooms);
+
+  const rooms = useMemo<Room[] | null>(() => items && reading ? items.flatMap(organization =>
+    (reading.rooms.get(organization.id) ?? []).map(room => ({
+      ...room, organizationName: organization.name, canCreate: organization.role === 'owner' || room.role === 'editor',
+    }))) : null, [items, reading]);
+
+  function addRoom(room: RoomRecord) {
+    setReading(previous => {
+      const next = new Map(previous?.rooms);
+      next.set(room.organizationId, [...(next.get(room.organizationId) ?? []).filter(item => item.id !== room.id), room]);
+      return { rooms: next, error: '' };
+    });
+    refreshRooms();
+  }
+
+  return { organizations, rooms, roomError: reading?.error ?? '', refreshRooms, addRoom };
+}
+export type Workspaces = ReturnType<typeof useWorkspaces>;

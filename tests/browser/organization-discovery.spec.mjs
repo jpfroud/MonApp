@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { connectBoard } from '../product/support.mjs';
 import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOrganization, manageOrganization } from './home-support.mjs';
 
 const discoveryTitle = 'Détection des informations';
 const boardDialogTitle = 'Classification du tableau';
@@ -21,8 +22,8 @@ async function json(response, status = 200) {
 
 async function openOrganization(page, organizationId) {
   await page.goto('/');
-  await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organizationId);
-  await expect(button(page.getByRole('list', { name: 'Espaces privés de l’organisation', exact: true }), spaceName)).toBeVisible();
+  await manageOrganization(page, organizationId);
+  await expect(button(page.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
 }
 
 test('organization owners maintain private discovery rules and analyse contents with a board write scope', async ({ page, browser, baseURL }) => {
@@ -75,7 +76,11 @@ test('organization owners maintain private discovery rules and analyse contents 
     await expect(notes).toBeChecked();
     await expect(admin.getByRole('checkbox', { name: 'Documents', exact: true })).not.toBeChecked();
 
-    await openOrganization(editorPage, organization.id);
+    // Un membre choisit l’organisation, sans page d’administration.
+    await editorPage.goto('/');
+    await chooseOrganization(editorPage, organization.id);
+    await expect(button(editorPage.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
+    await expect(button(editorPage, 'Gérer l’organisation')).toHaveCount(0);
     await expect(editorPage.getByText(discoveryTitle, { exact: true })).toHaveCount(0);
     const forbidden = await editorPage.request.get(adminPath, { headers: pin(editor) });
     expect(forbidden.status()).toBe(403);

@@ -374,7 +374,7 @@ for (const withdrawal of ['classification', 'viewer role']) {
         await expect(button(editor, 'Annuler (Ctrl+Z)')).toHaveCount(0);
       }
       await button(editor, 'Mes tableaux').first().press('Enter');
-      await expect(editor.getByRole('heading', { name: 'Mes tableaux', exact: true })).toBeVisible();
+      await expect(editor.getByRole('heading', { name: 'Accueil', exact: true })).toBeVisible();
       expect(calls).toHaveLength(1);
       expect(await snapshot(owner, id)).toEqual(inserted);
     } finally { await context.close(); }

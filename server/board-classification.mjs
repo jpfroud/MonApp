@@ -63,7 +63,7 @@ function boardChanged() {
 }
 
 function spaceChanged() {
-  return new RequestError(409, 'space_classification_changed', 'Le niveau par défaut de l’espace a changé. Actualisez-le puis réessayez.');
+  return new RequestError(409, 'space_classification_changed', 'Le niveau par défaut du salon a changé. Actualisez-le puis réessayez.');
 }
 
 function unavailableLabel() {
@@ -257,7 +257,7 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
 
   function spaceState(spaceId, organizationId) {
     const row = spaceWithCatalog.get(identifier(spaceId), identifier(organizationId));
-    if (!row) throw new RequestError(404, 'space_not_found', 'Espace introuvable.');
+    if (!row) throw new RequestError(404, 'space_not_found', 'Salon introuvable.');
     const catalog = JSON.parse(row.published);
     return { version: row.version, catalogVersion: row.catalog_version, overrideId: row.label_id,
       organizationDefaultId: catalog?.defaultId ?? null, labels: catalog?.labels ?? [] };
@@ -302,7 +302,7 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
         if (impact.blocked) {
           const use = impact.rows.find(row => row.blocked).counts;
           let message = 'Un tableau actif ou récupérable utilise encore un niveau indisponible. Réaffectez-le avant de publier.';
-          if (use.spaces > 0) message = 'Un espace utilise encore un niveau indisponible comme défaut. Modifiez son réglage avant de publier.';
+          if (use.spaces > 0) message = 'Un salon utilise encore un niveau indisponible comme défaut. Modifiez son réglage avant de publier.';
           if (use.rules > 0) message = 'Une règle de détection utilise encore un niveau indisponible. Modifiez-la avant de publier.';
           throw new RequestError(409, 'classification_label_in_use', message);
         }

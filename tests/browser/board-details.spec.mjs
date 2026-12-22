@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { showHome, searchContents } from './home-support.mjs';
 
 test('board details update live, appear in the library and respect editing rights', async ({ page, browser, baseURL }) => {
   const contexts = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
@@ -44,17 +45,15 @@ test('board details update live, appear in the library and respect editing right
 
     await readerDetails.getByRole('button', { name: 'Terminé', exact: true }).click();
     await reader.locator('.home-mark').click();
+    await showHome(reader, 'Tableaux');
     const filter = reader.getByRole('combobox', { name: 'Filtrer par statut', exact: true });
     await filter.selectOption('draft');
     await expect(reader.locator('.board-card')).toHaveCount(0);
     await filter.selectOption('in-review');
     await expect(reader.locator('.board-card')).toContainText(name);
-    await reader.getByRole('searchbox', { name: 'Rechercher un tableau' }).fill('hydrologique');
+    await searchContents(reader, 'hydrologique');
     await expect(reader.locator('.board-card')).toContainText('En révision');
-    await reader.getByRole('button', { name: 'Rechercher dans les contenus', exact: true }).click();
-    const search = reader.getByRole('dialog', { name: 'Rechercher dans les contenus' });
-    await search.getByRole('searchbox', { name: 'Mots à rechercher' }).fill('bruyere');
-    await search.getByRole('button', { name: 'Rechercher', exact: true }).click();
+    const search = await searchContents(reader, 'bruyere');
     await expect(search.getByRole('listitem')).toContainText(description);
     await expect(search.getByRole('listitem')).toContainText('En révision');
     await search.getByRole('button', { name: new RegExp(name) }).click();

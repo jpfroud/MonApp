@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
 import { registerByApi } from './support.mjs';
+import { chooseAccountCommand } from './home-support.mjs';
 
 test('a user closes selected and remaining remote sessions without losing the current session', async ({ page, browser, baseURL }) => {
   const credentials = { email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` };
@@ -27,8 +28,8 @@ test('a user closes selected and remaining remote sessions without losing the cu
     const { sessions } = await listing.json();
     expect(sessions.map(session => session.authMethod)).toEqual(['password', 'password', 'password']);
     const firstId = sessions.find(session => session.current).id.slice(-8).toUpperCase();
-    const opener = page.getByRole('button', { name: 'Gérer mes sessions' });
-    await opener.click();
+    const opener = page.getByRole('button', { name: 'Mon compte', exact: true });
+    await chooseAccountCommand(page, 'Gérer mes sessions');
     const dialog = page.getByRole('dialog', { name: 'Sessions du compte' });
     const rows = dialog.getByRole('list', { name: 'Sessions du compte' }).getByRole('listitem');
     await expect(rows).toHaveCount(3);
@@ -54,7 +55,7 @@ test('a user closes selected and remaining remote sessions without losing the cu
     await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
     await expect(opener).toBeFocused();
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Mes tableaux' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Accueil' })).toBeVisible();
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
@@ -82,7 +83,7 @@ test('an older session with no recorded method displays the fallback label', asy
       .toEqual([{ authMethod: 'legacy', current: true }]);
 
     await page.goto('/');
-    await page.getByRole('button', { name: 'Gérer mes sessions', exact: true }).click();
+    await chooseAccountCommand(page, 'Gérer mes sessions');
     const dialog = page.getByRole('dialog', { name: 'Sessions du compte', exact: true });
     const row = dialog.getByRole('listitem').filter({ hasText: 'Session actuelle' });
     await expect(row.getByText('Méthode de connexion non enregistrée', { exact: true })).toBeVisible();

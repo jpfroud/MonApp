@@ -6,9 +6,10 @@ import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
+import { chooseAccountCommand } from './home-support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
-const home = page => page.getByRole('heading', { name: 'Mes tableaux', exact: true });
+const home = page => page.getByRole('heading', { name: 'Accueil', exact: true });
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const local = page => button(page, 'Se connecter');
 const manual = page => button(page, 'Se connecter avec mon organisation');
@@ -111,7 +112,7 @@ test('ouverture directe, session existante, déconnexion volontaire et nouvelle 
     await page.reload();
     await expect(home(page)).toBeVisible();
     expect(state.attempts).toBe(1);
-    await button(page, 'Se déconnecter').click();
+    await chooseAccountCommand(page, 'Se déconnecter');
     await expect(local(page)).toBeVisible();
     await expect(manual(page)).toBeVisible();
     await page.reload();

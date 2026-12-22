@@ -8,6 +8,7 @@ import { createMonAppServer } from '../../server/index.mjs';
 import { scimGroupSchema } from '../../server/scim-groups-protocol.mjs';
 import { scimSchemas } from '../../server/scim-protocol.mjs';
 import { request, startServer, temporaryDatabase } from '../product/support.mjs';
+import { chooseOrganization, openRoomSettings } from './home-support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 test.use({ trace: 'off', screenshot: 'off' });
@@ -186,11 +187,11 @@ test('board and space group sharing use the real HTTPS origin and project the co
 
     await share.getByRole('button', { name: 'Terminé', exact: true }).click();
     await page.locator('.home-mark').click();
-    await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
-    await page.getByRole('button', { name: space.name, exact: true }).click();
-    await page.locator('details > summary').filter({ hasText: /^Accès à l’espace par groupe$/u }).click();
-    const spacePanel = page.getByRole('region', { name: 'Accès à l’espace par groupe', exact: true });
-    await expect(spacePanel.getByText('Aucun groupe n’a accès à cet espace.', { exact: true })).toBeVisible();
+    await chooseOrganization(page, organization.id);
+    await openRoomSettings(page, space.name);
+    await page.locator('details > summary').filter({ hasText: /^Accès au salon par groupe$/u }).click();
+    const spacePanel = page.getByRole('region', { name: 'Accès au salon par groupe', exact: true });
+    await expect(spacePanel.getByText('Aucun groupe n’a accès à ce salon.', { exact: true })).toBeVisible();
     expect(await read(spaceGroupsPath, { headers })).toEqual(unassigned);
     await addEditor(spacePanel, spaceGrantPath);
     expect(validatedOrigins.get(spaceGrantPath)).toEqual([true]);

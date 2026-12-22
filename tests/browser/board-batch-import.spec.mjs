@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { cyclicDrawioFixture, drawioDocumentationUrl, groupedBatchDrawioFixture } from './fixtures/drawio.mjs';
 import { visioFixture, visioFixtureText, visioFixtureTitles, visioJpegFixture, visioPngFixture } from './fixtures/visio.mjs';
 import { registerByApi, chooseLibraryImport } from './support.mjs';
+import { chooseOrganization } from './home-support.mjs';
 
 const importPath = '/api/boards/import-batch';
 const title = 'Importer des diagrammes en lot';
@@ -140,14 +141,15 @@ test('an authenticated PDF and Visio batch lands in one selected space and recov
     await Promise.all([registerByApi(page, 'Lou Import'), registerByApi(reader, 'Ari Lecture'), registerByApi(outsider, 'Mina Autre compte')]);
     const { organization: tenant, space, owner } = await organization(page, reader);
     await page.goto('/');
-    await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(tenant.id);
+    await chooseOrganization(page, tenant.id);
     await choice(page, space.name).click();
     await reader.goto('/');
-    await reader.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(tenant.id);
+    await chooseOrganization(reader, tenant.id);
     await choice(reader, space.name).click();
     await expect(choice(reader, 'Nouveau tableau')).toBeDisabled();
-    const readerImport = choice(reader, 'Importer');
+    const readerImport = choice(reader, 'Autres créations');
     await readerImport.click();
+    await reader.getByRole('menuitem', { name: 'Importer', exact: true }).click();
     const readerChoices = reader.getByRole('dialog', { name: 'Choisir un format d’import', exact: true });
     await expect(choice(readerChoices, 'Tableau Canevif (JSON)')).toBeEnabled();
     await expect(choice(readerChoices, 'Diagrammes en lot')).toBeDisabled();
@@ -347,7 +349,7 @@ test('abandoning an uncertain batch holds the original import ID until the serve
   const { user } = await json(await page.request.get('/api/auth/me'));
   const { board: existing } = await json(await page.request.post('/api/boards', { data: { name: 'Tableau témoin avant annulation' } }), 201);
   await page.goto('/');
-  const opener = choice(page, 'Importer');
+  const opener = choice(page, 'Autres créations');
   const dialog = page.getByRole('dialog', { name: title, exact: true });
   const files = dialog.getByLabel('Fichiers PDF, Visio, Mermaid et Draw.io', { exact: true });
 
@@ -455,7 +457,7 @@ test('a mixed Visio, Mermaid and Draw.io batch preserves previews, native graphs
       };
     });
     await page.goto('/');
-    await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(tenant.id);
+    await chooseOrganization(page, tenant.id);
     await choice(page, space.name).click();
     await chooseLibraryImport(page, 'Diagrammes en lot');
     const dialog = page.getByRole('dialog', { name: title, exact: true });

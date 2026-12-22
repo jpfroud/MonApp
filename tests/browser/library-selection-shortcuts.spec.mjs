@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, registerByApi } from './support.mjs';
+import { showHome } from './home-support.mjs';
 
 const names = ['Atelier A1', 'Atelier A2', 'Atelier A10', 'Atelier B', 'Atelier C'];
 const [first, anchor, numeric, fourth, last] = names;
@@ -20,6 +21,7 @@ test('library modifiers use the visible order and Escape restores the appropriat
   };
   const modifiedClick = (name, modifier) => card(name).click({ modifiers: [modifier] });
 
+  await showHome(page, 'Tableaux');
   await page.getByLabel('Trier par').selectOption('name');
   await expect(cards).toHaveCount(names.length);
   for (const [index, name] of names.entries()) await expect(cards.nth(index)).toContainText(name);
@@ -44,20 +46,20 @@ test('library modifiers use the visible order and Escape restores the appropriat
   await checkbox(numeric).check();
   await modifiedClick(first, 'Shift');
   await select(first, anchor, numeric);
-  const search = page.getByRole('searchbox', { name: 'Rechercher un tableau', exact: true });
-  await search.fill(fourth);
-  await expect(card(numeric)).toHaveCount(0);
-  await expect(cards).toHaveCount(1);
-  await search.clear();
+  // Un filtre qui retire l’ancre fait repartir l’intervalle du tableau cliqué.
+  const status = page.getByLabel('Filtrer par statut');
+  await status.selectOption('draft');
+  await expect(cards).toHaveCount(0);
+  await status.selectOption('all');
   await expect(cards).toHaveCount(names.length);
   await modifiedClick(last, 'Shift');
   await select(last);
 
-  await page.getByRole('button', { name: 'Rechercher dans les contenus', exact: true }).click();
-  const searchDialog = page.getByRole('dialog', { name: 'Rechercher dans les contenus', exact: true });
-  await expect(searchDialog).toBeVisible();
+  await page.getByRole('button', { name: 'Aide', exact: true }).click();
+  const help = page.getByRole('dialog', { name: 'Aide', exact: true });
+  await expect(help).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(searchDialog).toHaveCount(0);
+  await expect(help).toHaveCount(0);
   await expect(mode).toHaveAttribute('aria-pressed', 'true');
   await select(last);
 

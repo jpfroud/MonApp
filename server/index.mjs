@@ -1159,7 +1159,7 @@ export function createMonAppServer({
         if (method === 'POST') {
           const { name } = await readJson(request, false, 1024);
           requirePrincipalSession(request, principal);
-          const space = store.organizations.createSpace(organizationId, user.id, requiredText(name, 'Le nom de l’espace', 120), principal);
+          const space = store.organizations.createSpace(organizationId, user.id, requiredText(name, 'Le nom du salon', 120), principal);
           return json(response, 201, { space });
         }
       }
@@ -1194,7 +1194,7 @@ export function createMonAppServer({
       if (section === 'group-grants') {
         const pins = request.headersDistinct['x-monapp-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
-          throw new RequestError(403, 'space_group_account_changed', 'Le compte actif a changé. Rouvrez le partage de l’espace.');
+          throw new RequestError(403, 'space_group_account_changed', 'Le compte actif a changé. Rouvrez le partage du salon.');
         }
         if (!target && method === 'GET') return json(response, 200, store.spaceGroupGrants(spaceId, user.id, principal));
         if (!target || method !== 'PUT') return failNotFound();
@@ -1210,7 +1210,7 @@ export function createMonAppServer({
         if (method === 'PUT') {
           ({ role } = await readJson(request, false, 1024));
           requirePrincipalSession(request, principal);
-          if (!roles.has(role)) throw invalid('Rôle dans l’espace invalide.');
+          if (!roles.has(role)) throw invalid('Rôle dans le salon invalide.');
         }
         const memberId = segment(target);
         const change = store.organizations.changeSpaceMember(spaceId, user.id, memberId, role, principal);

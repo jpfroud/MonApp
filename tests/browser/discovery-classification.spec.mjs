@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
 import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { manageOrganization } from './home-support.mjs';
 
 const boardName = 'Synthèses de recette';
 const spaceName = 'Espace des synthèses';
@@ -27,8 +28,8 @@ async function json(response, status = 200) {
 
 async function openOrganization(page, organizationId) {
   await page.goto('/');
-  await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organizationId);
-  await expect(button(page.getByRole('list', { name: 'Espaces privés de l’organisation', exact: true }), spaceName)).toBeVisible();
+  await manageOrganization(page, organizationId);
+  await expect(button(page.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
 }
 
 test('discovery advises the highest matching published level and keeps referenced levels in the catalog', async ({ page, browser, baseURL }) => {

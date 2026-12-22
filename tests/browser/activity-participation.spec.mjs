@@ -90,7 +90,7 @@ test('a mobile reader answers from the member link, sees closed results and lose
     expect(sockets).toEqual([]);
 
     await reader.getByRole('link', { name: 'Mes tableaux', exact: true }).click();
-    await expect(reader.getByRole('heading', { name: 'Mes tableaux', exact: true })).toBeVisible();
+    await expect(reader.getByRole('heading', { name: 'Accueil', exact: true })).toBeVisible();
     expect(new URL(reader.url()).search).toBe('');
   } finally {
     await Promise.all([mobile.close(), outsider.close()]);

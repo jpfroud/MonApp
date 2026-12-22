@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Accessibility, Archive, Bell, Boxes, ChartColumn, ChevronDown, CircleQuestionMark, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
-  FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
+import { Accessibility, Archive, Bell, Boxes, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
+  DoorOpen, ExternalLink, FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
   MousePointer2, Network, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
-  Smile, SmilePlus, Square, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye } from 'lucide-react';
+  Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
 import ColorControl from './object-bar/ColorControl';
@@ -84,7 +84,6 @@ import { identityInvitationForReturn, invitationDestination, isIdentityInvitatio
   isVerificationBoardId, sameInvitation, verifiedBoardDestination, type IdentityInvitation, type IdentityInvitationIntent } from './identity-verification-intent';
 import InboxAssignmentPreferences from './InboxAssignmentPreferences';
 import Kanban, { CardAssigneePicker, CardFieldsEditor, type CardUpdate } from './Kanban';
-import LibrarySearch, { type SearchResult } from './LibrarySearch';
 import LinkedCopyNavigation from './LinkedCopyNavigation';
 import type { ClusterMode, NoteClusterInput, NoteClusterPreview, NoteColorClusterInput, NoteColorClusterPreview, NoteTagClusterInput,
   NoteTagClusterPreview, NoteAuthorClusterInput, NoteAuthorClusterPreview, NoteKeywordClusterInput, NoteKeywordClusterPreview } from './NoteClusterDialog';
@@ -107,7 +106,6 @@ import SyncedTableReader from './SyncedTableReader';
 import WireframePicker from './WireframePicker';
 import { wireframeObjects, type WireframeKind } from './wireframe-components';
 import WorkshopLiveTimer, { workshopLiveDeadline, type WorkshopLiveDeadline } from './WorkshopLiveTimer';
-import type { SpaceSelection } from './WorkspaceLibrary';
 import { downloadFile, encodeImageCrop, imageFromFile, isLocalImageType, localImageDropBatchLimit, localImageFileLimit, placeImageDropBatch } from './board-files';
 import { ImageCropDialog, type ImageCropRect } from './ImageCropDialog';
 import { isImageCropRect } from './image-crop-geometry';
@@ -144,6 +142,17 @@ import type { BoardCoverRegion } from './board-cover-region';
 import { isBpmnShape } from './bpmn-shape';
 import { buildBreakoutFrameCopies } from './breakout-frame-copies';
 import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status';
+import BoardTile from './home/BoardTile';
+import { clearBoardPreviews } from './home/board-previews';
+import ContentResults, { type SearchResult } from './home/ContentResults';
+import StandaloneCreateBoard, { CreateBoardDialog, CreateOrganizationDialog, CreateRoomDialog } from './home/CreateDialogs';
+import { countBoards, filterRooms, homeSections, matchesBoard, openedBoards, readOpenings, rememberOpening, type HomeView, type Room, type RoomFilter } from './home/home-data';
+import HomeHelp from './home/HomeHelp';
+import HomeSearch from './home/HomeSearch';
+import HomeShell from './home/HomeShell';
+import HomeSidebar, { CreateButtons } from './home/HomeSidebar';
+import { RoomGrid } from './home/RoomsView';
+import { useWorkspaces } from './home/workspace-api';
 import { organizeLibraryBoards, type BoardLibraryOwnership, type BoardLibrarySort } from './board-library-results';
 import { readBrushPresets, saveBrushPresets, type BrushPreset, type BrushTool } from './brush-settings';
 import { createCardDependency, isCardDependency, type DependencyChange } from './card-dependencies';
@@ -677,6 +686,7 @@ export default function App() {
   }, []);
 
   const identityUserId = user?.id;
+  useEffect(() => () => clearBoardPreviews(), [identityUserId]);
   const identity = identityConfig?.userId === identityUserId ? identityConfig?.config : undefined;
   useEffect(() => {
     if (checking || participation === null || (inParticipation && identityUserId)) return;
@@ -818,6 +828,7 @@ export default function App() {
     void Promise.all([metadata, renderer]).then(([data, module]) => {
       if (controller.signal.aborted) return;
       setSnapshot(data);
+      rememberOpening(accountId, data.board.id);
       setCanvasModule(module);
     }).catch(error => {
       if (!controller.signal.aborted && !(error instanceof ApiRequestError && isOrganizationSsoDenial(error.status, error.details))) {
@@ -1013,17 +1024,86 @@ function ClassificationBadge({ label, inHeader = false }: { label: Classificatio
     aria-label={`Niveau de classification ${label.name}`} title={label.description || undefined}>{label.name}</span>;
 }
 
+type HomePlace = { view: HomeView; organizationId: string; roomId?: string; query?: string };
+type CardDialogKind = 'share' | 'details' | 'move' | 'archive';
+/** Page quittée pour ouvrir un tableau : le retour à l’accueil la retrouve. */
+let lastHomePlace: { accountId: string; place: HomePlace } | undefined;
+
+function HomeEmpty({ icon, title, text, action }: { icon: ReactNode; title: string; text: string; action?: ReactNode }) {
+  return <div className="library-empty"><span className="empty-icon" aria-hidden="true">{icon}</span><h2>{title}</h2><p>{text}</p>{action}</div>;
+}
+
+/** Les fenêtres du tableau, ouvertes depuis sa tuile avec ses droits relus. */
+function LibraryBoardDialog({ kind, boardId, trigger, user, close, changed }: {
+  kind: CardDialogKind; boardId: string; trigger: HTMLButtonElement; user: User; close: () => void; changed: (message: string) => void;
+}) {
+  const [data, setData] = useState<Snapshot | null>(null);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [moving, setMoving] = useState(false);
+  const [moveModule, moveLoadError] = useBoardModule(kind === 'move', loadBoardSpaceMove);
+  const path = `/boards/${encodeURIComponent(boardId)}`;
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<Snapshot>(`${path}?metadata=1`, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
+      { 'X-MonApp-Account': user.id }).then(next => { if (!controller.signal.aborted) setData(next); })
+      .catch(failure => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [path, user.id]);
+  const headers = { 'X-MonApp-Account': user.id };
+  const title = { share: 'Partager le tableau', details: 'Informations du tableau', move: 'Déplacer vers un autre salon', archive: 'Archiver le tableau' }[kind];
+  if (!data) return <Dialog title={title} icon="boards" restoreFocus={trigger} onClose={close}>
+    {error ? <p className="form-error" role="alert">{error}</p> : <p className="field-hint" role="status">Chargement…</p>}
+  </Dialog>;
+  const { board, members } = data;
+  const setBoard = (next: BoardSummary) => setData(current => current && { ...current, board: { ...current.board, ...next } });
+  if (kind === 'share') return <>
+    <ShareDialog board={board} accountId={user.id} members={members} memberReadFailed={false} canShare={board.role === 'owner'}
+      allowVisitorLinks={Boolean(data.visitorLinks)} allowVisitorContribution={data.visitorContribution === true} visitorAccessRevision={0}
+      directGrants={data.directGrants ?? true} accessRequestRevision={0} close={() => { close(); changed(''); trigger.focus({ preventScroll: true }); }}
+      onMembers={next => setData(current => current && { ...current, members: next })} onBoard={setBoard} notify={setMessage}/>
+    <p className="sr-only" role="status">{message}</p>
+  </>;
+  if (kind === 'details') return <BoardDetailsDialog board={board} ownerName={members.find(member => member.userId === board.ownerId)?.name}
+    canEdit={board.role === 'owner' || board.role === 'editor'} trigger={trigger} close={close} onSaved={() => changed('Informations du tableau enregistrées.')}/>;
+  if (kind === 'archive') return <ArchiveDialog board={board} close={() => { close(); trigger.focus({ preventScroll: true }); }}
+    onArchive={() => { close(); changed('Tableau archivé.'); }} canArchive={() => true}/>;
+  const Move = moveModule?.default;
+  return <Dialog title={title} icon="boards" restoreFocus={trigger} dismissible={!moving} onClose={close}>
+    {Move ? <Move boardId={boardId} accountId={user.id} draftScope={data.draftScope ?? null} connected onMoving={setMoving} onClose={close}
+      load={signal => request<BoardSpaceMoveOptions>(`${path}/space-move`, 'GET', undefined, signal, headers)}
+      preview={(input, signal) => request<{ preview: BoardSpaceMovePreview }>(`${path}/space-move/preview`, 'POST', input, signal, headers)}
+      move={(input, signal) => request<BoardSpaceMoveResult>(`${path}/space-move`, 'POST', input, signal, headers)}
+      onMoved={() => { close(); changed('Tableau déplacé.'); }}/>
+      : moveLoadError ? <p className="form-error" role="alert">Le déplacement du tableau est indisponible.</p>
+        : <p className="field-hint" role="status">Chargement des salons…</p>}
+  </Dialog>;
+}
+
 function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationError, inbox, initialOrganizationId, identity, identityOutcome,
   identityVerified, canRedirectForIdentity }: { user: User; openBoard: (id: string) => void; openSearchResult: (result: SearchResult) => void;
   logout: () => Promise<void>; invitationError: string; inbox: InboxControls; initialOrganizationId: string | null; identity: IdentityConfig | undefined;
   identityOutcome: IdentityOutcome; identityVerified?: boolean; canRedirectForIdentity: () => boolean }) {
   const [boards, setBoards] = useState<BoardSummary[] | null>(null);
-  const [workspaceModule, workspaceLoadError] = useBoardModule(true, loadWorkspaceLibrary);
-  const WorkspaceLibrary = workspaceModule?.default;
+  const compact = useCompactBoard();
+  const [place, setPlace] = useState<HomePlace>(() => initialOrganizationId ? { view: 'rooms', organizationId: initialOrganizationId }
+    : lastHomePlace?.accountId === user.id ? lastHomePlace.place : { view: 'home', organizationId: '' });
+  const [openings] = useState(() => readOpenings(user.id));
+  const listed = useRef(false);
+  const { organizations, rooms: allRooms, roomError, refreshRooms, addRoom } = useWorkspaces(user.id);
+  const organization = organizations.items?.find(item => item.id === place.organizationId);
+  const rooms = allRooms?.filter(room => !organization || room.organizationId === organization.id) ?? null;
+  const selectedSpace = place.roomId ? allRooms?.find(room => room.id === place.roomId) : undefined;
+  const ownsOrganization = organizations.items?.some(item => item.role === 'owner') === true;
+  const [roomSettingsOpen, setRoomSettingsOpen] = useState(false);
+  const [roomFilter, setRoomFilter] = useState<RoomFilter>('all');
+  const [workspaceModule, workspaceLoadError] = useBoardModule(place.view === 'organization' || roomSettingsOpen, loadWorkspaceLibrary);
+  const [creation, setCreation] = useState<{ kind: 'room' | 'organization'; trigger: HTMLElement | null } | null>(null);
+  const [homeMenu, setHomeMenu] = useState<{ kind: 'create' | 'account'; trigger: HTMLButtonElement } | null>(null);
+  const [helpTrigger, setHelpTrigger] = useState<HTMLButtonElement | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const createNameInput = useRef<HTMLInputElement>(null);
   const [importChoicesOpen, setImportChoicesOpen] = useState(false);
-  const importButton = useRef<HTMLButtonElement>(null);
+  const importButton = useRef<HTMLButtonElement | null>(null);
   const firstImportChoice = useRef<HTMLButtonElement>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [mermaidTrigger, setMermaidTrigger] = useState<HTMLButtonElement | null>(null);
@@ -1044,12 +1124,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [identityTrigger, setIdentityTrigger] = useState<HTMLButtonElement | null>(null);
   const [identityVerificationTrigger, setIdentityVerificationTrigger] = useState<HTMLButtonElement | null>(null);
   const [sessionsTrigger, setSessionsTrigger] = useState<HTMLButtonElement | null>(null);
-  const [searchTrigger, setSearchTrigger] = useState<HTMLButtonElement | null>(null);
   const [archiveTrigger, setArchiveTrigger] = useState<HTMLButtonElement | null>(null);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const [selectedSpace, setSelectedSpace] = useState<SpaceSelection | null>(null);
-  const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [statusFilter, setStatusFilter] = useState<BoardStatus | 'all' | 'unset'>('all');
   const [ownership, setOwnership] = useState<BoardLibraryOwnership>('all');
   const [sort, setSort] = useState<BoardLibrarySort>('modified');
@@ -1080,20 +1157,52 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     };
   }, [user.id]);
   const [cardAction, setCardAction] = useState<({ boardId: string; trigger: HTMLButtonElement } & (
-    { kind: 'menu' | 'link' } | { kind: 'rename'; board: BoardSummary }
+    { kind: 'menu' | 'link' | CardDialogKind } | { kind: 'rename'; board: BoardSummary }
   )) | null>(null);
   const cardMenu = cardAction?.kind === 'menu' ? cardAction : null;
   const renameTarget = cardAction?.kind === 'rename' ? cardAction : null;
   const linkFallback = cardAction?.kind === 'link' ? cardAction : null;
-  const [linkCopied, setLinkCopied] = useState(false);
+  const cardDialog = cardAction && cardAction.kind !== 'menu' && cardAction.kind !== 'link' && cardAction.kind !== 'rename'
+    ? { kind: cardAction.kind, boardId: cardAction.boardId, trigger: cardAction.trigger } : null;
+  const [notice, setNotice] = useState('');
   const linkField = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const selectSpace = useCallback((space: SpaceSelection | null) => {
+  const go = useCallback((view: HomeView, change: Partial<HomePlace> = {}) => {
     archiveBatch.current?.abort();
-    setSelectedSpace(space);
+    setPlace(current => ({ organizationId: current.organizationId, ...change, view }));
+    setRoomSettingsOpen(false);
+    setStatusFilter('all');
+    setOwnership('all');
+    setSelectedBoardIds(null);
+    setSelectionAnchor(undefined);
+    setCardAction(null);
+    setFavoriteBatchNotice('');
+    setArchiveNotice('');
+    if (view !== 'search') setSearch('');
     setLoadAttempt(value => value + 1);
+    window.scrollTo({ top: 0 });
   }, []);
+  const openRoom = (room: Room) => go('room', { roomId: room.id });
+  useEffect(() => {
+    lastHomePlace = { accountId: user.id, place: place.view === 'search' ? { view: 'home', organizationId: place.organizationId } : place };
+  }, [place, user.id]);
+  const origin = useRef(initialOrganizationId);
+  const refreshOrganizations = organizations.refresh;
+  useEffect(() => {
+    if (origin.current === initialOrganizationId) return;
+    origin.current = initialOrganizationId;
+    refreshOrganizations();
+    if (initialOrganizationId) go('rooms', { organizationId: initialOrganizationId });
+  }, [go, initialOrganizationId, refreshOrganizations]);
+  // Une organisation ou un salon retiré du compte ne laisse pas une page vide.
+  const lostOrganization = Boolean(place.organizationId) && !organization && Boolean(organizations.items || organizations.denied);
+  const lostRoom = place.view === 'room' && !selectedSpace && allRooms !== null;
+  const lostSettings = place.view === 'organization' && organizations.items !== null && organization?.role !== 'owner';
+  useEffect(() => {
+    if (lostOrganization) go(place.view === 'room' || place.view === 'organization' ? 'rooms' : place.view, { organizationId: '' });
+    else if (lostRoom || lostSettings) go('rooms');
+  }, [go, lostOrganization, lostRoom, lostSettings, place.view]);
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
@@ -1101,6 +1210,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       .then(({ boards, nativeArchiveBatch }) => {
         if (controller.signal.aborted) return;
         setCanDownloadArchiveBatch(nativeArchiveBatch === true);
+        listed.current = true;
         setBoards(boards);
         setCardAction(current => {
           if (!current) return null;
@@ -1115,7 +1225,12 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         if (controller.signal.aborted) return;
         if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
           setBoards(null);
-          setSearchTrigger(null);
+          if (listed.current) {
+            // Le compte a changé : rien de ce qu’il montrait ne reste à l’écran.
+            listed.current = false;
+            setPlace({ view: 'home', organizationId: '' });
+            setSearch('');
+          }
           setCardAction(null);
         }
         setError(errorText(error));
@@ -1141,34 +1256,33 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   }, [cardMenu, closeCardMenu]);
 
   useEffect(() => {
-    if (!linkCopied) return;
-    const timeout = window.setTimeout(() => setLinkCopied(false), 3500);
+    if (!notice) return;
+    const timeout = window.setTimeout(() => setNotice(''), 3500);
     return () => window.clearTimeout(timeout);
-  }, [linkCopied]);
+  }, [notice]);
 
   async function copyBoardAddress(board: BoardSummary, trigger: HTMLButtonElement) {
     const href = boardLink(board.id).href;
     try {
       await navigator.clipboard.writeText(href);
-      if (trigger.isConnected) setLinkCopied(true);
+      if (trigger.isConnected) setNotice('Lien copié. Réservé aux personnes qui ont déjà accès.');
     } catch {
       if (trigger.isConnected) setCardAction(current => current ?? { kind: 'link', boardId: board.id, trigger });
     }
   }
 
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (selectedSpace && !selectedSpace.canCreate) return;
-    const fields = new FormData(event.currentTarget);
-    setBusy(true);
+  async function duplicateCard(board: BoardSummary) {
+    if (duplicating) return;
+    setDuplicating(true);
     setError('');
     try {
-      const { board } = await request<{ board: BoardSummary }>('/boards', 'POST', {
-        name: String(fields.get('name') ?? '').trim(), ...(selectedSpace && { spaceId: selectedSpace.id }),
-      });
-      openBoard(board.id);
+      const { board: copy } = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(board.id)}/duplicate`, 'POST', {},
+        AbortSignal.timeout(30_000), { 'X-MonApp-Account': user.id });
+      setBoards(previous => previous && [copy, ...previous.filter(item => item.id !== copy.id)]);
+      setLoadAttempt(value => value + 1);
+      setNotice(`« ${copy.name} » est créé.`);
     } catch (error) { setError(errorText(error)); }
-    finally { setBusy(false); }
+    finally { setDuplicating(false); }
   }
 
   async function changeFavorite(board: BoardSummary, desired: boolean, signal?: AbortSignal) {
@@ -1242,13 +1356,22 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     } },
   ];
 
-  const query = foldSearch(search.trim());
-  const inSpace = boards?.filter(board => !selectedSpace || board.spaceId === selectedSpace.id) ?? [];
-  const matchingBoards = inSpace.filter(board => (!onlyFavorites || board.favorite)
-    && (statusFilter === 'all' || (board.status ?? 'unset') === statusFilter)
-    && (!query || foldSearch(`${board.name} ${board.description ?? ''}`).includes(query)));
-  const results = organizeLibraryBoards(matchingBoards, { accountId: user.id, ownership, sort });
+  const query = place.view === 'search' ? place.query ?? '' : '';
+  const inOrganization = boards?.filter(board => !organization || board.organizationId === organization.id) ?? [];
+  const inSpace = place.view === 'room' ? inOrganization.filter(board => board.spaceId === place.roomId)
+    : place.view === 'favorites' ? inOrganization.filter(board => board.favorite)
+      : place.view === 'recent' ? openedBoards(inOrganization, openings)
+        : place.view === 'search' ? (boards ?? []).filter(board => matchesBoard(board, query)) : inOrganization;
+  const sections = homeSections(inOrganization, openings);
+  const filtered = place.view === 'boards' || place.view === 'favorites' || place.view === 'room' || place.view === 'search';
+  const results = filtered ? organizeLibraryBoards(inSpace.filter(board => statusFilter === 'all' || (board.status ?? 'unset') === statusFilter),
+    { accountId: user.id, ownership, sort })
+    : place.view === 'home' ? [...sections.opened, ...sections.changed] : place.view === 'recent' ? inSpace : [];
   const selectingBoards = selectedBoardIds !== null;
+  const roomNames = new Map(allRooms?.map(room => [room.id, room.name]));
+  const placeOf = (board: BoardSummary) => (board.spaceId && roomNames.get(board.spaceId))
+    || (board.ownerId === user.id ? board.organizationId ? 'Salon' : 'Personnel' : 'Partagé avec vous');
+  const matchingRooms = place.view === 'search' ? filterRooms(allRooms ?? [], 'all', query) : [];
   const selectedBoards = selectedBoardIds ? results.filter(board => selectedBoardIds.has(board.id)) : [];
   const selectionBusy = favoriteBatchBusy || archiveProgress !== null;
   const anchorIndex = results.findIndex(board => board.id === selectionAnchor);
@@ -1347,7 +1470,76 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     }
   }
 
-  return <div className="library-page" onKeyDown={event => {
+  const cardActions = (board: BoardSummary, trigger: HTMLButtonElement): BoardContextAction[] => {
+    const owner = board.role === 'owner';
+    const openDialog = (kind: CardDialogKind) => () => setCardAction({ kind, boardId: board.id, trigger });
+    return [
+      { group: 'Ouvrir', label: 'Ouvrir dans un onglet', icon: <ExternalLink size={16}/>, run: () => { window.open(boardLink(board.id).href, '_blank', 'noopener'); } },
+      { group: 'Accès', label: board.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris', icon: <Star size={16}/>,
+        disabled: favoriteRequests.has(board.id), run: () => void toggleFavorite(board) },
+      { group: 'Accès', label: 'Partager', icon: <UserRoundPlus size={16}/>, run: openDialog('share') },
+      { group: 'Accès', label: 'Copier le lien du tableau', icon: <Link2 size={16}/>, run: () => void copyBoardAddress(board, trigger) },
+      { group: 'Tableau', label: 'Informations', icon: <Info size={16}/>, run: openDialog('details') },
+      ...(owner ? [
+        { group: 'Tableau', label: 'Renommer', icon: <Pencil size={16}/>, run: () => setCardAction({ kind: 'rename', boardId: board.id, board, trigger }) },
+        { group: 'Tableau', label: 'Dupliquer', icon: <CopyPlus size={16}/>, disabled: duplicating, run: () => void duplicateCard(board) },
+        ...(board.organizationId ? [{ group: 'Tableau', label: 'Déplacer vers un autre salon', icon: <FolderInput size={16}/>, run: openDialog('move') }] : []),
+        { group: 'Retrait', label: 'Archiver', icon: <Archive size={16}/>, danger: true, run: openDialog('archive') },
+      ] : []),
+    ];
+  };
+
+  const tiles = (items: readonly BoardSummary[], label?: string) => <ul className="board-grid" aria-label={label}>{items.map(board => <li key={board.id}>
+    <BoardTile board={board} accountId={user.id} userName={user.name} coverUrl={boardCoverUrl(board)} place={placeOf(board)}
+      role={board.role === 'owner' ? undefined : roles[board.role]} badge={board.classification && <ClassificationBadge label={board.classification}/>}
+      selected={selectingBoards ? selectedBoardIds.has(board.id) : undefined} disabled={selectionBusy} favoriteBusy={favoriteRequests.has(board.id)}
+      menuOpen={cardMenu?.boardId === board.id} open={event => activateBoard(event, board.id)} toggleFavorite={() => void toggleFavorite(board)}
+      toggleMenu={trigger => setCardAction(current => current?.kind === 'menu' && current.boardId === board.id
+        ? null : { kind: 'menu', boardId: board.id, trigger })} select={() => chooseBoard(board.id)}/>
+    {cardMenu?.boardId === board.id && <BoardContextMenu anchor={cardMenu.trigger} align="end" label={`Actions de « ${board.name} »`} close={closeCardMenu}
+      actions={cardActions(board, cardMenu.trigger)}/>}
+  </li>)}</ul>;
+
+  const createButtons = <CreateButtons disabled={place.view === 'room' && selectedSpace?.canCreate === false} menuOpen={homeMenu?.kind === 'create'}
+    create={() => { setError(''); setCreateOpen(true); }}
+    toggleMenu={trigger => setHomeMenu(current => current?.kind === 'create' ? null : { kind: 'create', trigger })}/>;
+  const menuActions: BoardContextAction[] = homeMenu?.kind === 'create' ? [
+    { label: 'Tableau vierge', icon: <Square size={16}/>, disabled: place.view === 'room' && selectedSpace?.canCreate === false,
+      run: () => { setError(''); setCreateOpen(true); } },
+    { label: 'Nouveau salon', icon: <DoorOpen size={16}/>, run: () => newRoom(homeMenu.trigger) },
+    { group: 'Import', label: 'Importer', icon: <Upload size={16}/>, run: () => { importButton.current = homeMenu.trigger; setImportChoicesOpen(true); } },
+  ] : homeMenu ? [
+    ...(identity?.enabled ? [identity.linked
+      ? { label: 'Vérifier mon identité d’organisation', icon: <Link2 size={16}/>, disabled: nativeImporting, run: () => setIdentityVerificationTrigger(homeMenu.trigger) }
+      : { label: 'Associer une identité d’organisation', icon: <Link2 size={16}/>, run: () => setIdentityTrigger(homeMenu.trigger) }] : []),
+    { label: 'Gérer mes sessions', icon: <Settings size={16}/>, run: () => setSessionsTrigger(homeMenu.trigger) },
+    { group: 'Session', label: 'Se déconnecter', icon: <LogOut size={16}/>, run: () => {
+      archiveBatch.current?.abort();
+      void logout().catch(error => setError(errorText(error)));
+    } },
+  ] : [];
+  /** Un salon appartient à une organisation : la créer d’abord si le compte n’en possède aucune. */
+  function newRoom(trigger: HTMLElement | null) { setCreation({ kind: ownsOrganization ? 'room' : 'organization', trigger }); }
+
+  const titles: Record<HomeView, string> = { home: 'Accueil', recent: 'Récents', favorites: 'Favoris', boards: 'Tableaux', rooms: 'Salons',
+    room: selectedSpace?.name ?? 'Salon', search: `Résultats pour « ${query} »`, organization: organization?.name ?? 'Organisation' };
+  const hints: Partial<Record<HomeView, string>> = {
+    recent: 'Tableaux ouverts depuis ce navigateur.',
+    boards: organization ? `Tableaux accessibles dans ${organization.name}.` : 'Tous vos tableaux et ceux partagés avec vous.',
+    favorites: 'Les tableaux marqués d’une étoile.',
+    room: selectedSpace && `${selectedSpace.organizationName} · ${countBoards(inSpace.length)}`,
+    organization: 'Membres, accès et règles de l’organisation.',
+  };
+  const shownRooms = filterRooms(rooms ?? [], roomFilter);
+  const RoomAdministration = workspaceModule?.RoomAdministration;
+  const OrganizationAdministration = workspaceModule?.default;
+  const settingsFallback = workspaceLoadError ? <p className="error-banner" role="alert">Les réglages n’ont pas pu être chargés. Rechargez cette page pour réessayer.</p>
+    : <p className="muted" role="status">Chargement des réglages…</p>;
+  const verifyIdentity = identity?.enabled && identity.linked && !nativeImporting ? setIdentityVerificationTrigger : undefined;
+  const nothing = boards && !inSpace.length && place.view !== 'rooms' && place.view !== 'organization';
+
+  return <HomeShell goHome={() => go('home')} compactCreate={compact && createButtons}
+    onKeyDown={event => {
     const target = event.target;
     if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !selectingBoards
       || selectionBusy || favoriteBatch.current || archiveBatch.current || !(target instanceof Element)
@@ -1357,59 +1549,63 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     if (card) card.focus({ preventScroll: true });
     else if (target.closest('.library-bulk-favorites')) selectionToggle.current?.focus({ preventScroll: true });
     resetBoardSelection(false);
-  }}>
-    <header className="library-header"><div className="auth-brand"><Mark/><strong>Canevif</strong></div><div className="header-actions">
-      <InboxButton unread={inbox.unread} open={() => setInboxOpen(true)}/><Avatar name={user.name}/><span className="library-user">{user.name}</span>
-      {identity?.enabled && identity.linked && <IconButton className="identity-linked" icon="link" label="Vérifier mon identité d’organisation"
-        disabled={nativeImporting || busy} onClick={event => setIdentityVerificationTrigger(event.currentTarget)}/>}
-      {identity?.enabled && !identity.linked && <IconButton icon="link" label="Associer une identité d’organisation" onClick={event => setIdentityTrigger(event.currentTarget)}/>}
-      <IconButton icon="settings" label="Gérer mes sessions" onClick={event => setSessionsTrigger(event.currentTarget)}/>
-      <IconButton icon="logout" label="Se déconnecter" onClick={() => {
-        archiveBatch.current?.abort();
-        void logout().catch(error => setError(errorText(error)));
-      }}/>
-    </div></header>
-    <main className="library-main">
+  }}
+    search={<HomeSearch value={search} setValue={value => {
+      setSearch(value);
+      if (!value && place.view === 'search') go('home');
+    }} boards={boards ?? []} rooms={allRooms ?? []} placeOf={placeOf} openBoard={openBoard} openRoom={openRoom} submit={text => go('search', { query: text })}/>}
+    actions={<>
+      {!compact && <button type="button" className="home-icon" aria-label="Aide" title="Aide" aria-haspopup="dialog" onClick={event => setHelpTrigger(event.currentTarget)}>
+        <CircleQuestionMark size={20} aria-hidden="true"/></button>}
+      <InboxButton unread={inbox.unread} open={() => setInboxOpen(true)}/>
+      <button type="button" className="home-account" aria-label="Mon compte" title={user.name} aria-haspopup="menu" aria-expanded={homeMenu?.kind === 'account'}
+        onClick={event => { const trigger = event.currentTarget; setHomeMenu(current => current?.kind === 'account' ? null : { kind: 'account', trigger }); }}>
+        <Avatar name={user.name} decorative/></button>
+    </>}
+    sidebar={close => <HomeSidebar create={!compact && createButtons} view={place.view} room={selectedSpace} rooms={rooms}
+      counts={{ boards: inOrganization.length, favorites: inOrganization.filter(board => board.favorite).length }}
+      organizations={organizations.items} organizationId={place.organizationId}
+      chooseOrganization={id => go(place.view === 'room' || place.view === 'search' || (place.view === 'organization' && !id) ? 'rooms' : place.view, { organizationId: id })}
+      createOrganization={trigger => { close(); setCreation({ kind: 'organization', trigger }); }}
+      go={view => { close(); go(view); }} openRoom={room => { close(); openRoom(room); }}
+      openArchives={trigger => { close(); setArchiveTrigger(trigger); }}/>}>
       <div className="library-intro">
-        <div><h1>{selectedSpace?.name ?? 'Mes tableaux'}</h1><p>{selectedSpace ? 'Tableaux accessibles dans cet espace.' : 'Vos espaces de travail et les tableaux partagés avec vous.'}</p></div>
+        <div><h1>{titles[place.view]}</h1>{hints[place.view] && <p>{hints[place.view]}</p>}</div>
         <div className="library-actions">
-          <button type="button" className="button button-secondary" onClick={event => setSearchTrigger(event.currentTarget)}><Icon name="search" size={16}/> Rechercher dans les contenus</button>
-          <button type="button" className="button button-secondary" onClick={event => setArchiveTrigger(event.currentTarget)}><Icon name="trash" size={16}/> Tableaux archivés</button>
-          <button type="button" className="button button-secondary" id="import-board" ref={importButton} aria-haspopup="dialog"
-            onClick={() => setImportChoicesOpen(true)}><Icon name="upload" size={16}/> Importer</button>
-          <button type="button" className="button button-primary" id="create-board" disabled={selectedSpace?.canCreate === false} onClick={() => { setError(''); setCreateOpen(true); }}><Icon name="plus" size={17}/> Nouveau tableau</button>
+          {place.view === 'rooms' && !!rooms?.length && <button type="button" className="button button-secondary" onClick={event => newRoom(event.currentTarget)}>
+            <Icon name="plus" size={17}/> Nouveau salon</button>}
+          {place.view === 'room' && selectedSpace && organizations.items?.find(item => item.id === selectedSpace.organizationId)?.role === 'owner'
+            && <button type="button" className="button button-secondary" aria-expanded={roomSettingsOpen} onClick={() => setRoomSettingsOpen(value => !value)}>
+              <Icon name="people" size={17}/> Accès et réglages</button>}
         </div>
       </div>
       {identityOutcome === 'linked' && identity?.linked && <p className="identity-feedback" role="status">Votre identité d’organisation est associée à ce compte.</p>}
       {identityOutcome === 'error' && <p className="error-banner" role="alert">{identityError}</p>}
       {identityVerified === true && <p className="identity-feedback" role="status">Votre identité d’organisation a été vérifiée pour cette session.</p>}
       {identityVerified === false && <p className="error-banner" role="alert">La vérification de votre identité d’organisation n’a pas pu être confirmée.</p>}
-      {WorkspaceLibrary ? <WorkspaceLibrary accountId={user.id} initialOrganizationId={initialOrganizationId} selectedSpaceId={selectedSpace?.id}
-        onSelectSpace={selectSpace} onClassificationPublished={() => setLoadAttempt(value => value + 1)}
-        onVerifyIdentity={identity?.enabled && identity.linked && !nativeImporting && !busy ? setIdentityVerificationTrigger : undefined}/>
-        : workspaceLoadError ? <p className="error-banner" role="alert">Les espaces de travail n’ont pas pu être chargés. Rechargez cette page pour réessayer.</p>
-          : <p className="muted" role="status">Chargement des espaces de travail…</p>}
-      {inSpace.length > 0 && <div className="library-filters">
-        <div className="library-filter-buttons" role="group" aria-label="Filtrer les tableaux">
-          <button type="button" className="button button-secondary" aria-pressed={!onlyFavorites} onClick={() => setOnlyFavorites(false)}>Tous les tableaux</button>
-          <button type="button" className="button button-secondary" aria-pressed={onlyFavorites} onClick={() => setOnlyFavorites(true)}><Icon name="star" size={15}/> Favoris</button>
-          <button ref={selectionToggle} type="button" className="button button-secondary" aria-pressed={selectingBoards} disabled={selectionBusy}
-            onClick={() => resetBoardSelection(!selectingBoards)}>Sélectionner des tableaux</button>
-        </div>
-        <label className="library-select">Filtrer par statut<select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
+      {invitationError && <p className="error-banner" role="alert">{invitationError}</p>}
+      {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={() => { setError(''); setLoadAttempt(value => value + 1); }}>Réessayer</button></div>}
+      {(organizations.error || roomError) && <div className="error-banner" role="alert">{organizations.error || roomError} <button type="button" className="text-button"
+        onClick={() => { organizations.refresh(); refreshRooms(); }}>Réessayer</button></div>}
+      {place.view === 'room' && roomSettingsOpen && selectedSpace && (RoomAdministration
+        ? <RoomAdministration key={selectedSpace.id} room={selectedSpace} accountId={user.id} refreshRooms={refreshRooms}/> : settingsFallback)}
+      {place.view === 'organization' && organization && (OrganizationAdministration
+        ? <OrganizationAdministration key={organization.id} organization={organization} accountId={user.id}
+          onClassificationPublished={() => setLoadAttempt(value => value + 1)} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
+      {filtered && inSpace.length > 0 && <div className="library-filters">
+        <label className="library-select"><span>Filtrer par statut</span><select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
           <option value="all">Tous les statuts</option><option value="unset">Sans statut</option>
           {boardStatuses.map(value => <option key={value} value={value}>{boardStatusLabels[value]}</option>)}
         </select></label>
-        <label className="library-select">Propriétaire<select value={ownership} onChange={event => setOwnership(event.currentTarget.value as BoardLibraryOwnership)}>
+        <label className="library-select"><span>Propriétaire</span><select value={ownership} onChange={event => setOwnership(event.currentTarget.value as BoardLibraryOwnership)}>
           <option value="all">Tous les propriétaires</option><option value="owned">Mes tableaux</option><option value="others">Tableaux d’autres personnes</option>
         </select></label>
-        <label className="library-select">Trier par<select value={sort} onChange={event => setSort(event.currentTarget.value as BoardLibrarySort)}>
+        <label className="library-select"><span>Trier par</span><select value={sort} onChange={event => setSort(event.currentTarget.value as BoardLibrarySort)}>
           <option value="modified">Dernière modification</option><option value="created">Création la plus récente</option><option value="name">Nom (A à Z)</option>
         </select></label>
-        <label className="library-search"><Icon name="search" size={18}/><input type="search" placeholder="Rechercher un tableau" aria-label="Rechercher un tableau" value={search} onChange={event => setSearch(event.target.value)}/></label>
+        <button ref={selectionToggle} type="button" className="button button-secondary" aria-pressed={selectingBoards} disabled={selectionBusy}
+          onClick={() => resetBoardSelection(!selectingBoards)}>Sélectionner des tableaux</button>
       </div>}
-      {invitationError && <p className="error-banner" role="alert">{invitationError}</p>}
-      {!createOpen && error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={() => { setError(''); setLoadAttempt(value => value + 1); }}>Réessayer</button></div>}
       {!boards && !error && <p className="muted" role="status">Chargement des tableaux…</p>}
       {selectingBoards && <div className="library-bulk-favorites" role="group" aria-label="Favoris des tableaux sélectionnés">
         <span aria-live="polite">{selectedBoards.length === 1 ? '1 tableau sélectionné' : `${selectedBoards.length} tableaux sélectionnés`}</span>
@@ -1431,40 +1627,52 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         </>}
         {archiveNotice && <span role="status">{archiveNotice}</span>}
       </div>}
-      {boards && inSpace.length === 0 && <div className="library-empty"><span className="empty-icon"><Icon name="boards" size={27}/></span><h2>{selectedSpace ? 'Aucun tableau accessible' : 'Votre espace est prêt'}</h2>{!selectedSpace && <p>Créez votre premier tableau pour commencer.</p>}</div>}
-      {inSpace.length > 0 && results.length === 0 && <p className="muted" role="status">{onlyFavorites && !query && statusFilter === 'all' && ownership === 'all' ? 'Vous n’avez aucun tableau favori.' : 'Aucun tableau ne correspond aux filtres.'}</p>}
-      {results.length > 0 && <ul className="board-grid">{results.map((board, index) => <li key={board.id}><button type="button"
-        className="board-card" aria-pressed={selectingBoards ? selectedBoardIds.has(board.id) : undefined}
-        disabled={selectionBusy} onClick={event => activateBoard(event, board.id)}>
-        <span className={`board-thumbnail board-thumbnail-${index % 3}`} aria-hidden="true"><span/><span/><span/>
-          {board.coverTag && <img key={board.coverTag} src={boardCoverUrl(board)} alt="" width={480} height={270} loading="lazy" decoding="async"
-            onError={event => { event.currentTarget.hidden = true; }}/>}
-        </span>
-        <span className="board-card-caption"><strong>{board.name}</strong><span>{roles[board.role]}{formatDate(board.updatedAt) && ` · ${formatDate(board.updatedAt)}`}</span>
-          {board.status && <span className="board-status" data-status={board.status}>{boardStatusLabels[board.status]}</span>}
-          {board.classification && <ClassificationBadge label={board.classification}/>}
-        </span>
-      </button>{selectingBoards ? <label className="board-card-select">
-        <input type="checkbox" aria-label={`Sélectionner « ${board.name} »`} checked={selectedBoardIds.has(board.id)}
-          disabled={selectionBusy} onChange={() => chooseBoard(board.id)}/>
-      </label> : <div className="board-card-controls">
-        <IconButton icon="star" label={`Favori « ${board.name} »`} active={Boolean(board.favorite)} disabled={favoriteRequests.has(board.id)} className="board-favorite" onClick={() => void toggleFavorite(board)}/>
-        <button type="button" className="icon-button board-card-menu-button" title="Actions du tableau" aria-label={`Actions de « ${board.name} »`}
-          aria-haspopup="menu" aria-expanded={cardMenu?.boardId === board.id} onClick={event => {
-            const trigger = event.currentTarget;
-            setCardAction(current => current?.kind === 'menu' && current.boardId === board.id
-              ? null : { kind: 'menu', boardId: board.id, trigger });
-          }}><Icon name="more"/></button>
-      </div>}
-      {cardMenu?.boardId === board.id && <BoardContextMenu anchor={cardMenu.trigger} label={`Actions de « ${board.name} »`} close={closeCardMenu} actions={[
-        { label: 'Copier le lien du tableau', icon: <Icon name="link" size={16}/>,
-          run: () => void copyBoardAddress(board, cardMenu.trigger) },
-        ...(board.role === 'owner' ? [{ label: 'Renommer', icon: <Icon name="edit" size={16}/>,
-          run: () => setCardAction({ kind: 'rename', boardId: board.id, board, trigger: cardMenu.trigger }) }] : []),
-      ]}/>}
-      </li>)}</ul>}
-    </main>
-    <div role="status" className={linkCopied ? 'toast board-link-feedback' : 'sr-only'}>{linkCopied ? 'Lien copié. Réservé aux personnes qui ont déjà accès.' : ''}</div>
+      {place.view === 'home' && boards && inSpace.length > 0 && <>
+        {sections.opened.length > 0 && <section className="home-section" aria-label="Ouverts récemment"><h2>Ouverts récemment</h2>{tiles(sections.opened)}</section>}
+        {sections.changed.length > 0 && <section className="home-section" aria-label="Modifiés récemment"><h2>Modifiés récemment</h2>{tiles(sections.changed)}</section>}
+        {inSpace.length > results.length && <button type="button" className="button button-secondary home-all" onClick={() => go('boards')}>Voir les {inSpace.length} tableaux</button>}
+      </>}
+      {place.view === 'search' && matchingRooms.length > 0 && <section className="home-section" aria-label="Salons trouvés"><h2>Salons</h2>
+        <RoomGrid rooms={matchingRooms} boards={boards ?? []} accountId={user.id} coverUrl={boardCoverUrl} open={openRoom}/></section>}
+      {place.view !== 'home' && results.length > 0 && (place.view === 'search'
+        ? <section className="home-section" aria-label="Tableaux trouvés"><h2>Tableaux</h2>{tiles(results)}</section> : tiles(results))}
+      {filtered && inSpace.length > 0 && !results.length && <p className="muted" role="status">Aucun tableau ne correspond aux filtres.</p>}
+      {place.view === 'search' && nothing && <p className="muted" role="status">Aucun tableau ne porte ce nom.</p>}
+      {place.view === 'search' && <ContentResults accountId={user.id} query={query} request={request} open={openSearchResult}/>}
+      {place.view === 'rooms' && (rooms === null ? !organizations.error && <p className="muted" role="status">Chargement des salons…</p>
+        : !rooms.length ? <HomeEmpty icon={<DoorOpen size={30}/>} title="Aucun salon pour l’instant"
+          text="Un salon réunit les tableaux d’une équipe et les accès de ses membres."
+          action={<button type="button" className="button button-primary" onClick={event => newRoom(event.currentTarget)}><Icon name="plus" size={17}/> Nouveau salon</button>}/>
+          : <>
+            <div className="home-chips" role="group" aria-label="Filtrer les salons">
+              {([['all', 'Tous'], ['create', 'J’y crée'], ['read', 'Je consulte']] as const).map(([value, label]) => <button key={value} type="button"
+                aria-pressed={roomFilter === value} onClick={() => setRoomFilter(value)}>{label}</button>)}
+            </div>
+            {shownRooms.length ? <RoomGrid rooms={shownRooms} boards={boards ?? []} accountId={user.id} coverUrl={boardCoverUrl} open={openRoom}/>
+              : <p className="muted" role="status">Aucun salon dans ce filtre.</p>}
+          </>)}
+      {nothing && place.view !== 'search' && (place.view === 'favorites'
+        ? <HomeEmpty icon={<Star size={30}/>} title="Aucun favori pour l’instant" text="L’étoile d’un tableau le garde ici, à portée de main."/>
+        : place.view === 'recent' && inOrganization.length > 0
+          ? <HomeEmpty icon={<Clock size={30}/>} title="Rien d’ouvert récemment" text="Les tableaux que vous ouvrez dans ce navigateur apparaîtront ici."/>
+          : <HomeEmpty icon={<LayoutGrid size={30}/>} title={place.view === 'room' ? 'Ce salon est vide' : organization ? 'Aucun tableau accessible' : 'Votre espace est prêt'}
+            text={place.view === 'room' && selectedSpace?.canCreate === false ? 'Ses membres n’y ont pas encore créé de tableau.' : 'Créez un tableau pour commencer à poser vos idées.'}
+            action={!(place.view === 'room' && selectedSpace?.canCreate === false) && <button type="button" className="button button-primary"
+              onClick={() => { setError(''); setCreateOpen(true); }}><Icon name="plus" size={17}/> Créer un tableau</button>}/>)}
+    {homeMenu && <BoardContextMenu anchor={homeMenu.trigger} align={homeMenu.kind === 'create' && !compact ? 'start' : 'end'} label={homeMenu.kind === 'create' ? 'Autres créations' : 'Mon compte'}
+      header={homeMenu.kind === 'account' ? <div className="home-account-card"><strong>{user.name}</strong><span>{user.email}</span></div> : undefined}
+      close={restoreFocus => { setHomeMenu(null); if (restoreFocus) homeMenu.trigger.focus({ preventScroll: true }); }} actions={menuActions}/>}
+    <div role="status" className={notice ? 'toast board-link-feedback' : 'sr-only'}>{notice}</div>
+    {helpTrigger && <HomeHelp restoreFocus={helpTrigger} close={() => setHelpTrigger(null)}/>}
+    {creation?.kind === 'room' && organizations.items && <CreateRoomDialog accountId={user.id} organizations={organizations.items} organizationId={place.organizationId}
+      restoreFocus={creation.trigger} close={() => setCreation(null)} created={room => { addRoom(room); go('room', { organizationId: place.organizationId && room.organizationId, roomId: room.id }); }}/>}
+    {creation?.kind === 'organization' && <CreateOrganizationDialog accountId={user.id} restoreFocus={creation.trigger} close={() => setCreation(null)} created={created => {
+      organizations.update(items => [...items, created]);
+      organizations.refresh();
+      go('rooms', { organizationId: created.id });
+    }}/>}
+    {cardDialog && <LibraryBoardDialog key={`${cardDialog.kind}:${cardDialog.boardId}`} {...cardDialog} user={user} close={() => setCardAction(null)}
+      changed={message => { setNotice(message); setLoadAttempt(value => value + 1); }}/>}
     {linkFallback && <Dialog title="Lien du tableau" icon="link" restoreFocus={linkFallback.trigger}
       initialFocus={linkField} onClose={() => setCardAction(null)}>
       <p className="dialog-subtitle">Réservé aux personnes qui ont déjà accès.</p>
@@ -1478,7 +1686,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
           ? { ...board, name: renamed.name, updatedAt: renamed.updatedAt } : board) ?? null);
         setLoadAttempt(value => value + 1);
       }}/>}
-    {createOpen && <Dialog title="Nouveau tableau" icon="boards" initialFocus={createNameInput} onClose={() => setCreateOpen(false)}><form className="stack-form" onSubmit={create}><label>Nom du tableau<input name="name" ref={createNameInput} required maxLength={120} placeholder="Atelier produit"/></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setCreateOpen(false)}>Annuler</button><button className="button button-primary" disabled={busy}>{busy ? 'Création…' : 'Créer le tableau'}</button></div></form></Dialog>}
+    {createOpen && <CreateBoardDialog request={request} accountId={user.id} rooms={allRooms ?? (organizations.error ? [] : null)}
+      roomId={place.view === 'room' ? place.roomId : undefined} close={() => setCreateOpen(false)} openBoard={openBoard}/>}
     {importChoicesOpen && <Dialog title="Choisir un format d’import" icon="upload" restoreFocus={importButton.current}
       initialFocus={firstImportChoice} onClose={() => setImportChoicesOpen(false)}>
       {selectedSpace && <p className="dialog-subtitle">Les imports individuels créent un tableau privé.</p>}
@@ -1528,19 +1737,16 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     </Dialog>}
     {identity?.enabled && identity.linked && identityVerificationTrigger && <Dialog title="Vérifier l’identité d’organisation" icon="link"
       restoreFocus={identityVerificationTrigger} onClose={() => setIdentityVerificationTrigger(null)}>
-      <IdentityVerificationForm accountId={user.id} canRedirect={() => !nativeImporting && !busy && canRedirectForIdentity()}
+      <IdentityVerificationForm accountId={user.id} canRedirect={() => !nativeImporting && canRedirectForIdentity()}
         onCancel={() => setIdentityVerificationTrigger(null)}/>
     </Dialog>}
     {sessionsTrigger && <Dialog title="Sessions du compte" icon="settings" restoreFocus={sessionsTrigger} onClose={() => setSessionsTrigger(null)}>
       <AccountSessions request={request}/>
     </Dialog>}
-    {searchTrigger && <Dialog title="Rechercher dans les contenus" icon="search" restoreFocus={searchTrigger} onClose={() => setSearchTrigger(null)}>
-      <LibrarySearch accountId={user.id} request={request} open={openSearchResult}/>
-    </Dialog>}
     {archiveTrigger && <Dialog title="Tableaux archivés" icon="trash" restoreFocus={archiveTrigger} onClose={() => setArchiveTrigger(null)}>
       <ArchiveLibrary request={request} openBoard={openBoard}/>
     </Dialog>}
-  </div>;
+  </HomeShell>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1675,7 +1881,7 @@ type ImageCropCommand = { proof: string; crop: ImageCropRect; outputUrl: string 
 type ImageCropReceipt = { requestId: string; objectId: string; generation: number; revision: number; version: number | null;
   action: 'crop' | 'undo' | 'redo' };
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'create' | 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type NoteTagsDialog = { ids: string[]; scope: string; connection: WebSocket; epoch: number; observedRevision: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
@@ -15168,6 +15374,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return [
       [{ label: 'Rechercher dans le tableau', icon: <Search size={16}/>, shortcut: 'Ctrl+F', run: () => openOutline('search') }],
       [
+        { label: 'Nouveau tableau', icon: <SquarePlus size={16}/>, opensDialog: true, run: () => setDialog('create') },
         boardOwner && { label: 'Dupliquer', icon: <CopyPlus size={16}/>, run: () => void duplicateBoard() },
         (canReplicateContent || organizationBoard) && { label: 'Exporter', icon: <Download size={16}/>,
           note: canReplicateContent ? undefined : status === 'live' ? 'Exports réservés au propriétaire du tableau.'
@@ -15282,7 +15489,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         boardOwner && { label: 'Renommer', icon: <Pencil size={16}/>, opensDialog: true, run: () => setDialog('rename') },
         Boolean(board.organizationId) && { label: 'Classification du tableau', icon: <Settings size={16}/>, opensDialog: true, run: () => setDialog('classification') },
         boardOwner && Boolean(board.organizationId && board.spaceId)
-          && { label: 'Déplacer vers un autre espace', icon: <FolderInput size={16}/>, opensDialog: true, run: () => setDialog('space-move') },
+          && { label: 'Déplacer vers un autre salon', icon: <FolderInput size={16}/>, opensDialog: true, run: () => setDialog('space-move') },
         boardOwner && { label: 'Archiver', icon: <Archive size={16}/>, opensDialog: true, danger: true, run: () => setDialog('archive') },
       ],
     ];
@@ -16265,6 +16472,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     </Dialog>}
     {dialog === 'reactions' && <Dialog title="Réagir" icon="spark" restoreFocus={reactionOrigin.current} onClose={() => setDialog(null)}><ReactionsPicker onSend={sendReaction} close={() => setDialog(null)}/>{reactionError && <p className="form-error" role="alert">{reactionError}</p>}</Dialog>}
     {dialog === 'inbox' && <InboxDialog inbox={inbox} close={() => setDialog(null)}/>}
+    {dialog === 'create' && !loggingOut && <StandaloneCreateBoard request={request} accountId={user.id} roomId={board.spaceId} restoreFocus={boardOptionsButton.current}
+      mayLeave={canLeave} close={() => setDialog(null)} openBoard={openBoard}/>}
     {dialog === 'rename' && <RenameDialog board={board} close={() => setDialog(null)} onBoard={setBoard}/>}
     {noteFrame && <Dialog title="Notes du présentateur" icon="note" restoreFocus={presenterNotesTrigger.current} onClose={() => setDialog(null)}>{renderPresenterNotes(noteFrame)}</Dialog>}
     {dialog === 'presentation-sequence' && <Dialog title="Ordre de présentation" icon="layers" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
@@ -16320,18 +16529,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           : <p className="field-hint" role="status">Chargement de la classification…</p>}
     </Dialog>}
     {dialog === 'space-move' && board.role === 'owner' && board.organizationId && !accessLost && !loggingOut &&
-      <Dialog title="Déplacer vers un autre espace" icon="boards" restoreFocus={boardOptionsButton.current}
+      <Dialog title="Déplacer vers un autre salon" icon="boards" restoreFocus={boardOptionsButton.current}
         dismissible={!movingBoardSpace} onClose={() => setDialog(null)}>
         {BoardSpaceMove ? <BoardSpaceMove boardId={board.id} accountId={user.id} draftScope={currentEditScope ?? null}
           connected={canEdit && status === 'live'} load={loadSpaceMove} preview={previewSpaceMove} move={moveBoardSpace} onMoving={setMovingBoardSpace}
           onClose={() => setDialog(null)} onMoved={({ board: moved }) => {
-            if (moved.id !== board.id || !moved.spaceId) throw new Error('Le nouvel espace du tableau n’a pas pu être confirmé.');
+            if (moved.id !== board.id || !moved.spaceId) throw new Error('Le nouveau salon du tableau n’a pas pu être confirmé.');
             setBoard(current => ({ ...current, spaceId: moved.spaceId }));
             setDialog(null);
             setNotice('Tableau déplacé.');
           }}/>
           : spaceMoveLoadError ? <p className="form-error" role="alert">Le déplacement du tableau est indisponible.</p>
-            : <p className="field-hint" role="status">Chargement des espaces…</p>}
+            : <p className="field-hint" role="status">Chargement des salons…</p>}
       </Dialog>}
     {dialog === 'cover' && board.role === 'owner' && !accessLost && !loggingOut && <Dialog title="Couverture du tableau" icon="rectangle" wide
       restoreFocus={boardOptionsButton.current} dismissible={!coverPublishing} onClose={closeCover}>
@@ -17696,7 +17905,7 @@ function ShareDialog({ board, accountId, members, memberReadFailed, canShare, al
       const direct = canShare && member.role !== 'owner' && (!board.organizationId || member.directRole);
       const scope = member.inheritedRole || member.groupRole ? 'direct ' : '';
       return <li key={member.userId}><Avatar name={member.name} small/><span><strong>{member.name}</strong><small>{member.email}</small>
-        {member.inheritedRole && <small>Espace · {roles[member.inheritedRole]}</small>}
+        {member.inheritedRole && <small>Salon · {roles[member.inheritedRole]}</small>}
         {member.groupRole && <small>Groupe · {roles[member.groupRole]}</small>}</span><span className="access-role">{roles[member.role]}</span>
         {direct && <IconButton icon="close" label={`Retirer l’accès ${scope}de ${member.name}`} onClick={() => setRevokeMember(member)} disabled={busy}/>}</li>;
     })}</ul> : <p className="field-hint" role="status">{memberReadFailed ? 'La liste des accès est indisponible.' : 'Chargement des accès…'}</p>}</div>
@@ -17805,7 +18014,7 @@ function RenameDialog({ board, close, onBoard, accountId, restoreFocus }: {
           AbortSignal.any([lifetime.signal, AbortSignal.timeout(8000)]), headers);
         lifetime.signal.throwIfAborted();
         if (current.role !== 'owner' || current.organizationId !== board.organizationId || current.spaceId !== board.spaceId) {
-          throw new Error('Les droits ou l’espace de ce tableau ont changé. Rouvrez le tableau pour réessayer.');
+          throw new Error('Les droits ou le salon de ce tableau ont changé. Rouvrez le tableau pour réessayer.');
         }
       }
       const data = await request<{ board: BoardSummary }>(path, 'PATCH', { name: String(form.get('name') ?? '').trim() },

@@ -7,6 +7,7 @@ import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
 import { armTool, makeBoard } from './support.mjs';
+import { chooseAccountCommand } from './home-support.mjs';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -45,7 +46,7 @@ async function expectCurrentSessionMethod(page, method, label) {
   const { sessions } = await listing.json();
   expect(sessions.filter(session => session.current).map(session => session.authMethod)).toEqual([method]);
 
-  await page.getByRole('button', { name: 'Gérer mes sessions', exact: true }).click();
+  await chooseAccountCommand(page, 'Gérer mes sessions');
   const dialog = page.getByRole('dialog', { name: 'Sessions du compte', exact: true });
   const row = dialog.getByRole('listitem').filter({ hasText: 'Session actuelle' });
   await expect(row.getByText(label, { exact: true })).toBeVisible();
@@ -124,7 +125,7 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     await page.getByLabel('Adresse e-mail').fill(`${randomUUID()}@example.test`);
     await page.getByLabel('Mot de passe', { exact: false }).fill(password);
     await page.getByRole('button', { name: 'Créer mon compte' }).click();
-    await page.getByRole('button', { name: 'Associer une identité d’organisation', exact: true }).click();
+    await chooseAccountCommand(page, 'Associer une identité d’organisation');
     const dialog = page.getByRole('dialog', { name: 'Associer une identité d’organisation' });
     await dialog.getByLabel('Mot de passe actuel').fill(password);
     const authorizationRequest = page.waitForRequest(request => request.url().startsWith(`${issuer}/authorize?`));
@@ -141,9 +142,9 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     expect(new URL(page.url()).search).toBe('');
     await expectCurrentSessionMethod(page, 'password', 'Mot de passe');
 
-    await page.getByRole('button', { name: 'Se déconnecter', exact: true }).click();
+    await chooseAccountCommand(page, 'Se déconnecter');
     await signIn.click();
-    await expect(page.getByRole('heading', { name: 'Mes tableaux' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Accueil' })).toBeVisible();
     expect(emittedStrictCookie).toBeTruthy();
     expect((await context.cookies(origin)).find(cookie => cookie.name === 'monapp_session')).toMatchObject({ secure: true, httpOnly: true });
     expect((await context.cookies(origin)).some(cookie => cookie.name === '__Host-monapp-oidc')).toBeFalsy();
@@ -164,7 +165,7 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     expect((await rejected).status()).toBe(403);
     await expect(page.locator('body')).toContainText('invalid_origin');
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Mes tableaux' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Accueil' })).toBeVisible();
 
     const session = await page.request.get('/api/auth/me');
     expect(session.status()).toBe(200);
@@ -195,8 +196,8 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
       document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 
     await companion.getByRole('link', { name: 'Mes tableaux', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Mes tableaux', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Se déconnecter', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Accueil', exact: true })).toBeVisible();
+    await chooseAccountCommand(page, 'Se déconnecter');
     await expect(signIn).toBeVisible();
     await page.goto(destination);
     const workshopLogin = page.getByText('Identifiez-vous pour participer à l’atelier.', { exact: true });
@@ -275,8 +276,8 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     expect(replay).toMatchObject({ versionId, frameCount: 1 });
 
     await companion.getByRole('link', { name: 'Mes tableaux', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Mes tableaux' })).toBeVisible();
-    await page.getByRole('button', { name: 'Se déconnecter', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Accueil' })).toBeVisible();
+    await chooseAccountCommand(page, 'Se déconnecter');
     await expect(signIn).toBeVisible();
     const replayDestination = `${origin}/?board=${replayBoardId}#replay=${replay.id}`;
     await page.goto(replayDestination);
@@ -416,7 +417,7 @@ test.describe('same-account identity verification', () => {
       const browserSession = async () => (await context.cookies(origin)).find(cookie => cookie.name === 'monapp_session');
 
       await page.goto('/');
-      await page.getByRole('button', { name: 'Associer une identité d’organisation', exact: true }).click();
+      await chooseAccountCommand(page, 'Associer une identité d’organisation');
       const link = page.getByRole('dialog', { name: 'Associer une identité d’organisation', exact: true });
       await link.getByLabel('Mot de passe actuel').fill(password);
       await link.getByRole('button', { name: 'Associer mon identité', exact: true }).click();
@@ -447,7 +448,7 @@ test.describe('same-account identity verification', () => {
             return setItem.call(this, key, value);
           };
         }, storageKeys);
-        await page.getByRole('button', { name: 'Vérifier mon identité d’organisation', exact: true }).click();
+        await chooseAccountCommand(page, 'Vérifier mon identité d’organisation');
         scope = page.getByRole('dialog', { name: 'Vérifier l’identité d’organisation', exact: true });
       } else {
         restrictedBoardMetadata = boardPath + '?metadata=1&members=0';
@@ -489,7 +490,7 @@ test.describe('same-account identity verification', () => {
       if (mode === 'library') {
         await expect(page.getByRole('status').filter({ hasText: 'Votre identité d’organisation a été vérifiée pour cette session.' })).toBeVisible();
         await expect(page).toHaveURL(origin + '/');
-        await expect(page.locator('.library-user')).toHaveText(user.name);
+        await expect(page.getByRole('button', { name: 'Mon compte', exact: true })).toHaveAttribute('title', user.name);
         expect(await page.evaluate(({ verification, writeBlocked }) =>
           sessionStorage.getItem(writeBlocked) === '1' && sessionStorage.getItem(verification) === null, storageKeys)).toBe(true);
       } else {

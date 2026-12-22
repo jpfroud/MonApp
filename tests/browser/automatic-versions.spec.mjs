@@ -16,7 +16,7 @@ test('leaving the board after editing saves an automatic version beside named ve
   }).toBe('Repère de l’atelier');
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await page.locator('.home-mark').click();
-  await expect(page.getByRole('heading', { name: 'Mes tableaux' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Accueil' })).toBeVisible();
 
   const versions = async () => (await (await page.request.get(`${path}/versions`)).json()).versions;
   await expect.poll(async () => (await versions()).filter(version => version.kind === 'automatic').length, { timeout: 12_000 }).toBe(1);

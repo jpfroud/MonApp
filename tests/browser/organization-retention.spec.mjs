@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
+import { chooseOrganization, manageOrganization } from './home-support.mjs';
 
 const sectionName = 'Rétention et gel des archives';
 const openSection = page => page.getByText(sectionName, { exact: true });
@@ -38,8 +39,8 @@ async function fixture(page, member) {
 
 async function selectOrganization(page, name) {
   await page.goto('/');
-  await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption({ label: name });
-  await expect(page.getByRole('heading', { name: 'Espaces privés', exact: true })).toBeVisible();
+  await manageOrganization(page, { label: name });
+  await expect(page.getByRole('button', { name: 'Gérer l’organisation', exact: true })).toHaveAttribute('aria-current', 'page');
 }
 
 function nextHold(page, path, boardId) {
@@ -119,7 +120,11 @@ test('retention inventory paginates, applies and releases an audited hold, and s
     await expect(audit.getByText('Gel d’archive appliqué', { exact: true })).toBeVisible();
     expect(counts.filter(method => method === 'PUT')).toHaveLength(2);
 
-    await selectOrganization(member, f.organization.name);
+    // Un membre choisit l’organisation, sans page d’administration.
+    await member.goto('/');
+    await chooseOrganization(member, { label: f.organization.name });
+    await expect(btn(member, 'Nouveau tableau')).toBeVisible();
+    await expect(btn(member, 'Gérer l’organisation')).toHaveCount(0);
     await expect(openSection(member)).toHaveCount(0);
     const denied = await member.request.get(f.path + '/retention', { headers: { 'X-MonApp-Account': f.participant.id } });
     expect(denied.status()).toBe(403);

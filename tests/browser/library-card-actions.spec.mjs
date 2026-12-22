@@ -35,12 +35,14 @@ for (const width of [390, 1280]) {
       await expect(trigger).toHaveAttribute('aria-expanded', 'true');
       const popup = menu(page, name);
       const copy = item(popup, 'Copier le lien du tableau');
-      await expect(copy).toBeFocused();
+      await expect(item(popup, 'Ouvrir dans un onglet')).toBeFocused();
+      await expect(popup.getByRole('menuitem')).toHaveText(['Ouvrir dans un onglet', 'Retirer des favoris', 'Partager', 'Copier le lien du tableau',
+        'Informations', 'Renommer', 'Dupliquer', 'Archiver']);
       const [menuBox, triggerBox, favoriteBox] = await Promise.all([popup.boundingBox(), trigger.boundingBox(), favorite.boundingBox()]);
       expect(menuBox && triggerBox && favoriteBox).toBeTruthy();
       expect(menuBox.x).toBeGreaterThanOrEqual(0);
       expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(width);
-      expect(favoriteBox.x + favoriteBox.width).toBeLessThanOrEqual(triggerBox.x);
+      expect(favoriteBox.y + favoriteBox.height).toBeLessThanOrEqual(triggerBox.y);
       await page.keyboard.press('Escape');
       await expect(trigger).toBeFocused();
       await expect(trigger).toHaveAttribute('aria-expanded', 'false');
@@ -65,7 +67,9 @@ for (const width of [390, 1280]) {
       await expect(trigger).toBeFocused();
 
       await trigger.press('Enter');
-      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('r');
+      await expect(item(popup, 'Retirer des favoris')).toBeFocused();
+      await page.keyboard.press('r');
       await expect(item(popup, 'Renommer')).toBeFocused();
       await page.keyboard.press('Enter');
       const rename = page.getByRole('dialog', { name: 'Renommer le tableau', exact: true });
@@ -87,7 +91,8 @@ for (const width of [390, 1280]) {
       await grantByApi(page, boardId, email, 'viewer');
       await member.goto('/');
       await actions(member, updatedName).press('Enter');
-      await expect(menu(member, updatedName).getByRole('menuitem')).toHaveText(['Copier le lien du tableau']);
+      await expect(menu(member, updatedName).getByRole('menuitem')).toHaveText(['Ouvrir dans un onglet', 'Ajouter aux favoris', 'Partager',
+        'Copier le lien du tableau', 'Informations']);
       const revoke = await page.request.delete(`/api/boards/${boardId}/share?email=${encodeURIComponent(email)}`,
         { headers: { 'X-MonApp-Account': user.id } });
       expect(revoke.status()).toBe(200);
@@ -123,7 +128,7 @@ test('a rename dialog opened before a change of ownership cannot apply the old o
     const transfer = await page.request.post(`/api/boards/${boardId}/ownership`, { data: { userId: user.id } });
     expect(transfer.status()).toBe(200);
     await button(rename, 'Enregistrer').click();
-    await expect(rename.getByRole('alert')).toContainText('Les droits ou l’espace de ce tableau ont changé.');
+    await expect(rename.getByRole('alert')).toContainText('Les droits ou le salon de ce tableau ont changé.');
     expect(writes).toEqual([]);
     await button(rename, 'Annuler').click();
     await expect(actions(page, name)).toBeFocused();

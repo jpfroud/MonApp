@@ -13,20 +13,23 @@ const formats = [
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dialog = (page, name) => page.getByRole('dialog', { name, exact: true });
 
+async function openImport(trigger) {
+  if (await trigger.getAttribute('aria-expanded') === 'false') await trigger.press('Enter');
+  await trigger.page().getByRole('menuitem', { name: 'Importer', exact: true }).press('Enter');
+}
+
 test('library import exposes seven formats and restores keyboard focus at 390px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await registerByApi(page, 'Camille Bibliothèque');
   await page.goto('/');
 
-  const actions = page.locator('.library-actions');
-  await expect(actions.getByRole('button')).toHaveText([
-    'Rechercher dans les contenus', 'Tableaux archivés', 'Importer', 'Nouveau tableau',
-  ]);
-  const create = button(actions, 'Nouveau tableau');
-  await expect(create).toHaveClass(/\bbutton-primary\b/u);
-  const trigger = button(actions, 'Importer');
+  await expect(button(page, 'Nouveau tableau')).toBeVisible();
+  const trigger = button(page, 'Autres créations');
+  const creations = page.getByRole('menu', { name: 'Autres créations', exact: true });
   const chooser = dialog(page, 'Choisir un format d’import');
   await trigger.press('Enter');
+  await expect(creations.getByRole('menuitem')).toHaveText(['Tableau vierge', 'Nouveau salon', 'Importer']);
+  await openImport(trigger);
   await expect(chooser.locator('.library-import-choices button')).toHaveText(formats.map(([label]) => label));
   await expect(button(chooser, formats[0][0])).toBeFocused();
   const bounds = await chooser.boundingBox();
@@ -37,7 +40,7 @@ test('library import exposes seven formats and restores keyboard focus at 390px'
   await page.keyboard.press('Escape');
   await expect(chooser).toHaveCount(0);
   await expect(trigger).toBeFocused();
-  await trigger.press('Enter');
+  await openImport(trigger);
   await button(chooser, 'Annuler').press('Enter');
   await expect(chooser).toHaveCount(0);
   await expect(trigger).toBeFocused();
@@ -46,14 +49,14 @@ test('library import exposes seven formats and restores keyboard focus at 390px'
 test('each library format retains its own dialog and cancels without creating a board', async ({ page }) => {
   await registerByApi(page, 'Camille Formats');
   await page.goto('/');
-  const trigger = button(page, 'Importer');
+  const trigger = button(page, 'Autres créations');
   const chooser = dialog(page, 'Choisir un format d’import');
   const writes = [];
   page.on('request', request => {
     if (request.method() === 'POST' && /^\/api\/boards\/import(?:-batch)?$/u.test(new URL(request.url()).pathname)) writes.push(request);
   });
   for (const [label, title] of formats) {
-    await trigger.press('Enter');
+    await openImport(trigger);
     await button(chooser, label).press('Enter');
     await expect(chooser).toHaveCount(0);
     const selected = dialog(page, title);

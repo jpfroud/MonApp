@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
+import { manageOrganization } from './home-support.mjs';
 
 const adminTitle = 'Classification des tableaux';
 const publishTitle = 'Confirmer la publication';
@@ -44,7 +45,7 @@ test('publication review keeps the same draft until board and space references a
   const draft = await saveCatalog(published.version, nextCatalog);
 
   await page.goto('/');
-  await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
+  await manageOrganization(page, organization.id);
   await page.getByText(adminTitle, { exact: true }).click();
   const admin = page.locator('details.organization-classification');
   await expect(admin.getByText('Brouillon enregistré', { exact: true })).toBeVisible();

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { expectedDownloadFilename, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { manageOrganization } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -89,7 +90,7 @@ test('publishing a replication restriction disables a live editor download while
 
     const administration = await page.context().newPage();
     await administration.goto('/');
-    await administration.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
+    await manageOrganization(administration, organization.id);
     await administration.getByText('Classification des tableaux', { exact: true }).click();
     const catalogPanel = administration.locator('details.organization-classification');
     await catalogPanel.getByRole('button', { name: /^Diffusion ciblée\b/u }).click();
