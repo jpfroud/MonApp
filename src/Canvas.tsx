@@ -71,6 +71,7 @@ import { serializeTableText } from './table';
 import { layoutTable, type TableCell } from './table-style';
 import TableCellLayer from './table-cells/TableCellLayer';
 import { restingField } from './typing/typed-keys';
+import { clickedText } from './typing/clicked-text';
 import { useCloseUp } from './typing/use-close-up';
 import { useTypingField } from './typing/use-typing-field';
 import type { TableCellsControl, TableCellSelection } from './table-cells/table-cells-model';
@@ -1605,25 +1606,13 @@ type Edit = {
   connectorLabel?: { target: VisitorConnectorStyleTarget; preserve: (text: string) => void };
   /** Ouverte par une touche : la frappe s’ajoute à la fin du texte. */
   typed?: true;
+  /** Ouverte par un clic : curseur, mot ou texte visé. Sinon tout le texte est choisi. */
+  passage?: TextSelection;
 };
 type RichComposition = { draft: Edit; before: TextSelection; saveOnEnd: boolean; timer?: number };
 
 function textSelection(editor: HTMLTextAreaElement): TextSelection {
   return { start: editor.selectionStart, end: editor.selectionEnd };
-}
-
-const words = new Intl.Segmenter(undefined, { granularity: 'word' });
-
-/** Passage visé par un clic simple, double ou triple. */
-function clickedText(text: string, offset: number, clicks: number): TextSelection {
-  if (clicks < 2 || !text) return { start: offset, end: offset };
-  if (clicks > 2) {
-    const start = offset ? text.lastIndexOf('\n', offset - 1) + 1 : 0;
-    const end = text.indexOf('\n', offset);
-    return { start, end: end < 0 ? text.length : end };
-  }
-  const word = words.segment(text).containing(Math.min(offset, text.length - 1));
-  return word ? { start: word.index, end: word.index + word.segment.length } : { start: offset, end: offset };
 }
 
 /** Applique à la frappe le style choisi juste avant, sans passage sélectionné. */
@@ -2160,6 +2149,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const surface = useRef<HTMLCanvasElement>(null);
   const cursorSurface = useRef<HTMLCanvasElement>(null);
   const [textLinkPreview, setTextLinkPreview] = useState<{ link: CanvasTextLink; object: BoardObject; point: Vector } | null>(null);
+  /** Appui sur l’objet déjà seul choisi : relâché sur place, il met le curseur dans le texte. */
+  const caretPress = useRef<{ id: string; screen: Vector } | null>(null);
   const textLinkPress = useRef<{ link: CanvasTextLink; screen: Vector; at: number; object: BoardObject; chooseObject: boolean } | null>(null);
   const paintedReactions = useRef<{ camera: Viewport; observedRevision: number; targets: PaintedReaction[] } | null>(null);
   const reactionPress = useRef<{ target: PaintedReaction; observedRevision: number; screen: Vector; dragged: boolean } | null>(null);
@@ -2312,7 +2303,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     canvas: surface, field: editor, target: () => typingTarget()?.id, editing: () => Boolean(editing.current),
     open: () => {
       const object = typingTarget();
-      if (object) beginEditing(object, true);
+      if (object) beginEditing(object, { typed: true });
       return Boolean(editing.current);
     },
     abandon: abandonTyping,
@@ -4193,7 +4184,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     editorChanged.current = Boolean(edit.typed);
     textarea.focus();
     const end = textarea.value.length;
-    if (!edit.typed) textarea.select();
+    if (edit.passage) textarea.setSelectionRange(edit.passage.start, edit.passage.end);
+    else if (!edit.typed) textarea.select();
     // Replacer un curseur déjà en place interromprait une saisie composée.
     else if (textarea.selectionStart !== end || textarea.selectionEnd !== end) textarea.setSelectionRange(end, end);
     if (edit.rich) updateRichEdit({ selection: textSelection(textarea) });
@@ -5376,7 +5368,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return true;
   }
 
-  function beginEditing(object: BoardObject, typed = false) {
+  function beginEditing(object: BoardObject, { typed, passage }: Pick<Edit, 'typed' | 'passage'> = {}) {
     if (object.type === 'table') {
       if (canWriteCells(object)) openTableCell(object, { row: 0, column: 0 });
       return;
@@ -5437,7 +5429,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       rich = { session: { scope: richScope, submit, expectedFormat: format, ...(noteRichPermission === false && { textReadOnly: true }) }, format };
     }
     const stickyGridId = rich && object.type === 'sticky' ? gridAreaParent(object)?.id : undefined;
-    updateEdit({ object, value: object.text ?? '', rich, stickyGridId, ...(typed && { typed }), ...(generation !== undefined && { noteObservation: { generation } }) });
+    updateEdit({ object, value: object.text ?? '', rich, stickyGridId, ...(typed && { typed }), ...(passage && { passage }), ...(generation !== undefined && { noteObservation: { generation } }) });
   }
 
   function hasEditableTextTarget(original: BoardObject) {
@@ -5458,8 +5450,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function draftLabel(zoom: number) {
     const active = editing.current;
     const rich = active?.rich;
-    const { richTextScope, background, textBackgrounds } = current.current;
-    if (!active || !rich || rich.conflicted || rich.session.scope !== richTextScope || !hasEditableTextTarget(active.object)) return;
+    if (!active || !rich || rich.conflicted || rich.session.scope !== current.current.richTextScope || !hasEditableTextTarget(active.object)) return;
     const text = normalizeBoardRichTextLines(active.value);
     let { format } = rich;
     const composition = richComposition.current;
@@ -5472,10 +5463,32 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     format ??= plainLabelFormat(text);
     let object: BoardObject = { ...(objectsById.current.get(active.object.id) ?? active.object), text };
     if (object.type === 'text') object = { ...object, ...growText(object, fittedTextHeight(object, format)) };
+    return paintedLabel(object, text, format, zoom);
+  }
+
+  function paintedLabel(object: BoardObject, text: string, format: BoardLabelTextFormat, zoom: number) {
+    const { background, textBackgrounds } = current.current;
     const { box, ink, fontSize } = richLabelArea(object, background, textBackgrounds?.get(object.id));
     if (fontSize !== undefined && fontSize * zoom < 7) return;
     const layout = readRichCanvasTextLayout(object, text, format, box, ink);
     return layout?.lines.length && (fontSize !== undefined || layout.size * zoom >= 4) ? { object, format, layout, box, ink } : undefined;
+  }
+
+  /** Passage visé dans le texte peint. À côté des lignes : rien pour un clic, la fin du texte pour un double-clic. */
+  function clickedLabel(object: BoardObject, point: Vector, clicks: number): TextSelection | undefined {
+    if (!isEditableRichTextLabelType(object.type, true)) return;
+    const text = normalizeBoardRichTextLines(object.text ?? '');
+    const label = paintedLabel(object, text, current.current.richTextFormats?.get(object.id) ?? plainLabelFormat(text), viewport.current.zoom);
+    const pressed = rotateShapePoint(object, point, true);
+    const line = label ? (pressed.y - label.box.y - label.layout.offset) / label.layout.leading : -1;
+    if (label && line >= 0 && line < label.layout.lines.length) return clickedText(text, richCanvasOffsetAt(label.layout, label.box, pressed), clicks);
+    return clicks > 1 ? { start: text.length, end: text.length } : undefined;
+  }
+
+  function placeCaretAtPress({ id, screen }: { id: string; screen: Vector }) {
+    const object = typingTarget();
+    const passage = object?.id === id ? clickedLabel(object, toWorld(screen, viewport.current), 1) : undefined;
+    if (object && passage) beginEditing(object, { passage });
   }
 
   function placeTextCaret(camera: Viewport) {
@@ -6546,6 +6559,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     mindMapBranchPress.current = null;
+    caretPress.current = null;
     if (pendingSuggestion.current) {
       // The dismissing click must not start another connector or place the previous tool's object.
       event.preventDefault();
@@ -6867,7 +6881,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           textLinkPress.current = { link, screen, at: performance.now(), object: painted,
             chooseObject: ids.length !== 1 || ids[0] !== painted.id };
           if (touching) event.preventDefault();
-        }
+        } else if (!touching && selectedIds.length === 1 && selectedIds[0] === target.id) caretPress.current = { id: target.id, screen };
       }
       if (touching) touch.selection = ids;
       else if (!deferToggle) onSelection(ids);
@@ -7007,6 +7021,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (textLinkPress.current && distance(textLinkPress.current.screen, screen) > linkPressTravel) textLinkPress.current = null;
+    if (caretPress.current && distance(caretPress.current.screen, screen) > linkPressTravel) caretPress.current = null;
     let action = interaction.current;
     if (isSecondaryGesture(action) && event.type !== 'pointerup' && !(event.buttons & 2)) {
       finishPointer(event, false);
@@ -8028,7 +8043,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             doubleClickStartedOnBackground.current = backgroundClick.current;
             doubleClickStartedOnReaction.current = reactionClick.current;
             doubleClickStartedOnZoom.current = zoomClick.current;
+            if (caretPress.current) placeCaretAtPress(caretPress.current);
           }
+          caretPress.current = null;
         }}
         onDoubleClick={(event) => {
           if (current.current.voting) return;
@@ -8059,7 +8076,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               if (cell) openTableCell(object, cell);
               return;
             }
-            beginEditing(object);
+            beginEditing(object, { passage: clickedLabel(object, point, 2) });
             return;
           }
           if (!clickedBackgroundTwice || !canEdit || editing.current?.rich || tool !== 'select' || space.current || event.button !== 0
