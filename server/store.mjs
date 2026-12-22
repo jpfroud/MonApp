@@ -5043,7 +5043,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function writeWithGrids(board, userId, operation, payload, revision, time, options) {
     const grids = gridAreaWrites.observe(board.id, [operation]);
     if (!grids) return writeOperation(board.id, userId, operation, payload, revision, time, options);
-    const threadsBefore = objectThreads.mark();
     db.exec('SAVEPOINT grid_change');
     try {
       const changes = gridAreas.withPermits(board.id, grids.permits, () =>
@@ -5053,7 +5052,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return { ...changes, settled };
     } catch (error) {
       if (db.isTransaction) db.exec('ROLLBACK TO grid_change; RELEASE grid_change;');
-      objectThreads.rewind(threadsBefore);
       throw error;
     }
   }
@@ -5066,6 +5064,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const time = revisionTime();
     let changes;
     let tags;
+    const threadsBefore = objectThreads.mark();
     try {
       if (operation.expectedDiagramMove) checkDiagramMove(board, operation);
       if (operation.expectedFrameLayout?.pictogramColor) checkPictogramColor(board, operation);
@@ -5075,6 +5074,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     catch (error) {
       if (!isTerminalFailure(error)) throw error;
+      objectThreads.rewind(threadsBefore);
       statement.rememberRejection.run(scope, 'op', operation.id, error.code);
       return { rejection: error };
     }
