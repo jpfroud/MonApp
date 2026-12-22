@@ -188,6 +188,28 @@ test('a zone palette follows another member’s color, and undo gives that color
   } finally { await live.close(); }
 });
 
+test('une couleur choisie avant que la page ne montre l’annulation n’est pas perdue', async ({ page }) => {
+  await registerByApi(page, 'Zone rapide');
+  const frame = { id: randomUUID(), type: 'frame', text: 'Zone rapide', x: -180, y: -100, w: 360, h: 220, fill: '#ffffff' };
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Réglage rapide', objects: [frame] } })).json();
+  const color = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects[0].fill;
+  await page.goto(`/?board=${board.id}#object=${frame.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const fill = page.getByRole('button', { name: 'Couleur du fond de la zone', exact: true });
+  const palette = page.getByRole('group', { name: 'Couleur du fond de la zone', exact: true });
+  const pick = name => button(palette, `Appliquer la couleur ${name}`);
+  await fill.press('Enter');
+  await pick('Rose').press('Enter');
+  await expect.poll(color).not.toBe('#ffffff');
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+  await fill.press('Enter');
+  // Les deux commandes dans la même tâche : la page n’a encore rien affiché de la première.
+  const undo = await button(page, 'Annuler (Ctrl+Z)').elementHandle();
+  await pick('Menthe').evaluate((swatch, undo) => { undo.click(); swatch.click(); }, undo);
+  await expect.poll(color).toBe('#bde9e1');
+  await expect(fill).toHaveAccessibleDescription('Couleur actuelle menthe.');
+});
+
 test.describe('tactile', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
   test('the quick zone color and title commands fit a narrow canvas', async ({ page }) => {
