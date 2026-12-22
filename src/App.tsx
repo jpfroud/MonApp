@@ -13849,6 +13849,31 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return enqueueOperations(operations, true, { accept, reject: error => setError(error || 'Les étiquettes n’ont pas pu être enregistrées.') });
   }
 
+  /** Renomme ou supprime une étiquette sur tous les post-it, en une seule action annulable. */
+  function changeBoardTag(label: string, next: string | null, accept: () => void) {
+    if (!quickNoteTags || !canEditQuickNoteTags || !sync.stickyTagBatches || !checkOrganizationProof.current()) return false;
+    const { token } = quickNoteTags;
+    const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
+    const key = stickyTagKey(label);
+    const notes = [...sync.objects.values()].filter(object => object.type === 'sticky' && object.tags?.some(tag => stickyTagKey(tag) === key));
+    const refuse = (message: string) => { setError(message); return false; };
+    if (!notes.length) { accept(); return true; }
+    if (notes.length > 200) return refuse('Cette étiquette figure sur plus de 200 post-it. Retirez-la d’abord d’une partie d’entre eux.');
+    if (notes.some(note => note.locked || linkedCopyIds.has(note.id))) return refuse('Un post-it verrouillé ou lié porte cette étiquette. Déverrouillez-le ou détachez-le, puis réessayez.');
+    if (notes.some(note => sync.pendingByObject.has(note.id))) return refuse('Attendez l’enregistrement en cours, puis réessayez.');
+    const changes = notes.map(note => {
+      const current = note.tags ?? [];
+      const tags = new Map(current.flatMap(tag => stickyTagKey(tag) !== key ? [tag] : next === null ? [] : [next]).map(tag => [stickyTagKey(tag), tag]));
+      return { note, current, tags: [...tags.values()] };
+    });
+    setError();
+    const outcome = { accept, reject: (error?: string) => setError(error || 'L’étiquette n’a pas pu être modifiée.') };
+    if (changes.length === 1) return changeStickyTags(changes[0].note.id, changes[0].tags, changes[0].current, outcome);
+    const observedRevision = scene.observedRevision ?? sync.revision;
+    return enqueueOperations(changes.map(({ note, current, tags }) => newOperation({ kind: 'update', objectId: note.id, patch: { tags }, expectedTags: current,
+      expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision } } })), true, outcome);
+  }
+
   function openCommentPin(pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) {
     if (!commentPinsAvailable || logoutPending.current || !sync.ready || sync.terminal
       || socket.current?.readyState !== WebSocket.OPEN || !checkOrganizationProof.current()
@@ -14663,7 +14688,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <BarGroup>
         {canEditQuickNoteTags && note.opacity !== 0 && <BarPanel id="tags" label="Étiquettes du post-it" icon={<Tag size={17} aria-hidden="true"/>} endsText
           className={note.tags?.length ? 'object-bar__button--set' : ''} panelClass="tag-panel">
-          <TagPicker notes={[note]} available={boardTags} pending={false} error={quickNoteTags?.error} open={() => openQuickNoteTags(note)} close={closeQuickNoteTags}
+          <TagPicker notes={[note]} available={boardTags} pending={false} error={quickNoteTags?.error} open={() => openQuickNoteTags(note)} changeEverywhere={changeBoardTag} close={closeQuickNoteTags}
             change={(label, remove, accept) => {
               const current = note.tags ?? [];
               const key = stickyTagKey(label);
@@ -14848,7 +14873,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {selectionFills && <ColorControl id="fill" label="Couleur des post-it" kind="fill" busy={selectionFormatPending} choose={applyStickySelectionFill}
           value={selectionFills.size === 1 ? selectionFills.values().next().value ?? null : null}/>}
         {selectedTagNotes && <BarPanel id="tags" label="Étiquettes de la sélection" icon={<Tag size={17} aria-hidden="true"/>} panelClass="tag-panel">
-          <TagPicker notes={selectedTagNotes} available={boardTags} pending={selectionTagsPending} error={quickNoteTags?.error} open={openSelectionTags}
+          <TagPicker notes={selectedTagNotes} available={boardTags} pending={selectionTagsPending} error={quickNoteTags?.error} open={openSelectionTags} changeEverywhere={changeBoardTag}
             close={closeQuickNoteTags} change={changeSelectionTags}/>
         </BarPanel>}
       </BarGroup>
