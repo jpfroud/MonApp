@@ -32,7 +32,7 @@ export default function Popover({ anchor, label, align = 'center', className, cl
     observer.observe(element);
     window.addEventListener('resize', place);
     if (!element.contains(document.activeElement)) {
-      (element.querySelector<HTMLElement>('[data-initial-focus], input:enabled, button:enabled') ?? element).focus({ preventScroll: true });
+      (element.querySelector<HTMLElement>('[data-initial-focus]:enabled') ?? element.querySelector<HTMLElement>('input:enabled, button:enabled') ?? element).focus({ preventScroll: true });
     }
     return () => {
       observer.disconnect();

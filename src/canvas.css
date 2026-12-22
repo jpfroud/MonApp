@@ -70,6 +70,25 @@
   pointer-events: none;
 }
 
+.canvas-vote-marks { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.canvas-vote-mark {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: grid;
+  min-width: 28px;
+  height: 28px;
+  place-items: center;
+  padding-inline: 7px;
+  border: 2px solid #fff;
+  border-radius: 14px;
+  background: var(--accent-strong, #12746c);
+  color: #fff;
+  box-shadow: 0 2px 6px #20384959;
+  font: 700 .8125rem system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.canvas-vote-mark[hidden] { display: none; }
+
 .canvas-comment-pin {
   position: absolute;
   inset: 0 auto auto 0;

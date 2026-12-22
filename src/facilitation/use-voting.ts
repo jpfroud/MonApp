@@ -1,0 +1,206 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { requestVoting, VotingRequestError, type VisitorVotingResults, type VotingAccess, type VotingAction, type VotingState } from './voting-api';
+
+type Session = {
+  abort: AbortController;
+  /** Augmente à chaque réponse d’écriture : une lecture partie avant ne l’écrase pas. */
+  mutation: number;
+  writing: boolean;
+  refresh: () => void;
+};
+/** Bulletin voulu par la personne, envoyé un à la fois avec la version que le serveur connaît. */
+type Draft = { roundId: string; votes: string[]; version: number; sending: boolean };
+
+const withoutLast = (votes: string[], objectId: string) => {
+  const index = votes.lastIndexOf(objectId);
+  return index < 0 ? votes : votes.filter((_, position) => position !== index);
+};
+
+/**
+ * Vote du tableau, pour un membre comme pour un visiteur. `available` reste faux tant que le serveur ne connaît pas
+ * le vote : une route absente répond 404 et la commande est masquée.
+ */
+export function useVoting(access: VotingAccess | null) {
+  const path = access?.path;
+  const key = access ? JSON.stringify([access.path, access.headers]) : '';
+  const stable = useMemo(() => access, [key]);
+  const session = useRef<Session | null>(null);
+  const draft = useRef<Draft | null>(null);
+  const followed = useRef<string | undefined>(undefined);
+  const [state, setState] = useState<VotingState | null>(null);
+  const [mine, setMine] = useState<string[]>([]);
+  const [joinedId, setJoinedId] = useState<string>();
+  const [ended, setEnded] = useState<{ id: string; name: string; joined: boolean }>();
+  const [closed, setClosed] = useState<VisitorVotingResults | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const joined = useRef(joinedId);
+  joined.current = joinedId;
+  const lastActive = useRef<{ id: string; name: string } | undefined>(undefined);
+
+  function receive(next: VotingState) {
+    const previous = lastActive.current;
+    const { active } = next;
+    if (previous && previous.id !== active?.id) {
+      // Une session supprimée ou d’un autre tableau n’a pas de résultat à montrer.
+      if (next.last?.id === previous.id || next.closed?.id === previous.id) setEnded({ ...previous, joined: joined.current === previous.id });
+      setJoinedId(undefined);
+      draft.current = null;
+    }
+    lastActive.current = active ? { id: active.id, name: active.name } : undefined;
+    if (active) {
+      followed.current = active.id;
+      setEnded(undefined);
+      setClosed(null);
+      const current = draft.current;
+      if (current?.roundId !== active.id || !current.sending) {
+        draft.current = { roundId: active.id, votes: active.mine.votes, version: active.mine.version, sending: false };
+        setMine(active.mine.votes);
+      }
+    } else setMine([]);
+    if (next.closed) setClosed(next.closed);
+    setState(next);
+  }
+
+  useEffect(() => {
+    setState(null);
+    setMine([]);
+    setJoinedId(undefined);
+    setEnded(undefined);
+    setClosed(null);
+    setError('');
+    setBusy(false);
+    draft.current = null;
+    lastActive.current = undefined;
+    followed.current = undefined;
+    if (!stable) return;
+    const read = stable;
+    const current: Session = { abort: new AbortController(), mutation: 0, writing: false, refresh };
+    session.current = current;
+    let schedule = 0;
+    let reading = false;
+    let failures = 0;
+
+    function refresh() {
+      window.clearTimeout(schedule);
+      if (current.abort.signal.aborted || reading || current.writing) return;
+      void poll();
+    }
+    async function poll() {
+      reading = true;
+      const { mutation } = current;
+      let delay = document.hidden ? 10_000 : lastActive.current ? 2_000 : 3_000;
+      try {
+        const visitorRound = read.path.startsWith('/api/visitors/') && followed.current;
+        const result = await requestVoting(visitorRound ? { ...read, path: `${read.path}?session=${visitorRound}` } : read, current.abort.signal);
+        failures = 0;
+        if (current.abort.signal.aborted || mutation !== current.mutation) return;
+        // Les totaux d’un vote terminé ne se relisent pas à chaque tour.
+        if (!result.active && visitorRound) followed.current = undefined;
+        receive(result);
+      } catch (failure) {
+        if (current.abort.signal.aborted || mutation !== current.mutation) return;
+        failures += 1;
+        if (failure instanceof VotingRequestError && [401, 403, 404].includes(failure.status)) {
+          setState(null);
+          setJoinedId(undefined);
+          delay = 60_000;
+        } else delay = Math.min(15_000, 2_000 * 2 ** (failures - 1));
+      } finally {
+        reading = false;
+        if (!current.abort.signal.aborted && !current.writing) schedule = window.setTimeout(refresh, delay);
+      }
+    }
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      current.abort.abort();
+      window.clearTimeout(schedule);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+      if (session.current === current) session.current = null;
+    };
+  }, [stable]);
+
+  async function write(action: VotingAction) {
+    const current = session.current;
+    if (!current || !stable) return null;
+    current.writing = true;
+    try {
+      const result = await requestVoting(stable, current.abort.signal, action);
+      current.mutation += 1;
+      return current.abort.signal.aborted ? null : result;
+    } finally {
+      current.writing = false;
+      if (!current.abort.signal.aborted) current.refresh();
+    }
+  }
+
+  /** Envoie le dernier bulletin voulu ; les clics faits pendant l’envoi partent ensemble ensuite. */
+  async function send() {
+    const ballot = draft.current;
+    if (!ballot || ballot.sending) return;
+    ballot.sending = true;
+    try {
+      for (let sent: string[] | undefined; sent !== ballot.votes;) {
+        sent = ballot.votes;
+        const result = await write({ action: 'vote', id: ballot.roundId, expectedVersion: ballot.version, votes: sent });
+        if (!result || draft.current !== ballot) return;
+        if (result.active) ballot.version = result.active.mine.version;
+        if (sent === ballot.votes) {
+          ballot.sending = false;
+          receive(result);
+        }
+      }
+    } catch (failure) {
+      if (draft.current !== ballot) return;
+      // Le bulletin du serveur fait foi : la prochaine lecture le remet à l’écran.
+      draft.current = null;
+      setError(failure instanceof VotingRequestError ? failure.message : 'Votre dernier vote n’est pas parti. Réessayez.');
+      session.current?.refresh();
+    } finally { ballot.sending = false; }
+  }
+
+  function press(objectId: string, remove: boolean) {
+    const round = state?.active;
+    if (!round || joinedId !== round.id) return;
+    const ballot = draft.current ??= { roundId: round.id, votes: round.mine.votes, version: round.mine.version, sending: false };
+    if (!remove && ballot.votes.length >= round.votes) {
+      setError('Vous avez utilisé tous vos votes. Retirez-en un pour changer d’avis.');
+      return;
+    }
+    const votes = remove ? withoutLast(ballot.votes, objectId) : [...ballot.votes, objectId];
+    if (votes === ballot.votes) return;
+    ballot.votes = votes;
+    setMine(votes);
+    setError('');
+    void send();
+  }
+
+  async function perform(action: Exclude<VotingAction, { action: 'vote' }>) {
+    if (busy) return false;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await write(action);
+      if (!result) return false;
+      receive(result);
+      if (action.action === 'start' && result.active?.id === action.id) setJoinedId(action.id);
+      return true;
+    } catch (failure) {
+      setError(failure instanceof VotingRequestError ? failure.message : 'Action interrompue. Réessayez.');
+      return false;
+    } finally { setBusy(false); }
+  }
+
+  const round = state?.active ?? null;
+  return {
+    available: Boolean(path && state), state, round, mine, ended, closed, error, busy,
+    joined: Boolean(round && joinedId === round.id),
+    join: () => { setError(''); setJoinedId(round?.id); }, leave: () => setJoinedId(undefined),
+    dismissEnded: () => { setEnded(undefined); setClosed(null); }, clearError: () => setError(''), press, perform,
+  };
+}
+export type Voting = ReturnType<typeof useVoting>;

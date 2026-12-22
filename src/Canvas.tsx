@@ -139,6 +139,8 @@ const ARROW_DIRECTIONS = new Map<string, Vector>([
 const EMBEDDED_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i;
 const OVERVIEW_ZOOM = 0.35;
 const reactionCountMinimumZoom = 0.55;
+const voteDragThreshold = 5;
+const voteHoldDelay = 500;
 const maximumReactionNotesInView = 120;
 const reactionEmoji = new Map(reactionChoices.map(({ kind, emoji }) => [kind, emoji]));
 const OVERVIEW_TILE_SIZE = 1024;
@@ -1455,7 +1457,7 @@ type KeyboardContainer = { kind: 'frame'; id: string }
 type KeyboardContainerLevel = { container: KeyboardContainer; anchor: BoardObject; children: BoardObject[] };
 
 type Interaction =
-  | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; areaId?: string }
+  | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; areaId?: string; vote?: { hold?: number; done?: true } }
   | { kind: 'context-menu'; screen: Vector }
   | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; includeLocked: boolean }
   | { kind: 'zoom-area'; start: Vector; end: Vector; out: boolean }
@@ -1862,7 +1864,8 @@ function drawMindMapBranches(context: CanvasRenderingContext2D, branches: BoardO
   }
 }
 
-function toolCursor({ tool, canEdit, canLaser, notePlacement }: Pick<CanvasProps, 'tool' | 'canEdit' | 'canLaser' | 'notePlacement'>) {
+function toolCursor({ tool, canEdit, canLaser, notePlacement, voting }: Pick<CanvasProps, 'tool' | 'canEdit' | 'canLaser' | 'notePlacement' | 'voting'>) {
+  if (voting) return 'pointer';
   if (notePlacement && canEdit && tool === 'select') return 'crosshair';
   if (tool === 'hand') return 'grab';
   if (tool === 'laser') return canLaser ? 'crosshair' : 'default';
@@ -2138,6 +2141,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }, [textLinkPreview, displayedTextLink]);
   const selectionToolbar = useRef<HTMLDivElement>(null);
   const commentPinLayer = useRef<HTMLDivElement>(null);
+  const voteMarkLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
   const commentPinObstacles = useRef<Box[]>([]);
   const selectionToolbarBounds = useRef<Box | undefined>(undefined);
@@ -2936,6 +2940,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
       }
     }
+    positionVoteMarks(camera);
     if (repaintScene || commentPinsNeedPosition.current) {
       commentPinsNeedPosition.current = false;
       positionCommentPins(camera);
@@ -2980,6 +2985,33 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function requestDraw(scene = true) {
     if (scene) sceneDirty.current = 'full';
     if (!pendingFrame.current) pendingFrame.current = requestAnimationFrame(render);
+  }
+
+  function pressVote(screen: Vector, remove: boolean) {
+    const { voting } = current.current;
+    const point = toWorld(screen, viewport.current);
+    if (!voting || !pointInCanvas(point)) return;
+    const found = hitTest(point);
+    const object = found && voting.accepts(found) ? found : areaAt(point);
+    if (object && voting.accepts(object)) voting.press(object.id, remove);
+  }
+
+  function positionVoteMarks(camera: Viewport) {
+    const layer = voteMarkLayer.current;
+    if (!layer) return;
+    const { width, height } = dimensions.current;
+    const view = sceneView(camera, width, height, 0);
+    const index = objectsById.current;
+    for (const element of layer.children) {
+      if (!(element instanceof HTMLElement)) continue;
+      const object = index.get(element.dataset.objectId ?? '');
+      const visible = Boolean(object && canvasObjectNavigable(object) && objectIsVisible(object, view, index, camera.zoom));
+      element.hidden = !visible;
+      if (!object || !visible) continue;
+      const box = objectBounds(object, index, camera.zoom);
+      const corner = toScreen({ x: box.x + box.width, y: box.y }, camera);
+      element.style.transform = `translate(${Math.round(corner.x)}px, ${Math.round(corner.y)}px) translate(-50%, -50%)`;
+    }
   }
 
   function positionCommentPins(camera: Viewport) {
@@ -3662,6 +3694,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const active = editing.current;
     if (active?.connectorLabel && active.value !== (active.object.text ?? '')) active.connectorLabel.preserve(active.value);
   }, []);
+
+  useLayoutEffect(() => {
+    requestDraw(false);
+  }, [props.voteMarks]);
+
+  useLayoutEffect(() => {
+    if (surface.current) surface.current.style.cursor = toolCursor(current.current);
+  }, [Boolean(props.voting)]);
 
   useLayoutEffect(() => {
     if (!props.commentPins?.length) return;
@@ -6450,8 +6490,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.preventDefault();
       return;
     }
-    if (tool === 'hand' || space.current || event.button === 1) {
-      interaction.current = { kind: 'pan', screen, origin: viewport.current };
+    if (current.current.voting || tool === 'hand' || space.current || event.button === 1) {
+      const pan: Extract<Interaction, { kind: 'pan' }> = { kind: 'pan', screen, origin: viewport.current };
+      if (current.current.voting && event.button === 0 && !space.current) {
+        const vote: NonNullable<typeof pan.vote> = {};
+        pan.vote = vote;
+        // Au toucher, un appui long retire un vote, comme Maj+clic à la souris.
+        if (touching) vote.hold = window.setTimeout(() => {
+          if (interaction.current !== pan || distance(pan.origin, viewport.current) > voteDragThreshold) return;
+          vote.done = true;
+          pressVote(pan.screen, true);
+        }, voteHoldDelay);
+      }
+      interaction.current = pan;
       placeEraserCursor();
       canvas.style.cursor = 'grabbing';
       event.preventDefault();
@@ -6968,6 +7019,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     activePointer.current = null;
     const action = interaction.current;
     interaction.current = null;
+    if (action?.kind === 'pan' && action.vote) {
+      window.clearTimeout(action.vote.hold);
+      if (save && !action.vote.done && distance(action.screen, localPoint(event, canvas)) <= voteDragThreshold) pressVote(action.screen, event.shiftKey);
+    }
     const temporaryConnector = action?.kind === 'create' && action.type === 'connector' && !!connectorKey.current;
     if (connectorKey.current?.released) endConnectorKey(canvas);
     const touching = touch.points.delete(pointerId);
@@ -7811,6 +7866,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           }
         }}
         onDoubleClick={(event) => {
+          if (current.current.voting) return;
           if (textLinkPreview) setTextLinkPreview(null);
           const usedTemporaryTool = doubleClickStartedOnTemporaryTool.current || temporaryToolClick.current || laserKey.current || connectorKey.current;
           doubleClickStartedOnTemporaryTool.current = false;
@@ -7916,6 +7972,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               || !current.current.commentPins?.includes(pin)) return;
             current.current.onOpenCommentPin?.(pin, source, trigger);
           }}/>)}
+      </div>}
+      {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">
+        {[...props.voteMarks].map(([id, count]) => <span key={id} className="canvas-vote-mark" data-testid="canvas-vote-mark" data-object-id={id} hidden>{count}</span>)}
       </div>}
       {hasSelectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={setSelectionToolbar}
         onPointerDown={onToolbarPointerDown}

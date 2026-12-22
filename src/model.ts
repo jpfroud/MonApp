@@ -659,6 +659,10 @@ export interface CanvasProps {
   searchMatchIds?: ReadonlySet<string>;
   selectAllIncludesLocked?: boolean;
   onExitCanvasOnly?: () => void;
+  /** Vote en cours : un clic désigne un objet, un glisser déplace la vue. `remove` pour Maj+clic et l’appui long. */
+  voting?: { press: (objectId: string, remove: boolean) => void; accepts: (object: BoardObject) => boolean };
+  /** Bulles de compte posées au coin haut droit des objets. */
+  voteMarks?: ReadonlyMap<string, number>;
   selectionToolbar?: ReactNode;
   /** La barre met aussi en forme le texte en cours de saisie et reste affichée pendant celle-ci. */
   selectionToolbarEditsText?: boolean;
