@@ -1,0 +1,27 @@
+# Lot 33 · Zones et grilles
+
+**But.** Lever les refus et les surprises qui restent dans les zones. Lignes « 33 » du [relevé](../../../docs/project/ecarts-mural.md). Le point 2 passe avant les lots 29 et 38 ; pas en même temps que 38, 39 et 41.
+
+**Zone de l’interface.** Zones libres et en grille. **Ce qui se voit le plus** : un post-it rangé dans une grille ne peut pas être supprimé.
+
+**Référence publique.** [Modifier une zone](https://support.mural.co/s/article/Customize-an-area). [Zone libre ou en grille](https://support.mural.co/s/article/change-an-area-s-layout) : la grille s’étend et se resserre quand on ajoute ou retire un post-it ; on passe de l’une à l’autre à tout moment. [Supprimer](https://support.mural.co/s/article/delete-an-area) : la zone seule ou avec son contenu, au menu comme avec Suppr. [Ajouter à une zone](https://support.mural.co/s/article/add-objects-into-an-area).
+
+1. **Supprimer ou couper un post-it d’une grille**, seul ou à plusieurs : la grille se resserre, une annulation le remet à sa place. **Supprimer une grille** propose le même choix qu’une zone libre, même dans une autre zone.
+2. **Dupliquer une sélection qui contient un tableau**, seul, dans une zone ou avec d’autres objets, au clavier comme au menu.
+3. **Dupliquer ou coller un post-it dans une grille** le range juste après l’original, ou à la fin.
+4. **Entrée termine le titre** d’une zone. Une ligne vide en fin de titre, déjà enregistrée, ne s’affiche plus.
+5. **Passer en grille une zone mêlée** : les post-it se rangent, les autres objets restent dans la zone, sous la grille, et un message le dit. Un texte ou une forme lâchés dans une grille y entrent de la même façon.
+6. **La vue ne bouge pas** après la pose d’une grille ni après « Ajouter à › Zone », qui crée la zone autour de la sélection sans fenêtre.
+7. **Zones neuves** : fond de la zone blanc plein, titre à l’intérieur, en haut, taille 36. Les zones existantes ne changent pas.
+8. **Objets verrouillés** : une zone qu’on agrandit prend aussi ceux qu’elle recouvre ; ils la suivent quand elle bouge. **Canevas borné** : le cadre se centre sur le contenu, et dit combien d’objets resteraient dehors avant de fixer la taille ; un objet sorti reste sélectionnable.
+
+**Dans le code.** Retrait : aucune commande ne retire un post-it d’une grille, refus `gridAreaManaged` (`server/store.mjs`, 3 577) ; ajouter `delete` à `server/grid-area-command.mjs`, annoncé par un drapeau de `snapshot`. Copie : `duplicateSelection` (`src/App.tsx`, 10 568) envoie toute sélection avec un tableau vers une voie réservée aux tableaux seuls, hors zone. Garder cette voie pour eux : elle conserve le type des colonnes et la mise en forme des cellules, que le copier-coller perd (`src/clipboard.ts`, 23). Pour les autres, copier-coller, en lui faisant porter ces deux données si les lots 19 ou 31 ne l’ont pas déjà fait. Ajout : `gridAreaPlan` crée déjà une note. Vue : `selectAndCenter` (`src/App.tsx`, 8 053 et 7 092). Titre : touches (`src/Canvas.tsx`, 8 223), `frameTitleBox` et `newFrameTitle` (`server/frame-appearance.mjs`). Zone mêlée : `src/area-layout.ts` (32), `server/grid-area-layout.mjs`. Bornes : `src/canvas-bounds.ts`.
+
+**Décisions prises en autonomie.**
+- Les objets qui ne sont pas des post-it restent sous la grille. Écarté : les sortir, ou refuser comme aujourd’hui. L’aide dit que tout peut changer de disposition, mais ne décrit que les post-it.
+- Titre intérieur pour les zones neuves seulement. Écarté : le déplacer partout, il recouvrirait un contenu déjà placé.
+- Une zone agrandie prend les objets verrouillés. Écarté : les laisser dehors, comme l’a livré le lot 01. [Note du 14/10/2025](https://www.mural.co/blog/product-release-notes-2025), plus récente.
+
+**Vérifier.** Grille de 1, 2, 12 et 60 post-it : supprimer le premier, un du milieu, le dernier, cinq d’un coup ; annuler, rétablir, recharger ; post-it verrouillé, privé, commenté, voté. L’une supprime pendant que l’autre déplace. Dupliquer : tableau seul, avec post-it, zone avec tableau, zone dans une zone ; types de colonnes et cellules mises en forme gardés. Titre : Entrée, Maj+Entrée, Échap, clic dehors, exports. Page ancienne ouverte. 1440 et 390 px. Relecture par `enterprise-reviewer`.
+
+**Résultat.** À remplir par la sous-session.
