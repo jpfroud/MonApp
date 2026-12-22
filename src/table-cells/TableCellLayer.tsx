@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import type { BoardObject } from '../model';
-import { tableCellLimit } from '../table';
-import { layoutTable, neighbourCell, nextCell, tableRange, type TableCell } from '../table-style';
+import { parseTableText, tableCellLimit } from '../table';
+import { followCell, layoutTable, neighbourCell, nextCell, tableRange, type TableCell } from '../table-style';
 import type { TableCellsControl } from './table-cells-model';
 import './table-cells.css';
 
@@ -28,6 +28,12 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   const [, repaint] = useState(0);
   const several = Boolean(chosen && cell && (chosen.rows !== cell.rows || chosen.columns !== cell.columns));
   const address = cell ? `${cell.row}:${cell.column}` : '';
+  // Le champ reste le même, curseur compris, quand sa ligne change de place sous la saisie.
+  const place = useRef({ address: '', field: 0, moved: '' });
+  if (place.current.address !== address) {
+    place.current = { address, field: place.current.field + Number(place.current.moved !== address), moved: '' };
+  }
+  const opened = place.current.field;
   const latest = useRef(write);
   latest.current = write;
   const latestDraft = useRef(control.onDraft);
@@ -44,9 +50,30 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     }
   }
 
+  // Une autre personne ajoute ou retire une ligne ou une colonne : la cellule ouverte et sa saisie restent avec les leurs.
+  const painted = useRef({ id: object.id, text: object.text });
+  useLayoutEffect(() => {
+    const { id, text } = painted.current;
+    painted.current = { id: object.id, text: object.text };
+    if (!selection || id !== object.id || text === object.text) return;
+    const before = parseTableText(text), after = parseTableText(object.text);
+    const anchor = followCell(before, after, selection.anchor), focus = followCell(before, after, selection.focus);
+    if (!anchor || !focus || JSON.stringify([anchor, focus]) === JSON.stringify([selection.anchor, selection.focus])) return;
+    const current = draft.current;
+    const moved = current && followCell(before, after, current);
+    if (current && !moved) return;
+    if (current) draft.current = { ...current, ...moved, base: object.text };
+    const target = current ? draft.current! : tableRange(table.style, anchor);
+    place.current.moved = `${target.row}:${target.column}`;
+    change({ ...selection, anchor, focus });
+  }, [object.id, object.text]);
   // Changer de cellule, de tableau ou d’écran enregistre ce qui vient d’être écrit. Ce départ doit précéder
   // l’effet suivant, qui rend un texte refusé : un effet passif effacerait ce texte juste après.
-  useLayoutEffect(() => () => save(), [object.id, address]);
+  useLayoutEffect(() => {
+    const current = draft.current;
+    if (current && (current.id !== object.id || `${current.row}:${current.column}` !== address)) save();
+  }, [object.id, address]);
+  useLayoutEffect(() => () => save(), []);
   // La barre garde le curseur dans le champ : le texte part avant la commande qu’elle lance.
   useEffect(() => {
     const press = (event: PointerEvent) => { if (event.target !== field.current) save(); };
@@ -68,7 +95,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     input.focus({ preventScroll: true });
     if (selection?.selectText) input.select();
     else input.setSelectionRange(input.value.length, input.value.length);
-  }, [object.id, address, several]);
+  }, [object.id, opened, several]);
 
   if (!selection || !chosen || !cell) return null;
   const inner = table.inner(cell);
@@ -129,7 +156,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   }
 
   return <div className="table-cells" ref={layer} style={{ width: object.w, height: object.h }}>
-    <textarea ref={field} key={address} className="table-cells__field" data-testid="table-cell-editor" spellCheck
+    <textarea ref={field} key={opened} className="table-cells__field" data-testid="table-cell-editor" spellCheck
       data-several={several || undefined} readOnly={several} maxLength={tableCellLimit}
       aria-label={several ? `Cellules ${String.fromCharCode(65 + chosen.column)}${chosen.row + 1} à ${String.fromCharCode(64 + chosen.column + chosen.columns)}${chosen.row + chosen.rows}`
         : `Cellule ${String.fromCharCode(65 + cell.column)}${cell.row + 1}`}

@@ -220,6 +220,7 @@ import { SelectionLockHistory } from './selection-lock-history';
 import type { CommandQueue, OpenAction, OwnWrites, QueuedCommand } from './command-queue';
 import { ForeignChanges } from './foreign-changes';
 import { dropNotices, useCommandQueue, useQueued, useShownState } from './use-command-queue';
+import { useSelectionName } from './use-selection-name';
 import { isSelectionLockTarget, stickyLockBatchLimit, type StickyLockBatchInput, type StickyLockBatchReceipt } from '../server/sticky-lock-batch.mjs';
 import type { StickyUnlockAllInput, StickyUnlockAllPreview, StickyUnlockAllReceipt } from '../server/sticky-unlock-all.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
@@ -13078,12 +13079,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useLayoutEffect(() => { gridSettled.current = !gridAreaSettling; }, [gridAreaSettling]);
   const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || richCellWriting || noteClusterBusy
     || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting;
-  // Un enregistrement en cours donnera son étape : la commande est retenue, le bouton reste donc actif.
-  // Une action en plusieurs écritures a pu inscrire sa première étape : elle ne s’annule qu’en entier, une fois finie.
-  const undoAwaited = commands.acting && (commands.open || !undoHistory.length);
-  const redoAwaited = commands.undoing && !redoHistory.length;
-  const canUndo = undoHistory.length > 0 || undoAwaited;
-  const canRedo = redoHistory.length > 0 || redoAwaited;
+  // Un enregistrement en cours donnera son étape : les deux boutons gardent leur aspect et prennent l’appui, qui attendra son tour.
+  const historyAwaited = historyBusy || commands.size > 0 || commands.acting || commands.undoing
+    || [...undoHistory, ...redoHistory].some(({ afterRevision }) => afterRevision !== undefined && afterRevision > revision);
+  const canUndo = undoHistory.length > 0 || commands.acting;
+  const canRedo = redoHistory.length > 0 || commands.undoing;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const panelTitles: Record<Panel, string> = { outline: 'Rechercher', 'presentation-outline': 'Plan de présentation',
     properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', 'object-history': 'Activité de l’objet', workshop: workshopTitles[workshopSection] };
@@ -15952,12 +15952,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return <>{lead}{content}{more}</>;
   }
   const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
+  const selectionName = useSelectionName(selectedIds, id => getProjectedObject(sync, id) !== undefined);
   const barControls = selectionToolbarEnabled && (!boardContext || boardContext.anchor) ? selectionControls() : undefined;
   const selectionToolbar = barControls && <ObjectBar focusCanvas={focusBoardSurface} request={barRequest}
     queue={commands} settled={confirmed => !confirmed && !canSendNow() || !selectionSettling() && settledObjects(selectedIds, confirmed)}
     label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection'
       : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
-    owner={JSON.stringify([board.id, sync.draftScope, selectedIds, allLocked, mindMapBranchFormatting?.request, cellSelection])} kind={selected?.type}>{barControls}</ObjectBar>;
+    owner={JSON.stringify([board.id, sync.draftScope, selectionName, allLocked, mindMapBranchFormatting?.request, cellSelection])} kind={selected?.type}>{barControls}</ObjectBar>;
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
 
   if (diagramProjection) {
@@ -16436,9 +16437,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <div id="connection-status" className={`connection-status connection-${status}`} aria-live="polite"><span/>{statusLabel}</div>
         <span className="board-bar__divider"/>
         {canEdit && <>
-          <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} onClick={performUndo} awaited={undoAwaited && !(privateRoundActive && privateMode.canUndo)}
+          <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} onClick={performUndo} awaited={historyAwaited && !(privateRoundActive && privateMode.canUndo)}
             disabled={!(privateRoundActive && privateMode.canUndo) && !canUndo}/>
-          <BarButton label="Rétablir (Ctrl+Maj+Z)" className="bar-narrow-hidden" icon={<Redo2 size={19} aria-hidden="true"/>} onClick={performRedo} awaited={redoAwaited && !(privateRoundActive && privateMode.canRedo)}
+          <BarButton label="Rétablir (Ctrl+Maj+Z)" className="bar-narrow-hidden" icon={<Redo2 size={19} aria-hidden="true"/>} onClick={performRedo} awaited={historyAwaited && !(privateRoundActive && privateMode.canRedo)}
             disabled={!(privateRoundActive && privateMode.canRedo) && !canRedo}/>
         </>}
         <BarButton label="Actions (Ctrl+/)" className="bar-wide" icon={<Zap size={19} aria-hidden="true"/>} popup="dialog" onClick={() => setDialog('commands')}/>
@@ -16770,7 +16771,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       </div>}
       {drawing && <DrawBar tool={tool as 'pen' | 'highlight' | 'eraser'} choose={setTool} pens={workshopDrawingAllowed} brush={brushPresets[brushTool]} change={updateBrush}
         assisted={workshopShapesAllowed ? { active: assistedDrawing, toggle: () => setAssistedDrawing(value => !value) } : undefined}
-        history={{ undo: performUndo, redo: performRedo, canUndo, canRedo, undoAwaited, redoAwaited }}
+        history={{ undo: performUndo, redo: performRedo, canUndo, canRedo, awaited: historyAwaited }}
         done={() => { setTool('select'); focusBoardSurface(); }}/>}
       {!presenting && <div className="board-bottom" ref={bottomBars}>
         <PresenceBar people={presence} total={peers.length + 1} limit={compactBoard ? 2 : 6} showAll={openParticipants} invite={() => setDialog('share')}

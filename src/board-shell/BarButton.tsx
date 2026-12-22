@@ -15,7 +15,7 @@ export default function BarButton({ label, hint, icon, text, active, expanded, p
   controls?: string;
   badge?: ReactNode;
   disabled?: boolean;
-  /** Bientôt disponible : l’appui est déjà pris en compte et partira ensuite. */
+  /** Un enregistrement est en cours : le bouton garde son aspect et prend l’appui, qui partira ensuite. */
   awaited?: boolean;
   className?: string;
   id?: string;
