@@ -1,5 +1,7 @@
 export const gridAreaPermitRequired = 'board_grid_area_permit_required';
 export const gridAreaNoteUndoField = 'gridAreaNoteUndo';
+/** Écriture que le serveur ajoute pour ranger une grille : elle suit un geste, elle n’en est pas un. */
+export const gridSettledField = 'gridSettled';
 export { gridAreaLimit } from './grid-area-layout.mjs';
 
 const marker = row => `json_type(${row}.payload, '$.gridArea') = 'object'`;
@@ -73,9 +75,14 @@ export function createGridAreaStore(db) {
     VALUES (?, ?, ?, ?, ?, ?)`);
   const permit = db.prepare('INSERT INTO board_grid_area_permits(board_id, object_id) VALUES (?, ?)');
   const unpermit = db.prepare('DELETE FROM board_grid_area_permits WHERE board_id = ? AND object_id = ?');
+  const undoneNote = db.prepare(`SELECT 1 FROM board_object_preimages r
+    JOIN board_operations o ON o.board_id = r.board_id AND o.revision = r.delete_revision
+    WHERE r.board_id = ? AND r.object_id = ? AND json_extract(o.payload, '$.${gridAreaNoteUndoField}') IS 1`);
 
   return {
     getReceipt: (boardId, actor, id) => getReceipt.get(boardId, actor, id),
+    /** Retiré par une annulation : seul son auteur peut rendre ce post-it, par le reçu de cette annulation. */
+    heldByUndo: (boardId, objectId) => Boolean(undoneNote.get(boardId, objectId)),
     record(boardId, actor, id, draftScope, digest, receipt) {
       addReceipt.run(boardId, actor, id, draftScope, digest, JSON.stringify(receipt));
     },

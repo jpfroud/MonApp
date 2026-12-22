@@ -12,6 +12,7 @@ import { tableCellLimit } from './table-text.mjs';
 import { isShapeRotationTarget } from './shape-rotation.mjs';
 import { isTextBackgroundColor } from './text-background.mjs';
 import { proportionalImageSize } from './image-sizing.mjs';
+import { gridAreaLimit } from './grid-area-layout.mjs';
 
 export class RequestError extends Error {
   constructor(status, code, message) {
@@ -67,6 +68,14 @@ export function coordinate(value, limit = 1e8) {
   return value;
 }
 
+/** Place demandée dans une grille : juste après un post-it, ou en tête avec `null`. Le rang sert si ce post-it n’y est plus. */
+function gridPlaceInput(input, object) {
+  const { after, index } = requireRecord(input);
+  if (object.type !== 'sticky' || !object.frameParentId || Object.keys(input).length !== 2
+    || !Number.isSafeInteger(index) || index < 0 || index >= gridAreaLimit) throw invalid('Place dans la grille invalide.');
+  return { after: after === null ? null : identifier(after), index };
+}
+
 export function operationInput(input, allowStickyBatch = false) {
   if (Object.hasOwn(requireRecord(input), 'expectedConnectionStyle')) {
     if (!allowStickyBatch) throw invalid('Utilisez la commande groupée de style de connexion.');
@@ -75,7 +84,8 @@ export function operationInput(input, allowStickyBatch = false) {
   if (Object.hasOwn(requireRecord(input), 'expectedStickyStyle')) throw invalid('Utilisez la commande groupée de style de post-it.');
   const { id: operationId, kind, object, objectId, patch, expectedText, expectedImageAlt, expectedTags, expectedCardDates,
     expectedCardDetails, expectedCreatedRevision, expectedFrameLayout, expectedPrototypeTargetId, expectedPrototypeBranch, expectedPrototypeRevision,
-    expectedTableFields, prototypeBranchVersion } = requireRecord(input);
+    expectedTableFields, prototypeBranchVersion, gridPlace } = requireRecord(input);
+  if (Object.hasOwn(input, 'gridPlace') && kind !== 'create') throw invalid('La place dans la grille accompagne la création d’un post-it.');
   if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
   if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
   if (Object.hasOwn(input, 'expectedTextBackground')) throw invalid('Utilisez la commande de fond du texte.');
@@ -119,7 +129,8 @@ export function operationInput(input, allowStickyBatch = false) {
       if (declaresPrototypeBranchVersion && validated.prototypeBranch?.andCheckboxId === undefined) {
         throw invalid('La version de condition à la création exige une navigation composée.');
       }
-      return { id, kind, object: validated, ...(declaresPrototypeBranchVersion ? { prototypeBranchVersion } : {}) };
+      return { id, kind, object: validated, ...(declaresPrototypeBranchVersion ? { prototypeBranchVersion } : {}),
+        ...(gridPlace !== undefined && { gridPlace: gridPlaceInput(gridPlace, validated) }) };
     }
     case 'update': {
       if (isRecord(patch) && Object.hasOwn(patch, 'cardMirrorOf')) {

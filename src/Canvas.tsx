@@ -1515,7 +1515,6 @@ const oppositeCorner: Record<Corner, Corner> = { nw: 'se', ne: 'sw', sw: 'ne', s
 type FrameSelectionObservation = { sources: BoardObject[]; revision: number };
 type GridDrag = {
   source: BoardObject;
-  revision: number;
   candidates: string[];
   preview?: { areaId: string; index: number; expectedArea: ReturnType<typeof gridAreaSnapshot>; box: Box };
 };
@@ -1549,8 +1548,7 @@ type Interaction =
       toolbar?: { source: BoardObject; moved: boolean };
       area?: { ids: string[]; drag: AreaDrag }; keepParent?: boolean; drop?: { x: number; y: number; keepParent: boolean; result: AreaDrop };
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
-  | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation; gridRevision?: number;
-      areas?: AreaScene })
+  | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation; areas?: AreaScene })
   | { kind: 'spacing'; axis: SpacingAxis; index: number; bands: number; ids: readonly string[]; start: Vector; end: Vector; gap?: number }
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
   | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
@@ -2353,10 +2351,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (action?.kind === 'move') {
       const dx = action.end.x - action.start.x;
       const dy = action.end.y - action.start.y;
+      const held = action.gridDrag?.source;
       for (const id of action.ids) {
         const object = positions.get(id);
         if (object && canMove(object)) {
-          positions.set(id, { ...object, x: object.x + dx, y: object.y + dy });
+          // Tenu par la souris, un post-it de grille n’avance pas avec les autres quand elle se resserre.
+          const { x, y } = held?.id === id && gridAreaParent(held) ? held : object;
+          positions.set(id, { ...object, x: x + dx, y: y + dy });
         }
       }
     } else if (action?.kind === 'resize' && action.selection) {
@@ -4875,7 +4876,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         onInteractionError?.('Cette version du tableau crée les post-it ronds hors des zones en grille.');
       } else {
         const index = gridAreaInsertionIndex(gridAreaNotes(area), point);
-        if (gridAreaControls.edit({ kind: 'create-note', source: area, note, index, observedRevision: gridAreaControls.observedRevision })) {
+        if (gridAreaControls.edit({ kind: 'create-note', source: area, note, index })) {
           initialViewEstablished.current = true;
           return 'grid';
         }
@@ -5138,8 +5139,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { gridAreaControls, linkedCopyIds } = current.current;
     if (!gridAreaControls || ids.length !== 1 || linkedCopyIds?.has(source.id)
       || (!isGridArea(source) && !canOrganizeGridNote(source))) return undefined;
-    return { source, revision: gridAreaControls.observedRevision,
-      candidates: previousObjects.current.filter(isGridArea).map(area => area.id) };
+    return { source, candidates: previousObjects.current.filter(isGridArea).map(area => area.id) };
   }
 
   function gridDropPreview(drag: GridDrag, dx: number, dy: number, keepParent: boolean) {
@@ -5162,7 +5162,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function finishGridDrag(drag: GridDrag, dx: number, dy: number, keepParent: boolean) {
-    const { source, revision, preview } = drag;
+    const { source, preview } = drag;
     const { gridAreaControls, layoutObjects, onInteractionError } = current.current;
     const original = gridAreaParent(source);
     if (!isGridArea(source) && !original && !preview) return false;
@@ -5173,14 +5173,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const x = source.x + dx;
     const y = source.y + dy;
     if (isGridArea(source)) {
-      gridAreaControls.edit({ kind: 'geometry', source, geometry: { x, y, w: source.w }, observedRevision: revision });
+      gridAreaControls.edit({ kind: 'geometry', source, geometry: { x, y, w: source.w } });
     } else if (preview) {
       gridAreaControls.edit({ kind: 'note', source, destination: { areaId: preview.areaId, index: preview.index,
-        expectedArea: preview.expectedArea }, observedRevision: revision });
+        expectedArea: preview.expectedArea } });
     } else if (!keepParent) {
       const parent = frameDropParent(layoutObjects ?? previousObjects.current, source, { x, y, w: source.w, h: source.h }, areaLimit());
       gridAreaControls.edit({ kind: 'note', source, destination: { outside: { x, y, parentId: parent?.id ?? null,
-        ...(parent && { frame: { ...frameLayoutGuard(parent), w: parent.w, h: parent.h } }) } }, observedRevision: revision });
+        ...(parent && { frame: { ...frameLayoutGuard(parent), w: parent.w, h: parent.h } }) } } });
     }
     return true;
   }
@@ -7026,7 +7026,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const { x, y, w, h } = resizeTarget.object;
       const note = target && { ...target, geometry: { x, y, w, h } };
       interaction.current = { kind: 'resize', ...resizeTarget, start, end: resizeTarget.grip, spacing, note,
-        gridRevision: isGridArea(resizeTarget.object) ? current.current.gridAreaControls?.observedRevision : undefined,
         areas: resizeTarget.object.type === 'frame' && !isGridArea(resizeTarget.object) && areaGesturesActive() ? currentAreas() : undefined };
       canvas.style.cursor = resizeTargetCursor(resizeTarget);
       return;
@@ -7649,10 +7648,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       if (isGridArea(object)) {
         const { gridAreaControls } = current.current;
-        if (gridAreaControls && !gridAreaControls.busy && action.gridRevision !== undefined) {
+        if (gridAreaControls && !gridAreaControls.busy) {
           const { w } = gridResizeLayout(object, action.end.x);
-          gridAreaControls.edit({ kind: 'geometry', source: action.object, geometry: { x: action.object.x, y: action.object.y, w },
-            observedRevision: action.gridRevision });
+          gridAreaControls.edit({ kind: 'geometry', source: action.object, geometry: { x: action.object.x, y: action.object.y, w } });
         }
         return;
       }
@@ -8116,7 +8114,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const { gridAreaControls } = current.current;
       if (isGridArea(selected) && !selected.locked && gridAreaControls && !gridAreaControls.busy) {
         gridAreaControls.edit({ kind: 'geometry', source: selected, geometry: { x: selected.x + direction.x * increment,
-          y: selected.y + direction.y * increment, w: selected.w }, observedRevision: gridAreaControls.observedRevision });
+          y: selected.y + direction.y * increment, w: selected.w } });
       } else {
         moveSelection(selectedIds, direction.x * increment, direction.y * increment);
         current.current.onMoveFinished?.();
