@@ -18,7 +18,7 @@ import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl
 import TableControls, { type TableContentChange } from './object-bar/TableControls';
 import TagPicker from './object-bar/TagPicker';
 import type { TableCellEdit, TableCellSelection } from './table-cells/table-cells-model';
-import { axisOrder, layoutTable, readTableStyle, reorderTableStyle, tableRange, writeTableStyle } from './table-style';
+import { axisOrder, followCell, layoutTable, readTableStyle, reorderTableStyle, tableRange, writeTableStyle } from './table-style';
 import { AlignControl, TextControls } from './object-bar/TextControls';
 import { styledTextTarget, type TextTarget } from './object-bar/text-target';
 import { readLockLevel, useLockLevel } from './use-lock-level';
@@ -182,6 +182,7 @@ import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from '.
 import { maximumSummaryNotes } from './note-summary';
 import { parseTableText, serializeTableText, tableFromCsv, tableFromNotes, type TableRows } from './table';
 import { validateTableFieldCells } from '../server/table-field-data.mjs';
+import { applyTableFormulas } from '../server/table-formula.mjs';
 import { projectTableRows } from '../server/table-row-layout.mjs';
 import { atomicLifecycleMessageLimit, atomicUpdateMessageLimit, detachVideoAttachment } from '../server/validation.mjs';
 import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
@@ -2974,6 +2975,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     fontWeight: 'normal', fontStyle: 'normal', textAlign: previous.type === 'sticky' ? 'center' : 'left',
     linkUrl: null, cardAssigneeId: null, tags: [], frameParentId: null, prototypeTargetId: null, prototypeBranch: null,
     ...defaultCardFields,
+    ...(previous.type === 'table' && { points: [], fill: '#ffffff', stroke: '#d7d9e9', strokeWidth: 1.8 }),
     ...(previous.type === 'frame' && frameAppearance(previous)),
     ...(isConnectionLine(previous) && { ...connectionStyle(previous), fromId: null, toId: null, lineAnchors: 'center',
       points: [{ x: 0, y: 0 }, { x: previous.w, y: previous.h }] }),
@@ -3188,6 +3190,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [richCellWriting, setRichCellWriting] = useState(false);
   const richTextDraftDirty = useRef(false);
   const richCellDraftDirty = useRef(false);
+  const cellDraftDirty = useRef(false);
   const richTextView = useRef<{ scope?: string; epoch: number }>({ epoch: 0 });
   const richCellHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string }>(null);
   const { objects } = scene;
@@ -4174,7 +4177,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const pending = connectorStepRetry.current;
     return Boolean(pending && pending.input.draftScope === sync.draftScope && !sync.terminal);
   }, [sync]);
-  const hasRichTextWork = useCallback(() => richTextDraftDirty.current || richCellDraftDirty.current
+  const hasRichTextWork = useCallback(() => cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
     || Boolean(sync.richTextWrite || sync.richCellWrite), [sync]);
   const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || fileJobs.current > 0 ||
     noteClusterWriting.current || gridAreaWriting.current || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
@@ -4182,7 +4185,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canLeave = useCallback(() => {
     if (!hasLocalWork()) return true;
     if (hasConnectorStepWork()) setNotice('Confirmez la commande de connecteur avant de quitter le tableau.');
-    else if (hasRichTextWork()) setNotice(richTextDraftDirty.current || richCellDraftDirty.current ? 'Enregistrez ou annulez le brouillon de texte avant de quitter le tableau.'
+    else if (hasRichTextWork()) setNotice(cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current ? 'Enregistrez ou annulez le brouillon de texte avant de quitter le tableau.'
       : 'Attendez la confirmation du texte avant de quitter le tableau.');
     else setNotice(hasPresenterDraft() ? 'Enregistrez ou abandonnez vos notes de présentation avant de quitter le tableau.'
       : 'Attendez la synchronisation des modifications avant de quitter le tableau.');
@@ -9870,34 +9873,34 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   /** Écrit le contenu d’un tableau depuis le canevas ; `next` est recalculé si quelqu’un a modifié le tableau entre-temps. */
-  async function changeTable(id: string, next: (table: BoardObject, rows: TableRows) => TableContentChange | string, attempts = 3): Promise<void> {
-    const refuse = (message?: string) => setNotice(message || 'Le tableau n’a pas pu être modifié. Réessayez.');
+  async function changeTable(id: string, next: (table: BoardObject, rows: TableRows, fields?: TableFieldState['fields']) => TableContentChange | string,
+    refused: (message: string) => void = setNotice, attempts = 3): Promise<void> {
+    const refuse = (message?: string) => refused(message || 'Le tableau n’a pas pu être modifié. Réessayez.');
     try {
       const state = sync.tableFieldEdits && status === 'live' ? await currentTableFields(id) : undefined;
       const table = getProjectedObject(sync, id);
       if (!canEdit || table?.type !== 'table' || table.locked) return refuse('Ce tableau ne peut plus être modifié.');
       const rows = parseTableText(table.text);
-      const change = next(table, rows);
+      const change = next(table, rows, state?.fields);
       if (typeof change === 'string') return refuse(change);
       const points = change.style && writeTableStyle(change.style);
-      const text = change.rows && serializeTableText(change.rows);
-      const operations: BoardOperation[] = [];
+      const { order } = change;
+      const fields = state?.fields && (order ? order.columns.map(from => from === null ? { id: crypto.randomUUID(), kind: 'text' as const } : state.fields![from]) : state.fields);
+      const text = change.rows && serializeTableText(fields ? applyTableFormulas(change.rows, fields) : change.rows);
+      const restyle = points && newOperation({ kind: 'update', objectId: id, patch: { points } });
+      let operation = restyle;
+      let after: BoardOperation | undefined;
       if (text !== undefined && text !== table.text) {
-        const { order } = change;
-        const fields = state?.fields && (order ? order.columns.map(from => from === null ? { id: crypto.randomUUID(), kind: 'text' as const } : state.fields![from]) : state.fields);
         const rowLayout = state?.rowLayout && (order ? projectTableRows(state.rowLayout, order.rows.slice(1).map(from => from ? from - 1 : null)) : state.rowLayout);
         if (fields) validateTableFieldCells(text, fields);
-        operations.push(newOperation({ kind: 'update', objectId: id, patch: { text, ...(fields && { tableFields: fields }), ...(fields && rowLayout && { tableRowLayout: rowLayout }),
-          ...(points && !fields && { points }) }, expectedText: table.text ?? null, ...(fields && state && { expectedTableFields: state }) }));
-        if (points && fields) operations.push(newOperation({ kind: 'update', objectId: id, patch: { points } }));
-      } else if (points) operations.push(newOperation({ kind: 'update', objectId: id, patch: { points } }));
-      if (!operations.length) return;
-      if (operations.length > 1) {
-        if (!enqueueOperations(operations)) refuse();
-        return;
+        operation = newOperation({ kind: 'update', objectId: id, patch: { text, ...(fields && { tableFields: fields }), ...(fields && rowLayout && { tableRowLayout: rowLayout }),
+          ...(points && !fields && { points }) }, expectedText: table.text ?? null, ...(fields && state && { expectedTableFields: state }) });
+        // Avec des colonnes typées, le serveur veut le contenu seul : le style ne part qu’une fois le contenu accepté.
+        if (fields) after = restyle || undefined;
       }
-      const started = enqueueOperations(operations, true, undefined, { accept: () => {}, reject: message => {
-        if (attempts > 1 && text !== undefined) void changeTable(id, next, attempts - 1);
+      if (!operation) return;
+      const started = enqueueOperations([operation], true, undefined, { accept: () => { if (after) enqueueOperations([after]); }, reject: message => {
+        if (attempts > 1 && text !== undefined) void changeTable(id, next, refused, attempts - 1);
         else refuse(message);
       } });
       if (!started) refuse('Attendez la synchronisation du tableau, puis réessayez.');
@@ -9908,13 +9911,29 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function writeTableCells(id: string, edits: readonly TableCellEdit[]) {
     if (!edits.length) return;
-    void changeTable(id, (_, rows) => {
-      if (edits.some(({ row, column, before, text }) => rows[row]?.[column] !== before && rows[row]?.[column] !== text)) {
-        return 'Cette cellule vient d’être modifiée par quelqu’un d’autre. Votre texte n’a pas été enregistré.';
-      }
+    void changeTable(id, (table, rows, fields) => {
       const next = rows.map(cells => [...cells]);
-      for (const { row, column, text } of edits) next[row][column] = text;
+      const { cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
+      for (const { before, text, base, ...place } of edits) {
+        const cell = base === undefined ? place : followCell(parseTableText(base), rows, place);
+        if (!cell || rows[cell.row]?.[cell.column] !== before && rows[cell.row]?.[cell.column] !== text
+          || !cells.some(({ row, column }) => row === cell.row && column === cell.column)) {
+          return 'Cette cellule vient d’être modifiée par quelqu’un d’autre.';
+        }
+        if (cell.row > 0 && fields?.[cell.column]?.formula) return 'Cette colonne est calculée : modifiez sa formule dans les propriétés.';
+        next[cell.row][cell.column] = text;
+      }
       return { rows: next };
+    }, message => {
+      const [{ row, column, text }] = edits;
+      const table = getProjectedObject(sync, id);
+      const ids = selectionContext.current.selectedIds;
+      // Le texte refusé revient dans sa cellule ; si elle n’est plus là, le message le rend.
+      if (edits.length === 1 && text && table?.type === 'table' && !table.locked && ids.length === 1 && ids[0] === id
+        && layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).cells.some(cell => cell.row === row && cell.column === column)) {
+        setOpenedCells({ id, anchor: { row, column }, focus: { row, column }, refused: text });
+        setNotice(`${message} Corrigez le texte, ou appuyez sur Échap pour l’abandonner.`);
+      } else setNotice(edits.length === 1 && text ? `${message} Texte non enregistré : « ${text} »` : message);
     });
   }
 
@@ -15374,7 +15393,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           searchMatchIds={searchMatchIds}
           tableCells={canEdit && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells,
-            write: writeTableCells } : undefined}
+            write: writeTableCells, onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined}
           selectAllIncludesLocked
           onExitCanvasOnly={canvasOnlyActive ? leaveCanvasOnly : undefined}
           stickyReactionCounts={stickyReactionCounts}

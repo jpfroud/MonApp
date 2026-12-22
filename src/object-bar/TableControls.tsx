@@ -4,7 +4,7 @@ import { canonicalFillColor } from '../canvas-object-style';
 import type { BoardObject } from '../model';
 import { tableColumnLimit, tableRowLimit } from '../table';
 import type { TableCellSelection } from '../table-cells/table-cells-model';
-import { commonFill, fillCells, insertIndex, layoutTable, mergeCells, mergedRows, rangesMeet, removeIndex, reorderTableStyle, splitCells, tableRange,
+import { commonFill, fillCells, insertIndex, layoutTable, mergeCells, keepMergedContent, mergedRows, rangesMeet, removeIndex, reorderTableStyle, splitCells, tableRange,
   type TableOrder, type TableRange, type TableStyle } from '../table-style';
 import type { TableRows } from '../table';
 import ColorControl from './ColorControl';
@@ -48,8 +48,9 @@ export default function TableControls({ table, selection, busy, update, change }
   }
 
   function reorder(order: TableOrder) {
-    change({ order, style: reorderTableStyle(style, order),
-      rows: order.rows.map(from => order.columns.map(source => from === null || source === null ? '' : rows[from][source])) });
+    const kept = keepMergedContent(rows, style, order);
+    change({ order, style: reorderTableStyle(kept.style, order),
+      rows: order.rows.map(from => order.columns.map(source => from === null || source === null ? '' : kept.rows[from][source])) });
   }
   const changeRows = (order: (number | null)[]) => reorder({ rows: order, columns: identity(whole.columns) });
   const changeColumns = (order: (number | null)[]) => reorder({ rows: identity(whole.rows), columns: order });

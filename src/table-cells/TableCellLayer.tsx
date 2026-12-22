@@ -24,24 +24,40 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   const cell = selection && table.cells.find(entry => entry.row === tableRange(table.style, selection.anchor).row
     && entry.column === tableRange(table.style, selection.anchor).column);
   const field = useRef<HTMLTextAreaElement>(null);
-  const draft = useRef<{ id: string; row: number; column: number; before: string; text: string } | null>(null);
+  const draft = useRef<{ id: string; row: number; column: number; before: string; text: string; base?: string; refused?: string } | null>(null);
   const [, repaint] = useState(0);
   const several = Boolean(chosen && cell && (chosen.rows !== cell.rows || chosen.columns !== cell.columns));
   const address = cell ? `${cell.row}:${cell.column}` : '';
   const latest = useRef(write);
   latest.current = write;
+  const latestDraft = useRef(control.onDraft);
+  latestDraft.current = control.onDraft;
 
   function save() {
     const current = draft.current;
     draft.current = null;
-    if (current && current.text !== current.before) {
-      const { id, ...edit } = current;
+    latestDraft.current?.(false);
+    // Quitter la cellule sans corriger un texte refusé l’abandonne ; le message l’a rappelé.
+    if (current && current.text !== current.before && current.text !== current.refused) {
+      const { id, refused, ...edit } = current;
       latest.current(id, [edit]);
     }
   }
 
   // Changer de cellule, de tableau ou d’écran enregistre ce qui vient d’être écrit.
   useEffect(() => () => save(), [object.id, address]);
+  // La barre garde le curseur dans le champ : le texte part avant la commande qu’elle lance.
+  useEffect(() => {
+    const press = (event: PointerEvent) => { if (event.target !== field.current) save(); };
+    document.addEventListener('pointerdown', press, true);
+    return () => document.removeEventListener('pointerdown', press, true);
+  }, []);
+  useLayoutEffect(() => {
+    if (selection?.refused === undefined || !cell) return;
+    draft.current = { id: object.id, row: cell.row, column: cell.column, before: cell.text, text: selection.refused, base: object.text, refused: selection.refused };
+    latestDraft.current?.(true);
+    repaint(value => value + 1);
+  }, [selection]);
   useLayoutEffect(() => {
     const input = field.current;
     if (!input) return;
@@ -111,10 +127,13 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   return <div className="table-cells" ref={layer} style={{ width: object.w, height: object.h }}>
     <textarea ref={field} key={address} className="table-cells__field" data-testid="table-cell-editor" spellCheck
       data-several={several || undefined} readOnly={several} maxLength={tableCellLimit}
-      aria-label={`Cellule ${String.fromCharCode(65 + cell.column)}${cell.row + 1}`}
+      aria-label={several ? `Cellules ${String.fromCharCode(65 + chosen.column)}${chosen.row + 1} à ${String.fromCharCode(64 + chosen.column + chosen.columns)}${chosen.row + chosen.rows}`
+        : `Cellule ${String.fromCharCode(65 + cell.column)}${cell.row + 1}`}
       value={current?.text ?? cell.text}
       onChange={event => {
-        draft.current = { id: object.id, row: cell.row, column: cell.column, before: current?.before ?? cell.text, text: event.currentTarget.value };
+        draft.current = { id: object.id, row: cell.row, column: cell.column, before: current?.before ?? cell.text, text: event.currentTarget.value,
+          base: current ? current.base : object.text, refused: current?.refused };
+        latestDraft.current?.(true);
         repaint(value => value + 1);
       }}
       onBlur={save}

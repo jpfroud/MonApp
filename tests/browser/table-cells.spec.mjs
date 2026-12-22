@@ -78,6 +78,14 @@ test('Maj étend le choix : fond, fusion, défusion et retour en arrière', asyn
   await page.getByRole('button', { name: 'Fusionner les cellules' }).click();
   await expect.poll(async () => (await table.rows())[1]).toEqual(['Accueil\nEn cours', '', '']);
   await expect.poll(async () => (await table.read()).points).toEqual([{ x: 100, y: -102 }]);
+  // La toute première fusion s’annule entière : les textes et les cellules reviennent ensemble.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await table.read()).points).toEqual([]);
+  await expect.poll(async () => (await table.rows())[1]).toEqual(['Accueil', 'En cours', '']);
+  await page.keyboard.press('Control+y');
+  await expect.poll(async () => (await table.read()).points).toEqual([{ x: 100, y: -102 }]);
+  await page.mouse.click(...await table.at(1, 0));
   await page.getByRole('button', { name: 'Couleur de fond' }).click();
   await page.getByRole('radio', { name: 'Ligne' }).click();
   await page.getByRole('button', { name: 'Appliquer la couleur Jaune', exact: true }).click();
@@ -87,6 +95,15 @@ test('Maj étend le choix : fond, fusion, défusion et retour en arrière', asyn
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await table.read()).points.filter(point => point.y < 0).length).toBe(1);
+});
+
+test('un texte en cours part avant la commande de la barre', async ({ page }) => {
+  const table = await start(page);
+  await page.mouse.click(...await table.at(2, 1));
+  await page.keyboard.type('Bientôt');
+  await page.getByRole('button', { name: 'Lignes et colonnes' }).click();
+  await page.getByRole('menuitem', { name: 'Insérer une ligne au-dessus' }).click();
+  await expect.poll(async () => (await table.rows()).slice(2)).toEqual([['', '', ''], ['Paiement', 'Bientôt', '']]);
 });
 
 test('la barre ajoute et retire des lignes et des colonnes, les fonds suivent', async ({ page }) => {
@@ -125,12 +142,21 @@ test('une colonne de dates garde sa règle pendant la saisie en place', async ({
   await page.mouse.click(...await table.at(2, 1));
   await page.keyboard.type('bientôt');
   await page.keyboard.press('Tab');
-  await expect(page.getByText(/date/iu).filter({ visible: true }).first()).toBeVisible();
+  // Le texte refusé revient dans sa cellule au lieu de disparaître.
+  await expect(field(page)).toHaveAccessibleName('Cellule B3');
+  await expect(field(page)).toHaveValue('bientôt');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('2027-01-08');
+  await page.keyboard.press('Tab');
   await page.keyboard.type('à confirmer');
   await page.keyboard.press('Escape');
-  await expect.poll(async () => (await table.rows())[2]).toEqual(['Paiement', '', 'à confirmer']);
-  await page.mouse.click(...await table.at(2, 1));
-  await page.keyboard.type('2027-01-08');
-  await page.keyboard.press('Escape');
   await expect.poll(async () => (await table.rows())[2]).toEqual(['Paiement', '2027-01-08', 'à confirmer']);
+  await page.mouse.click(...await table.at(1, 1));
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('demain');
+  await page.keyboard.press('Tab');
+  await expect(field(page)).toHaveValue('demain');
+  await page.keyboard.press('Escape');
+  await expect(field(page)).toHaveCount(0);
+  await expect.poll(async () => (await table.rows())[1][1]).toBe('2026-12-24');
 });

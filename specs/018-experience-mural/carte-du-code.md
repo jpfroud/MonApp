@@ -36,7 +36,8 @@ Mettre `/opt/node24/bin` en tête du `PATH`. Ne jamais lancer `playwright instal
 ## Serveur
 
 - **Schéma figé.** `server/store.mjs` compare le schéma SQLite exact : une table, une colonne ou un index de plus bloque la bascule. Les données nouvelles vont dans des champs JSON existants que l’image `856a63a` sait relire. Tout autre choix passe par un contrat optionnel (`docs/operations/rolling.md`) et une validation humaine.
-- **Un comportement nouveau se négocie** par un drapeau du message `snapshot` (`server/live.mjs`), lu dans `src/App.tsx`. Présents : `connectorDropLines`, `lineEndRelease`, `areaBatches`. Sans drapeau, l’interface garde l’ancien comportement ou masque la commande.
+- **Un comportement nouveau se négocie** par un drapeau du message `snapshot` (`server/live.mjs`), lu dans `src/App.tsx`. Présents : `connectorDropLines`, `lineEndRelease`, `areaBatches`, `areaRemovals`. Sans drapeau, l’interface garde l’ancien comportement ou masque la commande.
+- **Tableaux** : couleurs et fusions de cellules codées dans `points` (`src/table-style.ts`, décrit en tête de fichier) ; saisie en place dans `src/table-cells/`, commandes dans `src/object-bar/TableControls.tsx`, `changeTable` et `writeTableCells` dans `src/App.tsx`.
 - **Zones** : `server/area-batch.mjs`, `server/frame-hierarchy.mjs` (600 objets, 12 niveaux), `applyAreaBatch`, `areaAround`, `areaHolds`, `managedByGrid`, `followVisitorArea` dans `server/store.mjs`.
 - **Modification simple** d’une ligne : `fromId` et `toId` acceptent `null` pour détacher. Les points 3 et 4 de `points` portent les côtés de départ et d’arrivée, `(0,0)` pour automatique.
 - **`frameParentId`** ne change qu’avec `expectedFrameLayout`. Un lot atomique ordinaire tient 200 opérations, un lot de zone 600.

@@ -20,7 +20,7 @@ import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderInk } from './sticky-appearance.ts';
 import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch.ts';
-import { layoutTable } from './table-style';
+import { layoutTable } from './table-style.ts';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;

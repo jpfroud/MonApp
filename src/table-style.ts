@@ -164,6 +164,31 @@ export function axisOrder(before: readonly string[], after: readonly string[], i
   });
 }
 
+/** Place actuelle d’une cellule repérée dans une version antérieure du tableau ; indéfinie si elle a disparu ou reste ambiguë. */
+export function followCell(before: TableRows, after: TableRows, { row, column }: TableCell): TableCell | undefined {
+  const sameRows = before.length === after.length, sameColumns = before[0].length === after[0].length;
+  if (sameRows && sameColumns) return { row, column };
+  if (!sameRows && !sameColumns) return;
+  const lines = (rows: TableRows) => sameColumns ? rows.map(cells => JSON.stringify(cells)) : rows[0].map((_, index) => JSON.stringify(rows.map(cells => cells[index])));
+  const next = axisOrder(lines(before), lines(after)).indexOf(sameColumns ? row : column);
+  return next < 0 ? undefined : sameColumns ? { row: next, column } : { row, column: next };
+}
+
+/** Une ligne ou une colonne retirée laisse le texte et le fond d’une fusion à sa première cellule restante. */
+export function keepMergedContent(rows: TableRows, style: TableStyle, order: TableOrder): { rows: TableRows; style: TableStyle } {
+  const next = rows.map(cells => [...cells]);
+  const fills = new Map(style.fills);
+  for (const { row, column, rows: height, columns: width } of style.merges) {
+    const first = (axis: readonly (number | null)[], start: number, size: number) => axis.find(from => from !== null && from >= start && from < start + size);
+    const toRow = first(order.rows, row, height), toColumn = first(order.columns, column, width);
+    if (toRow == null || toColumn == null || toRow === row && toColumn === column) continue;
+    next[toRow][toColumn] = rows[row][column];
+    const fill = style.fills.get(cellKey(row, column));
+    if (fill) fills.set(cellKey(toRow, toColumn), fill);
+  }
+  return { rows: next, style: { ...style, fills } };
+}
+
 export function removeIndex(length: number, index: number): (number | null)[] {
   return Array.from({ length }, (_, position) => position).filter(position => position !== index);
 }

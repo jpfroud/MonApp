@@ -18,7 +18,7 @@ const hook = registerHooks({
 const style = await import('../../src/table-style.ts');
 hook.deregister();
 
-const { axisOrder, cellKey, commonFill, emptyTableStyle, fillCells, insertIndex, layoutTable, mergeCells, mergedRows, neighbourCell, nextCell,
+const { axisOrder, cellKey, commonFill, emptyTableStyle, fillCells, followCell, insertIndex, keepMergedContent, layoutTable, mergeCells, mergedRows, neighbourCell, nextCell,
   readTableStyle, removeIndex, reorderTableStyle, splitCells, tableRange, writeTableStyle } = style;
 const range = (row, column, rows = 1, columns = 1) => ({ row, column, rows, columns });
 const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
@@ -78,6 +78,24 @@ test('fills and merges follow inserted, removed and moved rows and columns', () 
   assert.deepEqual(axisOrder(['a', 'b', 'c'], ['b', 'a', 'c']), [1, 0, 2]);
   assert.deepEqual(axisOrder(['a', 'b'], ['a', 'x']), [0, 1], 'un texte modifié ne déplace rien');
   assert.deepEqual(axisOrder(['1', '2'], ['2', '9'], true), [1, null]);
+});
+
+test('removing the first line of a merge keeps its text and colour', () => {
+  const rows = [['Titre', 'x'], ['', 'y'], ['', 'z']];
+  const current = mergeCells(fillCells(emptyTableStyle, range(0, 0), '#ff0000'), range(0, 0, 2, 1));
+  const order = { rows: removeIndex(3, 0), columns: [0, 1] };
+  const kept = keepMergedContent(rows, current, order);
+  assert.equal(kept.rows[1][0], 'Titre');
+  assert.equal(reorderTableStyle(kept.style, order).fills.get('0:0'), '#ff0000');
+  assert.equal(rows[1][0], '', 'le tableau d’origine reste intact');
+});
+
+test('a cell being written is followed when someone inserts a line, and lost when it is removed', () => {
+  const before = [['a', 'b'], ['c', '']];
+  assert.deepEqual(followCell(before, [['a', 'b'], ['', ''], ['c', '']], { row: 1, column: 1 }), { row: 2, column: 1 });
+  assert.deepEqual(followCell(before, [['a', 'n', 'b'], ['c', '', '']], { row: 1, column: 1 }), { row: 1, column: 2 });
+  assert.equal(followCell(before, [['a', 'b']], { row: 1, column: 1 }), undefined);
+  assert.equal(followCell(before, [['a']], { row: 1, column: 1 }), undefined);
 });
 
 test('the server stores cell style beside the text and hands it back after a restart', async t => {
