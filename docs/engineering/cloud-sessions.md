@@ -73,7 +73,7 @@ BROWSERS=all scripts/agent/browser-suite.sh voting board-options:71
 - Le Chromium préinstallé n’a pas exactement la version de celui de la CI (révision 1243 au lieu de 1254). Firefox et WebKit ont la même. En cas de doute sous Chromium, la CI fait foi.
 - `newCDPSession` n’existe que sous Chromium. L’autorisation `clipboard-write` aussi, et Firefox refuse également `clipboard-read` : un parcours qui s’en sert échoue sous ces moteurs.
 
-`node scripts/agent/ci-report.mjs [passe] [--causes]` résume une passe, dit si le dernier push en attend une autre, et la compare aux cinq précédentes : échecs nouveaux, répétés, disparus.
+**Une seule passe de CI à la fois sur la PR.** Un push pendant une passe attend qu’elle finisse, et un push plus récent prend sa place : un commit intermédiaire peut donc rester sans passe. GitHub ne garantit pas l’ordre de deux push très rapprochés : avant de conclure, vérifier que la passe porte bien sur le dernier commit. Ne pas relancer une ancienne passe : elle peut prendre la place de celle qui attend. Une passe lancée à la main (`workflow_dispatch`), comme celles d’une préversion candidate, n’entre pas dans cette file et n’attend personne. `node scripts/agent/ci-report.mjs [passe] [--causes]` résume une passe, dit si le dernier push en attend une autre, et la compare aux cinq précédentes : échecs nouveaux, répétés, disparus.
 
 ## Ce qui coûte
 
