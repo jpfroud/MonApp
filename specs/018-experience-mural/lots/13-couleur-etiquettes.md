@@ -60,11 +60,12 @@ Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/b
 - **Survoler** une puce du post-it montre son nom entier ; « +N » montre les autres étiquettes, avec leurs couleurs. Rien ne s’ouvre et rien n’est sélectionné. Vaut pour les lecteurs, les visiteurs et les versions.
 - **Limites de Mural atteintes ensemble** : 20 étiquettes par post-it, 25 caractères, 200 par tableau.
 
-**Contrôles réellement passés**, le 22 décembre 2026, branche commune fusionnée à `f71e6d64` :
+**Contrôles réellement passés**, le 22 décembre 2026, branche commune fusionnée à `a17434aa` :
 
-- Types et construction. Suite produit : 2 029 tests, 1 971 réussis, aucun échec, 58 ignorés faute d’anciens paquets.
+- Types et construction. Suite produit : 2 123 tests, 2 065 réussis, aucun échec, 58 ignorés faute d’anciens paquets.
 - Vraie version précédente (`42681b1f`), dans les deux sens : aller, retour, opération renvoyée, brouillon relu, archive ; et sa vraie page servie par le nouveau serveur, avec des post-it de 12 et 20 étiquettes, sans erreur. Ce test se lance à la main avec `MONAPP_BOARD_TAGS_PREVIOUS=<ancienne version>/server/index.mjs` ; la CI n’a pas cette version et l’ignore.
-- Navigateur, Chromium : 45 fichiers, 230 parcours réussis. Un échec, `prototype.spec.mjs:373`, réussi 24 fois sur 24 ensuite ; il échoue aussi une fois sur 24 dans le code d’avant ce lot. « Chargement de l’écran… » y reste affiché après « Recommencer » : à reprendre avec le prototype.
+- Navigateur, Chromium : 24 fichiers, 117 parcours réussis, aucun échec (étiquettes, accueil, exports, collage, réactions, versions, prototype).
+- Juste avant, sur `c36303d0` : 101 fichiers, 519 parcours réussis, un échec, `private-workshop.spec.mjs:508` (le champ de texte ne s’ouvre pas après le toucher d’un visiteur). Machine chargée, il échoue 13 fois sur 24 avec ce lot et 13 fois sur 24 sur la branche commune seule. `prototype.spec.mjs:373` échoue une fois sur 24, dans le code d’avant ce lot aussi : « Chargement de l’écran… » reste affiché après « Recommencer ». Les deux sont à reprendre hors de ce lot.
 - Nouveaux parcours, tous en échec avant leur correction : brouillon hors connexion, retour à la version précédente, refus d’un nom, clics rapides sur plusieurs post-it, même panneau fermé, panneau ouvert pendant un enregistrement, post-it à peine déplacés ou dupliqués, demande abandonnée après huit secondes, « Annuler » ou Échap avant l’envoi, refus une fois le panneau fermé, double-clic sur Enregistrer ou Supprimer, réponse reçue pendant qu’une autre étiquette est ouverte, survol d’un post-it tourné, couleurs du diagramme et du prototype.
 - Guide d’exploitation : ses deux requêtes essayées sur une base réelle, avec des zones publiées de 8 et 12 étiquettes lues par l’ancienne version.
 - Écrans regardés à 1440 et 390 px. Dessin de 1 000 post-it à trois étiquettes en couleur : 1 à 2 ms de plus par image.
