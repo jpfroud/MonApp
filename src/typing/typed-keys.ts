@@ -19,6 +19,8 @@ const heldLetters = new Set(['c', 'h', 'x', 'z']);
 /** Ces deux signes rapprochent et éloignent la vue, même quand un objet est sélectionné. */
 const zoomSigns = new Set(['+', '-']);
 
+const onMac = () => /mac/iu.test(navigator.platform);
+
 export function isModifierKey({ key }: Pick<PressedKey, 'key'>) {
   return modifiers.has(key);
 }
@@ -29,7 +31,7 @@ export function startsComposition({ key, code, altKey }: Pick<PressedKey, 'key' 
 }
 
 /** Première touche d’une saisie. Espace n’en fait pas partie : il déplace la vue. */
-export function isTypedKey(event: PressedKey, mac = /mac/iu.test(navigator.platform)) {
+export function isTypedKey(event: PressedKey, mac = onMac()) {
   const { key, altKey, ctrlKey, metaKey } = event;
   // « Enter » ou « F5 » est un nom, toujours en ASCII ; certaines écritures donnent un caractère en plusieurs signes.
   const character = Array.from(key).length === 1 || /[^\x20-\x7e]/u.test(key);
@@ -59,7 +61,7 @@ export function typedAhead(text: string | undefined, event: PressedKey & { repea
 /** Ctrl+F depuis un texte ouvert sur le tableau : la recherche du navigateur n’y trouverait rien. */
 export function searchesFromBoardText({ target, key, altKey, ctrlKey, metaKey, shiftKey }: Pick<KeyboardEvent, 'target' | 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>) {
   // Sur Mac, Ctrl+F avance le curseur d’une lettre : seul Cmd+F cherche.
-  return (/mac/iu.test(navigator.platform) ? metaKey && !ctrlKey : ctrlKey && !metaKey) && !altKey && !shiftKey && key.toLowerCase() === 'f'
+  return (onMac() ? metaKey && !ctrlKey : ctrlKey && !metaKey) && !altKey && !shiftKey && key.toLowerCase() === 'f'
     && target instanceof Element && target.matches('.monapp-canvas__editor, .table-cells__field');
 }
 

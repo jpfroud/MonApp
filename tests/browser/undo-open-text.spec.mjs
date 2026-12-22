@@ -32,14 +32,24 @@ async function openMovedNote(page) {
   return { id: board.id, note };
 }
 
+/** Envoie une copie ou un collage au champ, et rend ce que le presse-papiers contient. Firefox sans écran ne garde que le texte simple. */
+const clipboard = (page, type, content = {}) => editor(page).evaluate((field, { type, content }) => {
+  const data = new DataTransfer();
+  for (const [format, value] of Object.entries(content)) data.setData(format, value);
+  const event = new ClipboardEvent(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', { value: data });
+  field.dispatchEvent(event);
+  return Object.fromEntries(data.types.map(format => [format, data.getData(format)]));
+}, { type, content });
+
 /** Colle le mot de la note en gras : ce collage passe par l’application, le champ n’en garde pas trace. */
 async function pasteBoldWord(page) {
   await page.keyboard.press('Control+b');
-  await page.keyboard.press('Control+c');
+  const copied = await clipboard(page, 'copy');
   await page.keyboard.press('Control+z');
   await expect(button(page, 'Gras')).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Control+End');
-  await page.keyboard.press('Control+v');
+  await clipboard(page, 'paste', copied);
   await expect(editor(page)).toHaveValue('PremièrePremière');
 }
 

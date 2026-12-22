@@ -156,9 +156,15 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     /** La saisie précédente est enregistrée : rend la frappe gardée à celle qui la suit. */
     const release = () => {
       if (!ahead) return;
-      const { from, to, text = '', open: openNext } = ahead;
+      const kept = ahead;
+      const { from, to, text = '', open: openNext } = kept;
       const edited = latest.current.edited();
-      if (edited?.saving || !edited && !openNext) return;
+      if (edited?.saving) return;
+      if (!edited && !openNext) {
+        // La suite s’ouvre d’elle-même, dans la foulée. Sinon, elle ne s’ouvrira plus.
+        window.setTimeout(() => { if (ahead === kept && !latest.current.edited()) lose(); });
+        return;
+      }
       ahead = undefined;
       if (edited ? edited.id !== from && (!to || to === edited.id) : openNext?.()) insert(text);
       else if (text || openNext && !to) latest.current.refuse(Boolean(text));
