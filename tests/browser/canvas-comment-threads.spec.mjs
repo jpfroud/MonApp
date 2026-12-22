@@ -231,7 +231,7 @@ test('une personne sans accès au tableau ne reçoit aucun commentaire', async (
     await expect(pins(leaver)).toHaveCount(1);
     const [thread] = await comments();
     // Témoin : une personne du tableau reçoit bien ce fil en direct.
-    await expect.poll(() => received.get(leaver).join('\n')).toContain('Réservé à notre groupe');
+    await expect.poll(() => received.get(leaver).join('\n')).toContain(thread.id);
 
     // L’accès retiré coupe aussi ce qui suit : réponse, déplacement, nouveau fil.
     const { user } = await (await leaver.request.get('/api/auth/me')).json();
@@ -239,13 +239,14 @@ test('une personne sans accès au tableau ne reçoit aucun commentaire', async (
     expect(revoked.ok()).toBe(true);
     await expect(leaver.getByTestId('board-canvas')).toHaveCount(0);
     const before = received.get(leaver).length;
-    await post(page, { text: 'Réponse après son départ', parentId: thread.id });
-    await post(page, { text: 'Fil après son départ', objectId: note.id });
+    const later = [await post(page, { text: 'Réponse après son départ', parentId: thread.id }), await post(page, { text: 'Fil après son départ', objectId: note.id })];
     await drag(page, pin(page, thread), await screenPoint(page, { x: -40, y: 90 }));
     await expectTip(page, thread, { x: -40, y: 90 });
     await expect(pin(page, thread)).toHaveAccessibleName('Ouvrir le fil de Camille Martin : 2 messages');
     await expect(pins(page)).toHaveCount(2);
-    expect(received.get(leaver).slice(before).join('\n')).not.toMatch(/son départ|canvas-point|"type":"comment"/u);
+    const leaked = received.get(leaver).slice(before).join('\n');
+    for (const comment of [thread, ...later]) expect(leaked).not.toContain(comment.id);
+    expect(leaked).not.toContain('"type":"comment"');
 
     // Par l’adresse directe non plus : ni lecture, ni écriture, ni déplacement, ni notification.
     for (const view of [stranger, leaver]) {
