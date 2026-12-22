@@ -48,6 +48,7 @@
 }
 .visitor-message { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 16px; border-radius: 10px; background: #1d2a35; box-shadow: 0 12px 30px #1a283540; color: #fff; }
 .visitor-message p { margin: 0; color: inherit; font-size: 13px; font-weight: 600; line-height: 1.4; }
+.visitor-leave-actions { flex-wrap: wrap; }
 .visitor-draft { display: grid; justify-items: start; gap: 8px; width: min(460px, 100%); max-height: calc(100dvh - 220px); padding: 12px 14px; overflow: auto; border: 1px solid #dae6f1; border-radius: 10px; background: #fff; box-shadow: 0 8px 26px #1a2b3821; }
 .visitor-draft label { display: grid; gap: 5px; width: 100%; color: #203d58; font-size: .88rem; font-weight: 650; }
 .visitor-draft textarea { width: 100%; padding: 7px 10px; border: 1px solid #dae6f1; border-radius: 8px; color: #203d58; font: inherit; font-weight: 400; resize: vertical; }

@@ -6,7 +6,7 @@ export default function VisitorLeaveDialog({ saving, leave, close }: { saving: b
   useEffect(() => { if (!saving) leave(); }, [saving]);
   return <Dialog title="Fermer la visite" onClose={close}>
     <p>Vos dernières modifications ne sont pas encore enregistrées. La visite se fermera dès qu’elles le seront.</p>
-    <div className="dialog-actions">
+    <div className="dialog-actions visitor-leave-actions">
       <button type="button" className="button button-secondary" onClick={close}>Rester sur le tableau</button>
       <button type="button" className="button button-danger" onClick={leave}>Fermer sans enregistrer</button>
     </div>
