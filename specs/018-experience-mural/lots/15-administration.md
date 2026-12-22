@@ -60,10 +60,10 @@ Pour 50 tableaux chargés, 127 224 objets : 21,7 Mo au lieu de 41,6 Mo. La premi
 
 ## Contrôles
 
-- **Suite produit** complète sur `74fe912d`, dernières corrections et branche fusionnée : 2 124 tests, 2 065 réussis, 0 échec, 59 ignorés par leurs propres conditions.
-- **Parcours navigateur**, tous les fichiers sous Chromium, sur `51e01ee6` : 368 fichiers, 1 295 réussis, 4 ignorés, 1 échec. L’échec, `private-workshop:508`, est déjà relevé dans [integration.md](integration.md) ; rejoué seul, il échouait une fois sur trois, et passe six fois sur six après la fusion. Après la dernière correction, les 59 fichiers qui passent par l’accueil, l’administration, le compte ou les étiquettes : 235 réussis, 0 échec. Après la dernière fusion, 20 fichiers des deux côtés : 190 réussis, 0 échec.
+- **Suite produit** complète sur `74fe912d` : 2 124 tests, 2 065 réussis, 0 échec, 59 ignorés par leurs propres conditions. Après la dernière fusion, les tests des deux côtés : 161 réussis, 3 ignorés, 0 échec.
+- **Parcours navigateur**, tous les fichiers sous Chromium, sur `51e01ee6` : 368 fichiers, 1 295 réussis, 4 ignorés, 1 échec. L’échec, `private-workshop:508`, est déjà relevé dans [integration.md](integration.md) ; rejoué seul, il échouait une fois sur trois, et passe six fois sur six après la fusion. Après la dernière correction et une fusion de la branche, 84 fichiers, tous ceux qui passent par l’accueil, l’administration ou le compte et ceux que les autres lots venaient de changer : 398 réussis, 0 échec. Après la fusion suivante, 11 fichiers des deux côtés : 64 réussis, 0 échec. Avant ces fusions, les parcours d’historique et de refus avaient été répétés 18 fois : 180 réussis, 0 échec.
 - **Firefox et WebKit** : joués par la CI, pas ici. Sur `e076df06`, qui contient le lot, ses 12 parcours passent sous les deux moteurs. Les dernières corrections attendent la passe suivante.
-- **Écrans regardés** à 1440 et 390 px : les six rubriques, les boîtes de retrait et d’accès, l’accueil avec 50 tableaux. Après ces fusions, revus : la table des membres, la boîte d’accès, le journal et l’accueil. Largeurs 1 240, 1 100 et 900 px contrôlées par un parcours.
+- **Écrans regardés** à 1440 et 390 px : les six rubriques, les boîtes de retrait et d’accès, l’accueil avec 50 tableaux. Après ces fusions, revus : la table des membres, les boîtes d’accès et de retrait, l’accueil et ses miniatures. Largeurs 1 240, 1 100 et 900 px contrôlées par un parcours.
 - **Tableaux tirés au hasard** : 526 tableaux et 116 955 objets dessinés sans erreur, préparation de 26 ms au plus.
 
 ## Relectures
