@@ -176,7 +176,7 @@ test('pulling a corner of two selected sticky notes scales them together in one 
   } finally { await peerContext.close(); }
 });
 
-test('mixed, locked and read-only selections do not offer a shared sticky resize', async ({ page, browser, baseURL }) => {
+test('locked and read-only selections do not offer a shared resize', async ({ page, browser, baseURL }) => {
   await registerByApi(page, 'Anne Sélection');
   const first = sticky('Post-it A', -245, -180, 138, 104);
   const second = sticky('Post-it B', 85, -180, 196, 132);
@@ -185,13 +185,15 @@ test('mixed, locked and read-only selections do not offer a shared sticky resize
   const board = await importedBoard(page, [first, second, locked, rect]);
   const canvas = await openBoard(page, board);
   const initial = await scene(page, board);
-  for (const other of [rect, locked]) {
-    await selectPair(page, canvas, first, other);
-    for (const corner of ['nw', 'se']) {
-      await hoverGrip(page, canvas, [first, other], corner);
-      await expect(canvas).toHaveCSS('cursor', 'default');
-    }
+  await selectPair(page, canvas, first, locked);
+  for (const corner of ['nw', 'se']) {
+    await hoverGrip(page, canvas, [first, locked], corner);
+    await expect(canvas).toHaveCSS('cursor', 'default');
   }
+  // Une forme et un post-it s’agrandissent ensemble.
+  await selectPair(page, canvas, first, rect);
+  await hoverGrip(page, canvas, [first, rect]);
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
 
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1360, height: 860 } });
   try {

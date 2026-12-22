@@ -54,6 +54,8 @@ export function rotatedShapeBounds(object, box = object) {
 const guardedFields = ['rotation', 'rotationActive', 'type', 'shape', 'frameParentId', 'groupId', 'mindMapParentId',
   'prototypeTargetId', 'prototypeBranch', 'prototypeControl'];
 
+export const shapeRotationPermitRequired = 'board_shape_rotation_permit_required';
+
 // Earlier servers understand the raw angle but cannot compare the adopted representation.
 export const shapeRotationSchema = `
   CREATE TRIGGER IF NOT EXISTS board_shape_rotation_require_permit
@@ -62,6 +64,6 @@ export const shapeRotationSchema = `
     AND (${guardedFields.map(field => `json_extract(NEW.payload, '$.${field}') IS NOT json_extract(OLD.payload, '$.${field}')`).join(' OR ')})
     AND NOT EXISTS (SELECT 1 FROM board_rich_text_permits p WHERE p.board_id = OLD.board_id AND p.object_id = OLD.id)
   BEGIN
-    SELECT RAISE(ABORT, 'board_shape_rotation_permit_required');
+    SELECT RAISE(ABORT, '${shapeRotationPermitRequired}');
   END;
 `;
