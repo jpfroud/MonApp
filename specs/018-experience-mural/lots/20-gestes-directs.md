@@ -14,6 +14,8 @@ Pages de `https://support.mural.co/en/articles/` et du blog, lues le 22 décembr
 | Écrire dans un texte | `add-text-to-your-canvas`, 9 juin 2026 | « To add text to your paragraph or heading, simply click the object and start typing. » |
 | Annuler la frappe | [notes de version](https://www.mural.co/blog/product-release-notes-2025), 16 septembre 2025 | « Typing in a selected object no longer blocks undo from returning to its original state. » |
 | Raccourcis d’une lettre | « Keyboard shortcuts (Windows) », 30 septembre 2026 | Seulement `D`, et `H`, `X`, `Z`, `C` maintenus |
+| `+` et `-` | notes de version, 31 décembre 2025 | « Pressing “+” or “–” now zooms in and out even without CMD/CTRL. And if you have something selected on the canvas, zooming will now center on that selection » |
+| Placer le curseur | notes de version, 22 juillet 2025 | « 1 click: Place the cursor exactly where you click. 2 clicks: Select a word. 3 clicks: Select all the text » |
 | Nommer une zone neuve | `create-a-new-area`, 8 août 2023 | « Click or drag and drop a Freeform area or a Grid area onto your canvas. » puis « Type a name for the area. » |
 | Renommer une zone | `Customize-an-area`, 12 mai 2026 | « To rename an area, double-click the title and enter a new name. » |
 | Écrire dans un tableau | `Add-content-to-your-table`, 19 novembre 2025 | « Just click or double-click on a cell and start typing! » |
@@ -68,7 +70,9 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 | Choix | Autres options | Raison | Retour en arrière |
 |---|---|---|---|
 | La frappe complète le texte, curseur à la fin | Remplacer tout le texte | L’aide dit « add text ». Une touche par erreur ne détruit rien | `beginEditing(objet, true)` dans `Canvas.tsx` : sélectionner au lieu de placer le curseur |
-| Avec un objet inscriptible, chiffres et signes (`0 + - ? / ,`) s’écrivent aussi | Garder ces raccourcis | Une note commence souvent par un chiffre ou un signe | `isTypedKey` dans `src/typing/` |
+| Avec un objet inscriptible, chiffres et signes (`0 ? / , =`) s’écrivent aussi ; `+` et `-` gardent le zoom | Garder tous ces raccourcis, ou tout écrire | Une note commence souvent par un chiffre. L’aide dit que `+` et `-` zooment même avec un objet sélectionné. Zoomer autour de lui revient au lot 29 | `isTypedKey` dans `src/typing/typed-keys.ts` |
+| Un tableau neuf naît vide, trois lignes et trois colonnes | Garder l’en-tête d’exemple « Nom, Statut, Responsable » | La frappe devait d’abord effacer un exemple. Les tableaux déjà posés ne changent pas | `blankTable` dans `Canvas.tsx` |
+| Annuler, dans un texte ouvert où rien n’a changé, revient sur le geste d’avant : la zone ou la note à peine posée disparaît | Laisser Annuler au champ, sans effet visible | Tracer une zone puis Ctrl+Z l’annulait avant ce lot : il fallait le garder | `editorChanged` dans `Canvas.tsx` |
 | `C`, `H`, `X`, `Z` tapés s’écrivent ; tenus une demi-seconde, ou tenus en appuyant sur le tableau, ils font leur geste | Les réserver toujours au geste | L’aide documente les deux | `holdDelay` dans `src/typing/use-typing-field.ts` |
 | Une ligne ou un connecteur garde double-clic ou Entrée pour son texte | Écrire dès la première lettre | Page de l’aide non lue. Un connecteur neuf reste sélectionné : `C` doit pouvoir en tracer un autre | `writesOnType` dans `Canvas.tsx` |
 | Une zone existante se renomme par double-clic ; un tableau choisi par sa bordure ne reçoit pas la frappe | Écrire dans le titre ou la première cellule | C’est ce que dit l’aide. Cliquer dans une zone la sélectionne : une lettre la renommerait par accident | Même fonction |
