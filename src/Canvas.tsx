@@ -4087,7 +4087,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const id = props.nodeToEdit;
     if (!id || id === editedRequest.current || !props.canEdit) return;
     const object = objectsById.current.get(id);
-    if (!isMindMapNode(object) && object?.type !== 'sticky' && object?.type !== 'text') return;
+    if (!object || !isMindMapNode(object) && !['sticky', 'text', 'frame', 'table'].includes(object.type)) return;
     if (object.type === 'text' && editing.current?.rich && editing.current.object.id !== id) return;
     editedRequest.current = id;
     if (isMindMapNode(object) || gridAreaParent(object) || object.type === 'text') {
@@ -4099,7 +4099,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (isMindMapNode(object) && camera.zoom < 0.6 || topLeft.x < 16 || topLeft.y < 16
         || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(object);
     }
-    beginEditing(object);
+    if (object.type === 'table') openNewTable(object);
+    else beginEditing(object);
   }, [props.nodeToEdit, props.objects, props.canEdit, edit?.rich?.session]);
 
   useEffect(() => {
@@ -5304,6 +5305,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { selection } = tableCells!;
     tableCells!.change(extend && selection?.id === object.id ? { id: object.id, anchor: selection.anchor, focus: cell }
       : { id: object.id, anchor: cell, focus: cell });
+  }
+
+  /** Un tableau neuf s’ouvre par sa première cellule ; la frappe y remplace le texte de départ. */
+  function openNewTable({ id }: BoardObject) {
+    const cell = { row: 0, column: 0 };
+    current.current.tableCells?.change({ id, anchor: cell, focus: cell, selectText: true });
   }
 
   /** Objet où la première touche écrit : seul sélectionné, visible, sans geste en cours. */
@@ -7439,7 +7446,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (accepted === false && current.current.notePermissions) return;
       onSelection([object.id]);
       if (object.type !== 'pen' && !recognized && !temporaryConnector) onToolChange('select');
-      if (action.type === 'text' || action.type === 'image' || action.type === 'code' || action.type === 'document' || action.type === 'chart') beginEditing(object);
+      if (action.type === 'table') openNewTable(object);
+      if (action.type === 'text' || action.type === 'frame' || action.type === 'image' || action.type === 'code' || action.type === 'document' || action.type === 'chart') beginEditing(object);
     }
   }
 

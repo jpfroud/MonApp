@@ -8050,6 +8050,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!createdGridArea || revision < createdGridArea.revision) return;
     setCreatedGridArea(undefined);
     selectAndCenter(createdGridArea.id);
+    // Le serveur confirme la zone : son titre ne s’ouvre que si la personne est restée sur le tableau.
+    if (document.activeElement === document.body || isBoardCanvasSurface(document.activeElement)) setNodeToEdit(createdGridArea.id);
   }, [createdGridArea, revision, selectAndCenter]);
 
   useEffect(() => {
@@ -11318,7 +11320,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!enqueueCanvasOperation(newOperation({ kind: 'create', object }))) return;
     onSelection([object.id]);
     setTool('select');
-    if (object.type === 'text') setNodeToEdit(object.id);
+    if (object.type === 'text' || object.type === 'frame') setNodeToEdit(object.id);
     return true;
   }, [accessLost, canEdit, canvasModule, declaredCanvasBounds, enqueueCanvasOperation, grid.snap, grid.style, hasRichTextWork,
     loggingOut, navigationFrame, onSelection, prototypeLink, sharedCanvas, showOutsideCanvas, workshopCreationAllowed]);
@@ -14207,7 +14209,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!tableChoiceAvailable(kind)) return;
     if (kind === 'table') return canvasPlacement.current?.place({ ...canvasModule.panelObjectSize('table'),
       refusal: 'Déposez le tableau à l’intérieur du canevas.',
-      create: origin => createFromPanel(canvasModule.createPanelObject('table', origin)) }, position, commit);
+      create: origin => createFromPanel(canvasModule.createPanelObject('table', origin), 'type') }, position, commit);
     return canvasPlacement.current?.place({ ...canvasModule.panelObjectSize(kind === 'grid' ? 'grid' : 'frame'), contained: true,
       refusal: 'Déposez toute la zone à l’intérieur du canevas.',
       create: origin => {
