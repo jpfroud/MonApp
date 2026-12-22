@@ -217,7 +217,7 @@ import { projectTableRows } from '../server/table-row-layout.mjs';
 import { atomicLifecycleMessageLimit, atomicUpdateMessageLimit, detachVideoAttachment } from '../server/validation.mjs';
 import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
 import { SelectionLockHistory } from './selection-lock-history';
-import type { OpenAction, OwnWrites, QueuedCommand } from './command-queue';
+import type { CommandQueue, OpenAction, OwnWrites, QueuedCommand } from './command-queue';
 import { ForeignChanges } from './foreign-changes';
 import { dropNotices, useCommandQueue, useQueued, useShownState } from './use-command-queue';
 import { isSelectionLockTarget, stickyLockBatchLimit, type StickyLockBatchInput, type StickyLockBatchReceipt } from '../server/sticky-lock-batch.mjs';
@@ -1982,7 +1982,7 @@ type TableIndependentCopyAttempt = {
   objectIds: string[];
   order: number;
   history?: HistoryEntry;
-  selection: object;
+  selection: Parameters<typeof sameSelection>[0];
   connection?: WebSocket;
   timer?: number;
 };
@@ -2062,6 +2062,8 @@ function richSelectionDeleteOperations(ordered: BoardObject[], gridCreation?: Hi
 }
 
 interface PendingCompletion {
+  /** Le résultat confirmé deviendra la sélection. */
+  selects?: true;
   pictogramSeries?: PictogramSeries;
   accept?: (revision: number) => void;
   reject?: (message?: string, code?: string) => void;
@@ -2087,6 +2089,11 @@ const connectedShapeDirections = [
 type BoardParticipant = Pick<Presence, 'userId' | 'name'>;
 type BoardPeer = BoardParticipant & Pick<Presence, 'color'>;
 const emptyPeerRoster: readonly BoardPeer[] = [];
+
+/** Même sélection, même outil : ouvrir un volet ou recevoir une confirmation n’empêche pas de choisir un résultat attendu. */
+function sameSelection(now: { selectedIds: readonly string[]; tool: Tool }, then: { selectedIds: readonly string[]; tool: Tool }) {
+  return now.tool === then.tool && now.selectedIds.join() === then.selectedIds.join();
+}
 
 function samePeerRoster(before: readonly BoardPeer[], next: readonly Presence[]) {
   return before.length === next.length && before.every((peer, index) => {
@@ -3861,7 +3868,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, []);
   const facilitateButton = useRef<HTMLButtonElement>(null);
   const [barMenu, setBarMenu] = useState<{ id: 'facilitate' | 'help' | 'account' | 'overflow'; anchor: HTMLButtonElement }>();
-  const [placingNote, setPlacingNote] = useState<{ painted: BoardObject; confirmed: BoardObject; scope: string | undefined } | null>(null);
+  const [placingNote, setPlacingNote] = useState<{ id: string; type: BoardObject['type']; scope: string | undefined; revision: number } | null>(null);
   const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string; invalidated?: true } | null>(null);
   const quickDestinationInput = useRef<HTMLInputElement>(null);
   const [quickNoteTags, setQuickNoteTags] = useState<NoteTagsDialog>();
@@ -4538,8 +4545,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || fileJobs.current > 0 ||
     noteClusterWriting.current || gridAreaWriting.current || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
     [hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, sync]);
+  /** File des commandes, pour ce qui la précède dans ce composant. */
+  const commandQueue = useRef<CommandQueue>(undefined);
   const canLeave = useCallback(() => {
-    if (!hasLocalWork()) return true;
+    if (!hasLocalWork() && !commandQueue.current?.size) return true;
     if (hasConnectorStepWork()) setNotice('Confirmez la commande de connecteur avant de quitter le tableau.');
     else if (hasRichTextWork()) setNotice(cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current ? 'Enregistrez ou annulez le brouillon de texte avant de quitter le tableau.'
       : 'Attendez la confirmation du texte avant de quitter le tableau.');
@@ -4559,7 +4568,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const unregister = registerLeaveGuard(canLeave);
     function beforeUnload(event: BeforeUnloadEvent) {
       if (sync.terminal || (!hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !gridAreaWriting.current
-        && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
+        && !commandQueue.current?.size && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
       event.returnValue = true;
     }
@@ -4627,6 +4636,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (sync.ready && sync.writeAllowed && !sync.terminal && sync.draftScope === selection.scope
           && sync.publishedIndices.has(selection.targetId)) {
           // Keep the focused properties control mounted while publishing the new shape.
+          commandQueue.current?.follow(selection.sourceId, selection.targetId);
           setSelectedIds(ids => ids.length === 1 && ids[0] === selection.sourceId ? [selection.targetId] : ids);
         }
       }
@@ -6558,6 +6568,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     report: reason => setNotice(notice => reason === 'refused' && notice ? `${notice} ${dropNotices.refused}` : dropNotices[reason]),
     hidden: () => document.hidden,
   });
+  useLayoutEffect(() => { commandQueue.current = commands; }, [commands]);
   /** Ces objets peuvent être écrits : aucun lot n’est en route sur eux ni, pour un lot ou un verrou (`confirmed`), aucune écriture. */
   const settledObjects = (ids: readonly string[], confirmed: boolean) => ids.every(id => {
     const pending = sync.pendingByObject.get(id);
@@ -6570,7 +6581,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   };
   /** Une création en route va changer la sélection. */
   const selectionSettling = () => requestInFlight()
-    || Array.from(sync.pendingBatches.values()).some(({ connectedShape, richSelection }) => connectedShape || richSelection?.kind === 'create');
+    || Array.from(sync.pendingBatches.values()).some(({ connectedShape, richSelection, selects }) => connectedShape || selects || richSelection?.kind === 'create');
   /** Hors ligne, chaque commande répond elle-même. */
   const selectionRule = (confirmed: boolean | ((objects: BoardObject[]) => boolean) = true, once?: string): Omit<QueuedCommand, 'run'> => ({
     target: selectionContext.current.selectedIds.join(), once, ready: () => {
@@ -6585,8 +6596,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   /** Gestes du canevas : retenus tant que les écritures précédentes de la personne occupent leurs objets, sinon appliqués tout de suite. */
   const ownWrites: OwnWrites = {
     awaits: id => !settledObjects([id], false),
-    apply: ({ ids, confirmed = false, grid = false, ...gesture }) => {
-      const objects = wholeObjects(ids).map(({ id }) => id);
+    apply: ({ ids, confirmed = false, grid = false, alone = false, ...gesture }) => {
+      const objects = alone ? [...ids] : wholeObjects(ids).map(({ id }) => id);
       const ready = () => !canSendNow() || (!grid || gridSettled.current) && settledObjects(objects, confirmed || objects.length > 1);
       if (!commands.size && ready()) { gesture.run(); return; }
       const { revision } = sync;
@@ -6925,7 +6936,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     };
     if (batchId && atomic) {
       sync.pendingBatches.set(batchId, {
-        operations, remaining: operations.length, connectedShape, richSelection, layerStep, stickyClear, selectionRichFont, area,
+        operations, remaining: operations.length, selects: atomic.selects, connectedShape, richSelection, layerStep, stickyClear, selectionRichFont, area,
         accept: revision => { record(revision); atomic.accept?.(revision); },
         reject: (message, code) => { if (entry) commands.refuse(entry.order); atomic.reject?.(message, code); },
       });
@@ -8657,11 +8668,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!placedShapeCopy || revision < placedShapeCopy.revision) return;
     setPlacedShapeCopy(undefined);
     if (sync.draftScope === placedShapeCopy.scope && replication.current.epoch === placedShapeCopy.epoch
-      && selectionContext.current === placedShapeCopy.selection && placedShapeCopy.objectIds.every(id => sync.objects.has(id))) {
-      onSelection(placedShapeCopy.objectIds);
+      && sameSelection(selectionContext.current, placedShapeCopy.selection) && placedShapeCopy.objectIds.every(id => sync.objects.has(id))) {
+      selectResult(placedShapeCopy.objectIds);
       setTool('select');
     }
-  }, [onSelection, placedShapeCopy, revision, sync]);
+  }, [placedShapeCopy, revision, selectResult, sync]);
 
   const tableCopyScope = useCallback(() => {
     const access = replication.current;
@@ -8728,13 +8739,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
         if (action === 'redo') setRedoHistory(entries => entries.filter(item => item !== attempt.history));
         else if (sync.historyOrder === attempt.order) setRedoHistory([]);
-        if (selectionContext.current === attempt.selection && attempt.objectIds.every(id => sync.objects.has(id))) {
-          onSelection(attempt.objectIds);
+        if (sameSelection(selectionContext.current, attempt.selection) && attempt.objectIds.every(id => sync.objects.has(id))) {
+          selectResult(attempt.objectIds);
           setTool('select');
         }
       }
     };
-  }, [clearTableCopyAttempt, onSelection, sync]);
+  }, [clearTableCopyAttempt, selectResult, sync]);
 
   useEffect(() => {
     const attempt = tableCopyAttempt.current;
@@ -10077,8 +10088,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const selectionBatch = noteDrag || textFormats?.length || gridAreas?.length || containsStickySketch(newObjects);
     if (selectionBatch || operations.some(usesCompoundPrototype)) {
       const context = selectionContext.current;
-      return enqueueOperations(operations, true, { accept: () => {
-        if (selectionContext.current === context) selectCreatedObjects();
+      return enqueueOperations(operations, true, { selects: true, accept: () => {
+        if (sameSelection(selectionContext.current, context)) selectCreatedObjects();
       }, ...(selectionBatch && { richSelection: { kind: 'create', noteDrag, scene: {
         objects: newObjects, textFormats: textFormats ?? [], ...(gridAreas?.length && { gridAreas }),
       } } }) });
@@ -11040,7 +11051,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           accept: () => {
             const kept = (ids: string[]) => ids.filter(id => !removed.some(object => object.id === id));
             const { selectedIds } = selectionContext.current;
-            commands.follow(selectedIds.join(), kept(selectedIds).join());
+            const left = kept(selectedIds);
+            if (left.length === selectedIds.length) return;
+            commands.follow(selectedIds.join(), left.join());
             setSelectedIds(kept);
           },
         });
@@ -11499,6 +11512,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if (event.target instanceof Element && event.target.closest('dialog[open], .board-call-panel, .board-call-loading, .board-call-trigger')) return;
       if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)))) return;
+      // Tant que des commandes attendent, une touche tenue n’en ajoute pas d’autres.
+      const repeatedInVain = event.repeat && commands.size > 0;
       if (!sharedCanvas && !accessLost && !loggingOut && isCanvasFocusShortcut(event)
         && !(event.target instanceof Element && event.target.closest('form, dialog, [role="dialog"]'))) {
         event.preventDefault();
@@ -11567,10 +11582,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault();
+        if (repeatedInVain) return;
         if (event.shiftKey) performRedo(); else performUndo();
         return;
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { event.preventDefault(); performRedo(); return; }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { event.preventDefault(); if (!repeatedInVain) performRedo(); return; }
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'x' && canEdit) {
         const selection = getSelection();
         if (selection.some(isGridArea)) {
@@ -11581,12 +11597,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && canEdit && selectedIds.length) {
         event.preventDefault();
-        duplicateSelection();
+        if (!repeatedInVain) duplicateSelection();
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'g' && canEdit && selectedIds.length) {
         event.preventDefault();
-        executeArrangement(event.shiftKey ? 'ungroup' : 'group');
+        if (!repeatedInVain) executeArrangement(event.shiftKey ? 'ungroup' : 'group');
         return;
       }
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing
@@ -12318,9 +12334,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         const selection = selectionContext.current;
         enqueueOperations(placements.map(object => newOperation({ kind: 'create', object })), true, {
           waitForCommit: true,
+          selects: true,
           accept: () => {
-            if (selectionContext.current !== selection) return;
-            onSelection(placements.map(image => image.id));
+            if (!sameSelection(selectionContext.current, selection)) return;
+            selectResult(placements.map(image => image.id));
             setTool('select');
           },
         });
@@ -13040,7 +13057,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canClusterNotes = canEdit && status === 'live' && !presenting && !navigationFrame && !noteClusterBusy &&
     selectedIds.length >= 2 && selectedIds.length <= maximumClusterNotes && selectedIds.every(id => {
       const object = getProjectedObject(sync, id);
-      return object?.type === 'sticky' && !object.locked && !inGridArea(object) && object.groupId == null && !sync.pendingByObject.has(id);
+      return object?.type === 'sticky' && !object.locked && !inGridArea(object) && object.groupId == null;
     });
   const noteSelection = canReplicateSelection && (panel === 'properties' || dialog === 'commands')
     ? confirmedSummaryNotes(sync, selectedIds) : undefined;
@@ -13124,7 +13141,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const note = sync.objects.get(id);
     return note && canOrganizeGridNote(note) && note.frameParentId == null && !linkedCopyIds.has(id) && !sync.pendingByObject.has(id);
   }) : [];
-  const canCreateGridFromSelection = gridAreaAvailable && !gridAreaBusy && gridSourceIds.length > 0
+  const canCreateGridFromSelection = gridAreaAvailable && gridSourceIds.length > 0
     && gridSourceIds.length === selectedIds.length;
 
   function createGridArea(noteIds: string[] = [], point?: Point) {
@@ -13182,6 +13199,20 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const operations = updates.operations.map(newOperation);
     return operations.length === 1 ? enqueue(operations[0]) : enqueueAtomic(operations, true);
   }
+
+  /** Enregistre l’adresse saisie, si le lien et la sélection sont encore ceux que la fenêtre montrait. */
+  const saveDestination = useRef<(shown: BoardObject, linkUrl: string | null, scope?: string) => boolean>(() => false);
+  useLayoutEffect(() => { saveDestination.current = (shown, linkUrl, scope) => {
+    const source = getProjectedObject(sync, shown.id);
+    const activeSelection = selectionContext.current.selectedIds;
+    if (!source || source.type !== shown.type || source.locked || richTextLinkedCopies.current.has(source.id) || !sync.ready || !sync.writeAllowed || sync.terminal
+      || !scope || scope !== sync.draftScope || activeSelection.length !== 1 || activeSelection[0] !== source.id
+      || logoutPending.current || !checkOrganizationProof.current() || (source.linkUrl ?? null) !== (shown.linkUrl ?? null)) {
+      setNotice('Le tableau ou le lien a changé. Vérifiez la sélection avant d’enregistrer.');
+      return false;
+    }
+    return updateObject({ linkUrl });
+  }; });
 
   function updateObject(patch: Extract<BoardOperation, { kind: 'update' }>['patch']) {
     if (!selected) return false;
@@ -13736,13 +13767,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...frameLayoutGuard(frame), frameAppearance: { observedRevision, style: observed },
     } })]);
   }
-  // Le canevas suit l’objet peint. La réplique peut évoluer avant le prochain rendu.
-  const liveNotePlacement = useCallback((source: BoardObject) => placingNote?.painted === source
+  // Le canevas suit l’objet peint. Les écritures de la personne n’arrêtent pas ce déplacement, celles d’une autre si.
+  const liveNotePlacement = useCallback((source: BoardObject) => placingNote?.id === source.id && placingNote.type === source.type
     && canPlaceNote && sync.ready && sync.writeAllowed && !sync.terminal && sync.draftScope === placingNote.scope
-    && (source.type === 'sticky' || nativeMoveTarget === source) && !linkedCopyIds.has(source.id)
-    && sync.objects.get(source.id) === placingNote.confirmed && !sync.pendingByObject.has(source.id), [placingNote, canPlaceNote, nativeMoveTarget, linkedCopyIds, sync]);
-  const notePlacement = placingNote && !boardContext && tool === 'select' && selected === placingNote.painted
-    && liveNotePlacement(placingNote.painted) ? placingNote.painted : undefined;
+    && !source.locked && !source.groupId && !linkedCopyIds.has(source.id)
+    && !sync.others.since([source.id], placingNote.revision), [placingNote, canPlaceNote, linkedCopyIds, sync]);
+  const notePlacement = placingNote && !boardContext && tool === 'select' && selected && liveNotePlacement(selected) ? selected : undefined;
   const selectionToolbarEnabled = contextMenuEnabled && tool === 'select' && selectedIds.length > 0
     && !notePlacement && !menu && !(compactBoard && (showBoardPanel || chosenToolPanel));
   const canExportCanvasSelection = canReplicateContent && !presenting && !presentationOpen && !sharedPresentation && !presentationOffer
@@ -13778,9 +13808,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   // Keep the properties button mounted while its dialog is open, so Escape returns focus to it.
   const areaRoots = eligibleSelection && (contextMenuEnabled || (dialog === 'note-cluster' && parentArea))
     && sync.parentAreas && !presentationOpen && !sharedPresentation && !presentationOffer
-    && !breakoutSession && !noteClusterBusy && !arrangementPending
-    && areaMembers.every(object => !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id)
-      && sync.objects.get(object.id) === object) ? parentAreaRoots(areaMembers) : undefined;
+    && !breakoutSession && !noteClusterBusy && areaMembers.every(object => !linkedCopyIds.has(object.id)) ? parentAreaRoots(areaMembers) : undefined;
   const packingAvailable = canArrangeSelected && packingLayout?.ok !== false;
   const alignmentAvailable = canArrangeSelected
     && arrangementSelection.every(object => object.type !== 'frame' && !inGridArea(object) && !isConnectionLine(object));
@@ -14376,7 +14404,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return placeImageObject({ ...choice, url }, choice.kind === 'emoji', 'Déposez l’image à l’intérieur du canevas.', position, commit);
   };
 
-  const tableChoiceAvailable = (kind: TablesPanelChoice) => canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable && !gridAreaSettling);
+  const tableChoiceAvailable = (kind: TablesPanelChoice) => canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable);
   const placeTable: PlaceChoice<TablesPanelChoice> = (kind, position, commit) => {
     if (!tableChoiceAvailable(kind)) return;
     if (kind === 'table') return canvasPlacement.current?.place({ ...canvasModule.panelObjectSize('table'),
@@ -14386,7 +14414,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       refusal: 'Déposez toute la zone à l’intérieur du canevas.',
       create: origin => {
         if (sync.terminal || cursorChatPrivate.current || !checkOrganizationProof.current()) return false;
-        const created = kind === 'grid' ? Boolean(createGridArea([], origin)) : insertCanvasObject(origin, 'frame') === true;
+        if (kind === 'grid' && gridAreaSettling) addGridArea([], origin);
+        const created = kind === 'grid' ? gridAreaSettling || Boolean(createGridArea([], origin)) : insertCanvasObject(origin, 'frame') === true;
         if (created) setToolPanel(null);
         return created;
       } }, position, commit);
@@ -14410,12 +14439,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [boardContext, contextMenuEnabled, selectionContextValid, closeBoardContext, focusBoardSurface]);
   const finishNotePlacement = useCallback((source: BoardObject) => {
     const current = liveNotePlacement(source);
-    setPlacingNote(placement => placement?.painted === source ? null : placement);
+    setPlacingNote(placement => placement?.id === source.id ? null : placement);
     return current;
   }, [liveNotePlacement]);
   useLayoutEffect(() => {
-    if (placingNote && !notePlacement) finishNotePlacement(placingNote.painted);
-  }, [finishNotePlacement, notePlacement, placingNote]);
+    if (placingNote && !notePlacement) setPlacingNote(null);
+  }, [notePlacement, placingNote]);
   useEffect(() => {
     if (quickDestination && !destinationObject) {
       setQuickDestination(null);
@@ -14458,14 +14487,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function canCopySelectionText(selection: readonly BoardObject[]) {
     const { local, shared, offerId } = diagramPresentation.current;
-    // Keep the exact objects seen when the menu opened. A remote edit must not change the pasted text.
+    // The text seen when the menu opened is the one copied: a remote edit refuses it, a write in flight on another field does not.
     return canExportCanvasSelection && status === 'live' && sync.ready && !sync.terminal && !logoutPending.current
       && socket.current?.readyState === WebSocket.OPEN && !richTextDraftDirty.current
       && !cursorChatPrivate.current && !liveBreakoutSession.current && !breakoutNavigation.current && !local && !shared && !offerId
       && selection.length === selectedIds.length && canCopyPlainText(selection)
-      && selection.every((object, index) => selectedIds[index] === object.id && sync.objects.get(object.id) === object
-        && !mindMapView.hidden.has(object.id) && !linkedCopyIds.has(object.id)
-        && !sync.pendingByObject.has(object.id) && sync.richTextAttempt?.op.objectId !== object.id);
+      && selection.every((object, index) => {
+        const current = selectedIds[index] === object.id ? getProjectedObject(sync, object.id) : undefined;
+        return current !== undefined && current.type === object.type && current.text === object.text && current.opacity === object.opacity
+          && !mindMapView.hidden.has(object.id) && !linkedCopyIds.has(object.id) && sync.richTextAttempt?.op.objectId !== object.id;
+      });
   }
 
   async function copySelectionText(selection: readonly BoardObject[]) {
@@ -14572,10 +14603,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const operations = objects.map(object => newOperation({ kind: 'create', object }));
       const selectionScope = selectionContext.current;
       if (enqueueOperations(operations, true, {
+        selects: true,
         accept: () => {
-          if (!stillCurrent() || selectionContext.current !== selectionScope) return;
+          // Une fenêtre ouverte pendant l’envoi n’empêche pas de sélectionner ce qui vient d’être collé.
+          if (sync.draftScope !== draft.scope || !sync.writeAllowed || cursorChatPrivate.current || presenting || !isCurrentPasteFrame(draft.frame)
+            || !sameSelection(selectionContext.current, selectionScope)) return;
           resumeNavigation();
-          onSelection(objects.map(object => object.id));
+          selectResult(objects.map(object => object.id));
           setTool('select');
           setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
         },
@@ -14609,15 +14643,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   function startNotePlacement(shown: BoardObject) {
-    const note = confirmedProjectedObject(sync, shown);
+    const note = getProjectedObject(sync, shown.id);
     const activeSelection = selectionContext.current.selectedIds;
-    if (!canPlaceNote || !note || note.locked || note.groupId || linkedCopyIds.has(note.id) || sync.pendingByObject.has(note.id)
+    if (!canPlaceNote || !note || note.type !== shown.type || note.locked || note.groupId || linkedCopyIds.has(note.id)
       || !sync.ready || !sync.writeAllowed || sync.terminal || socket.current?.readyState !== WebSocket.OPEN || logoutPending.current
       || !checkOrganizationProof.current() || liveBreakoutSession.current || cursorChatPrivate.current
       || activeSelection.length !== 1 || activeSelection[0] !== note.id
-      || (note.type !== 'sticky' && nativeMoveTarget !== shown) || !selected || confirmedProjectedObject(sync, selected) !== note) return;
+      || (note.type !== 'sticky' && nativeMoveTarget !== shown) || selected !== shown) return;
     setTool('select');
-    setPlacingNote({ painted: selected, confirmed: note, scope: sync.draftScope });
+    setPlacingNote({ id: note.id, type: note.type, scope: sync.draftScope, revision: scene.observedRevision ?? sync.revision });
     focusBoardSurface();
   }
 
@@ -15001,15 +15035,32 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (sync.historyOrder === order) setRedoHistory([]);
   }
 
-  // Ces deux commandes lisent l’objet : ses propres écritures doivent y être d’abord.
+  // Le rognage lit l’objet confirmé : les écritures de la personne doivent y être d’abord.
   const cropSelectedImage = useQueued(commands, (trigger?: HTMLElement) => {
     const image = selectedIds.length === 1 ? sync.objects.get(selectedIds[0]) : undefined;
     if (image) void openImageCrop(image, trigger);
   }, () => ({ ...selectionRule(), kind: 'view' }));
-  const placeSelected = useQueued(commands, () => {
-    if (placeableTarget) startNotePlacement(placeableTarget);
-  }, () => ({ ...selectionRule(), kind: 'view' }));
   const saveSelectionImage = useQueued(commands, exportSelectionImage, () => ({ ready: () => true }));
+  const openSettledView = useQueued(commands, (view: 'information' | 'activity' | 'visitor-comments' | 'reactions' | 'rotation', { id }: BoardObject) => {
+    if (view === 'information') openStickyInformation(id);
+    else if (view === 'activity') openObjectActivity(id);
+    else if (view === 'visitor-comments') setVisitorCommentObjectId(id);
+    else if (view === 'reactions') setStickyReactionTarget({ id, observedRevision: sync.revision });
+    else if (selected?.id === id) openShapeRotation(selected);
+  }, () => ({ ...selectionRule(), kind: 'view' }));
+  const openSettledCluster = useQueued(commands, (kind: 'notes' | 'area', origin?: HTMLElement, outline?: string) => {
+    if (kind === 'notes') openNoteCluster(origin);
+    else if (areaRoots) openNoteCluster(origin, areaRoots, outline);
+  }, () => ({ ...selectionRule(), kind: 'view' }));
+  const showNoteEditors = useQueued(commands, changeNoteEditorBadges, () => selectionRule());
+  const addToOutline = useQueued(commands, (id: string) => changePresentationOutline('add', id), () => selectionRule());
+  const copyFrameShell = useQueued(commands, (id: string) => {
+    const frame = sync.objects.get(id);
+    if (frame) duplicateFrameShell(frame);
+  }, () => selectionRule());
+  // Une zone en grille s’enregistre à la fois : la suivante attend son tour.
+  const addGridArea = useQueued(commands, createGridArea, () => ({
+    ready: () => !canSendNow() || gridSettled.current && !selectionSettling() && !sync.pending.size }));
 
   const cropLiveObject = imageCropTarget && sync.objects.get(imageCropTarget.object.id);
   const activeImageCrop = dialog === 'image-crop' && imageCropTarget && !imageCropTarget.controller.signal.aborted
@@ -15037,30 +15088,29 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!target) return [];
     const single = selection.length === 1 ? selection[0] : undefined;
     const sticky = single?.type === 'sticky' ? single : undefined;
-    const settledSingle = single && !sync.pendingByObject.has(single.id) ? single : undefined;
     const wholeSelection = selection.length === selectedIds.length;
     const { textSources, revision: openedAt } = context;
     const menuSources = textSources && openedAt !== undefined ? { objects: textSources, revision: openedAt } : undefined;
 
     const information: BoardContextAction[] = [];
-    if (settledSingle && stickyInformationObject(settledSingle.id)) {
-      information.push(menuItem('Objet', sticky ? 'Auteur et modifications' : 'Auteur et dimensions', 'people', () => openStickyInformation(settledSingle.id)));
+    if (single && stickyInformationObject(single.id)) {
+      information.push(menuItem('Objet', sticky ? 'Auteur et modifications' : 'Auteur et dimensions', 'people', () => openSettledView('information', single)));
     }
-    if (settledSingle && canReadObjectActivity && objectActivityObject(settledSingle.id)) {
-      information.push(menuItem('Objet', 'Activité de l’objet', 'history', () => openObjectActivity(settledSingle.id)));
+    if (single && canReadObjectActivity && objectActivityObject(single.id)) {
+      information.push(menuItem('Objet', 'Activité de l’objet', 'history', () => openSettledView('activity', single)));
     }
-    if (sticky && settledSingle && allowVisitorNoteComments && !selectedSyncedCopy) {
-      information.push(menuItem('Objet', 'Commentaires des invités', 'comment', () => setVisitorCommentObjectId(sticky.id)));
+    if (sticky && sync.objects.has(sticky.id) && allowVisitorNoteComments && !selectedSyncedCopy) {
+      information.push(menuItem('Objet', 'Commentaires des invités', 'comment', () => openSettledView('visitor-comments', sticky)));
     }
     // En lecture seule, la barre du post-it n’est pas affichée : ses réactions se consultent ici.
-    if (sticky && settledSingle && stickyReactionConnection && !selectedSyncedCopy && !toolbarReactionNote) {
-      information.push(menuItem('Objet', 'Réactions du post-it', 'spark', () => setStickyReactionTarget({ id: sticky.id, observedRevision: sync.revision })));
+    if (sticky && sync.objects.has(sticky.id) && stickyReactionConnection && !selectedSyncedCopy && !toolbarReactionNote) {
+      information.push(menuItem('Objet', 'Réactions du post-it', 'spark', () => openSettledView('reactions', sticky)));
     }
     if (canEdit && noteEditorSurface && selection.length <= 200 && (!noteEditorBadges || noteEditorSnapshot)
-      && selection.every(object => object.type === 'sticky' && !object.locked && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id))) {
+      && selection.every(object => object.type === 'sticky' && !object.locked && !linkedCopyIds.has(object.id) && sync.objects.has(object.id))) {
       const show = selection.some(object => !noteEditorLabels?.has(object.id));
       information.push(menuItem('Objet', show ? 'Afficher le dernier éditeur' : 'Masquer le dernier éditeur', 'people',
-        () => void changeNoteEditorBadges(selection.map(object => object.id), show)));
+        () => showNoteEditors(selection.map(object => object.id), show)));
     }
     if (single && context.announceSelection) information.push(menuItem('Objet', 'Annoncer la sélection', 'keyboard', context.announceSelection));
     information.push(menuItem('Objet', 'Propriétés', 'settings', () => setPanel('properties')));
@@ -15099,7 +15149,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (grouping && arrangementSelection.some(object => object.groupId)) {
       organization.push(menuItem('Groupe', 'Dissocier', 'frame', () => executeArrangement('ungroup', menuSources), { shortcut: 'Control+Shift+G Meta+Shift+G' }));
     }
-    if (canRotateShape(single)) organization.push(menuItem('Position', objectRotationLabel(single), 'redo', () => openShapeRotation(single)));
+    if (supportsRotation(single)) organization.push(menuItem('Position', objectRotationLabel(single), 'redo', () => openSettledView('rotation', single)));
     if (single && single === movableLine) organization.push(menuItem('Position', 'Raccorder une extrémité', 'connector', () => openLineEnd(single)));
     if (context.enterContainer) {
       organization.push(menuItem('Position', context.enterContainer.kind === 'frame' ? 'Entrer dans la zone' : 'Entrer dans le groupe', 'keyboard', context.enterContainer.run));
@@ -15146,8 +15196,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       copies.push(menuItem('Style', 'Appliquer le style', 'edit', applySelectionStyle, { shortcut: 'Control+Alt+V Meta+Alt+V' }));
     }
     if (writable && single.type === 'frame' && canReplicateSelection && !cursorChatPrivate.current
-      && !sync.pendingByObject.has(single.id) && (!isGridArea(single) || sync.gridAreaCopyBatches && !gridAreaWriting.current)) {
-      copies.push(menuItem('Style', 'Dupliquer la zone sans son contenu', 'layers', () => duplicateFrameShell(single)));
+      && (!isGridArea(single) || sync.gridAreaCopyBatches)) {
+      copies.push(menuItem('Style', 'Dupliquer la zone sans son contenu', 'layers', () => copyFrameShell(single.id)));
     }
 
     const downloads: BoardContextAction[] = [];
@@ -15159,11 +15209,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
 
     const destinations: BoardContextAction[] = [];
-    if (areaRoots && wholeSelection) destinations.push(menuItem('Destination', 'Nouvelle zone', 'frame', () => openNoteCluster(undefined, areaRoots), { captureOnPress: true }));
+    if (areaRoots && wholeSelection) destinations.push(menuItem('Destination', 'Nouvelle zone', 'frame', () => openSettledCluster('area'), { captureOnPress: true }));
     if (areaRoots && wholeSelection && outlineAreaAvailable) {
-      destinations.push(menuItem('Destination', 'Plan de présentation', 'layers', () => openNoteCluster(undefined, areaRoots, outlineAreaAvailable), { captureOnPress: true }));
-    } else if (canEditOutline && settledSingle && presentationOutlineSource(settledSingle.id)) {
-      destinations.push(menuItem('Destination', 'Plan de présentation', 'layers', () => changePresentationOutline('add', settledSingle.id), { captureOnPress: true }));
+      destinations.push(menuItem('Destination', 'Plan de présentation', 'layers', () => openSettledCluster('area', undefined, outlineAreaAvailable), { captureOnPress: true }));
+    } else if (canEditOutline && single && presentationOutlineSource(single.id)) {
+      destinations.push(menuItem('Destination', 'Plan de présentation', 'layers', () => addToOutline(single.id), { captureOnPress: true }));
     }
 
     return [
@@ -15191,9 +15241,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         menuItem('Ajout', 'Ajouter un titre', 'text', () => insertCanvasObject(context.point, 'heading')));
       if (canPlaceNote && !breakoutSession && !sharedPresentation && !presentationOffer) {
         actions.push(menuItem('Ajout', 'Ajouter une zone', 'frame', () => insertCanvasObject(context.point, 'frame')));
-        if (gridAreaAvailable && !gridAreaSettling) {
-          actions.push(menuItem('Ajout', 'Ajouter une zone en grille', 'boards', () => createGridArea([], context.point)));
-        }
+        if (gridAreaAvailable) actions.push(menuItem('Ajout', 'Ajouter une zone en grille', 'boards', () => addGridArea([], context.point)));
       }
       actions.push(menuItem('Copie', 'Coller ici', 'paste', () => void pasteBoardContext(context)));
     }
@@ -15493,6 +15541,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   /** Recalcule un libellé entier depuis son dernier état confirmé ; les demandes successives s’exécutent dans l’ordre. */
   function editLabel(source: BoardObject, change: (text: string, format: BoardLabelTextFormat | null) => BoardLabelTextFormat | null | undefined) {
     const scope = sync.draftScope;
+    // Suivi dès la demande : une annulation demandée ensuite vise bien ce réglage.
+    const action = commands.begin();
     const run = async () => {
       if (!await objectSettled(sync, source.id) || sync.draftScope !== scope) return false;
       const current = sync.objects.get(source.id);
@@ -15501,9 +15551,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const format = sync.richTextFormats.get(source.id) ?? null;
       const next = change(normalizeBoardRichTextLines(current.text), format);
       if (next === undefined) return false;
-      return sameRichTextFormat(format, next) || await submitRichText(source.id, current.text, format, current.text, next) === true;
+      if (sameRichTextFormat(format, next)) { action.done(true); return true; }
+      return await action.write(() => submitRichText(source.id, current.text ?? null, format, current.text ?? '', next)) === true;
     };
-    const edit = labelEdits.current.then(run, run);
+    const edit = labelEdits.current.then(run, run).finally(() => action.done());
     labelEdits.current = edit.catch(() => {});
     return edit;
   }
@@ -15878,7 +15929,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const lead = (toolbarMoveTarget || lock) && <BarGroup key="lead">
       {toolbarMoveTarget && <MoveHandle objectId={toolbarMoveTarget.id}
         label={selectedIds.length > 1 ? 'Déplacer la sélection' : toolbarMoveTarget.type === 'sticky' ? 'Déplacer la note' : 'Déplacer l’objet'}
-        run={placeSelected}/>}
+        run={() => { if (placeableTarget) startNotePlacement(placeableTarget); }}/>}
       {lock}
     </BarGroup>;
     const more = canvasTouchInput && <SelectionMenuButton key="more" label={selectionMenuLabel} large onActivate={openSelectionMenu}
@@ -15903,9 +15954,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
   const barControls = selectionToolbarEnabled && (!boardContext || boardContext.anchor) ? selectionControls() : undefined;
   const selectionToolbar = barControls && <ObjectBar focusCanvas={focusBoardSurface} request={barRequest}
-    unsettled={() => sync.objectsDirty || scene.objects !== sync.publishedObjects || (scene.richTextFormats ?? sync.richTextFormats) !== sync.richTextFormats
-      || Boolean(sync.richTextWrite || sync.richCellWrite) || selectedIds.some(id => sync.pendingByObject.has(id))}
-    onDrop={() => setNotice('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.')}
+    queue={commands} settled={confirmed => !confirmed && !canSendNow() || !selectionSettling() && settledObjects(selectedIds, confirmed)}
     label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection'
       : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
     owner={JSON.stringify([board.id, sync.draftScope, selectedIds, allLocked, mindMapBranchFormatting?.request, cellSelection])} kind={selected?.type}>{barControls}</ObjectBar>;
@@ -16551,7 +16600,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           selectionToolbar={canvasSketchScope ? undefined : selectionToolbar}
           selectionToolbarEditsText
           selectionToolbarMove={toolbarMoveTarget && !canvasSketchScope
-            ? { object: toolbarMoveTarget, place: placeableTarget && placeSelected } : undefined}
+            ? { object: toolbarMoveTarget, place: placeableTarget && (() => startNotePlacement(placeableTarget)) } : undefined}
           selectionToolbarFocus={selectionToolbarFocusRequest}
           selectionToolbarTopBoundary={headerBars}
           selectionToolbarRightBoundary={compactBoard ? undefined : sidePanelColumn}
@@ -17022,14 +17071,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               forward={!!steps.forward} backward={!!steps.backward} step={moveLayer}
               packingIssue={packingLayout?.ok === false ? packingLayout.error.message : undefined} run={executeArrangement}/>
             {areaRoots && <button type="button" className="button button-secondary" aria-haspopup="dialog"
-              onClick={event => openNoteCluster(event.currentTarget, areaRoots)}><Icon name="frame" size={15}/> Créer une zone autour de la sélection</button>}
+              onClick={event => openSettledCluster('area', event.currentTarget)}><Icon name="frame" size={15}/> Créer une zone autour de la sélection</button>}
             {canClusterNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
               onClick={event => openNoteCluster(event.currentTarget)}><Icon name="frame" size={15}/> Regrouper dans une zone</button>}
             {canSummarizeNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
               onClick={event => openNoteSummary(event.currentTarget)}><Icon name="note" size={15}/> Synthétiser la sélection</button>}
             {canCreateTableFromNotes && <button type="button" className="button button-secondary" onClick={createTableFromNotes}>
               <Icon name="boards" size={15}/> Créer une grille à partir des notes</button>}
-            {canCreateGridFromSelection && <button type="button" className="button button-secondary" onClick={() => createGridArea(gridSourceIds)}>
+            {canCreateGridFromSelection && <button type="button" className="button button-secondary" onClick={() => addGridArea(gridSourceIds)}>
               <Icon name="boards" size={15}/> Créer une zone en grille avec la sélection</button>}
           </> : null} stickyTags={selected?.type === 'sticky' ? <StickyTags key={`tags:${selected.id}`} tags={selected.tags ?? []} canEdit={canEdit && !selected.locked} available={boardTags}
           update={(tags, expectedTags, accept) => changeStickyTags(selected.id, tags, expectedTags, { accept })}/> : null} onPresenterNote={(frame, trigger) => {
@@ -17452,16 +17501,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {destinationObject && <Dialog title={destinationObject.type === 'sticky' ? 'Lien du post-it' : 'Lien associé à l’objet'}
       icon="link" onClose={closeQuickDestination} initialFocus={quickDestinationInput}>
       <ObjectDestination key={destinationObject.id} url={destinationObject.linkUrl} editable inputRef={quickDestinationInput} update={linkUrl => {
-        const source = confirmedProjectedObject(sync, destinationObject);
-        const activeSelection = selectionContext.current.selectedIds;
-        if (!source || source.locked || richTextLinkedCopies.current.has(source.id) || !sync.ready || !sync.writeAllowed || sync.terminal
-          || quickDestination?.scope !== sync.draftScope || activeSelection.length !== 1 || activeSelection[0] !== source.id
-          || sync.pendingByObject.has(source.id) || logoutPending.current || !checkOrganizationProof.current()
-          || (source.linkUrl ?? null) !== (destinationObject.linkUrl ?? null)) {
-          setNotice('Le tableau ou le lien a changé. Vérifiez la sélection avant d’enregistrer.');
-          return false;
-        }
-        if (!updateObject({ linkUrl })) return false;
+        const scope = quickDestination?.scope;
+        let saved: boolean | undefined;
+        ownWrites.apply({ ids: [destinationObject.id], alone: true, run: () => { saved = saveDestination.current(destinationObject, linkUrl, scope); } });
+        if (saved === false) return false;
         closeQuickDestination();
         return true;
       }}/>
@@ -17657,8 +17700,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       } }] : []),
       ]),
       ...commandGroup('Organiser', [
-      ...(gridAreaAvailable && !gridAreaBusy ? [{ icon: 'boards' as const, label: 'Zone en grille', action: () => createGridArea() }] : []),
-      ...(canClusterNotes ? [{ icon: 'frame' as const, label: 'Regrouper dans une zone', action: () => openNoteCluster() }] : []),
+      ...(gridAreaAvailable ? [{ icon: 'boards' as const, label: 'Zone en grille', action: () => addGridArea() }] : []),
+      ...(canClusterNotes ? [{ icon: 'frame' as const, label: 'Regrouper dans une zone', action: () => openSettledCluster('notes') }] : []),
       ...(canSummarizeNotes ? [{ icon: 'note' as const, label: 'Synthétiser la sélection', action: () => openNoteSummary() }] : []),
       ...(canCreateTableFromNotes ? [{ icon: 'boards' as const, label: 'Créer une grille à partir des notes', action: createTableFromNotes }] : []),
       ]),

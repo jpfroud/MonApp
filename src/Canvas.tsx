@@ -3838,6 +3838,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useLayoutEffect(() => {
     const action = interaction.current;
     if (action?.kind !== 'move' || !action.notePlacement || props.notePlacement === action.notePlacement) return;
+    // Une écriture de la personne vient d’être confirmée : l’objet, à la même place, reste sous le doigt.
+    if (props.notePlacement?.id === action.notePlacement.id && sameDropGeometry(props.notePlacement, action.notePlacement)) {
+      action.notePlacement = props.notePlacement;
+      return;
+    }
     if (surface.current) resetCameraGesture(surface.current);
     requestDraw();
   }, [props.notePlacement]);
@@ -5812,7 +5817,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
       ...(guarded || notePermissions ? { expectedText: object.text ?? null } : {}),
     };
-    whenWritable({ ids: [object.id] }, () => {
+    whenWritable({ ids: [object.id], alone: true }, () => {
       const accepted = notePermissions ? notePermissions.commit(operation, active.noteObservation) : current.current.onOperation(operation);
       if (accepted === false) notePermissions?.preserveDraft(value);
       // Le champ se ferme : sans le nouveau texte dans la même image, l’objet se vide et sa barre bouge un instant.
@@ -7167,7 +7172,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))
         && distance(action.start, action.end) * viewport.current.zoom > contextDragThreshold) {
         const origin = frameShellOrigin(action);
-        whenWritable({ ids: [frame.id], confirmed: true, grid: isGridArea(frame) },
+        whenWritable({ ids: [frame.id], alone: true, confirmed: true, grid: isGridArea(frame) },
           () => action.place({ x: origin.x + action.size.w / 2, y: origin.y + action.size.h / 2 }), action);
       }
       return;
@@ -7178,7 +7183,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         && pointInCanvas(action.end) && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))
         && distance(action.start, action.end) * viewport.current.zoom > contextDragThreshold) {
         const translation = objectDragTranslation(action);
-        if (translation) whenWritable({ ids: action.sources.map(source => source.id), confirmed: true }, () => action.place(translation), action);
+        if (translation) whenWritable({ ids: action.sources.map(source => source.id), alone: true, confirmed: true }, () => action.place(translation), action);
         else current.current.onInteractionError?.('Placez toute la copie dans les limites visibles du tableau.');
       }
       return;
@@ -7191,7 +7196,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const point = toWorld(screen, viewport.current);
       if (distance(action.start, point) * viewport.current.zoom <= contextDragThreshold) return;
       moveLineEnd(action, point, event.shiftKey);
-      if (pointInCanvas(action.end)) whenWritable({ ids: [line.id] }, () => {
+      if (pointInCanvas(action.end)) whenWritable({ ids: [line.id], alone: true }, () => {
         const latest = objectsById.current.get(line.id);
         if (!latest) return;
         current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: latest.id, patch: lineEndPatch(latest, action) });
@@ -7206,7 +7211,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         const previous = shapeRotationDegrees(action.object);
         // Preserve the exact orientation when the pointer returns to its starting ray.
         if (Math.abs(normalizedShapeAngle(action.angle - previous)) >= 0.05) {
-          whenWritable({ ids: [action.object.id], confirmed: true }, () => action.place(Number(action.angle.toFixed(1))), action);
+          whenWritable({ ids: [action.object.id], alone: true, confirmed: true }, () => action.place(Number(action.angle.toFixed(1))), action);
         }
       }
       return;
@@ -7287,8 +7292,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (action.kind !== 'resize' && (action.kind !== 'create' || action.type !== 'frame')) return undefined;
     const contents = [...areaPreview(action)?.parents.keys() ?? []];
     if (action.kind === 'create') return contents.length ? { ids: contents, confirmed: true } : undefined;
-    if (action.selection) return { ids: action.selection.objects.map(object => object.id), confirmed: true };
-    return { ids: [action.object.id, ...contents], grid: isGridArea(action.object), confirmed: action.textRevision !== undefined };
+    if (action.selection) return { ids: action.selection.objects.map(object => object.id), alone: true, confirmed: true };
+    const grid = isGridArea(action.object);
+    return { ids: [action.object.id, ...contents], alone: !grid, grid, confirmed: action.textRevision !== undefined };
   }
 
   /** Repart de l’état affiché au moment où le geste s’applique. */
@@ -7583,7 +7589,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         || linkedCopyIds?.has(object.id) || object.w <= 0 || object.h <= 0 || editing.current || prototypeLink || notePlacement
         || space.current || zoomKey.current || activePointer.current !== null || touchGesture.current.navigating) return;
       event.preventDefault();
-      if (!event.repeat) whenWritable({ ids: [object.id], confirmed: object.type !== 'sticky' }, () => {
+      if (!event.repeat) whenWritable({ ids: [object.id], alone: true, confirmed: object.type !== 'sticky' }, () => {
         const latest = objectsById.current.get(object.id);
         if (latest && canResizeSelection(latest)) latestCommands.current.resizeSelectedFromKeyboard(latest, increase ? keyboardResizeScale : 1 / keyboardResizeScale);
       });

@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Move } from 'lucide-react';
+import type { CommandEnvironment, CommandQueue, QueuedCommand } from '../command-queue';
+import { useCommandQueue } from '../use-command-queue';
 import { usePressAction } from '../use-press-action';
 import { TextEditingContext } from './text-target';
 import './object-bar.css';
@@ -9,22 +11,24 @@ import './object-bar.css';
 export const typePanel = 'type';
 
 type OpenPanel = { owner: string; kind: string; id: string; keyboard: boolean };
-/** Commande retenue ; `view` : elle n’ouvre qu’un panneau, l’abandonner ne perd rien. */
-type HeldCommand = { owner: string; view: boolean; ready: (unsettled: boolean) => boolean; run: () => void };
 type Bar = {
-  owner: string;
   open?: OpenPanel;
   host: HTMLElement | null;
   show: (id: string, keyboard: boolean) => void;
   close: (restoreFocus?: boolean) => void;
   /** Rend la main au texte en cours de saisie, sinon au canevas. */
   leave: () => void;
-  hold: (command: HeldCommand) => void;
-  /** Une écriture vient de partir ou d’aboutir sans que l’écran, en retard d’une image, ne le montre. */
-  unsettled: () => boolean;
+  /** Lance la commande à son tour, tant que la barre vise le même objet et la même nature. */
+  request: (command: QueuedCommand) => void;
+  /** Les écritures précédentes laissent agir sur la cible ; `confirmed` : plus aucune n’est en route sur elle. */
+  settled: (confirmed: boolean) => boolean;
   /** Annonce une commande retenue que le dernier état ne permet plus. */
   drop: () => void;
 };
+
+/** Barre sans tableau partagé, comme celle d’un post-it privé : rien n’est jamais en route. */
+const alone: CommandEnvironment = { fresh: () => true, online: () => true, selection: () => '', context: () => '', calm: () => true,
+  lastOrder: () => 0, steps: () => [], undone: () => undefined, report: () => {} };
 
 const BarContext = createContext<Bar | null>(null);
 
@@ -56,17 +60,25 @@ type Readiness = {
  */
 export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => void,
   { busy, disabled = false, endsText = false, view = false }: Readiness & { view?: boolean }) {
-  const { owner, hold, unsettled } = useObjectBar();
+  const { request, settled } = useObjectBar();
   const editing = useContext(TextEditingContext);
-  // Sans `busy`, la commande ne dépend d’aucun enregistrement : elle n’attend que la fin de la saisie.
-  const ready = (unsettled: boolean) => !disabled && !(endsText && editing) && (busy === undefined || !busy && !unsettled);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  // Sans `busy`, la commande n’attend que la fin de la saisie et des écritures en lot.
+  const ready = () => !disabled && !(endsText && editing) && (view || !busy && settled(busy !== undefined));
   const latest = useRef({ run, ready });
   latest.current = { run, ready };
   return (...args: Args) => {
-    const typing = endsText ? editing : undefined;
-    if (!typing && (busy === undefined || !busy && !unsettled())) { run(...args); return; }
-    hold({ owner, view, ready: unsettled => latest.current.ready(unsettled), run: () => latest.current.run(...args) });
-    typing?.commit();
+    if (view && ready()) { run(...args); return; }
+    // Le texte est demandé avant la commande qui le termine.
+    if (endsText) editing?.commit();
+    let waited = false;
+    request({ kind: view ? 'view' : undefined, ready: () => latest.current.ready(), run: () => { (waited ? latest.current.run : run)(...args); },
+      lost: () => mounted.current ? undefined : 'late' });
+    waited = true;
   };
 }
 
@@ -74,7 +86,7 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => voi
  * Barre flottante d’une sélection, identique pendant la saisie du texte.
  * Un seul panneau s’ouvre à la fois, sous son icône, sans déplacer la barre.
  */
-export default function ObjectBar({ label, description, owner, kind = '', request, focusCanvas, unsettled, onDrop, children }: {
+export default function ObjectBar({ label, description, owner, kind = '', request, focusCanvas, queue, settled, children }: {
   label: string;
   description?: string;
   /** Identité de la cible : un panneau se ferme lorsqu’elle change. */
@@ -84,10 +96,9 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
   /** Panneau demandé depuis le canevas ou un menu ; il s’ouvre une seule fois. */
   request?: { id: string; done: () => void };
   focusCanvas: () => void;
-  /** Un enregistrement est en cours, ou l’écran ne montre pas encore le dernier état : lu à l’instant, car l’affichage suit d’une image. */
-  unsettled?: () => boolean;
-  /** Une commande retenue vient d’être abandonnée. */
-  onDrop?: () => void;
+  /** File des commandes du tableau : celles de la barre y prennent rang avec les autres. */
+  queue?: CommandQueue;
+  settled?: Bar['settled'];
   children: ReactNode;
 }) {
   const editing = useContext(TextEditingContext);
@@ -114,47 +125,18 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
     setPanel(undefined);
   }, []);
   const show = useCallback((id: string, keyboard: boolean) => setPanel({ owner, kind, id, keyboard }), [owner, kind]);
-  // Une commande retenue vise l’objet et sa nature : elle ne part pas sur un objet converti entre-temps.
-  const target = JSON.stringify([owner, kind]);
-  const [held, setHeld] = useState<readonly HeldCommand[]>([]);
-  const hold = useCallback((command: HeldCommand) => setHeld(commands => [...commands, command]), []);
-  const waiting = useRef({ held, onDrop, unsettled });
-  waiting.current = { held, onDrop, unsettled };
-  const drop = useCallback(() => waiting.current.onDrop?.(), []);
-  const lagging = useCallback(() => Boolean(waiting.current.unsettled?.()), []);
-  const context = useMemo<Bar>(() => ({ owner: target, open, host, show, close, leave, hold, unsettled: lagging, drop }),
-    [target, open, host, show, close, leave, hold, lagging, drop]);
-
-  const release = (commands: readonly HeldCommand[]) => {
-    const others = (current: readonly HeldCommand[]) => current.filter(command => !commands.includes(command));
-    waiting.current.held = others(waiting.current.held);
-    setHeld(others);
-  };
-  const next = held[0];
-  // Après chaque rendu : la première commande part si l’état est confirmé, les suivantes attendent son propre enregistrement.
-  useEffect(() => {
-    if (!next) return;
-    const lost = held.filter(command => command.owner !== target);
-    if (lost.length) {
-      release(lost);
-      if (lost.some(command => !command.view)) drop();
-    } else if (next.ready(lagging())) {
-      release([next]);
-      next.run();
-    } else if (next.ready(false)) {
-      // Seul l’écran est en retard : revoir la commande à l’image suivante, même si elle n’apporte aucun changement.
-      const frame = requestAnimationFrame(() => setHeld(commands => [...commands]));
-      return () => cancelAnimationFrame(frame);
-    }
-  });
-  useEffect(() => {
-    if (!next) return;
-    // Connexion coupée, ou texte refusé qui garde son brouillon ouvert.
-    const timer = window.setTimeout(() => { setHeld([]); drop(); }, 8000);
-    return () => window.clearTimeout(timer);
-  }, [next, drop]);
-  // La barre disparaît avec la sélection.
-  useEffect(() => () => { if (waiting.current.held.some(command => !command.view)) drop(); }, [drop]);
+  const own = useCommandQueue(alone);
+  const commands = queue ?? own;
+  const latest = useRef({ target: '', settled });
+  useLayoutEffect(() => { latest.current = { target: JSON.stringify([owner, kind]), settled }; });
+  const enqueue = useCallback((command: QueuedCommand) => {
+    // Une commande retenue vise l’objet et sa nature : elle ne part pas sur un objet converti entre-temps.
+    const { target } = latest.current;
+    commands.request({ ...command, lost: () => target === latest.current.target ? command.lost?.() : 'late' });
+  }, [commands]);
+  const context = useMemo<Bar>(() => ({ open, host, show, close, leave, request: enqueue,
+    settled: confirmed => latest.current.settled?.(confirmed) ?? true, drop: () => commands.environment.report('late') }),
+  [open, host, show, close, leave, enqueue, commands]);
 
   useLayoutEffect(() => {
     if (panel && !open) setPanel(undefined);
@@ -217,7 +199,7 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
   }, [children]);
 
   return <BarContext value={context}>
-    <div ref={bar} className="object-bar" role="group" aria-label={label} aria-description={description} aria-busy={held.length > 0 || undefined}
+    <div ref={bar} className="object-bar" role="group" aria-label={label} aria-description={description} aria-busy={commands.waiting || undefined}
       onFocus={event => { focused.current = event.target; }}
       onBlur={event => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focused.current = null;

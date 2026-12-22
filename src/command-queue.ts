@@ -35,6 +35,8 @@ export type CanvasGesture = {
   ids: readonly string[];
   /** Se compare à l’état confirmé : plus aucune écriture ne doit être en route sur ces objets. */
   confirmed?: boolean;
+  /** Le geste ne touche que `ids`, sans leur groupe ni le contenu de leur zone. */
+  alone?: boolean;
   /** Passe par la commande des zones en grille. */
   grid?: boolean;
 } & Pick<QueuedCommand, 'joins' | 'dropped'> & { run: () => void };
