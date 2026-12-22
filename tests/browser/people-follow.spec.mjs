@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const people = view => view.getByRole('complementary', { name: 'Personnes', exact: true });
@@ -30,12 +30,14 @@ function watchViews(view) {
   return { own, guided };
 }
 
+const nearView = (expected, shown) => Boolean(expected && shown)
+  && ['x', 'y', 'zoom'].every(key => Math.abs(expected[key] - shown[key]) < (key === 'zoom' ? .001 : 1));
+
 /** Chaque page annonce sa vue un instant après l’avoir changée : les deux dernières annonces doivent se rejoindre. */
 async function expectSameView(guide, held, reason) {
   await expect.poll(() => {
     const [expected, shown] = [guide.own.at(-1), held.own.at(-1)];
-    const near = expected && shown && ['x', 'y', 'zoom'].every(key => Math.abs(expected[key] - shown[key]) < (key === 'zoom' ? .001 : 1));
-    return near ? 'même vue' : JSON.stringify({ expected, shown });
+    return nearView(expected, shown) ? 'même vue' : JSON.stringify({ expected, shown });
   }, reason).toBe('même vue');
 }
 
@@ -130,6 +132,10 @@ test('le volet Personnes montre qui est là, le rôle de chacun et laisse le tab
     await online.getByRole('button', { name: /Émile Relecteur/u }).press('Backspace');
     await expect(selected, 'une touche frappée dans le volet ne supprime rien sur le tableau').toBeVisible();
     expect(await boardObjects(page, room.id)).toHaveLength(1);
+    await canvas.press('Delete');
+    await expect.poll(() => boardObjects(page, room.id)).toHaveLength(0);
+    await online.getByRole('button', { name: /Émile Relecteur/u }).press('Control+z');
+    await expect.poll(() => boardObjects(page, room.id), 'Annuler agit sur le tableau depuis le volet').toHaveLength(1);
     await button(online, 'Gérer les accès').click();
     await expect(page.getByRole('dialog', { name: /Partager/u })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -177,6 +183,8 @@ test('proposer, rassembler, prendre la main puis libérer', async ({ page, brows
     });
     const canvas = lila.getByTestId('board-canvas');
     const box = await canvas.boundingBox();
+    await expectSameView(guide, held);
+    const announced = held.own.length;
     await lila.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
     await lila.keyboard.down('Control');
     await lila.mouse.wheel(0, -400);
@@ -196,6 +204,7 @@ test('proposer, rassembler, prendre la main puis libérer', async ({ page, brows
     await lila.keyboard.press('Escape');
     await expect(people(lila)).toHaveCount(0);
     await expectSameView(guide, held, 'aucun geste ne déplace une vue guidée');
+    expect(held.own.slice(announced).filter(view => !nearView(guide.own.at(-1), view)), 'pas même le temps du geste').toEqual([]);
     await button(page, 'Augmenter le zoom').click();
     await expect(zoom(page)).not.toHaveText(first);
     const [second] = await zoom(page).allInnerTexts();
@@ -260,11 +269,20 @@ test('au survol, au clavier et au téléphone, chaque avatar mène aux mêmes op
     await avatar.click();
     await expect(status(page, 'Vous suivez Émile Relecteur')).toBeVisible();
     await page.mouse.move(700, 300);
+    await canvas.focus();
     await avatar.hover();
     await expect(options).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(options, 'Échap ferme le menu ouvert au survol').toHaveCount(0);
     await expect(status(page, 'Vous suivez Émile Relecteur'), 'et seulement lui').toBeVisible();
+    await button(page, 'Anne Pilote (vous)').hover();
+    await ownMenu(page).getByRole('menuitem', { name: 'Réagir', exact: true }).click();
+    await expect(page.getByRole('menu', { name: 'Réagir', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu', { name: 'Réagir', exact: true })).toHaveCount(0);
+    await expect(ownMenu(page), 'le sous-menu rend le clavier au menu').toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(ownMenu(page)).toHaveCount(0);
     await avatar.click({ button: 'right' });
     await options.getByRole('menuitem', { name: 'Amener Émile Relecteur ici', exact: true }).click();
     await expect(status(emile, 'Vous suivez Anne Pilote')).toBeVisible();
@@ -317,6 +335,8 @@ test('une vue guidée s’arrête pendant un geste, puis rattrape la personne qu
     expect({ x: kept.x, y: kept.y }, 'cliquer pendant que la vue bouge ne déplace rien').toEqual({ x: block.x, y: block.y });
     await expectSameView(guide, held);
 
+    // Sans animation, un changement de zoom ne s’annonce qu’une fois : seul le relâchement peut le rattraper.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const [before] = await zoom(emile).allInnerTexts();
     await emile.mouse.down();
     const mark = held.guided.length;
@@ -332,6 +352,7 @@ test('une vue guidée s’arrête pendant un geste, puis rattrape la personne qu
 
 test('qui arrive ou recharge pendant une retenue rejoint la vue guidée, sans pouvoir présenter ailleurs', async ({ page, browser, baseURL }) => {
   const zones = ['Accueil', 'Clôture'].map((text, index) => ({ id: randomUUID(), type: 'frame', text, x: 700 * index, y: 0, w: 600, h: 400 }));
+  const cut = view => view.evaluate(() => window.fixtureSocket.close());
   const room = await openTogether({ page, browser, baseURL }, [['Lila Lectrice', 'viewer'], ['Émile Relecteur', 'editor', 'away']], { objects: zones });
   try {
     const [lila, emile] = room.views;
@@ -341,6 +362,10 @@ test('qui arrive ou recharge pendant une retenue rejoint la vue guidée, sans po
     await button(page, 'Prendre la main').click();
     await button(page, 'Augmenter le zoom').click();
     await expectSameView(guide, room.cameras[1]);
+    await emile.addInitScript(() => {
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (...args) { window.fixtureSocket = this; send.apply(this, args); };
+    });
     await join(emile, room.id);
     await expect(status(emile, 'Anne Pilote guide votre vue')).toBeVisible();
     await expectSameView(guide, room.cameras[2]);
@@ -351,6 +376,16 @@ test('qui arrive ou recharge pendant une retenue rejoint la vue guidée, sans po
     await button(emile, 'Présenter').click();
     await expect(status(emile, 'Anne Pilote guide votre vue.')).toHaveCount(1);
     await expect(emile.locator('.board-app.is-presenting')).toHaveCount(0);
+    await button(emile, 'Animer').click();
+    await emile.getByRole('menuitem', { name: 'Lancer une présentation commune', exact: true }).click();
+    await expect(status(lila, 'Anne Pilote guide votre vue'), 'une personne guidée ne met pas fin à la retenue').toBeVisible();
+    await expect(emile.locator('.board-app.is-presenting')).toHaveCount(0);
+
+    await (await openBoardSearch(emile)).getByRole('searchbox').first().focus();
+    await cut(emile);
+    await expect(status(emile, 'Anne Pilote vous propose de suivre sa vue.'), 'une saisie en cours reçoit une proposition au retour de la connexion').toBeVisible();
+    await button(emile, 'Suivre').click();
+    await expect(status(emile, 'La navigation vous revient quand cette personne rend la main.')).toBeVisible();
     await button(page, 'Rendre la main').click();
     await expect(status(emile, 'Vous suivez Anne Pilote')).toBeVisible();
     await button(emile, 'Présenter').click();
