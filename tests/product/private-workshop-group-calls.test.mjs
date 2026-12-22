@@ -27,6 +27,15 @@ function createTestApp(dbPath, groupCallTest, groupCallRuntime) {
   }
 }
 
+/**
+ * Le relais refuse tout appel si son bail de 3 s n’a pas été renouvelé, donc aussi quand la machine de recette est
+ * saturée plus longtemps que cela. Ces scénarios portent sur la perte du relais, pas sur l’échéance : le temps du bail y passe quatre fois moins vite.
+ */
+function slowLeaseClock(t) {
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, 'now', () => now() / 4);
+}
+
 async function fixture(t, { groupCallRuntime } = {}) {
   const database = await temporaryDatabase();
   const events = new EventEmitter();
@@ -233,6 +242,7 @@ test('a process refused the relay lease cannot start a private round with empty 
 });
 
 test('a healthy replacement cannot lift the fence before the lost relay stop is confirmed', { timeout: 12_000 }, async t => {
+  slowLeaseClock(t);
   const instance = randomUUID();
   const replacement = randomUUID();
   const firstStopRequested = Promise.withResolvers();
@@ -332,6 +342,7 @@ test('a healthy replacement cannot lift the fence before the lost relay stop is 
 });
 
 test('a replaced relay resumes availability on the same board socket and requires a fresh call', { timeout: 12_000 }, async t => {
+  slowLeaseClock(t);
   const first = { id: randomUUID(), issuer: 'fixture-first', secret: 'a'.repeat(48) };
   const second = { id: randomUUID(), issuer: 'fixture-second', secret: 'b'.repeat(48) };
   let running = first;

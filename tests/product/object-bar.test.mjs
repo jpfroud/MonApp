@@ -54,6 +54,23 @@ test('a simple label keeps its style on the object until a passage carries the s
   assert.deepEqual(labelStylePatch({ bold: false, color: null, underline: true }), { fontWeight: 'normal' });
 });
 
+test('restoring the original ink is a single write, even over colored passages', () => {
+  const text = 'Atelier produit';
+  const restore = (runs, fields) => {
+    const updates = [], edits = [];
+    const format = runs && { version: 1, label: { basis: text, runs } };
+    labelTextTarget({ ...label(text, format, fields), edit: async change => { edits.push(change(text, format)); return true; } }, patch => updates.push(patch)).apply({ color: null });
+    return { updates, edits };
+  };
+  const passage = [{ start: 0, end: 7, color: '#345678' }];
+  assert.deepEqual(restore(null, { textColor: '#d92d20' }), { updates: [{ textColor: '#29263d' }], edits: [] });
+  assert.deepEqual(restore(null, {}), { updates: [], edits: [] });
+  assert.deepEqual(restore(passage, {}), { updates: [], edits: [null] });
+  const both = restore(passage, { textColor: '#d92d20' });
+  assert.deepEqual(both.updates, []);
+  assert.deepEqual(both.edits.map(format => format.label.runs), [[{ start: 0, end: 15, color: '#29263d' }]]);
+});
+
 test('an empty label only offers the settings kept by its object', () => {
   const target = labelTextTarget(label('', null, { fontWeight: 'bold' }), () => {});
   assert.deepEqual(['bold', 'italic', 'color', 'underline', 'strikethrough', 'family'].map(target.supports), [true, true, true, false, false, false]);
