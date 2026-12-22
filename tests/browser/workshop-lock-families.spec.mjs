@@ -81,10 +81,8 @@ test('la commande suit les changements d’un membre et seuls les propriétaires
     const email = await registerByApi(other, 'Participant à l’atelier');
     await grantByApi(page, id, email, 'editor');
     await join(other, id, { owner: false });
-    await button(other, 'Animer').click();
-    await expect(other.getByRole('menuitem', { name: 'Minuteur', exact: true })).toBeVisible();
-    await expect(other.getByRole('menuitem', { name: 'Verrouillage', exact: true })).toHaveCount(0);
-    await other.keyboard.press('Escape');
+    await expect(button(other, 'Partager')).toBeVisible();
+    await expect(button(other, 'Animer')).toHaveCount(0);
     const lock = button(page, 'Verrouiller 3 objets');
     const target = await lock.boundingBox();
     await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);

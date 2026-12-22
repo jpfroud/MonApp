@@ -23,6 +23,7 @@ function fixture(schedule = callback => callback()) {
       if (rights.scope !== scope || client.draftScope !== scope) throw new RequestError(403, 'write_scope_changed', 'Portée périmée.');
       return rights.role;
     },
+    canFacilitate(boardId, userId) { return boards.get(boardId).members.get(userId)?.role === 'owner'; },
     readDeck(boardId) { return [...boards.get(boardId).frames].map(([id, generation]) => ({ id, generation })); },
     isLiveRootFrame(boardId, id, generation) { return boards.get(boardId).frames.get(id) === generation; },
   }, { schedule });

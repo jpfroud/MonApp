@@ -74,6 +74,7 @@ import { presentationFramesInput, presentationSequenceBodyLimit, presentationSeq
 import { presentationOutlineInput } from './presentation-outline.mjs';
 import { outlineInstructionBodyLimit, outlineInstructionInput, outlineInstructionTarget } from './presentation-outline-instructions.mjs';
 import { presenterNoteInput } from './presenter-notes.mjs';
+import { facilitatorInput } from './facilitation.mjs';
 import { privateWorkshopAction } from './private-workshop.mjs';
 import { createPublicIngress, requireCanonicalOrigin } from './public-ingress.mjs';
 import { createRoomChatHints, roomChatBodyLimit, roomChatInput, roomChatQuery } from './room-chat.mjs';
@@ -98,8 +99,8 @@ import { visitorCommentQuery } from './visitor-comment-input.mjs';
 import { visitorCommentInput } from './visitor-comments.mjs';
 import { visitorNoteOperation } from './visitor-note-operations.mjs';
 import { createVisitorPasswordVerifier } from './visitor-passwords.mjs';
-import { liveWorkshopTimer, workshopAction } from './workshop.mjs';
-import { workshopShapeBatchInput, workshopShapeCopyInput, workshopToolsInput, workshopToolsProjection } from './workshop-tools.mjs';
+import { workshopAction } from './workshop.mjs';
+import { hiddenToolsInput, workshopShapeBatchInput, workshopShapeCopyInput, workshopToolsInput, workshopToolsProjection } from './workshop-tools.mjs';
 import { objectConversionInput } from './board-object-conversion.mjs';
 
 const defaultStaticDir = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -1407,7 +1408,7 @@ export function createMonAppServer({
       return response.end(zip);
     }
     if (path === '/api/boards') {
-      if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)), nativeArchiveBatch: true });
+      if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)), nativeArchiveBatch: true, boardDeparture: true });
       if (method === 'POST') {
         const { name, spaceId } = await readJson(request);
         auth.requireSession(request);
@@ -1418,7 +1419,7 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|ownership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|ownership|facilitators|membership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -2251,6 +2252,31 @@ export function createMonAppServer({
           });
         }
         break;
+      case 'facilitators': {
+        if (!itemId || method !== 'PUT' || url.search) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'facilitator_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        }
+        const facilitator = facilitatorInput(await readJson(request, false, 256));
+        requirePrincipalSession(request, principal);
+        const { members, changed } = store.changeFacilitator(boardId, user.id, identifier(segment(itemId)), facilitator, principal);
+        if (changed) live.refreshMembers(boardId);
+        return json(response, 200, { members });
+      }
+      case 'membership': {
+        if (itemId || url.search || (method !== 'GET' && method !== 'DELETE')) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'membership_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour continuer.');
+        }
+        if (method === 'GET') return json(response, 200, store.membership(boardId, user.id, principal));
+        requirePrincipalSession(request, principal);
+        const { notificationsChanged } = store.leaveBoard(boardId, user.id, principal);
+        live.refreshMembers(boardId);
+        if (notificationsChanged) live.publishNotifications([user.id], boardId);
+        return json(response, 200, { ok: true });
+      }
       case 'ownership':
         if (method === 'POST' && !itemId) {
           const principal = organizationMemberPrincipal(request, user, hash);
@@ -2551,29 +2577,35 @@ export function createMonAppServer({
           if (commit) live.publishOperation(boardId, commit, textFormat);
           return json(response, commit ? 201 : 200, { receipt });
         }
-        const shapeTools = url.search === '?shapeTools=1';
+        const everyTool = url.search === '?participantTools=1';
+        const shapeTools = url.search === '?shapeTools=1' || everyTool;
         if (itemId === 'tools' && (!url.search || shapeTools) && (method === 'GET' || method === 'PATCH')) {
           if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
             throw new RequestError(403, 'workshop_tools_account_changed', 'Rouvrez le tableau avec le compte actif.');
           }
-          if (method === 'GET') return json(response, 200, { workshopTools: workshopToolsProjection(store.workshopTools.get(boardId, user.id, principal), shapeTools) });
-          const input = workshopToolsInput(await readJson(request, false, 512), shapeTools);
+          if (method === 'GET') return json(response, 200, { workshopTools: workshopToolsProjection(store.workshopTools.get(boardId, user.id, principal), shapeTools, everyTool) });
+          const body = await readJson(request, false, 512);
+          const input = everyTool ? hiddenToolsInput(body) : workshopToolsInput(body, shapeTools);
           requirePrincipalSession(request, principal);
           const { state, changed } = store.workshopTools.update(boardId, user.id, input, principal);
           if (changed) {
             live.publishWorkshopTools(boardId, state);
             visitorLive?.invalidate();
           }
-          return json(response, 200, { workshopTools: workshopToolsProjection(state, shapeTools) });
+          return json(response, 200, { workshopTools: workshopToolsProjection(state, shapeTools, everyTool) });
         }
         const pauseSupported = url.searchParams.get('timerPause') === '1';
         if (method === 'GET' && !itemId) return json(response, 200, store.workshop.read(boardId, user.id, principal, pauseSupported));
         if (method === 'POST' && !itemId) {
+          const pins = principal.accountPins;
+          if (pins.length && (pins.length !== 1 || pins[0] !== user.id)) {
+            throw new RequestError(403, 'workshop_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour continuer.');
+          }
           const action = workshopAction(await readJson(request));
           requirePrincipalSession(request, principal);
           const state = store.workshop.change(boardId, user.id, action, principal, pauseSupported);
           if (action.action.startsWith('timer-')) {
-            live.broadcastContribution(boardId, { type: 'workshop-timer', timer: liveWorkshopTimer(state.timer) });
+            live.broadcastContribution(boardId, { type: 'workshop-timer', timer: store.workshop.liveTimer(boardId) });
           }
           return json(response, 200, state);
         }

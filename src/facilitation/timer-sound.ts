@@ -1,4 +1,4 @@
-/** Son de fin du minuteur, propre à chaque navigateur : le serveur n’en garde pas la trace. */
+/** Sons de fin du minuteur. L’animation en choisit un pour tous ; chacun peut couper le son sur son appareil. */
 export const timerSounds = {
   chime: { label: 'Carillon', notes: [[0, 659], [.22, 784], [.44, 1047]], length: 1.1, wave: 'sine' },
   bell: { label: 'Cloche', notes: [[0, 523], [0, 1318], [.9, 523], [.9, 1318]], length: 1.6, wave: 'sine' },
@@ -6,8 +6,11 @@ export const timerSounds = {
 } as const;
 export type TimerSound = keyof typeof timerSounds | 'none';
 
+// Choix par appareil des versions précédentes. Il ne sert plus que face à un serveur qui ne partage pas le son.
 const storageKey = 'canevif:timer-sound';
+const mutedKey = 'canevif:timer-muted';
 let chosen: TimerSound | undefined;
+let silenced: boolean | undefined;
 let audio: AudioContext | undefined;
 
 const isTimerSound = (value: unknown): value is TimerSound => value === 'none' || typeof value === 'string' && Object.hasOwn(timerSounds, value);
@@ -25,7 +28,27 @@ export function saveTimerSound(sound: TimerSound) {
   try { localStorage.setItem(storageKey, sound); } catch { /* Même repli que la lecture. */ }
 }
 
-export async function playTimerSound(sound = readTimerSound()) {
+/** Qui avait coupé le son sur cet appareil le garde coupé. */
+export function readTimerMuted() {
+  try {
+    const stored = localStorage.getItem(mutedKey);
+    if (stored) return stored === '1';
+  } catch { /* Même repli que le son. */ }
+  return silenced ?? readTimerSound() === 'none';
+}
+
+export function saveTimerMuted(muted: boolean) {
+  silenced = muted;
+  try { localStorage.setItem(mutedKey, muted ? '1' : '0'); } catch { /* Même repli que la lecture. */ }
+}
+
+/** Signal de fin : le son commun, sauf si cet appareil l’a coupé. */
+export function playTimerEnd(common?: TimerSound) {
+  if (common === undefined) void playTimerSound(readTimerSound());
+  else if (!readTimerMuted()) void playTimerSound(common);
+}
+
+export async function playTimerSound(sound: TimerSound) {
   if (sound === 'none' || typeof AudioContext === 'undefined') return;
   try {
     audio ??= new AudioContext();

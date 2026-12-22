@@ -40,6 +40,14 @@ export async function grantByApi(page, boardId, email, role) {
   expect(response.ok()).toBe(true);
 }
 
+/** Le propriétaire fait de cette personne une animatrice ; `facilitator` à faux lui retire le rôle. */
+export async function facilitateByApi(owner, boardId, person, facilitator = true) {
+  const account = async view => (await (await view.request.get('/api/auth/me')).json()).user.id;
+  const [from, to] = await Promise.all([account(owner), account(person)]);
+  const response = await owner.request.put(`/api/boards/${boardId}/facilitators/${to}`, { headers: { 'X-MonApp-Account': from }, data: { facilitator } });
+  expect(response.status()).toBe(200);
+}
+
 export async function createBoardByApi(page, name) {
   const response = await page.request.post('/api/boards', { data: { name } });
   expect(response.status()).toBe(201);
@@ -202,6 +210,12 @@ export async function openFacilitation(view, section) {
     if (locking) await view.getByRole('menuitem', { name: section, exact: true }).click();
     else await chooseContextCommand(menu, section, 'Animer');
   }
+}
+
+/** Entrée « Atelier » du menu du titre : ce que garde une personne qui n’anime pas, et qui n’a pas le menu « Animer ». */
+export async function openWorkshopEntry(view, name) {
+  await expect(view.getByRole('button', { name: 'Animer', exact: true })).toHaveCount(0);
+  await (await showBoardOptionsGroup(view, 'Atelier')).getByRole('button', { name, exact: true }).click();
 }
 
 /** Restreint « Verrouiller des objets » ou « Déverrouiller des objets » à ces types. */
@@ -444,3 +458,21 @@ export const copyText = (page, text) => inAnotherPage(page, async field => {
 });
 
 export const droppedCommand = page => page.getByText('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.', { exact: true });
+
+/** Remplace la sortie audio, absente en CI, et retient chaque note que la page demande à jouer. À poser avant d’ouvrir la page. */
+export const recordNotes = view => view.addInitScript(() => {
+  window.notes = [];
+  const parameter = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  window.AudioContext = class {
+    state = 'running';
+    currentTime = 0;
+    destination = {};
+    createGain() { return { gain: parameter(), connect: node => node }; }
+    createOscillator() {
+      const frequency = parameter();
+      return { frequency, connect: node => node, start: () => window.notes.push(frequency.value), stop() {} };
+    }
+  };
+});
+export const playedNotes = view => view.evaluate(() => window.notes);
+export const marimba = [392, 494, 587, 784];

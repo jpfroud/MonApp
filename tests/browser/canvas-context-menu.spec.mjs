@@ -1540,7 +1540,8 @@ test('Alt drag places copies of the selected notes without moving either source 
     stickySketch: source.stickySketch, x: source.x + delta.x, y: source.y + delta.y, w: source.w, h: source.h,
     ...(source.rotationActive && { rotation: source.rotation, rotationActive: true }) }));
   expect((await read()).slice(2)).toEqual(copies);
-  expect(writes).toEqual(['op-batch-duplicate-notes']);
+  // Le serveur peut répondre avant que Playwright n’ait signalé le message envoyé.
+  await expect.poll(() => writes).toEqual(['op-batch-duplicate-notes']);
   await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
   await canvas.press('Control+z');
   await expect.poll(read).toEqual(before.objects);

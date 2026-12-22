@@ -24,6 +24,8 @@ export type BreakoutAction =
 interface Props {
   session: BreakoutSession | null;
   canManage: boolean;
+  /** Le propriétaire peut aussi fermer les groupes ouverts par une autre personne. */
+  canStop: boolean;
   ready: boolean;
   blocked: string;
   error: string;
@@ -157,7 +159,7 @@ function PrepareGroups({ ready, frames, editors, blocked, send, copyFrames }: Pr
   </form>;
 }
 
-function ActiveGroups({ session, ready, editors, send, refocus }: Props & { session: BreakoutSession }) {
+function ActiveGroups({ session, canStop, ready, editors, send, refocus }: Props & { session: BreakoutSession }) {
   const [target, setTarget] = useState('');
   const [destination, setDestination] = useState('');
   const current = session.rooms.find(room => room.frameId === session.frameId);
@@ -194,7 +196,7 @@ function ActiveGroups({ session, ready, editors, send, refocus }: Props & { sess
     <div className="dialog-actions">
       {current && <button type="button" className="button button-secondary" disabled={!ready}
         onClick={() => send({ type: 'breakout-leave', id: session.id })}>Quitter mon groupe</button>}
-      {session.canControl && <button type="button" className="button button-primary" disabled={!ready}
+      {(session.canControl || canStop) && <button type="button" className="button button-primary" disabled={!ready}
         onClick={() => send({ type: 'breakout-stop', id: session.id })}>Terminer les groupes</button>}
     </div>
   </>;
