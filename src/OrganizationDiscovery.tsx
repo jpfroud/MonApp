@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import SettingsBlock from './admin/shared';
 import type { ClassificationLabel } from './board-classification';
 import type { ObjectType } from './model';
 import OrganizationDiscoveryReport from './OrganizationDiscoveryReport';
@@ -302,19 +303,11 @@ function DiscoveryRules({ path, request, catalogRevision = 0 }: Props) {
   </div>;
 }
 
-export default function OrganizationDiscovery(props: Props) {
-  const [visited, setVisited] = useState(false);
-  const [open, setOpen] = useState(false);
-  return <details className="workspace-details organization-discovery" onToggle={event => {
-    const expanded = event.currentTarget.open;
-    setOpen(expanded);
-    if (expanded) setVisited(true);
-  }}>
-    <summary>Détection des informations</summary>
-    {visited && <div className="workspace-details-content">
-      <DiscoveryRules key={props.path} {...props}/>
-      <OrganizationDiscoverySchedule path={`${props.path}/schedule`} request={props.request}/>
-      {open && <OrganizationDiscoveryReport path={`${props.path}/report`} request={props.request}/>}
-    </div>}
-  </details>;
+/** `open` dit si la rubrique est affichée : le rapport ne reste pas chargé derrière une autre. */
+export default function OrganizationDiscovery({ open, ...props }: Props & { open: boolean }) {
+  return <SettingsBlock title="Détection des informations" className="organization-discovery">
+    <DiscoveryRules key={props.path} {...props}/>
+    <OrganizationDiscoverySchedule path={`${props.path}/schedule`} request={props.request}/>
+    {open && <OrganizationDiscoveryReport path={`${props.path}/report`} request={props.request}/>}
+  </SettingsBlock>;
 }

@@ -131,8 +131,8 @@ test('organization invitation resumes after association and proof and pins priva
   await page.getByText(`Membres du salon « ${f.space.name} »`, { exact: true }).click();
   // Ce choix n’apparaît qu’une fois les membres du salon et de l’organisation lus.
   await expect(page.getByRole('combobox', { name: 'Membre de l’organisation', exact: true })).toBeVisible();
-  await manageOrganization(page, f.target.organization.id);
-  await page.getByText('Journal d’audit', { exact: true }).click();
+  expect(new URL(page.url()).hash).toBe('');
+  await manageOrganization(page, f.target.organization.id, 'Journal d’audit');
   await expect(page.getByRole('list', { name: 'Actions de l’organisation' })).toBeVisible();
 
   const org = `/api/organizations/${f.target.organization.id}`;
@@ -143,7 +143,7 @@ test('organization invitation resumes after association and proof and pins priva
   expect(f.identityPosts.map(path => path.split('/').pop())).toEqual(['link', 'verify', 'complete-verification']);
   expect(f.providerRequests).toHaveLength(2);
   f.expectPrivateRedirect();
-  expect(new URL(page.url()).hash).toBe('');
+  expect(page.url()).not.toContain(new URLSearchParams(f.invitationUrl.hash.slice(1)).get('organization-invite'));
   expect(await page.evaluate(() => sessionStorage.getItem('monapp-oidc-invitation'))).toBeNull();
 });
 

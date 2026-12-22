@@ -7,4 +7,66 @@
 - Recherche : résultats comptés, ‹ ›, remplacement, filtres par type, couleur, étiquette et dernier éditeur, autres objets estompés.
 - Les fonctions existent déjà en grande partie (`ParticipantsDialog`, `CommentsPanel`, `PresenceBar`) : garder les données et refaire la présentation dans les volets flottants.
 
-**Résultat.** À remplir par la sous-session.
+## Relevé des pages publiques, 22 décembre 2026
+
+- **Suivre** : un clic sur l’avatar d’une personne, en bas, la suit ; le survol ouvre un menu qui le propose aussi. Message en bas avec « arrêter ». Faire défiler le canevas arrête le suivi.
+- **Être suivi** : depuis son propre avatar. Les autres voient une proposition, qu’ils acceptent ou ferment. La personne suivie voit la liste de ceux qui la suivent, avec « libérer ».
+- **Rassembler** : animateurs seulement, depuis son avatar. Chacun voit aussitôt la même vue et peut la quitter. « Prendre la main » les y retient ; « libérer » les rend à leur navigation.
+- **Curseurs** : partager le sien, afficher ceux des autres, et pour les animateurs seulement, masquer pour tous ceux des non-animateurs.
+- **Commentaire** : clic droit sur un objet ou sur le canevas, ou glissé depuis le panneau Texte. Mention avec @, envoi par Entrée. Il se déplace vers un autre endroit ou un autre objet. Dans le volet : onglet des résolus, flèches précédent et suivant en haut, clic qui amène la vue et ouvre une réponse, coche pour résoudre à côté du nom, ⋮ pour modifier ou supprimer. Un commentaire résolu quitte le canevas.
+- **Rechercher** : champ en haut, ‹ › en haut ou flèches du clavier ; filtres par type, couleur, étiquette, dernier éditeur, le nombre d’objets sous chaque choix ; les autres objets s’estompent. Ce qui vient d’un mode privé anonyme n’a pas d’auteur.
+- Non décrit : le contenu exact du volet Personnes, les bandeaux au pixel près, le téléphone, « remplacer ».
+
+## Plan
+
+**Cadre commun.** `src/board-panels/BoardPanel.tsx` : titre, fermeture, Échap, mêmes classes qu’avant. Un seul volet à la fois.
+
+**A. Personnes et suivi** (`PeoplePanel`, `PresenceBar`, `FollowBar`, `server/follow-control.mjs`)
+
+- Volet : « En ligne » (soi d’abord), « Hors ligne », recherche au-delà de sept personnes. Un clic déplie la fiche : rôle en toutes lettres, suivre, amener ici. Aucune activité par personne : ni saisie, ni nombre de notes, ni dernière action.
+- Messages : `focus-request` reçoit `mode` (`ask`, `gather`) ; `follow-release`, `follow-hold`, `cursor-policy` ; réponses `followers`, `follow-hold`, `cursor-policy`, `follow-ended` avec sa raison. Négociés par `followControls`. Rien n’est écrit en base : l’état vit avec la salle.
+- Droits : demander à être suivi, éditeurs, comme aujourd’hui ; rassembler, retenir, masquer les curseurs, `canAnimate(role)`, propriétaire seul tant que le lot 14 n’ouvre pas le rôle ; libérer, la personne suivie. Le serveur vérifie tout et n’envoie plus les curseurs masqués.
+- Une vue retenue est rendue dès que l’animateur part, libère, perd sa connexion vingt secondes, reste dix minutes sans un geste, ou qu’un mode privé, un vote, une présentation ou des groupes commencent. Un mode privé et un vote arrêtent aussi les suivis ordinaires, et n’en laissent pas commencer.
+
+**B. Commentaires** (`CommentsPanel`, `CommentCard`, `server/comment-places.mjs`)
+
+- Un commentaire se pose sur un objet ou à un point libre. Le point tient dans `comments.object_id`, sous la forme `canvas-point_<x>_<y>` ; aucun changement de schéma. L’API l’expose en `position` et laisse `objectId` vide. L’image `856a63a` montre ce commentaire dans son volet, sans place, et sait y répondre. Négocié par `commentPlaces`.
+- Déplacer un fil : son auteur ou un éditeur, avec la version attendue ; les réponses suivent.
+- Bulle sur le canevas avec les initiales ; un clic ouvre le fil sur place, avec réponse, coche et ⋮.
+
+**C. Recherche** (`SearchPanel`)
+
+- Les familles de filtres se voient dès l’ouverture, chaque choix avec son nombre ; un second clic l’enlève. ‹ › et le compteur juste sous le champ. La liste des objets reste en dessous pour le clavier et le lecteur d’écran.
+- Aucun nouveau calcul d’auteur : le filtre « dernière modification par » garde la lecture existante et son silence sur les manches anonymes.
+
+## Décisions prises en autonomie
+
+| Choix | Autres options | Raison | Pour revenir en arrière |
+|---|---|---|---|
+| Un clic sur l’avatar d’une autre personne la suit ; le survol, le clic droit, un appui long ou ↑ ouvrent ses options | Garder le clic qui ouvre un menu | C’est le geste de Mural | `activatePerson` dans `PresenceBar.tsx` : ne plus appeler `toggleFollow` |
+| « Demander à être suivi » reste ouvert aux éditeurs ; « Rassembler », « Prendre la main » et « Masquer les curseurs » sont réservés à la personne qui anime | Laisser les éditeurs rassembler, comme avant | Règle de Mural ; un éditeur propose, il n’impose plus sa vue | `canAnimate` dans `server/follow-control.mjs`, seul endroit à changer pour le lot 14 |
+| « Prendre la main » retient vraiment la vue, sans bouton pour en sortir : ni l’avatar, ni le volet, ni « Présenter », ni un diagramme n’en font sortir ; modifier reste possible, et un geste en cours fige la vue jusqu’à sa fin | Ajouter « Reprendre ma vue » | Mural n’offre pas de sortie. Une retenue oubliée tombe seule : vingt secondes après une connexion coupée, dix minutes après le dernier geste de la personne qui guide | Ajouter un bouton à `FollowBar` : le serveur accepte déjà qu’on cesse de suivre pendant une retenue |
+| Une personne qui écrit ou qui a une fenêtre ouverte reçoit une proposition au lieu d’être déplacée | Déplacer tout le monde | Ne jamais faire perdre une saisie ; règle déjà en place | Condition `editing` du message `focus-request` dans `App.tsx` |
+| Un mode privé ou un vote arrête tous les suivis, et rien ne reprend avant sa fin | Garder le suivi d’une personne à l’autre pendant un vote | Une vue suivie dirait ce que regarde une personne qui réfléchit ou qui vote | `pausedBy` dans `server/follow-control.mjs` et `pauseFollowing` dans `server/live.mjs` |
+| Le masquage des curseurs vit avec la salle et tombe trente secondes après le départ de la dernière personne qui anime | L’enregistrer avec le tableau | Aucun changement de schéma ; personne ne reste masqué sans personne pour lever le réglage | `cursorPolicyGrace` dans `server/follow-control.mjs` |
+| Le laser reste visible quand les curseurs sont masqués | Le masquer aussi | Montrer au laser est un geste voulu | `cursorHidden` à tester aussi pour les traits de laser |
+| Le volet Personnes montre nom, rôle et présence, jamais une adresse ni une activité | Montrer l’adresse aux propriétaires | Mural n’en dit rien ; les accès détaillés sont dans « Partager » | `panelPeople` dans `App.tsx` |
+| Les visiteurs ne sont ni rassemblés ni comptés ici | Les inclure | Leur canal est à part et son option reste fermée | Lot 11 |
+
+## Résultat
+
+| Tranche | État | Preuves |
+|---|---|---|
+| A. Personnes, suivi, rassemblement, curseurs (T17) | livrée | `people-follow` (8 parcours à deux ou trois comptes), `board:723`, `canvas-remote-presence`, `tests/product/follow-control.test.mjs` |
+| B. Commentaires (moitié de T18) | en cours | |
+| C. Recherche et remplacement (moitié de T18) | en cours | |
+
+**Défauts trouvés en chemin et corrigés** : un clic pendant qu’une vue guidée bougeait déplaçait l’objet pour tout le monde ; un diagramme ouvert laissait le curseur figé chez les autres ; un éditeur qui rechargeait pendant une retenue n’était pas rassemblé ; une proposition reçue au retour de la connexion disparaissait ; un éditeur guidé pouvait mettre fin à la retenue en lançant une présentation commune.
+
+**À valider par le propriétaire à la recette**
+
+- « Prendre la main » n’offre aucune sortie aux personnes guidées, comme Mural.
+- Un éditeur ne peut plus rassembler les autres : il propose sa vue, et seule la personne qui anime rassemble.
+- Mural ne décrit pas le contenu de son volet Personnes. Celui-ci montre nom, rôle et présence.
+
+**Reste** : les visiteurs ne sont ni rassemblés ni comptés (lot 11) ; ouvrir ces commandes aux animateurs qui ne sont pas propriétaires (lot 14, `canAnimate`).

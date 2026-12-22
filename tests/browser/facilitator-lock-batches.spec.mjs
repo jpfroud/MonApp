@@ -39,6 +39,7 @@ async function fixture(page, types = ['sticky', 'text'], ordinary = -1) {
     if (isBatch(new URL(request.url()))) calls.push({ method: request.method(), data: request.postDataJSON() });
   });
   async function check(delta, modes) {
+    await expect.poll(async () => (await read()).revision).toBe(before.revision + delta);
     const current = await read();
     expect(current.revision).toBe(before.revision + delta);
     expect(current.objects).toEqual(before.objects.map((object, i) => ({ ...object, locked: modes[i] !== 'open' })));
@@ -516,6 +517,8 @@ test('après deux rétablissements, annuler reprend d’abord le dernier changem
   };
   await canvas.press('Control+Shift+l');
   await expectModes('ordinary');
+  // La page doit avoir traité la réponse : avant, elle refuse le niveau suivant et le dit.
+  await expect(undo(page)).toBeEnabled();
   await canvas.press('Control+Shift+s');
   await expectModes('facilitator');
   await click(undo(page), 'ordinary');
@@ -536,6 +539,7 @@ test('un objet supprimé entre-temps retire l’étape de verrou sans bloquer la
   await levels(page).click();
   await level(page).click();
   await expect.poll(() => modesOf(page, board)).toEqual(['facilitator', 'open', 'open']);
+  await expect(undo(page)).toBeEnabled();
   await canvas.press('Control+Shift+a');
   await canvas.press('Control+Shift+s');
   await expect.poll(() => modesOf(page, board)).toEqual(['facilitator', 'facilitator', 'facilitator']);

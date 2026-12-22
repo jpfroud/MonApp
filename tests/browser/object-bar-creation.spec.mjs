@@ -8,9 +8,17 @@ async function openBoard(page, objects) {
   await registerByApi(page, 'Camille Atelier');
   const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Barre des objets', objects } })).json();
   await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } });
+  const views = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${board.id}/live`) return;
+    socket.on('framesent', ({ payload }) => {
+      const frame = JSON.parse(String(payload));
+      if (frame.type === 'view') views.push(frame.view);
+    });
+  });
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.waitForTimeout(500);
+  await expect.poll(() => views.at(-1)).toMatchObject({ x: 0, y: 0, zoom: 1 });
   const box = await page.getByTestId('board-canvas').boundingBox();
   return {
     at: (x, y) => [box.x + box.width / 2 + x, box.y + box.height / 2 + y],

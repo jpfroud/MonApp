@@ -1,0 +1,39 @@
+import { Building2, Check, ChevronDown, LayoutGrid, Plus, Settings, UserPlus } from 'lucide-react';
+import { useState } from 'react';
+import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
+import { spaceInitial, type Organization } from './home-data';
+
+const everySpace = 'Tous les espaces';
+
+/** Le nom de l’espace ouvre son menu : y inviter, l’administrer, en changer. */
+export default function SpaceMenu({ organizations, organization, choose, create, invite, manage }: {
+  organizations: readonly Organization[]; organization?: Organization; choose: (id: string) => void; create: (trigger: HTMLButtonElement) => void;
+  invite: (organization: Organization, trigger: HTMLButtonElement) => void; manage: (organization: Organization) => void;
+}) {
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  const owned = organizations.filter(item => item.role === 'owner');
+  // Sans espace choisi, le seul espace que l’on possède reste administrable d’ici.
+  const managed = organization ? owned.find(item => item.id === organization.id) : owned.length === 1 ? owned[0] : undefined;
+  const actions = (anchor: HTMLButtonElement): BoardContextAction[] => [
+    ...(managed ? [
+      { group: 'Espace', label: `Inviter dans ${managed.name}`, icon: <UserPlus size={16}/>, run: () => invite(managed, anchor) },
+      { group: 'Espace', label: `Gérer ${managed.name}`, icon: <Settings size={16}/>, run: () => manage(managed) },
+    ] : []),
+    { group: 'Changer d’espace', label: everySpace, icon: organization ? <LayoutGrid size={16}/> : <Check size={16}/>, checked: !organization, run: () => choose('') },
+    ...organizations.map((item, index) => {
+      // Deux espaces peuvent porter le même nom : le rang les distingue.
+      const twins = organizations.slice(0, index).filter(other => other.name === item.name).length;
+      return { group: 'Changer d’espace', label: twins ? `${item.name} (${twins + 1})` : item.name,
+        icon: item.id === organization?.id ? <Check size={16}/> : <Building2 size={16}/>, checked: item.id === organization?.id, run: () => choose(item.id) };
+    }),
+    { group: 'Nouvel espace', label: 'Créer une organisation', icon: <Plus size={16}/>, run: () => create(anchor) },
+  ];
+  const close = (restoreFocus: boolean) => { setTrigger(null); if (restoreFocus) trigger?.focus({ preventScroll: true }); };
+  return <>
+    <button type="button" className="home-space" aria-label={`Espace de travail : ${organization?.name ?? everySpace}`} aria-haspopup="menu" aria-expanded={!!trigger}
+      onClick={event => { const button = event.currentTarget; setTrigger(current => current ? null : button); }}>
+      <i aria-hidden="true">{spaceInitial(organization?.name ?? 'Canevif')}</i><span>{organization?.name ?? everySpace}</span><ChevronDown size={16} aria-hidden="true"/>
+    </button>
+    {trigger && <BoardContextMenu anchor={trigger} align="start" downward label="Espace de travail" focusChecked={!managed} close={close} actions={actions(trigger)}/>}
+  </>;
+}
