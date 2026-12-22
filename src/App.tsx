@@ -175,7 +175,7 @@ import { isBpmnShape } from './bpmn-shape';
 import { withOutsideLabel } from './shape-geometry';
 import { buildBreakoutFrameCopies } from './breakout-frame-copies';
 import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status';
-import { adminFromUrl, adminSections, forgetAdminAddress, useAdminAddress, type AdminSection } from './admin/admin-place';
+import { addressHeld, adminFromUrl, adminSections, forgetAdminAddress, useAdminAddress, type AdminSection } from './admin/admin-place';
 import AdminSidebar from './admin/AdminSidebar';
 import InviteDialog from './admin/InviteDialog';
 import BoardTile from './home/BoardTile';
@@ -775,6 +775,7 @@ export default function App() {
 
   useEffect(() => {
     const navigate = () => {
+      if (addressHeld()) return;
       setAutomaticLogin(undefined);
       setAssociation(undefined);
       const nextParticipation = participationBoard();
@@ -1154,8 +1155,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const loadFailed = useRef(false);
   const { organizations, rooms: allRooms, roomsOf, roomError, refreshRooms, addRoom } = useWorkspaces(user.id);
   const organization = organizations.items?.find(item => item.id === place.organizationId);
-  const rooms = roomsOf(organization?.id);
-  const roomFailure = roomError(organization?.id);
+  const rooms = allRooms?.filter(room => !organization || room.organizationId === organization.id) ?? null;
+  const roomFailure = roomError(place.view === 'organization' ? place.organizationId : '');
   const selectedSpace = place.roomId ? allRooms?.find(room => room.id === place.roomId) : undefined;
   const ownsOrganization = organizations.items?.some(item => item.role === 'owner') === true;
   const [roomSettingsOpen, setRoomSettingsOpen] = useState(false);
@@ -1684,7 +1685,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         ? <RoomAdministration key={selectedSpace.id} room={selectedSpace} accountId={user.id} refreshRooms={refreshRooms}/> : settingsFallback)}
       {place.view === 'organization' && !organizations.items && !organizations.error && <p className="muted" role="status">Chargement de l’espace…</p>}
       {place.view === 'organization' && organization?.role === 'owner' && (AdminPage
-        ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={rooms} roomError={roomFailure} refreshRooms={refreshRooms} openRooms={() => go('rooms')}
+        ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={roomsOf(organization.id)} roomError={roomFailure} refreshRooms={refreshRooms} openRooms={() => go('rooms')}
           onClassificationPublished={() => setLoadAttempt(value => value + 1)} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
       {filtered && inSpace.length > 0 && <div className="library-filters">
         <label className="library-select"><span>Filtrer par statut</span><select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
