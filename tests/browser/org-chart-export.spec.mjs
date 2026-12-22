@@ -83,9 +83,9 @@ test('an allowed reader exports a native hierarchy, which the owner can reimport
     await expect(button(reader, exportLabel)).toHaveCount(0);
     await button(reader, 'Retour aux options du tableau').click();
     await openCommandPalette(reader);
-    const palette = reader.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande' }).fill(exportLabel);
-    await expect(palette.getByText('Aucune commande correspondante.', { exact: true })).toBeVisible();
+    const palette = reader.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action' }).fill(exportLabel);
+    await expect(palette.getByText('Aucune action correspondante.', { exact: true })).toBeVisible();
     expect(downloads).toHaveLength(1);
     const source = await snapshot();
     expect(source.board.classification.restrictReplication).toBe(true);

@@ -140,7 +140,7 @@ test('canvas export shortcuts open only the shared catalog and respect replicati
     await canvas(reader).press('Control+KeyE');
     await expect(button(exportDialog, svgCommand)).toBeVisible();
     await publish(true);
-    await expect(exportDialog.getByText('Aucune commande correspondante.')).toBeVisible();
+    await expect(exportDialog.getByText('Aucune action correspondante.')).toBeVisible();
     await reader.keyboard.press('Escape');
     await canvas(reader).press('Meta+KeyE');
     await expect(exportDialog).toHaveCount(0);
@@ -187,8 +187,8 @@ test('a reader downloads a standalone nested SVG and a PDF in frame selection or
     await expect(panel(reader).getByText('2 objets', { exact: true })).toBeVisible();
     await expect(button(panel(reader), svgCommand)).toHaveCount(0);
     await canvas(reader).press('ControlOrMeta+k');
-    const palette = reader.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(pdfCommand);
+    const palette = reader.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill(pdfCommand);
     const pdf = await download(reader, button(palette, pdfCommand), testInfo.outputPath('zones-selection.pdf'));
     expect(pdf.name).toBe(expectedDownloadFilename(`${board.name}-zones.pdf`, browserName));
     const decoded = pdfImages(pdf.bytes);

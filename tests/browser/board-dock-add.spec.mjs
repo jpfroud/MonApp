@@ -111,7 +111,7 @@ test('Add exposes native object tools alongside the vertical dock, above the com
     const before = await snapshot(reader, boardId);
     await expect(add(reader)).toHaveCount(0);
     await openCommandPalette(reader);
-    const palette = reader.getByRole('dialog', { name: 'Palette de commandes', exact: true });
+    const palette = reader.getByRole('dialog', { name: 'Actions', exact: true });
     await expect(palette).toBeVisible();
     await expect(palette.getByRole('button', { name: 'Sélection', exact: true })).toBeVisible();
     for (const { label } of choices) await expect(palette.getByRole('button', { name: label, exact: true })).toHaveCount(0);

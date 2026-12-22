@@ -11,7 +11,7 @@ const rewrite = 'Le rendez-vous passe à vendredi.';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const dialog = page => page.getByRole('dialog', { name: title, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
-const palette = page => page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
+const palette = page => page.getByRole('dialog', { name: 'Actions', exact: true });
 const excerptList = page => dialog(page).getByRole('list', { name: 'Extraits et sources', exact: true });
 const boardPath = id => '/api/boards/' + id;
 

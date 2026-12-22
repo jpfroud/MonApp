@@ -215,8 +215,8 @@ test('a remote move invalidates the preview while preserving the entered title f
     const original = await read(owner, board);
     await canvasOf(owner).press('Control+a');
     await openCommandPalette(owner);
-    const palette = owner.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(actionLabel);
+    const palette = owner.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill(actionLabel);
     await button(palette, actionLabel).click();
     const dialog = dialogOf(owner);
     const title = titleOf(dialog);

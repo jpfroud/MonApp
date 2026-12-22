@@ -16657,11 +16657,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     </Dialog>}
     {(dialog === 'commands' || exportCommandMode) && <CommandDialog title={exportCommandMode ? 'Exporter' : undefined}
       close={() => setDialog(null)} items={exportCommandMode ? exportCommands : [
+      ...commandGroup('Outils', [
       ...commandTools.filter(item => workshopCanvasToolVisible(item.id, workshopDrawingAllowed, workshopShapesAllowed)
         && (item.id === 'laser' ? canLaser : canEdit || item.id === 'select' || item.id === 'hand')).map(item => ({ icon: item.icon, label: item.label, action: () => {
         if (item.id === 'rect') setShape('rounded-rectangle');
         setTool(item.id);
       } })),
+      ]),
+      ...commandGroup('Ajouter', [
       ...(canEdit && workshopShapesAllowed ? [{ icon: 'rectangle' as const, label: 'Choisir une forme', action: () => { setTool('select'); setToolPanel('shapes'); } }] : []),
       ...(canEdit && !presenting ? [{ icon: 'note' as const, label: 'Ajouter des notes en série', action: () => setDialog('sticky-batch') }] : []),
       ...(canEdit && !presenting && workshopShapesAllowed ? [{ icon: 'frame' as const, label: 'Composants de maquette', action: () => openWireframe() }] : []),
@@ -16683,11 +16686,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         wordImportOrigin.current = null;
         setDialog('word-document');
       } }] : []),
+      ]),
+      ...commandGroup('Organiser', [
       ...(gridAreaAvailable && !gridAreaBusy ? [{ icon: 'boards' as const, label: 'Zone en grille', action: () => createGridArea() }] : []),
       ...(canClusterNotes ? [{ icon: 'frame' as const, label: 'Regrouper dans une zone', action: () => openNoteCluster() }] : []),
       ...(canSummarizeNotes ? [{ icon: 'note' as const, label: 'Synthétiser la sélection', action: () => openNoteSummary() }] : []),
       ...(canCreateTableFromNotes ? [{ icon: 'boards' as const, label: 'Créer une grille à partir des notes', action: createTableFromNotes }] : []),
+      ]),
+      ...commandGroup('Ajouter', [
       ...(canEdit && workshopShapesAllowed ? [{ icon: 'connector' as const, label: 'Créer une carte mentale', action: () => addMindMapNode(createMindMapRoot(crypto.randomUUID(), getViewCenter())) }] : []),
+      ]),
+      ...commandGroup('Tableau', [
       { icon: 'boards', label: 'Vue Kanban', action: () => setDialog('kanban') },
       { icon: 'history', label: 'Chronologie du tableau', action: () => setDialog('timeline') },
       { icon: 'boards', label: 'Table des cartes', action: () => openCardTable() },
@@ -16695,9 +16704,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(board.role === 'owner' && status === 'live' ? [{ icon: 'link' as const, label: 'Jetons de lecture API', action: () => setDialog('read-grants') }] : []),
       ...(allowBoardNoteGrants && board.role === 'owner' && status === 'live' ? [{ icon: 'link' as const, label: 'Jetons de création de notes', action: () => setDialog('note-grants') }] : []),
       { icon: 'bell', label: 'Notifications du tableau', action: () => setDialog('comment-preferences') },
+      ]),
+      ...commandGroup('Sélection', [
       ...(canCopySelectionStyle ? [{ icon: 'copy' as const, label: 'Copier le style', action: copySelectionStyle }] : []),
       ...(canApplySelectionStyle ? [{ icon: 'edit' as const, label: 'Appliquer le style', action: applySelectionStyle }] : []),
       ...(canEdit && selectedIds.length ? [{ icon: 'copy' as const, label: 'Dupliquer la sélection', action: duplicateSelection }] : []),
+      ]),
+      ...commandGroup('Ajouter', [
       ...(canEdit && workshopImagesAllowed && !presenting ? [{ icon: 'rectangle' as const, label: 'Pictogrammes', action: () => {
         setPlacingNote(null);
         setTool('select');
@@ -16709,11 +16722,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         { icon: 'upload' as const, label: 'Importer un CSV', action: () => csvInput.current?.click() },
         { icon: 'upload' as const, label: 'Importer un classeur Excel', action: () => setDialog('excel-grid') },
       ] : []),
+      ]),
+      ...commandGroup('Affichage', [
       { icon: 'expand', label: 'Tout afficher', action: () => command('fit') },
       ...(selectedIds.length ? [{ icon: 'expand' as const, label: 'Ajuster à la sélection', action: () => command('selection', selectedIds) }] : []),
       { icon: 'map', label: showMinimap ? 'Masquer la vue d’ensemble' : 'Afficher la vue d’ensemble', action: () => setShowMinimap(value => !value) },
       { icon: 'search', label: 'Rechercher un objet', action: () => openOutline('search') },
       ...(selected && !presenting ? [{ icon: 'settings' as const, label: 'Propriétés de l’objet', action: () => setPanel('properties') }] : []),
+      ]),
+      ...commandGroup('Collaborer', [
       { icon: 'comment', label: 'Commentaires', action: () => setPanel('comments') },
       { icon: 'discussion', label: 'Discussion du tableau', action: () => setPanel('discussion') },
       ...Object.entries(workshopTitles).filter(([section]) => boardOwner || section !== 'tools' && section !== 'locks')
@@ -16723,10 +16740,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(canChat ? [{ icon: 'comment' as const, label: 'Chat du curseur', action: openCursorChat }] : []),
       { icon: 'bell', label: 'Activité', action: () => setDialog('inbox') },
       ...(canComment && status === 'live' ? [{ icon: 'spark' as const, label: 'Réagir', action: openReactions }] : []),
+      ]),
+      ...commandGroup('Présenter', [
       ...(hasFrames ? [{ icon: 'layers' as const, label: 'Ordre de présentation', action: () => { setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); } }] : []),
       ...(outlineAvailable && !remoteOutline ? [{ icon: 'layers' as const, label: 'Plan de présentation', action: openPresentationOutline }] : []),
       ...(presentationFrames.length ? [{ icon: 'play' as const, label: 'Présenter les zones', action: startPresentation }] : []),
-      ...exportCommands,
+      ]),
+      ...commandGroup('Exporter', exportCommands),
     ]}/>}
   </div>;
 }
@@ -18079,88 +18099,98 @@ function ShortcutsDialog({ canClearNotes, canReplicateContent, canUseStyleClipbo
   ] : [];
   const toolShortcuts = commandTools.flatMap(tool => tool.shortcut && workshopCanvasToolVisible(tool.id, workshopDrawingAllowed, workshopShapesAllowed)
     ? [{ label: tool.label, key: tool.shortcut }] : []);
-  const shortcuts = [
-    ...toolShortcuts,
-    { label: 'Palette de commandes', key: 'Ctrl / ⌘ + K' },
-    ...(canReplicateContent ? [{ label: 'Ouvrir les commandes d’export', key: 'Ctrl / ⌘ + E' }] : []),
-    ...(canReorder ? [{ label: 'Modifier le lien associé à la sélection', key: 'Ctrl / ⌘ + Alt + K' }] : []),
-    { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' },
-    { label: 'Ajuster au contenu', key: '0 ou Alt + 1' },
-    { label: 'Ajuster à la sélection', key: 'Alt + 2' },
-    { label: 'Revenir à la taille réelle', key: 'Ctrl / ⌘ + Alt + 0' },
-    { label: 'Zoomer au pointeur ou cadrer une zone', key: 'Maintenir Z + clic ou glisser' },
-    { label: 'Dézoomer au pointeur ou depuis une zone', key: 'Maintenir Alt + Z + clic ou glisser' },
-    { label: 'Revenir au canevas', key: 'Alt + =' },
-    { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
-    { label: 'Alterner la main et la sélection', key: 'Alt + M' },
-    { label: 'Déplacer la vue pendant l’édition', key: 'Maintenir Espace et glisser' },
-    ...(canLaser ? [{ label: 'Pointeur laser temporaire', key: 'Maintenir H et survoler' }] : []),
-    ...(canTogglePen ? [{ label: 'Alterner le crayon et la sélection', key: 'D' }] : []),
-    { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },
-    { label: 'Changer l’ordre de lecture des objets', key: 'Alt + R' },
-    { label: 'Alterner le parcours à plat et par niveau', key: 'Alt + N' },
-    { label: 'Annoncer le nombre et les types d’objets accessibles', key: 'Alt + I' },
-    { label: 'Annoncer le contenu du libellé sélectionné', key: 'Alt + C' },
-    { label: 'Entrer dans la zone ou le groupe sélectionné', key: 'Alt + H' },
-    { label: 'Revenir au niveau précédent', key: 'Alt + Maj + H' },
-    { label: 'Sélectionner le premier ou le dernier objet', key: 'Alt + Origine / Fin' },
-    { label: 'Sélectionner les objets déverrouillés', key: 'Ctrl / ⌘ + A' },
-    { label: 'Inclure les objets verrouillés dans la sélection', key: 'Ctrl / ⌘ + Maj + A' },
-    { label: 'Ajouter ou retirer un objet', key: 'Ctrl / ⌘ ou Maj + clic' },
-    { label: 'Étendre la sélection depuis le fond', key: 'Ctrl / ⌘ ou Maj + glisser' },
-    { label: 'Inclure les verrous dans le rectangle', key: 'Ctrl / ⌘ + Maj + glisser' },
-    ...(canReorder ? [{ label: 'Suspendre l’alignement sur les objets', key: 'Ctrl / ⌘ + déplacer' }] : []),
-    ...(canReorder ? [
-      { label: 'Mettre la sélection au premier plan', key: 'Ctrl / ⌘ + ] ou Ctrl / ⌘ + Maj + ↑' },
-      { label: 'Mettre la sélection à l’arrière-plan', key: 'Ctrl / ⌘ + [ ou Ctrl / ⌘ + Maj + ↓' },
-    ] : []),
-    { label: 'Passer au type d’objet précédent ou suivant', key: 'Alt + ↑ / ↓' },
-    { label: 'Annoncer la sélection (aussi dans le menu contextuel clavier)', key: 'Alt + D' },
-    { label: 'Ouvrir les actions contextuelles du canevas', key: 'Ctrl / ⌘ + Entrée ou Maj + F10' },
-    { label: 'Agrandir temporairement un objet', key: 'Maintenir X et survoler' },
-    { label: 'Ajouter un post-it carré', key: 'Ctrl + Alt + N' },
-    { label: 'Ajouter un post-it large', key: 'Ctrl + Alt + M' },
-    { label: 'Ajouter un post-it rond', key: 'Ctrl + Alt + X' },
-    { label: 'Redimensionner l’objet sélectionné', key: 'Ctrl / ⌘ + Alt + Maj avec + ou −' },
-    { label: 'Ajouter un titre', key: 'Ctrl + Alt + H' },
-    { label: 'Ajouter un paragraphe', key: 'Ctrl + Alt + T' },
-    { label: 'Ajouter un rectangle', key: 'Ctrl + Alt + R' },
-    { label: 'Ajouter une ellipse', key: 'Ctrl + Alt + O' },
-    ...(canCreateLines ? [
-      { label: 'Ajouter une ligne', key: 'Ctrl + Alt + L' },
-      { label: 'Activer le connecteur sans sélection', key: 'Ctrl + Alt + C' },
-      { label: 'Relier plusieurs objets à la suite', key: 'Maintenir C et glisser' },
-    ] : []),
-    ...(canInsertImages ? [{ label: 'Importer une image', key: 'Ctrl + Alt + U' }] : []),
-    clipboard, ...style,
-    { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' },
-    { label: 'Placer une copie des post-it sélectionnés', key: 'Alt + glisser' },
-    { label: 'Grouper', key: 'Ctrl / ⌘ + G' },
-    { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' },
-    { label: 'Verrouiller ou déverrouiller la sélection', key: 'Ctrl / ⌘ + Maj + L' },
-    { label: 'Verrou d’animation du propriétaire', key: 'Ctrl / ⌘ + Maj + S' },
-    { label: 'Annuler', key: 'Ctrl / ⌘ + Z' },
-    { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' },
-    ...(canClearNotes ? [{ label: 'Vider le contenu des post-it sélectionnés', key: 'Ctrl / ⌘ + Retour arrière' }] : []),
-    { label: 'Supprimer la sélection', key: 'Suppr' },
+  const groups = [
+    { title: 'Outils', shortcuts: [
+      ...toolShortcuts,
+      { label: 'Actions', key: 'Ctrl / ⌘ + / ou K' },
+      ...(canReplicateContent ? [{ label: 'Ouvrir les commandes d’export', key: 'Ctrl / ⌘ + E' }] : []),
+      { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' },
+      { label: 'Alterner la main et la sélection', key: 'Alt + M' },
+      ...(canTogglePen ? [{ label: 'Alterner le crayon et la sélection', key: 'D' }] : []),
+      ...(canLaser ? [{ label: 'Pointeur laser temporaire', key: 'Maintenir H et survoler' }] : []),
+    ] },
+    { title: 'Ajouter', shortcuts: [
+      { label: 'Ajouter un post-it carré', key: 'Ctrl + Alt + N' },
+      { label: 'Ajouter un post-it large', key: 'Ctrl + Alt + M' },
+      { label: 'Ajouter un post-it rond', key: 'Ctrl + Alt + X' },
+      { label: 'Ajouter un titre', key: 'Ctrl + Alt + H' },
+      { label: 'Ajouter un paragraphe', key: 'Ctrl + Alt + T' },
+      { label: 'Ajouter un rectangle', key: 'Ctrl + Alt + R' },
+      { label: 'Ajouter une ellipse', key: 'Ctrl + Alt + O' },
+      ...(canCreateLines ? [{ label: 'Ajouter une ligne', key: 'Ctrl + Alt + L' }, { label: 'Activer le connecteur sans sélection', key: 'Ctrl + Alt + C' }, { label: 'Relier plusieurs objets à la suite', key: 'Maintenir C et glisser' }] : []),
+      ...(canInsertImages ? [{ label: 'Importer une image', key: 'Ctrl + Alt + U' }] : []),
+    ] },
+    { title: 'Sélectionner', shortcuts: [
+      { label: 'Sélectionner les objets déverrouillés', key: 'Ctrl / ⌘ + A' },
+      { label: 'Inclure les objets verrouillés dans la sélection', key: 'Ctrl / ⌘ + Maj + A' },
+      { label: 'Ajouter ou retirer un objet', key: 'Ctrl / ⌘ ou Maj + clic' },
+      { label: 'Étendre la sélection depuis le fond', key: 'Ctrl / ⌘ ou Maj + glisser' },
+      { label: 'Inclure les verrous dans le rectangle', key: 'Ctrl / ⌘ + Maj + glisser' },
+      { label: 'Ouvrir les actions contextuelles du canevas', key: 'Ctrl / ⌘ + Entrée ou Maj + F10' },
+    ] },
+    { title: 'Modifier', shortcuts: [
+      { label: 'Annuler', key: 'Ctrl / ⌘ + Z' },
+      { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' },
+      clipboard, ...style,
+      { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' },
+      { label: 'Placer une copie des post-it sélectionnés', key: 'Alt + glisser' },
+      { label: 'Grouper', key: 'Ctrl / ⌘ + G' },
+      { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' },
+      { label: 'Verrouiller ou déverrouiller la sélection', key: 'Ctrl / ⌘ + Maj + L' },
+      { label: 'Verrou d’animation du propriétaire', key: 'Ctrl / ⌘ + Maj + S' },
+      ...(canReorder ? [{ label: 'Modifier le lien associé à la sélection', key: 'Ctrl / ⌘ + Alt + K' }, { label: 'Mettre la sélection au premier plan', key: 'Ctrl / ⌘ + ] ou Ctrl / ⌘ + Maj + ↑' }, { label: 'Mettre la sélection à l’arrière-plan', key: 'Ctrl / ⌘ + [ ou Ctrl / ⌘ + Maj + ↓' }, { label: 'Suspendre l’alignement sur les objets', key: 'Ctrl / ⌘ + déplacer' }] : []),
+      { label: 'Redimensionner l’objet sélectionné', key: 'Ctrl / ⌘ + Alt + Maj avec + ou −' },
+      ...(canClearNotes ? [{ label: 'Vider le contenu des post-it sélectionnés', key: 'Ctrl / ⌘ + Retour arrière' }] : []),
+      { label: 'Supprimer la sélection', key: 'Suppr' },
+    ] },
+    { title: 'Se déplacer et zoomer', shortcuts: [
+      { label: 'Ajuster au contenu', key: '0 ou Alt + 1' },
+      { label: 'Ajuster à la sélection', key: 'Alt + 2' },
+      { label: 'Revenir à la taille réelle', key: 'Ctrl / ⌘ + Alt + 0' },
+      { label: 'Zoomer au pointeur ou cadrer une zone', key: 'Maintenir Z + clic ou glisser' },
+      { label: 'Dézoomer au pointeur ou depuis une zone', key: 'Maintenir Alt + Z + clic ou glisser' },
+      { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
+      { label: 'Déplacer la vue pendant l’édition', key: 'Maintenir Espace et glisser' },
+      { label: 'Agrandir temporairement un objet', key: 'Maintenir X et survoler' },
+    ] },
+    { title: 'Parcourir au clavier et avec un lecteur d’écran', shortcuts: [
+      { label: 'Revenir au canevas', key: 'Alt + =' },
+      { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },
+      { label: 'Sélectionner le premier ou le dernier objet', key: 'Alt + Origine / Fin' },
+      { label: 'Passer au type d’objet précédent ou suivant', key: 'Alt + ↑ / ↓' },
+      { label: 'Entrer dans la zone ou le groupe sélectionné', key: 'Alt + H' },
+      { label: 'Revenir au niveau précédent', key: 'Alt + Maj + H' },
+      { label: 'Changer l’ordre de lecture des objets', key: 'Alt + R' },
+      { label: 'Alterner le parcours à plat et par niveau', key: 'Alt + N' },
+      { label: 'Annoncer la sélection (aussi dans le menu contextuel clavier)', key: 'Alt + D' },
+      { label: 'Annoncer le contenu du libellé sélectionné', key: 'Alt + C' },
+      { label: 'Annoncer le nombre et les types d’objets accessibles', key: 'Alt + I' },
+    ] },
   ];
-  return <Dialog title="Raccourcis clavier" icon="keyboard" onClose={close}><dl className="shortcut-list">{shortcuts.map(shortcut => <div key={shortcut.label}><dt>{shortcut.label}</dt><dd><kbd>{shortcut.key}</kbd></dd></div>)}</dl></Dialog>;
+  return <Dialog title="Raccourcis clavier" icon="keyboard" onClose={close}>{groups.map(({ title, shortcuts }) => <section key={title} className="shortcut-group">
+    <h3>{title}</h3>
+    <dl className="shortcut-list">{shortcuts.map(shortcut => <div key={shortcut.label}><dt>{shortcut.label}</dt><dd><kbd>{shortcut.key}</kbd></dd></div>)}</dl>
+  </section>)}</Dialog>;
 }
 
-type CommandItem = { icon: IconName; label: string; action: () => void };
+type CommandItem = { icon: IconName; label: string; action: () => void; group?: string };
 
-function CommandDialog({ close, items, title = 'Palette de commandes' }: { close: () => void; items: CommandItem[]; title?: string }) {
+const commandGroup = (group: string, items: readonly CommandItem[]) => items.map(item => ({ ...item, group }));
+
+function CommandDialog({ close, items, title = 'Actions' }: { close: () => void; items: CommandItem[]; title?: string }) {
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const queryKey = foldSearch(query.trim());
-  const results = items.filter(item => foldSearch(item.label).includes(queryKey));
+  // Une catégorie reste d’un seul tenant, pour que les flèches suivent l’ordre affiché.
+  const matching = items.filter(item => foldSearch(item.label).includes(queryKey));
+  const results = [...new Set(matching.map(item => item.group))].flatMap(group => matching.filter(item => item.group === group));
   function choose(index: number) {
     const item = results[index];
     if (item) { close(); item.action(); }
   }
   return <Dialog title={title} icon="search" onClose={close} initialFocus={search}>
-    <label className="panel-search"><Icon name="search" size={16}/><input ref={search} type="search" aria-label="Rechercher une commande" placeholder="Rechercher une commande" value={query} onChange={event => { setQuery(event.target.value); setSelectedIndex(0); }} onKeyDown={event => {
+    <label className="panel-search"><Icon name="search" size={16}/><input ref={search} type="search" aria-label="Rechercher une action" placeholder="Rechercher une action" value={query} onChange={event => { setQuery(event.target.value); setSelectedIndex(0); }} onKeyDown={event => {
       if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && results.length) {
         event.preventDefault();
         const next = (selectedIndex + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length;
@@ -18168,6 +18198,6 @@ function CommandDialog({ close, items, title = 'Palette de commandes' }: { close
         document.getElementById(`command-${next}`)?.scrollIntoView({ block: 'nearest' });
       } else if (event.key === 'Enter') { event.preventDefault(); choose(selectedIndex); }
     }}/></label>
-    {results.length ? <ul className="command-list">{results.map((item, index) => <li key={item.label}><button type="button" id={`command-${index}`} className={index === selectedIndex ? 'is-active' : ''} onClick={() => choose(index)}><Icon name={item.icon} size={16}/>{item.label}</button></li>)}</ul> : <p className="panel-empty">Aucune commande correspondante.</p>}
+    {results.length ? <ul className="command-list">{results.map((item, index) => <li key={item.label}>{item.group && item.group !== results[index - 1]?.group && <h3>{item.group}</h3>}<button type="button" id={`command-${index}`} className={index === selectedIndex ? 'is-active' : ''} onClick={() => choose(index)}><Icon name={item.icon} size={16}/>{item.label}</button></li>)}</ul> : <p className="panel-empty">Aucune action correspondante.</p>}
   </Dialog>;
 }

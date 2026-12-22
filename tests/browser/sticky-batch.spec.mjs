@@ -10,7 +10,7 @@ const editorOf = dialog => dialog.getByRole('textbox', { name: 'Une idée par li
 const submit = dialog => button(dialog, 'Créer les notes');
 const statusOf = page => page.locator('#connection-status');
 const notesOf = page => page.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
-const paletteLabel = 'Palette de commandes';
+const paletteLabel = 'Actions';
 
 async function openBoard(page, id) {
   await page.goto(`/?board=${id}`);
@@ -24,9 +24,9 @@ async function snapshot(page, id) {
 }
 
 async function searchPalette(page) {
-  await button(page, `${paletteLabel} (Ctrl+K)`).press('Enter');
+  await button(page, `${paletteLabel} (Ctrl+/)`).press('Enter');
   const palette = page.getByRole('dialog', { name: paletteLabel, exact: true });
-  await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(batchLabel);
+  await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill(batchLabel);
   return palette;
 }
 

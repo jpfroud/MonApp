@@ -21,12 +21,12 @@ test('keyboard-built mind-map branches stay attached when a node moves and throu
 
     async function searchCommand(view) {
       await openCommandPalette(view);
-      await view.getByRole('searchbox', { name: 'Rechercher une commande' }).fill('carte mentale');
+      await view.getByRole('searchbox', { name: 'Rechercher une action' }).fill('carte mentale');
       return view.getByRole('button', { name: 'Créer une carte mentale', exact: true });
     }
 
     await expect(await searchCommand(reader)).toHaveCount(0);
-    await reader.getByRole('dialog', { name: 'Palette de commandes' }).getByRole('button', { name: 'Fermer', exact: true }).click();
+    await reader.getByRole('dialog', { name: 'Actions' }).getByRole('button', { name: 'Fermer', exact: true }).click();
     await (await searchCommand(page)).click();
     const field = page.getByTestId('canvas-text-editor');
     await expect(field).toBeFocused();

@@ -77,8 +77,8 @@ test('a reader exports only the selected frame branch as a cropped JPEG from pro
       for (const [channel, value] of color.entries()) expect(Math.abs(image.pixels[index][channel] - value)).toBeLessThan(18);
     }
     await reader.getByTestId('board-canvas').press('ControlOrMeta+k');
-    const palette = reader.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(command);
+    const palette = reader.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill(command);
     await download(button(palette, command));
     expect(await scene()).toEqual(original);
   } finally {

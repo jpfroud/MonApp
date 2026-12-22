@@ -32,8 +32,8 @@ async function openDocument(view, label = 'Modifier le document') {
 async function createDocument(view) {
   const canvas = view.getByTestId('board-canvas');
   await canvas.press('Control+k');
-  const palette = view.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-  await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill('Document');
+  const palette = view.getByRole('dialog', { name: 'Actions', exact: true });
+  await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill('Document');
   await button(palette, 'Document').click();
   const area = await canvas.boundingBox();
   expect(area).toBeTruthy();

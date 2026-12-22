@@ -90,7 +90,7 @@ test('a focused modifiable object opens its link editor by Control or Command pl
     const canvas = page.getByTestId('board-canvas');
     const dialog = page.getByRole('dialog', { name: 'Lien du post-it', exact: true });
     const input = dialog.getByRole('textbox', { name: 'Lien associé', exact: true });
-    const palette = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
+    const palette = page.getByRole('dialog', { name: 'Actions', exact: true });
     await canvas.press('Control+Alt+KeyK');
     await expect(dialog).toHaveCount(0);
     await expect(palette).toHaveCount(0);
@@ -136,7 +136,7 @@ test('a focused modifiable object opens its link editor by Control or Command pl
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await reader.getByTestId('board-canvas').press('Meta+Alt+KeyK');
     await expect(reader.getByRole('dialog', { name: 'Lien du post-it', exact: true })).toHaveCount(0);
-    await expect(reader.getByRole('dialog', { name: 'Palette de commandes', exact: true })).toHaveCount(0);
+    await expect(reader.getByRole('dialog', { name: 'Actions', exact: true })).toHaveCount(0);
   } finally { await context.close(); }
 });
 

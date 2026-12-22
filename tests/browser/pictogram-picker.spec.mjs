@@ -116,7 +116,7 @@ test('déposer un pictogramme en couleur sur un tableau à 150 % ou abandonner a
 test('changer la couleur, déplacer et annuler les deux actions dans le bon ordre', async ({ page }) => {
   const { scene } = await open(page);
   await canvas(page).press('Control+k');
-  const field = page.getByRole('searchbox', { name: 'Rechercher une commande' });
+  const field = page.getByRole('searchbox', { name: 'Rechercher une action' });
   await field.fill('Pictogrammes');
   await field.press('Enter');
   await expect(search(page)).toBeFocused();
