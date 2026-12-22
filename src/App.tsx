@@ -6558,12 +6558,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     || lockLevelChanging.current || sync.richTextWrite || sync.richCellWrite || noteClusterWriting.current || connectorStepWriting.current
     || gridAreaWriting.current || imageCropFlight.current || tableCopyLookup.current || tableCopyAttempt.current?.timer !== undefined);
   const canSendNow = () => sync.ready && sync.writeAllowed && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
+  /** Une réponse HTTP peut devancer le message du direct : l’écran montre encore l’état d’avant. */
+  const receiptAhead = () => canSendNow() && [...undoHistory, ...redoHistory].some(({ afterRevision }) => afterRevision !== undefined && afterRevision > sync.revision);
   const commands = useCommandQueue({
     fresh: () => !sync.objectsDirty && scene.objects === sync.publishedObjects && !connectedShapeSelection.current && undoHistoryShown() && redoHistoryShown()
       && (scene.richTextFormats ?? sync.richTextFormats) === sync.richTextFormats && (scene.textBackgrounds ?? sync.textBackgrounds) === sync.textBackgrounds
-      && (scene.tableTextFormats ?? sync.tableTextFormats) === sync.tableTextFormats
-      // Une réponse HTTP peut devancer le message du direct.
-      && !(canSendNow() && [...undoHistory, ...redoHistory].some(({ afterRevision }) => afterRevision !== undefined && afterRevision > sync.revision)),
+      && (scene.tableTextFormats ?? sync.tableTextFormats) === sync.tableTextFormats && !receiptAhead(),
     online: canSendNow,
     selection: () => selectionContext.current.selectedIds.join(),
     context: () => JSON.stringify([sync.draftScope, replication.current.role, replication.current.epoch, privateRoundEpoch.current, cursorChatPrivate.current,
@@ -6604,15 +6604,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     },
   });
   const gridSettled = useRef(true);
+  /** Le verrou que cette personne vient de changer n’est pas encore visible. */
+  const lockSettling = () => Boolean(stickyLockFlight.current || unlockAllFlight.current || lockLevelChanging.current || noteLockRequest.current) || receiptAhead();
   /** Gestes du canevas : retenus tant que les écritures précédentes de la personne occupent leurs objets, sinon appliqués tout de suite. */
   const ownWrites: OwnWrites = {
     awaits: id => !settledObjects([id], false),
-    apply: ({ ids, confirmed = false, grid = false, alone = false, ...gesture }) => {
-      const objects = alone ? [...ids] : wholeObjects(ids).map(({ id }) => id);
-      const ready = () => !canSendNow() || (!grid || gridSettled.current) && settledObjects(objects, confirmed || objects.length > 1);
+    settling: () => commands.size > 0 || lockSettling(),
+    revision: shownRevision,
+    changedByOthers: (id, since) => sync.others.since([id], since),
+    apply: ({ ids, confirmed = false, grid = false, alone = false, typed = false, ...gesture }) => {
+      // Relus à chaque passage : une zone peut gagner un objet pendant l’attente.
+      const touched = () => alone ? ids : wholeObjects(ids).map(({ id }) => id);
+      const ready = () => {
+        if (!canSendNow()) return true;
+        if (lockSettling() || grid && !gridSettled.current) return false;
+        const objects = touched();
+        return settledObjects(objects, true) || !(typeof confirmed === 'function' ? confirmed() : confirmed) && settledObjects(objects, false);
+      };
       if (!commands.size && ready()) { gesture.run(); return; }
-      const { revision } = sync;
-      commands.request({ ...gesture, ready, lost: () => sync.others.since(objects, revision) ? 'object' : undefined });
+      const [observed, revision] = [touched(), shownRevision()];
+      commands.request({ ...gesture, ready, lost: () => !typed && sync.others.since(observed, revision) ? 'object' : undefined });
     },
   };
   const enqueueOperations = useCallback((operations: BoardOperation[], track = true, atomic?: PendingCompletion & {
@@ -12588,7 +12599,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       };
       return { source: visible, current, commit: drawn => {
         let queued = current();
-        if (queued) ownWrites.apply({ ids: [visible.id], alone: true, confirmed: true, run: () => queued = extend(drawn) });
+        // Une liaison précédente encore en route doit d’abord poser son objet.
+        if (queued) commands.request({ run: () => { queued = extend(drawn); },
+          ready: () => !canSendNow() || !selectionSettling() && settledObjects([visible.id], true),
+          lost: () => sync.others.since([visible.id], observedRevision) ? 'object' : current() ? undefined : 'context' });
         return queued;
       } };
     } : undefined;
@@ -17558,11 +17572,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       icon="link" onClose={closeQuickDestination} initialFocus={quickDestinationInput}>
       <ObjectDestination key={destinationObject.id} url={destinationObject.linkUrl} editable inputRef={quickDestinationInput} update={linkUrl => {
         const scope = quickDestination?.scope;
-        let saved: boolean | undefined;
-        ownWrites.apply({ ids: [destinationObject.id], alone: true, run: () => { saved = saveDestination.current(destinationObject, linkUrl, scope); } });
-        if (saved === false) return false;
-        closeQuickDestination();
-        return true;
+        let saved = false;
+        // Retenue, l’adresse reste dans la fenêtre jusqu’à son départ.
+        ownWrites.apply({ ids: [destinationObject.id], alone: true, typed: true, once: `link:${linkUrl}`, run: () => {
+          saved = saveDestination.current(destinationObject, linkUrl, scope);
+          if (saved) closeQuickDestination();
+        } });
+        return saved;
       }}/>
     </Dialog>}
     {dialog === 'synced-copy' && canInsertSyncedCopy && <Dialog title="Insérer une copie liée" icon="link" restoreFocus={syncedPrefill ? undefined : boardOptionsButton.current}

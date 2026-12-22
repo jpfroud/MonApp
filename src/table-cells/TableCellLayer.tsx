@@ -58,14 +58,19 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     if (!selection || id !== object.id || text === object.text) return;
     const before = parseTableText(text), after = parseTableText(object.text);
     const anchor = followCell(before, after, selection.anchor), focus = followCell(before, after, selection.focus);
-    if (!anchor || !focus || JSON.stringify([anchor, focus]) === JSON.stringify([selection.anchor, selection.focus])) return;
     const current = draft.current;
     const moved = current && followCell(before, after, current);
-    if (current && !moved) return;
+    if (current && !(anchor && focus && moved)) {
+      // Sa ligne a disparu : la saisie ne suit personne d’autre. La suite se compare encore au dernier tableau qui la contenait.
+      painted.current = { id, text };
+      return;
+    }
+    if (!anchor || !focus || JSON.stringify([anchor, focus]) === JSON.stringify([selection.anchor, selection.focus])) return;
     if (current) draft.current = { ...current, ...moved, base: object.text };
     const target = current ? draft.current! : tableRange(table.style, anchor);
     place.current.moved = `${target.row}:${target.column}`;
-    change({ ...selection, anchor, focus });
+    // Un texte refusé puis corrigé et enregistré ne revient pas.
+    change({ ...selection, anchor, focus, refused: current ? selection.refused : undefined });
   }, [object.id, object.text]);
   // Changer de cellule, de tableau ou d’écran enregistre ce qui vient d’être écrit. Ce départ doit précéder
   // l’effet suivant, qui rend un texte refusé : un effet passif effacerait ce texte juste après.

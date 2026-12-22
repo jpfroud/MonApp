@@ -360,19 +360,22 @@ export async function freeAreaCenter(page) {
 export async function slowReceipts(page, sent) {
   const late = [];
   let slow = false;
+  let live;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    live = socket;
     const server = socket.connectToServer();
     if (sent) socket.onMessage(wire => {
       sent(JSON.parse(String(wire)));
       server.send(wire);
     });
     server.onMessage(wire => {
-      if (slow) late.push(() => socket.send(wire));
+      if (slow) late.push(wire);
       else socket.send(wire);
     });
   });
-  const confirm = () => late.splice(0).forEach(deliver => deliver());
-  return { hold: () => { slow = true; }, waiting: () => late.length, confirm, resume: () => { slow = false; confirm(); } };
+  const confirm = () => late.splice(0).forEach(wire => live.send(wire));
+  const waiting = type => late.filter(wire => !type || JSON.parse(String(wire)).type === type).length;
+  return { hold: () => { slow = true; }, waiting, confirm, resume: () => { slow = false; confirm(); } };
 }
 
 /** Message qui annonce une commande de la barre abandonnée. */

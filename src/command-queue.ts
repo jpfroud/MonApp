@@ -38,18 +38,26 @@ export type QueuedCommand = {
 /** Geste terminé sur le canevas, qui modifie des objets existants. */
 export type CanvasGesture = {
   ids: readonly string[];
-  /** Se compare à l’état confirmé : plus aucune écriture ne doit être en route sur ces objets. */
-  confirmed?: boolean;
+  /** Part en un seul lot, ou se compare à l’état confirmé : plus aucune écriture ne doit être en route sur ces objets. */
+  confirmed?: boolean | (() => boolean);
   /** Le geste ne touche que `ids`, sans leur groupe ni le contenu de leur zone. */
   alone?: boolean;
   /** Passe par la commande des zones en grille. */
   grid?: boolean;
-} & Pick<QueuedCommand, 'joins' | 'dropped'> & { run: () => void };
+  /** Texte saisi : la modification d’une autre personne ailleurs sur l’objet ne le perd pas. */
+  typed?: boolean;
+} & Pick<QueuedCommand, 'once' | 'joins' | 'dropped'> & { run: () => unknown };
 
 /** Écritures de la personne encore en route, vues du canevas. */
 export type OwnWrites = {
   /** Un enregistrement en lot retient cet objet : même un texte doit attendre. */
   awaits: (objectId: string) => boolean;
+  /** Une commande attend, ou un verrou change : ce que l’écran interdit maintenant peut être permis à son tour. */
+  settling: () => boolean;
+  /** Révision de ce que la personne a sous les yeux. */
+  revision: () => number;
+  /** Une autre personne a-t-elle touché cet objet depuis cette révision ? */
+  changedByOthers: (objectId: string, since: number) => boolean;
   /** Applique un geste dès que ses objets peuvent être écrits : tout de suite, le plus souvent. */
   apply: (gesture: CanvasGesture) => void;
 };
@@ -352,8 +360,8 @@ export class CommandQueue {
     for (const held of dropped) held.failedAt = ++this.#rank;
     this.#held = this.#held.filter(held => !dropped.includes(held));
     this.#views = this.#views.filter(view => !dropped.includes(view));
-    for (const held of dropped) held.dropped?.();
     this.environment.report(reason);
+    for (const held of dropped) held.dropped?.();
     this.#changed();
   }
 
