@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { flushSync } from 'react-dom';
 import { holdsGesture, isModifierKey, isTypedKey, startsComposition } from './typed-keys';
 
+/** Au-delà, une lettre encore enfoncée est un geste. macOS ne répète pas une lettre tenue dans un champ de texte. */
+const holdDelay = 500;
+
 type TypingSurface = {
   canvas: RefObject<HTMLCanvasElement | null>;
   field: RefObject<HTMLTextAreaElement | null>;
@@ -50,6 +53,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     let holding = false;
     /** Première lettre écrite, tant qu’elle reste enfoncée et peut devenir un geste. */
     let first: KeyboardEvent | undefined;
+    let holdTimer = 0;
 
     const focusCanvas = () => latest.current.canvas.current?.focus({ preventScroll: true });
     const resting = (target: EventTarget | null) => target !== null && target === latest.current.field.current && !latest.current.editing();
@@ -71,12 +75,19 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     };
     const write = (event: KeyboardEvent) => {
       if (!open()) return false;
-      first = holdsGesture(event) ? event : undefined;
+      if (holdsGesture(event)) {
+        first = event;
+        holdTimer = window.setTimeout(becomeGesture, holdDelay);
+      }
       return true;
+    };
+    const forget = () => {
+      first = undefined;
+      window.clearTimeout(holdTimer);
     };
     const becomeGesture = () => {
       const letter = first;
-      first = undefined;
+      forget();
       if (!letter || !latest.current.abandon(letter.key)) return;
       focusCanvas();
       flushSync(() => { relay(letter, 'keydown'); });
@@ -100,8 +111,8 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     window.addEventListener('pointerdown', event => {
       mouse = event.pointerType === 'mouse' && !window.matchMedia('(pointer: coarse)').matches;
       pressed = true;
-      if (first && event.target === latest.current.canvas.current) becomeGesture();
-      first = undefined;
+      if (event.target === latest.current.canvas.current) becomeGesture();
+      forget();
       handBack();
     }, listener);
     for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { pressed = false; rest(); }, listener);
@@ -109,7 +120,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     window.addEventListener('blur', event => {
       if (event.target !== window) return;
       pressed = holding = false;
-      first = undefined;
+      forget();
     }, listener);
 
     window.addEventListener('keydown', event => {
@@ -121,7 +132,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
         becomeGesture();
         return;
       }
-      first = undefined;
+      forget();
       const atRest = resting(event.target);
       if (event.defaultPrevented || latest.current.editing() || !atRest && event.target !== latest.current.canvas.current) return;
       if (isTypedKey(event) && write(event)) {
@@ -136,7 +147,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     }, listener);
     window.addEventListener('keyup', event => {
       if (copies.has(event)) return;
-      if (event.code === first?.code) first = undefined;
+      if (event.code === first?.code) forget();
       // macOS ne signale pas le relâchement d’une lettre pressée avec Cmd, seulement celui de Cmd.
       if (!isModifierKey(event) || event.key === 'Meta') holding = false;
       if (resting(event.target)) {
@@ -153,6 +164,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      window.clearTimeout(holdTimer);
       control.current = { rest: () => undefined, write: () => false };
     };
   }, []);

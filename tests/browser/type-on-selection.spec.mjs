@@ -105,7 +105,6 @@ test('une lettre maintenue garde son geste, et la même lettre tapée s’écrit
   await expect(waiting(page)).toBeFocused();
   await page.keyboard.down('c');
   await expect(editor(page)).toHaveValue('idée c');
-  await page.keyboard.down('c');
   await expect(editor(page)).toHaveCount(0);
   await expect(connectors).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.up('c');
