@@ -10,7 +10,7 @@ export const typePanel = 'type';
 
 type OpenPanel = { owner: string; kind: string; id: string; keyboard: boolean };
 /** Commande retenue ; `view` : elle n’ouvre qu’un panneau, l’abandonner ne perd rien. */
-type HeldCommand = { owner: string; view: boolean; ready: (unsettled: boolean) => boolean; run: () => void };
+type HeldCommand = { owner: string; view: boolean; ready: (unsettled: boolean) => boolean; run: () => void; dropped: () => void };
 type Bar = {
   owner: string;
   open?: OpenPanel;
@@ -20,6 +20,8 @@ type Bar = {
   /** Rend la main au texte en cours de saisie, sinon au canevas. */
   leave: () => void;
   hold: (command: HeldCommand) => void;
+  /** Retire des commandes retenues, sans rien annoncer. */
+  release: (commands: readonly HeldCommand[]) => void;
   /** Une écriture vient de partir ou d’aboutir sans que l’écran, en retard d’une image, ne le montre. */
   unsettled: () => boolean;
   /** Annonce une commande retenue que le dernier état ne permet plus. */
@@ -52,21 +54,28 @@ type Readiness = {
 /**
  * Retient une commande demandée pendant une saisie ou un enregistrement, puis l’exécute une seule fois à partir de l’état confirmé.
  * Plusieurs commandes retenues partent une à une, dans l’ordre des demandes. Un changement de sélection ou une attente trop longue
- * les abandonne, en le disant.
+ * les abandonne, en le disant. L’appel rend de quoi retirer la commande tant qu’elle n’est pas partie.
  */
 export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => void,
-  { busy, disabled = false, endsText = false, view = false }: Readiness & { view?: boolean }) {
-  const { owner, hold, unsettled } = useObjectBar();
+  { busy, disabled = false, endsText = false, view = false, dropped }: Readiness & {
+    view?: boolean;
+    /** Appelée à la place de la commande si elle est abandonnée. */
+    dropped?: (...args: Args) => void;
+  }) {
+  const { owner, hold, release, unsettled } = useObjectBar();
   const editing = useContext(TextEditingContext);
   // Sans `busy`, la commande ne dépend d’aucun enregistrement : elle n’attend que la fin de la saisie.
   const ready = (unsettled: boolean) => !disabled && !(endsText && editing) && (busy === undefined || !busy && !unsettled);
-  const latest = useRef({ run, ready });
-  latest.current = { run, ready };
+  const latest = useRef({ run, ready, dropped });
+  latest.current = { run, ready, dropped };
   return (...args: Args) => {
     const typing = endsText ? editing : undefined;
-    if (!typing && (busy === undefined || !busy && !unsettled())) { run(...args); return; }
-    hold({ owner, view, ready: unsettled => latest.current.ready(unsettled), run: () => latest.current.run(...args) });
+    if (!typing && (busy === undefined || !busy && !unsettled())) { run(...args); return () => {}; }
+    const command: HeldCommand = { owner, view, ready: unsettled => latest.current.ready(unsettled), run: () => latest.current.run(...args),
+      dropped: () => latest.current.dropped?.(...args) };
+    hold(command);
     typing?.commit();
+    return () => release([command]);
   };
 }
 
@@ -122,14 +131,14 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
   waiting.current = { held, onDrop, unsettled };
   const drop = useCallback(() => waiting.current.onDrop?.(), []);
   const lagging = useCallback(() => Boolean(waiting.current.unsettled?.()), []);
-  const context = useMemo<Bar>(() => ({ owner: target, open, host, show, close, leave, hold, unsettled: lagging, drop }),
-    [target, open, host, show, close, leave, hold, lagging, drop]);
-
-  const release = (commands: readonly HeldCommand[]) => {
+  const release = useCallback((commands: readonly HeldCommand[]) => {
     const others = (current: readonly HeldCommand[]) => current.filter(command => !commands.includes(command));
     waiting.current.held = others(waiting.current.held);
     setHeld(others);
-  };
+  }, []);
+  const context = useMemo<Bar>(() => ({ owner: target, open, host, show, close, leave, hold, release, unsettled: lagging, drop }),
+    [target, open, host, show, close, leave, hold, release, lagging, drop]);
+
   const next = held[0];
   // Après chaque rendu : la première commande part si l’état est confirmé, les suivantes attendent son propre enregistrement.
   useEffect(() => {
@@ -137,6 +146,7 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
     const lost = held.filter(command => command.owner !== target);
     if (lost.length) {
       release(lost);
+      for (const command of lost) command.dropped();
       if (lost.some(command => !command.view)) drop();
     } else if (next.ready(lagging())) {
       release([next]);
@@ -150,7 +160,11 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
   useEffect(() => {
     if (!next) return;
     // Connexion coupée, ou texte refusé qui garde son brouillon ouvert.
-    const timer = window.setTimeout(() => { setHeld([]); drop(); }, 8000);
+    const timer = window.setTimeout(() => {
+      for (const command of waiting.current.held) command.dropped();
+      setHeld([]);
+      drop();
+    }, 8000);
     return () => window.clearTimeout(timer);
   }, [next, drop]);
   // La barre disparaît avec la sélection.
@@ -451,7 +465,8 @@ function watchInterruption(button: HTMLButtonElement, interrupted: () => void) {
   document.addEventListener('pointercancel', release);
 }
 
-function moveInMenu(event: KeyboardEvent<HTMLDivElement>) {
+/** Flèches, début et fin dans une liste de choix. */
+export function moveInMenu(event: KeyboardEvent<HTMLDivElement>) {
   const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
   if (!step && event.key !== 'Home' && event.key !== 'End') return;
   const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
@@ -462,7 +477,19 @@ function moveInMenu(event: KeyboardEvent<HTMLDivElement>) {
   items[next].focus({ preventScroll: false });
 }
 
-export function ChoiceList({ choices, done }: { choices: readonly BarChoice[]; done: () => void }) {
+/** Un choix attend comme toute commande, puis se cherche dans la liste à jour. */
+export function useReadyChoices(choices: readonly BarChoice[], readiness: Readiness): readonly BarChoice[] {
+  const { drop } = useObjectBar();
+  const choose = useWhenReady((name: string) => {
+    const choice = choices.find(({ label, disabled }) => label === name && !disabled);
+    if (choice) choice.run();
+    else drop();
+  }, readiness);
+  return choices.map(choice => ({ ...choice, run: () => choose(choice.label) }));
+}
+
+/** `tabbable` : dans un panneau, chaque choix s’atteint aussi avec Tab ; un menu se parcourt aux flèches. */
+export function ChoiceList({ choices, tabbable, done }: { choices: readonly BarChoice[]; tabbable?: boolean; done: () => void }) {
   const press = usePressAction();
   return choices.map((choice, index) => {
     const separated = index > 0 && choice.group !== choices[index - 1].group;
@@ -470,7 +497,7 @@ export function ChoiceList({ choices, done }: { choices: readonly BarChoice[]; d
     const { interrupted } = choice;
     return <button key={choice.label} type="button" className="object-bar__choice" data-separated={separated || undefined}
       role={choice.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={choice.checked} aria-label={choice.label}
-      aria-keyshortcuts={choice.shortcut} disabled={choice.disabled} tabIndex={-1}
+      aria-keyshortcuts={choice.shortcut} disabled={choice.disabled} tabIndex={tabbable ? undefined : -1}
       {...pressing} onPointerDown={event => {
         pressing.onPointerDown?.(event);
         if (interrupted && !choice.disabled && event.isPrimary && event.button === 0) watchInterruption(event.currentTarget, interrupted);
@@ -499,11 +526,7 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
   const expanded = bar.open?.id === id && !disabled;
   const show = useWhenReady((keyboard: boolean) => bar.show(id, keyboard), { disabled, endsText, view: true });
   const done = () => bar.close(true);
-  const choose = useWhenReady((name: string) => {
-    const choice = choices.find(({ label: named, disabled: refused }) => named === name && !refused);
-    if (choice) choice.run();
-    else bar.drop();
-  }, { busy, disabled });
+  const ready = useReadyChoices(choices, { busy, disabled });
   return <>
     <button ref={trigger} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''}${chevron ? ' object-bar__button--menu' : ''} ${className}`.trimEnd()}
       aria-label={label} aria-haspopup="menu" aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} aria-pressed={pressed}
@@ -515,10 +538,10 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
       }}>{icon}{text && <span>{text}</span>}{chevron && <ChevronDown size={11} strokeWidth={2.4} aria-hidden="true"/>}</button>
     {expanded && <PanelSurface id={panelId} role="menu" trigger={trigger} label={menuLabel ?? label} align={align}
       className={inline ? 'object-bar__icons' : 'object-bar__menu'} onKeyDown={moveInMenu}>
-      {inline ? choices.map(choice => <button key={choice.label} type="button" className="object-bar__button" role="menuitemradio" tabIndex={-1}
+      {inline ? ready.map(choice => <button key={choice.label} type="button" className="object-bar__button" role="menuitemradio" tabIndex={-1}
         aria-label={choice.label} aria-checked={choice.checked ?? false} data-tooltip={choice.text ?? choice.label} disabled={choice.disabled}
-        {...press(() => { done(); if (busy === undefined) choice.run(); else choose(choice.label); }, choice.disabled)}>{choice.icon}</button>)
-        : <ChoiceList choices={busy === undefined ? choices : choices.map(choice => ({ ...choice, run: () => choose(choice.label) }))} done={done}/>}
+        {...press(() => { done(); choice.run(); }, choice.disabled)}>{choice.icon}</button>)
+        : <ChoiceList choices={ready} done={done}/>}
     </PanelSurface>}
   </>;
 }

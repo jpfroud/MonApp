@@ -17,6 +17,9 @@ async function open(page, id) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
 }
 
+// Sous WebKit, `route` ne voit pas les demandes d’une page suivie par le service worker.
+test.use({ serviceWorkers: 'block' });
+
 test('D toggles the member pen with canvas focus and honors the active workshop', async ({ browser, baseURL, page }) => {
   const context = await browser.newContext({ baseURL });
   try {

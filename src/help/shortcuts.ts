@@ -69,14 +69,14 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
       add && can.shapes && { label: 'Relier plusieurs objets à la suite', keys: 'Maintenir `C` et glisser', also: 'flèche lien connecteur' },
       add && can.images && { label: 'Image de l’ordinateur', keys: '`Ctrl` + `Alt` + `U`', also: 'photo importer' },
     ]) },
-    { id: 'write', title: 'Écrire', shortcuts: listed(!add ? [] : [
-      { label: 'Écrire dans l’objet sélectionné', keys: 'La première lettre, ou `Entrée`', also: 'modifier texte' },
-      { label: 'Gras, italique, souligné', keys: '`Mod` + `B`, `I` ou `U`', also: 'mise en forme' },
-      { label: 'Commencer une liste', keys: '`-` ou `1.` puis `Espace`', also: 'puces numéros' },
-      { label: 'Post-it suivant, à la fin du texte', keys: '`Tab`', also: 'note' },
-      { label: 'Carte mentale : sous-idée', keys: '`Tab`', also: 'branche enfant' },
-      { label: 'Carte mentale : idée au même niveau', keys: '`Entrée`', also: 'branche' },
-      { label: 'Terminer', keys: '`Échap` ou `Mod` + `Entrée`', also: 'valider finir' },
+    { id: 'write', title: 'Écrire', shortcuts: listed([
+      can.edit && { label: 'Écrire dans l’objet sélectionné', keys: 'La première lettre, ou `Entrée`', also: 'modifier texte' },
+      add && { label: 'Gras, italique, souligné', keys: '`Mod` + `B`, `I` ou `U`', also: 'mise en forme' },
+      add && { label: 'Commencer une liste', keys: '`-` ou `1.` puis `Espace`', also: 'puces numéros' },
+      add && { label: 'Post-it suivant, à la fin du texte', keys: '`Tab`', also: 'note' },
+      add && { label: 'Carte mentale : sous-idée', keys: '`Tab`', also: 'branche enfant' },
+      add && { label: 'Carte mentale : idée au même niveau', keys: '`Entrée`', also: 'branche' },
+      can.edit && { label: 'Terminer', keys: '`Échap` ou `Mod` + `Entrée`', also: 'valider finir' },
     ]) },
     { id: 'select', title: 'Sélectionner', shortcuts: listed([
       { label: 'Tout, sauf ce qui est verrouillé', keys: '`Mod` + `A`', also: 'sélectionner tous' },

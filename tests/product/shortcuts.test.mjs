@@ -47,9 +47,11 @@ test('a reader sees no command that changes the board', () => {
 
 test('a private round keeps the notes and drops what waits for its end', () => {
   const list = labels(shortcutSections({ ...everything, notesOnly: true, style: false, clearNotes: false, lock: false, animatorLock: false }, [...viewTools, sticky]));
-  for (const label of ['Post-it carré', 'Post-it à l’endroit voulu', 'Dupliquer', 'Copier, couper, coller', 'Grouper', 'Supprimer']) assert.ok(list.includes(label), label);
+  for (const label of ['Post-it carré', 'Post-it à l’endroit voulu', 'Écrire dans l’objet sélectionné', 'Dupliquer', 'Copier, couper, coller', 'Grouper', 'Supprimer']) {
+    assert.ok(list.includes(label), label);
+  }
   for (const label of ['Rectangle', 'Titre', 'Image de l’ordinateur', 'Tirer une copie', 'Copier le style', 'Verrouiller ou déverrouiller', 'Verrou d’animateur',
-    'Vider les post-it sélectionnés', 'Entrer dans une zone ou un groupe', 'Passer de la flèche au crayon, et retour']) assert.ok(!list.includes(label), label);
+    'Vider les post-it sélectionnés', 'Gras, italique, souligné', 'Commencer une liste', 'Post-it suivant, à la fin du texte', 'Entrer dans une zone ou un groupe', 'Passer de la flèche au crayon, et retour']) assert.ok(!list.includes(label), label);
 });
 
 test('what a workshop removed leaves the list with it', () => {

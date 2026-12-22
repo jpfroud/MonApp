@@ -260,6 +260,15 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
 
   return {
     isOpen: boardId => Boolean(active(boardId)),
+    /** Le vote ouvert porte sur l’un de ces objets, ou quelqu’un a déjà voté pour lui. */
+    concerns(boardId, ids) {
+      const row = active(boardId);
+      if (!row) return false;
+      const wanted = new Set(ids);
+      if (scopeOf(row).objectIds?.some(id => wanted.has(id))) return true;
+      return [members, visitors].some(({ all }) => all.all(boardId, row.id).some(({ value }) =>
+        String(JSON.parse(value)).split(' ').some(id => wanted.has(id))));
+    },
     read(boardId, userId, principal) {
       return transaction(() => memberState(boardId, userId, requireBoard(boardId, userId, undefined, principal).role), 'DEFERRED');
     },
