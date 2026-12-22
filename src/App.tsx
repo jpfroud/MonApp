@@ -134,7 +134,7 @@ import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, ta
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import { matchesObjectText, objectSearchColor, objectSearchInk, replaceObjectText, searchableObjectTypes, searchColorModes, textSearchPattern, type SearchColorMode, type TextSearchType } from './board-find';
 import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
-import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste } from './external-board-paste';
+import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste, type ExternalPasteMode } from './external-board-paste';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
@@ -194,6 +194,7 @@ import { canonicalFillColor, canvasInk, colorInput, creationInk, labelInkAppeara
 import { areaMemberLimit, areaUpdates, createArea, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { boardAreaScene } from './board-areas';
 import { AreaRemovalDialog } from './board-shell/AreaRemovalDialog';
+import PasteOptions from './board-shell/PasteOptions';
 import { areaLayoutPlan, type AreaLayoutPlan } from './area-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
@@ -243,7 +244,7 @@ type BoardContext = CanvasContextRequest & {
   invalidated?: boolean;
 } & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
-type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; anchor: Point; session: symbol; scope: string; frame?: BoardObject };
+type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; session: symbol; scope: string; frame?: BoardObject; error?: string };
 type CanvasModule = typeof import('./Canvas');
 function isBoardCanvasSurface(target: EventTarget | null) {
   return target instanceof HTMLCanvasElement && target.classList.contains('monapp-canvas__surface');
@@ -11110,7 +11111,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && !sync.pendingByObject.has(assigned) && sync.objects.get(assigned) === frame;
   }, [navigationFrame, sync]);
 
-  const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean, anchor?: Point) => {
+  const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean) => {
     const text = data.getData('text/plain');
     setExternalPaste(undefined);
     try {
@@ -11159,12 +11160,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           createObjects(note.objects);
           return true;
         }
-        const area = canvasArea.current?.getBoundingClientRect();
         setBoardContext(null);
         setToolPanel(null);
         setMenu(false);
-        setExternalPaste({ plan, point, anchor: anchor ?? { x: area ? area.left + area.width / 2 : 8,
-          y: area ? area.top + area.height / 2 : 8 }, session, scope, frame });
+        setExternalPaste({ plan, point, session, scope, frame });
         return true;
       }
       if (text.length > 8192) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
@@ -11228,7 +11227,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   useEffect(() => {
     function outsideClipboardContext(event: ClipboardEvent) {
-      return blocksCanvasShortcuts(event.target) || (desktopOutlineOpen && !isBoardCanvasSurface(event.target));
+      return blocksCanvasShortcuts(event.target) || (desktopOutlineOpen && !isBoardCanvasSurface(event.target))
+        || (event.target instanceof Element && !!event.target.closest('dialog[open]'));
     }
 
     function editingField(event: ClipboardEvent) {
@@ -14347,7 +14347,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
-  async function pasteBoardContext({ point, clientX, clientY }: CanvasContextRequest) {
+  async function pasteBoardContext({ point }: CanvasContextRequest) {
     const activeSession = contextWriteSession.current;
     const scope = sync.draftScope;
     if (!activeSession || !sync.writeAllowed) return;
@@ -14377,18 +14377,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return;
     }
     if (!stillCurrent()) return;
-    if (!pasteBoardContent(data, point, stillCurrent, { x: clientX, y: clientY })) setNotice('Le presse-papiers est vide.');
+    if (!pasteBoardContent(data, point, stillCurrent)) setNotice('Le presse-papiers est vide.');
   }
 
-  const closeExternalPaste = useCallback((restoreFocus: boolean) => {
-    setExternalPaste(undefined);
-    if (restoreFocus) focusBoardSurface();
-  }, [focusBoardSurface]);
-
-  function applyExternalPaste(draft: ExternalPasteDraft, mode: ExternalBoardPaste['modes'][number]) {
+  function applyExternalPaste(draft: ExternalPasteDraft, mode: ExternalPasteMode) {
     const stillCurrent = () => contextWriteSession.current === draft.session && sync.draftScope === draft.scope
       && sync.ready && sync.writeAllowed && !cursorChatPrivate.current && checkOrganizationProof.current()
       && isCurrentPasteFrame(draft.frame);
+    setExternalPaste(undefined);
     if (!stillCurrent()) {
       setNotice('Le tableau ou la zone a changé. Collez de nouveau après vérification.');
       return;
@@ -14407,10 +14403,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         },
         reject: message => { if (stillCurrent()) setNotice(message || 'Le collage n’a pas été confirmé.'); },
       })) return;
-      setNotice('Le tableau n’est pas prêt à recevoir ce collage. Réessayez après la synchronisation.');
+      setExternalPaste({ ...draft, error: 'Le tableau n’est pas prêt à recevoir ce collage. Réessayez après la synchronisation.' });
     } catch (error) {
-      setNotice(errorText(error));
-      if (stillCurrent()) setExternalPaste(draft);
+      setExternalPaste({ ...draft, error: errorText(error) });
     }
   }
 
@@ -16410,14 +16405,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
           label={boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
           actions={availableContextActions} close={closeBoardContext}/>}
-        {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <BoardContextMenu
-          x={externalPaste.anchor.x} y={externalPaste.anchor.y} label="Collage externe" preview={externalPaste.plan.preview}
-          actions={externalPaste.plan.modes.map(mode => ({
-            label: { table: 'Coller en grille', 'cell-notes': 'Un post-it par cellule', 'row-notes': 'Un post-it par ligne',
-              paragraphs: 'Paragraphes séparés', block: 'Un bloc de texte' }[mode.kind],
-            icon: <Icon name={mode.kind === 'table' ? 'boards' : mode.kind.endsWith('notes') ? 'note' : 'document'} size={16}/>,
-            run: () => applyExternalPaste(externalPaste, mode),
-          }))} close={closeExternalPaste}/>}
         {projectionVeiled && <div className="presentation__veil" aria-hidden="true">Projection en pause.</div>}
         {!loggingOut && workshopTimer && <LiveTimer timer={workshopTimer} open={facilitation?.tool === 'timer' && Boolean(facilitation.live)}
           toggle={anchor => setFacilitation(current => current?.live ? undefined : { tool: 'timer', anchor, live: true })}
@@ -17142,6 +17129,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}>{content}</Dialog>}/>}
     {dialog === 'area-removal' && <AreaRemovalDialog {...areaRemoval} onClose={() => { setDialog(null); focusBoardSurface(); }}
       onRemove={content => { setDialog(null); removeSelected(content); focusBoardSurface(); }}/>}
+    {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <PasteOptions plan={externalPaste.plan} error={externalPaste.error}
+      restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}
+      choose={mode => applyExternalPaste(externalPaste, mode)} close={() => setExternalPaste(undefined)}/>}
     {dialog === 'sticky-unlock-all' && unlockAllScope && <Dialog title="Déverrouiller tous les post-it" icon="unlock"
       dismissible={!unlockAllBusy} onClose={() => setDialog(null)}>
       {unlockAllPreview && <div className="stack-form">

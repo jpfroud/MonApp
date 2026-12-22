@@ -1,17 +1,23 @@
 import type { BoardObject, Point } from './model';
 import { stickyBatchLimits, stickyBatchPlacement, stickyCellBatchPlacement } from './sticky-batch.ts';
-import { stickyCellLayoutFromRows, type StickyCellLayout } from './sticky-cell-batch.ts';
+import { stickyCellLayoutFromRows, stickyCellLimits, type StickyCellIssue, type StickyCellLayout } from './sticky-cell-batch.ts';
 import { readDelimitedRows, serializeTableText, tableColumnLimit, tableRowLimit } from './table.ts';
 import { tableTextLimit } from '../server/table-text.mjs';
 
 type Frame = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
-type ExternalPasteOption = { kind: 'table'; text: string; rows: number; columns: number }
+type ExternalPasteTable = { kind: 'table'; text: string; rows: number; columns: number;
+  /** La même grille quand la première ligne collée n’est pas un en-tête ; absente si la ligne ajoutée ne tient plus. */
+  unheaded?: { text: string; rows: number } };
+export type ExternalPasteMode = ExternalPasteTable
   | { kind: 'cell-notes'; layout: StickyCellLayout }
   | { kind: 'row-notes'; texts: readonly string[] }
   | { kind: 'paragraphs'; texts: readonly string[] }
   | { kind: 'block'; text: string };
+export type ExternalPasteKind = ExternalPasteMode['kind'];
 
-export type ExternalBoardPaste = { modes: ExternalPasteOption[]; preview: string };
+/** Un format que ce texte dépasse reste annoncé avec sa raison, pour que le choix garde la même forme à chaque collage. */
+type ExternalPasteRefusal = { kind: ExternalPasteKind; reason: string };
+export type ExternalBoardPaste = { modes: ExternalPasteMode[]; refused: ExternalPasteRefusal[]; preview: string };
 
 const lineBreak = /\r\n|[\r\n\u2028\u2029]/u;
 const maxCaption = 120;
@@ -78,15 +84,37 @@ export function readSpreadsheetPaste(raw: string, html: string) {
   return { kind: 'cell', text } as const;
 }
 
-function prepareTable(rows: string[][], columns: number): ExternalPasteOption | undefined {
-  if (!columns || columns > tableColumnLimit || !rows.length || rows.length > tableRowLimit) return;
-  const rectangular = rows.map(row => [...row, ...Array<string>(columns - row.length).fill('')]);
+const count = (value: number) => value.toLocaleString('fr-FR');
+const refusals = {
+  quotes: 'Guillemets mal placés dans le texte',
+  noteLength: `${count(stickyBatchLimits.noteLength)} caractères au plus par post-it`,
+  notes: `${count(stickyBatchLimits.notes)} post-it au plus`,
+} as const;
+
+function tableText(rows: string[][]) {
   try {
-    return { kind: 'table', text: serializeTableText(rectangular), rows: rows.length, columns };
+    return serializeTableText(rows);
   } catch {
     // The existing grid codec is authoritative for cell and serialized-length limits.
     return;
   }
+}
+
+function prepareTable(rows: string[][], columns: number): ExternalPasteTable | ExternalPasteRefusal {
+  if (columns > tableColumnLimit || rows.length > tableRowLimit) {
+    return { kind: 'table', reason: `${tableRowLimit} lignes et ${tableColumnLimit} colonnes au plus` };
+  }
+  const rectangular = rows.map(row => [...row, ...Array<string>(columns - row.length).fill('')]);
+  const text = tableText(rectangular);
+  if (!text) return { kind: 'table', reason: 'Texte trop long pour un tableau' };
+  const unheaded = tableText([Array.from({ length: columns }, (_, index) => `Colonne ${index + 1}`), ...rectangular]);
+  return { kind: 'table', text, rows: rows.length, columns, ...(unheaded && { unheaded: { text: unheaded, rows: rows.length + 1 } }) };
+}
+
+function cellRefusal(issue: StickyCellIssue | null) {
+  if (issue?.kind === 'too-many-notes') return refusals.notes;
+  if (issue?.kind === 'note-too-long') return refusals.noteLength;
+  return `${stickyCellLimits.rows} lignes et ${stickyCellLimits.columns} colonnes au plus`;
 }
 
 export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'range' }): ExternalBoardPaste | undefined {
@@ -100,34 +128,42 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
   const populated = rows?.filter(row => row.some(cell => cell.trim())) ?? [];
   if (!tabular && populated.length < 2) return;
 
-  const modes: ExternalPasteOption[] = [];
+  const modes: ExternalPasteMode[] = [];
+  const refused: ExternalPasteRefusal[] = [];
+  const offer = (mode: ExternalPasteMode | ExternalPasteRefusal) => 'reason' in mode ? refused.push(mode) : modes.push(mode);
   if (rows && populated.length) {
     const columns = rows.reduce((width, row) => Math.max(width, row.length), 0);
-    const table = prepareTable(rows, columns);
-    if (table) modes.push(table);
-    if (tabular) {
-      const { layout } = stickyCellLayoutFromRows(rows);
-      if (layout?.cells.length) modes.push({ kind: 'cell-notes', layout });
+    offer(prepareTable(rows, columns));
+    if (columns > 1) {
+      const { layout, issue } = stickyCellLayoutFromRows(rows);
+      offer(layout ? { kind: 'cell-notes', layout } : { kind: 'cell-notes', reason: cellRefusal(issue) });
     }
-    if (populated.length <= stickyBatchLimits.notes) {
-      const lines = populated.map(row => tabular ? row.join('\t') : row[0].trim());
-      if (lines.every(line => line.length <= stickyBatchLimits.noteLength)) modes.push({ kind: 'row-notes', texts: lines });
-      if (lines.every(line => line.length <= tableTextLimit)) modes.push({ kind: 'paragraphs', texts: lines });
-    }
+    const lines = populated.map(row => tabular ? row.join('\t') : row[0].trim());
+    const longest = lines.reduce((length, line) => Math.max(length, line.length), 0);
+    offer(lines.length > stickyBatchLimits.notes ? { kind: 'row-notes', reason: refusals.notes }
+      : longest > stickyBatchLimits.noteLength ? { kind: 'row-notes', reason: refusals.noteLength } : { kind: 'row-notes', texts: lines });
+    offer(lines.length > stickyBatchLimits.notes ? { kind: 'paragraphs', reason: `${count(stickyBatchLimits.notes)} paragraphes au plus` }
+      : longest > tableTextLimit ? { kind: 'paragraphs', reason: `${count(tableTextLimit)} caractères au plus par paragraphe` }
+        : { kind: 'paragraphs', texts: lines });
+  } else {
+    const reason = rows ? 'Aucune cellule remplie' : refusals.quotes;
+    for (const kind of ['table', 'cell-notes', 'row-notes', 'paragraphs'] as const) offer({ kind, reason });
   }
-  if (text.length <= tableTextLimit) modes.push({ kind: 'block', text });
+  // Le retour à la ligne qui termine une copie n’ajoute pas de ligne vide au bloc.
+  const block = text.replace(/[\r\n\u2028\u2029]+$/u, '');
+  offer(block.length > tableTextLimit ? { kind: 'block', reason: `${count(tableTextLimit)} caractères au plus` } : { kind: 'block', text: block });
   if (!modes.length) throw new Error('Le contenu ne tient dans aucun format de collage. Choisissez une plage plus petite.');
-  const sample = text.trim().replace(/\s+/gu, ' ');
+  const sample = text.trim().split(lineBreak).map(line => line.trim().replace(/\s+/gu, ' ')).filter(Boolean).join(' · ');
   const letters = Array.from(sample);
   const preview = letters.length > maxCaption ? `${letters.slice(0, maxCaption).join('')}…` : sample;
-  return { modes, preview };
+  return { modes, refused, preview };
 }
 
 function paragraphHeight(text: string) {
   return Math.max(64, text.split(lineBreak).reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 24)), 0) * 32 + 20);
 }
 
-export function placeExternalBoardPaste(mode: ExternalPasteOption, center: Point, color: string, frame?: Frame) {
+export function placeExternalBoardPaste(mode: ExternalPasteMode, center: Point, color: string, frame?: Frame) {
   if (mode.kind === 'cell-notes') return stickyCellBatchPlacement(mode.layout, center, color, frame);
   if (mode.kind === 'row-notes') return stickyBatchPlacement(mode.texts, center, color, frame);
 

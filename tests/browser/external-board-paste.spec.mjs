@@ -4,7 +4,8 @@ import { parseTableText } from '../../server/table-text.mjs';
 import { chooseContextCommand, createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
 
 const sample = 'Sujet\tOrdre\nNouvelle idée\t=1+2';
-const menuOf = page => page.getByRole('menu', { name: 'Collage externe', exact: true });
+const windowOf = page => page.getByRole('dialog', { name: 'Options de collage', exact: true });
+const format = (page, name) => windowOf(page).getByRole('button', { name, exact: true });
 const canvasOf = page => page.getByTestId('board-canvas');
 
 const excelHtml = '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><body>'
@@ -61,18 +62,18 @@ test('external paste previews text, applies one selected native format, and undo
     await canvas.focus();
     const baseline = await snapshot(reader, id);
     expect(await paste(canvas, sample, { html: '<a href="https://example.test/absent">Non projeté</a>' })).toBe(true);
-    const menu = menuOf(page);
-    await expect(menu).toBeVisible();
-    await expect(menu).toContainText('Nouvelle idée');
+    const chooser = windowOf(page);
+    await expect(chooser).toBeVisible();
+    await expect(chooser).toContainText('Nouvelle idée');
     await expect(page.getByText('Non projeté', { exact: true })).toHaveCount(0);
     expect((await snapshot(reader, id)).revision).toBe(baseline.revision);
-    await menu.getByRole('menuitem', { name: 'Coller en grille', exact: true }).press('Escape');
-    await expect(menu).toHaveCount(0);
+    await format(page, 'Coller en tableau').press('Escape');
+    await expect(chooser).toHaveCount(0);
     await expect(canvas).toBeFocused();
     expect((await snapshot(reader, id)).revision).toBe(baseline.revision);
 
     expect(await paste(canvas, sample)).toBe(true);
-    await menu.getByRole('menuitem', { name: 'Un post-it par cellule', exact: true }).click();
+    await format(page, 'Un post-it par cellule').click();
     await expect.poll(async () => (await snapshot(reader, id)).objects.map(({ type, text }) => [type, text])).toEqual(
       [['sticky', 'Sujet'], ['sticky', 'Ordre'], ['sticky', 'Nouvelle idée'], ['sticky', '=1+2']],
     );
@@ -81,14 +82,14 @@ test('external paste previews text, applies one selected native format, and undo
     await expect.poll(async () => (await snapshot(reader, id)).objects).toEqual([]);
 
     expect(await paste(canvas, sample)).toBe(true);
-    await menu.getByRole('menuitem', { name: 'Coller en grille', exact: true }).click();
+    await format(page, 'Coller en tableau').click();
     await expect.poll(async () => (await snapshot(reader, id)).objects.map(object => object.type)).toEqual(['table']);
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     expect(parseTableText((await snapshot(reader, id)).objects[0].text)).toEqual([['Sujet', 'Ordre'], ['Nouvelle idée', '=1+2']]);
     expect(await paste(canvasOf(reader), sample)).toBe(false);
     expect(await paste(canvasOf(reader), 'Interdit', { html: excelHtml })).toBe(false);
-    await expect(menuOf(reader)).toHaveCount(0);
+    await expect(windowOf(reader)).toHaveCount(0);
 
     expect(await paste(canvas, sample, { image: true })).toBe(true);
     await expect.poll(async () => (await snapshot(reader, id)).objects.map(object => object.type)).toEqual(['table', 'image']);
@@ -100,8 +101,72 @@ test('external paste previews text, applies one selected native format, and undo
     await expect(search).toBeFocused();
     expect(await paste(search, sample)).toBe(false);
     expect(await paste(search, 'Recherche', { html: excelHtml })).toBe(false);
-    await expect(menu).toHaveCount(0);
+    await expect(chooser).toHaveCount(0);
   } finally { await context.close(); }
+});
+
+test('the paste window drives by keyboard, keeps the board shortcuts out and closes without writing', async ({ page }) => {
+  await registerByApi(page, 'Jules Fenêtre');
+  const { id, canvas } = await openEmptyBoard(page, 'Options de collage');
+  const initial = await snapshot(page, id);
+  const lines = 'Coucou, voici un texte\nQui est sur plusieurs lignes\nEt de 3';
+  const chooser = windowOf(page);
+  await canvas.focus();
+  expect(await paste(canvas, lines)).toBe(true);
+  await expect(format(page, 'Coller en tableau')).toBeFocused();
+  await expect(chooser.getByRole('listitem')).toHaveCount(4);
+  await page.keyboard.press('ArrowRight');
+  await expect(format(page, 'Coller en post-it')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(format(page, 'Coller en un paragraphe')).toBeFocused();
+  // Un second collage et les raccourcis du tableau restent sans effet derrière la fenêtre.
+  expect(await paste(format(page, 'Coller en un paragraphe'), 'Derrière la fenêtre')).toBe(false);
+  await page.keyboard.press('n');
+  await expect(chooser).toBeVisible();
+  await chooser.getByRole('button', { name: 'Fermer', exact: true }).click();
+  await expect(chooser).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+
+  expect(await paste(canvas, lines)).toBe(true);
+  await page.mouse.click(12, 12);
+  await expect(chooser).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+  expect((await snapshot(page, id)).revision).toBe(initial.revision);
+
+  expect(await paste(canvas, lines)).toBe(true);
+  await format(page, 'Coller en tableau').press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await snapshot(page, id)).objects.map(note => note.text)).toEqual(lines.split('\n'));
+  await expect(canvas).toBeFocused();
+  await canvas.press('ControlOrMeta+z');
+  await expect.poll(async () => (await snapshot(page, id)).objects).toEqual([]);
+});
+
+test('the table card can keep the first row as data and a format that does not fit says why', async ({ page }) => {
+  await registerByApi(page, 'Jules En-têtes');
+  const { id, canvas } = await openEmptyBoard(page, 'En-têtes du collage');
+  await canvas.focus();
+  expect(await paste(canvas, sample)).toBe(true);
+  const headers = windowOf(page).getByRole('switch', { name: 'Première ligne comme en-têtes', exact: true });
+  await expect(headers).toBeChecked();
+  await headers.click();
+  await expect(headers).not.toBeChecked();
+  await expect(windowOf(page)).toBeVisible();
+  await format(page, 'Coller en tableau').click();
+  await expect.poll(async () => (await snapshot(page, id)).objects.map(object => parseTableText(object.text)))
+    .toEqual([[['Colonne 1', 'Colonne 2'], ['Sujet', 'Ordre'], ['Nouvelle idée', '=1+2']]]);
+
+  expect(await paste(canvas, Array.from({ length: 24 }, (_, index) => `Ligne ${index + 1}`).join('\n'))).toBe(true);
+  await expect(headers).toBeChecked();
+  await expect(headers).toBeDisabled();
+  await page.keyboard.press('Escape');
+  expect(await paste(canvas, Array.from({ length: 50 }, (_, index) => `Idée ${index + 1}`).join('\n'))).toBe(true);
+  await expect(format(page, 'Coller en tableau')).toBeDisabled();
+  await expect(windowOf(page)).toContainText('24 lignes et 10 colonnes au plus');
+  await expect(format(page, 'Coller en post-it')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await snapshot(page, id)).objects.filter(object => object.type === 'sticky')).toHaveLength(50);
 });
 
 test('contextual external paste stays within a small viewport and disappears when edit access is removed', async ({ page, browser, baseURL }) => {
@@ -122,12 +187,12 @@ test('contextual external paste stays within a small viewport and disappears whe
     }, sample);
     await canvas.click({ button: 'right', position: { x: 330, y: 440 } });
     await chooseContextCommand(editor.getByRole('menu', { name: 'Actions du tableau', exact: true }), 'Coller ici');
-    const chooser = menuOf(editor);
+    const chooser = windowOf(editor);
     await expect(chooser).toBeVisible();
     const bounds = await chooser.boundingBox();
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(680);
-    await expect(chooser.getByRole('menuitem', { name: 'Coller en grille', exact: true })).toBeFocused();
+    await expect(format(editor, 'Coller en tableau')).toBeFocused();
 
     await grantByApi(page, id, email, 'viewer');
     await expect(chooser).toHaveCount(0);
@@ -150,7 +215,7 @@ test('one Excel cell pastes as a sticky with the literal plain text and undoes i
   const [note] = (await snapshot(page, id)).objects;
   expect(note.x + note.w / 2).toBeCloseTo(0);
   expect(note.y + note.h / 2).toBeCloseTo(0);
-  await expect(menuOf(page)).toHaveCount(0);
+  await expect(windowOf(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
   await expect.poll(async () => (await snapshot(page, id)).objects).toEqual([]);
 
@@ -159,9 +224,9 @@ test('one Excel cell pastes as a sticky with the literal plain text and undoes i
     .toEqual([['sticky', 'Avec aperçu']]);
   const range = excelHtml.replace('</td>', '</td><td>Autre</td>');
   expect(await paste(canvas, 'A\tB', { html: range, image: true })).toBe(true);
-  await expect(menuOf(page)).toBeVisible();
+  await expect(windowOf(page)).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(menuOf(page)).toHaveCount(0);
+  await expect(windowOf(page)).toHaveCount(0);
   expect(await paste(canvas, 'Une ligne', { html: '<table><tr><td>Simple</td></tr></table>' })).toBe(true);
   await expect.poll(async () => (await snapshot(page, id)).objects.map(object => object.type)).toEqual(['sticky', 'text']);
   expect(await paste(canvas, 'x'.repeat(8193), { html: excelHtml })).toBe(true);
@@ -178,17 +243,17 @@ test('a sparse or merged Excel range always requires confirmation and is blocked
   const initial = await snapshot(page, id);
   for (const [html, text] of [[sparse, 'A\r\n\r\n'], [merged, 'A']]) {
     expect(await paste(canvas, text, { html, image: true })).toBe(true);
-    await expect(menuOf(page)).toBeVisible();
+    await expect(windowOf(page)).toBeVisible();
     expect((await snapshot(page, id)).revision).toBe(initial.revision);
     await page.keyboard.press('Escape');
-    await expect(menuOf(page)).toHaveCount(0);
+    await expect(windowOf(page)).toHaveCount(0);
   }
   await openFacilitation(page, 'Mode privé');
   await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Tout révéler', exact: true })).toBeVisible();
   expect(await paste(canvas, 'A', { html: merged })).toBe(true);
   await expect(page.getByText('Terminez la réflexion privée avant de coller des données dans le tableau.', { exact: true })).toBeVisible();
-  await expect(menuOf(page)).toHaveCount(0);
+  await expect(windowOf(page)).toHaveCount(0);
   expect((await snapshot(page, id)).objects).toEqual([]);
 });
 
@@ -198,10 +263,10 @@ test('a vertical Excel range keeps quoted lines in one note or one grid cell', a
   const html = excelHtml.replace('</tr>', '</tr><tr><td>B<br>C</td></tr>');
   const input = 'A\r\n"B\r\nC"\r\n';
   expect(await paste(canvas, input, { html })).toBe(true);
-  await menuOf(page).getByRole('menuitem', { name: 'Un post-it par ligne', exact: true }).click();
+  await format(page, 'Coller en post-it').click();
   await expect.poll(async () => (await snapshot(page, id)).objects.map(note => note.text)).toEqual(['A', 'B\r\nC']);
   expect(await paste(canvas, input, { html })).toBe(true);
-  await menuOf(page).getByRole('menuitem', { name: 'Coller en grille', exact: true }).click();
+  await format(page, 'Coller en tableau').click();
   await expect.poll(async () => (await snapshot(page, id)).objects.map(object => object.type)).toEqual(['sticky', 'sticky', 'table']);
   expect(parseTableText((await snapshot(page, id)).objects[2].text)).toEqual([['A'], ['B\r\nC']]);
 });
@@ -256,7 +321,7 @@ test('Excel paste waits for the assigned workshop frame before creating notes or
     await expect.poll(notes).toEqual([['Cellule', frames[0].id]]);
     const sparse = excelHtml.replace('</tr>', '</tr><tr><td></td></tr>');
     expect(await paste(canvas, 'Plage\r\n\r\n', { html: sparse })).toBe(true);
-    await menuOf(editor).getByRole('menuitem', { name: 'Un post-it par ligne', exact: true }).click();
+    await format(editor, 'Coller en post-it').click();
     await expect.poll(notes).toEqual([['Cellule', frames[0].id], ['Plage', frames[0].id]]);
   } finally { await context.close(); }
 });
