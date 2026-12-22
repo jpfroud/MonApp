@@ -183,13 +183,22 @@ export function useFirstSteps({ account, opening, board, request, ready, settled
 
   useEffect(() => {
     if (!shown || !idle) return;
+    // Noté avant que le tableau ne traite la touche : l’Échap qui vide une sélection ne ferme pas aussi le guide.
+    let expected: Event | undefined;
+    const arrive = (event: KeyboardEvent) => { expected = event.key === 'Escape' ? event : undefined; };
     const leave = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || isTextEntry(event.target)
+      // Le tableau retient toujours Échap, même quand il n’avait rien à refermer.
+      const handled = event.defaultPrevented && !(event.target instanceof HTMLCanvasElement);
+      if (event !== expected || handled || event.isComposing || isTextEntry(event.target)
         || (event.target instanceof Element && event.target.closest('dialog, [role="dialog"], [role="menu"]'))) return;
       close();
     };
+    window.addEventListener('keydown', arrive, { capture: true });
     window.addEventListener('keydown', leave);
-    return () => window.removeEventListener('keydown', leave);
+    return () => {
+      window.removeEventListener('keydown', arrive, { capture: true });
+      window.removeEventListener('keydown', leave);
+    };
   }, [close, idle, shown]);
 
   const go = useCallback((to: StepId) => setGuide(current => current && { ...current, step: to, praised: false }), []);

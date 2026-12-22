@@ -116,7 +116,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 350, height: 640 
     expect(rectangles.every(box => box.x >= closeToEdge.x && box.x + box.width <= viewport.width)).toBe(true);
 
     await overflow.press('Enter');
-    await expect(menu.getByRole('menuitem', { name: compact ? 'Animer' : 'Raccourcis clavier', exact: true })).toBeFocused();
+    await expect(menu.getByRole('menuitem', { name: compact ? 'Animer' : 'Guide de démarrage', exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await expect(overflow).toBeFocused();
