@@ -108,6 +108,8 @@ import ObjectDestination, { ObjectDestinationLink } from './ObjectDestination';
 import { normalizeObjectLink } from '../server/object-link.mjs';
 import PrototypeLinkControl, { prototypeLinkDefinition, type PrototypeLinkDefinition, type PrototypeLinkSource } from './PrototypeLinkControl';
 import Presentation from './Presentation';
+import Celebration from './Celebration';
+import { stepLabel } from './outline/step-label';
 import PresenterNotes, { type PresenterNoteDrafts } from './PresenterNotes';
 import type { RoomChatDraft } from './RoomChatPanel';
 import type { DocumentSuggestionTransport } from './DocumentSuggestions';
@@ -206,7 +208,7 @@ import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource, is
 import { createMindMapBranch, createMindMapRoot, isMindMapNode, mindMapAncestors, mindMapDescendantCount, projectMindMapView, type MindMapNode, type MindMapRelation } from './mind-map';
 import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
 import PresentationOutline, { type PresentationOutlineState } from './PresentationOutline';
-import { outlineSources } from './outline-branches';
+import { outlineSources, type OutlineRow } from './outline-branches';
 import { coveredView, underCover, withoutCovered, type OutlineCover } from './outline/covers';
 import OutlineCovers from './outline/OutlineCovers';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
@@ -4011,6 +4013,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const openedComment = useRef<CommentLink>(null);
   const propertyHeading = useRef<HTMLHeadingElement>(null);
   const previousPanel = useRef<Panel | null>(null);
+  const [presentedId, setPresentedId] = useState('');
+  const presentedPlan = useRef<OutlineRow[] | undefined>(undefined);
   const frameCamera = useRef(0);
   const lastPresence = useRef(0);
   const presenceTimer = useRef(0);
@@ -4393,11 +4397,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const remoteOutline = sharedCanvas && sync.presentationOutlineFocus && sharedPresentation?.canControl === true
     && !sharedPresentation.veiled && !presentationOffer && canEdit && canReplicateContent && sync.writeAllowed && !!sync.draftScope;
   const outlineAvailable = contentReady && status === 'live' && sync.presentationOutline && !accessLost && !loggingOut && !renewingSession
-    && !privateRoundActive && !breakoutSession && !navigationFrame && (remoteOutline || (!presentationOpen && !sharedMode));
+    && !privateRoundActive && !breakoutSession && !navigationFrame && (remoteOutline || !sharedMode);
+  // Présenter pour soi suit le plan : il reste lu, et ouvrable, pendant toute la présentation.
+  const planPresentation = outlineAvailable && presentationOpen && !sharedMode;
   const desktopOutlineOpen = panel === 'presentation-outline' && !compactBoard && !canvasOnly && outlineAvailable && !remoteOutline;
   const dialogOutlineRequested = dialog === 'presentation-outline';
   const dialogOutlineOpen = dialogOutlineRequested && outlineAvailable && (compactBoard || remoteOutline);
-  const outlineOpen = desktopOutlineOpen || dialogOutlineOpen;
+  const outlineOpen = desktopOutlineOpen || dialogOutlineOpen || planPresentation;
   const outlineParagraphs = sync.presentationOutlineParagraphs && (!remoteOutline || sync.presentationOutlineParagraphFocus);
   const outlineFrames = outlineParagraphs && sync.presentationOutlineFrames && (!remoteOutline || sync.presentationOutlineFrameFocus);
   const activeOutlineScope = outlineAvailable
@@ -7269,26 +7275,39 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       handlePresence(null);
     }
     canvasMode.current = inCanvas;
+    setPresentedId('');
     joinedSharedPresentation.current = sessionId;
     setSharedMode(sessionId);
     diagramPresentation.current.local = true;
     setPresenting(true);
   }, [handlePresence, panel, resumeNavigation]);
 
+  /** Suit le plan s’il a des étapes, sinon l’ordre des zones. Rend faux quand il n’y a rien à présenter. */
   async function startPresentation() {
     if (navigationFrame) {
       setNotice('Quittez votre groupe pour présenter d’autres zones.');
-      return;
+      return true;
     }
-    if (!hasFrames) return;
     try {
+      if (activeOutlineScope && !remoteOutline) {
+        const { outline } = await readPresentationOutline(AbortSignal.timeout(5000));
+        if (outlineScope.current !== activeOutlineScope) return true;
+        if (outlineSources(outline, undefined, outlineFrames, presentationOutlineSource).size) {
+          loadedOutlineScope.current = activeOutlineScope;
+          setPresentationOutline(outline);
+          enterPresentation(null);
+          return true;
+        }
+      }
+      if (!hasFrames) return false;
       const current = status === 'live' ? await refreshSequence(AbortSignal.timeout(5000)) : presentationSequence;
       if (!orderedPresentationFrames(presentationFrames, current).length) {
         setNotice('Incluez au moins une zone dans la présentation.');
-        return;
+        return true;
       }
-    } catch (error) { setNotice(errorText(error)); return; }
+    } catch (error) { setNotice(errorText(error)); return true; }
     enterPresentation(null);
+    return true;
   }
 
   function sendSharedPresentation(action: { type: 'shared-presentation-start' }
@@ -7350,6 +7369,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   const outlineRows = outlineOpen
     ? outlineSources(scopedOutline, outlineGenerations.current, outlineFrames && !remoteOutline, presentationOutlineSource) : undefined;
+  // Une coupure de connexion ne change pas ce qui est présenté : les dernières étapes connues restent.
+  if (!presentationOpen || sharedMode) presentedPlan.current = undefined;
+  else if (scopedOutline && outlineRows) presentedPlan.current = outlineRows.size ? [...outlineRows.values()] : undefined;
+  const planSteps = presentedPlan.current?.flatMap(step => {
+    const note = sync.objects.get(step.id);
+    return note ? [{ ...step, note }] : [];
+  });
+  const planTitles = planSteps && new Map(planSteps.map(step => [step.id, stepLabel(step, coveredIds.has(step.id))]));
 
   function presentationOutlineSource(id: string, parentId?: string) {
     const note = sync.objects.get(id);
@@ -7441,7 +7468,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     presentationOutlineOriginIsNav.current = Boolean(origin && origin === presentationOutlineNavTrigger.current);
     presentationOutlineOrigin.current = origin ?? (remoteOutline ? outlineTrigger.current : boardOptionsButton.current);
-    setPresentationOutline(undefined);
+    // Pendant une présentation, le plan est déjà lu et tenu à jour : l’ouvrir ne le relit pas.
+    if (!planPresentation) setPresentationOutline(undefined);
     setOutlineError('');
     setOutlineOrderStatus('');
     setMenu(false);
@@ -7616,6 +7644,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function focusPresentationOutlineSource(id: string, generation: number) {
     const note = outlineRows?.get(id)?.note;
     if (!note || outlineRows?.get(id)?.generation !== generation) return;
+    if (planPresentation) {
+      setPresentedId(id);
+      if (!desktopOutlineOpen) setDialog(null);
+      return;
+    }
     if (remoteOutline && sharedPresentation) {
       if (!replication.current.allowed || !checkOrganizationProof.current() || sync.pendingByObject.has(id)) return;
       const type = note.type === 'frame' ? 'shared-presentation-outline-frame-focus'
@@ -7654,7 +7687,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const focusPresentationFrame = useCallback((frame: BoardObject) => {
     window.cancelAnimationFrame(frameCamera.current);
     frameCamera.current = window.requestAnimationFrame(() => {
-      setCameraCommand(current => ({ action: 'focus', bounds: { x: frame.x, y: frame.y, w: frame.w, h: frame.h }, token: (current?.token ?? 0) + 1 }));
+      setCameraCommand(current => ({ action: 'focus', bounds: rotatedShapeBounds(frame), token: (current?.token ?? 0) + 1 }));
     });
   }, []);
 
@@ -7669,7 +7702,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setSharedMode(null);
     if (!fromCanvas) {
       setTool(current => current === 'laser' ? 'select' : current);
-      setPanel(previousPanel.current);
+      setPanel(current => current === 'presentation-outline' ? current : previousPanel.current);
     }
     frameCamera.current = window.requestAnimationFrame(() => {
       if (fromCanvas) canvasArea.current?.querySelector<HTMLCanvasElement>('[data-testid="board-canvas"]')?.focus({ preventScroll: true });
@@ -15787,11 +15820,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const confirmCopy = unconfirmedCopy && unconfirmedCopy.input.draftScope === sync.draftScope
     && !dialog && canReplicateSelection && !privateRoundActive ? unconfirmedCopy : undefined;
   const presentationOutlineContent = outlineOpen && <PresentationOutline key={activeOutlineScope}
-    panel={desktopOutlineOpen ? { currentId: selected?.id, closeButton: presentationOutlineClose } : undefined}
+    panel={desktopOutlineOpen ? { currentId: planPresentation ? presentedId : selected?.id, closeButton: presentationOutlineClose } : undefined}
     areaObjects={outlineFrames ? mindMapView.objects.filter(object => object.frameParentId && object.opacity !== 0 && !linkedCopyIds.has(object.id)
       && (!declaredCanvasBounds || showOutsideCanvas || canvasBoundsContainTarget(declaredCanvasBounds, rotatedShapeBounds(object)))) : undefined}
     rows={outlineRows ? Array.from(outlineRows.values()) : []} loading={!scopedOutline && !outlineError}
-    busy={outlineBusy} canEdit={canEditOutline} present={remoteOutline}
+    busy={outlineBusy} canEdit={canEditOutline} present={remoteOutline || planPresentation}
     presentVeiled={remoteOutline && sync.presentationOutlineFrameVeil && sharedPresentation?.frameIds ? {
       frameIds: sharedPresentation.frameIds, open: presentOutlineFrameUnderVeil,
     } : undefined}
@@ -15804,7 +15837,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     titleAccess={canEditOutline && scopedOutline?.titlesSupported ? { outlineVersion: scopedOutline.version,
       read: readOutlineTitle, save: saveOutlineTitle } : undefined}
     covers={outlineCovers && { hidden: coveredIds, toggle: board.role === 'owner' && canEditOutline ? coverOutlineStep : undefined }}
-    onPresent={!remoteOutline && !presentationOpen ? () => presentBoard() : undefined}
+    onPresent={!remoteOutline && !presentationOpen ? () => void presentBoard() : undefined}
     error={outlineError || undefined} onOpen={focusPresentationOutlineSource} onRemove={id => changePresentationOutline('remove', id)}
     onRetry={() => setOutlineRefresh(value => value + 1)}/>;
 
@@ -15812,6 +15845,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && !activeDiagram.current && status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
   const canGather = canEdit && status === 'live';
   const boardOwner = board.role === 'owner';
+  const presentationBar = presenting && Boolean(!sharedMode || activeShared);
+  const liveTimer = (idle?: ReactNode) => loggingOut || !workshopTimer ? idle : <LiveTimer timer={workshopTimer} idle={idle}
+    open={facilitation?.tool === 'timer' && Boolean(facilitation.live)}
+    toggle={anchor => setFacilitation(current => current?.live ? undefined : { tool: 'timer', anchor, live: true })}
+    onHide={() => setFacilitation(current => current?.live ? undefined : current)}/>;
   const canRejoinPresentation = !sharedMode && sharedPresentation && dismissedPresentation === sharedPresentation.id;
   const unreadLabel = inbox.unread ? ` (${inbox.unread} ${inbox.unread === 1 ? 'notification non lue' : 'notifications non lues'})` : '';
 
@@ -15826,13 +15864,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }
 
-  /** Sans zone à présenter, « Présenter » mène au plan, qui explique comment en préparer. */
-  function presentBoard(trigger?: HTMLButtonElement) {
-    if (presentationFrames.length) void startPresentation();
-    else {
-      if (!desktopOutlineOpen) openPresentationOutline(trigger);
-      setNotice('Ajoutez une zone au tableau pour pouvoir la présenter.');
-    }
+  /** Sans étape ni zone, « Présenter » mène au plan, qui explique comment en préparer. */
+  async function presentBoard(trigger?: HTMLButtonElement) {
+    if (await startPresentation()) return;
+    if (!desktopOutlineOpen) openPresentationOutline(trigger);
+    setNotice('Ajoutez une étape au plan, ou une zone au tableau, pour pouvoir présenter.');
   }
 
   function openWorkshop(section: WorkshopSection) {
@@ -15974,7 +16010,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               setSequenceRefresh(value => value + 1);
               setDialog('presentation-sequence');
             } },
-            presentationFrames.length > 0 && { label: 'Présenter les zones', run: () => void startPresentation() },
+            { label: 'Présenter', run: () => void presentBoard() },
             hasFrames && { label: 'Prévisualiser le prototype', opensDialog: true, run: () => {
               setPrototypeStart(selected?.type === 'frame' ? selected.id : selected?.frameParentId ?? undefined);
               setDialog('prototype');
@@ -16050,7 +16086,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return [
       { label: 'Animer', icon: <Star size={16}/>, submenu: facilitateActions(trigger) },
       ...(outlineAvailable && !remoteOutline ? [{ label: 'Plan de présentation', icon: <ListOrdered size={16}/>, run: () => openPresentationOutline(trigger) }] : []),
-      ...(!sharedMode && !navigationFrame ? [{ label: 'Présenter', icon: <PresentationIcon size={16}/>, run: () => presentBoard(trigger) }] : []),
+      ...(!sharedMode && !navigationFrame ? [{ label: 'Présenter', icon: <PresentationIcon size={16}/>, run: () => void presentBoard(trigger) }] : []),
       { label: 'Commentaires', icon: <MessageCircle size={16}/>, run: () => setPanel('comments') },
       { label: 'Personnes', icon: <UsersRound size={16}/>, run: () => openParticipants(trigger) },
       { label: 'Aide', icon: <CircleQuestionMark size={16}/>, submenu: helpActions(trigger) },
@@ -16226,7 +16262,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           <BarButton ref={presentationOutlineNavTrigger} label="Plan de présentation" icon={<ListOrdered size={20} aria-hidden="true"/>} active={desktopOutlineOpen}
             disabled={!outlineAvailable || remoteOutline} onClick={event => desktopOutlineOpen ? closeDesktopOutline() : openPresentationOutline(event.currentTarget)}/>
           {!sharedMode && !navigationFrame && <BarButton id="present-board" ref={presentationButton} label="Présenter" icon={<PresentationIcon size={20} aria-hidden="true"/>}
-            onClick={event => presentBoard(event.currentTarget)}/>}
+            onClick={event => void presentBoard(event.currentTarget)}/>}
           <BarButton label="Commentaires" icon={<MessageCircle size={20} aria-hidden="true"/>} active={panel === 'comments'} onClick={() => togglePanel('comments')}/>
           <BarButton label="Personnes" icon={<UsersRound size={20} aria-hidden="true"/>} popup="dialog" onClick={event => openParticipants(event.currentTarget)}/>
         </>}
@@ -16441,9 +16477,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             run: () => applyExternalPaste(externalPaste, mode),
           }))} close={closeExternalPaste}/>}
         {projectionVeiled && <div className="presentation__veil" aria-hidden="true">Projection en pause.</div>}
-        {!loggingOut && workshopTimer && <LiveTimer timer={workshopTimer} open={facilitation?.tool === 'timer' && Boolean(facilitation.live)}
-          toggle={anchor => setFacilitation(current => current?.live ? undefined : { tool: 'timer', anchor, live: true })}
-          onHide={() => setFacilitation(current => current?.live ? undefined : current)}/>}
+        {!presentationBar && liveTimer()}
         {/* Une seule barre à cette place : celle du mode privé, puis celle du dernier vote quand il a fini. */}
         {!loggingOut && !accessLost && !coverPicking && !privateBarShown && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
           objects={objects} touch={canvasTouchInput || compactBoard} shown={shownVotes}
@@ -16509,10 +16543,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           {canChat && cursorChatDraft !== null && <CursorChatComposer value={cursorChatDraft} update={updateCursorChat} submit={submitCursorChat} close={closeCursorChatAndFocus} restoreFocus={focusBoardSurface}/>}
         </div>
         <BoardReactions reactions={reactions}/>
+        <Celebration reactions={reactions}/>
         {!privateRoundActive && !presenting && showCursors && !!cursorChatMessages.length && <CursorChatLayer messages={cursorChatMessages} view={viewCenter} jump={jumpToCursor} ref={cursorChatLayer}/>}
         {!contentReady && <div className="canvas-empty"><p role="status">Chargement des objets du tableau…</p></div>}
         {contentReady && objects.length === 0 && !privateRoundShown && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>Double-cliquez où vous voulez pour ajouter un post-it.</p>}</div>}
-        {presenting && (!sharedMode || activeShared) && <Presentation frames={visibleSlides} onFocus={focusPresentationFrame} onExit={closePresentation}
+        {presentationBar && <Presentation frames={planSteps?.map(step => step.note) ?? visibleSlides} titles={planTitles} currentId={presentedId} onCurrent={setPresentedId}
+          plan={planPresentation ? { open: desktopOutlineOpen || dialogOutlineOpen,
+            toggle: origin => desktopOutlineOpen ? closeDesktopOutline() : openPresentationOutline(origin) } : undefined}
+          renderTimer={liveTimer} onTimer={boardOwner ? origin => openFacilitationTool('timer', origin) : undefined}
+          onCelebrate={canComment && status === 'live' ? () => void sendReaction('celebrate') : undefined}
+          onFocus={focusPresentationFrame} onExit={closePresentation}
           shared={activeShared ? { frameId: activeShared.frameId, index: activeShared.index, count: activeShared.count, hostName: activeShared.host.name, veiled: projectionVeiled,
             select: canDriveShared ? frameId => {
               if (activeShared.frameId !== frameId) sendSharedPresentation({ type: 'shared-presentation-frame', id: activeShared.id, step: activeShared.step, frameId });
@@ -16565,7 +16605,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             focusBoardSurface();
           } } : undefined}/>
       </div>}
-      <div className="side-panel-column" ref={sidePanelColumn}>
+      <div className={`side-panel-column${presentationBar && desktopOutlineOpen ? ' is-plan' : ''}`} ref={sidePanelColumn}>
       {showBoardPanel && panel && <aside className="side-panel" aria-label={panelTitles[panel]}
         data-block-canvas-shortcuts={desktopOutlineOpen || (panel === 'comments' && !!commentPinFocus) || undefined}
         onKeyDown={desktopOutlineOpen || (panel === 'comments' && commentPinFocus) ? event => {
@@ -17542,7 +17582,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...commandGroup('Présenter', [
       ...(hasFrames ? [{ icon: 'layers' as const, label: 'Ordre de présentation', action: () => { setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); } }] : []),
       ...(outlineAvailable && !remoteOutline ? [{ icon: 'layers' as const, label: 'Plan de présentation', action: openPresentationOutline }] : []),
-      ...(presentationFrames.length ? [{ icon: 'play' as const, label: 'Présenter les zones', action: startPresentation }] : []),
+      ...(!sharedMode && !navigationFrame ? [{ icon: 'play' as const, label: 'Présenter', action: () => void presentBoard() }] : []),
       ]),
       ...commandGroup('Exporter', exportCommands),
     ]}/>}

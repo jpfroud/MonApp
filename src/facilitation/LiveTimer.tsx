@@ -1,5 +1,5 @@
 import { Pause, Timer, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { WorkshopTimerState } from '../model';
 import { clockLabel } from './clock';
 import { playTimerSound } from './timer-sound';
@@ -20,11 +20,13 @@ export function workshopLiveDeadline(timer?: WorkshopTimerState): WorkshopLiveDe
 }
 
 /** Compte à rebours visible de tous ; un clic ouvre ses réglages, ou le masque une fois le temps écoulé. */
-export default function LiveTimer({ timer, open, toggle, onHide }: {
+export default function LiveTimer({ timer, open, toggle, onHide, idle }: {
   timer: WorkshopLiveDeadline;
   open: boolean;
   toggle: (anchor: HTMLButtonElement) => void;
   onHide: () => void;
+  /** Ce qui revient à sa place quand il n’a plus rien à montrer. */
+  idle?: ReactNode;
 }) {
   const deadline = 'deadline' in timer ? timer.deadline : undefined;
   const paused = 'pausedRemainingMs' in timer;
@@ -68,7 +70,7 @@ export default function LiveTimer({ timer, open, toggle, onHide }: {
   const shown = !finished || open || (dismissed !== deadline && remaining > -finishDisplayMs);
   useEffect(() => shown ? () => hide.current() : undefined, [shown]);
 
-  if (!shown) return null;
+  if (!shown) return idle;
   const label = finished ? 'Masquer le minuteur' : 'Régler le minuteur';
   return <div className="workshop-live-timer" data-finished={finished} data-paused={paused} data-open={open || undefined}>
     {paused ? <Pause size={18} aria-hidden="true"/> : <Timer size={18} aria-hidden="true"/>}

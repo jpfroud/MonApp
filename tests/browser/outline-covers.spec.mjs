@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { openPlan, plannedBoard } from './planned-board.mjs';
 import { certificates, secureApp } from './secure-app.mjs';
 import { armTool, chooseOutlineAction, grantByApi, openBoardSearch, presentationOutlinePanel, registerByApi } from './support.mjs';
 
@@ -12,38 +13,6 @@ const scene = () => {
     answer: { id: randomUUID(), type: 'sticky', text: 'Réponse 42', x: 520, y: 0, w: 140, h: 140 },
     question: { id: randomUUID(), type: 'sticky', text: 'Question libre', x: 520, y: 200, w: 140, h: 140 } };
 };
-
-/** Tableau dont la zone et la réponse sont des étapes du plan, avec une commande de masquage par l’API. */
-async function plannedBoard(page, objects, steps) {
-  const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
-  const imported = await page.request.post('/api/boards/import', { data: { name: 'Révélations', objects } });
-  expect(imported.status()).toBe(201);
-  const { id } = (await imported.json()).board;
-  const path = `/api/boards/${id}`;
-  const { revision, draftScope } = await (await page.request.get(path)).json();
-  const patch = async (address, data) => {
-    const response = await page.request.patch(path + address, { headers, data });
-    expect(response.status()).toBe(200);
-    return response.json();
-  };
-  let { outline } = await (await page.request.get(`${path}/presentation-outline`, { headers })).json();
-  for (const step of steps) {
-    ({ outline } = await patch('/presentation-outline', { action: 'add', kind: step.type, objectId: step.id,
-      observedRevision: revision, expectedVersion: outline.version, draftScope }));
-  }
-  return { id, path, headers, draftScope, cover: (action, step) => patch('/presentation-outline/covers', { action, objectId: step.id,
-    generation: outline.steps.find(item => item.id === step.id).generation, draftScope }) };
-}
-
-async function openPlan(page, id) {
-  await page.goto(`/?board=${id}`);
-  await expect(page.locator('#connection-status')).toContainText('En direct');
-  await button(page, 'Plan de présentation').click();
-  const plan = presentationOutlinePanel(page);
-  await expect(plan.getByRole('list', { name: 'Repères du plan de présentation' })).toBeVisible();
-  return plan;
-}
 
 test('the owner hides a step for everyone, from the first image, until it is revealed', async ({ browser, baseURL, page: owner }) => {
   const contexts = await Promise.all([1, 2].map(() => browser.newContext({ baseURL, reducedMotion: 'reduce' })));
