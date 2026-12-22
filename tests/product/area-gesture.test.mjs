@@ -210,7 +210,7 @@ test('the notes of a removed grid join the area around it, when that area can st
   assert.deepEqual(parents([...scene, ...second], ['grid', 'grid2'], 4), ['zone', 'zone', null]);
   // Une zone et sa copie superposées : chacune reprend les post-it de sa propre grille, où que soit la copie dans la liste.
   const copy = [area('zone2', 28, 28, 1000, 800), area('grid2', 128, 128, 300, 300, { gridArea: { version: 1, noteIds: ['n3'] } }), note('n3', 148, 148, { frameParentId: 'grid2' })];
-  for (const objects of [[...scene, ...copy], [copy[1], ...copy.filter((_, index) => index !== 1), ...scene]]) {
+  for (const objects of [[...scene, ...copy], [scene[0], copy[0], ...scene.slice(1), ...copy.slice(1)], [...copy.slice(1), ...scene.slice(1), copy[0], scene[0]]]) {
     assert.deepEqual(parents(objects, ['grid']).toSorted(), ['grid2', 'zone', 'zone']);
     assert.deepEqual(parents(objects, ['grid2']).toSorted(), ['grid', 'grid', 'zone2']);
   }
