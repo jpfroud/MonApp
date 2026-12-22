@@ -1,3 +1,4 @@
+import type { TableCellsControl } from './table-cells/table-cells-model';
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 export type ObjectType = 'sticky' | 'rect' | 'ellipse' | 'text' | 'pen' | 'line' | 'arrow' | 'frame' | 'image' | 'connector' | 'card' | 'table' | 'code' | 'document' | 'chart' | 'video';
 import { omitDefaultFrameAppearance, type FrameAppearance } from '../server/frame-appearance.mjs';
@@ -384,7 +385,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -613,6 +614,8 @@ export type CanvasPlacementSurface = {
 };
 
 export interface CanvasProps {
+  /** Cellules ouvertes à la saisie dans un tableau. */
+  tableCells?: TableCellsControl;
   commentPins?: readonly CanvasCommentPin[];
   onOpenCommentPin?: (pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) => void;
   stickyReactionCounts?: StickyReactionCounts;
@@ -687,7 +690,7 @@ export interface CanvasProps {
   textResizeBusy?: boolean;
   frameDropRevision?: number;
   frameDropBatches?: boolean;
-  areaBatches?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean;
   gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => boolean; busy: boolean; createNote: boolean; roundNotes: boolean; noteAppearance: boolean };
   gridAreaPreview?: GridAreaPreview;
   onInteractionError?: (message: string) => void;

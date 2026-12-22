@@ -33,7 +33,10 @@ async function workshop(t, objects) {
   const scene = async () => new Map((await request(app.url, `/api/boards/${id}`, { cookie: owner.cookie })).data.objects.map(object => [object.id, object]));
   const command = operations => ({ type: 'op-batch-area', id: randomUUID(), draftScope: writer.snapshot.draftScope, operations });
   async function apply(operations) {
-    writer.send(command(operations));
+    const sent = command(operations);
+    writer.send(sent);
+    const reply = await writer.next(m => m.id === sent.id || m.op?.id === operations.at(-1).id);
+    assert.equal(reply.code, undefined, reply.message);
     await viewer.next(message => message.type === 'op' && message.op.id === operations.at(-1).id);
     return scene();
   }
@@ -178,4 +181,33 @@ test('removed areas and objects find their place again whatever the order of the
   assert.equal((await single(create(inside))).frameParentId, zone.id, 'an area restored later takes its object back');
   const moved = { ...far, x: 5000 };
   assert.equal(await single(create(moved)), 'frame_parent_unavailable', 'an object it no longer surrounds is not forced into it');
+});
+
+test('an area leaves and returns with all its content in one batch, or not at all', { timeout: 25_000 }, async t => {
+  const zone = area('zone', { w: 4000, h: 4000 });
+  const notes = Array.from({ length: 230 }, (_, index) => note(`note-${index}`, { x: 20 + index % 20 * 190, y: 20 + Math.floor(index / 20) * 180, frameParentId: zone.id }));
+  const { apply, refuse, writer, viewer, scene } = await workshop(t, [zone, ...notes, note('ailleurs', { x: 9000 })]);
+  assert.equal(writer.snapshot.areaRemovals, true);
+  // Le serveur retient un refus par identifiant : chaque essai porte des opérations neuves.
+  const whole = () => [...notes, zone].map(remove);
+
+  await refuse([remove(notes[0]), remove(notes[1])], 'invalid_request');
+  await refuse([remove(notes[0]), change(notes[1], { frameParentId: null })], 'invalid_request');
+  await refuse(whole().slice(1), 'frame_has_children');
+  const lock = locked => ({ id: randomUUID(), kind: 'update', objectId: notes[220].id, patch: { locked } });
+  await single(lock(true));
+  await refuse(whole(), 'object_locked');
+  await single(lock(false));
+
+  assert.deepEqual([...(await apply(whole())).keys()], ['ailleurs']);
+  const restored = await apply([zone, ...notes].map(create));
+  assert.equal(restored.size, 232);
+  assert.ok(notes.every(({ id }) => restored.get(id).frameParentId === zone.id));
+
+  async function single(op) {
+    writer.send({ type: 'op', op });
+    const reply = await writer.next(message => message.op?.id === op.id || message.opId === op.id);
+    assert.equal(reply.code, undefined);
+  }
+  assert.equal((await scene()).size, 232);
 });

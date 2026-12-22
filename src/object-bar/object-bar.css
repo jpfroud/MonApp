@@ -177,3 +177,28 @@
   .object-bar__size-field { height: 40px; }
   .object-bar__choice, .text-format__font { min-height: 44px; }
 }
+
+.table-fill-scope {
+  display: flex;
+  gap: 2px;
+  margin: 4px 12px 12px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #eef0f4;
+}
+
+.table-fill-scope button {
+  flex: 1;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #3c4257;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.table-fill-scope button[aria-checked="true"] { background: #fff; color: #111; box-shadow: 0 1px 2px #1b20331f; font-weight: 600; }
+.table-fill-scope button:focus-visible { outline: 2px solid var(--selection, #2f66e8); outline-offset: 1px; }
