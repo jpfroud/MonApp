@@ -1046,7 +1046,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     flushCanvasWrites();
     const frameDrop = input.type === frameDropBatchType;
     const area = input.type === areaBatchType;
-    const pasteChange = input.type === pasteChangeBatchType ? pasteChangeInput(input) : undefined;
+    const pasteChange = input.type === pasteChangeBatchType;
     const imageSize = input.type === imageSizeBatchType;
     const layerStep = input.type === layerStepBatchType;
     const stickyClear = input.type === stickyClearBatchType;
@@ -1110,13 +1110,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         sketchCut, dragNotes: input.type === noteDragBatchType, includeSimpleDragObjects: client.objectDragCopies });
     if (area && Object.keys(input).length !== 4) throw invalid('Action de zone invalide.');
     const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
+    const pasteChangeBatch = pasteChange ? pasteChangeInput(input) : undefined;
     const imageSizeBatch = imageSize ? imageSizeBatchInput(input.operations) : undefined;
     const stickyClearBatch = stickyClear ? stickyClearBatchInput(input) : undefined;
     const mindMapRichFontBatch = mindMapRichFont ? mindMapRichFontInput(input) : undefined;
     const stickyRichFontBatch = stickyRichFont ? stickyRichFontInput(input) : undefined;
     const objectRichFontBatch = objectRichFont ? objectRichFontInput(input) : undefined;
     const layerStepBatch = layerStep ? layerStepBatchInput(input) : undefined;
-    const operations = richCopy?.operations ?? pasteChange?.operations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
+    const operations = richCopy?.operations ?? pasteChangeBatch?.operations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
       ?? stickyClearBatch?.operations ?? mindMapRichFontBatch?.operations ?? stickyRichFontBatch?.operations ?? objectRichFontBatch?.operations
       ?? (stickyStyle ? stickyStyleBatchInput(input.operations) : undefined)
       ?? (area ? areaBatchOperations(input.operations) : undefined)
@@ -1172,8 +1173,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       result = store.applyFrameDropBatch(client.boardId, userId, frameDropBatch, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (area) {
       result = store.applyAreaBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (pasteChange) {
-      result = store.applyPasteChange(client.boardId, userId, pasteChange, id, scope, client.session.hash, client.ssoPrincipal);
+    } else if (pasteChangeBatch) {
+      result = store.applyPasteChange(client.boardId, userId, pasteChangeBatch, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (stickyClearBatch) {
       const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
       result = store.applyStickyClearBatch(client.boardId, userId, stickyClearBatch, id, scope, client.session.hash,

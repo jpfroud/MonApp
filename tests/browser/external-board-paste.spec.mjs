@@ -629,7 +629,7 @@ test('the corner button leaves for good once the paste is edited, by anyone, or 
     expect(posted.status()).toBe(201);
     await changeButton(page).click();
     await form(page, 'Un seul paragraphe').click();
-    await expect(page.getByText('Le collage a changé, ou porte un lien, un commentaire, une réaction ou un vote. Rien n’a été remplacé.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Le collage a changé, ou porte un lien, un commentaire, une réaction, un vote ou une étape de présentation. Rien n’a été remplacé.', { exact: true })).toBeVisible();
     await expect(changeButton(page)).toHaveCount(0);
     expect(await objectsOf(page, id)).toEqual(before);
 

@@ -53,11 +53,11 @@ async function board(t, objects) {
     const { data } = await call(owner, path);
     return { revision: data.revision, objects: new Map(data.objects.map(object => [object.id, object])) };
   }
-  async function command(operations, observedRevision, socket = writer, received = 'op') {
-    const sent = { type: 'op-batch-paste-change', id: randomUUID(), draftScope: writer.draftScope, observedRevision, operations };
+  async function command(operations, observedRevision, socket = writer, received = 'op', scope = writer.draftScope) {
+    const sent = { type: 'op-batch-paste-change', id: randomUUID(), draftScope: scope, observedRevision, operations };
     socket.send(sent);
     return socket.next(message => message.id === sent.id
-      || message.type === received && (message.op?.id ?? message.opId) === operations.at(-1).id);
+      || message.type === received && (message.op?.id ?? message.opId) === operations.at(-1)?.id);
   }
   async function edit(fields, socket = other) {
     const op = { id: randomUUID(), ...fields };
@@ -65,9 +65,9 @@ async function board(t, objects) {
     const reply = await socket.next(message => message.op?.id === op.id || message.opId === op.id);
     assert.equal(reply.type, 'op', reply.message);
   }
-  async function refuse(operations, revision, code, socket = writer) {
+  async function refuse(operations, revision, code, socket = writer, scope = writer.draftScope) {
     const before = await scene();
-    const reply = await command(operations, revision, socket);
+    const reply = await command(operations, revision, socket, 'op', scope);
     assert.equal(reply.type, 'batch-error', JSON.stringify(reply));
     assert.equal(reply.code, code, reply.message);
     assert.deepEqual((await scene()).objects, before.objects, 'rien n’est remplacé');
@@ -79,7 +79,11 @@ test('a paste changes its form in one gesture and takes back the previous one', 
   const { command, reader, refuse, scene } = await board(t, [note('a'), note('b', { x: 184 }), note('reste', { x: 900 })]);
   const start = await scene();
   const swap = [remove('a'), remove('b'), create(paragraph('texte', { text: 'a\nb' }))];
+  assert.equal(reader.draftScope, undefined, 'un lecteur ne reçoit pas de portée d’écriture');
+  await refuse(swap, start.revision, 'invalid_request', reader, null);
   await refuse(swap, start.revision, 'write_scope_changed', reader);
+  // La portée passe avant le contenu : un lecteur ne fait pas analyser son envoi.
+  await refuse([], start.revision, 'write_scope_changed', reader);
 
   const seen = [];
   reader.socket.on('message', raw => seen.push(JSON.parse(String(raw))));

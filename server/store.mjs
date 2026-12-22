@@ -68,7 +68,7 @@ import { createStickyReactionCompensation, stickyClearReactionContentHash, stick
   stickyReactionCompensationFull, stickyReactionCompensationUnavailable } from './sticky-clear-reactions.mjs';
 import { createObjectActivityReader } from './object-activity.mjs';
 import { checkLayerStepOrder, layerStepChanged } from './layer-step.mjs';
-import { pasteChangePrivateWorkshop, pasteFormChanged, requirePastedType } from './paste-change.mjs';
+import { outlinedObjectQuery, pasteChangePrivateWorkshop, pasteFormChanged, requirePastedType } from './paste-change.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
@@ -5456,6 +5456,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return movedGridAreas(boardId, operations);
   }
 
+  const outlinedObject = db.prepare(outlinedObjectQuery);
+
   // Rien de ce qui a été ajouté ou modifié sur un objet collé ne doit disparaître avec l’ancienne forme.
   function checkPasteChange(board, operations, observedRevision) {
     const boardId = board.id;
@@ -5470,8 +5472,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requirePastedType(object);
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet du collage est verrouillé.');
       if (boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw syncedCopyReadOnly();
+      if (linkedStep.get(boardId, objectId, row.created_revision) || visitorComments.has(boardId, objectId, row.created_revision)
+        || object.type === 'table' && (boardRichCells.read(boardId, objectId, row.created_revision)
+          || tableFields.read(boardId, objectId, row.created_revision, object.text).fields)) throw pasteFormChanged();
     }
-    if (clusterObjectsReferenced(boardId, removed)
+    if (clusterObjectsReferenced(boardId, removed) || outlinedObject.get(boardId, JSON.stringify(removed))
       || gridCutProtectedMetadata.get({ boardId, targets: JSON.stringify(removed), protectReactions: 1 })
       || voting.concerns(boardId, removed)) throw pasteFormChanged();
   }
