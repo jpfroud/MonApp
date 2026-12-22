@@ -43,6 +43,24 @@ function seedAppearanceHistory(path, boardId, note, value, field = 'tags') {
   }
 }
 
+function placeAsMember(page, boardId) {
+  return page.evaluate(boardId => {
+    const url = new URL(`/api/boards/${boardId}/live`, location.href);
+    url.protocol = 'wss:';
+    const socket = new WebSocket(url);
+    const op = { id: crypto.randomUUID(), kind: 'create', object: { id: crypto.randomUUID(), type: 'rect', shape: 'rectangle', x: 400, y: 300, w: 60, h: 40 } };
+    return new Promise((resolve, reject) => {
+      socket.addEventListener('error', () => reject(new Error('Member connection interrupted')), { once: true });
+      socket.addEventListener('message', ({ data }) => {
+        const message = JSON.parse(data);
+        if (message.type === 'snapshot') socket.send(JSON.stringify({ type: 'op', draftScope: message.draftScope, op }));
+        const operations = message.type === 'ops' ? message.operations : message.type === 'op' ? [message] : [];
+        if (operations.some(entry => entry.op.id === op.id)) resolve();
+      });
+    }).finally(() => socket.close());
+  }, boardId);
+}
+
 async function visitTags(browser, run, touch = false, intercept, styles = true) {
   test.skip(!certificates, 'Requires short-lived HTTPS certificates for the loopback fixture.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
@@ -114,6 +132,35 @@ async function visitTags(browser, run, touch = false, intercept, styles = true) 
     await database.close();
   }
 }
+
+test('a guest undoes and redoes while the change of another person is still loading', async ({ browser }) => {
+  await visitTags(browser, async ({ boardId, note, owner, guest, canvas, scene, writes }) => {
+    const boardReads = '**/api/visitors/board*';
+    const text = async () => (await scene()).find(object => object.id === note.id).text;
+    await owner.goto('/?board=' + boardId);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    for (const [kind, act] of [['undo', () => canvas.press('Control+z')], ['redo', () => button(guest, 'Rétablir').click({ timeout: 5_000 })]]) {
+      const reading = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const held = async route => {
+        reading.resolve();
+        await release.promise;
+        await route.continue();
+      };
+      await guest.route(boardReads, held);
+      try {
+        await placeAsMember(owner, boardId);
+        await reading.promise;
+        await guest.bringToFront();
+        await act();
+        await expect.poll(() => writes.at(-1).kind).toBe(kind);
+        await expect.poll(text).toBe(kind === 'undo' ? '' : note.text);
+      } finally { release.resolve(); }
+      await expect(button(guest, kind === 'undo' ? 'Rétablir' : 'Annuler')).toBeEnabled();
+      await guest.unroute(boardReads, held);
+    }
+  });
+});
 
 test('visitor tags history negotiates restoration and keeps the connected member and old client coherent', async ({ browser }) => {
   await visitTags(browser, async ({ database, boardId, note, owner, guest, scene, writes, path, headers, grant }) => {
