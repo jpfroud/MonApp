@@ -1190,3 +1190,28 @@ test('guest note size presets reject stale geometry from a concurrent member and
     expect(writes).toHaveLength(count);
   });
 });
+
+test('a guest keeps only the tools the facilitator leaves to participants', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ owner, path, guest, canvas, scene, palette }) => {
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const { draftScope } = await scene();
+    const limit = async (expectedVersion, hidden) => expect((await owner.request.patch(path + '/workshop/tools?participantTools=1', {
+      headers: { 'X-MonApp-Account': user.id, Origin: new URL(guest.url()).origin },
+      data: { draftScope, expectedVersion, active: true, hidden },
+    })).status()).toBe(200);
+    const tools = guest.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
+    await button(tools, 'Post-it').click();
+    await expect(palette).toBeVisible();
+    await limit(0, ['sticky']);
+    await expect(button(tools, 'Post-it')).toHaveCount(0);
+    await expect(palette).toHaveCount(0);
+    const selection = button(tools, 'Sélection');
+    await expect(selection).toHaveAttribute('aria-pressed', 'true');
+    await button(tools, 'Main').click();
+    await expect(button(tools, 'Main')).toHaveAttribute('aria-pressed', 'true');
+    await canvas.press('n');
+    await expect(button(tools, 'Main')).toHaveAttribute('aria-pressed', 'true');
+    await limit(1, ['shapes']);
+    await expect(button(tools, 'Post-it')).toBeEnabled();
+  });
+});
