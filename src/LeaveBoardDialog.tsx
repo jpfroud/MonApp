@@ -11,6 +11,8 @@ async function callMembership(boardId: string, accountId: string, method: 'GET' 
   const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/membership`, { method, signal, cache: 'no-store', credentials: 'same-origin',
     headers: { 'X-MonApp-Account': accountId } });
   const data: unknown = await response.json().catch(() => null);
+  // La réponse d’un premier départ s’est perdue : la personne n’a déjà plus accès.
+  if (method === 'DELETE' && response.status === 404) return null;
   if (!response.ok) throw new Error(getApiError(data, 'Le service est indisponible. Réessayez.'));
   return data;
 }

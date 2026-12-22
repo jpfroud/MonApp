@@ -17093,6 +17093,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         : <p className="muted" role={prototypeLoadError ? 'alert' : 'status'}>{prototypeLoadError ? 'Le prototype n’a pas pu être chargé.' : 'Chargement du prototype…'}</p>}
     </Dialog>}
     {dialog === 'people' && <ParticipantsDialog peers={peers} following={following?.userId} canFollow={canFollowParticipant}
+      roleOf={peer => {
+        const member = members.find(({ userId }) => userId === peer.userId);
+        return member && <MemberRole member={member} label={roles[member.role]} boardId={board.id} accountId={user.id} canDesignate={boardOwner && Boolean(sync.facilitation)}
+          onMembers={setMembers} onError={setNotice}/>;
+      }}
       canGather={canEdit && status === 'live'} close={() => setDialog(null)} gather={requestFocus} restoreFocus={participantsButton.current}
       follow={participant => { setDialog(null); toggleParticipantFollowing(participant); }}/>}
     {dialog === 'breakouts' && editorRole && !accessLost && !loggingOut && <Dialog title="Groupes d’atelier" icon="boards" wide restoreFocus={breakoutOrigin.current} onClose={() => setDialog(null)}>
@@ -17616,8 +17621,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   </div>;
 }
 
-function ParticipantsDialog({ peers, following, canFollow, canGather, close, gather, follow, restoreFocus }: {
-  peers: readonly BoardPeer[]; following?: string; canFollow: boolean; canGather: boolean; close: () => void;
+function ParticipantsDialog({ peers, following, canFollow, canGather, close, gather, follow, roleOf, restoreFocus }: {
+  peers: readonly BoardPeer[]; following?: string; canFollow: boolean; canGather: boolean; close: () => void; roleOf: (person: BoardPeer) => ReactNode;
   gather: (person?: BoardParticipant) => void; follow: (person: BoardPeer) => void; restoreFocus: HTMLButtonElement | null;
 }) {
   const [query, setQuery] = useState('');
@@ -17631,7 +17636,7 @@ function ParticipantsDialog({ peers, following, canFollow, canGather, close, gat
       </div>
       {!matches.length && <p className="dialog-subtitle" role="status">Aucun participant ne correspond à cette recherche.</p>}
       <ul className="participants-list">{matches.map(peer => <li key={peer.userId}>
-        <Avatar name={peer.name} color={peer.color} small/><span className="participant-name">{peer.name}</span>
+        <Avatar name={peer.name} color={peer.color} small/><span className="participant-name">{peer.name}</span>{roleOf(peer)}
         {(canFollow || following === peer.userId) && <button type="button" className="button button-secondary"
           aria-label={following === peer.userId ? `Arrêter de suivre ${peer.name}` : `Suivre ${peer.name}`}
           onClick={() => follow(peer)}>{following === peer.userId ? 'Arrêter' : 'Suivre'}</button>}

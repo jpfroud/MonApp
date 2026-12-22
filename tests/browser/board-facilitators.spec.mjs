@@ -12,7 +12,7 @@ const retired = 'L’animateur a retiré cet outil pendant l’atelier.';
 /** Trois personnes sur le même tableau, chacune dans son navigateur. */
 async function workshop({ browser, baseURL, page }, viewport, run) {
   await page.setViewportSize(viewport);
-  const contexts = await Promise.all([1, 2].map(() => browser.newContext({ baseURL, viewport })));
+  const contexts = await Promise.all([1, 2].map(() => browser.newContext({ baseURL, viewport, serviceWorkers: 'block' })));
   try {
     const [guide, guest] = await Promise.all(contexts.map(context => context.newPage()));
     const people = [[page, 'Camille Hôte'], [guide, 'Dominique Relais'], [guest, 'Alex Invité']];
@@ -37,7 +37,6 @@ async function workshop({ browser, baseURL, page }, viewport, run) {
       owner: page, guide, guest, note, path, ids, as, board,
       objects: async () => (await (await page.request.get(path)).json()).objects,
       tools: async () => (await (await page.request.get(`${path}/workshop/tools?participantTools=1`, { headers: as(0) })).json()).workshopTools,
-      facilitator: (id, facilitator) => page.request.put(`${path}/facilitators/${id}`, { headers: as(0), data: { facilitator } }),
     });
   } finally { await Promise.all(contexts.map(context => context.close())); }
 }
@@ -124,9 +123,18 @@ test('the owner designates a facilitator who runs the workshop until the role is
 });
 
 test('the facilitator chooses one timer sound for everyone and each device can mute it', async ({ browser, baseURL, page }) => {
-  await workshop({ browser, baseURL, page }, { width: 1440, height: 900 }, async ({ owner, guide, guest, ids, facilitator }) => {
-    expect((await facilitator(ids[1], true)).status()).toBe(200);
+  await workshop({ browser, baseURL, page }, { width: 1440, height: 900 }, async ({ owner, guide, guest }) => {
+    // Le rôle se donne aussi depuis la liste des personnes ; un éditeur l’y lit sans pouvoir le changer.
+    await button(owner, 'Personnes').click();
+    const people = card(owner, 'Participants en ligne');
+    await people.getByRole('combobox', { name: 'Rôle de Dominique Relais', exact: true }).selectOption({ label: 'Animateur' });
     await expect(star(guide, 'Dominique')).toHaveCount(1);
+    await owner.keyboard.press('Escape');
+    await expect(people).toHaveCount(0);
+    await button(guest, 'Personnes').click();
+    await expect(card(guest, 'Participants en ligne').getByText('Animateur', { exact: true })).toBeVisible();
+    await expect(card(guest, 'Participants en ligne').getByRole('combobox')).toHaveCount(0);
+    await guest.keyboard.press('Escape');
     await openFacilitation(guide, 'Minuteur');
     const settings = card(guide, 'Minuteur');
     const sound = settings.getByRole('combobox', { name: 'Son de fin', exact: true });
@@ -222,7 +230,18 @@ test('a member leaves a board from its menu and from the home page', async ({ br
     await guide.goto('/');
     await button(guide, 'Actions de « Atelier partagé »').click();
     await guide.getByRole('menuitem', { name: 'Quitter le tableau', exact: true }).click();
-    await button(card(guide, 'Quitter le tableau'), 'Quitter le tableau').click();
+    // Le départ est enregistré, sa réponse se perd : un second essai aboutit au lieu d’échouer.
+    let lost = 0;
+    await guide.route(url => url.pathname === `${path}/membership`, async route => {
+      if (route.request().method() !== 'DELETE' || lost) return route.continue();
+      lost = (await route.fetch()).status();
+      await route.abort();
+    });
+    const leaving = card(guide, 'Quitter le tableau');
+    await button(leaving, 'Quitter le tableau').click();
+    await expect(leaving.getByRole('alert')).toContainText('Connexion interrompue');
+    expect(lost).toBe(200);
+    await button(leaving, 'Quitter le tableau').click();
     await expect(guide.getByText('Vous avez quitté « Atelier partagé ».', { exact: true })).toBeVisible();
     await expect(button(guide, 'Actions de « Atelier partagé »')).toHaveCount(0);
     expect((await guide.request.get(path)).status()).toBe(404);
