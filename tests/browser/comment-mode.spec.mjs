@@ -227,30 +227,22 @@ test('un commentateur n’a que l’outil Commentaire et C l’arme aussitôt ; 
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
-test('l’outil se désarme pendant un mode privé, un vote et une coupure', async ({ page, browser, baseURL }) => {
+async function expectNothingPlaced(view) {
+  await surface(view).press('c');
+  const empty = await screenPoint(view, { x: -60, y: 200 });
+  await view.mouse.click(empty.x, empty.y);
+  await expect(hint(view)).toHaveCount(0);
+  await expect(bubble(view)).toHaveCount(0);
+}
+
+test('l’outil se désarme pendant un mode privé et un vote', async ({ page, browser, baseURL }) => {
   const contexts = await Promise.all([0, 1].map(() => browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' })));
   try {
     const [editor, commenter] = await Promise.all(contexts.map(context => context.newPage()));
     const { open, comments } = await workshop(page, [
       { view: editor, name: 'Alex Bernard', role: 'editor' }, { view: commenter, name: 'Noa Avis', role: 'commenter' },
     ]);
-    const links = [];
-    let online = true;
-    await commenter.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
-      if (!online) { void route.close({ code: 4001, reason: 'Coupure de recette' }); return; }
-      links.push(route);
-      route.connectToServer();
-    });
     await open(page, editor, commenter);
-    const expectNothing = async view => {
-      await surface(view).press('c');
-      const empty = await screenPoint(view, { x: -60, y: 200 });
-      await view.mouse.click(empty.x, empty.y);
-      await expect(hint(view)).toHaveCount(0);
-      await expect(bubble(view)).toHaveCount(0);
-    };
-
-    // Mode privé.
     for (const view of [editor, commenter]) {
       await surface(view).press('c');
       await expectArmed(view);
@@ -261,7 +253,7 @@ test('l’outil se désarme pendant un mode privé, un vote et une coupure', asy
       await expect(view.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
       await expect(tool(view)).toHaveCount(0);
       await expect(selection(view)).toHaveAttribute('aria-pressed', 'true');
-      await expectNothing(view);
+      await expectNothingPlaced(view);
     }
     await button(page, 'Tout révéler').click();
     const reveal = page.getByRole('dialog', { name: 'Révéler tous les post-it ?' });
@@ -281,23 +273,39 @@ test('l’outil se désarme pendant un mode privé, un vote et une coupure', asy
       const vote = view.getByRole('region', { name: 'Vote en cours', exact: true });
       await button(vote, 'Participer').click();
       await expect(tool(view)).toHaveCount(0);
-      await expectNothing(view);
+      await expectNothingPlaced(view);
     }
     const vote = page.getByRole('region', { name: 'Vote en cours', exact: true });
     await button(vote, 'Terminer').click();
     await button(page.getByRole('dialog', { name: 'Terminer le vote ?', exact: true }), 'Terminer').click();
-
-    // Coupure : l’icône reste en place, sans rien armer.
-    await expect(tool(commenter)).toBeEnabled();
-    await surface(commenter).press('c');
-    await expectArmed(commenter);
-    online = false;
-    await links.at(-1).close({ code: 4001, reason: 'Coupure de recette' });
-    await expect(tool(commenter)).toBeDisabled();
-    await expect(selection(commenter)).toHaveAttribute('aria-pressed', 'true');
-    await expectNothing(commenter);
+    for (const view of [editor, commenter]) await expect(tool(view)).toBeEnabled();
     expect(await comments()).toEqual([]);
   } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
+test('une coupure désarme l’outil, qui revient avec la connexion', async ({ page }) => {
+  const { comments, open } = await workshop(page);
+  const links = [];
+  let online = true;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    if (!online) { void route.close({ code: 4001, reason: 'Coupure de recette' }); return; }
+    links.push(route);
+    route.connectToServer();
+  });
+  await open(page);
+  await surface(page).press('c');
+  await expectArmed(page);
+  online = false;
+  await links.at(-1).close({ code: 4001, reason: 'Coupure de recette' });
+  await expect(tool(page)).toBeDisabled();
+  await expect(selection(page)).toHaveAttribute('aria-pressed', 'true');
+  await expectNothingPlaced(page);
+  online = true;
+  await expect(tool(page)).toBeEnabled({ timeout: 15_000 });
+  await expect(selection(page)).toHaveAttribute('aria-pressed', 'true');
+  await surface(page).press('c');
+  await expectArmed(page);
+  expect(await comments()).toEqual([]);
 });
 
 test('sur téléphone, l’outil se pose du doigt et la bulle du bas reste ouverte sous le même appui', async ({ browser, baseURL }) => {

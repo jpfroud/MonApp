@@ -88,14 +88,16 @@ export function layoutCommentPins(pins: readonly { id: string; box: ScreenBox; o
   return spots;
 }
 
-/** La carte s’ouvre à droite de la pastille, sinon à gauche, sans jamais quitter la zone libre. */
-export function commentCardSpot(pin: Point, size: number, card: { width: number; height: number }, free: ScreenBox): Point {
-  const right = pin.x + size + edge;
-  const left = pin.x - card.width - edge;
-  const lastX = free.x + free.width - card.width - edge;
-  const x = right <= lastX ? right : left >= free.x + edge ? left : lastX;
+/** La carte s’ouvre à droite de la pastille, sinon à gauche, dessous ou dessus, sans jamais quitter la zone libre. */
+export function commentCardSpot(pin: Point, size: number, { width, height }: { width: number; height: number }, free: ScreenBox): Point {
+  const first = { x: free.x + edge, y: free.y + edge };
+  const last = { x: Math.max(first.x, free.x + free.width - width - edge), y: Math.max(first.y, free.y + free.height - height - edge) };
+  const [right, left] = [pin.x + size + edge, pin.x - width - edge];
+  const [below, above] = [pin.y + size + edge, pin.y - height - edge];
+  const beside = right <= last.x ? right : left >= first.x ? left : undefined;
+  const y = beside !== undefined ? pin.y - edge : below <= last.y ? below : above >= first.y ? above : pin.y - edge;
   return {
-    x: Math.round(limit(x, free.x + edge, Math.max(free.x + edge, lastX))),
-    y: Math.round(limit(pin.y - edge, free.y + edge, Math.max(free.y + edge, free.y + free.height - card.height - edge))),
+    x: Math.round(limit(beside ?? pin.x + (size - width) / 2, first.x, last.x)),
+    y: Math.round(limit(y, first.y, last.y)),
   };
 }

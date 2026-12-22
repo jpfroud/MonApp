@@ -89,9 +89,9 @@ export default function CommentCard({ comments, members, sheet, objectName }: {
   }, [closeCard]);
 
   function keyDown(event: KeyboardEvent) {
-    event.stopPropagation();
     if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
     event.preventDefault();
+    event.stopPropagation();
     closeCard(true);
   }
 

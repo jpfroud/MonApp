@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { answer, button, card, message, panel, pin, pins, viewport, workshop } from './comment-support.mjs';
+import { answer, button, card, expectAccessible, message, panel, pin, pins, viewport, workshop } from './comment-support.mjs';
 
 const preview = view => view.getByRole('tooltip').filter({ has: view.locator('.comment-preview__replies') });
 const steps = view => card(view).getByRole('status');
@@ -49,7 +49,7 @@ test('l’aperçu d’un fil s’ouvre au survol et au clavier, reste sous le po
     await expect(preview(page)).toBeVisible();
     await preview(page).hover();
     await expect(pin(page, first)).toHaveAttribute('aria-describedby', await preview(page).getAttribute('id'));
-    await page.evaluate(() => new Promise(done => { let left = 40; const next = () => { if (left--) requestAnimationFrame(next); else done(); }; next(); }));
+    await expectAccessible(page);
     await expect(preview(page)).toBeVisible();
     await button(page, 'Déplacer la vue (H)').focus();
     await page.keyboard.press('Enter');
@@ -96,6 +96,7 @@ test('la carte passe au fil précédent ou suivant dans l’ordre du volet, amè
   await button(page, 'Commentaires').click();
   await expect(panel(page).getByRole('article')).toHaveCount(3);
   const order = await panel(page).getByRole('article').evaluateAll(list => list.map(element => element.dataset.threadId));
+  await expectAccessible(page);
   await button(panel(page), 'Fermer le volet').click();
   const texts = new Map([linked, near, far].map(({ id, text }) => [id, text]));
 
@@ -103,6 +104,7 @@ test('la carte passe au fil précédent ou suivant dans l’ordre du volet, amè
   await expect(answer(card(page))).toBeFocused();
   const start = order.indexOf(linked.id);
   await expect(steps(page)).toContainText(`${start + 1} sur 3`);
+  await expectAccessible(page);
   await page.keyboard.type('Réponse commencée');
   await button(card(page), 'Fil suivant').focus();
   for (let move = 1; move <= 3; move++) {
