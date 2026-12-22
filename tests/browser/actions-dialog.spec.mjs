@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
-import { shortcutsPanel } from './shortcuts-support.mjs';
+import { announcedKeys, shortcutsPanel } from './shortcuts-support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
@@ -32,19 +32,19 @@ test('les actions et les raccourcis se lisent par catégorie, dans l’ordre des
   await page.screenshot({ path: test.info().outputPath('raccourcis.png') });
 
   // C a deux usages : tenue, elle relie ; un simple appui passe au mode commentaire.
-  const row = label => shortcuts.getByText(label, { exact: true }).locator('..');
-  await expect(row('Commentaire, sans objet sélectionné').locator('kbd')).toHaveText('C');
-  await expect(row('Relier plusieurs objets à la suite').locator('kbd')).toHaveText('Maintenir C et glisser');
-  await page.keyboard.press('Escape');
-  await expect(shortcuts).toHaveCount(0);
+  await expect(await announcedKeys(page, 'Commentaire')).toHaveText('C');
+  await expect(await announcedKeys(page, 'Relier plusieurs objets à la suite')).toHaveText('Maintenir C et glisser');
+  await shortcutsPanel(page).getByRole('button', { name: 'Fermer le volet', exact: true }).click();
+  await expect(shortcutsPanel(page)).toHaveCount(0);
   await page.keyboard.press('Control+/');
   await search.fill('commentaire');
   await actions.getByRole('button', { name: 'Commentaire', exact: true }).click();
   await expect(actions).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Commentaire (C)', exact: true })).toHaveAttribute('aria-pressed', 'true');
   // L’outil armé survit à une fenêtre, comme les autres.
-  await page.getByTestId('board-canvas').press('?');
+  await page.keyboard.press('Control+/');
+  await expect(search).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(shortcuts).toHaveCount(0);
+  await expect(actions).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Commentaire (C)', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });

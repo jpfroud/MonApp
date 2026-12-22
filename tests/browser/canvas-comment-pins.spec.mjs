@@ -362,6 +362,8 @@ test('consulter un autre fil garde le brouillon pour le prochain commentaire', a
   const response = await posted;
   expect(response.status()).toBe(201);
   expect((await response.json()).comment).toMatchObject({ objectId: first.id, text: draft });
+  // Le commentaire arrive aussi par la liaison en direct : jusqu’à la réponse, sa pastille côtoie celle de la bulle.
+  await expect(bubble).toHaveCount(0);
   await expect(pin(page, first)).toHaveAccessibleName(pinName('Camille Commentaires', 1, first));
   await expect(pin(page, first)).toBeFocused();
   await button(page, 'Commentaires').click();

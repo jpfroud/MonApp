@@ -20,30 +20,28 @@ test('une modification commencée retient la carte et le volet que l’on demand
   await pin(page, first).click();
   await revise(card(page));
   await revision(card(page)).fill('Réserver la grande salle');
-  const stays = async () => {
-    await expect(refused(page)).toBeVisible();
-    await expect(revision(card(page))).toHaveValue('Réserver la grande salle');
+  /** Le clavier, posé ailleurs, revient dans le champ : ce geste-là a été retenu, et la raison s’affiche au-dessus des boutons. */
+  const stays = async (scope, text, gesture) => {
+    await button(scope, 'Annuler').focus();
+    await gesture();
+    await expect(revision(scope)).toBeFocused();
+    await expect(revision(scope)).toHaveValue(text);
+    await expect(refused(scope)).toBeVisible();
   };
+  const cardStays = gesture => stays(card(page), 'Réserver la grande salle', gesture);
 
   // Un autre fil du volet, au clic ou au clavier, une autre pastille, le fil suivant.
-  await message(panel(page), second.text).getByText(second.text, { exact: true }).click();
-  await stays();
-  await button(threadOf(page, second), 'Répondre').press('Enter');
-  await stays();
-  await pin(page, second).press('Enter');
-  await button(card(page), 'Fil suivant').click();
-  await stays();
+  await cardStays(() => message(panel(page), second.text).getByText(second.text, { exact: true }).click());
+  await cardStays(() => button(threadOf(page, second), 'Répondre').press('Enter'));
+  await cardStays(() => pin(page, second).press('Enter'));
+  await cardStays(() => button(card(page), 'Fil suivant').click());
   await expect(threadOf(page, second)).not.toHaveAttribute('data-active');
   // ✕, Échap hors du champ, sur la carte puis sur le canevas, et la coche.
-  await button(card(page), 'Fermer').click();
-  await stays();
-  await button(card(page), 'Options du commentaire').press('Escape');
-  await stays();
-  await page.getByTestId('board-canvas').press('Escape');
-  await stays();
-  await button(card(page), 'Résoudre le fil').click();
-  await button(threadOf(page, first), 'Résoudre le fil').click();
-  await stays();
+  await cardStays(() => button(card(page), 'Fermer').click());
+  await cardStays(() => button(card(page), 'Options du commentaire').press('Escape'));
+  await cardStays(() => page.getByTestId('board-canvas').press('Escape'));
+  await cardStays(() => button(card(page), 'Résoudre le fil').click());
+  await cardStays(() => button(threadOf(page, first), 'Résoudre le fil').click());
   expect((await comments()).map(({ resolved, text }) => [resolved, text])).toEqual([[false, first.text], [false, second.text]]);
 
   // Une fois annulée ou enregistrée, plus rien ne retient la carte.
@@ -60,11 +58,15 @@ test('une modification commencée retient la carte et le volet que l’on demand
   // Dans le volet : ✕ et la coche attendent ; changer d’onglet range le texte.
   await revise(threadOf(page, second));
   await revision(panel(page)).fill('Prévoir vingt badges');
-  await button(panel(page), 'Fermer le volet').click();
-  await expect(revision(panel(page))).toHaveValue('Prévoir vingt badges');
-  await button(threadOf(page, second), 'Résoudre le fil').click();
-  await expect(revision(panel(page))).toHaveValue('Prévoir vingt badges');
+  const panelStays = gesture => stays(panel(page), 'Prévoir vingt badges', gesture);
+  await panelStays(() => button(panel(page), 'Fermer le volet').click());
+  await panelStays(() => button(threadOf(page, second), 'Résoudre le fil').click());
   expect((await comments())[1].resolved).toBe(false);
+  // Le message disparaît dès que le texte reprend.
+  await revision(panel(page)).press('End');
+  await page.keyboard.type('!');
+  await expect(refused(panel(page))).toHaveCount(0);
+  await page.keyboard.press('Backspace');
   await panel(page).getByRole('tab', { name: 'Résolus 0', exact: true }).click();
   await expect(keptAside(page)).toBeVisible();
   await panel(page).getByRole('tab', { name: 'Ouverts 2', exact: true }).click();
@@ -143,8 +145,9 @@ test('sur téléphone, le volet s’efface pour montrer la modification qui reti
     await page.getByRole('menu').getByRole('menuitem', { name: 'Commentaires', exact: true }).tap();
     await button(threadOf(page, second), 'Répondre').tap();
     await expect(panel(page)).toHaveCount(0);
-    await expect(refused(page)).toBeVisible();
+    await expect(refused(card(page))).toBeVisible();
     await expect(revision(card(page))).toHaveValue('Réserver la grande salle');
+    await expect(revision(card(page))).not.toBeFocused();
     await revision(card(page)).tap();
     await expect(revision(card(page))).toBeFocused();
   } finally { await context.close(); }
