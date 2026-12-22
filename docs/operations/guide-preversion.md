@@ -12,63 +12,100 @@ Cette préversion sert à essayer la nouvelle interface, proche de celle de Mura
 
 La base garde son format : aucune migration n’est demandée. Conserver le volume, le nœud, l’adresse, les cookies et les réglages SSO.
 
-### 1. Vérifier et envoyer l’image
+Il faut un terminal Bash avec `sha256sum`, `unzip`, `jq`, `skopeo`, `oc` et Node.js 24. Garder le même terminal du début à la fin, et copier les blocs un par un. **Passer au suivant seulement si la dernière ligne affiche `Vérifié`.**
 
-Il faut un terminal Bash avec `sha256sum`, `unzip`, `jq`, `skopeo`, `oc` et Node.js 24.
+### 1. Avant de commencer
+
+Dans `856a63a`, **terminer les votes, les questions et les modes privés en cours**, dans chaque tableau. La mise à jour n’a pas été essayée pendant l’un d’eux.
 
 ```bash
-sha256sum --strict -c SHA256-TELECHARGEMENTS.txt
-mkdir canevif-@COURT@
-unzip -q canevif-essai-@COURT@.zip -d canevif-@COURT@
-cd canevif-@COURT@
-sha256sum --strict -c SHA256SUMS
+verifier() { if [ "$1" = "$2" ]; then echo 'Vérifié'; else echo "ARRÊTER : $3"; fi; }
+oc whoami --show-server
+verifier "$(oc project -q)" "${PROJET_ESSAI:?Nom du projet OpenShift de recette}" 'un autre projet est ouvert'
+```
+
+Relever l’image en place, qui sert au retour, et les adresses de confiance du routeur, si elles sont réglées. Pour une première installation, passer ce bloc.
+
+```bash
+EN_PLACE="$(oc -n "$PROJET_ESSAI" get deployment monapp -o json)"
+ANCIENNE="$(jq -r '.spec.template.spec.containers[0].image' <<< "$EN_PLACE")"
+TRUSTED_PROXY_IPS="$(jq -r '[.spec.template.spec.containers[].env[]? | select(.name == "MONAPP_TRUSTED_PROXY_IPS") | .value // empty] | first // empty' <<< "$EN_PLACE")"
+echo "Image du retour, à noter : $ANCIENNE"
+echo "Adresses de confiance : ${TRUSTED_PROXY_IPS:-aucune}"
+```
+
+L’image du retour doit finir par `@sha256:` et 64 caractères. La garder dans le registre.
+
+### 2. Vérifier et envoyer l’image
+
+Télécharger les quatre fichiers de la préversion dans un même dossier vide, puis s’y placer.
+
+```bash
+sha256sum --strict -c SHA256-TELECHARGEMENTS.txt && unzip -q canevif-essai-@COURT@.zip -d canevif-@COURT@ && cd canevif-@COURT@ \
+  && sha256sum --strict --quiet -c SHA256SUMS && echo 'Vérifié' || echo 'ARRÊTER : un fichier manque ou a changé'
+```
+
+```bash
 SOURCE="docker-archive:$PWD/canevif-linux-amd64.tar:canevif:recette-@COURT@"
 CONFIG='@CONFIG@'
 PLATEFORME=(--override-os linux --override-arch amd64)
-test "$(skopeo "${PLATEFORME[@]}" inspect --raw "$SOURCE" | jq -er .config.digest)" = "$CONFIG"
-: "${IMAGE_REPOSITORY:?Chemin du dépôt tel que vu par les pods}"
-: "${REGISTRY_REPOSITORY:=$IMAGE_REPOSITORY}"
-DEST="docker://$REGISTRY_REPOSITORY"
-skopeo "${PLATEFORME[@]}" copy --digestfile digest-registre.txt "$SOURCE" "$DEST:recette-@COURT@"
-DIGEST="$(cat digest-registre.txt)"
-test "$(skopeo "${PLATEFORME[@]}" inspect --raw "$DEST@$DIGEST" | jq -er .config.digest)" = "$CONFIG"
+verifier "$(skopeo "${PLATEFORME[@]}" inspect --raw "$SOURCE" | jq -er .config.digest)" "$CONFIG" 'l’image du paquet n’est pas celle attendue'
 ```
 
-Garder dans le registre l’image `856a63a` et noter son digest : c’est elle qui sert au retour.
+```bash
+: "${IMAGE_REPOSITORY:?Chemin du dépôt tel que vu par les pods}"
+DEST="docker://${REGISTRY_REPOSITORY:-$IMAGE_REPOSITORY}"
+skopeo "${PLATEFORME[@]}" copy --digestfile digest-registre.txt "$SOURCE" "$DEST:recette-@COURT@"
+DIGEST="$(cat digest-registre.txt)"
+verifier "$(skopeo "${PLATEFORME[@]}" inspect --raw "$DEST@$DIGEST" | jq -er .config.digest)" "$CONFIG" 'l’image du registre n’est pas celle du paquet'
+```
 
-### 2. Préparer le manifeste
+`REGISTRY_REPOSITORY` sert si votre poste atteint le registre par une autre adresse que les pods.
 
-Reprendre les mêmes valeurs que pour `856a63a`. `NODE` est le nœud qui porte le volume.
+### 3. Préparer le manifeste
+
+Reprendre les mêmes valeurs que pour `856a63a`. `NODE`, à l’étape 5, est le nœud qui porte le volume.
 
 ```bash
-oc whoami --show-server
-test "$(oc project -q)" = "${PROJET_ESSAI:?}"
 oc process --local -f monapp-template.json \
   -p "IMAGE_REPOSITORY=$IMAGE_REPOSITORY" -p "IMAGE_SHA256=${DIGEST#sha256:}" \
   -p "ROUTE_HOST=${ROUTE_HOST:?}" -p "STORAGE_CLASS=${STORAGE_CLASS:?}" -p "DATA_SIZE=${DATA_SIZE:?}" \
+  -p "TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-}" \
   -p MONAPP_VISITOR_LINKS=1 -p MONAPP_VISITOR_CONTRIBUTION=1 \
-  -p MONAPP_MIND_MAP_BRANCH_STYLES=0 -p MONAPP_VISITOR_HISTORY_V13_STYLES=0 -o json > canevif-base.json
-BASE=canevif-base.json
+  -p MONAPP_MIND_MAP_BRANCH_STYLES=0 -p MONAPP_VISITOR_HISTORY_V13_STYLES=0 -o json > canevif-base.json \
+  && BASE=canevif-base.json && echo 'Vérifié' || echo 'ARRÊTER : le manifeste n’est pas complet'
 ```
 
 Avec le SSO, ajouter le rendu OIDC. Le secret est fourni à part par l’exploitation ([guide SSO](sso-installation.md)).
 
 ```bash
 node openshift/render-oidc.mjs --issuer "$OIDC_ISSUER" --client-id "$OIDC_CLIENT_ID" \
-  --secret-name canevif-oidc --auto-login < "$BASE" > canevif-sso.json
-BASE=canevif-sso.json
+  --secret-name canevif-oidc --auto-login < "$BASE" > canevif-sso.json \
+  && BASE=canevif-sso.json && echo 'Vérifié' || echo 'ARRÊTER : le rendu SSO a échoué'
 ```
 
-### 3. Sauvegarder
+### 4. Sauvegarder
 
-La commande écrit un nouveau fichier dans le volume. Le copier ensuite dans un endroit protégé.
+Une copie est créée dans le volume, puis rapatriée et comparée. Elle contient les comptes et les tableaux : la garder dans un endroit protégé, hors du volume.
 
 ```bash
-SAUVEGARDE="/var/lib/monapp/monapp-avant-@COURT@-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
-oc -n "$PROJET_ESSAI" exec deployment/monapp -- node scripts/backup.mjs --db /var/lib/monapp/monapp.sqlite --out "$SAUVEGARDE"
+NOM="monapp-avant-@COURT@-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+DANS_LE_POD=(oc -n "$PROJET_ESSAI" exec deployment/monapp -- node)
+"${DANS_LE_POD[@]}" scripts/backup.mjs --db /var/lib/monapp/monapp.sqlite --out "/var/lib/monapp/$NOM"
+EMPREINTE="$("${DANS_LE_POD[@]}" --input-type=module -e '
+  import { createReadStream } from "node:fs";
+  import { createHash } from "node:crypto";
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(process.argv[1])) hash.update(chunk);
+  console.log(hash.digest("hex"));' "/var/lib/monapp/$NOM")"
+(umask 077; "${DANS_LE_POD[@]}" --input-type=module -e '
+  import { createReadStream } from "node:fs";
+  import { pipeline } from "node:stream/promises";
+  await pipeline(createReadStream(process.argv[1]), process.stdout);' "/var/lib/monapp/$NOM" > "$NOM")
+verifier "$(sha256sum "$NOM" | cut -d' ' -f1)" "${EMPREINTE:-absente}" 'la copie rapatriée est incomplète'
 ```
 
-### 4. Remplacer l’image
+### 5. Remplacer l’image
 
 Pour une installation déjà en mode roulant, ce qui est le cas de `856a63a` installée avec son guide :
 
@@ -88,7 +125,7 @@ Recharger ensuite les onglets déjà ouverts : ils gardent l’ancienne interfac
 
 Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre privée pour le visiteur. Les premières étapes servent aux suivantes.
 
-1. **Accueil.** Créer un tableau, le retrouver dans les récents, l’ajouter aux favoris, le ranger dans un salon. Regarder si les miniatures suffisent pour le reconnaître.
+1. **Accueil.** Créer un tableau en laissant **Emplacement** sur **Tableaux personnels** : il sert à toutes les étapes suivantes. Le retrouver dans les récents, l’ajouter aux favoris. Regarder si les miniatures suffisent pour le reconnaître. Pour essayer les salons, créer un second tableau et choisir le salon dans **Emplacement** : un tableau personnel ne s’y déplace pas ensuite.
 2. **Écrire.** Poser des post-it avec `N`, puis avec **Post-it en série**. Écrire, déplacer, changer la couleur et la taille depuis la barre au-dessus de l’objet. Elle doit rester en place pendant la saisie.
 3. **Coller.** Coller plusieurs lignes d’un autre logiciel, puis une image.
 4. **Dessiner et relier.** Formes, connecteurs, dessin à main levée (`P`), gomme, carte mentale.
@@ -124,8 +161,16 @@ Il n’y a rien à réparer : recharger la page une fois la mise à jour finie. 
 ## Revenir à 856a63a
 
 1. **Terminer le vote en cours et le mode privé**, dans chaque tableau. Remettre droits les objets pivotés rangés dans une zone.
-2. Faire une sauvegarde, comme à l’étape 3 ci-dessus.
-3. Refaire les étapes 2 et 4 avec le digest de `856a63a` gardé dans le registre, et le modèle livré avec elle.
+2. Faire une sauvegarde, comme à l’étape 4 de la mise à jour.
+3. Se placer dans le dossier du paquet de `856a63a`, qui contient son propre modèle, et reprendre l’image relevée à l’étape 1 :
+
+   ```bash
+   cd "${PAQUET_856A63A:?Dossier du paquet canevif-856a63a}"
+   DIGEST="${ANCIENNE##*@}"
+   [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] && echo 'Vérifié' || echo 'ARRÊTER : écrire DIGEST=sha256:… avec la valeur notée'
+   ```
+
+4. Refaire les étapes 3 et 5 dans ce dossier.
 
 Les tableaux et leur contenu restent. Ce retour a été essayé avec les deux vraies images, dans les deux sens :
 
@@ -136,8 +181,6 @@ Les tableaux et leur contenu restent. Ce retour a été essayé avec les deux vr
 | Mode privé encore ouvert | Chaque auteur voit son texte. Si on termine la manche avec `856a63a`, les post-it paraissent en jaune, sans leur mise en forme. À éviter. |
 | Objet pivoté dans une zone | Visible, mais impossible à modifier. Le remettre droit, ou le sortir de la zone, avant de revenir. |
 | Légende d’image | Conservée. Une image qui avait un texte dans `856a63a` le montre comme légende avec la nouvelle. |
-
-L’inverse n’a pas été essayé : un vote ou une manche privée **lancés dans `856a63a`** avant la mise à jour. Les terminer avant.
 
 ## Pas encore comme Mural
 
