@@ -489,11 +489,7 @@ a { color: inherit; }
 .share-members li .icon-button svg { width: 14px; height: 14px; }
 .revoke-prompt { display: grid; gap: 9px; padding: 9px; border: 1px solid #f0d6da; border-radius: 8px; background: #fff8f8; color: #80555d; font-size: 13px; }
 .revoke-prompt .button { min-height: 31px; }
-.shortcut-list { display: grid; gap: 1px; margin: 0; }
-.shortcut-list > div { display: flex; align-items: center; justify-content: space-between; gap: 7px; padding: 6px 0; border-bottom: 1px solid #edf2f5; color: #465b70; font-size: 13px; }
-.shortcut-list dd { margin: 0; }
-.shortcut-group + .shortcut-group { margin-block-start: 18px; }
-:is(.shortcut-group, .command-list) h3 { margin: 0; color: #5d6f7d; font-size: 12px; font-weight: 650; }
+.command-list h3 { margin: 0; color: #5d6f7d; font-size: 12px; font-weight: 650; }
 .command-list h3 { padding: 10px 9px 4px; }
 .command-list { display: grid; max-height: min(48dvh, 350px); gap: 3px; overflow: auto; scrollbar-width: thin; }
 .command-list button { display: flex; width: 100%; min-height: 36px; align-items: center; gap: 8px; padding: 6px 9px; border: 0; border-radius: 7px; background: transparent; color: #3f586d; text-align: left; font-size: 13px; }
