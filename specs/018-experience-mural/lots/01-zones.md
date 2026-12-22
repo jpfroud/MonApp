@@ -64,5 +64,5 @@
 - Une annulation demandée avant l’accusé du serveur est ignorée. Une zone épinglée qui entre dans une zone non épinglée quitte encore le plan.
 - Les commandes d’ordre des plans et l’aperçu des copies liées ignorent les niveaux. Les pages importées gardent un titre de 14.
 - Des textes affichés disent encore « cadre » (regroupement, présentation, export CSV, messages du serveur).
-- Sans parcours navigateur : forme reliée créée dans une zone, geste avec `Ctrl`, ordre de peinture dans chaque export. Les règles sont testées côté produit, sauf l’ordre dans les exports Visio et PowerPoint.
+- Sans parcours navigateur : forme reliée créée dans une zone, geste avec `Ctrl`, ordre de peinture dans chaque export. Les règles sont testées côté produit ; l’ordre ne l’est que dans la fonction commune `orderObjects`, pas dans les fichiers exportés.
 - Parcours touchés seulement pour un libellé, rouges à l’identique avant le lot (ils visent l’ancienne interface), donc au lot 02 : `breakout-navigation-lock`, `canvas-container-navigation`, `pictogram-picker`, `wireframe-components`. Aussi rouges : `zone-palette`, `note-clusters`, `note-color-clusters`, `canvas-clusters-direct`.
