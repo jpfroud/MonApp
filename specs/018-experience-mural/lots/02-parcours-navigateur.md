@@ -145,7 +145,7 @@ Avant :
 
 ### Contrôles
 
-- Types et construction sans erreur sur `586ce20` (lot 07 fusionné). Suite produit : dernier résultat complet avant cette session, 1 920 réussis, 0 échec, 58 ignorés ; à rejouer.
+- Types et construction sans erreur sur `586ce20` (lot 07 fusionné). Suite produit au même commit : 1 937 réussis, 0 échec, 58 ignorés.
 - Dernier passage navigateur, avant cette fusion : 93 scénarios réussis, 0 échec, sur `sticky-quick-actions`, `sticky-clear`, `sticky-batch`, `sticky-selection-text-size`, les quatre fichiers `shape-*`, `facilitator-lock-batches`, `connector-drop`, `canvas-selection-formatting` et les deux nouveaux.
 - Verrous : `facilitator-lock`, `facilitator-lock-batches`, `facilitator-v3-placement`, `facilitator-v3-release` : 0 échec, rectangle compris.
 - `enterprise-reviewer` a relu les corrections de l’application de cette session et cherché les vérifications perdues dans le dernier paquet de tests, pas dans tous. Aucun bloquant ; ses constats sont corrigés. Ces corrections-là, et tout ce qui suit `a33739e`, n’ont pas été relus.
