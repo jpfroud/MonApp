@@ -511,13 +511,14 @@ test('a table cell and a visitor’s note survive the start of a round while som
   await withWorkshop(browser, undefined, async ({ owner, member, visitor, read }) => {
     const texts = async type => (await read(owner)).objects.filter(object => object.type === type).map(object => object.text);
     const editor = visitor.page.getByTestId('canvas-text-editor');
-    const write = async (x, y, text) => {
+    // Au téléphone, la palette couvre la gauche du tableau : l’appui se fait à côté d’elle.
+    const write = async (y, text) => {
       await button(visitor.page, 'Post-it').tap();
-      await visitor.page.touchscreen.tap(x, y);
+      await visitor.page.touchscreen.tap(335, y);
       await expect(editor).toBeFocused();
       await visitor.page.keyboard.type(text);
     };
-    await write(120, 560, 'Avant la pause');
+    await write(420, 'Avant la pause');
     await member.page.evaluate(id => { location.hash = `object=${id}`; }, table.id);
     await showObjectProperties(member.page);
     const cell = member.page.getByRole('textbox', { name: 'Cellule B2', exact: true });
@@ -542,7 +543,7 @@ test('a table cell and a visitor’s note survive the start of a round while som
     await expect(bar(visitor.page)).toHaveCount(0);
 
     // Laissé ouvert, il reprend où il en était.
-    await write(260, 560, 'Pendant ');
+    await write(560, 'Pendant ');
     await startRound(owner.page);
     await expect(editor).toHaveJSProperty('readOnly', true);
     await revealAll(owner.page);
