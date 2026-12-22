@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  areaMemberLimit, areaScene, areaUpdates, createArea, frameContentSelection, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, resizeMembers, resolveAreaDrag,
+  areaMemberLimit, areaScene, areaUpdates, createArea, frameContentSelection, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, placedMembers, resolveAreaDrag,
 } from '../../src/frame-layout.ts';
 
 const area = (id, x, y, w, h, fields = {}) => ({ id, type: 'frame', x, y, w, h, ...fields });
@@ -133,14 +133,14 @@ test('objects resized together leave the area they outgrow and enter the smalles
     note('a', 20, 20, { frameParentId: 'zone' }), note('b', 220, 20, { frameParentId: 'zone' }), note('kept', 20, 520, { frameParentId: 'sealed' })];
   const scene = areaScene(objects);
   const box = (x, y, side) => ({ x, y, w: side, h: side });
-  const resized = boxes => parents(resizeMembers(scene, new Map(Object.entries(boxes))));
+  const resized = boxes => parents(placedMembers(scene, new Map(Object.entries(boxes))));
   assert.deepEqual(resized({ a: box(20, 20, 150), b: box(200, 20, 150) }), {}, 'still inside');
   assert.deepEqual(resized({ a: box(20, 20, 200), b: box(300, 20, 200) }), { b: 'host' });
   assert.deepEqual(resized({ a: box(20, 20, 2000), b: box(3000, 20, 2000) }), { a: null, b: null });
   assert.deepEqual(resized({ kept: box(20, 520, 200) }), {}, 'a locked area keeps what still fits in it');
   assert.deepEqual(resized({ kept: box(20, 520, 400) }), { kept: 'host' });
   const full = areaScene([area('zone', 0, 0, 400, 400), note('one', 10, 10, { frameParentId: 'zone' }), note('a', 350, 0), note('b', 350, 200)], { limit: 3 });
-  const drop = resizeMembers(full, new Map([['a', box(200, 0, 50)], ['b', box(200, 200, 50)]]));
+  const drop = placedMembers(full, new Map([['a', box(200, 0, 50)], ['b', box(200, 200, 50)]]));
   assert.deepEqual([parents(drop), drop.crowded], [{ a: 'zone' }, true], 'an area never takes more than it can hold');
 });
 

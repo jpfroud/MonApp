@@ -613,13 +613,13 @@ function settle(scene: AreaScene, layout: AreaLayout, unit: AreaUnit, box: Place
   return target;
 }
 
-/** Zone de chaque objet quand plusieurs changent de taille ensemble. */
-export function resizeMembers(scene: AreaScene, boxes: ReadonlyMap<string, Placement>): Pick<AreaDrop, 'parents' | 'crowded'> {
+/** Zone de chaque objet quand plusieurs prennent ensemble une nouvelle place ou une nouvelle taille. */
+export function placedMembers(scene: AreaScene, places: ReadonlyMap<string, Partial<Placement>>): Pick<AreaDrop, 'parents' | 'crowded'> {
   const parents: AreaDrop['parents'] = new Map();
   const layout = areaLayout(scene);
-  for (const [id, box] of boxes) {
-    const unit = scene.unitOf.get(id);
-    if (unit?.eligible) settle(scene, layout, unit, box, scene.frames);
+  for (const unit of new Set([...places.keys()].map(id => scene.unitOf.get(id)))) {
+    if (!unit?.eligible) continue;
+    settle(scene, layout, unit, united(unit.members.map(member => rotatedShapeBounds({ ...member, ...places.get(member.id) })))!, scene.frames);
   }
   collectParents(scene, layout, parents);
   return { parents, crowded: layout.isCrowded() };

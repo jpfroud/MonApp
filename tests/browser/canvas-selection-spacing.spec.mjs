@@ -405,6 +405,29 @@ test('an object lying between two selected ones keeps its click', async ({ page 
   await expect(columns(page)).toHaveCount(0);
 });
 
+test('a line is still pulled over a shape that carries the selection, or over a locked one', async ({ page }) => {
+  await registerByApi(page, 'Anne Fond');
+  const shape = (text, box, extra = {}) => ({ id: randomUUID(), type: 'rect', text, ...box, ...extra });
+  const carrier = shape('Fond', { x: -400, y: -260, w: 800, h: 520 });
+  const locked = shape('Verrouillée', { x: -130, y: -140, w: 40, h: 160 }, { locked: true });
+  const notes = [0, 1, 2].map(column => note(`Colonne ${column}`, -250 + column * 144, -100));
+  const board = await importedBoard(page, [carrier, locked, ...notes]);
+  const canvas = await openBoard(page, board);
+  await selectNotes(page, canvas, ...notes);
+  await expect(columns(page)).toHaveAttribute('aria-valuenow', '24');
+  // Le premier trait passe sur la forme verrouillée, le second sur le fond seul.
+  for (const [x, distance, gap] of [[-118, 12, 48], [62, 36, 72]]) {
+    const line = await screenPoint(canvas, x, -50);
+    await page.mouse.move(line.x, line.y);
+    await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+    await page.mouse.down();
+    await page.mouse.move(line.x + distance, line.y, { steps: 4 });
+    await page.mouse.up();
+    await expect(columns(page)).toHaveAttribute('aria-valuenow', String(gap));
+    await expectBoxes(page, board, [carrier, locked, ...notes.map((object, column) => ({ ...object, x: -250 + column * (120 + gap) }))]);
+  }
+});
+
 test('a reaction painted between two rows keeps its click', async ({ page }) => {
   await registerByApi(page, 'Anne Réaction');
   const [above, below] = [note('Dessus', -60, -150), note('Dessous', -60, -26)];

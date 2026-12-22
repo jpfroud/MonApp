@@ -595,6 +595,26 @@ test('the corner button works from the keyboard and keeps the focus after a chan
   await expect(changeButton(page)).toBeFocused();
 });
 
+test('the corner button hides while the view moves, then comes back at the corner of the paste', async ({ page }) => {
+  await registerByApi(page, 'Clara Vue');
+  await openEmptyBoard(page, 'Collage et vue');
+  await pasteAs(page, 'Coller en post-it');
+  await expect(changeButton(page)).toBeVisible();
+  const before = await changeButton(page).boundingBox();
+  const board = await canvasOf(page).boundingBox();
+  const start = { x: board.x + board.width / 2, y: board.y + board.height - 120 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(start.x + 60, start.y - 40, { steps: 3 });
+  await expect(changeButton(page)).toBeHidden();
+  await page.mouse.up({ button: 'middle' });
+  await expect(changeButton(page)).toBeVisible();
+  await expect.poll(async () => {
+    const after = await changeButton(page).boundingBox();
+    return [Math.round(after.x - before.x), Math.round(after.y - before.y)];
+  }).toEqual([60, -40]);
+});
+
 test('the corner button leaves for good once the paste is edited, by anyone, or unselected', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {

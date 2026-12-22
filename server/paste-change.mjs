@@ -12,9 +12,9 @@ export const pasteFormChanged = () => new RequestError(409, 'paste_form_changed'
 export const pasteChangePrivateWorkshop = () => new RequestError(409, 'paste_change_private_workshop',
   'Terminez le mode privé avant de changer la forme du collage.');
 
-/** Un des objets a-t-il sa place dans le plan de présentation ? */
+/** Un des objets a-t-il sa place dans le plan de présentation ? `CROSS JOIN` : le plan est lu une seule fois, pas une fois par objet. */
 export const outlinedObjectQuery = `SELECT 1 FROM board_presentation_outlines outline JOIN json_each(outline.steps) step
-  JOIN board_objects object ON object.board_id = outline.board_id AND object.id = json_extract(step.value, '$.id')
+  CROSS JOIN board_objects object ON object.board_id = outline.board_id AND object.id = json_extract(step.value, '$.id')
     AND object.created_revision = json_extract(step.value, '$.generation') AND object.deleted = 0
   WHERE outline.board_id = ? AND object.id IN (SELECT value FROM json_each(?)) LIMIT 1`;
 
