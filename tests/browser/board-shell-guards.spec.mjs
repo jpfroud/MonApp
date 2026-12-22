@@ -187,7 +187,7 @@ test('le menu d’une personne partie se ferme et ne revient pas avec elle', asy
     await open(page, id);
     await open(peer, id);
     const avatar = page.locator('.board-presence').getByRole('button', { name: /^Camille Passage/u });
-    await avatar.click();
+    await avatar.click({ button: 'right' });
     const menu = page.getByRole('menu', { name: /Camille Passage/u });
     await expect(menu).toBeVisible();
     await peer.goto('about:blank');
