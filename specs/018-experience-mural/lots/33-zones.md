@@ -30,7 +30,17 @@
 - Une grille qu’une copie, une archive ou une version ne sait pas décrire y devient une zone libre. Écarté : refuser toute la copie, comme avant.
 - Sans connexion, supprimer ou rétablir un post-it de grille attend la reconnexion et le dit. Écarté : le garder dans les brouillons, qu’une page plus ancienne ne saurait pas relire.
 - Le visiteur ne supprime toujours pas un post-it de grille (lot 11). Il reçoit désormais un refus clair ; avant, le serveur répondait par une erreur interne.
+- Deux gestes au même moment sur une grille restent tous les deux, à l’envoi comme à l’annulation : le geste est reporté sur la grille à jour, après le même voisin. Écarté : garder le refus « La zone ou un post-it a changé », fréquent maintenant qu’un post-it peut disparaître à tout moment. Seuls deux déplacements de la même grille ou du même post-it se refusent encore. Retour en arrière : `src/grid-area-carry.ts`, appelé par `applyGridArea` dans `src/App.tsx`.
 
 **Vérifier.** Grille de 1, 2, 12 et 60 post-it : supprimer le premier, un du milieu, le dernier, cinq d’un coup ; annuler, rétablir, recharger ; post-it verrouillé, privé, commenté, voté. L’une supprime pendant que l’autre déplace. Dupliquer : tableau seul, avec post-it, zone avec tableau, zone dans une zone ; types de colonnes et cellules mises en forme gardés. Titre : Entrée, Maj+Entrée, Échap, clic dehors, exports. Page ancienne ouverte. 1440 et 390 px. Relecture par `enterprise-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** En cours. Livré le 22 décembre 2026 : le point 1 pour les post-it.
+
+| Point | Ce qu’on voit |
+|---|---|
+| Supprimer ou couper un post-it d’une grille | `Suppr`, `Retour arrière`, `Ctrl+X` et le menu marchent, pour un ou plusieurs post-it, seuls ou avec d’autres objets. La grille se resserre aussitôt. |
+| Annuler, rétablir | Le post-it revient à sa place, avec son style, ses votes et ses commentaires comme un post-it libre. Si sa grille ne peut plus le reprendre, il revient à côté et un message le dit. |
+| À plusieurs | L’une supprime pendant que l’autre déplace la grille ou un post-it : les deux gestes restent, et le post-it tenu ne quitte pas la souris. |
+| Copier, archiver, restaurer une version | Une grille aux positions décimales passe désormais dans une copie ; avant, tout le tableau était refusé. |
+
+Reste : supprimer une grille entière avec le choix « Zone seule » ou « Zone et son contenu » (serveur prêt, page à écrire), puis les points 2 à 8.
