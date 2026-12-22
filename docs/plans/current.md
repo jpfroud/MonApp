@@ -3,7 +3,7 @@
 
 **Lot 06 (`725150a`).** Vote anonyme sur les objets, sans changement de schéma ([ADR-0003](../adr/0003-votes-sur-les-objets.md)). Session parente : réglage, barre et résultats regardés à 1440 px, clics rapprochés essayés ; `voting` et `facilitator-lock` rejoués, 23 scénarios réussis.
 
-**Lot 02.** Il reste 24 fichiers au départ de la cinquième sous-session. Passe complète en cours sur `c83e60d`, visiteurs compris.
+**Lot 02.** Passe complète Chromium de la session parente sur `c83e60d`, visiteurs compris : 358 fichiers, 1 117 réussis, 83 échecs, 4 ignorés (862, 212 et 108 à la passe d’avant). Les corrections poussées ensuite ne sont pas comptées. Sixième sous-session en cours, à l’effort maximal : 6 fichiers nouveaux, relecture, passe finale.
 
 **Décision du propriétaire, 22 décembre.** Afficher les résultats d’un vote même à un ou deux votants, avec un avertissement (remplace le seuil de trois). Confié à la sous-session du lot 07, avec des clics de vote parfois perdus juste après le lancement : 2 essais sur 16 environ, cause non établie.
 
