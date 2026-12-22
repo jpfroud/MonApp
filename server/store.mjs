@@ -744,6 +744,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
   organizationSsoProfile, organizationSsoNow, allowOrganizationSsoPolicySlice = false,
   discoveryScanExecutor, organizationSsoRuntime = false, rolling = false, mindMapBranchStyles = false, stickyClearReactionBatchesEnabled = false,
+  stickyReactionNames = true,
 } = {}) {
   if (allowOrganizationSsoPolicySlice && process.env.NODE_ENV !== 'test') throw new Error('SSO policy slice requires an isolated test');
   if (organizationSsoRuntime && (dbPath === ':memory:' || !existsSync(dbPath))) {
@@ -4716,7 +4717,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
-  const stickyReactions = createStickyReactions(db);
+  const stickyReactions = createStickyReactions(db, { namesAvailable: stickyReactionNames });
   const objectActivity = createObjectActivityReader(db);
 
   function canReceiveStickyReactions(board) {
@@ -5926,6 +5927,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     visitorLinks,
     canReceiveStickyReactions,
     stickyReactions: {
+      namesAvailable: stickyReactions.namesAvailable,
       readView(boardId, userId, principal, objectIds, observedRevision) {
         return transaction(() => {
           requireCurrentSession(userId, principal.sessionHash, Date.now());
@@ -5934,11 +5936,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           return stickyReactions.readView(boardId, objectIds, observedRevision);
         }, 'DEFERRED');
       },
-      read(boardId, userId, principal, objectId, observedRevision) {
+      read(boardId, userId, principal, objectId, observedRevision, named) {
         return transaction(() => {
           const { board, generation } = readStickyReactionTarget(boardId, userId, principal, objectId, false);
           if (observedRevision < generation || observedRevision > board.revision) throw objectReplaced();
-          return stickyReactions.read(boardId, objectId, generation, userId, canComment(board.role));
+          return stickyReactions.read(boardId, objectId, generation, userId, canComment(board.role), named);
         }, 'DEFERRED');
       },
       toggle(boardId, userId, principal, objectId, { kind, observedRevision }) {
