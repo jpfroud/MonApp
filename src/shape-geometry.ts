@@ -42,7 +42,7 @@ export const shapeTextAreas: Readonly<Record<PolygonShapeKind | 'ellipse', Norma
   'block-arrow': [0.07, 0.32, 0.48, 0.36],
 };
 
-const outsideLabelInset = 2;
+const bandInset = 2;
 const outsideLabelLines = 6;
 const labelLeading = 1.35;
 
@@ -55,7 +55,7 @@ function outsideLabelBox(object: BoardObject, band: LabelBox): LabelBox {
   const w = Math.max(band.w, size * 9);
   const spare = w - band.w;
   const x = band.x - (object.textAlign === 'left' ? 0 : object.textAlign === 'right' ? spare : spare / 2);
-  return { x, y: band.y, w, h: Math.max(band.h, size * labelLeading * outsideLabelLines + outsideLabelInset * 2) };
+  return { x, y: band.y, w, h: Math.max(band.h, size * labelLeading * outsideLabelLines + bandInset * 2) };
 }
 
 /** Place réellement peinte par un symbole BPMN et son libellé, estimée sans mesurer le texte ; rien pour les autres objets. */
@@ -66,21 +66,21 @@ export function outsideLabelBounds(object: BoardObject): LabelBox | undefined {
   const box = outsideLabelBox(object, band);
   const size = object.fontSize ?? 17;
   const lines = object.text.split('\n').reduce((total, line) => {
-    const rows = Math.ceil(line.length * size * 0.6 / (box.w - outsideLabelInset * 2));
+    const rows = Math.ceil(line.length * size * 0.6 / (box.w - bandInset * 2));
     return total + (rows > 1 ? rows + 1 : 1);
   }, 0);
-  return { ...box, h: Math.min(box.h, lines * size * labelLeading + outsideLabelInset * 2) };
+  return { ...box, h: Math.min(box.h, lines * size * labelLeading + bandInset * 2) };
 }
 
 /** Retrait du texte dans la surface rendue par `shapeLabelArea`. */
 export function shapeLabelInset(area: ReturnType<typeof shapeLabelArea>, padding: number) {
-  if (area.outside) return outsideLabelInset;
+  if (area.margined) return bandInset;
   return area.bounded ? Math.min(padding, area.box.w * 0.1, area.box.h * 0.1) : padding;
 }
 
-export function shapeLabelArea(object: BoardObject, bpmn?: LabelBox): { box: LabelBox; bounded: boolean; outside?: boolean } {
-  if (bpmn && !centersShapeLabel(object)) return { box: outsideLabelBox(object, bpmn), bounded: true, outside: true };
-  if (bpmn) return { box: bpmn, bounded: true };
+/** `margined` : la bande d’un symbole BPMN compte déjà ses marges, les ajouter deux fois masquerait une ligne. */
+export function shapeLabelArea(object: BoardObject, bpmn?: LabelBox): { box: LabelBox; bounded: boolean; margined?: boolean } {
+  if (bpmn) return { box: centersShapeLabel(object) ? bpmn : outsideLabelBox(object, bpmn), bounded: true, margined: true };
   const { x, y, w, h, shape } = object;
   const area = (object.type === 'rect' || object.type === 'ellipse') && shape && !isBpmnShape(shape)
     ? shapeTextAreas[shape] : undefined;

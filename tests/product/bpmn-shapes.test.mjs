@@ -4,6 +4,7 @@ import { boardObjectInput, operationInput } from '../../server/validation.mjs';
 import {
   bpmnContains, bpmnGeometry, bpmnObjectGeometry, bpmnOutlineAnchor, bpmnShapeKinds, bpmnShapeLabels, isBpmnShape,
 } from '../../src/bpmn-shape.ts';
+import { shapeLabelArea, shapeLabelInset } from '../../src/shape-geometry.ts';
 import { connectionEndpoints, connectionGeometry } from '../../src/connection-line.ts';
 
 const symbols = {
@@ -58,6 +59,15 @@ test('BPMN raster, SVG and endpoint callers share geometry and observe resized o
   assert.notEqual(moved, initial);
   assert.deepEqual(moved, bpmnGeometry(object.shape, object));
   assert.equal(bpmnObjectGeometry({ ...object, type: 'sticky' }), undefined);
+});
+
+test('a task placed at its default size shows whole label lines, two under the user marker and three without it', () => {
+  for (const [shape, lines] of [['bpmn-task', 3], ['bpmn-user-task', 2]]) {
+    const object = { id: shape, type: 'rect', shape, x: 40, y: -20, w: 160, h: 96, text: 'Vérifier le dossier' };
+    const area = shapeLabelArea(object, bpmnObjectGeometry(object).label);
+    const free = area.box.h - 2 * shapeLabelInset(area, 14);
+    assert.equal(Math.floor(free / (17 * 1.35)), lines, `${shape} : ${free}`);
+  }
 });
 
 test('eight distinct BPMN symbols keep their labels and markers within the intended regions', () => {

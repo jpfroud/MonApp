@@ -67,8 +67,9 @@ function taskGeometry(shape: 'bpmn-task' | 'bpmn-user-task', body: Box): BpmnGeo
   const center = { x: x + w / 2, y: y + h / 2 };
   const user = shape === 'bpmn-user-task';
   const horizontal = Math.max(w * 0.1, cornerInset);
-  const top = Math.max(h * (user ? 0.36 : 0.14), cornerInset);
-  const bottom = Math.max(h * (user ? 0.1 : 0.14), cornerInset);
+  // À la taille posée par défaut, trois lignes tiennent dans une tâche et deux sous le repère « utilisateur ».
+  const top = Math.max(user ? unit * 0.31 : h * 0.12, cornerInset);
+  const bottom = Math.max(h * (user ? 0.08 : 0.12), cornerInset);
   const label = { x: x + horizontal, y: y + top, w: w - horizontal * 2, h: h - top - bottom };
   const markers: BpmnMarker[] = [];
   if (user && unit > 0) {
