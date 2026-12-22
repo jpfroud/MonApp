@@ -125,6 +125,16 @@ function organizationMemberPrincipal(request, user, sessionHash, { requireAccoun
   return { kind: 'member', accountId: user.id, sessionHash, accountPins: pins ?? (requireAccountPin ? [] : undefined) };
 }
 
+/** Une page ouverte ne modifie pas l’espace au nom du compte qui l’a remplacée ; sans en-tête, la session seule compte. */
+function administrationPrincipal(request, user, sessionHash, options) {
+  const principal = organizationMemberPrincipal(request, user, sessionHash, options);
+  const pins = request.headersDistinct['x-monapp-account'];
+  if (request.method !== 'GET' && pins && (pins.length !== 1 || pins[0] !== user.id)) {
+    throw new RequestError(403, 'administration_account_changed', 'Rouvrez l’administration avec le compte actif.');
+  }
+  return principal;
+}
+
 function notificationPrincipal(request, user, sessionHash) {
   const principal = organizationMemberPrincipal(request, user, sessionHash);
   const pins = principal.accountPins;
@@ -1009,10 +1019,19 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
+      if (section === 'overview' || section === 'members' && !target && method === 'GET' && url.search === '?details=1') {
+        if (target || method !== 'GET' || section === 'overview' && url.search) return failNotFound();
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'administration_account_changed', 'Rouvrez l’administration avec le compte actif.');
+        }
+        return json(response, 200, section === 'overview' ? { overview: store.organizationOverview.read(organizationId, principal) }
+          : { members: store.organizationOverview.members(organizationId, principal) });
+      }
       if (section === 'activity-audience-policy') {
         if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
@@ -1165,7 +1184,7 @@ export function createMonAppServer({
           organizationMemberPrincipal(request, user, hash)));
       }
       if (section === 'members') {
-        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
         if (!target && method === 'GET') return json(response, 200, { members: store.organizations.members(organizationId, user.id, principal) });
         if (target && method === 'DELETE') {
           const memberId = segment(target);
@@ -1174,7 +1193,7 @@ export function createMonAppServer({
         }
       }
       if (section === 'spaces' && !target) {
-        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
         if (method === 'GET') return json(response, 200, { spaces: store.organizations.listSpaces(organizationId, user.id, principal) });
         if (method === 'POST') {
           const { name } = await readJson(request, false, 1024);
@@ -1184,7 +1203,7 @@ export function createMonAppServer({
         }
       }
       if (section === 'invites' && !target && method === 'POST') {
-        const principal = organizationMemberPrincipal(request, user, hash);
+        const principal = administrationPrincipal(request, user, hash);
         await readJson(request, true, 1024);
         requirePrincipalSession(request, principal);
         const token = randomBytes(32).toString('hex');
@@ -1210,7 +1229,7 @@ export function createMonAppServer({
         requirePrincipalSession(request, principal);
         return json(response, 200, { classification: store.classifications.setSpaceDefault(spaceId, user.id, input, principal) });
       }
-      const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+      const principal = (section === 'members' ? administrationPrincipal : organizationMemberPrincipal)(request, user, hash, { requireAccountPin: true });
       if (section === 'group-grants') {
         const pins = request.headersDistinct['x-monapp-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
@@ -1385,7 +1404,7 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|ownership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -2269,6 +2288,14 @@ export function createMonAppServer({
         }
         break;
       }
+      case 'preview': {
+        if (itemId || method !== 'GET' || url.search) break;
+        const pins = request.headersDistinct['x-monapp-account'];
+        if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'board_account_changed', 'Rouvrez l’accueil avec le compte actif.');
+        const body = store.boardPreview(boardId, user.id, organizationMemberPrincipal(request, user, hash));
+        response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+        return response.end(body);
+      }
       case 'cover': {
         const principal = organizationMemberPrincipal(request, user, hash);
         if (!itemId && (method === 'GET' || method === 'HEAD')) {
@@ -2819,6 +2846,10 @@ export function createMonAppServer({
   if (versionCapture) server.once('listening', versionCapture.warm);
   if (quizPublisher && !rollingAsset) server.once('listening', quizPublisher.warm);
   server.once('listening', () => batchImportExecutor.warm?.());
+  // OpenShift's router keeps an idle connection for up to 305 s. Closing it first, as Node does after 6 s, makes the
+  // router answer 502 when it reuses the connection at that moment. `headersTimeout` runs from the start of each request,
+  // so it stays at 60 s against slow headers.
+  server.keepAliveTimeout = 310_000;
   server.on('upgrade', (request, socket, head) => {
     if (draining) return socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 1\r\n\r\n');
     if (groupSignals && boardCallSignalRoute(request.url) === 'upgrade') {
@@ -2857,6 +2888,8 @@ export function createMonAppServer({
   let closing;
   function close() {
     if (!closing) {
+      // An answer sent from now on must not leave its connection idle for minutes.
+      server.keepAliveTimeout = 1;
       maintenance = false;
       clearInterval(visitorCleanup);
       clearInterval(audienceCleanup);
@@ -2939,11 +2972,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   let stopping;
   async function stop() {
     const forced = setTimeout(() => process.exit(1), 28000).unref();
+    let drained = false;
     try {
       await coordinator?.stop();
       if (!coordinator) await app.drain();
+      drained = true;
     } finally {
-      await close();
+      const closed = close();
+      // Once drained, only connections without a complete request are left. Node does not count them as idle.
+      if (drained) server.closeAllConnections();
+      await closed;
       clearTimeout(forced);
     }
   }

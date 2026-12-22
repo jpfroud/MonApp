@@ -210,8 +210,9 @@ test('the board owner publishes captured and imported covers while stale tabs an
     await expect(removing).toHaveCount(0);
     expect((await reader.request.get(path)).status()).toBe(404);
     await reader.reload();
-    await expect(thumbnail).toBeVisible();
-    await expect(cover).toHaveCount(0);
+    // Sans couverture, la tuile montre l’aperçu du contenu, qui est aussi une image.
+    await expect(thumbnail).toHaveAttribute('data-preview', 'content');
+    await expect(thumbnail.locator(`img[src^="${path}"]`)).toHaveCount(0);
     expect((await (await page.request.get(boardPath)).json()).revision).toBe(0);
   } finally {
     await releaseStaleRequest?.().catch(() => {});

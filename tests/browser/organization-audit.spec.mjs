@@ -39,8 +39,7 @@ test('the organization owner browses audit pages without seeing private board co
     }
 
     await page.reload();
-    await manageOrganization(page, { label: 'Atelier Quartz' });
-    await page.getByText('Journal d’audit', { exact: true }).click();
+    await manageOrganization(page, { label: 'Atelier Quartz' }, 'Journal d’audit');
     const list = page.getByRole('list', { name: 'Actions de l’organisation' });
     const actions = list.getByRole('listitem');
     await expect(actions).toHaveCount(20);

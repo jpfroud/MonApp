@@ -2018,6 +2018,11 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   if (!context) throw new Error('L’export d’image est indisponible dans ce navigateur.');
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, width, height);
+  // Safari n’avertit pas quand une surface dépasse sa mémoire : elle reste vide, et l’image aussi.
+  if (maxSide > 4_096 && context.getImageData(width - 1, height - 1, 1, 1).data[3] !== 255) {
+    canvas.width = canvas.height = 0;
+    throw new Error('Cette image est trop grande pour ce navigateur.');
+  }
   context.setTransform(scale, 0, 0, scale, -bounds.x * scale, -bounds.y * scale);
   if (area) {
     context.beginPath();
@@ -2045,8 +2050,14 @@ export async function renderBoardImage(objects: BoardObject[], formats?: Readonl
 
 export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
   referenceScene?: readonly BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>): Promise<{ image: Blob; width: number; height: number }> {
-  return renderBoardRaster(objects, 'image/jpeg', 2_048, area, referenceScene, formats, textBackgrounds);
+  textBackgrounds?: ReadonlyMap<string, string>, maxSide = 2_048): Promise<{ image: Blob; width: number; height: number }> {
+  return renderBoardRaster(objects, 'image/jpeg', maxSide, area, referenceScene, formats, textBackgrounds);
+}
+
+/** Tout ce que le tableau contient, titres de zones et marge compris. */
+export function boardExportArea(objects: BoardObject[]): FrameBounds {
+  const { x, y, width, height } = fullExportBounds(objects, new Map(objects.map(object => [object.id, object])));
+  return { x, y, w: width, h: height };
 }
 
 export type { CanvasNoteGeneration } from './model';
