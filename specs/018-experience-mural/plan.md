@@ -24,7 +24,7 @@ BoardEditor (état, commandes, synchronisation)
 4. **Barre d’outils en bas** : réservée aux écrans compacts. La préférence « En bas » sur ordinateur disparaît, comme les onglets « Vues du tableau » et l’ouverture automatique du plan.
 5. **Votes** : une session de vote est une activité dont le bulletin est une liste d’objets. Elle utilise `board_activities` et les deux tables de réponses existantes, avec `settings.voting`. Aucune table n’est ajoutée : le contrat de bascule compare le schéma physique exact (`server/store.mjs`, `expectedRollingSchemas`) et refuserait tout ajout pendant une mise à jour continue. Le résultat enregistré garde la forme des réponses libres, donc l’image `856a63a` le lit sans erreur après un retour arrière.
 6. **Mode privé** : le tour privé existant garde ses contrôles d’accès et de publication. La note s’écrit sur le canevas de son auteur, avec forme, taille et couleur, sans changement de table. Les autres reçoivent seulement un contour, jamais le texte ni l’auteur.
-7. **Compatibilité** : une capacité annoncée par l’interface (`?voting=1`, comme `?timerPause=1`) évite qu’un onglet resté ouvert sur l’ancienne interface reçoive une activité inconnue. Une route absente répond 404 et l’interface masque la commande.
+7. **Compatibilité** : une route dédiée (`/voting`, choisie à la place de `?voting=1` : [ADR-0003](../../docs/adr/0003-votes-sur-les-objets.md)) évite qu’un onglet resté ouvert sur l’ancienne interface reçoive une activité inconnue. Une route absente répond 404 et l’interface masque la commande.
 8. **Marges de cadrage** : `fit()` et `focusFrame()` calculent aujourd’hui un centrage symétrique. Ils reçoivent l’espace réellement libre entre les barres flottantes, pour que « Tout afficher », la recherche et le plan ne cachent rien sous une barre.
 9. **Préférences locales retirées** : `canvas-dock-placement` et `canvas-startup-panel` ne sont plus lues. Les clés restantes dans un navigateur sont sans effet.
 10. **Liaisons** : les côtés de départ et d’arrivée occupent les points 3 et 4 de `points`, ignorés par l’image précédente. Déplacer ou détacher un bout est une mise à jour ordinaire. Drapeaux `connectorDropLines` et `lineEndRelease`.
@@ -91,7 +91,7 @@ Mode privé
 | Chemin | Défaillance | Traitement attendu |
 |---|---|---|
 | `Échap` avec conflit | Un pair a modifié le même texte | Copie locale conservée et message existant, aucune fermeture silencieuse |
-| Vote sur un objet supprimé | L’objet disparaît avant la clôture | Voix comptée à la clôture avec le dernier texte connu, voix rendue si l’objet est supprimé pendant le vote |
+| Vote sur un objet supprimé | L’objet disparaît avant la clôture | Voix rendue : l’objet supprimé quitte les bulletins et le résultat. Un objet supprimé après la clôture garde son texte dans le classement |
 | Voix simultanées depuis deux onglets | Dépassement de la limite | Version du bulletin vérifiée côté serveur, second envoi refusé et relu |
 | Fin du mode privé pendant une saisie | Texte non envoyé | Saisie enregistrée puis publiée, ou reproposée à l’auteur |
 | Panneau ouvert sur petit écran | Objet sélectionné masqué | Barre d’objet replacée dans l’espace libre |

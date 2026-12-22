@@ -20,7 +20,7 @@ const sizes = {
   '390': { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
 };
 
-async function openVote(browser, size, cleanup) {
+async function openVote(browser, size, cleanup, extra = []) {
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
   const contexts = [];
@@ -46,14 +46,14 @@ async function openVote(browser, size, cleanup) {
 
   const [owner, member, visitor] = await Promise.all([page(), page(), page()]);
   const sent = [];
-  member.on('websocket', socket => socket.on('framesent', ({ payload }) => sent.push(JSON.parse(payload.toString()))));
+  for (const view of [member, visitor]) view.on('websocket', socket => socket.on('framesent', ({ payload }) => sent.push(JSON.parse(payload.toString()))));
   await registerByApi(owner, 'Nour Animation');
   await registerByApi(member, 'Mina Lectrice');
   const { user } = await (await owner.request.get('/api/auth/me')).json();
   const account = { 'X-MonApp-Account': user.id, Origin: origin };
   const note = (text, x, y, color) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 130, h: 130, color });
   const objects = [note('Simplifier l’accueil', -145, -145, '#fff1a8'), note('Mode hors ligne', 15, -145, '#cfeee0'),
-    note('Export en PDF', -145, 15, '#ffd9cf'), note('Raccourcis clavier', 15, 15, '#d8e6ff')];
+    note('Export en PDF', -145, 15, '#ffd9cf'), note('Raccourcis clavier', 15, 15, '#d8e6ff'), ...extra];
   const imported = await owner.request.post('/api/boards/import', { headers: account, data: { name: 'Priorités du trimestre', objects } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
@@ -161,26 +161,33 @@ for (const size of Object.keys(sizes)) {
       await button(bar(owner), 'Terminer').click();
       const closing = owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true });
       await expect(closing).toContainText('2 votants jusqu’ici');
+      await expect(closing).toContainText('à partir de 3 votants');
+      await button(closing, 'Continuer').click();
+      await press(owner, home);
+      await expect(bar(owner)).toContainText('3 votants');
+      await button(bar(owner), 'Terminer').click();
+      await expect(closing).toContainText('3 votants jusqu’ici');
+      await expect(closing).not.toContainText('à partir de');
       await button(closing, 'Terminer').click();
       const results = owner.getByRole('dialog', { name: 'Résultats des votes', exact: true });
       const rows = results.getByRole('row');
       await expect(rows).toHaveCount(4);
       await expect(rows.nth(1)).toContainText(home.text);
-      await expect(rows.nth(1).getByRole('cell').nth(2)).toHaveText('2');
-      await expect(rows.nth(1).getByRole('cell').nth(3)).toHaveText('2');
+      await expect(rows.nth(1).getByRole('cell').nth(2)).toHaveText('3');
+      await expect(rows.nth(1).getByRole('cell').nth(3)).toHaveText('3');
       for (const secret of ['Mina', 'Nour']) await expect(results).not.toContainText(secret);
       const downloading = owner.waitForEvent('download');
       await button(results, 'Exporter en CSV').click();
       const csv = await readFile(await (await downloading).path(), 'utf8');
-      expect(csv.split('\r\n').slice(0, 2)).toEqual(['\uFEFF"Rang","Votes","Votants","Texte","Type"', `"1","2","2","${home.text}","Post-it"`]);
+      expect(csv.split('\r\n').slice(0, 2)).toEqual(['\uFEFF"Rang","Votes","Votants","Texte","Type"', `"1","3","3","${home.text}","Post-it"`]);
       expect(csv).not.toMatch(/Mina|Nour|visiteur|@/u);
       await button(results, 'Afficher sur le tableau').click();
-      await expect(mark(owner, home)).toHaveText('2');
+      await expect(mark(owner, home)).toHaveText('3');
       await button(owner, 'Masquer les votes').click();
       await expect(mark(owner, home)).toHaveCount(0);
 
-      await expect(mark(visitor, home)).toHaveText('2');
-      await expect(visitor.getByRole('region', { name: 'Résultat du vote', exact: true })).toContainText('Vote terminé · 2 votants');
+      await expect(mark(visitor, home)).toHaveText('3');
+      await expect(visitor.getByRole('region', { name: 'Résultat du vote', exact: true })).toContainText('Vote terminé · 3 votants');
       await button(member, 'Voir les résultats').click();
       const reading = member.getByRole('dialog', { name: 'Résultats des votes', exact: true });
       await expect(reading.getByRole('row')).toHaveCount(4);
@@ -189,7 +196,7 @@ for (const size of Object.keys(sizes)) {
   });
 }
 
-test('a vote limited to a selection is replayed, warns about a single voter and disappears once deleted', async ({ browser }) => {
+test('a vote limited to a selection is replayed, hides the choice of a single voter and disappears once deleted', async ({ browser }) => {
   test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
   test.setTimeout(90_000);
   const cleanup = [];
@@ -220,13 +227,104 @@ test('a vote limited to a selection is replayed, warns about a single voter and 
     await expect(bar(owner)).toContainText('1 votant');
     await button(bar(owner), 'Terminer').click();
     const closing = owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true });
-    await expect(closing).toContainText('Une seule personne a voté : le résultat révèle son choix.');
+    await expect(closing).toContainText('Le classement s’affiche à partir de 3 votants');
     await button(closing, 'Terminer').click();
     const results = owner.getByRole('dialog', { name: 'Résultats des votes', exact: true });
-    await expect(results.getByRole('row')).toHaveCount(2);
+    await expect(results).toContainText('Moins de 3 personnes ont voté.');
+    await expect(results.getByRole('row')).toHaveCount(0);
+    await expect(results).not.toContainText(offline.text);
     await button(results, 'Supprimer ce vote').click();
     await button(results, 'Supprimer ce vote').click();
     await expect(results).toContainText('Aucun vote terminé');
     expect((await (await owner.request.get(`${path}/voting/history`, { headers: account })).json()).sessions).toEqual([]);
+  } finally { for (const step of cleanup.reverse()) await step(); }
+});
+
+test('a locked area under a text receives votes, an interrupted vote leaves later and a repeated key never closes the session', async ({ browser }) => {
+  test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
+  test.setTimeout(90_000);
+  const cleanup = [];
+  try {
+    const area = { id: randomUUID(), type: 'frame', text: 'Parcours', x: 200, y: -145, w: 240, h: 290, locked: true };
+    const label = { id: randomUUID(), type: 'text', text: 'À lire avant', x: 250, y: -20, w: 140, h: 40 };
+    const { owner, member, press, openSetup, path, account } = await openVote(browser, '1440', cleanup, [area, label]);
+    const setup = await openSetup();
+    for (const kind of ['Post-it', 'Texte']) await setup.getByRole('checkbox', { name: new RegExp(`^${kind}`, 'u') }).uncheck();
+    await setup.getByRole('checkbox', { name: /^Zone/u }).check();
+    await button(setup, 'Lancer le vote').click();
+
+    // Entrée répétée : la barre change sous le doigt, sans atteindre « Terminer ».
+    await button(bar(owner), 'Revenir au tableau').click();
+    await button(bar(owner), 'Participer').focus();
+    for (let index = 0; index < 4; index += 1) await owner.keyboard.press('Enter');
+    await expect(bar(owner)).toContainText('3 votes restants');
+    await expect(bar(owner)).toBeFocused();
+    await expect(owner.getByRole('dialog')).toHaveCount(0);
+
+    await button(bar(member), 'Participer').click();
+    await press(member, area);
+    await expect(mark(member, area)).toHaveText('1');
+    await expect(bar(owner)).toContainText('1 votant');
+
+    // Une coupure garde le vote à l’écran et l’envoie au retour du réseau.
+    await member.route('**/voting', route => route.abort());
+    await press(member, area);
+    await expect(bar(member).getByRole('alert')).toContainText('partiront dès son retour');
+    await expect(mark(member, area)).toHaveText('2');
+    await member.unroute('**/voting');
+    await expect(bar(member).getByRole('alert')).toHaveCount(0, { timeout: 20_000 });
+    await expect(bar(member)).toContainText('1 vote restant');
+    const { active } = await (await owner.request.get(`${path}/voting`, { headers: account })).json();
+
+    // Une réponse perdue après l’enregistrement ne compte pas deux fois et ne perd pas le vote.
+    let lost = 0;
+    const loseAnswer = async route => {
+      if (route.request().method() !== 'POST' || lost > 0) return route.continue();
+      lost += 1;
+      await route.fetch();
+      await route.abort();
+    };
+    await member.route('**/voting', loseAnswer);
+    await press(member, area);
+    await expect(bar(member)).toContainText('Tous vos votes sont placés');
+    await expect.poll(() => lost).toBe(1);
+    await expect(bar(member).getByRole('alert')).toHaveCount(0, { timeout: 20_000 });
+    await member.unroute('**/voting', loseAnswer);
+    await member.reload();
+    await button(bar(member), 'Reprendre').click();
+    await expect(mark(member, area)).toHaveText('3');
+
+    // Un serveur qui refuse les envois mais répond aux lectures ne reçoit pas de rafale.
+    const sends = [];
+    let reads = 0;
+    const saturated = route => {
+      if (route.request().method() === 'POST') {
+        sends.push(Date.now());
+        return route.fulfill({ status: 429, json: { code: 'rate_limited', message: 'Trop de demandes.' } });
+      }
+      if (sends.length) reads += 1;
+      return route.continue();
+    };
+    await member.route('**/voting', saturated);
+    await member.keyboard.down('Shift');
+    await press(member, area);
+    await member.keyboard.up('Shift');
+    await expect.poll(() => reads, { timeout: 20_000 }).toBeGreaterThanOrEqual(4);
+    expect(sends.length).toBeGreaterThan(1);
+    expect(sends.length).toBeLessThanOrEqual(4);
+    for (let index = 1; index < sends.length; index += 1) expect(sends[index] - sends[index - 1]).toBeGreaterThanOrEqual(900);
+
+    // Une fenêtre ouverte sur un vote ne se rouvre pas sur le suivant.
+    await button(bar(owner), 'Terminer').click();
+    const closing = owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true });
+    await expect(button(closing, 'Continuer')).toBeFocused();
+    const act = data => owner.request.post(`${path}/voting`, { headers: account, data });
+    expect((await act({ action: 'close', id: active.id })).status()).toBe(200);
+    await expect(closing).toHaveCount(0);
+    await expect(owner.getByRole('region', { name: 'Vote terminé', exact: true })).toBeFocused();
+    await expect(member.getByRole('region', { name: 'Vote terminé', exact: true })).toContainText('n’ont pas pu être confirmés');
+    expect((await act({ action: 'start', id: randomUUID(), name: 'Second tour', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null })).status()).toBe(200);
+    await expect(bar(owner)).toContainText('Second tour');
+    await expect(closing).toHaveCount(0);
   } finally { for (const step of cleanup.reverse()) await step(); }
 });

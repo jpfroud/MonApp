@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { openingHash, plainText, uuid } from './activities.mjs';
 import { identifier, invalid, requireRecord, RequestError } from './validation.mjs';
-import { acceptsVote, votableKind, votableKinds, votesPerPersonLimit, voteText, votingNameLimit, votingSelectionLimit } from './voting-objects.mjs';
+import { acceptsVote, votableKind, votableKinds, votersToReveal, votesPerPersonLimit, voteText, votingNameLimit, votingSelectionLimit } from './voting-objects.mjs';
 
 /**
  * Votes sur les objets d’un tableau (docs/adr/0003-votes-sur-les-objets.md).
@@ -10,7 +10,7 @@ import { acceptsVote, votableKind, votableKinds, votesPerPersonLimit, voteText, 
  * objets choisis, séparés par des espaces : l’image précédente le lit comme une réponse libre.
  *
  * Anonymat : pendant le vote, un bulletin n’est rendu qu’à son auteur et seul le nombre de votants est public.
- * La clôture ne garde que des totaux et efface tous les bulletins.
+ * La clôture ne garde que des totaux, et seulement le nombre de votants s’ils sont trop peu, puis efface tous les bulletins.
  */
 const voterLimit = 2000;
 const resultEntryLimit = 100;
@@ -70,7 +70,7 @@ export function votingAction(input) {
 
 export function votingSessionId(value) { return sessionId(value); }
 
-/** Identité d’un visiteur propre à une session de vote : rien ne la relie à ses notes, ni à un autre vote. */
+/** Identité d’un visiteur propre à une session de vote : la base ne la rapproche ni de ses notes, ni d’un autre vote sans refaire ce calcul. */
 function visitorVoter(id, sessionHash) {
   const digest = createHash('sha256').update(JSON.stringify(['voting', id, sessionHash])).digest('hex');
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
@@ -84,7 +84,7 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
   const closedSessions = `FROM board_activities WHERE board_id = ? AND closed_at IS NOT NULL ${voting}`;
   const lastClosed = db.prepare(`SELECT id, prompt AS name, closed_at AS closedAt ${closedSessions} ORDER BY ordinal DESC LIMIT 1`);
   const history = db.prepare(`SELECT id, prompt AS name, opened_at AS openedAt, closed_at AS closedAt,
-    CASE WHEN json_type(results, '$.voteCount') = 'integer' THEN json_extract(results, '$.responseCount') END AS voters,
+    CASE WHEN json_type(results, '$.voteCount') = 'integer' OR json_type(results, '$.withheld') = 'true' THEN json_extract(results, '$.responseCount') END AS voters,
     json_extract(results, '$.voteCount') AS voteCount ${closedSessions} ORDER BY ordinal DESC LIMIT ?`);
   const known = db.prepare('SELECT 1 FROM board_activities WHERE board_id = ? AND id = ?');
   const discarded = db.prepare('SELECT opening_hash FROM discarded_board_activities WHERE board_id = ? AND id = ?');
@@ -92,7 +92,9 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
   const open = db.prepare("INSERT INTO board_activities (board_id, id, kind, prompt, settings, opened_at) VALUES (?, ?, 'text', ?, ?, ?)");
   const close = db.prepare('UPDATE board_activities SET closed_at = ?, results = ? WHERE board_id = ? AND id = ? AND closed_at IS NULL');
   const remove = db.prepare('DELETE FROM board_activities WHERE board_id = ? AND id = ?');
-  const objectById = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0');
+  // Chaque relecture vérifie les objets d’un bulletin : le contenu d’une image n’a pas à être chargé pour cela.
+  const objectById = db.prepare("SELECT id, json_extract(payload, '$.type') AS type FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0");
+  const payloadById = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0');
 
   function ballots(table, voter) {
     return {
@@ -121,8 +123,7 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
     const objects = new Map();
     function read(id) {
       if (!objects.has(id)) {
-        const row = objectById.get(boardId, id);
-        const object = row ? JSON.parse(row.payload) : null;
+        const object = objectById.get(boardId, id);
         objects.set(id, object && acceptsVote(scope, object) ? object : null);
       }
       return objects.get(id);
@@ -146,7 +147,7 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
   /** Résultat relu ; `null` si l’image précédente a clos la session sans connaître les votes. */
   function readResults(row) {
     const results = JSON.parse(row.results);
-    return Number.isSafeInteger(results.voteCount) ? results : null;
+    return results.withheld || Number.isSafeInteger(results.voteCount) ? results : null;
   }
 
   function memberState(boardId, userId, role) {
@@ -220,13 +221,14 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
         for (const id of new Set(votes)) totals.get(id).voters++;
       }
     }
-    const ranked = [...totals].map(([objectId, { count, voters }]) => {
-      const object = reader.read(objectId);
+    const withheld = responseCount > 0 && responseCount < votersToReveal;
+    const ranked = withheld ? [] : [...totals].map(([objectId, { count, voters }]) => {
+      const object = JSON.parse(payloadById.get(boardId, objectId).payload);
       return { label: voteText(object).slice(0, labelLimit).toWellFormed() || 'Objet sans texte', count, voters, objectId, kind: votableKind(object) };
       // L’égalité se départage par l’identifiant, jamais par l’ordre d’arrivée des bulletins.
     }).sort((left, right) => right.count - left.count || right.voters - left.voters || (left.objectId < right.objectId ? -1 : 1));
     const omitted = Math.max(0, ranked.length - resultEntryLimit);
-    close.run(Math.max(Date.now(), row.opened_at), JSON.stringify({ responseCount, voteCount, entries: ranked.slice(0, resultEntryLimit),
+    close.run(Math.max(Date.now(), row.opened_at), JSON.stringify({ responseCount, ...(withheld ? { withheld } : { voteCount }), entries: ranked.slice(0, resultEntryLimit),
       ...(omitted && { omittedEntryCount: omitted }) }), boardId, row.id);
     // Le déclencheur de clôture a comparé les totaux aux bulletins : ils n’ont plus d’usage.
     for (const [table, ordinal] of counted) table.drop.run(ordinal);
@@ -253,7 +255,7 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
         if (!row || row.closed_at === null) throw new RequestError(404, 'voting_not_found', 'Résultat de vote introuvable.');
         const results = readResults(row);
         return { session: { id: row.id, name: row.prompt, votes: scopeOf(row).votes, openedAt: row.opened_at, closedAt: row.closed_at,
-          voters: results?.responseCount ?? null, voteCount: results?.voteCount ?? null, entries: results?.entries ?? null, omitted: results?.omittedEntryCount ?? 0 } };
+          voters: results?.responseCount ?? null, voteCount: results?.voteCount ?? null, entries: results?.entries ?? null, omitted: results?.omittedEntryCount ?? 0, withheld: Boolean(results?.withheld) } };
       }, 'DEFERRED');
     },
     change(boardId, userId, input, principal) {
@@ -287,7 +289,7 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
         const row = followed && byId.get(boardId, followed);
         const results = row && row.closed_at !== null ? readResults(row) : null;
         return { active: activeState(boardId, id => visitorVoter(id, sessionHash), visitors),
-          closed: results && { id: row.id, name: row.prompt, voters: results.responseCount, voteCount: results.voteCount,
+          closed: results && { id: row.id, name: row.prompt, voters: results.responseCount, voteCount: results.voteCount ?? null, withheld: Boolean(results.withheld),
             entries: results.entries.map(({ objectId, count, voters }) => ({ objectId, count, voters })) } };
       }, 'DEFERRED');
     },

@@ -11,7 +11,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [03 Objets](lots/03-objets.md) | T26 | 01 | livré, fin du point 7 reportée au lot 04 |
 | [04 Préversion](lots/04-preversion.md) | T24 | 01, 02, 03 | à faire |
 | [05 Animation](lots/05-animation.md) | T14 | 01 | livré, écarts dans la fiche |
-| [06 Vote](lots/06-vote.md) | T15 | 05 | en cours |
+| [06 Vote](lots/06-vote.md) | T15 | 05 | livré, à accepter |
 | [07 Mode privé](lots/07-mode-prive.md) | T16 | 06 | à faire |
 | [08 Personnes, commentaires, recherche](lots/08-personnes-commentaires-recherche.md) | T17, T18 | 03 | à faire |
 | [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | à faire |
@@ -47,7 +47,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 ## Tranche 3 · Collaboration
 
 - [x] T14 Menu Animer, minuteur visible, outils visibles, verrouillage
-- [ ] T15 Session de vote sur les objets et page de résultats
+- [x] T15 Session de vote sur les objets et page de résultats
 - [ ] T16 Mode privé sur le canevas
 - [ ] T17 Personnes, suivi, rassemblement, curseurs
 - [ ] T18 Commentaires, recherche, plan et présentation

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Minus, Plus } from 'lucide-react';
-import { votableKind, votableKinds, votesPerPersonLimit, votingNameLimit, votingSelectionLimit, type VotableKind } from '../../server/voting-objects.mjs';
+import { votableKind, votableKinds, votersToReveal, votesPerPersonLimit, votingNameLimit, votingSelectionLimit, type VotableKind } from '../../server/voting-objects.mjs';
 import type { BoardObject } from '../model';
 import { objectKindLabels } from '../object-kinds';
 import type { VotingStart } from './voting-api';
@@ -79,6 +79,6 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
     </fieldset>
     {error && <p className="form-error" role="alert">{error}</p>}
     <button type="submit" className="button button-primary" disabled={busy || !targets}>{busy ? 'Lancement…' : 'Lancer le vote'}</button>
-    <p className="field-hint">{targets ? 'Le vote est anonyme : personne ne voit qui a choisi quoi.' : 'Aucun objet du tableau ne correspond.'}</p>
+    <p className="field-hint">{targets ? `Le vote est anonyme : personne ne voit qui a choisi quoi. Le classement s’affiche à partir de ${votersToReveal} votants.` : 'Aucun objet du tableau ne correspond.'}</p>
   </form>;
 }
