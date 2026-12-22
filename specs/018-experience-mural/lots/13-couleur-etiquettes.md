@@ -31,8 +31,9 @@ Le serveur diffuse le registre (`board-tags`) avant l’opération. Drapeau `boa
 | Cas | Effet |
 |---|---|
 | Ancien onglet, nouveau serveur | message et champ inconnus ignorés, aspect d’avant. Un post-it de 9 à 20 étiquettes s’y affiche, s’y déplace, s’y supprime et s’y rétablit. Un nom changé depuis cet onglet est sans couleur ; l’ancien reste dans la liste |
-| Nouvel onglet, ancien serveur | sans drapeau, pas de choix de couleur, 8 étiquettes par post-it. Poser un nom seul, retirer une étiquette et annuler une pose passent. Une couleur jamais envoyée est refusée avec un message |
+| Nouvel onglet, ancien serveur | sans drapeau, pas de choix de couleur, 8 étiquettes par post-it. Poser un nom seul, retirer une étiquette et annuler une pose passent. Une action qui donne une couleur jamais envoyée est abandonnée avec un message ; si c’est une annulation, l’étape quitte l’historique pour ne pas bloquer les précédentes |
 | Modification envoyée, sans réponse, puis ancien serveur | renvoyée. Reconnue si elle était enregistrée ; sinon le nom est enregistré sans sa couleur |
+| Brouillon retrouvé au rechargement, sur l’ancien serveur | envoyé : les noms sont enregistrés, sans leur couleur et sans message |
 | Étiquette posée sans connexion | gardée dans le brouillon avec sa couleur, puis enregistrée. L’onglet précédent relit ce brouillon sans la couleur. Au-delà de 8 étiquettes sur le post-it, elle n’est gardée que tant que l’onglet reste ouvert |
 | Retour arrière | registre ignoré et intact, couleurs retrouvées à la remise à niveau, sauf pour un nom changé entre-temps |
 | Opération enregistrée puis renvoyée à l’ancienne version | reconnue, jamais annoncée comme refusée |
@@ -50,7 +51,7 @@ Le serveur diffuse le registre (`board-tags`) avant l’opération. Drapeau `boa
 
 ## Résultat
 
-Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/board-tags.mjs`, `src/board-tags.ts`, `src/sticky-tag-badge.ts`, `src/object-bar/TagPicker.tsx` ; branchements dans `src/App.tsx` (`changeStickyTags`, `changeBoardTag`, `projectedBoardTags`).
+Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/board-tags.mjs`, `src/board-tags.ts`, `src/sticky-tag-badge.ts`, `src/object-bar/TagControl.tsx`, `src/object-bar/TagPicker.tsx`, `src/CanvasHint.tsx` ; branchements dans `src/App.tsx` (`changeStickyTags`, `changeBoardTag`, `projectedBoardTags`).
 
 - **Créer** : icône d’étiquette de la barre du post-it, puis icône, nom, pastille de couleur, « + » ou Entrée. La pastille ouvre la palette commune, avec « Sans couleur ».
 - **Changer** : ⋮ › Modifier, puis l’icône, le nom ou la couleur, puis Enregistrer. Tous les post-it et tous les participants suivent aussitôt. Une seule annulation rend l’état d’avant.
@@ -64,7 +65,8 @@ Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/b
 - Types et construction. Suite produit : 2 029 tests, 1 971 réussis, aucun échec, 58 ignorés faute d’anciens paquets.
 - Vraie version précédente (`42681b1f`), dans les deux sens : aller, retour, opération renvoyée, brouillon relu, archive ; et sa vraie page servie par le nouveau serveur, avec des post-it de 12 et 20 étiquettes, sans erreur. Ce test se lance à la main avec `MONAPP_BOARD_TAGS_PREVIOUS=<ancienne version>/server/index.mjs` ; la CI n’a pas cette version et l’ignore.
 - Navigateur, Chromium : 45 fichiers, 230 parcours réussis. Un échec, `prototype.spec.mjs:373`, réussi 24 fois sur 24 ensuite ; il échoue aussi une fois sur 24 dans le code d’avant ce lot. « Chargement de l’écran… » y reste affiché après « Recommencer » : à reprendre avec le prototype.
-- Nouveaux parcours, tous en échec avant leur correction : brouillon hors connexion, retour à la version précédente, refus d’un nom, clics rapides sur plusieurs post-it, double-clic sur Enregistrer, couleurs du diagramme et du prototype.
+- Nouveaux parcours, tous en échec avant leur correction : brouillon hors connexion, retour à la version précédente, refus d’un nom, clics rapides sur plusieurs post-it, même panneau fermé, panneau ouvert pendant un enregistrement, demande abandonnée après huit secondes, « Annuler » avant l’envoi, double-clic sur Enregistrer ou Supprimer, réponse reçue pendant qu’une autre étiquette est ouverte, couleurs du diagramme et du prototype.
+- Guide d’exploitation : ses deux requêtes essayées sur une base réelle, avec des zones publiées de 8 et 12 étiquettes lues par l’ancienne version.
 - Écrans regardés à 1440 et 390 px. Dessin de 1 000 post-it à trois étiquettes en couleur : 1 à 2 ms de plus par image.
 - **Non rejoués ici : Firefox et WebKit.** Cet environnement n’autorise pas leur installation ; la CI les joue après le push.
 
@@ -97,7 +99,7 @@ Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/b
 - « Regrouper par étiquette » s’arrête à 8 étiquettes distinctes : un post-it qui en porte plus n’y entre pas.
 - Coller dans un autre tableau emporte les noms, pas les couleurs (zone du lot 16).
 - Une version d’avant un changement de nom montre l’ancien nom sans couleur.
-- Chez un visiteur contributeur, la liste à choisir reste en texte, sans couleur (zone du lot 11).
+- Chez un visiteur contributeur, la liste à choisir reste en texte, sans couleur (zone du lot 11). Un visiteur en lecture seule ne lit un nom abrégé qu’à la souris : sa page n’a ni barre ni propriétés.
 - L’intégration d’un tableau en direct, désactivée par défaut, ne montre aucune étiquette, comme avant.
 - Dans la barre du post-it, le champ se vide dès Entrée et un refus rend le nom saisi. Dans ses propriétés, il attend encore la réponse, comme avant.
 - Le PowerPoint modifiable et les exports de texte n’ont pas de puces : le premier n’a jamais porté les étiquettes, les autres donnent leur nom.

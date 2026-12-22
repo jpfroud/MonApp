@@ -10,7 +10,7 @@ export const typePanel = 'type';
 
 type OpenPanel = { owner: string; kind: string; id: string; keyboard: boolean };
 /** Commande retenue ; `view` : elle n’ouvre qu’un panneau, l’abandonner ne perd rien. */
-type HeldCommand = { owner: string; view: boolean; ready: (unsettled: boolean) => boolean; run: () => void };
+type HeldCommand = { owner: string; view: boolean; ready: (unsettled: boolean) => boolean; run: () => void; dropped: () => void };
 type Bar = {
   owner: string;
   open?: OpenPanel;
@@ -55,17 +55,22 @@ type Readiness = {
  * les abandonne, en le disant.
  */
 export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => void,
-  { busy, disabled = false, endsText = false, view = false }: Readiness & { view?: boolean }) {
+  { busy, disabled = false, endsText = false, view = false, dropped }: Readiness & {
+    view?: boolean;
+    /** Appelée à la place de la commande si elle est abandonnée. */
+    dropped?: (...args: Args) => void;
+  }) {
   const { owner, hold, unsettled } = useObjectBar();
   const editing = useContext(TextEditingContext);
   // Sans `busy`, la commande ne dépend d’aucun enregistrement : elle n’attend que la fin de la saisie.
   const ready = (unsettled: boolean) => !disabled && !(endsText && editing) && (busy === undefined || !busy && !unsettled);
-  const latest = useRef({ run, ready });
-  latest.current = { run, ready };
+  const latest = useRef({ run, ready, dropped });
+  latest.current = { run, ready, dropped };
   return (...args: Args) => {
     const typing = endsText ? editing : undefined;
     if (!typing && (busy === undefined || !busy && !unsettled())) { run(...args); return; }
-    hold({ owner, view, ready: unsettled => latest.current.ready(unsettled), run: () => latest.current.run(...args) });
+    hold({ owner, view, ready: unsettled => latest.current.ready(unsettled), run: () => latest.current.run(...args),
+      dropped: () => latest.current.dropped?.(...args) });
     typing?.commit();
   };
 }
@@ -137,6 +142,7 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
     const lost = held.filter(command => command.owner !== target);
     if (lost.length) {
       release(lost);
+      for (const command of lost) command.dropped();
       if (lost.some(command => !command.view)) drop();
     } else if (next.ready(lagging())) {
       release([next]);
@@ -150,7 +156,11 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
   useEffect(() => {
     if (!next) return;
     // Connexion coupée, ou texte refusé qui garde son brouillon ouvert.
-    const timer = window.setTimeout(() => { setHeld([]); drop(); }, 8000);
+    const timer = window.setTimeout(() => {
+      for (const command of waiting.current.held) command.dropped();
+      setHeld([]);
+      drop();
+    }, 8000);
     return () => window.clearTimeout(timer);
   }, [next, drop]);
   // La barre disparaît avec la sélection.

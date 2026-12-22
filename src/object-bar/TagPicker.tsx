@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Minus, MoreVertical, Pencil, Plus, SmilePlus, Trash2 } from 'lucide-react';
 import type { BoardObject } from '../model';
 import { boardTagChoices, boardTagLimit, newTagLength, type BoardTag } from '../board-tags';
@@ -9,7 +9,6 @@ import { stickyTagKey, stickyTagLabel, stickyTagLength } from '../sticky-tags';
 import { usePressAction } from '../use-press-action';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import ColorPanel from './ColorPanel';
-import { useWhenReady } from './ObjectBar';
 
 const icons = ['🔴', '🟠', '🟡', '🟢', '🔵', '🟣', '⭐', '🔥', '✅', '❓', '💡', '🚧', '🎯', '📌', '👍', '👎'];
 
@@ -80,18 +79,37 @@ function tagKeyOf(draft: TagDraft) {
   return tag && stickyTagKey(tag.label);
 }
 
+/** Étiquette à modifier sur tout le tableau, ou à supprimer si `next` vaut `null`. */
+export type TagChange = {
+  tag: BoardTag;
+  next: BoardTag | null;
+  /** Interrompu lorsque la personne quitte l’éditeur : ce qui n’est pas encore parti ne part plus. */
+  signal: AbortSignal;
+  done: () => void;
+  refused: () => void;
+};
+
 /** Modification ou suppression d’une étiquette, pour tous les post-it du tableau. */
-function TagEditor({ tag, removing, colors, saving, back, save }: {
+function TagEditor({ tag, removing, colors, close, save }: {
   tag: BoardTag;
   removing: boolean;
   colors: boolean;
-  saving: boolean;
-  back: () => void;
-  save: (next: BoardTag | null) => void;
+  close: () => void;
+  save: (change: TagChange) => void;
 }) {
   const [draft, setDraft] = useState(() => draftOf(tag));
+  // Demandée une seule fois : elle attend d’abord son tour, puis la réponse du tableau.
+  const [request, setRequest] = useState<AbortController>();
+  const waiting = request !== undefined;
   const next = tagOf(draft);
-  return <div className="tag-picker__editor" data-panel-step="" onKeyDown={event => {
+  const back = () => { request?.abort(); close(); };
+  const ask = (next: BoardTag | null) => {
+    if (waiting) return;
+    const asked = new AbortController();
+    setRequest(asked);
+    save({ tag, next, signal: asked.signal, done: close, refused: () => setRequest(undefined) });
+  };
+  return <div className="tag-picker__editor" data-panel-step="" aria-busy={waiting || undefined} onKeyDown={event => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.preventDefault();
     event.stopPropagation();
@@ -103,12 +121,12 @@ function TagEditor({ tag, removing, colors, saving, back, save }: {
       <p className="tag-picker__hint">Supprimer « {tag.label} » de tous les post-it du tableau ?</p>
       <div className="tag-picker__confirm">
         <button type="button" className="button button-secondary" autoFocus onClick={back}>Annuler</button>
-        <button type="button" className="button button-danger" disabled={saving} onClick={() => save(null)}>Supprimer</button>
+        <button type="button" className="button button-danger" aria-disabled={waiting || undefined} onClick={() => ask(null)}>Supprimer</button>
       </div>
     </div> : <>
       <TagForm focus draft={draft} colors={colors} longest={Math.max(newTagLength, splitIcon(tag.label).text.length)} label="Nom de l’étiquette" submitLabel="Enregistrer"
-        disabled={saving || !next} change={setDraft}
-        submit={() => { if (next?.label === tag.label && next.color === tag.color) back(); else if (next && !saving) save(next); }}/>
+        disabled={waiting || !next} change={setDraft}
+        submit={() => { if (next?.label === tag.label && next.color === tag.color) back(); else if (next) ask(next); }}/>
       <p className="tag-picker__hint">Le changement s’applique à tous les post-it du tableau.</p>
     </>}
   </div>;
@@ -116,34 +134,33 @@ function TagEditor({ tag, removing, colors, saving, back, save }: {
 
 const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
 
-/** Étiquettes d’un ou de plusieurs post-it : chercher, créer, appliquer et retirer dans une même liste. */
-export default function TagPicker({ notes, tags, objects, limit, pending, saving, error, open, close, change, changeEverywhere }: {
-  notes: readonly { tags?: string[] }[];
+export type TaggedNote = { tags?: string[] };
+export type TagPickerProps = {
+  notes: readonly TaggedNote[];
   /** Étiquettes du tableau, avec leurs couleurs ; absentes si le serveur n’en tient pas la liste. */
   tags?: readonly BoardTag[];
   objects: readonly BoardObject[];
   /** Nombre d’étiquettes accepté par post-it. */
   limit: number;
-  /** La sélection attend un enregistrement : une modification groupée part de l’état confirmé. */
+  /** Un enregistrement de la sélection est en cours. */
   pending: boolean;
-  /** Une étiquette du tableau est en cours de modification ou de suppression. */
-  saving: boolean;
   error?: string;
   /** Observe la sélection à l’ouverture : une modification concurrente sera refusée plutôt qu’écrasée. */
   open: () => void;
-  close: () => void;
-  change: (tag: BoardTag, remove: boolean, refused: () => void) => boolean;
-  /** Modifie une étiquette sur tout le tableau, ou la supprime si `next` vaut `null`. */
-  changeEverywhere: (tag: BoardTag, next: BoardTag | null, accept: () => void) => boolean;
-}) {
+  /** Pose ou retire une étiquette ; `refused` : la demande a été refusée ou abandonnée. */
+  apply: (tag: BoardTag, remove: boolean, refused?: () => void) => void;
+  save: (change: TagChange) => void;
+};
+
+/** Étiquettes d’un ou de plusieurs post-it : chercher, créer, appliquer et retirer dans une même liste. */
+export default function TagPicker({ notes, tags, objects, limit, pending, error, open, apply, save }: TagPickerProps) {
   const [draft, setDraft] = useState<TagDraft>({ text: '' });
   const [menu, setMenu] = useState<string>();
   const [managed, setManaged] = useState<{ tag: BoardTag; removing: boolean }>();
   const returning = useRef(false);
   const press = usePressAction();
-  useEffect(() => {
+  useLayoutEffect(() => {
     open();
-    return close;
   // L’observation appartient à cette ouverture, pas aux rendus suivants.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -169,23 +186,13 @@ export default function TagPicker({ notes, tags, objects, limit, pending, saving
   const boardFull = colors && tags.length >= boardTagLimit;
   const refusesCreation = boardFull || created !== undefined && full(stickyTagKey(created.label));
 
-  // Étiqueter vite ne perd aucune demande. Celles d’un seul post-it s’enchaînent sans attendre de réponse ;
-  // celles d’une sélection partent une à une, chacune sur les étiquettes du moment.
-  const apply = useWhenReady((tag: BoardTag, remove: boolean, typed?: TagDraft) => {
-    const key = stickyTagKey(tag.label);
-    if ((options.get(key)?.count ?? 0) === (remove ? 0 : notes.length)) return;
-    // Un refus rend le nom saisi, sauf si le suivant est déjà en cours de frappe.
-    const refused = () => { if (typed) setDraft(current => current.text ? current : typed); };
-    if (!remove && full(key) || !change(tag, remove, refused)) refused();
-  }, { busy: several ? pending : undefined });
-  const save = useWhenReady((tag: BoardTag, next: BoardTag | null) => { changeEverywhere(tag, next, () => setManaged(undefined)); }, { busy: pending });
-
   function submit() {
     if (!typed || !typedKey) return;
     const option = options.get(typedKey);
     if (!option && refusesCreation) return;
     setDraft({ text: '' });
-    apply(option?.tag ?? typed, false, draft);
+    // Un refus rend le nom saisi, sauf si le suivant est déjà en cours de frappe.
+    apply(option?.tag ?? typed, false, () => setDraft(current => current.text ? current : draft));
   }
 
   function manage(tag: BoardTag, removing: boolean) {
@@ -194,8 +201,9 @@ export default function TagPicker({ notes, tags, objects, limit, pending, saving
     setManaged({ tag, removing });
   }
 
-  if (managed) return <section className="tag-picker" aria-label="Étiquettes du tableau" aria-busy={saving || undefined}>
-    <TagEditor tag={managed.tag} removing={managed.removing} colors={colors} saving={saving} back={() => setManaged(undefined)} save={next => save(managed.tag, next)}/>
+  if (managed) return <section className="tag-picker" aria-label="Étiquettes du tableau">
+    <TagEditor tag={managed.tag} removing={managed.removing} colors={colors} save={save}
+      close={() => setManaged(current => current === managed ? undefined : current)}/>
     {error && <p className="form-error" role="alert">{error}</p>}
   </section>;
 

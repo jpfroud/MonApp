@@ -200,8 +200,10 @@ test('image, archive et version gardent les couleurs', async ({ page }) => {
 test('la consultation d’un diagramme et le prototype montrent la couleur du moment', async ({ page, baseURL }) => {
   const frame = { id: randomUUID(), type: 'frame', text: 'Parcours', x: -300, y: -200, w: 420, h: 320 };
   const tagged = { ...note('Un', -200, ['Urgent']), frameParentId: frame.id };
+  // Loin de l’écran lu : seule la couleur de l’étiquette change dans l’image.
+  const outside = note('Dehors', 900, ['Urgent']);
   await registerByApi(page, 'Camille');
-  const { board } = await importBoard(page, [frame, tagged], [{ label: 'Urgent', color: red }]);
+  const { board } = await importBoard(page, [frame, tagged, outside], [{ label: 'Urgent', color: red }]);
   await openAtStartView(page, board.id);
   await live(page);
   await selectFromSearch(page, 'Parcours', { properties: true, input: 'keyboard' });
@@ -214,7 +216,7 @@ test('la consultation d’un diagramme et le prototype montrent la couleur du mo
   await expect.poll(async () => paints(page, await screen.screenshot(), red)).toBe(true);
   const peer = await elsewhere(page, baseURL, board.id);
   try {
-    await peer.write({ kind: 'update', objectId: tagged.id, patch: { tags: ['Urgent'] }, expectedTags: ['Urgent'],
+    await peer.write({ kind: 'update', objectId: outside.id, patch: { tags: ['Urgent'] }, expectedTags: ['Urgent'],
       boardTags: { expected: [{ label: 'Urgent', color: red }], next: [{ label: 'Urgent', color: blue }] } });
     await expect.poll(async () => paints(page, await screen.screenshot(), blue)).toBe(true);
   } finally { await peer.close(); }

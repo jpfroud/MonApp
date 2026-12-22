@@ -94,14 +94,22 @@ Sur des copies synthétiques, le retour de `d94b3b0` à `1c84572` conserve les d
 
 ### Retour avec des post-it de plus de 8 étiquettes
 
-Un paquet qui précède les couleurs d’étiquettes accepte 8 étiquettes par post-it au lieu de 20. Avant d’y revenir, compter ces post-it sur une copie en lecture seule :
+Un paquet qui précède les couleurs d’étiquettes accepte 8 étiquettes par post-it au lieu de 20. Avant d’y revenir, chercher ces post-it sur une copie en lecture seule, dans les tableaux puis dans les zones publiées, qui gardent leur propre copie :
 
 ```sql
 SELECT board_id, COUNT(*) AS post_it FROM board_objects
 WHERE deleted = 0 AND json_array_length(payload, '$.tags') > 8 GROUP BY board_id;
+
+SELECT e.board_id, e.version_id, s.frame_id FROM board_version_embeds e
+JOIN board_version_embed_scopes s ON s.embed_id = e.id
+JOIN board_versions v ON v.id = e.version_id AND v.board_id = e.board_id
+WHERE e.retired_at IS NULL AND e.expires_at > unixepoch() * 1000 AND EXISTS (
+  SELECT 1 FROM json_each(v.snapshot) o WHERE json_array_length(o.value, '$.tags') > 8);
 ```
 
-Sans résultat, rien à faire : l’ancien paquet ignore les couleurs et les laisse intactes. Sinon, réduire d’abord ces étiquettes avec le paquet courant, ou prévenir les propriétaires de ces tableaux de **ne pas supprimer ces post-it**. L’ancien paquet accepte la suppression, mais ni l’annulation ni « Récupérer » ne rendent le post-it, et sa copie de récupération expire après 30 minutes ; il faut alors une version du tableau ou la sauvegarde. Il refuse aussi, sans rien effacer, de changer les étiquettes de ces post-it, de les dupliquer, d’importer l’archive de leur tableau et de montrer une zone publiée qui les contient. La remise à niveau rétablit ces fonctions et les couleurs.
+Sans résultat aux deux, rien à faire : l’ancien paquet ignore les couleurs et les laisse intactes. Une zone publiée trouvée par la seconde requête peut devenir indisponible sous l’ancien paquet, même si le tableau a changé depuis : publier d’abord une version où ces post-it ont 8 étiquettes au plus, ou accepter l’interruption, limitée à 7 jours par l’expiration du lien.
+
+Pour les tableaux trouvés par la première, réduire d’abord ces étiquettes avec le paquet courant, ou prévenir les propriétaires de ces tableaux de **ne pas supprimer ces post-it**. L’ancien paquet accepte la suppression, mais ni l’annulation ni « Récupérer » ne rendent le post-it, et sa copie de récupération expire après 30 minutes ; il faut alors une version du tableau ou la sauvegarde. Il refuse aussi, sans rien effacer, de changer les étiquettes de ces post-it, de les dupliquer, d’importer l’archive de leur tableau et de montrer une zone publiée qui les contient. La remise à niveau rétablit ces fonctions et les couleurs.
 
 ## Précontrôle du paquet de retour
 

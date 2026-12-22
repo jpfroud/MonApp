@@ -421,11 +421,10 @@ test('the previous version keeps the colours it does not know', {
   const latest = await f.scene();
 
   await f.restart(predecessor);
-  const plain = ({ boardTags, ...operation }) => operation;
   const sameAuthor = await f.open();
   assert.deepEqual(sameAuthor.snapshot.objects, latest.objects);
-  assert.equal((await sameAuthor.write(plain(coloured))).type, 'ack', 'an operation already saved is recognised, not refused');
-  assert.equal((await sameAuthor.batch(renamed.map(plain), renameId)).type, 'ack');
+  assert.equal((await sameAuthor.write(coloured)).type, 'ack', 'an operation already saved is recognised, not refused');
+  assert.equal((await sameAuthor.batch(renamed, renameId)).type, 'ack');
   const older = await f.open(f.editor);
   assert.equal(older.snapshot.boardTags, undefined);
   assert.equal((await older.write(retag(a, ['Urgent', 'Ancien serveur'], { expected: [], next: [{ label: 'Ignorée', color: blue }] }))).type, 'op',

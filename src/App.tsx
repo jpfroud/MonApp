@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Accessibility, Archive, Bell, Boxes, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
   MousePointer2, Network, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
-  LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, ListCollapse, ListPlus, ListTree } from 'lucide-react';
+  LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, ListCollapse, ListPlus, ListTree } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
 import ColorControl from './object-bar/ColorControl';
@@ -16,7 +16,8 @@ import LockControl from './object-bar/LockControl';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, typeIcon } from './object-bar/SelectionControls';
 import TableControls, { type TableContentChange } from './object-bar/TableControls';
-import TagPicker from './object-bar/TagPicker';
+import TagControl from './object-bar/TagControl';
+import type { TagChange } from './object-bar/TagPicker';
 import ImageCaption, { type ImageCaptionText } from './object-bar/ImageCaption';
 import { hasImageCaption, imageCaptionHidden, imageCaptionPatch } from './image-caption';
 import type { TableCellEdit, TableCellSelection } from './table-cells/table-cells-model';
@@ -1907,7 +1908,7 @@ type ImageCropReceipt = { requestId: string; objectId: string; generation: numbe
   action: 'crop' | 'undo' | 'redo' };
 type OutlineFocus = 'heading' | 'search';
 type DialogMode = 'create' | 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
-type NoteTagsDialog = { ids: string[]; scope: string; connection: WebSocket; epoch: number; observedRevision: number; token: symbol; error?: string; saving?: boolean };
+type NoteTagsDialog = { ids: string[]; scope: string; connection: WebSocket; epoch: number; observedRevision: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
 type NoteClusterReceipt = { requestId: string; frameId: string; firstRevision: number; lastRevision: number };
@@ -4776,7 +4777,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const tagEdit = (atomic?.operations ?? [op]).find(isBoardTagEdit);
       // Une modification déjà envoyée est peut-être enregistrée : la renvoyer, ce serveur la reconnaîtra.
       if (tagEdit && !state.boardTags && !state.boardTagsSent.has(op.id) && !state.recovered.has(op.id) && choosesTagColor(tagEdit.boardTags)) {
-        const message = 'Reconnectez le tableau à un serveur compatible avec les couleurs des étiquettes.';
+        const message = 'Action abandonnée : ce serveur ne gère pas les couleurs des étiquettes.';
         if (batchId && atomic) rejectBatch(state, batchId, message, 'board_tags_unavailable');
         else finishPending(state, op.id, undefined, message, 'board_tags_unavailable');
         setNotice(message);
@@ -13322,7 +13323,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const quickTagsNote = activeTagSession && selected?.type === 'sticky' && !selected.locked && selected.opacity !== 0
     && !linkedCopyIds.has(selected.id) ? selected : undefined;
   const quickTagsSelection = activeTagSession && selectedTagNotes ? selectedTagNotes : undefined;
-  const closeQuickNoteTags = useCallback(() => setQuickNoteTags(undefined), []);
   useLayoutEffect(() => {
     if (quickNoteTags && !quickTagsNote && !quickTagsSelection) setQuickNoteTags(undefined);
   }, [quickNoteTags, quickTagsNote, quickTagsSelection]);
@@ -14531,7 +14531,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       observedRevision: scene.observedRevision ?? sync.revision, token: Symbol() });
   }
 
-  function writeQuickNoteTags(tag: BoardTag, remove: boolean, refused: () => void) {
+  function writeQuickNoteTags(tag: BoardTag, remove: boolean, refused?: () => void) {
     if (!quickNoteTags || !quickTagsNote) return false;
     const { ids: [id], scope, connection, epoch, token } = quickNoteTags;
     // Avec ce qui est déjà en route, même si l’écran ne le montre pas encore.
@@ -14547,20 +14547,19 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || selectionContext.current.selectedIds.length !== 1 || selectionContext.current.selectedIds[0] !== id) return false;
     const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
     setError();
-    return changeStickyTags(id, tags, expectedTags, { reject: error => { setError(error || 'L’étiquette n’a pas pu être enregistrée.'); refused(); } }, listedTag(tag));
+    return changeStickyTags(id, tags, expectedTags, { reject: error => { setError(error || 'L’étiquette n’a pas pu être enregistrée.'); refused?.(); } }, listedTag(tag));
   }
 
   function openSelectionTags() {
     const connection = socket.current;
     const scope = sync.draftScope;
-    if (!selectedTagNotes || selectionTagsPending || !connection || connection.readyState !== WebSocket.OPEN || !scope
-      || selectionContext.current.selectedIds !== selectedIds || !checkOrganizationProof.current()
-      || selectedTagNotes.some(note => sync.objects.get(note.id) !== note)) return;
+    if (!selectedTagNotes || !connection || connection.readyState !== WebSocket.OPEN || !scope
+      || selectionContext.current.selectedIds !== selectedIds || !checkOrganizationProof.current()) return;
     setQuickNoteTags({ ids: [...selectedIds], scope, connection, epoch: privateRoundEpoch.current,
       observedRevision: scene.observedRevision ?? sync.revision, token: Symbol() });
   }
 
-  function changeSelectionTags(tag: BoardTag, remove: boolean, refused: () => void) {
+  function changeSelectionTags(tag: BoardTag, remove: boolean, refused?: () => void) {
     const { label } = tag;
     if (!quickNoteTags || !quickTagsSelection || selectionTagsPending || !stickyTagLabel(label)) return false;
     const { ids, scope, connection, epoch, token, observedRevision } = quickNoteTags;
@@ -14585,34 +14584,29 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || operations.every(op => op.kind === 'update' && op.expectedTags?.length === op.patch.tags?.length)) return false;
     const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
     setError();
-    return enqueueOperations(operations, true, { reject: error => { setError(error || 'Les étiquettes n’ont pas pu être enregistrées.'); refused(); } });
+    return enqueueOperations(operations, true, { reject: error => { setError(error || 'Les étiquettes n’ont pas pu être enregistrées.'); refused?.(); } });
   }
 
   /** Renomme, recolore ou supprime une étiquette sur tout le tableau, en une seule action annulable. */
-  function changeBoardTag(tag: BoardTag, next: BoardTag | null, accept: () => void) {
+  function changeBoardTag({ tag, next, done, refused }: TagChange) {
     if (!quickNoteTags || !canEditQuickNoteTags || !sync.stickyTagBatches || !checkOrganizationProof.current()) return false;
     const { token, ids: [open] } = quickNoteTags;
     const listed = boardTags && editsTag(boardTagChoices(boardTags, projectObjects(sync)), tag, next);
     // Deux étiquettes réunies prennent le nom de celle qui existait déjà.
     const label = next && (listed?.next[0].label ?? next.label);
-    const settle = (error?: string, saving = false) => setQuickNoteTags(current => current?.token === token ? { ...current, error, saving } : current);
+    const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
     const key = stickyTagKey(tag.label);
     const notes = [...sync.objects.values()].filter(object => object.type === 'sticky'
       && object.tags?.some(value => stickyTagKey(value) === key && value !== label));
-    const refuse = (message: string) => { settle(message); return false; };
-    // Un seul envoi à la fois : un double-clic sur « Enregistrer » se refuserait lui-même.
-    const send = (write: (outcome: PendingCompletion) => boolean) => {
-      settle(undefined, true);
-      const sent = write({ accept: () => { settle(); accept(); }, reject: error => settle(error || 'L’étiquette n’a pas pu être modifiée.') });
-      if (!sent) settle();
-      return sent;
-    };
+    const refuse = (message: string) => { setError(message); return false; };
+    const outcome: PendingCompletion = { accept: done, reject: error => { setError(error || 'L’étiquette n’a pas pu être modifiée.'); refused(); } };
+    setError();
     if ([open, ...notes.map(({ id }) => id)].some(id => sync.pendingByObject.has(id))) return refuse('Attendez l’enregistrement en cours, puis réessayez.');
     if (!notes.length || label === tag.label) {
       const note = sync.objects.get(open);
-      if (!listed || note?.type !== 'sticky') { accept(); return true; }
+      if (!listed || note?.type !== 'sticky') { done(); return true; }
       // Aucun nom à réécrire : le post-it ouvert porte la modification de la liste, ses étiquettes inchangées.
-      return send(outcome => changeStickyTags(open, note.tags ?? [], note.tags ?? [], outcome, listed));
+      return changeStickyTags(open, note.tags ?? [], note.tags ?? [], outcome, listed);
     }
     if (notes.length > 200) return refuse('Cette étiquette figure sur plus de 200 post-it. Retirez-la d’abord d’une partie d’entre eux.');
     if (notes.some(note => note.locked || linkedCopyIds.has(note.id))) return refuse('Un post-it verrouillé ou lié porte cette étiquette. Déverrouillez-le ou détachez-le, puis réessayez.');
@@ -14625,10 +14619,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const tags = new Map(current.flatMap(value => stickyTagKey(value) !== key ? [value] : label === null ? [] : [label]).map(value => [stickyTagKey(value), value]));
       return { note, current, tags: [...tags.values()] };
     });
-    if (changes.length === 1) return send(outcome => changeStickyTags(changes[0].note.id, changes[0].tags, changes[0].current, outcome, listed));
+    if (changes.length === 1) return changeStickyTags(changes[0].note.id, changes[0].tags, changes[0].current, outcome, listed);
     const observedRevision = scene.observedRevision ?? sync.revision;
-    return send(outcome => enqueueOperations(changes.map(({ note, current, tags }, index) => newOperation({ kind: 'update', objectId: note.id, patch: { tags }, expectedTags: current,
-      ...(!index && listed && { boardTags: listed }), expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision } } })), true, outcome));
+    return enqueueOperations(changes.map(({ note, current, tags }, index) => newOperation({ kind: 'update', objectId: note.id, patch: { tags }, expectedTags: current,
+      ...(!index && listed && { boardTags: listed }), expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision } } })), true, outcome);
   }
 
   function openCommentPin(pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) {
@@ -15461,11 +15455,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <ColorControl id="fill" label="Couleur du post-it" kind="fill" value={canonicalFillColor(objectBodyFill(note))} choose={fill => updateObject({ fill })}/>
       </BarGroup>
       <BarGroup>
-        {canEditQuickNoteTags && note.opacity !== 0 && <BarPanel id="tags" label="Étiquettes du post-it" icon={<Tag size={17} aria-hidden="true"/>} endsText
-          className={note.tags?.length ? 'object-bar__button--set' : ''} panelClass="tag-panel">
-          <TagPicker notes={[note]} tags={boardTags} objects={scene.objects} limit={noteTagLimit} pending={false} saving={Boolean(quickNoteTags?.saving)} error={quickNoteTags?.error}
-            open={() => openQuickNoteTags(note)} changeEverywhere={changeBoardTag} close={closeQuickNoteTags} change={writeQuickNoteTags}/>
-        </BarPanel>}
+        {canEditQuickNoteTags && note.opacity !== 0 && <TagControl notes={[note]} tags={boardTags} objects={scene.objects} limit={noteTagLimit}
+          error={quickNoteTags?.error} open={() => openQuickNoteTags(note)} change={writeQuickNoteTags} changeEverywhere={changeBoardTag}/>}
         {reactionControl()}
       </BarGroup>
       <BarGroup>
@@ -15657,10 +15648,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           pressed={borders.size > 1 ? 'mixed' : borders.has(true)} run={() => applyStickySelectionAppearance(notes.map(() => ({ strokeWidth: borders.has(false) ? 2 : 0 })))}/>}
         {selectionFills && <ColorControl id="fill" label="Couleur des post-it" kind="fill" busy={selectionFormatPending} choose={applyStickySelectionFill}
           value={selectionFills.size === 1 ? selectionFills.values().next().value ?? null : null}/>}
-        {selectedTagNotes && <BarPanel id="tags" label="Étiquettes de la sélection" icon={<Tag size={17} aria-hidden="true"/>} panelClass="tag-panel">
-          <TagPicker notes={selectedTagNotes} tags={boardTags} objects={scene.objects} limit={noteTagLimit} pending={selectionTagsPending} saving={Boolean(quickNoteTags?.saving)} error={quickNoteTags?.error}
-            open={openSelectionTags} changeEverywhere={changeBoardTag} close={closeQuickNoteTags} change={changeSelectionTags}/>
-        </BarPanel>}
+        {selectedTagNotes && <TagControl notes={selectedTagNotes} tags={boardTags} objects={scene.objects} limit={noteTagLimit} pending={selectionTagsPending}
+          error={quickNoteTags?.error} open={openSelectionTags} change={changeSelectionTags} changeEverywhere={changeBoardTag}/>}
       </BarGroup>
       {appearanceSelection && <BarGroup>
         <TypeControl busy={selectionFormatPending} choices={stickyFormatChoices(notes, gridManaged, applyStickySelectionAppearance)}/>

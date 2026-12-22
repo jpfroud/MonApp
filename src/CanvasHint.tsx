@@ -85,7 +85,7 @@ export default function CanvasHint({ surface, read, handle }: {
     const { x, y, w, h } = hint.box;
     const left = Math.max(margin, Math.min(x + (w - element.offsetWidth) / 2, view.clientWidth - element.offsetWidth - margin));
     const below = y + h + gap;
-    const top = below + element.offsetHeight + margin <= view.clientHeight ? below : y - gap - element.offsetHeight;
+    const top = below + element.offsetHeight + margin <= view.clientHeight ? below : Math.max(margin, y - gap - element.offsetHeight);
     element.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
   }, [hint]);
 

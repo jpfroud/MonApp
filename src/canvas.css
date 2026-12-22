@@ -108,7 +108,7 @@
   left: 0;
   display: flex;
   box-sizing: border-box;
-  max-width: min(320px, calc(100% - 16px));
+  max-width: min(420px, calc(100% - 16px));
   flex-wrap: wrap;
   gap: 4px;
   padding: 6px;
