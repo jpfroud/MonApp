@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { presentationOutlinePanel } from './support.mjs';
 
-/** Tableau dont le plan suit `steps`, avec une commande de masquage par l’API. */
+/** Tableau dont le plan suit `steps`, avec les commandes de masquage et de consigne par l’API. */
 export async function plannedBoard(page, objects, steps) {
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
@@ -20,8 +20,11 @@ export async function plannedBoard(page, objects, steps) {
     ({ outline } = await patch('/presentation-outline', { action: 'add', kind: step.type, objectId: step.id,
       observedRevision: revision, expectedVersion: outline.version, draftScope }));
   }
-  return { id, path, headers, draftScope, cover: (action, step) => patch('/presentation-outline/covers', { action, objectId: step.id,
-    generation: outline.steps.find(item => item.id === step.id).generation, draftScope }) };
+  const generation = step => outline.steps.find(item => item.id === step.id).generation;
+  return { id, path, headers, draftScope,
+    cover: (action, step) => patch('/presentation-outline/covers', { action, objectId: step.id, generation: generation(step), draftScope }),
+    instruct: (step, text) => patch('/presentation-outline/instructions', { objectId: step.id, generation: generation(step), text,
+      expectedVersion: null, expectedOutlineVersion: outline.version, observedRevision: revision, draftScope }) };
 }
 
 export async function openPlan(page, id) {

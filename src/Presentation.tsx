@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import type { PresentationQuizProps } from './PresentationQuiz';
 import type { BoardObject } from './model';
+import { useBarReveal } from './presentation/use-bar-reveal';
 import './presentation.css';
 
 const PresentationQuiz = lazy(() => import('./PresentationQuiz'));
@@ -17,8 +18,18 @@ interface Props {
   renderTimer: (idle: ReactNode) => ReactNode;
   onTimer?: (origin: HTMLButtonElement) => void;
   onCelebrate?: () => void;
+  /** Consigne de l’étape affichée, au-dessus de la barre. */
+  renderInstruction?: (frame: BoardObject) => ReactNode;
+  /** Reçoit la place de la consigne : le cadrage de l’étape l’évite. */
+  onInstructionBox?: (box: HTMLDivElement | null) => void;
+  /** La personne vient de lancer la présentation : elle s’ouvre en plein écran. */
+  startFullscreen?: boolean;
   onFocus: (frame: BoardObject) => void;
+  /** Sans étape à montrer, la présentation cadre tout le tableau. */
+  onWhole: () => void;
   onExit: () => void;
+  /** Échap ; range d’abord ce qui est en main, puis quitte. */
+  onEscape: () => void;
   onReact?: (origin: HTMLButtonElement) => void;
   laserActive?: boolean;
   onLaser?: () => void;
@@ -66,9 +77,10 @@ function frameForKey(frames: BoardObject[], current: string, key: string) {
   return frames[index + direction]?.id ?? current;
 }
 
-export default function Presentation({ frames, currentId: frameId, onCurrent: setFrameId, titles, plan, renderTimer, onTimer, onCelebrate, onFocus, onExit, onReact, laserActive, onLaser,
-  renderNotes, shared, onHandOff, onCanvas, onVeil, comments, quiz }: Props) {
+export default function Presentation({ frames, currentId: frameId, onCurrent: setFrameId, titles, plan, renderTimer, onTimer, onCelebrate, renderInstruction, onInstructionBox,
+  startFullscreen, onFocus, onWhole, onExit, onEscape, onReact, laserActive, onLaser, renderNotes, shared, onHandOff, onCanvas, onVeil, comments, quiz }: Props) {
   const controls = useRef<HTMLDivElement>(null);
+  const instructionBox = useRef<HTMLDivElement>(null);
   const selection = useRef<HTMLSelectElement>(null);
   const fullscreenTarget = useRef<Element | null>(null);
   const notesButton = useRef<HTMLButtonElement>(null);
@@ -79,11 +91,12 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const lastCommentsFocus = useRef<HTMLElement | null>(null);
   const lastQuizFocus = useRef<HTMLElement | null>(null);
   const previousOrder = useRef(frames.map(frame => frame.id));
-  const callbacks = useRef({ frames, onFocus, onExit, shared });
+  const callbacks = useRef({ frames, onFocus, onWhole, onEscape, onInstructionBox, shared });
   const [fullscreen, setFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [fullscreenError, setFullscreenError] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [folded, setFolded] = useState(false);
+  const [instructionHeight, setInstructionHeight] = useState(0);
   const [openCommentsKey, setOpenCommentsKey] = useState<string>();
   const activeIndex = Math.max(0, frames.findIndex(frame => frame.id === (shared?.frameId ?? frameId)));
   const active = shared ? frames.find(frame => frame.id === shared.frameId) : frames[activeIndex];
@@ -129,12 +142,32 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const activeY = active?.y;
   const activeWidth = active?.w;
   const activeHeight = active?.h;
-  callbacks.current = { frames, onFocus, onExit, shared };
+  const planOpen = plan?.open === true;
+  // Une étape se recadre d’elle-même quand l’écran change ; le tableau entier, non.
+  const wholeScreen = activeId === undefined && fullscreen;
+  callbacks.current = { frames, onFocus, onWhole, onEscape, onInstructionBox, shared };
 
+  useLayoutEffect(() => {
+    const box = instructionBox.current;
+    if (!box) return;
+    callbacks.current.onInstructionBox?.(box);
+    const observer = new ResizeObserver(() => setInstructionHeight(box.offsetHeight));
+    observer.observe(box);
+    return () => {
+      observer.disconnect();
+      callbacks.current.onInstructionBox?.(null);
+    };
+  }, []);
+
+  // Le plan ouvert et la consigne prennent de la place : l’étape se recadre dans ce qui reste.
   useEffect(() => {
     const frame = callbacks.current.frames.find(item => item.id === activeId);
     if (frame) callbacks.current.onFocus(frame);
-  }, [activeId, activeX, activeY, activeWidth, activeHeight]);
+    else if (!callbacks.current.shared) callbacks.current.onWhole();
+  }, [activeId, activeX, activeY, activeWidth, activeHeight, planOpen, instructionHeight, wholeScreen]);
+
+  // Le navigateur refuse le plein écran sans geste récent : la présentation reste alors dans la fenêtre, sans message.
+  useEffect(() => { if (startFullscreen && document.fullscreenEnabled && !document.fullscreenElement) void enterFullscreen().catch(() => {}); }, []);
 
   useEffect(() => {
     const formerFocus = document.activeElement;
@@ -174,6 +207,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const timerButton = onTimer && <button className="presentation__button" type="button" title="Minuteur" aria-label="Minuteur" onClick={event => onTimer(event.currentTarget)}><Icon name="timer"/></button>;
   const timer = renderTimer(timerButton);
   const timed = timer !== timerButton;
+  const bar = useBarReveal(controls, timed || notesOpen || commentsOpen || veiled);
   useLayoutEffect(() => {
     if (document.activeElement === document.body) controls.current?.focus({ preventScroll: true });
   }, [folded, timed]);
@@ -192,9 +226,10 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
     function navigate(event: KeyboardEvent) {
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
       if (event.target instanceof Element && event.target.closest('dialog[open], .board-popover, .board-context-menu, .presentation-quiz-panel, .presentation-quiz-toggle[aria-expanded=true]')) return;
-      // Le volet Plan garde Échap, la saisie, ses menus et le déplacement au clavier. Ailleurs, les flèches changent d’étape.
+      // Le volet Plan garde Échap, la saisie, ses menus, le déplacement au clavier et ↑ ↓ dans sa liste. Ailleurs, les flèches changent d’étape.
       if (event.target instanceof Element && event.target.closest('.side-panel')
-        && (event.key === 'Escape' || event.target.closest('input, textarea, select, [role=menu], .presentation-outline-grip'))) return;
+        && (event.key === 'Escape' || event.target.closest('input, textarea, select, [role=menu], .presentation-outline-grip')
+          || (['ArrowUp', 'ArrowDown'].includes(event.key) && event.target.closest('.presentation-sequence-list')))) return;
       if (event.target instanceof Element && event.target.closest('.presentation__comments')) {
         if (event.key === 'Escape') {
           event.preventDefault();
@@ -216,10 +251,12 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopImmediatePropagation();
-        callbacks.current.onExit();
+        callbacks.current.onEscape();
         return;
       }
       if (event.target === selection.current) return;
+      // Une longue consigne défile sous les flèches ; ← et → changent toujours d’étape.
+      if (event.target instanceof Element && event.target.closest('.step-instruction') && !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -232,29 +269,33 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
     return () => window.removeEventListener('keydown', navigate, true);
   }, [setFrameId]);
 
-  async function toggleFullscreen() {
+  async function enterFullscreen() {
     const target = controls.current?.closest('.board-app') ?? document.documentElement;
+    fullscreenTarget.current = target;
+    try {
+      await target.requestFullscreen();
+      // La présentation a pu se fermer pendant le passage en plein écran.
+      if (!controls.current && document.fullscreenElement === target) await document.exitFullscreen();
+    } catch (error) {
+      fullscreenTarget.current = null;
+      throw error;
+    }
+  }
+
+  async function toggleFullscreen() {
     setFullscreenError(false);
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-        fullscreenTarget.current = null;
-      } else {
-        fullscreenTarget.current = target;
-        await target.requestFullscreen();
-        if (!controls.current && document.fullscreenElement === target) await document.exitFullscreen();
-      }
-    } catch {
+      if (!document.fullscreenElement) return await enterFullscreen();
+      await document.exitFullscreen();
       fullscreenTarget.current = null;
-      if (controls.current) setFullscreenError(true);
-    }
+    } catch { if (controls.current) setFullscreenError(true); }
   }
 
   const fullscreenLabel = fullscreen ? 'Quitter le plein écran' : 'Plein écran';
   return (
     <div className="presentation" ref={controls} role="region" aria-label="Commandes de présentation" tabIndex={-1}>
       <p className="presentation__announcement" role="status" aria-live="polite">
-        {veiled ? 'Projection en pause.' : active ? `${noun} ${position + 1} sur ${frameCount} · ${stepName(active, position)}` : shared ? 'Chargement de la zone…' : `Aucune ${noun.toLowerCase()} à présenter.`}
+        {veiled ? 'Projection en pause.' : active ? `${noun} ${position + 1} sur ${frameCount} · ${stepName(active, position)}` : shared ? 'Chargement de la zone…' : 'Tableau entier'}
       </p>
       {!veiled && notesOpen && notable && <section ref={notesPanel} className="presentation__notes" aria-label="Notes du présentateur" tabIndex={-1}
         onFocusCapture={event => { if (event.target instanceof HTMLElement) lastNotesFocus.current = event.target; }}>
@@ -270,7 +311,8 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
       }}>
         <Suspense fallback={null}><PresentationQuiz key={quizKey} {...quiz} frames={frames}/></Suspense>
       </div>}
-      <div className="presentation__controls" data-folded={folded || undefined}>
+      <div className="presentation__instruction" ref={instructionBox} aria-live="polite">{active && !veiled && renderInstruction?.(active)}</div>
+      <div className="presentation__controls" data-folded={folded || undefined} data-resting={!bar.shown || undefined}>
         <button className="presentation__button" type="button" title={`${noun} précédente (←)`} aria-label={`${noun} précédente`} disabled={!canNavigate || !active || activeIndex === 0} onClick={() => chooseFrame(frames[activeIndex - 1].id)}><Icon name="previous"/></button>
         {active ? <span className="presentation__position" title={veiled ? undefined : stepName(active, position)}>
           <span className="presentation__count" aria-hidden="true">{position + 1} / {frameCount}</span>
@@ -280,7 +322,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
               return <option key={frame.id} value={frame.id}>{veiled ? `Zone ${frameIndex + 1}` : stepName(frame, frameIndex)}</option>;
             })}
           </select>
-        </span> : <span className="presentation__empty">Aucune {noun.toLowerCase()}</span>}
+        </span> : <span className="presentation__empty">{shared ? 'Aucune zone' : 'Tableau entier'}</span>}
         <button className="presentation__button" type="button" title={`${noun} suivante (→)`} aria-label={`${noun} suivante`} disabled={!canNavigate || !active || activeIndex >= frames.length - 1} onClick={() => chooseFrame(frames[activeIndex + 1].id)}><Icon name="next"/></button>
         <span className="presentation__divider" aria-hidden="true"/>
         {onLaser && <button className="presentation__button" type="button" title="Pointeur laser (maintenir H)" aria-label="Pointeur laser" aria-pressed={laserActive} disabled={veiled} onClick={onLaser}><Icon name="laser"/></button>}
@@ -302,7 +344,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
         )}
         {plan && <button className="presentation__button" type="button" title="Plan de présentation" aria-label="Plan de présentation" aria-expanded={plan.open} onClick={event => plan.toggle(event.currentTarget)}><Icon name="plan"/></button>}
         {shared && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
-        <button className="presentation__button presentation__fold" type="button" title={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-label={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>
+        {!bar.hoverable && <button className="presentation__button presentation__fold" type="button" title={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-label={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>}
         <button className="presentation__button presentation__exit" type="button" aria-label={shared?.select ? 'Arrêter la présentation commune' : 'Quitter la présentation'} title={shared?.select ? 'Arrêter la présentation commune (Échap)' : 'Quitter la présentation (Échap)'} onClick={onExit}>{shared?.select ? 'Arrêter' : 'Quitter'}</button>
       </div>
       {fullscreenError && <p className="presentation__error" role="status">Le plein écran est indisponible.</p>}

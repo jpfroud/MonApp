@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
-import { chooseContextCommand, chooseOutlineAction, grantByApi, openAtStartView, openOutlineActions, presentationOutlinePanel, registerByApi, setTimerDuration } from './support.mjs';
+import { chooseContextCommand, chooseOutlineAction, grantByApi, openAtStartView, openOutlineActions, presentationOutlinePanel, presentInWindow, registerByApi, setTimerDuration } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const bar = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
@@ -22,7 +22,7 @@ test('presenting follows the plan, with its keys, its panel and its hidden steps
   const [context, decision, spare, question] = [zone('Contexte', 0), zone('Décision', 520), zone('Réserve', 1040), note('Questions ?', 60, 400)];
   const board = await plannedBoard(page, [context, decision, spare, question], [question, decision, context]);
   await open(page, board.id);
-  await button(page, 'Présenter').click();
+  await presentInWindow(page);
 
   await expect(steps(page).locator('option')).toHaveText(['Questions ?', 'Décision', 'Contexte']);
   await shown(page, 'Questions ?');
@@ -66,7 +66,9 @@ test('presenting follows the plan, with its keys, its panel and its hidden steps
   await button(page, 'Plein écran').click();
   await expect(button(page, 'Quitter le plein écran')).toBeVisible();
   await chooseOutlineAction(plan, 'Décision', 'Renommer');
-  await plan.getByRole('textbox').press('Escape');
+  await plan.getByRole('textbox').fill('Choix final');
+  await plan.getByRole('textbox').press('Enter');
+  await expect(button(plan, 'Présenter Choix final')).toBeVisible();
   await button(page, 'Quitter le plein écran').click();
   await expect(button(page, 'Plein écran')).toBeVisible();
 
@@ -76,15 +78,9 @@ test('presenting follows the plan, with its keys, its panel and its hidden steps
   await expect(page.getByRole('img', { name: 'Étape masquée', exact: true })).toHaveCount(1);
 
   // Échap ferme d’abord le volet, puis la présentation.
-  await button(plan, 'Présenter Décision').press('Escape');
+  await button(plan, 'Présenter Choix final').press('Escape');
   await expect(plan).toHaveCount(0);
   await expect(bar(page)).toBeVisible();
-  await button(page, 'Replier les commandes').click();
-  await expect(button(page, 'Pointeur laser')).toBeHidden();
-  await button(page, 'Étape précédente').click();
-  await shown(page, 'Décision');
-  await button(page, 'Déplier les commandes').click();
-  await expect(button(page, 'Pointeur laser')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(bar(page)).toHaveCount(0);
   await expect(button(page, 'Présenter')).toBeVisible();
@@ -122,7 +118,7 @@ test('the bar carries the countdown and a celebration reaches everyone', async (
   } finally { await context.close(); }
 });
 
-test('a presentation keeps its place when the plan changes, and never opens on nothing', async ({ page }) => {
+test('a presentation keeps its place when the plan changes, and shows the whole board without a plan', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Lou Animation');
   // Aucune zone : le plan suffit pour présenter.
@@ -142,13 +138,13 @@ test('a presentation keeps its place when the plan changes, and never opens on n
   await chooseOutlineAction(plan, 'Trois', 'Retirer du plan');
   await shown(page, 'Un');
   await chooseOutlineAction(plan, 'Un', 'Retirer du plan');
-  await expect(bar(page)).toContainText('Aucune');
+  await expect(bar(page)).toContainText('Tableau entier');
   await button(page, 'Quitter la présentation').click();
 
   await button(plan, 'Présenter').click();
-  await expect(page.getByText('Ajoutez une étape au plan, ou une zone au tableau, pour pouvoir présenter.')).toBeVisible();
-  await expect(bar(page)).toHaveCount(0);
-  await expect(plan).toBeVisible();
+  await expect(bar(page)).toContainText('Tableau entier');
+  await expect(steps(page)).toHaveCount(0);
+  await expect(button(page, 'Étape suivante').or(button(page, 'Zone suivante'))).toBeDisabled();
 });
 
 test('a right click adds any single object to the plan, which names it, shows it and hides it', async ({ page }) => {

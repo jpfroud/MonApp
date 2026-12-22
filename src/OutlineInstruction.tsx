@@ -13,8 +13,9 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : 'La consigne est momentanément indisponible.';
 }
 
-export default function OutlineInstruction({ id, generation, label, access, onClose }: OutlineInstructionTarget & {
-  label: string; access: OutlineInstructionAccess; onClose: () => void;
+export default function OutlineInstruction({ id, generation, label, written, access, onClose }: OutlineInstructionTarget & {
+  /** `written` : le plan montre déjà une consigne pour cette étape. */
+  label: string; written: boolean; access: OutlineInstructionAccess; onClose: () => void;
 }) {
   const [record, setRecord] = useState<OutlineInstructionRecord>();
   const [draft, setDraft] = useState('');
@@ -22,13 +23,16 @@ export default function OutlineInstruction({ id, generation, label, access, onCl
   const [confirmed, setConfirmed] = useState('');
   const [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(0);
+  const [existing] = useState(written);
   const heading = useRef<HTMLHeadingElement>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
   const write = useRef<AbortController>(null);
+  const replacing = useRef(false);
   const { read, save } = access;
   const liveRefresh = save ? 0 : access.refresh;
 
   useLayoutEffect(() => {
-    heading.current?.focus();
+    (editor.current ?? heading.current)?.focus();
     return () => write.current?.abort();
   }, []);
 
@@ -36,17 +40,20 @@ export default function OutlineInstruction({ id, generation, label, access, onCl
     const controller = new AbortController();
     void read(id, generation, controller.signal).then(result => {
       if (controller.signal.aborted) return;
-      setRecord(result);
-      setDraft(result.instruction.text ?? '');
-      setFailure('');
+      const { text } = result.instruction;
+      // Un texte commencé pendant la lecture reste. Une consigne ajoutée ailleurs entre-temps se signale, sans être remplacée en silence.
+      const kept = Boolean(editor.current?.value) && !existing && !replacing.current;
+      const overtaken = kept && text !== null;
+      setRecord(overtaken ? { ...result, instruction: { text: null, version: null } } : result);
+      if (!kept) setDraft(text ?? '');
+      setFailure(overtaken ? 'Une autre personne vient d’écrire cette consigne.' : '');
     }, error => {
       if (controller.signal.aborted) return;
       setRecord(undefined);
-      setDraft('');
       setFailure(message(error));
     });
     return () => controller.abort();
-  }, [read, id, generation, reload, liveRefresh]);
+  }, [read, id, generation, reload, liveRefresh, existing]);
 
   async function submit() {
     if (!save || !record || write.current || draft.trim() === (record.instruction.text ?? '')) return;
@@ -70,6 +77,7 @@ export default function OutlineInstruction({ id, generation, label, access, onCl
   }
 
   function reloadRecord() {
+    replacing.current = Boolean(record && save);
     setFailure('');
     setConfirmed('');
     setRecord(undefined);
@@ -82,14 +90,15 @@ export default function OutlineInstruction({ id, generation, label, access, onCl
       <button type="button" className="button button-secondary" onClick={onClose}>Fermer la consigne</button>
     </div>
     {save && <p className="field-hint">Les membres qui peuvent lire le Plan voient cette consigne.</p>}
-    {!record && !failure && <p className="field-hint" role="status">Chargement de la consigne…</p>}
-    {record && (save ? <form onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <label>Texte de la consigne<textarea rows={5} maxLength={2000} value={draft} disabled={saving}
+    {!save && !record && !failure && <p className="field-hint" role="status">Chargement de la consigne…</p>}
+    {save ? <form onSubmit={event => { event.preventDefault(); void submit(); }}>
+      <label>Texte de la consigne<textarea ref={editor} rows={5} maxLength={2000} value={draft} disabled={saving}
+        readOnly={!record && existing} aria-describedby="outline-instruction-title"
         onChange={event => setDraft(event.currentTarget.value)}/></label>
-      <button type="submit" className="button button-primary" disabled={saving || draft.trim() === (record.instruction.text ?? '')}>
+      <button type="submit" className="button button-primary" disabled={saving || !record || draft.trim() === (record.instruction.text ?? '')}>
         {saving ? 'Enregistrement…' : 'Enregistrer la consigne'}
       </button>
-    </form> : <p className="presentation-outline-instruction-text">{record.instruction.text ?? 'Aucune consigne.'}</p>)}
+    </form> : record && <p className="presentation-outline-instruction-text">{record.instruction.text ?? 'Aucune consigne.'}</p>}
     {failure && <>
       <p className="form-error" role="alert">{failure}</p>
       <div><button type="button" className="button button-secondary" onClick={reloadRecord}>

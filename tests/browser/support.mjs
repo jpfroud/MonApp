@@ -279,6 +279,13 @@ export function presentationOutlinePanel(page) {
   return page.getByRole(page.viewportSize().width < 840 ? 'dialog' : 'complementary', { name: 'Plan de présentation', exact: true });
 }
 
+/** Présente, puis quitte le plein écran ouvert d’office : le navigateur y garde Échap pour lui. */
+export async function presentInWindow(page, from = page) {
+  await from.getByRole('button', { name: 'Présenter', exact: true }).click();
+  await page.getByRole('button', { name: 'Quitter le plein écran', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Plein écran', exact: true })).toBeVisible();
+}
+
 export async function openOutlineActions(plan, label, input = 'click') {
   const trigger = outlineActionsTrigger(plan, label);
   if (input === 'keyboard') await trigger.press('Enter');

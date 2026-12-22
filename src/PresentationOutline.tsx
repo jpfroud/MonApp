@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, EyeOff, LayoutGrid, List, Play } from 'lucide-react';
 import { objectBodyFill, textStyle } from './canvas-object-style';
@@ -225,6 +225,28 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
     onMove(rows[from].id, anchor.id, offset === -1 ? 'before' : 'after');
   }
 
+  // ↑ et ↓ vont d’étape en étape et la vue suit. Pendant une lecture du plan, seule la dernière étape atteinte est retenue.
+  const awaitedStep = useRef<OutlineInstructionTarget>(undefined);
+  useEffect(() => {
+    const step = awaitedStep.current;
+    if (busy || !step) return;
+    awaitedStep.current = undefined;
+    onOpen(step.id, step.generation);
+  }, [busy]);
+
+  function stepThrough(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const offset = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (!offset || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    const step = rows[index + offset];
+    const target = order.list.current?.querySelector<HTMLButtonElement>(`[data-outline-index="${index + offset}"] :is(.outline-focus, .presentation-outline-tile)`);
+    if (!step || !target) return;
+    target.focus();
+    if (!panel) return;
+    if (busy) awaitedStep.current = step;
+    else onOpen(step.id, step.generation);
+  }
+
   const instructionNote = instruction && sources.find(row => row.id === instruction.id && row.generation === instruction.generation);
   const titleNote = titleTarget && sources.find(row => row.id === titleTarget.id && row.generation === titleTarget.generation);
   const focusedStep = useRef<HTMLButtonElement>(null);
@@ -299,6 +321,7 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
     }}/>;
   const instructionEditor = instructionAccess && instructionNote && <OutlineInstruction key={JSON.stringify([instructionNote.id, instructionNote.generation])}
     id={instructionNote.id} generation={instructionNote.generation} label={stepLabel(instructionNote, concealed(instructionNote.id))}
+    written={Boolean(instructionNote.instructionPreview)}
     access={instructionAccess} onClose={closeInstruction}/>;
   const canPresentFrameVeiled = (note: BoardObject) => note.type === 'frame' && !note.frameParentId && !note.gridArea
     && presentVeiled?.frameIds.includes(note.id);
@@ -379,6 +402,7 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
               if (event.relatedTarget) focusedStep.current = null;
             } : undefined,
             onClick: () => { if (!busy) onOpen(id, generation); },
+            onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => stepThrough(event, index),
             onDoubleClick: titleAccess ? (event: MouseEvent<HTMLButtonElement>) => {
               setTitleStatus('');
               setTitleTarget({ id, generation, trigger: event.currentTarget });

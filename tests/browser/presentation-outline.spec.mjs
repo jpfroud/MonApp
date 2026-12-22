@@ -183,7 +183,7 @@ test('shares plain-text outline instructions with readers and preserves a confli
     await expect(readerActions.getByRole('menuitem', { name: 'Lire la consigne', exact: true })).toHaveCount(0);
     await reader.keyboard.press('Escape');
     await chooseOutlineAction(editorPlan, note.text, 'Ajouter la consigne', 'keyboard');
-    await expect(editing.getByRole('heading')).toBeFocused();
+    await expect(draft).toBeFocused();
     await expect(editing.getByText('Les membres qui peuvent lire le Plan voient cette consigne.')).toBeVisible();
     await draft.fill(text);
     await save.click();

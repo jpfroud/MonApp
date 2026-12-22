@@ -40,7 +40,59 @@
   background: var(--graphite, #263440);
   color: #e9f6f8;
   box-shadow: 0 12px 30px #182b433e, 0 2px 8px #182b4328;
+  transition: opacity .18s;
 }
+
+/* La barre au repos s’efface ; elle garde sa place, si bien que le pointeur et le clavier la retrouvent. */
+.presentation__controls[data-resting] { opacity: 0; }
+
+.presentation__instruction { width: min(680px, calc(100vw - 28px)); }
+.presentation__instruction:empty { display: none; }
+
+.step-instruction {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-height: min(26dvh, 240px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px 8px 12px 16px;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 10px 26px #182b4330, 0 1px 4px #182b4324;
+}
+
+.step-instruction p {
+  flex: 1;
+  margin: 0;
+  font-size: clamp(1rem, 1.25vw, 1.3rem);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.step-instruction:focus-visible { outline: 2px solid #287278; outline-offset: 2px; }
+
+.step-instruction__close {
+  position: sticky;
+  top: 0;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.step-instruction__close:hover { background: #e8f4f4; color: var(--ink); }
+
+@media (prefers-reduced-motion: reduce) { .presentation__controls { transition: none; } }
 
 .presentation__button {
   display: grid;

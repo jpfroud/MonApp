@@ -179,9 +179,9 @@ test('un changement puis son annulation pendant l’appui sur le menu invalident
     await expect(activity(0)).toBeVisible();
     await canvas.press('Shift+F10');
     await expect(clear(page)).toBeVisible();
-    // « Ajouter à » n’existe que pour des objets libres : l’entrée suit ce que l’autre personne change.
-    const destinations = menu(page).getByRole('menuitem', { name: 'Ajouter à', exact: true });
-    await expect(destinations).toBeVisible();
+    // « Grouper » n’existe que pour des objets libres : l’entrée suit ce que l’autre personne change.
+    const grouping = menu(page).getByRole('menuitem', { name: 'Grouper', exact: true });
+    await expect(grouping).toBeVisible();
     const pressedButton = await clear(page).elementHandle();
     await clear(page).hover();
     await page.mouse.down();
@@ -190,12 +190,13 @@ test('un changement puis son annulation pendant l’appui sur le menu invalident
       await remote.canvas.press('Control+g');
       await expect(activity(2)).toBeVisible();
       // Le menu a suivi le changement sans remplacer le bouton tenu.
-      await expect(destinations).toHaveCount(0);
+      await expect(grouping).toHaveCount(0);
+      await expect(menu(page).getByRole('menuitem', { name: 'Dissocier', exact: true })).toBeVisible();
       await expect(menu(page)).toBeVisible();
       expect(await pressedButton.evaluate(node => node.isConnected)).toBe(true);
       await button(peer, 'Annuler (Ctrl+Z)').click();
       await expect(activity(4)).toBeVisible();
-      await expect(destinations).toBeVisible();
+      await expect(grouping).toBeVisible();
       await expect(clear(page)).toBeVisible();
       expect(await pressedButton.evaluate(node => node.isConnected)).toBe(true);
     } finally { await page.mouse.up(); }
