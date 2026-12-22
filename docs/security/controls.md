@@ -23,10 +23,11 @@ Le curseur authentifié impose un tag GCM de 16 octets dans le chiffrement et la
 
 Une personne qui connaît les participants ou observe de très petits groupes peut rapprocher une ligne pseudonymisée de quelqu’un. Les responsables doivent valider la diffusion, la conservation et le traitement des retraits avant toute activation réelle. La recette sur la cible doit aussi vérifier le masquage des codes, portées, cookies et curseurs dans les journaux d’accès du proxy et du routeur. [Validations du classement invité](../../specs/008-classement-quiz-invite/checklists/requirements.md)
 
-## Exceptions (aucune approuvée)
+## Exceptions
 
 | ID / contrôle | CVE ou risque | Justification + impact/exposition | Mitigation | Responsable | Approbateur et date | Expiration / revalidation |
 |---|---|---|---|---|---|---|
+| **EXC-01** · scan de l’image | CVE-2026-146838, élevée, `libc6 2.41-12+deb13u6` | Débordement à la conversion vers le jeu de caractères CP1255, employé par la seule langue `yi_US`. Aucun correctif Debian au 22 décembre 2026. L’image ne contient aucune langue installée et ne définit pas `LANG` ; aucun chemin de Canevif vers cette conversion n’est connu. `856a63a` contient la même version. | Préversion de recette seulement, avec des données d’essai. Reconstruire dès que Debian publie le correctif ; n’installer aucune langue dans l’image. | Exploitation de la recette | Propriétaire du projet, 22 décembre 2026, pour la seule préversion du lot 04 | 21 janvier 2027, ou le jour du correctif Debian s’il vient avant |
 
 Les exceptions expirées bloquent la promotion jusqu'à réexamen. Un mécanisme automatique doit vérifier la date et la portée des exceptions dans les formats choisis par la stack ; ce modèle Markdown ne fait pas ce contrôle tout seul.
 
