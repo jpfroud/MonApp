@@ -1134,9 +1134,10 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [openings] = useState(() => readOpenings(user.id));
   const listed = useRef(false);
   const loadFailed = useRef(false);
-  const { organizations, rooms: allRooms, roomError, refreshRooms, addRoom } = useWorkspaces(user.id);
+  const { organizations, rooms: allRooms, roomsOf, roomError, refreshRooms, addRoom } = useWorkspaces(user.id);
   const organization = organizations.items?.find(item => item.id === place.organizationId);
-  const rooms = allRooms?.filter(room => !organization || room.organizationId === organization.id) ?? null;
+  const rooms = roomsOf(organization?.id);
+  const roomFailure = roomError(organization?.id);
   const selectedSpace = place.roomId ? allRooms?.find(room => room.id === place.roomId) : undefined;
   const ownsOrganization = organizations.items?.some(item => item.role === 'owner') === true;
   const [roomSettingsOpen, setRoomSettingsOpen] = useState(false);
@@ -1290,6 +1291,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
             forgetAdminAddress();
             setPlace({ view: 'home', organizationId: '' });
             setSearch('');
+            setRefusedSpace('');
             setInvitation(null);
             setHomeMenu(null);
             setSessionsTrigger(null);
@@ -1658,13 +1660,13 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={() => { setError(''); setLoadAttempt(value => value + 1); }}>Réessayer</button></div>}
       {spaceRefused && <div className="error-banner" role="alert">Cet espace n’est pas accessible avec cette session.{verifyIdentity && <> <button type="button"
         className="text-button" onClick={event => verifyIdentity(event.currentTarget)}>Vérifier mon identité</button></>}</div>}
-      {(organizations.error || roomError()) && <div className="error-banner" role="alert">{organizations.error || roomError()} <button type="button" className="text-button"
+      {(organizations.error || roomFailure) && <div className="error-banner" role="alert">{organizations.error || roomFailure} <button type="button" className="text-button"
         onClick={() => { organizations.refresh(); refreshRooms(); }}>Réessayer</button></div>}
       {place.view === 'room' && roomSettingsOpen && selectedSpace && (RoomAdministration
         ? <RoomAdministration key={selectedSpace.id} room={selectedSpace} accountId={user.id} refreshRooms={refreshRooms}/> : settingsFallback)}
       {place.view === 'organization' && !organizations.items && !organizations.error && <p className="muted" role="status">Chargement de l’espace…</p>}
       {place.view === 'organization' && organization?.role === 'owner' && (AdminPage
-        ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={rooms} roomError={roomError(organization.id)} refreshRooms={refreshRooms} openRooms={() => go('rooms')}
+        ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={rooms} roomError={roomFailure} refreshRooms={refreshRooms} openRooms={() => go('rooms')}
           onClassificationPublished={() => setLoadAttempt(value => value + 1)} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
       {filtered && inSpace.length > 0 && <div className="library-filters">
         <label className="library-select"><span>Filtrer par statut</span><select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
@@ -11580,13 +11582,24 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
     }
 
+    // Sous Linux, relâcher le bouton du milieu colle le dernier texte sélectionné, même après un simple déplacement de la vue.
+    // Chromium y renonce au relâchement du pointeur, Firefox au clic qui suit. Un champ garde ce collage, un lien son nouvel onglet.
+    function keepSelectedText(event: globalThis.MouseEvent) {
+      const element = event.target;
+      if (event.button === 1 && !(element instanceof Element && element.closest('input,textarea,[contenteditable]:not([contenteditable="false"]),a[href]'))) event.preventDefault();
+    }
+
     window.addEventListener('copy', copy);
     window.addEventListener('cut', copy);
     window.addEventListener('paste', paste);
+    window.addEventListener('pointerup', keepSelectedText, true);
+    window.addEventListener('auxclick', keepSelectedText, true);
     return () => {
       window.removeEventListener('copy', copy);
       window.removeEventListener('cut', copy);
       window.removeEventListener('paste', paste);
+      window.removeEventListener('pointerup', keepSelectedText, true);
+      window.removeEventListener('auxclick', keepSelectedText, true);
     };
   }, [authorizeTextClipboardCopy, canEdit, coverPicking, cutGridSelection, cutRichSelection, desktopOutlineOpen, dialog, getSelection, pasteBoardContent,
     presenting, removeSelected, sync, workshopToolAllowed, writeBoardSelection]);
