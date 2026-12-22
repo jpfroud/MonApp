@@ -237,6 +237,43 @@ test('la classification qui réserve la copie au propriétaire réserve aussi l�
   assert.equal((await call(app, member)).data.items.length, 1);
 });
 
+test('les compteurs et les listes d’une organisation ignorent les contenus gardés', async t => {
+  const app = await launch(t);
+  const [owner, member] = await Promise.all(['Camille', 'Robin'].map(name => account(app.url, name)));
+  const ask = async (actor, route, method = 'GET', body) => {
+    const { status, data } = await request(app.url, route, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+    assert.ok(status < 300, `${method} ${route}: ${status} ${JSON.stringify(data)}`);
+    return data;
+  };
+  const { organization } = await ask(owner, '/api/organizations', 'POST', { name: 'Recette' });
+  const base = `/api/organizations/${organization.id}`;
+  const { space } = await ask(owner, `${base}/spaces`, 'POST', { name: 'Espace de recette' });
+  const { token } = await ask(owner, `${base}/invites`, 'POST');
+  await ask(member, '/api/organization-invites/redeem', 'POST', { token });
+  await ask(owner, `/api/spaces/${space.id}/members/${member.id}`, 'PUT', { role: 'editor' });
+  const source = await board(app, owner, { spaceId: space.id });
+  const counted = async () => {
+    const { overview } = await ask(owner, `${base}/overview`);
+    const { generatedAt, ...figures } = overview;
+    return { figures, organizations: await ask(owner, '/api/organizations'), boards: await ask(owner, '/api/boards'), members: await ask(owner, `${base}/members?details=1`) };
+  };
+  const before = await counted();
+  for (const actor of [owner, member]) assert.equal((await save(app, actor, source, [note('Copie de recette')])).status, 201);
+  assert.deepEqual(await counted(), before);
+});
+
+test('une carte enregistrée ne garde pas la personne qui en était chargée', async t => {
+  const app = await launch(t);
+  const owner = await account(app.url, 'Camille');
+  const source = await board(app, owner);
+  const card = { id: randomUUID(), type: 'card', x: 0, y: 0, w: 240, h: 120, text: 'Livrer', cardStatus: 'doing', cardAssigneeId: owner.id };
+  const saved = await save(app, owner, source, [card]);
+  assert.equal(saved.status, 201, JSON.stringify(saved.data));
+  const { scene } = (await call(app, owner, 'GET', saved.id)).data;
+  assert.equal(scene.objects[0].cardStatus, 'doing');
+  assert.equal(JSON.stringify(scene).includes(owner.id), false);
+});
+
 test('un contenu venu d’une organisation demande toujours sa preuve d’identité', async t => {
   const database = await temporaryDatabase();
   t.after(database.close);
