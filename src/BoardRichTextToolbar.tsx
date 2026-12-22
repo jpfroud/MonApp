@@ -1,19 +1,14 @@
 import { ArrowRight, Bold, Check, Copy, Italic, Link2, List, ListOrdered, Paintbrush, Strikethrough, Type, Underline } from 'lucide-react';
 import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type SyntheticEvent } from 'react';
-import type { BoardLabelTextFormat, BoardRichTextFamily } from '../server/board-rich-text.mjs';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { maxObjectLinkLength, normalizeObjectLink } from '../server/object-link.mjs';
+import { inkBackdrop, inkChoices, selectedValue, textFamilies, type BaseMarks, type ListKind, type TextInkAppearance, type TextSelection } from './board-rich-text-marks';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { applyBoardRichTextSelectionLink, applyBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
-import { canvasInk, colorContrast } from './canvas-object-style';
 import { StickyColorControl } from './SelectionColorSwatches';
 import './board-rich-text-fonts.css';
 import './board-rich-text-editor.css';
 
-type TextSelection = { start: number; end: number };
-type Marks = Pick<BoardRichTextSelectionPatch, 'bold' | 'italic' | 'underline' | 'strikethrough'>;
-type FormatControl = keyof Marks | 'family' | 'color';
-type BaseMarks = { bold?: boolean; italic?: boolean };
-type TextInkAppearance = { foreground: string; background: string; surface: string };
 export type BoardRichTextLinkSelection = { text: string; format: BoardLabelTextFormat | null; selection: TextSelection };
 type LinkDraft = BoardRichTextLinkSelection & { address: string; removable: boolean; context?: object };
 type ColorDraft = BoardRichTextLinkSelection & { context?: object };
@@ -29,73 +24,6 @@ const listControls = [
   { kind: 'bullet', label: 'Liste à puces', Icon: List },
   { kind: 'ordered', label: 'Liste numérotée', Icon: ListOrdered },
 ] as const;
-type ListKind = typeof listControls[number]['kind'];
-
-const families: { value: BoardRichTextFamily; label: string }[] = [
-  { value: 'sans', label: 'Sans sérif' },
-  { value: 'serif', label: 'Sérif' },
-  { value: 'mono', label: 'Monospace' },
-];
-
-const inkPalette = [
-  { label: 'Ardoise', dark: canvasInk, light: '#ffffff', fallback: '#000000' },
-  { label: 'Bleu', dark: '#174b86', light: '#aad0ff' },
-  { label: 'Vert', dark: '#075957', light: '#a5eed4' },
-  { label: 'Rouge', dark: '#8b2938', light: '#ffbcc6' },
-  { label: 'Prune', dark: '#593789', light: '#ddc5ff' },
-];
-
-function inkBackdrop(background: string, surface: string) {
-  if (colorContrast(canvasInk, background) !== undefined) return background;
-  if (!CSS.supports('color', background)) return;
-  const sample = document.createElement('canvas');
-  sample.width = sample.height = 1;
-  const context = sample.getContext('2d');
-  if (!context) return;
-  context.fillStyle = surface;
-  context.fillRect(0, 0, 1, 1);
-  context.fillStyle = background;
-  context.fillRect(0, 0, 1, 1);
-  const { data } = context.getImageData(0, 0, 1, 1);
-  return '#' + Array.from(data.subarray(0, 3), channel => channel.toString(16).padStart(2, '0')).join('');
-}
-
-function inkChoices(backdrop: string) {
-  return inkPalette.flatMap(({ label, dark, light, fallback }) => {
-    const darkContrast = colorContrast(dark, backdrop) ?? 0;
-    const lightContrast = colorContrast(light, backdrop) ?? 0;
-    if (Math.max(darkContrast, lightContrast) < 4.5) return fallback ? [{ label, value: fallback }] : [];
-    return [{ label, value: darkContrast >= lightContrast ? dark : light }];
-  });
-}
-
-function inherited(format: BoardLabelTextFormat | null, base: BaseMarks, control: FormatControl) {
-  if (control === 'color') return '';
-  if (control === 'bold' || control === 'italic') return base[control] ?? false;
-  return format?.label.defaults?.[control] ?? (control === 'family' ? '' : false);
-}
-
-function selectedValue(format: BoardLabelTextFormat | null, base: BaseMarks, selection: TextSelection | undefined,
-  control: FormatControl) {
-  const normal = inherited(format, base, control);
-  if (!selection || selection.start >= selection.end) return normal;
-  let value: string | boolean | undefined;
-  let end = selection.start;
-  for (const run of format?.label.runs ?? []) {
-    if (run.end <= end) continue;
-    if (run.start >= selection.end) break;
-    if (run.start > end) {
-      if (value !== undefined && value !== normal) return 'mixed';
-      value = normal;
-    }
-    const marked = run[control] ?? normal;
-    if (value !== undefined && value !== marked) return 'mixed';
-    value = marked;
-    end = run.end;
-    if (end >= selection.end) break;
-  }
-  return end < selection.end && value !== undefined && value !== normal ? 'mixed' : value ?? normal;
-}
 
 export function selectedLabelMark(format: BoardLabelTextFormat | null, base: BaseMarks, selection: TextSelection, mark: 'bold' | 'italic') {
   const state = selectedValue(format, base, selection, mark);
@@ -276,10 +204,10 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     style={style} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
     aria-describedby={feedback ? feedbackId : undefined}>
     <select aria-label="Police" title="Police" disabled={controlDisabled} aria-disabled={controlAriaDisabled} {...selectGuards}
-      value={families.some(item => item.value === family) ? String(family) : ''}
-      onChange={event => apply({ family: families.find(item => item.value === event.target.value)?.value ?? null })}>
+      value={textFamilies.some(item => item.value === family) ? String(family) : ''}
+      onChange={event => apply({ family: textFamilies.find(item => item.value === event.target.value)?.value ?? null })}>
       <option value="">Police</option>
-      {families.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+      {textFamilies.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
     </select>
     {textInk && <label className="monapp-rich-text-toolbar__color"
       style={{ '--rich-text-ink': colorPreview } as CSSProperties}>

@@ -163,80 +163,9 @@
   touch-action: pan-y;
 }
 
-.selection-formatting__colors,
-.selection-formatting__text {
+.selection-formatting__colors{
   display: flex;
   align-items: center;
-}
-
-.selection-formatting__note-actions,
-.selection-formatting__note-size {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding-inline-start: 4px;
-  border-inline-start: 1px solid #e3eaf0;
-}
-
-@media (max-width: 720px) {
-  .selection-formatting--note {
-    flex-wrap: wrap;
-    justify-content: center;
-    width: max-content;
-    max-width: min(390px, 100%);
-    gap: 2px;
-  }
-
-  .selection-formatting--note .selection-formatting__text {
-    padding-inline-start: 0;
-    border-inline-start: 0;
-  }
-}
-
-@media (max-width: 375px) {
-  .selection-formatting--note :is(.selection-formatting__note-size, .selection-formatting__note-actions) {
-    padding-inline-start: 0;
-    border-inline-start: 0;
-  }
-}
-
-.selection-formatting__text {
-  gap: 2px;
-  padding-inline-start: 4px;
-  border-inline-start: 1px solid #e3eaf0;
-}
-
-.selection-formatting__font-size {
-  appearance: textfield;
-  width: 44px;
-  height: 30px;
-  padding-inline: 3px;
-  color: inherit;
-  background: #fff;
-  border: 1px solid #d5e0e8;
-  border-radius: 6px;
-  font: inherit;
-  font-size: 12px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.selection-formatting__text-background {
-  max-width: 9.5rem;
-  height: 30px;
-  padding-inline: 5px;
-  color: inherit;
-  background: #fff;
-  border: 1px solid #d5e0e8;
-  border-radius: 6px;
-  font: inherit;
-  font-size: 12px;
-}
-
-.selection-formatting__font-size::-webkit-inner-spin-button,
-.selection-formatting__font-size::-webkit-outer-spin-button {
-  appearance: none;
-  margin: 0;
 }
 
 .selection-formatting button {
@@ -250,32 +179,6 @@
   background: transparent;
   color: inherit;
   font: inherit;
-}
-
-.selection-formatting .selection-formatting__auto-size {
-  width: auto;
-  min-width: 38px;
-  padding-inline: 5px;
-  font-size: 12px;
-}
-
-.selection-formatting .selection-formatting__menu[data-touch-target] {
-  width: 44px;
-  height: 44px;
-}
-
-.selection-formatting__note-lock { display: flex; align-items: center; }
-.selection-formatting .selection-formatting__note-lock .selection-formatting__menu {
-  width: 22px;
-  border-inline-start: 1px solid #e3eaf0;
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
-}
-.selection-formatting__note-lock .selection-formatting__menu svg { width: 12px; height: 12px; rotate: 90deg; }
-
-@media (any-pointer: coarse) {
-  .selection-formatting .selection-formatting__note-lock .selection-formatting__menu { min-width: 44px; min-height: 44px; }
-  .selection-formatting .selection-formatting__note-lock > button:first-child { min-height: 44px; }
 }
 
 .selection-formatting .sticky-color-trigger {
@@ -300,71 +203,6 @@
 
 
 /* Expanded controls wrap at the width of the commands above them. */
-.selection-formatting--note :is(.sticky-colors-panel, .sticky-appearance, .selection-text-format) {
-  contain: inline-size;
-  padding-inline: 0;
-}
-
-.selection-formatting--compact-color {
-  min-width: min(216px, 100%);
-}
-
-.selection-formatting--compact-color :is(.sticky-colors-panel, .selection-text-format) {
-  contain: inline-size;
-  padding-inline: 0;
-}
-
-.shape-style-panel {
-  order: 2;
-  flex: 1 1 100%;
-  min-width: 0;
-  contain: inline-size;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-  padding: 5px 2px 2px;
-  border-top: 1px solid #e3eaf0;
-}
-
-.shape-style-panel label {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  font-size: 11px;
-  line-height: 1.25;
-}
-
-.shape-style-panel :is(input, select) {
-  width: 100%;
-  min-width: 0;
-  height: 32px;
-  padding: 3px 6px;
-  border: 1px solid #d5e0e8;
-  border-radius: 6px;
-  background: #fff;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-}
-
-@media (max-width: 760px), (pointer: coarse) {
-  .selection-formatting .shape-style-trigger, .shape-style-panel :is(input, select), .selection-formatting .connection-style-panel button { min-height: 40px; }
-  .selection-formatting .shape-style-trigger { min-width: 40px; }
-}
-
-.selection-formatting .connection-style-panel button {
-  width: 100%;
-  min-width: 0;
-  border: 1px solid #d5e0e8;
-  padding-inline: 5px;
-  font-size: 13px;
-}
-
-.connection-style-panel .connection-edit-label { align-self: end; white-space: normal; }
-
-.selection-formatting--compact-color .selection-formatting__colors {
-  flex-wrap: wrap;
-}
 
 .sticky-colors-panel {
   order: 2;
@@ -389,44 +227,6 @@
   .sticky-color-custom-form input[type='color'] { min-width: 40px; }
 }
 
-.selection-text-format {
-  order: 3;
-  flex: 1 1 100%;
-  min-width: 0;
-  padding-top: 3px;
-  border-top: 1px solid #e3eaf0;
-}
-
-.selection-text-format .monapp-rich-text-toolbar {
-  position: static;
-  width: fit-content;
-  max-width: 100%;
-  flex-wrap: wrap;
-  padding: 2px;
-  border: 0;
-  box-shadow: none;
-}
-
-.selection-formatting .selection-text-format button {
-  width: auto;
-  height: auto;
-  padding-inline: 5px;
-}
-
-.selection-formatting .selection-text-format .monapp-rich-text-toolbar__edit {
-  background: #e8f4f3;
-  font-size: .79rem;
-}
-
-.selection-text-format .monapp-rich-text-toolbar:is([data-link-open], [data-color-palette-open]) {
-  width: min(390px, 100%);
-}
-
-@media (pointer: coarse) {
-  .selection-text-format .monapp-rich-text-toolbar :is(button, select, label) { min-height: 40px; }
-  .selection-formatting .selection-text-format button { min-width: 38px; }
-}
-
 .selection-formatting .sticky-colors-panel .selection-formatting__color {
   width: 32px;
   height: 34px;
@@ -434,7 +234,6 @@
 
 @media (pointer: coarse) {
   .selection-formatting .sticky-color-trigger,
-  .selection-formatting .sticky-border-trigger,
   .selection-formatting .sticky-colors-panel .selection-formatting__color {
     min-width: 40px;
     min-height: 44px;
@@ -445,8 +244,7 @@
   }
 }
 
-.selection-formatting button[aria-disabled='true'],
-.selection-formatting__font-size[aria-disabled='true'] {
+.selection-formatting button[aria-disabled='true']{
   opacity: .5;
 }
 
@@ -466,17 +264,6 @@
   font-size: 0.85rem;
 }
 
-.sticky-appearance__hint {
-  flex-basis: 100%;
-  padding: 2px 6px;
-  font-size: 0.8rem;
-}
-
-.selection-formatting--frame {
-  flex-wrap: wrap;
-  max-width: min(320px, 100%);
-}
-
 .frame-appearance {
   order: 1;
   flex: 1 1 100%;
@@ -487,17 +274,11 @@
   font-size: 0.8rem;
 }
 
-.frame-appearance__row,
-.frame-appearance__title,
 .frame-appearance label {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-}
-
-.frame-appearance__row {
-  justify-content: space-between;
 }
 
 .selection-formatting .frame-appearance button {
@@ -513,9 +294,6 @@
 }
 
 @media (pointer: coarse) {
-  .selection-formatting .frame-appearance-trigger,
-  .selection-formatting .frame-appearance__title button,
-  .selection-formatting .frame-title-visibility,
   .selection-formatting .frame-appearance button,
   .frame-appearance input[type='color'],
   .frame-appearance select {
@@ -525,10 +303,7 @@
 }
 
 @media (pointer: coarse) {
-  .selection-formatting .sticky-appearance button,
-  .selection-formatting .sticky-appearance-trigger,
-  .selection-formatting .sticky-sketch-trigger,
-  .selection-formatting .selection-formatting__fit {
+  .selection-formatting .sticky-appearance button{
     min-width: 44px;
     min-height: 44px;
   }
@@ -575,13 +350,6 @@
 .selection-formatting button:hover,
 .selection-formatting button[aria-pressed='true'] {
   background: #e8f4f3;
-}
-
-.selection-formatting__text button[aria-pressed='mixed'] {
-  background: #e8f4f3;
-  color: #155757;
-  outline: 1px dashed #32817c;
-  outline-offset: -3px;
 }
 
 .selection-formatting button:focus-visible {
@@ -672,7 +440,7 @@
 .monapp-canvas__caret-layer { position: absolute; z-index: 3; inset: 0 auto auto 0; pointer-events: none; }
 .monapp-canvas__caret-layer > * { position: absolute; inset: 0 auto auto 0; }
 .monapp-canvas__caret-layer > i { animation: monapp-text-caret 1.06s steps(1) infinite; }
-.monapp-canvas__caret-layer > b { background: #2f66e83d; }
+.monapp-canvas__caret-layer > b { background: #1d6bff57; }
 @keyframes monapp-text-caret { 50% { opacity: 0; } }
 
 .monapp-canvas__draft-notice {
