@@ -184,6 +184,7 @@ import { effectiveLabelFamilies, selectionRichFontFits, selectionRichFontIntent,
 import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
 import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, copyObjects, detachExternalLinks, matchesClipboardScene,
   readClipboardScene, selectionPlainText, writeClipboardScene, type ClipboardScene } from './clipboard';
+import { objectsOutsidePages, outsidePagesText } from './export-coverage';
 import { connectionEndpoints, connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { lineEndPatch, type LineEdge } from './line-end';
 import { sideMiddle } from './connector-route';
@@ -11950,21 +11951,32 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } catch (error) { setNotice(errorText(error)); }
   }
 
-  async function exportPdf() {
+  /** Tout le tableau sur une page ; `byFrame` demande une page par zone de la présentation. */
+  async function exportPdf(byFrame = false) {
     if (exportingPdf || pptxExport.current) return;
     setMenu(false);
     setExportingPdf(true);
     try {
       const output = captureVisualExport();
       const [module, sequence] = await Promise.all([
-        import('./board-pdf'), hasFrames && status === 'live' ? refreshSequence(AbortSignal.timeout(5000)) : presentationSequence,
+        import('./board-pdf'), byFrame && status === 'live' ? refreshSequence(AbortSignal.timeout(5000)) : presentationSequence,
       ]);
-      const pdf = await module.renderBoardPdf(objects, (page, area, referenceScene) => {
-        return canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area));
-      }, sequence ? orderedPresentationFrames(presentationFrames, sequence) : undefined);
-      output.download(pdf, `${board.name}.pdf`);
+      const renderPage: typeof canvasModule.renderBoardPage = (page, area, referenceScene) =>
+        canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area));
+      if (!byFrame) {
+        output.download(await module.renderBoardPdf(objects, canvasModule.boardExportArea(objects), renderPage), `${board.name}.pdf`);
+        return;
+      }
+      const order = sequence ? orderedPresentationFrames(presentationFrames, sequence) : undefined;
+      output.download(await module.renderFramesPdf(objects, renderPage, order), `${board.name}-zones.pdf`);
+      reportOutsideFrames(module.framePages(objects, order));
     } catch (error) { setNotice(errorText(error)); }
     finally { setExportingPdf(false); }
+  }
+
+  function reportOutsideFrames(pages: readonly BoardObject[]) {
+    const missing = objectsOutsidePages(objects, pages).length;
+    if (missing) setNotice(`Zones exportées : ${outsidePagesText(missing)} L’export du tableau entier contient tout.`);
   }
 
   async function exportSelectedFrames(frames: BoardObject[]) {
@@ -11985,7 +11997,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && !presentationOpen && !sharedPresentation && !presentationOffer && !privateRoundActive
     && !(breakoutSession?.lockNavigation && breakoutSession.frameId);
 
-  async function exportPptx(editable = false) {
+  /** Tout le tableau sur une diapositive ; `byFrame` en demande une par zone, comme la version modifiable. */
+  async function exportPptx(editable = false, byFrame = editable) {
     if (exportingPdf || pptxExport.current || !contentReady || (editable && !canExportEditablePowerPoint)) return;
     const controller = new AbortController();
     pptxExport.current = controller;
@@ -12043,30 +12056,33 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         assertEditableAccess();
         requireConfirmedFormats();
         downloadBoardContent(epoch, file, board.name + '-modifiable.pptx');
+        reportOutsideFrames(orderedPresentationFrames(snapshot.objects, snapshot.sequence));
         return;
       }
+      const output = captureVisualExport();
       const [module, sequence] = await Promise.all([
         import('./board-pptx'),
-        hasFrames && status === 'live' ? refreshSequence(AbortSignal.any([AbortSignal.timeout(5000), controller.signal])) : presentationSequence,
+        byFrame && status === 'live' ? refreshSequence(AbortSignal.any([AbortSignal.timeout(5000), controller.signal])) : presentationSequence,
       ]);
       const { slides: maxSlides, imageBytes: maxImageBytes } = module.boardPresentationPptxLimits;
-      const frames = orderedPresentationFrames(exportObjects, sequence);
-      if (!frames.length && orderedPresentationFrames(exportObjects).length) throw new Error('Aucune zone n’est incluse dans cette présentation.');
+      const frames = byFrame ? orderedPresentationFrames(exportObjects, sequence) : [];
+      if (byFrame && !frames.length) throw new Error('Aucune zone n’est incluse dans cette présentation.');
       if (frames.length > maxSlides) throw new Error(`Réduisez la présentation à ${maxSlides} zones pour l’export PowerPoint.`);
-      const areas = frames.length ? frames : [undefined];
+      const areas = byFrame ? frames : [undefined];
       const slides = [];
       let bytes = 0;
       for (const [index, frame] of areas.entries()) {
         controller.signal.throwIfAborted();
         requireExportAccess(epoch);
-        const rendered = await canvasModule.renderBoardPage(exportObjects, frame, undefined, formats);
+        const rendered = await canvasModule.renderBoardPage(exportObjects, frame, undefined, formats, output.textBackgroundsFor(exportObjects, frame));
         bytes += rendered.image.size;
         if (bytes > maxImageBytes) throw new Error('Les images dépassent la taille disponible pour cet export PowerPoint.');
         slides.push({ title: frame?.text?.trim() || (frame ? `Zone ${index + 1}` : board.name), ...rendered });
       }
       const file = await module.renderBoardPresentationPptx(slides, controller.signal);
       controller.signal.throwIfAborted();
-      downloadBoardContent(epoch, file, `${board.name}.pptx`);
+      output.download(file, `${board.name}${byFrame ? '-zones' : ''}.pptx`);
+      if (byFrame) reportOutsideFrames(frames);
     } catch (error) { if (!controller.signal.aborted) setNotice(errorText(error)); }
     finally {
       if (pptxExport.current === controller) {
@@ -15759,7 +15775,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     ...(!exportingPdf && !exportingPptx ? [
       ...(exportableFrames.length ? [{ icon: 'download' as const, label: 'Exporter les zones sélectionnées en PDF', action: () => void exportSelectedFrames(exportableFrames) }] : []),
       { icon: 'download' as const, label: 'Exporter en PDF', action: () => void exportPdf() },
+      ...(hasFrames ? [{ icon: 'download' as const, label: 'Exporter les zones en PDF', action: () => void exportPdf(true) }] : []),
       ...(contentReady ? [{ icon: 'download' as const, label: 'Exporter en PowerPoint', action: () => void exportPptx() }] : []),
+      ...(contentReady && hasFrames ? [{ icon: 'download' as const, label: 'Exporter les zones en PowerPoint', action: () => void exportPptx(false, true) }] : []),
       ...(canExportEditablePowerPoint ? [{ icon: 'download' as const, label: 'Exporter en PowerPoint modifiable', action: () => void exportPptx(true) }] : []),
     ] : []),
     { icon: 'download' as const, label: 'Exporter le tableau (JSON)', action: exportBoard },
@@ -15865,23 +15883,31 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function boardMenuSections(): BoardMenuSection[] {
     const origin = boardOptionsButton.current;
     const exportBusy = exportingPdf || exportingPptx;
+    const outsideFrames = canReplicateContent && hasFrames ? objectsOutsidePages(objects, slideFrames).length : 0;
     return [
       [{ label: 'Rechercher dans le tableau', icon: <Search size={16}/>, shortcut: 'Ctrl+F', run: () => openOutline('search') }],
       [
         { label: 'Nouveau tableau', icon: <SquarePlus size={16}/>, opensDialog: true, run: () => setDialog('create') },
         boardOwner && { label: 'Dupliquer', icon: <CopyPlus size={16}/>, run: () => void duplicateBoard() },
         (canReplicateContent || organizationBoard) && { label: 'Exporter', icon: <Download size={16}/>,
-          note: canReplicateContent ? undefined : status === 'live' ? 'Exports réservés au propriétaire du tableau.'
+          note: canReplicateContent ? outsideFrames > 0 && `Par zone : ${outsidePagesText(outsideFrames)}` : status === 'live' ? 'Exports réservés au propriétaire du tableau.'
             : 'Reconnectez-vous pour vérifier vos droits d’export.',
           items: canReplicateContent ? [
             [
               { label: 'Exporter en PNG', run: () => void exportImage() },
               { label: exportingPdf ? 'Export PDF en cours…' : 'Exporter en PDF', disabled: exportBusy, run: () => void exportPdf() },
               { label: exportingPptx ? 'Export PowerPoint en cours…' : 'Exporter en PowerPoint', disabled: exportBusy || !contentReady, run: () => void exportPptx() },
-              canExportEditablePowerPoint && { label: 'Exporter en PowerPoint modifiable', disabled: exportBusy, run: () => void exportPptx(true) },
               { label: 'Exporter en SVG', run: () => void exportSvg() },
               { label: 'Exporter en CSV', run: () => void exportTextCsv() },
               { label: 'Exporter le tableau (JSON)', run: exportBoard },
+            ],
+            [
+              hasFrames && { label: 'Exporter les zones en PDF', title: 'Une page par zone, dans l’ordre de la présentation.',
+                disabled: exportBusy, run: () => void exportPdf(true) },
+              hasFrames && { label: 'Exporter les zones en PowerPoint', title: 'Une diapositive par zone, dans l’ordre de la présentation.',
+                disabled: exportBusy || !contentReady, run: () => void exportPptx(false, true) },
+              canExportEditablePowerPoint && { label: 'Exporter en PowerPoint modifiable', title: 'Une diapositive par zone, avec des objets modifiables.',
+                disabled: exportBusy, run: () => void exportPptx(true) },
             ],
             [
               selectedIds.length > 0 && { label: 'Exporter la sélection en CSV', run: () => void exportTextCsv(true) },

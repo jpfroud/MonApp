@@ -2033,6 +2033,12 @@ export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
   return renderBoardRaster(objects, 'image/jpeg', 2_048, area, referenceScene, formats, textBackgrounds);
 }
 
+/** Tout ce que le tableau contient, titres de zones et marge compris. */
+export function boardExportArea(objects: BoardObject[]): FrameBounds {
+  const { x, y, width, height } = fullExportBounds(objects, new Map(objects.map(object => [object.id, object])));
+  return { x, y, w: width, h: height };
+}
+
 export type { CanvasNoteGeneration } from './model';
 type ShapeObservation = { objectType?: VisitorBasicShapeType; connectionEpoch?: symbol };
 export type CanvasNoteObservation = { generation: CanvasNoteGeneration; position?: Point } & ShapeObservation;

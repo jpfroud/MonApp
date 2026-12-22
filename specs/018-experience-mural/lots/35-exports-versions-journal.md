@@ -23,6 +23,14 @@
 - Récupérer pose une copie. Écarté : remplacer l’objet actuel, ce qui effacerait le travail fait depuis.
 - Pas d’archive HTML. Écarté : la livrer. SVG, JSON et PowerPoint modifiable couvrent déjà l’usage.
 
+- PowerPoint modifiable : il reste par zone, il ne sait pas porter tous les objets. Écarté : le retirer. Il annonce lui aussi ce qu’il laisse de côté. Retour en arrière : `exportPptx`.
+- Un objet à cheval sur le bord d’une zone compte parmi ceux « en dehors » : la page le coupe. Écarté : ne compter que les objets entièrement absents.
+- Zone écartée de la présentation : absente de l’export par zone, comme avant, et son contenu est compté. Écarté : l’ajouter malgré le réglage.
+
 **Vérifier.** PDF et PowerPoint sans zone, avec des objets à côté des zones, zones imbriquées, 2, 120 et 2 000 objets : compter les objets de l’export et ceux du tableau. Agrandir le PDF à 400 %. Mémoire et durée sur le plus grand tableau, annulation en cours. Contenu privé, anonyme ou masqué : jamais dans un export ni une version. Vingtième version, puis suppression. Récupérer un objet verrouillé, un tableau, une image, un nœud. 390 px, clavier. Relecture par `enterprise-reviewer`, puis `enterprise-security-reviewer` pour les points 4 et 5.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.**
+- **Point 1 livré.** « Exporter en PDF » et « Exporter en PowerPoint » contiennent tout le tableau. « Exporter les zones en PDF » et « … en PowerPoint » donnent une page par zone ; le menu dit avant, et un message après, combien d’objets restent en dehors. Le PDF se compose d’images de 2 048 pixels au plus qui se recouvrent (`src/pdf-page-tiles.ts`) : deux pixels par unité jusqu’à 14 000 × 14 000 au total.
+- Défauts trouvés en route et corrigés : fonds de texte absents du PowerPoint ; jsPDF confondait deux images de même taille et de même début, la seconde page pouvait montrer la première.
+- Contrôles du point 1 : vrais fichiers ouverts avec Poppler et pdf.js ; 120 objets comptés sur 120, 2 000 sur 2 000 (1,1 s et 1,9 s) ; aucun raccord sur un aplat à cinq grossissements ; net à 400 %. Suite produit : 2 013 tests, 1 955 réussis, 58 ignorés, aucun échec. Onze fichiers de parcours, 23 scénarios sous chacun des trois moteurs. Écrans regardés à 1440 et 390 px.
+- Reste : points 2 et 3 en cours ; points 4 à 6 après le lot 09.
