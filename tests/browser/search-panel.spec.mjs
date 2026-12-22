@@ -155,6 +155,9 @@ test('the keyboard opens the search, reads its numbers, filters, steps, selects,
   await expect(panel.getByText('Aucun objet correspondant.', { exact: true })).toBeVisible();
   await expect.poll(texts).toEqual({ [yellow[0].id]: 'phase A, puis phase A bis', [yellow[1].id]: 'phase B', [yellow[2].id]: 'Pilote C',
     [blue.id]: 'phase D', [shape.id]: 'phase en forme', [title.id]: 'Titre du phase' });
+  // Un bloc de texte réécrit ajuste ensuite sa hauteur : d’ici là, l’application refuse d’annuler le lot.
+  await expect.poll(async () => (await read()).find(({ id }) => id === title.id).h).toBeLessThan(title.h);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
 
   // « Tout remplacer » s’annule en une fois, puis le premier remplacement.
   await undoReady(page);
