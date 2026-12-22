@@ -13,7 +13,7 @@ export function readLockLevel(input: unknown): LockLevel {
   return mode === 'ordinary' ? 'member' : mode;
 }
 
-type Request = { id: string; level: LockLevel; until: number; order: number; action: OpenAction; before?: LockMode; protection?: boolean; stepped?: boolean };
+type Request = { id: string; level: LockLevel; until: number; order: number; action: OpenAction; before?: LockMode; protection?: boolean; stepped?: boolean; revision?: number };
 const patience = 10_000;
 
 /**
@@ -31,7 +31,7 @@ export function useLockLevel({ id, transport, setLocked, report, order, begin, s
   /** Suit le changement jusqu’à son dernier effet : une annulation demandée entre-temps le vise en entier. */
   begin: () => OpenAction;
   /** Appelé après un changement qui pose ou lève une protection : ses étapes ne s’annulent qu’ensemble. */
-  settled: (id: string, order: number, before: LockMode, after: LockMode) => void;
+  settled: (id: string, order: number, before: LockMode, after: LockMode, revision?: number) => void;
 }) {
   const [wanted, setWanted] = useState<Request>();
   const commands = useRef({ setLocked, report, settled });
@@ -55,7 +55,7 @@ export function useLockLevel({ id, transport, setLocked, report, order, begin, s
     const again = () => { next = window.setTimeout(() => setWanted({ ...change, stepped: true }), 150); };
     const finish = (after: LockMode) => {
       const { before } = change;
-      if (change.protection && before) change.action.write(() => commands.current.settled(change.id, change.order, before, after));
+      if (change.protection && before) change.action.write(() => commands.current.settled(change.id, change.order, before, after, change.revision));
       else if (!stepped) change.action.done(true);
       setWanted(undefined);
     };
@@ -80,7 +80,7 @@ export function useLockLevel({ id, transport, setLocked, report, order, begin, s
         return;
       }
       change.protection = true;
-      await lock.write({ operationId: crypto.randomUUID(), mode: mode === 'open' ? 'facilitator' : 'open',
+      change.revision = await lock.write({ operationId: crypto.randomUUID(), mode: mode === 'open' ? 'facilitator' : 'open',
         expectedGeneration: generation, expectedToken: token }, signal);
       if (signal.aborted) return;
       if (level === 'member') again();

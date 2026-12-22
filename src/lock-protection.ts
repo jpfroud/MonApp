@@ -20,13 +20,13 @@ type Steps = {
   confirm: (receipt: Receipt, items: StickyLockTarget[]) => void;
 };
 
-const changed = 'Les verrous ont changé depuis. Cette étape ne peut plus être reprise.';
+export const lockProtectionStale = 'Les verrous ont changé depuis. Cette étape ne peut plus être reprise.';
 const locked = (mode: LockMode) => mode !== 'open';
 
 /** L’étape n’est plus rejouable telle quelle : un verrou ne correspond plus, ou une partie seulement a été rejouée. */
 export class LockProtectionStale extends Error {
-  /** Verrous atteints par un rejeu interrompu : de quoi reprendre l’étape de là. */
-  constructor(message: string, readonly reached?: LockMode[]) { super(message); }
+  /** Verrous atteints par un rejeu interrompu, et révision de sa dernière écriture : de quoi reprendre l’étape de là. */
+  constructor(message: string, readonly reached?: LockMode[], readonly revision?: number) { super(message); }
 }
 
 /**
@@ -73,7 +73,7 @@ export async function replayLockProtection({ protection, direction, rectangles, 
   async function changeSeveral(objectIds: string[], mode: 'open' | 'facilitator') {
     const { batch, input, counts } = await preview(objectIds);
     const targets = objectIds.filter(id => (modes[ids.indexOf(id)] === 'facilitator') === (mode === 'open'));
-    if (counts[mode === 'open' ? 'facilitator' : 'open'] !== targets.length) throw new LockProtectionStale(changed);
+    if (counts[mode === 'open' ? 'facilitator' : 'open'] !== targets.length) throw new LockProtectionStale(lockProtectionStale);
     const change = { ...input, mode, version: counts.version, requestId: crypto.randomUUID() };
     const { receipt } = await each(batch, 'PUT', change) as { receipt: Receipt };
     acknowledge(receipt, change.requestId, targets.map(objectId => ({ objectId, locked: mode !== 'open', expectedLocked: mode === 'open' })));
@@ -95,11 +95,11 @@ export async function replayLockProtection({ protection, direction, rectangles, 
 
   try {
     if (ids.length === 1) {
-      if ((await read(ids[0])).mode !== from[0]) throw new LockProtectionStale(changed);
+      if ((await read(ids[0])).mode !== from[0]) throw new LockProtectionStale(lockProtectionStale);
     } else {
       const { counts } = await preview(ids);
       if ((['open', 'ordinary', 'facilitator'] as const).some(mode => counts[mode] !== from.filter(item => item === mode).length)) {
-        throw new LockProtectionStale(changed);
+        throw new LockProtectionStale(lockProtectionStale);
       }
     }
     // Le lot ordinaire refuse toute protection : la lever partout dès qu’un verrou ordinaire doit changer.
@@ -123,6 +123,6 @@ export async function replayLockProtection({ protection, direction, rectangles, 
     return known;
   } catch (failure) {
     if (!written) throw failure;
-    throw new LockProtectionStale('Les verrous n’ont été repris qu’en partie. Vous pouvez réessayer.', modes);
+    throw new LockProtectionStale('Les verrous n’ont été repris qu’en partie. Vous pouvez réessayer.', modes, known);
   }
 }

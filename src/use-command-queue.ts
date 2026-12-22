@@ -19,14 +19,20 @@ export function useCommandQueue(environment: CommandEnvironment) {
   return queue;
 }
 
-/** Commande qui passe par la file, et part avec la fonction du dernier rendu affiché. */
+/**
+ * Commande qui passe par la file. Partie tout de suite, elle est celle que la personne a vue en appuyant ; retenue, sa condition et sa
+ * fonction sont celles du dernier rendu affiché, sa cible reste celle de la demande.
+ */
 export function useQueued<Args extends unknown[]>(queue: CommandQueue, run: (...args: Args) => unknown,
-  rule: (...args: Args) => Omit<QueuedCommand, 'run'>) {
+  rule: (...args: NoInfer<Args>) => Omit<QueuedCommand, 'run'>) {
   const latest = useRef({ run, rule });
   useLayoutEffect(() => { latest.current = { run, rule }; });
   return useCallback((...args: Args) => {
-    queue.request({ ...latest.current.rule(...args), run: () => { latest.current.run(...args); } });
-  }, [queue]);
+    let waited = false;
+    queue.request({ ...latest.current.rule(...args), ready: step => latest.current.rule(...args).ready(step),
+      run: () => { (waited ? latest.current.run : run)(...args); } });
+    waited = true;
+  }, [queue, run]);
 }
 
 /** État dont on sait s’il est déjà affiché : entre un changement et son rendu, une commande partirait de l’ancienne valeur. */

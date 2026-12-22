@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import { CommandQueue, commandPatience } from '../../src/command-queue.ts';
+import { ForeignChanges } from '../../src/foreign-changes.ts';
 
 /** Délai d’affichage simulé : une écriture n’est à l’écran qu’à l’image suivante. */
 const frame = 10;
@@ -300,6 +301,39 @@ test('une action suivie qui n’avait rien à changer ne prend pas la place de l
   assert.deepEqual(state.reports, []);
 });
 
+test('une commande de la barre qui en lance une autre attend aux conditions de celle-ci, à sa place', () => {
+  const { queue, state, move, undo } = board();
+  let inner = false;
+  const ran = [];
+  queue.request({ ready: () => true, run: () => queue.request({ ready: () => inner, run: () => ran.push('intérieure') }) });
+  assert.equal(queue.size, 1);
+  queue.request({ ready: () => true, run: () => ran.push('suivante') });
+  pass(400);
+  assert.deepEqual(ran, []);
+  inner = true;
+  pass(400);
+  assert.deepEqual(ran, ['intérieure', 'suivante']);
+  // Elle ne compte que pour une action, et pour aucune si elle n’a rien écrit.
+  move('a', 1);
+  pass(300);
+  undo();
+  pass(600);
+  assert.equal(state.places.a, 0);
+});
+
+test('une commande sans effet la seconde fois n’attend qu’une fois sur la même cible', () => {
+  const { queue } = board();
+  let ready = false;
+  const ran = [];
+  const remove = target => queue.request({ once: 'supprimer', target, ready: () => ready, run: () => ran.push(target) });
+  remove('a');
+  remove('a');
+  assert.equal(queue.size, 1);
+  ready = true;
+  pass(400);
+  assert.deepEqual(ran, ['a']);
+});
+
 test('un rétablissement privé de sa pile par une création ne touche à rien, et le dit', () => {
   const { create, move, redo, state, undo } = board();
   move('a', 1);
@@ -501,3 +535,14 @@ for (const [title, kinds, refusals] of [
     }
   });
 }
+
+test('seules les écritures des autres, ou un auteur inconnu, retiennent un geste', () => {
+  const changes = new ForeignChanges(10);
+  changes.touch('a', 12);
+  assert.equal(changes.since(['b', 'c'], 10), false);
+  assert.equal(changes.since(['b', 'a'], 11), true);
+  assert.equal(changes.since(['a'], 12), false);
+  changes.reset(20);
+  assert.equal(changes.since(['b'], 12), true);
+  assert.equal(changes.since(['a'], 20), false);
+});
