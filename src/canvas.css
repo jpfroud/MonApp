@@ -447,6 +447,9 @@
   outline-width: 2px;
 }
 
+/* Au repos, le champ attend la première touche sans se voir ni prendre un clic. */
+.monapp-canvas__editor[data-typing-field] { opacity: 0; pointer-events: none; }
+
 /* Le canevas peint le texte mis en forme ; le champ ne garde que la frappe. */
 .monapp-canvas__editor[data-rich-preview] {
   background-color: transparent !important;

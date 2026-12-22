@@ -40,6 +40,7 @@ import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice,
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
 import { shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
+import { restingField } from './typing/typed-keys';
 import { facilitationTitles, votingTitles, workshopTitles, type FacilitationTool, type WorkshopSection } from './workshop-sections';
 import FacilitationWindow from './facilitation/FacilitationWindow';
 import LockCard, { type BoardLockLevel } from './facilitation/LockCard';
@@ -245,8 +246,10 @@ type BoardContext = CanvasContextRequest & {
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
 type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; anchor: Point; session: symbol; scope: string; frame?: BoardObject };
 type CanvasModule = typeof import('./Canvas');
+/** Le canevas, ou le champ invisible qui attend la première touche à sa place. */
 function isBoardCanvasSurface(target: EventTarget | null) {
-  return target instanceof HTMLCanvasElement && target.classList.contains('monapp-canvas__surface');
+  return target instanceof HTMLCanvasElement && target.classList.contains('monapp-canvas__surface')
+    || target instanceof HTMLTextAreaElement && target.hasAttribute(restingField);
 }
 
 function isPlacementControl(target: EventTarget | null) {
@@ -4297,7 +4300,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setToolPanel(null);
     // Désélectionner fermerait les propriétés, et perdrait ce qui s’y écrit : une cellule, une date, un lien.
     const writing = cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
-      || document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
+      || document.activeElement?.matches('input, textarea, select, [contenteditable="true"]') && !isBoardCanvasSurface(document.activeElement);
     if (!writing) setSelectedIds([]);
   }, [privateRoundActive]);
   useEffect(() => {
@@ -6114,7 +6117,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           case 'focus-request': {
             if (activeDiagram.current || breakoutNavigation.current || coverPickingRef.current) return;
             const participant = { userId: data.userId, name: data.name };
-            const editing = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
+            const editing = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]') && !isBoardCanvasSurface(document.activeElement);
             if (editing || document.querySelector('dialog[open], .board-app.is-presenting') || performance.now() - localNavigationAt.current < 800) {
               setFocusOffer(participant);
             } else changeFollowing(participant);
@@ -8061,7 +8064,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setCreatedGridNote(undefined);
     if (gridAreaScope() !== draftScope || selectionContext.current !== selection || dialog) return;
     const surface = canvasArea.current?.querySelector('canvas[tabindex="0"]');
-    if (!surface || surface.ownerDocument.activeElement !== surface) return;
+    if (!surface || !isBoardCanvasSurface(surface.ownerDocument.activeElement)) return;
     const note = sync.objects.get(id);
     if (note?.type !== 'sticky' || note.frameParentId !== areaId || note.locked || note.text !== '' || sync.richTextFormats.has(id)) return;
     if (selection.tool === 'sticky') setTool('select');
@@ -11235,7 +11238,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     function editingField(event: ClipboardEvent) {
       const element = event.target;
       return activeDiagram.current || dialog || presenting || coverPicking || event.defaultPrevented || isPlacementControl(element) ||
-        (element instanceof Element && !!element.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])'));
+        (element instanceof Element && !isBoardCanvasSurface(element) && !!element.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])'));
     }
 
     function copy(event: ClipboardEvent) {
@@ -11451,6 +11454,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
         return;
       }
+      if (canvasPlacement.current?.write(event)) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === ',' && canChat && !selectedIds.length && event.target instanceof HTMLCanvasElement && openCursorChat()) {
         event.preventDefault();

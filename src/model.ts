@@ -616,6 +616,8 @@ export type CanvasPlacementSurface = {
     (Point & { width: number; height: number }) | undefined;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
+  /** Écrit cette touche dans l’objet sélectionné ; faux si elle n’est pas un caractère ou si rien ne peut la recevoir. */
+  write: (event: KeyboardEvent) => boolean;
 };
 
 export interface CanvasProps {
