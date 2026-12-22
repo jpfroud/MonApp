@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { contextCommand, registerByApi } from './support.mjs';
+import { contextCommand, openBoardHistory, registerByApi, writeAs } from './support.mjs';
 
 // Un déplacement confirmé laisse à l’écran l’objet déjà peint : chaque commande doit encore le reconnaître.
 test.use({ viewport: { width: 1360, height: 860 } });
@@ -35,7 +35,7 @@ async function movedBoard(page, objects) {
   const moved = objects.map(object => ({ ...object, x: object.x + 40, y: object.y + 30 }));
   await expect.poll(async () => (await scene()).map(object => [object.x, object.y])).toEqual(moved.map(object => [object.x, object.y]));
   await expect(status).toHaveText('En direct');
-  return { canvas, screen, drag, scene, moved };
+  return { board: id, canvas, screen, drag, scene, moved };
 }
 
 for (const type of ['rect', 'sticky']) test(`a ${type} that has just moved still turns by its handle`, async ({ page }) => {
@@ -93,4 +93,15 @@ test('two notes that have just moved grow together, in a single change', async (
   await expect.poll(async () => (await scene()).every(({ w, h }) => w > 185 && h > 115)).toBe(true);
   expect((await scene())[0]).toMatchObject({ x: first.x, y: first.y });
   expect(batches).toHaveLength(1);
+});
+
+test('a change without effect does not hold back the next command', async ({ page }) => {
+  const { board, canvas, scene } = await movedBoard(page, [{ ...make('sticky', -120, -80), color: '#fff0a4' }]);
+  await openBoardHistory(page);
+  // La couleur déjà en place est posée de nouveau : le tableau avance d’une révision, l’écran ne change pas.
+  const [note] = await scene();
+  const revision = await writeAs(page, board, { kind: 'update', objectId: note.id, patch: { color: note.color } });
+  await expect(page.getByRole('heading', { name: `Activité · Révision ${revision}`, exact: true })).toBeVisible();
+  await canvas.press('Control+Backspace');
+  await expect.poll(async () => (await scene())[0].text ?? '').toBe('');
 });

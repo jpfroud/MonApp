@@ -274,6 +274,36 @@ test('a table that carries the selection stays in place, and its cell opens at t
   await expect(several(page)).toHaveCount(0);
 });
 
+test('a cell opens only in a table chosen alone', async ({ page }) => {
+  await registerByApi(page, 'Anne Cellule');
+  const table = { id: randomUUID(), type: 'table', text: 'Cellule\tVoisine\nReste\tFin', x: -300, y: -120, w: 320, h: 120 };
+  const locked = note('Verrouillée', 120, -120, { locked: true });
+  const { canvas } = await boardWith(page, [table, locked]);
+  const cell = page.getByTestId('table-cell-editor');
+  const at = async (point, modifier) => {
+    const { x, y } = await screenPoint(canvas, point);
+    if (modifier) await page.keyboard.down(modifier);
+    await page.mouse.click(x, y);
+    if (modifier) await page.keyboard.up(modifier);
+  };
+  const [inTable, onLocked] = [{ x: -250, y: -90 }, { x: 180, y: -108 }];
+  const tableBar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+
+  // Choisi avec une note verrouillée : un clic ne prépare pas une cellule, qui s’ouvrirait plus tard toute seule.
+  await at(onLocked);
+  await at(inTable, 'Shift');
+  await at(inTable);
+  await at(onLocked, 'Shift');
+  await expect(tableBar).toBeVisible();
+  await expect(cell).toHaveCount(0);
+  // Seul choisi, il quitte la sélection avec Maj ; un clic simple y ouvre une cellule.
+  await at(inTable, 'Shift');
+  await expect(tableBar).toHaveCount(0);
+  await expect(cell).toHaveCount(0);
+  await at(inTable);
+  await expect(cell).toBeFocused();
+});
+
 test('Alt pulls copies out of the empty space and leaves the originals', async ({ page }) => {
   await registerByApi(page, 'Anne Copie');
   const notes = scattered();

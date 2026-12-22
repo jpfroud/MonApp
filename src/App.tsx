@@ -4713,7 +4713,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const publishScene = useCallback(() => {
     const boardTags = projectedBoardTags(sync);
     const formatsChanged = formatsUnpublished(sync, boardTags);
-    if (!sync.objectsDirty && !formatsChanged) return;
+    // Un déplacement confirmé, ou un changement sans effet, ne change rien à l’écran. La scène est pourtant celle de la nouvelle révision :
+    // avec l’ancienne, le serveur refuserait la commande suivante. Sans révision, elle attend encore son contenu.
+    const { observedRevision } = latestScene.current;
+    const outdated = observedRevision !== undefined && observedRevision !== sync.revision;
+    if (!sync.objectsDirty && !formatsChanged && !outdated) return;
     const previous = sync.publishedObjects;
     const projection = sync.objectsDirty ? publishProjection(sync) : { objects: previous };
     sync.objectsDirty = false;
@@ -4730,8 +4734,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (sync.framesDirty) setPresentationFrames(projection.objects.filter(object => object.type === 'frame'));
     }
-    // Un déplacement confirmé ne change rien à l’écran, mais la scène est désormais celle de cette révision : avec l’ancienne, le serveur refuserait la commande suivante.
-    if (projection.objects !== previous || formatsChanged || latestScene.current.observedRevision !== sync.revision) {
+    if (projection.objects !== previous || formatsChanged || observedRevision !== sync.revision) {
       sync.publishedRichTextFormats = sync.richTextFormats;
       sync.publishedTableTextFormats = sync.tableTextFormats;
       sync.publishedTextBackgrounds = sync.textBackgrounds;

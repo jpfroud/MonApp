@@ -7474,12 +7474,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const temporaryConnector = action?.kind === 'create' && action.type === 'connector' && !!connectorKey.current;
     if (connectorKey.current?.released) endConnectorKey(canvas);
     const touching = touch.points.delete(pointerId);
+    const tapped = touching ? touch.selection : null;
     if (touching) {
-      const selection = touch.selection;
       touch.selection = null;
       if (save) {
         if (editing.current) canvas.focus({ preventScroll: true });
-        if (selection) current.current.onSelection(selection);
+        if (tapped) current.current.onSelection(tapped);
       }
     }
     if (!save || touching) placeEraserCursor();
@@ -7628,10 +7628,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (action.background) backgroundClick.current = true;
         if (action.toolbar && !action.toolbar.moved) current.current.selectionToolbarMove?.place?.();
         const still = distance(action.start, action.pointer ?? action.start) * viewport.current.zoom <= 3;
-        // Un tableau qui porte toute la sélection s’ouvre au premier clic, comme sans elle.
+        // Une cellule s’ouvre dans un tableau que ce clic laisse seul choisi, même s’il portait jusque-là toute la sélection.
         const { clickSelection, ids } = action;
         const beneath = clickSelection?.length === 1 && !ids.includes(clickSelection[0]) ? clickSelection : undefined;
-        const chosen = beneath ?? (clickSelection && clickSelection.length > 1 ? [] : ids);
+        const chosen = beneath ?? (clickSelection ? [] : tapped ?? current.current.selectedIds);
         const table = still && !action.toolbar && chosen.length === 1 && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey
           ? objectsById.current.get(chosen[0]) : undefined;
         const cell = canWriteCells(table) ? tableCellAt(table, action.start, viewport.current.zoom) : undefined;
