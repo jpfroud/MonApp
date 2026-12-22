@@ -1,11 +1,19 @@
 # Plan actif et passage de relais
+## 22 décembre 2026 · Lot 05 livré, lots 02 et 06 en cours
+
+**Lot 05 (`e2cbfd8`).** Minuteur, verrouillage et outils des participants sous « Animer ». Session parente : menu et minuteur regardés à 1440 px ; `workshop-live-timer`, `workshop-timer-pause`, `workshop-tools`, `workshop-lock-families`, `board` et `facilitator-lock` rejoués, 72 scénarios réussis.
+
+**Lot 02.** Passe complète sur `d0bb937`, avant les lots 10 et 05 : 862 réussis, 212 en échec, 108 ignorés sur 356 fichiers. À refaire à la fin du lot.
+
+**Question ouverte au propriétaire.** Un lot de droits et de champs nouveaux : « Quitter le tableau », plusieurs animateurs, une case par outil, son commun du minuteur.
+
 ## 22 décembre 2026 · Lot 10 livré, lots 02 et 05 en cours
 
 **Lot 10 (`b3eadb1`).** Accueil : recherche centrale, colonne de gauche, salons, tuiles avec aperçu. Session parente : écrans regardés à 1440 et 390 px, `home`, `library-card-actions`, `board-library-organization` et `library-search` rejoués, 12 scénarios réussis.
 
 **À valider par une personne.** La liste des tableaux nomme le dernier auteur (`revisionAuthor`, `server/store.mjs`). Elle le tait pour une manche anonyme ; la revue de sécurité (T23) doit le confirmer.
 
-**Question ouverte au propriétaire.** Ajouter « Quitter le tableau », qui demande une commande de droits nouvelle.
+**Question au propriétaire.** « Quitter le tableau » : regroupée avec celle ci-dessus.
 
 ## 22 décembre 2026 · Lot 03 livré, lots 02 et 10 en cours
 
