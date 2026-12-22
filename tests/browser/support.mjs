@@ -315,10 +315,13 @@ export async function share(page, email, role) {
   await dialog.getByRole('button', { name: 'Terminé', exact: true }).click();
 }
 
-/** Fixe la vue de départ, ouvre le tableau et attend que le canevas l’ait prise : les positions calculées ensuite sont justes. */
-export async function openAtStartView(page, boardId, view = { x: 0, y: 0, zoom: 1 }) {
+/**
+ * Fixe la vue de départ, ouvre le tableau et attend que le canevas l’ait prise : les positions calculées ensuite sont justes.
+ * `owner` est la page qui a le droit de fixer cette vue, quand une autre personne ouvre le tableau.
+ */
+export async function openAtStartView(page, boardId, view = { x: 0, y: 0, zoom: 1 }, owner = page) {
   const path = '/api/boards/' + boardId;
-  expect((await page.request.put(path + '/start-view', { data: view })).status()).toBe(200);
+  expect((await owner.request.put(path + '/start-view', { data: view })).status()).toBe(200);
   const views = [];
   page.on('websocket', socket => {
     if (new URL(socket.url()).pathname !== path + '/live') return;

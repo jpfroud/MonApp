@@ -118,8 +118,9 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
     if (!lost) return;
     keepDraft();
     setCard(null);
-    if (document.activeElement === document.body) focusCanvas();
-  }, [focusCanvas, keepDraft, lost]);
+    const { activeElement } = document;
+    if (activeElement === document.body || cardElement?.contains(activeElement)) focusCanvas();
+  }, [cardElement, focusCanvas, keepDraft, lost]);
 
   function open(id: string) {
     if (!onCanvas || !live || !allowed() || holdsRevision()) return;
