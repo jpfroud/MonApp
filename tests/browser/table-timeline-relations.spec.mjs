@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const header = ['Projet', 'Début', 'Fin', 'Équipe'];
 const panel = page => page.getByRole('region', { name: 'Données du tableau', exact: true });
@@ -48,6 +48,7 @@ async function setup(owner, viewer, rows, rowLayout) {
     if (reload) await actor.reload();
     else await actor.goto('/?board=' + board.id + '#object=' + object.id);
     await expect(actor.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(actor);
     await button(panel(actor), 'Chronologie').click();
     await expect(timeline(actor)).toBeVisible();
   }

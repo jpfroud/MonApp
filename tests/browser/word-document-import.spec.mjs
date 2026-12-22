@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument } from '../../server/board-document.mjs';
 import { wordFixture, wordSample } from './fixtures/word.mjs';
-import { grantByApi, openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const label = 'Importer un document Word';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -118,6 +118,7 @@ test('Word import previews literal editable text before an undoable insertion in
     await grantByApi(page, board.id, email, 'viewer');
     await editor.goto('/?board=' + board.id + '#object=' + restored.id);
     await expect(editor.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(editor);
     const properties = editor.getByRole('complementary', { name: 'Propriétés', exact: true });
     await button(properties, 'Lire le document').click();
     const reader = editor.getByRole('dialog', { name: 'Document', exact: true });

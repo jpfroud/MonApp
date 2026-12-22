@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { chooseLibraryImport, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseLibraryImport, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const online = page => expect(page.locator('#connection-status')).toContainText('En direct');
@@ -12,6 +12,7 @@ const cellFormatsHeader = 'x-monapp-native-archive-cell-formats';
 async function assertRenderedCell(page, boardId, objectId) {
   await page.goto(`/?board=${boardId}#object=${objectId}`);
   await online(page);
+  await showObjectProperties(page);
   const table = page.getByRole('table', { name: 'Cellules du tableau', exact: true });
   await expect(table.getByText('Préparer', { exact: true })).toHaveCSS('font-weight', '700');
   await expect(table.getByRole('textbox', { name: 'Cellule B2', exact: true })).toHaveValue('2026-12-05');

@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -78,6 +78,7 @@ test('migrates a saved Kanban view to protected storage and removes its projecti
     if (tab.url() === new URL(address, baseURL).href) await tab.reload();
     else await tab.goto(address);
     await expect(tab.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(tab);
     const view = tab.getByRole('region', { name: 'Données du tableau', exact: true });
     await view.getByText('Vues sur cet appareil', { exact: true }).click();
     return view;
@@ -224,6 +225,7 @@ test('personal saved grid views load and apply offline with the existing account
 
   await page.goto('/?board=' + board.id + '#object=' + table.id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   const view = page.getByRole('region', { name: 'Données du tableau', exact: true });
   const summary = view.getByText('Vues sur cet appareil', { exact: true });
   const name = 'Filtre personnel de recette';

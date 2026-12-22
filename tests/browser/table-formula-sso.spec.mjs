@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, webcrypto } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { openBoardSearch, registerByApi } from './support.mjs';
+import { openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -75,6 +75,7 @@ async function seed(owner, baseURL, relations) {
 async function rename(page, { text }, value) {
   await openBoardSearch(page);
   await page.locator('.outline-list').getByRole('button', { name: text + ' Note', exact: true }).click();
+  await showObjectProperties(page);
   const input = page.getByRole('textbox', { name: 'Texte', exact: true });
   await expect(input).toHaveValue(text);
   await input.fill(value);
@@ -178,6 +179,7 @@ async function verifyProtectedRecovery({ browser, owner, baseURL }, relations) {
     await expect.poll(() => initialSent.length).toBe(1);
     await openBoardSearch(first);
     await first.locator('.outline-list').getByRole('button', { name: /^Grille(?:\s+Grille)?$/u }).click();
+    await showObjectProperties(first);
     const grid = first.getByRole('region', { name: 'Données du tableau', exact: true });
     await changeGrid(grid, 'A * 3');
     await expect.poll(async () => (await savedDrafts(first, filters)).length).toBe(2);
@@ -252,6 +254,7 @@ async function verifyProtectedRecovery({ browser, owner, baseURL }, relations) {
     }
 
     holdFreshOps = true;
+    await showObjectProperties(renewed);
     const newGrid = renewed.getByRole('region', { name: 'Données du tableau', exact: true });
     await changeGrid(newGrid, 'A * 4', 'remove');
     await expect.poll(async () => (await savedDrafts(renewed, filters)).length).toBe(1);

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties, openBoardSearch } from './support.mjs';
 
 const label = 'Importer un organigramme CSV';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -100,7 +100,9 @@ test('a CSV organigram publishes native relations in a single undoable edit', as
     expect(restoredAnalyst.id).not.toBe(originalAnalyst.id);
 
     const plan = view => view.getByRole('complementary', { name: 'Rechercher', exact: true });
+    await openBoardSearch(page);
     await plan(page).getByRole('button', { name: /^Lina/u }).click();
+    await showObjectProperties(page);
     const x = page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     const nextX = restoredAnalyst.x + 96;
     await x.fill(String(nextX));
