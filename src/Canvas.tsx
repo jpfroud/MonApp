@@ -7956,6 +7956,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               const cell = canWriteCells(object) && current.current.tableCells?.selection?.id !== object.id
                 ? tableCellAt(object, point, viewport.current.zoom) : undefined;
               if (cell) openTableCell(object, cell);
+              // Le second appui a rendu le focus au canevas : la frappe doit arriver dans la cellule, pas dans les raccourcis.
+              else tableLayer.current?.querySelector('textarea')?.focus({ preventScroll: true });
               return;
             }
             beginEditing(object);
