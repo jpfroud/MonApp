@@ -24,8 +24,8 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
   onComposeFocused: () => void;
 }) {
   const { threads, active, activate, deactivate, canComment, follows, selectedId, places, privateRound } = comments;
-  /** `held` : fil lu en ce moment dans cet onglet ; une résolution venue d’ailleurs ne le retire pas de la liste. */
-  const [{ tab, held }, setShown] = useState<{ tab: Tab; held?: string }>({ tab: 'open' });
+  /** `held` : fil lu en ce moment dans cet onglet ; une résolution venue d’ailleurs ne le retire pas de la liste. `sent` : fil qu’on vient d’y ajouter. */
+  const [{ tab, held, sent }, setShown] = useState<{ tab: Tab; held?: string; sent?: string }>({ tab: 'open' });
   const list = useRef<HTMLDivElement>(null);
   const tabButtons = useRef<HTMLDivElement>(null);
   const linked = useRef<HTMLDivElement>(null);
@@ -61,6 +61,8 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
     setShown(current => ({ ...current, held: active.id }));
     articleOf(active.id)?.scrollIntoView({ block: 'nearest' });
   }, [active]);
+
+  useEffect(() => { if (sent) articleOf(sent)?.scrollIntoView({ block: 'nearest' }); }, [sent]);
 
   function chooseTab(next: Tab) {
     setShown({ tab: next });
@@ -131,9 +133,11 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
     {canComment && <CommentForm name="panel" comments={comments} label="Commentaire" placeholder="Écrivez un commentaire…" members={members} focus={composeRequest}
       hint={newPlace ? 'Lié à l’objet' : privateRound ? 'Sans repère pendant le mode privé' : viewPlace ? 'Au centre de la vue' : undefined}
       send={async draft => {
+        const reading = tab === 'open' ? held : undefined;
         if (tab !== 'open') chooseTab('open');
         const { id } = await comments.send('panel', newPlace ?? (viewPlace ? { position: comments.viewCenter() } : undefined), draft);
-        setShown(current => current.tab === 'open' && !current.held ? { tab: 'open', held: id } : current);
+        // Entre-temps, la personne a pu passer à un autre fil : la liste ne bouge plus sous ses yeux.
+        setShown(current => current.tab === 'open' && current.held === reading ? { tab: 'open', held: reading ?? id, sent: id } : current);
       }}/>}
   </div>;
 }

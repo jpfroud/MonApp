@@ -146,8 +146,8 @@
 .comment-form__actions .button { min-height: 32px; padding-inline: 12px; font-size: 12px; }
 .comment-revision-form { display: grid; gap: 8px; margin-block: 4px; }
 .comment-revision-form label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }
-.comment-revision-form .button-row { flex-wrap: wrap; }
-.comment-revision-form .button { min-height: 32px; padding-inline: 11px; font-size: 12px; }
+.comment-revision-form .button-row { flex-wrap: wrap; gap: 7px; }
+.comment-revision-form .button { min-height: 32px; padding-inline: 9px; font-size: 12px; }
 .comment-mention-options {
   position: fixed;
   z-index: 46;
