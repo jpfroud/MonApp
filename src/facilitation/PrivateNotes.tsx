@@ -38,7 +38,7 @@ function resized(note: Box, [sx, sy]: readonly [number, number], dx: number, dy:
   return { w, h, x: sx < 0 ? note.x + note.w - w : note.x, y: sy < 0 ? note.y + note.h - h : note.y };
 }
 
-function Note({ note, mode, saved, readOnly, leave }: { note: PrivateNote; mode: PrivateMode; saved: boolean; readOnly: boolean; leave: () => void }) {
+function Note({ note, mode, saved, readOnly, surface }: { note: PrivateNote; mode: PrivateMode; saved: boolean; readOnly: boolean; surface: () => HTMLElement | null }) {
   const selected = mode.selectedId === note.id;
   const editing = mode.editingId === note.id && !readOnly;
   const { endTyping } = mode;
@@ -46,6 +46,7 @@ function Note({ note, mode, saved, readOnly, leave }: { note: PrivateNote; mode:
   const field = useRef<HTMLTextAreaElement>(null);
   const gesture = useRef<{ pointer: number; from: Point; box: Box; corner?: readonly [number, number]; moved: boolean; wasSelected: boolean }>(undefined);
   const before = useRef(note);
+  const opened = useRef<PrivateNote>(undefined);
   const [moving, setMoving] = useState<Box>();
   const box = moving ?? note;
   const object = asObject({ ...note, ...box });
@@ -54,12 +55,23 @@ function Note({ note, mode, saved, readOnly, leave }: { note: PrivateNote; mode:
 
   useLayoutEffect(() => {
     if (!editing) return;
-    before.current = note;
+    before.current = opened.current ?? note;
+    opened.current = undefined;
     field.current?.focus({ preventScroll: true });
     field.current?.setSelectionRange(note.text.length, note.text.length);
     // La saisie commence une fois ; elle s’enregistre et s’annule d’un bloc, quelle que soit la façon de la quitter.
     return () => endTyping(note.id, before.current);
   }, [editing]);
+  // Le clavier suit la note choisie (copie, note rétablie) ; une note qui disparaît le rend au tableau.
+  useEffect(() => {
+    if (!selected || editing) return;
+    const { activeElement } = document;
+    if (activeElement === document.body || activeElement === surface() || activeElement?.matches('.private-note')) root.current?.focus({ preventScroll: true });
+  }, [selected]);
+  useLayoutEffect(() => {
+    const { current } = root;
+    return () => { if (current?.contains(document.activeElement)) surface()?.focus({ preventScroll: true }); };
+  }, [surface]);
 
   function down(event: ReactPointerEvent<HTMLElement>, corner?: readonly [number, number]) {
     if (event.button !== 0 || !event.isPrimary || editing && !corner) return;
@@ -120,7 +132,7 @@ function Note({ note, mode, saved, readOnly, leave }: { note: PrivateNote; mode:
       void navigator.clipboard?.writeText(note.text).catch(() => undefined);
       return;
     }
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); mode.select(undefined); leave(); return; }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); mode.select(undefined); surface()?.focus({ preventScroll: true }); return; }
     if (readOnly) return;
     if (command && key === 'd') { event.preventDefault(); event.stopPropagation(); duplicate(mode, note); return; }
     const step = event.shiftKey ? 10 : 1;
@@ -129,6 +141,7 @@ function Note({ note, mode, saved, readOnly, leave }: { note: PrivateNote; mode:
     else if (event.key === 'Enter' || event.key === 'F2') mode.select(note.id, true);
     else if (event.key === 'Delete' || event.key === 'Backspace') mode.remove(note.id);
     else if (event.key.length === 1 && !command && !event.altKey && event.key !== ' ') {
+      opened.current = note;
       mode.select(note.id, true);
       mode.change(note.id, { text: note.text + event.key }, true);
     } else return;
@@ -191,8 +204,7 @@ export default function PrivateNotes({ mode, surface, interactive, readOnly }: {
   return <div ref={layer} className="private-notes" data-inert={!interactive || undefined}>
     {mode.outlines.map((outline, index) => <div key={index} className="private-outline" data-testid="private-outline" aria-hidden="true"
       style={{ left: outline.x, top: outline.y, width: outline.w, height: outline.h }}/>)}
-    {mode.notes.map(note => <Note key={note.id} note={note} mode={mode} saved={!mode.unsavedIds.has(note.id)} readOnly={readOnly}
-      leave={() => surface()?.focus({ preventScroll: true })}/>)}
+    {mode.notes.map(note => <Note key={note.id} note={note} mode={mode} saved={!mode.unsavedIds.has(note.id)} readOnly={readOnly} surface={surface}/>)}
   </div>;
 }
 

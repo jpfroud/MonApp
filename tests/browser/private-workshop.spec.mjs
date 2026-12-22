@@ -252,9 +252,126 @@ test('a note still unsent when the round ends stays with its author instead of b
     await button(owner.page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
     const ended = member.page.getByRole('region', { name: 'Mode privé terminé', exact: true });
     await expect(ended).toBeVisible();
-    await expect(button(ended, 'Copier le texte')).toBeVisible();
+    await member.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button(ended, 'Copier le texte').click();
+    await expect.poll(() => member.page.evaluate(() => navigator.clipboard.readText())).toBe('Phrase bloquée');
     expect(JSON.stringify(await read(owner))).not.toContain('Phrase bloquée');
     await button(ended, 'Fermer').click();
     await expect(ended).toHaveCount(0);
+  });
+});
+
+test('typing, copying, pasting and revealing its own notes never lose or double a text', async ({ browser }) => {
+  test.setTimeout(90_000);
+  await withWorkshop(browser, undefined, async ({ owner, member, read }) => {
+    const { page } = member;
+    const saved = async () => (await read(member, '/private-workshop')).notes.map(note => note.text).sort();
+    await openFacilitation(owner.page, 'Mode privé');
+    await owner.page.getByRole('switch', { name: 'Chacun peut révéler ses post-it avant la fin' }).check();
+    await button(owner.page, 'Lancer le mode privé').click();
+    await expect(bar(page)).toBeVisible();
+
+    // Une réflexion après une espace ou un saut de ligne : l’enregistrement ne touche pas à la saisie.
+    await page.keyboard.press('n');
+    await page.mouse.click(560, 600);
+    await page.keyboard.type('Bonjour ');
+    await expect.poll(saved).toEqual(['Bonjour ']);
+    await expect(field(page)).toHaveValue('Bonjour ');
+    await page.keyboard.type('monde');
+    await page.keyboard.press('Enter');
+    await expect.poll(saved).toEqual(['Bonjour monde\n']);
+    await page.keyboard.type('entier');
+    await page.keyboard.press('Escape');
+    await expect.poll(saved).toEqual(['Bonjour monde\nentier']);
+
+    // La copie prend le clavier : la retirer laisse l’original.
+    await page.keyboard.press('Control+d');
+    await expect(mine(page)).toHaveCount(2);
+    await expect(mine(page).nth(1)).toBeFocused();
+    await page.keyboard.press('Delete');
+    await expect(mine(page)).toHaveCount(1);
+    await expect.poll(saved).toEqual(['Bonjour monde\nentier']);
+    await expect(page.getByTestId('board-canvas')).toBeFocused();
+
+    // Remplacer un texte au clavier s’annule d’un coup, première lettre comprise.
+    await mine(page).focus();
+    await page.keyboard.type('!?');
+    await page.keyboard.press('Escape');
+    await expect.poll(saved).toEqual(['Bonjour monde\nentier!?']);
+    await page.keyboard.press('Control+z');
+    await expect.poll(saved).toEqual(['Bonjour monde\nentier']);
+
+    // Un texte collé devient un post-it privé, pas un bloc visible de tous.
+    await page.keyboard.press('Escape');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.evaluate(() => navigator.clipboard.writeText('Collé en privé'));
+    await page.keyboard.press('Control+v');
+    await expect.poll(saved).toEqual(['Bonjour monde\nentier', 'Collé en privé']);
+    expect((await read(owner)).objects).toHaveLength(2);
+
+    await button(page, 'Révéler les miens').click();
+    const dialog = page.getByRole('dialog', { name: 'Révéler vos post-it ?' });
+    await expect(dialog.getByText(/on pourra deviner/u)).toBeVisible();
+    await button(dialog, 'Révéler').click();
+    await expect(mine(page)).toHaveCount(0);
+    await expect(bar(page)).toBeVisible();
+    // Annuler ne recrée pas en privé une note que tous ont déjà lue.
+    await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
+    await page.keyboard.press('Control+z');
+    await button(owner.page, 'Tout révéler').click();
+    await button(owner.page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+    await expect(bar(page)).toHaveCount(0);
+    expect((await read(owner)).objects.map(object => object.text).sort()).toEqual(['Bonjour monde\nentier', 'Collé en privé', 'Déjà là', 'Idées']);
+  });
+});
+
+test('a note written before the page learns about the round, or while the session is refused, stays with its author', async ({ browser }) => {
+  test.setTimeout(90_000);
+  await withWorkshop(browser, undefined, async ({ owner, member, reader, path, read }) => {
+    const { page } = member;
+    // Réseau lent : dans les deux sens, les messages de cette page attendent.
+    const waiting = [];
+    let slow = false;
+    const pass = send => message => { if (slow) waiting.push(() => send(message)); else send(message); };
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      const server = socket.connectToServer();
+      server.onMessage(pass(message => socket.send(message)));
+      socket.onMessage(pass(message => server.send(message)));
+    });
+    await page.reload();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    slow = true;
+    await startRound(owner.page);
+    await page.keyboard.press('n');
+    await page.mouse.click(700, 560);
+    await page.keyboard.type('Écrit trop tôt');
+    await page.keyboard.press('Escape');
+    await expect(bar(page)).toHaveCount(0);
+    slow = false;
+    for (const send of waiting.splice(0)) send();
+    await expect(mine(page)).toHaveAttribute('aria-label', 'Mon post-it privé : Écrit trop tôt');
+    await expect(outlines(owner.page)).toHaveCount(1);
+    expect((await read(owner)).objects.map(object => object.text).sort()).toEqual(['Déjà là', 'Idées']);
+
+    // Session à renouveler : le texte attend et repart seul.
+    let refusals = 0;
+    const url = `**${path}/private-workshop`;
+    await page.route(url, route => route.request().method() !== 'POST' || refusals++ ? route.continue() : route.fulfill({ status: 401, json: { error: 'Session à renouveler' } }));
+    await mine(page).focus();
+    await page.keyboard.type(', puis repris');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await read(member, '/private-workshop')).notes[0].text).toBe('Écrit trop tôt, puis repris');
+    expect(refusals).toBeGreaterThan(1);
+    await page.unroute(url);
+
+    // Droit d’écrire retiré : ce qui n’est pas parti reste à copier.
+    await page.route(url, route => route.fulfill({ status: 403, json: { error: 'Lecture seule', code: 'forbidden' } }));
+    await mine(page).focus();
+    await page.keyboard.type(', et refusé');
+    await page.keyboard.press('Escape');
+    const ended = page.getByRole('region', { name: 'Mode privé terminé', exact: true });
+    await expect(ended.getByText('Vous ne pouvez plus écrire')).toBeVisible();
+    await expect(button(ended, 'Copier le texte')).toBeVisible();
+    for (const view of [owner, reader]) for (const text of await view.received()) expect(text).not.toContain('trop tôt');
   });
 });

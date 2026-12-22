@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { defaultPrivateNoteStyle, packPrivateNote, privateNoteStyleInput, privateNoteText, unpackPrivateNote } from './private-note-style.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, RequestError, requiredText } from './validation.mjs';
 
@@ -38,6 +38,8 @@ export const anonymousWorkshopIdentity = { userId: 'private-workshop', authorNam
 
 const noteLimit = 200;
 const authorNoteLimit = 20;
+// Une note retirée garde sa ligne, vidée, pour que son identifiant ne resserve pas : ce plafond borne la table.
+const authorRowLimit = 200;
 const noteTextLimit = 1000;
 const mutationWindow = 10_000;
 const mutationLimit = 30;
@@ -67,7 +69,7 @@ export function privateWorkshopAction(input) {
       return {
         action, roundId: identifier(input.roundId), noteId: identifier(input.noteId),
         // Un post-it posé sur le canevas peut attendre son texte ; l’ancien formulaire, sans style, exige toujours le sien.
-        text: style && text === '' ? '' : requiredText(text, 'La note privée', noteTextLimit),
+        text: style && typeof text === 'string' && text.length <= noteTextLimit ? text : requiredText(text, 'La note privée', noteTextLimit),
         x: coordinate(input.x), y: coordinate(input.y), ...(style && { style }),
       };
     }
@@ -98,8 +100,9 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       WHERE round_id = ? AND status = 'pending' ORDER BY ordinal`,
     outlines: `SELECT text, x, y FROM private_workshop_notes
       WHERE round_id = ? AND user_id <> ? AND status = 'pending'`,
-    counts: `SELECT count(*) AS total, count(*) FILTER (WHERE user_id = ?) AS own
-      FROM private_workshop_notes WHERE round_id = ?`,
+    counts: `SELECT count(*) FILTER (WHERE status <> 'discarded') AS total,
+      count(*) FILTER (WHERE user_id = $user AND status = 'pending') AS own, count(*) FILTER (WHERE user_id = $user) AS rows
+      FROM private_workshop_notes WHERE round_id = $round`,
     note: 'SELECT ordinal, status, text FROM private_workshop_notes WHERE round_id = ? AND user_id = ? AND id = ?',
     insertNote: `INSERT INTO private_workshop_notes (round_id, user_id, id, status, text, x, y)
       VALUES (?, ?, ?, 'pending', ?, ?, ?)`,
@@ -179,8 +182,8 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       statement.updateNote.run(packPrivateNote(input.text, style), input.x, input.y, previous.ordinal);
       return;
     }
-    const { own, total } = statement.counts.get(userId, round.id);
-    if (own >= authorNoteLimit || total >= noteLimit) {
+    const { own, total, rows } = statement.counts.get({ user: userId, round: round.id });
+    if (own >= authorNoteLimit || total >= noteLimit || rows >= authorRowLimit) {
       throw new RequestError(409, 'private_workshop_limit', 'La limite de contributions de ce tour est atteinte.');
     }
     statement.insertNote.run(round.id, userId, input.noteId, packPrivateNote(input.text, input.style ?? defaultPrivateNoteStyle), input.x, input.y);
@@ -198,6 +201,8 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     const originKey = ({ x, y }) => `${x},${y}`;
     const occupied = new Map(statement.publishedOrigins.all(round.id).map((row) => [originKey(row), row.count]));
     const notes = [];
+    // Sans auteurs, l’ordre de publication ne redit pas l’ordre d’écriture : il suit la place, puis le hasard.
+    if (round.anonymous) rows = rows.map(row => ({ row, tie: randomInt(2 ** 32) })).sort((a, b) => a.row.y - b.row.y || a.row.x - b.row.x || a.tie - b.tie).map(({ row }) => row);
     for (const row of rows) {
       const key = originKey(row);
       const previous = occupied.get(key) ?? 0;
@@ -208,7 +213,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       const x = row.x + (row.x > coordinateLimit - (gridColumns - 1) * stepX ? -1 : 1) * (previous % gridColumns) * stepX;
       const y = row.y + (row.y > coordinateLimit - Math.ceil(noteLimit / gridColumns) * stepY ? -1 : 1) * Math.floor(previous / gridColumns) * stepY;
       const object = boardObjectInput({
-        id: randomUUID(), type: 'sticky', text, x, y, w, h, color, ...(circle && { shape: 'ellipse' }),
+        id: randomUUID(), type: 'sticky', text: text.trim(), x, y, w, h, color, ...(circle && { shape: 'ellipse' }),
       });
       notes.push({ userId: row.user_id, object });
       statement.publishNote.run(row.ordinal);

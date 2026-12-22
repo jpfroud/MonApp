@@ -161,7 +161,7 @@ const classificationIdentity = level => level && { id: level.id, name: level.nam
 const forbidden = () => new RequestError(403, 'forbidden', 'Cette action requiert une autorisation supplémentaire.');
 const missingBoard = () => new RequestError(404, 'board_not_found', 'Tableau introuvable.');
 const missingObject = () => new RequestError(409, 'object_not_found', 'Cet objet a été supprimé ou n’existe plus.');
-const terminalOperationErrors = new Set(['object_not_found', 'object_exists', 'object_locked', 'object_replaced', 'operation_id_conflict', 'invalid_request', 'card_assignee_unavailable', 'text_changed', 'table_fields_changed', 'image_alt_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'frame_stage_protected', 'frame_layout_changed', 'prototype_target_changed', 'prototype_target_unavailable', 'prototype_branch_changed', 'prototype_branch_unavailable', 'prototype_branch_private_workshop', 'prototype_branch_version_required', 'video_attachment_unavailable', 'synced_copy_read_only', 'board_replication_restricted', 'connected_shape_private_workshop', 'diagram_move_private_workshop']);
+const terminalOperationErrors = new Set(['object_not_found', 'object_exists', 'object_locked', 'object_replaced', 'operation_id_conflict', 'invalid_request', 'card_assignee_unavailable', 'text_changed', 'table_fields_changed', 'image_alt_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'frame_stage_protected', 'frame_layout_changed', 'prototype_target_changed', 'prototype_target_unavailable', 'prototype_branch_changed', 'prototype_branch_unavailable', 'prototype_branch_private_workshop', 'prototype_branch_version_required', 'video_attachment_unavailable', 'synced_copy_read_only', 'board_replication_restricted', 'connected_shape_private_workshop', 'diagram_move_private_workshop', 'sticky_private_workshop']);
 terminalOperationErrors.add('mind_map_style_changed');
 terminalOperationErrors.add('mind_map_rich_style');
 terminalOperationErrors.add('connection_style_changed');
@@ -208,6 +208,7 @@ const stickySketchChanged = () => new RequestError(409, 'sticky_sketch_changed',
 const stickySketchWorkshop = () => new RequestError(409, 'sticky_sketch_private_workshop', 'Quittez l’atelier privé pour modifier le croquis du post-it.');
 const prototypeTargetChanged = () => new RequestError(409, 'prototype_target_changed', 'L’écran de cette interaction a changé. Relisez le lien avant de réessayer.');
 const prototypeBranchChanged = () => new RequestError(409, 'prototype_branch_changed', 'La condition de cette interaction a changé. Relisez sa navigation avant de réessayer.');
+const stickyPrivateWorkshop = () => new RequestError(409, 'sticky_private_workshop', 'Le mode privé est en cours : ce post-it n’a pas été montré aux autres. Rechargez la page pour l’écrire en privé.');
 const prototypeBranchPrivateWorkshop = () => new RequestError(409, 'prototype_branch_private_workshop', 'Terminez l’atelier privé avant de modifier cette navigation conditionnelle.');
 const prototypeBranchVersionRequired = () => new RequestError(409, 'prototype_branch_version_required', 'Rouvrez le tableau dans une version qui prend en charge les conditions composées.');
 const videoAttachmentUnavailable = () => new RequestError(409, 'video_attachment_unavailable', 'Cette pièce jointe vidéo est indisponible sur ce tableau.');
@@ -1344,6 +1345,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'prototype_branch_changed') return prototypeBranchChanged();
     if (code === 'prototype_branch_unavailable') return prototypeBranchUnavailable();
     if (code === 'prototype_branch_private_workshop') return prototypeBranchPrivateWorkshop();
+    if (code === 'sticky_private_workshop') return stickyPrivateWorkshop();
     if (code === 'prototype_branch_version_required') return prototypeBranchVersionRequired();
     if (code === 'video_attachment_unavailable') return videoAttachmentUnavailable();
     if (code === 'synced_copy_read_only') return syncedCopyReadOnly();
@@ -1609,7 +1611,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     validatedStickyStyle = false,
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
-    verifiedTableCopyRemoval = false, areaMembers,
+    verifiedTableCopyRemoval = false, areaMembers, revealed = false,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -1624,6 +1626,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (previous && !previous.deleted) {
         throw new RequestError(409, 'object_exists', 'Cet identifiant d’objet est déjà utilisé.');
       }
+      // Une page ancienne, ou une création restée en file, montrerait à tous un post-it que son auteur croit privé.
+      if (object.type === 'sticky' && !previous && !revealed && privateWorkshop.isActive(boardId)) throw stickyPrivateWorkshop();
       if (!verifiedRecovery && object.prototypeBranch) requirePrototypeBranchVersion(operation, object.prototypeBranch);
       if (object.type === 'video' && object.attachmentId && !boardAttachments.isActiveVideo(boardId, object.attachmentId)) {
         const deletionRevision = previous?.deleted ? deletedObjects.latestRevision(boardId, object.id) : undefined;
@@ -2809,7 +2813,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const commits = notes.map(({ userId, object }, index) => {
       const op = { id: randomUUID(), kind: 'create', object };
       const revision = board.revision + index + 1;
-      writeOperation(board.id, userId, op, signature(op), revision, time);
+      writeOperation(board.id, userId, op, signature(op), revision, time, { revealed: true });
       if (anonymous) statement.markAnonymousOperation.run(board.id, revision);
       return { op, revision, userId: anonymous ? anonymousWorkshopIdentity.userId : userId };
     });
