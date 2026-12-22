@@ -43,6 +43,10 @@ const everyType = [
   object('connector', 'link-b', { fromId: 'note', toId: 'round', lineAnchors: 'outline', lineRoute: 'curve', text: 'vers', strokeWidth: 2 }),
   object('connector', 'link-a', { fromId: 'round', toId: 'note', lineAnchors: 'outline', lineRoute: 'curve', strokeWidth: 2 }),
   object('arrow', 'arrow', { x: 10, y: 170, points: [{ x: 0, y: 0 }, { x: 60, y: 20 }] }),
+  object('connector', 'loop', { fromId: 'oval', toId: 'oval', text: 'relire', strokeWidth: 2 }),
+  object('connector', 'outlined-loop', { fromId: 'turned', toId: 'turned', lineAnchors: 'outline', strokeWidth: 2 }),
+  object('connector', 'orphan', { x: 20, y: 210, w: 40, h: 20, fromId: 'gone', toId: 'note', strokeWidth: 2 }),
+  object('pen', 'dot', { x: 75, y: 200, w: 0, h: 0, points: [{ x: 0, y: 0 }], stroke: '#7b52d3', strokeWidth: 4 }),
   object('pen', 'trace', { x: 80, y: 170, points: [{ x: 0, y: 0 }, { x: 20, y: 30 }, { x: 60, y: 5 }], stroke: '#7b52d3', strokeWidth: 4 }),
   object('image', 'picture', { x: 150, y: 170, url: png, text: 'Légende' }),
   object('card', 'card', { x: 220, y: 140, w: 80, h: 50, text: 'Carte' }),
@@ -115,6 +119,21 @@ test('small objects become plain blocks, invisible ones leave, and what holds th
   assert.doesNotMatch(JSON.stringify(preview), /Illisible|secret|Confidentiel|trop petite/u);
 });
 
+test('a loop and a pen dot shrink like the rest of the board', () => {
+  const scene = size => boardPreviewObjects([...corners(size, size / 2), object('rect', 'step', { x: 500, y: 500, w: 200, h: 100 }),
+    object('connector', 'loop', { fromId: 'step', toId: 'step' }), object('pen', 'dot', { x: 900, y: 500, w: 0, h: 0, points: [{ x: 0, y: 0 }], strokeWidth: 4 })]);
+  assert.deepEqual(scene(3_000).map(({ type }) => type), ['rect', 'rect', 'rect', 'connector', 'pen']);
+  assert.equal(scene(60_000).some(({ type }) => type === 'pen'), false, 'un point invisible dans la tuile ne part pas');
+});
+
+test('a tagged note without width leaves the other texts readable', () => {
+  const scene = [...corners(10_000, 6_000), object('sticky', 'flat', { x: 100, y: 100, w: 0, h: 4_000, tags: ['Urgent'] }),
+    object('text', 'line', { x: 500, y: 900, w: 700, h: 30, text: 'Une ligne trop petite', fontSize: 11 })];
+  const preview = boardPreviewObjects(scene);
+  assert.ok(preview.find(({ type }) => type === 'text').lines > 0);
+  assert.doesNotMatch(JSON.stringify(preview), /null/u, 'aucune taille impossible à calculer');
+});
+
 test('the largest images leave first, within one bounded answer', () => {
   const heavy = (id, size, x) => object('image', id, { x, w: size, h: size, url: png.padEnd(700_000, 'A') });
   const images = [100, 90, 80, 70, 60, 50].map((size, position) => heavy(`image-${size}`, size, position * 120));
@@ -136,6 +155,9 @@ test('a loaded board stays light: bounded texts, points and objects', () => {
   assert.equal(tiny.filter(item => item.text).length, 10, 'trop nombreux, les petits textes se devinent tous');
   const crowd = Array.from({ length: 5000 }, (_, i) => object('sticky', `n-${i}`, { x: (i % 100) * 170, y: Math.floor(i / 100) * 170, w: 160, h: 160, text }));
   const packed = packPreview(boardPreviewObjects(crowd));
+  const latest = boardPreviewObjects(Array.from({ length: 13_000 }, (_, i) => object('sticky', `m-${i}`, { x: (i % 130) * 170, y: Math.floor(i / 130) * 170, w: 160, h: 160 })));
+  assert.equal(latest.length, 12_000);
+  assert.ok(Math.abs(latest.filter(({ y }) => y >= 75 * 170).length - 3_000) < 100, 'à taille égale, les notes les plus récentes restent autant que les autres');
   assert.ok(unpackPreview(packed).reduce((sum, item) => sum + Math.ceil(item.lines ?? 0), 0) <= 4000);
   assert.ok(packed.styles.length < 5 && JSON.stringify(packed).length < 200_000, 'un aspect répété ne s’écrit qu’une fois');
 

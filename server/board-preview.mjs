@@ -33,9 +33,16 @@ function pick(object, fields) {
 }
 
 function drawnArea(object, index) {
+  if (object.type === 'pen') {
+    // Un simple appui du crayon n’a ni largeur ni hauteur : seule l’épaisseur du trait se voit.
+    const { x, y, w, h } = rotatedShapeBounds(object), width = object.strokeWidth ?? 2.5;
+    return { x: x - width / 2, y: y - width / 2, w: w + width, h: h + width };
+  }
   if (!lineTypes.has(object.type)) return rotatedShapeBounds(object);
   const { x, y, w, h, points: [start, end] = [] } = object;
   const from = index.get(object.fromId), to = index.get(object.toId);
+  // Un lien d’un objet vers lui-même en sort par la droite, comme dans `src/connection-line.ts`.
+  if (from && from === to) return { x: from.x, y: from.y, w: from.w + 44, h: from.h };
   const a = from ? { x: from.x + from.w / 2, y: from.y + from.h / 2 } : { x: x + (start?.x ?? 0), y: y + (start?.y ?? 0) };
   const b = to ? { x: to.x + to.w / 2, y: to.y + to.h / 2 } : { x: x + (end?.x ?? w), y: y + (end?.y ?? h) };
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
@@ -56,6 +63,12 @@ function measure(objects, index) {
   return { scale, outer, size: object => Math.max(areas.get(object).w, areas.get(object).h) * scale };
 }
 
+/** Des plus grands aux plus petits. À taille égale, l’ordre ne suit pas la création : une limite ne retire pas que les derniers. */
+function largestFirst(items, sizeOf) {
+  return items.map((item, rank) => ({ item, size: sizeOf(item), turn: Math.imul(rank, 0x9e3779b1) >>> 0 }))
+    .sort((a, b) => b.size - a.size || a.turn - b.turn).map(({ item }) => item);
+}
+
 function visibleObjects(objects, index, { outer, size }) {
   // Ce qui borde le contenu, porte une ligne ou contient une zone reste, si petit soit-il : le reste se place d’après lui.
   const anchors = new Set(outer);
@@ -64,7 +77,7 @@ function visibleObjects(objects, index, { outer, size }) {
   }
   let kept = objects.filter(object => anchors.has(object) || size(object) >= visible.object);
   if (kept.length <= limits.objects) return kept;
-  const largest = new Set(kept.toSorted((a, b) => size(b) - size(a)).slice(0, limits.objects));
+  const largest = new Set(largestFirst(kept, size).slice(0, limits.objects));
   kept = kept.filter(object => largest.has(object));
   return kept.filter(({ fromId, toId }) => [fromId, toId].every(id => !index.has(id) || largest.has(index.get(id))));
 }
@@ -105,19 +118,18 @@ function visibleTexts(objects, index, { scale, size }) {
     const lettered = lettering(object, text);
     if (lettered) candidates.push({ object, text, ...lettered });
   }
-  candidates.sort((a, b) => b.height - a.height);
   const small = candidates.filter(({ height }) => height * scale >= visible.letters).reduce((sum, { lines }) => sum + lines, 0);
   const least = small > limits.labels ? visible.crowdedLetters : visible.letters;
   const texts = new Map();
   let { labels, letters, lines: scribbles } = limits;
-  for (const { object, text, height, lines } of candidates) {
+  for (const { object, text, height, lines } of largestFirst(candidates, item => item.height)) {
     const { type, w, h, rotationActive } = object;
     if (height * scale >= least && lines <= labels && text.length <= letters) {
       labels -= lines;
       letters -= text.length;
       texts.set(object, { text, ...pick(object, labelFields) });
     } else if (paragraphs.has(type) && !rotationActive && size(object) >= visible.written && height * scale >= visible.line && scribbles > 0) {
-      const rows = Math.min(text.length * 0.55 * height / (w * 0.85), Math.max(1, Math.floor(h / (height * 1.3))), size(object) < 5 ? 1 : size(object) < 8 ? 2 : 4);
+      const rows = Math.min(text.length * 0.55 * height / (Math.max(1, w) * 0.85), Math.max(1, Math.floor(h / (height * 1.3))), size(object) < 5 ? 1 : size(object) < 8 ? 2 : 4);
       scribbles -= Math.ceil(rows);
       texts.set(object, { fontSize: Math.round(height), lines: Number(rows.toFixed(1)), ...pick(object, ['textColor', 'textAlign']) });
     }
@@ -130,7 +142,7 @@ function visibleImages(objects, { size }) {
   const images = new Set();
   let budget = limits.images;
   const candidates = objects.filter(object => object.type === 'image' && size(object) >= visible.image && inlineImage.test(object.url ?? ''));
-  for (const object of candidates.sort((a, b) => size(b) - size(a))) {
+  for (const object of largestFirst(candidates, size)) {
     if (object.url.length > budget) continue;
     budget -= object.url.length;
     images.add(object);
