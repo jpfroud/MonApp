@@ -5346,10 +5346,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       : { id: object.id, anchor: cell, focus: cell });
   }
 
-  /** Un tableau neuf s’ouvre par sa première cellule ; la frappe y remplace le texte de départ. */
+  /** Un tableau neuf s’ouvre par sa première cellule, avant même que l’outil soit revenu à la sélection. */
   function openNewTable({ id }: BoardObject) {
     const cell = { row: 0, column: 0 };
-    current.current.tableCells?.change({ id, anchor: cell, focus: cell, selectText: true });
+    current.current.tableCells?.change({ id, anchor: cell, focus: cell });
   }
 
   /** Objet où la première touche écrit : seul sélectionné, visible, sans geste en cours. */
