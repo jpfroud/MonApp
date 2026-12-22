@@ -7725,6 +7725,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     objectId: edit.object.id, target: textTarget,
     focus: () => editor.current?.focus({ preventScroll: true }),
     commit: () => {
+      // Seuls « Fermer le brouillon » et Échap abandonnent un brouillon en conflit.
+      if (editing.current?.rich?.conflicted) return;
       restoreSurfaceFocus.current = true;
       stopEditing(true, { explicit: true });
     },
@@ -8063,9 +8065,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               if (applyListChange(result)) { event.preventDefault(); return; }
               if (result && key !== 'Tab') { event.preventDefault(); return; }
               if (result && key === 'Tab' && !shiftKey) {
-                const next = barEditsText ? selectionToolbar.current?.querySelector<HTMLButtonElement>('.object-bar__button:not([aria-disabled="true"])')
+                const next = barEditsText ? selectionToolbar.current?.querySelector<HTMLButtonElement>('.object-bar__button:not(:disabled, [aria-disabled="true"])')
                   : richToolbar.current?.querySelector<HTMLButtonElement>('.monapp-rich-text-toolbar__lists button:not(:disabled)');
-                if (next) { event.preventDefault(); next.focus({ preventScroll: true }); return; }
+                next?.focus({ preventScroll: true });
+                if (next && document.activeElement === next) event.preventDefault();
                 return;
               }
             }

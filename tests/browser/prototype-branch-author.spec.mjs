@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 async function seed(owner, { conditional = false } = {}) {
   const first = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 400, h: 270, text: 'Choisir une option' };
@@ -36,6 +36,7 @@ function inspector(page) {
 async function openSource(page, seed) {
   await page.goto(`/?board=${seed.boardId}#object=${seed.source.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   await expect(inspector(page)).toBeVisible();
 }
 

@@ -1,5 +1,6 @@
 import { createContext } from 'react';
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
+import { canvasInk } from '../canvas-object-style';
 import { boardRichTextLinks } from '../board-rich-text-links';
 import { caretValue, selectedListState, selectedValue, type BaseMarks, type FormatControl, type ListKind, type TextInkAppearance, type TextSelection } from '../board-rich-text-marks';
 import { applyBoardRichTextSelectionLink, applyBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from '../board-rich-text-selection';
@@ -62,8 +63,10 @@ export function richTextTarget({ text, format, selection, base = {}, typing, dis
     supports: () => true,
     value: control => range ? selectedValue(format, base, selection, control)
       : caretValue(format, base, selection.start, control, typing),
-    apply(patch) {
+    apply(chosen) {
       if (disabled) return;
+      // Une couleur portée par l’objet reviendrait sous le passage : l’encre d’origine s’écrit alors en clair.
+      const patch = chosen.color === null && base.color ? { ...chosen, color: canvasInk } : chosen;
       if (!range) { setTyping?.(patch); return; }
       const result = applyBoardRichTextSelectionStyle(text, format, selection, patch);
       if (result.ok) change(result.format);

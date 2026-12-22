@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApi, openBoardSearch, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const writeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -74,7 +74,9 @@ test('a named version replays the frozen root deck with pause and keyboard contr
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await expect(page.locator('#board-app .monapp-canvas')).toHaveCSS('background-color', night);
+    await openBoardSearch(page);
     await page.locator('.outline-list').getByRole('button', { name: /^B · Analyse figée/ }).click();
+    await showObjectProperties(page);
     const editableLabel = page.getByRole('textbox', { name: 'Texte', exact: true });
     const currentTitle = 'B · Analyse actuelle';
     await editableLabel.fill(currentTitle);

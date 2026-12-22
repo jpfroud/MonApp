@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, registerByApi, openBoardSearch, showObjectProperties } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const compareLabel = 'Comparer au tableau actuel';
@@ -46,8 +46,10 @@ test('the owner compares only the confirmed revision, pages changes and loses th
     });
     await page.goto('/?board=' + board.id);
     await expect(page.locator('#connection-status')).toContainText('En direct');
+    await openBoardSearch(page);
     await page.locator('.outline-list').getByRole('button', { name: /^Dernier titre enregistré/u }).click();
     const input = page.getByRole('textbox', { name: 'Texte', exact: true });
+    await showObjectProperties(page);
     await input.fill(literal);
     await input.blur();
     await expect.poll(() => Boolean(releaseEdit)).toBe(true);
@@ -185,6 +187,7 @@ test('the owner confirms restoring just the saved text of an existing note', asy
   await page.goto('/?board=' + board.id + '#object=' + first.id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const note = page.getByRole('textbox', { name: 'Texte', exact: true });
+  await showObjectProperties(page);
   await note.fill('Version courante de la note');
   await note.blur();
   const scene = async () => await (await page.request.get(path)).json();

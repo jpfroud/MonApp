@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, openBoardSearch, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const controls = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
@@ -31,9 +31,7 @@ test('a member opts into a common deck, arrives at the current screen and keeps 
     const url = `/?board=${board.id}`;
     await Promise.all([page.goto(url), reader.goto(url)]);
     for (const view of [page, reader]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Vues et présentation');
-    await button(page, 'Lancer une présentation commune').click();
+    await openFacilitation(page, 'Lancer une présentation commune');
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await expect(currentFrame(page).locator('option')).toHaveText([conclusion.text, decisions.text]);
     await expect(currentFrame(page).locator(`option[value="${opening.id}"]`)).toHaveCount(0);
@@ -87,9 +85,7 @@ test('an editor accepts the host handoff and advances the same deck without rese
     const url = `/?board=${board.id}`;
     await Promise.all([page, editor, viewer].map(view => view.goto(url)));
     for (const view of [page, editor, viewer]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Vues et présentation');
-    await button(page, 'Lancer une présentation commune').click();
+    await openFacilitation(page, 'Lancer une présentation commune');
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await button(viewer, 'Rejoindre la présentation').click();
     await button(page, 'Zone suivante').click();
@@ -195,9 +191,7 @@ test('a folded branch is repainted in the common presentation and stays folded o
     await expect(leafRow).toHaveCount(0);
     await expect.poll(visibleFills).toEqual({ branch: true, leaf: false });
 
-    await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Vues et présentation');
-    await button(page, 'Lancer une présentation commune').click();
+    await openFacilitation(page, 'Lancer une présentation commune');
     await expect(currentFrame(page)).toHaveValue(frame.id);
     await button(reader, 'Rejoindre la présentation').click();
     await expect(currentFrame(reader)).toHaveValue(frame.id);
@@ -236,9 +230,7 @@ test('a shared projection stays veiled while navigating and handing off, and the
     await Promise.all(views.map(view => view.goto('/?board=' + board.id)));
     for (const view of views) await expect(view.locator('#connection-status')).toContainText('En direct');
 
-    await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Vues et présentation');
-    await button(page, 'Lancer une présentation commune').click();
+    await openFacilitation(page, 'Lancer une présentation commune');
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await button(editor, 'Rejoindre la présentation').click();
     await expect(currentFrame(editor)).toHaveValue(conclusion.id);
@@ -372,9 +364,7 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
     const url = `/?board=${board.id}`;
     await Promise.all([page.goto(url), viewer.goto(url)]);
     for (const view of [page, viewer]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Vues et présentation');
-    await button(page, 'Lancer une présentation commune').click();
+    await openFacilitation(page, 'Lancer une présentation commune');
     await expect(currentFrame(page)).toHaveValue(frame.id);
     await button(viewer, 'Rejoindre la présentation').click();
     const gate = button(page, 'Commentaires des participants');
@@ -431,9 +421,7 @@ test('a participant with comment rights posts to the revealed frame and loses an
     await grantByApi(page, board.id, email, 'commenter');
     await Promise.all([page.goto(`/?board=${board.id}`), participant.goto(`/?board=${board.id}`)]);
     for (const view of [page, participant]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Vues et présentation');
-    await button(page, 'Lancer une présentation commune').click();
+    await openFacilitation(page, 'Lancer une présentation commune');
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await button(participant, 'Rejoindre la présentation').click();
     const gate = button(page, 'Commentaires des participants');
@@ -496,9 +484,7 @@ test('after losing the frame comment receipt a participant explicitly verifies t
 
     await Promise.all([page.goto(`/?board=${board.id}`), participant.goto(`/?board=${board.id}`)]);
     for (const view of [page, participant]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Vues et présentation');
-    await button(page, 'Lancer une présentation commune').click();
+    await openFacilitation(page, 'Lancer une présentation commune');
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     const join = button(participant, 'Rejoindre la présentation');
     const open = button(participant, 'Commentaires de la zone');
@@ -576,9 +562,7 @@ test('changing a participant to viewer and back restores posting without advanci
 
     await Promise.all([page.goto(`/?board=${board.id}`), participant.goto(`/?board=${board.id}`)]);
     for (const view of [page, participant]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Vues et présentation');
-    await button(page, 'Lancer une présentation commune').click();
+    await openFacilitation(page, 'Lancer une présentation commune');
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await button(participant, 'Rejoindre la présentation').click();
     await button(page, 'Commentaires des participants').click();
@@ -660,9 +644,7 @@ test('a failed board sign-out leaves the same frame writable and discards the pr
 
     await Promise.all([page.goto(`/?board=${board.id}`), participant.goto(`/?board=${board.id}`)]);
     for (const view of [page, participant]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Vues et présentation');
-    await button(page, 'Lancer une présentation commune').click();
+    await openFacilitation(page, 'Lancer une présentation commune');
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     const join = button(participant, 'Rejoindre la présentation');
     const open = button(participant, 'Commentaires de la zone');

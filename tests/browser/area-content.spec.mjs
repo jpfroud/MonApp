@@ -18,8 +18,11 @@ async function importBoard(page, objects) {
 async function open(page, board) {
   await page.goto(`/?board=${board}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.waitForTimeout(500);
-  return page.getByTestId('board-canvas');
+  const canvas = page.getByTestId('board-canvas');
+  // Le canevas reçoit le clavier à l’ouverture ; deux images suffisent ensuite à peindre la vue de départ.
+  await expect(canvas).toBeFocused();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  return canvas;
 }
 
 async function start(page, objects) {
@@ -252,11 +255,19 @@ test('une note créée dans une zone y revient après deux annulations, et survi
   };
   await expect.poll(parent).toBe('frame');
   const undoButton = page.getByRole('button', { name: history.undo, exact: true });
-  await page.waitForTimeout(400);
-  while (await undoButton.isEnabled()) { await undoButton.click(); await page.waitForTimeout(400); }
+  const revision = async () => (await (await page.request.get(`/api/boards/${board}`)).json()).revision;
+  /** Suit l’historique jusqu’au bout : chaque pas attend sa révision, puis la fin doit être celle prévue. */
+  const follow = (control, reached) => expect(async () => {
+    if (await control.isDisabled() && await reached()) return;
+    const previous = await revision();
+    await control.click({ timeout: 2000 });
+    await expect.poll(revision).toBeGreaterThan(previous);
+    throw new Error('L’historique n’est pas encore au bout.');
+  }).toPass({ intervals: [50] });
+  await follow(undoButton, async () => Object.keys(await layout(page, board)).join() === 'Repère');
   await expect.poll(async () => Object.keys(await layout(page, board))).toEqual(['Repère']);
   const redoButton = page.getByRole('button', { name: history.redo, exact: true });
-  while (await redoButton.isEnabled()) { await redoButton.click(); await page.waitForTimeout(400); }
+  await follow(redoButton, async () => await parent() === 'frame');
   await expect.poll(parent).toBe('frame');
 
   const { objects } = await (await page.request.get(`/api/boards/${board}`)).json();
@@ -306,7 +317,6 @@ test('redimensionner un objet le fait entrer dans la zone qui l’entoure, ou en
   const corner = async (from, to) => {
     await mouse.click({ x: from.x - 50, y: from.y - 40 });
     await mouse.drag({ x: from.x + 6, y: from.y + 6 }, { x: to.x + 6, y: to.y + 6 });
-    await page.waitForTimeout(300);
   };
   await expectLayout(page, board, { Forme: [150, -100, null] });
   await corner({ x: 270, y: 0 }, { x: 250, y: -20 });
@@ -348,7 +358,7 @@ test('une zone en grille posée dans une zone la suit, et revient avec elle', as
   expect(made.status()).toBe(200);
   const before = await layout(page, board);
   expect(before.Un[2]).toBe('Grille');
-  await page.waitForTimeout(500);
+  await open(page, board);
   const mouse = await pointer(page, canvas);
   await mouse.drag({ x: 200, y: 250 }, { x: 300, y: 270 });
   const after = Object.fromEntries(Object.entries(before).map(([name, [x, y, parent]]) => [name, [x + 100, y + 20, parent]]));

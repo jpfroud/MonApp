@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const timer = page => page.getByRole('timer', { name: 'Temps restant de l’atelier', exact: true });
 const finished = page => page.getByRole('status').filter({ hasText: /^Minuteur de l’atelier terminé$/u });
-const workshop = page => page.getByRole('complementary', { name: 'Atelier', exact: true });
+const workshop = page => page.getByRole('complementary', { name: 'Minuteur', exact: true });
 const presentation = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
 const currentFrame = page => presentation(page).getByRole('combobox', { name: 'Zone présentée', exact: true });
 
@@ -61,7 +61,7 @@ test('a reading member follows the board timer in a common presentation without 
     const denied = await reader.request.post(workshopPath, { data: { action: 'timer-start', durationSeconds: 30 } });
     expect(denied.status()).toBe(403);
 
-    await button(page, 'Atelier').click();
+    await openFacilitation(page, 'Minuteur');
     await workshop(page).getByLabel('Durée (en secondes)', { exact: true }).fill('180');
     await button(workshop(page), 'Démarrer le minuteur').click();
     await expect(timer(reader)).toBeVisible();
@@ -71,9 +71,7 @@ test('a reading member follows the board timer in a common presentation without 
     expectActiveTimer(initial, 180);
     await button(workshop(page), 'Fermer le volet').click();
 
-    await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Vues et présentation');
-    await button(page, 'Lancer une présentation commune').click();
+    await openFacilitation(page, 'Lancer une présentation commune');
     await expect(currentFrame(page)).toHaveValue(frames[0].id);
     await button(reader, 'Rejoindre la présentation').click();
     await expect(currentFrame(reader)).toHaveValue(frames[0].id);
@@ -153,7 +151,7 @@ test('adding one minute updates a reader without ringing at the original deadlin
     for (const view of [page, reader]) await expect(view.locator('#connection-status')).toContainText('En direct');
     await reader.clock.install();
 
-    await button(page, 'Atelier').click();
+    await openFacilitation(page, 'Minuteur');
     await workshop(page).getByLabel('Durée (en secondes)', { exact: true }).fill('25');
     const workshopResponse = action => page.waitForResponse(response => new URL(response.url()).pathname === `/api/boards/${boardId}/workshop`
       && response.request().method() === 'POST' && response.request().postDataJSON()?.action === action);

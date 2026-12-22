@@ -59,19 +59,19 @@ export default function ColorPanel({ value, transparent, automatic, disabled, ch
     return <ColorEditor initial={color ?? value?.slice(0, 7) ?? ''} title={color ? 'Modifier la couleur' : 'Couleur personnalisée'}
       action={color ? 'Enregistrer' : remembers ? 'Ajouter' : 'Appliquer'} busy={busy}
       refused={next => color && next !== color && colors.includes(next) ? 'Cette couleur figure déjà dans vos couleurs.' : undefined}
-      cancel={closeEditor} submit={next => {
+      cancel={closeEditor} submit={(next, current) => {
         if (color) {
           if (next === color) { closeEditor(); return; }
           void save(colors.map(entry => entry === color ? next : entry)).then(saved => {
-            if (!saved) return;
+            if (!saved || !current()) return;
             setManaged(next);
             closeEditor();
           });
           return;
         }
         if (!remembers || colors.includes(next)) { choose(next); return; }
-        // Fermer la palette annulerait l’enregistrement en cours.
-        void save([...colors, next]).then(saved => { if (saved) choose(next); });
+        // Fermer la palette annulerait l’enregistrement en cours. Une saisie reprise entre-temps garde la main.
+        void save([...colors, next]).then(saved => { if (saved && current()) choose(next); });
       }} notice={message}/>;
   }
 

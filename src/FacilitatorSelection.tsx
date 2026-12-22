@@ -43,8 +43,8 @@ async function confirmProtection(intent: ProtectionIntent, change: Change, previ
     throw new Error('Reçu incohérent.');
   }
   const plural = count > 1 ? 's' : '';
-  return change.mode === 'facilitator' ? `${count} objet${plural} protégé${plural} pour l’animation.`
-    : `Protection retirée sur ${count} objet${plural}.`;
+  return { receipt, message: change.mode === 'facilitator' ? `${count} objet${plural} protégé${plural} pour l’animation.`
+    : `Protection retirée sur ${count} objet${plural}.` };
 }
 
 /** Applique un niveau de verrou sans étape intermédiaire ; « false » si aucun objet n’est concerné. */
@@ -99,7 +99,7 @@ export default function FacilitatorSelection({ intent, complete, close, render }
     flight.current = controller;
     setBusy(true);
     try {
-      const message = await confirmProtection(intent, input, preview, controller.signal);
+      const { message } = await confirmProtection(intent, input, preview, controller.signal);
       if (controller.signal.aborted) return;
       complete(message);
     } catch (failure) {

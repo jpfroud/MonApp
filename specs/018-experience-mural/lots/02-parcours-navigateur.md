@@ -53,7 +53,36 @@ Rester dans `tests/` autant que possible : le lot 01 modifie `src/App.tsx` et `s
 
 ## Résultat
 
-**État au 22 décembre 2026 : lot non terminé.** T27 reste ouverte, T01 à T13 aussi.
+### Deuxième sous-session, 22 décembre 2026 : lot non terminé
+
+T27 et T01 à T13 restent ouvertes. **Pas de passe complète** : seulement les fichiers cités ici, Chromium seul.
+
+- **Tableaux et import** : 57 fichiers visés, 63 scénarios en échec au départ. Tous les fichiers en échec ont été adaptés, puis rejoués sans échec ; les 57 n’ont pas été rejoués ensemble à la fin.
+- **Autres fichiers** : 90 rejoués avant adaptation (`canvas-rich-text`, `personal-color-palette-real` à `zone-palette`, etc.) : 137 réussis, 242 en échec, 4 ignorés. Depuis, sans échec : `canvas-rich-text`, `canvas-rich-text-color`, `canvas-sticky-toolbar-placement`, `canvas-connector-attachments`, `board`, `area-content`, `organization-proof-live`, `version-comparison`, `version-presentation-replay`, `version-preview`, `version-replay-sharing`, `prototype-branch-author`, `prototype-portability`.
+- `area-content` n’a plus d’attente fixe.
+
+**Défauts corrigés** : brouillon en conflit impossible à abandonner, et jamais effacé par la poignée ou les étiquettes ; focus du formulaire de lien ; Tab au niveau de liste maximal ; vue qui saute à la première pose ; ancien tracé au lâcher d’une extrémité ; verrou du menu interrompu sans message ; initiales des avatars et focus perdu quand une personne part ; menu de présence fantôme.
+
+**Décisions.**
+- Encres du post-it : « Plus de couleurs », dans « Format du texte », rend la couleur libre, « Mes couleurs » et l’encre d’origine. Scénarios sur le post-it, passage et libellé entier. Sur un objet qui porte une couleur, l’origine s’écrit `#29263d`, car le serveur ne sait pas effacer ce champ.
+- 360 et 390 px : le panneau s’ouvre du côté opposé à la note ; l’ancienne vérification est rétablie.
+- `Ctrl+Maj+L` : tout verrouille, annulable, vérifié par `facilitator-lock` ; parité à jour. **Non fait : « Seuls les animateurs » n’entre pas dans l’historique**, donc Annuler ne rend pas les verrous remplacés. Le nouveau scénario de `facilitator-lock-batches` reste rouge exprès. Il faut une entrée d’historique qui rejoue l’API des verrous d’animation ; partir de `changeSelectionProtection` et `selectionLevel` dans `src/App.tsx`.
+
+**À reprendre, dans l’ordre.**
+1. L’annulation ci-dessus.
+2. Fichiers encore rouges : `bpmn-shapes`, `canvas-shape-proportions`, `canvas-sticky-resize`, `facilitator-lock-batches`, `frame-appearance`, `mind-map-branch-style`, `mind-map-style-selection`, `object-destination`, `org-chart-export`, `organization-classification-automation`, `outline-ink-search`, `outline-navigation`, `paragraph-color`, `personal-color-palette`, `personal-color-palette-real`, `pictogram-picker`, `presentation-outline`, `presentation-quiz`, `private-workshop`, `property-color`, `protected-outbox-lifecycle`, `prototype`, `prototype-compound-branch`, `replication-exports`, `room-chat`, `selection-to-outline`, `shape-dimensions`, `shape-quick-style`, `shape-rotation`, `shape-rotation-pointer`, `shared-presentation`, `shared-presentation-mode`, `shared-presentation-outline-focus`, `start-view`, `sticky-batch`, `sticky-clear`, `sticky-information`, `sticky-palette`, `sticky-quick-actions`, `sticky-reactions`, `sticky-search-color`, `sticky-search-editor`, `sticky-selection-fill`, `sticky-selection-text-size`, `sticky-tags`, `sticky-tags-quick`, `sticky-tags-selection`, `synced-copy-sso-lease`, `text-palette`, `text-resize`, `touch-editor-qualification`, `touch-object-context-menu`, `version-rich-cells`, `wireframe-components`, `workshop-live-timer`, `workshop-lock-families`, `workshop-timer-pause`, `workshop-tools`, `workspace`, `zone-palette`. `sticky-search-editor` et `sticky-selection-fill` n’ont pas été joués : ils étaient tombés sur les ports 5060 et 5061, que Chromium refuse. Garder `PORT_BASE` à 4400.
+3. Familles : bouton « Atelier » → `openFacilitation` ; « Lancer une présentation commune » (37 échecs environ, nouvel emplacement à trouver) ; bouton « Ajouter » ; « Ajuster à la sélection » → `contextCommand` « Zoomer sur la sélection » ; « Rotation du texte » → `contextCommand` ; « Mémoriser dans mes couleurs » → « Couleur personnalisée » puis « Ajouter ». `Propriétés` ne s’ouvre plus seul : ajouter `showObjectProperties` après chaque `goto` ou `reload`.
+4. `bpmn-shapes` : le texte d’un symbole de 88 × 88 est toujours coupé. `canvas-shape-proportions`, `canvas-sticky-resize`, `frame-appearance` : cause non établie.
+5. Le message d’un verrou interrompu manque depuis la barre (le menu l’a). Remettre à l’origine une note qui porte à la fois une couleur d’objet et des passages colorés demande deux annulations.
+6. Visiteurs, TLS et OIDC : **non commencés**. Puis relecture finale et passe complète.
+
+Suite produit après intégration : 1 913 réussis, 0 échec, 58 ignorés ; types sans erreur. Un passage précédent, lancé pendant des compilations et des parcours navigateur, avait échoué dans `private-workshop-group-calls` ; cause non cherchée.
+
+Une relecture par `enterprise-reviewer` a eu lieu sur les corrections ; ses cinq constats importants sont corrigés. Sans test dédié : lien appliqué après fermeture du panneau, menu de présence fantôme.
+
+### Première sous-session
+
+**État à la fin de la première sous-session.** T27 reste ouverte, T01 à T13 aussi.
 
 Passe complète, Chromium seul, après l’intégration du lot 01 et avant le lot 03 : 348 fichiers, **743 scénarios réussis, 307 en échec, 108 non exécutés**. 242 fichiers sans échec, 106 avec. Le premier passage, noms déjà convertis, donnait 321 réussis et 672 en échec. Firefox et WebKit n’ont pas été rejoués. Suite produit : 1 890 réussis, 0 échec, 58 ignorés.
 

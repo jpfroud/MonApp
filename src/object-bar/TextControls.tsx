@@ -120,6 +120,8 @@ function LinkForm({ link, close }: { link: TextLink; close: () => void }) {
     setSaving(true);
     setError('');
     const refusal = await source.save(href);
+    // Panneau fermé pendant l’attente : la personne travaille déjà ailleurs.
+    if (!field.current) return;
     setSaving(false);
     if (refusal) { setError(refusal); return; }
     close();

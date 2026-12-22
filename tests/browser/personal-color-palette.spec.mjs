@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, grantByApi, registerByApi } from './support.mjs';
+import { armTool, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 // Request interception must reach the simulated API on all three engines.
 test.use({ serviceWorkers: 'block' });
@@ -30,6 +30,7 @@ async function select(page, object) {
   await page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true }).fill(object.text);
   await page.getByRole('complementary', { name: 'Rechercher', exact: true })
     .getByRole('button', { name: new RegExp(`^${object.text}`) }).click();
+  await showObjectProperties(page);
   await expect(properties(page).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(object.text);
 }
 
@@ -88,11 +89,15 @@ test('personal colors are account scoped, independent of board edits and conflic
     const hex = toolbar(page).getByRole('textbox', { name: 'Hexadécimal', exact: true });
     await expect(hex).toBeFocused();
     await hex.fill('#345');
-    await button(toolbar(page), 'Mémoriser dans mes couleurs').click();
-    await expect(button(personal(toolbar(page)), 'Appliquer ma couleur #334455')).toBeVisible();
+    // « Ajouter » mémorise la couleur et l’applique ; l’annulation ne touche que l’objet.
+    await button(toolbar(page), 'Ajouter').click();
+    await expect.poll(async () => (await snapshot(page, firstBoard)).objects[0].fill).toBe('#334455');
     expect(palettes.get(ownerId)).toEqual({ colors: ['#334455'], revision: 1 });
-    expect((await snapshot(page, firstBoard)).revision).toBe(before.revision);
-    expect((await snapshot(page, firstBoard)).objects).toEqual(before.objects);
+    expect((await snapshot(page, firstBoard)).revision).toBe(before.revision + 1);
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await snapshot(page, firstBoard)).objects).toEqual(before.objects);
+    await trigger.press('Enter');
+    await expect(button(personal(toolbar(page)), 'Appliquer ma couleur #334455')).toBeVisible();
 
     await open(second, secondBoard);
     await select(second, ellipse);
@@ -174,7 +179,7 @@ test('a server without personal palette support still accepts a custom object fi
   await button(toolbar(page), 'Couleur personnalisée').press('Enter');
   await toolbar(page).getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#345');
   await expect.poll(() => seen.length).toBe(1);
-  await expect(button(toolbar(page), 'Mémoriser dans mes couleurs')).toHaveCount(0);
+  await expect(button(toolbar(page), 'Ajouter')).toHaveCount(0);
   await button(toolbar(page), 'Appliquer').click();
   await expect.poll(async () => (await snapshot(page, id)).objects[0].fill).toBe('#334455');
   expect(seen.map(entry => entry.method)).toEqual(['GET']);
@@ -191,7 +196,7 @@ test('switching to an older server during a palette write leaves the custom pick
   await button(toolbar(page), 'Couleur du post-it').press('Enter');
   await button(toolbar(page), 'Couleur personnalisée').press('Enter');
   await toolbar(page).getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#345');
-  const remember = button(toolbar(page), 'Mémoriser dans mes couleurs');
+  const remember = button(toolbar(page), 'Ajouter');
   await expect(remember).toBeEnabled();
   available = false;
   await remember.click();
@@ -257,17 +262,18 @@ test('a late save keeps a later custom color draft intact', async ({ page }) => 
     await custom.press('Enter');
     const hex = toolbar(page).getByRole('textbox', { name: 'Hexadécimal', exact: true });
     await hex.fill('#112233');
-    await button(toolbar(page), 'Mémoriser dans mes couleurs').click();
+    await button(toolbar(page), 'Ajouter').click();
     await expect.poll(() => seen.some(entry => entry.method === 'PUT')).toBe(true);
     await hex.press('Escape');
     await expect(custom).toBeFocused();
     await custom.press('Enter');
     await hex.fill('#445566');
     releaseWrite();
-    await expect(button(toolbar(page), 'Mémoriser dans mes couleurs')).toBeEnabled();
+    await expect(button(toolbar(page), 'Ajouter')).toBeEnabled();
     await expect(hex).toHaveValue('#445566');
     expect(palettes.get(ownerId)).toEqual({ colors: ['#112233'], revision: 1 });
-    await button(toolbar(page), 'Appliquer').click();
+    expect((await snapshot(page, id)).objects[0].fill).toBe('#fff1a5');
+    await button(toolbar(page), 'Ajouter').click();
     await expect.poll(async () => (await snapshot(page, id)).objects[0].fill).toBe('#445566');
   } finally { releaseWrite(); }
 });
@@ -298,7 +304,7 @@ for (const editing of [false, true]) {
       } else await custom.press('Enter');
       const hex = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
       await hex.fill('#112233');
-      const commit = button(palette, editing ? 'Enregistrer' : 'Mémoriser dans mes couleurs');
+      const commit = button(palette, editing ? 'Enregistrer' : 'Ajouter');
       await commit.click();
       await expect.poll(() => seen.filter(entry => entry.method === 'PUT').length).toBe(1);
       await hex.fill('#445566');
@@ -311,9 +317,9 @@ for (const editing of [false, true]) {
       const saved = editing ? ['#445566'] : ['#112233', '#445566'];
       await expect.poll(() => palettes.get(ownerId)).toEqual({ colors: saved, revision: editing ? 3 : 2 });
       if (editing) await expect(button(personal(palette), 'Modifier la couleur #445566')).toBeFocused();
-      else await expect(custom).toBeFocused();
       await expect(hex).toHaveCount(0);
-      expect((await snapshot(page, id)).objects[0].fill).toBe('#fff1a5');
+      // Seule la dernière couleur ajoutée s’applique ; en modifier une ne touche pas l’objet.
+      await expect.poll(async () => (await snapshot(page, id)).objects[0].fill).toBe(editing ? '#fff1a5' : '#445566');
     } finally { releaseWrite(); }
   });
 }
@@ -342,8 +348,9 @@ test.describe('touch', () => {
     expect(box.height).toBeLessThan(200);
     await button(toolbar(page), 'Couleur personnalisée').tap();
     await toolbar(page).getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#112233');
-    await expect(button(toolbar(page), 'Mémoriser dans mes couleurs')).toBeDisabled();
-    await button(toolbar(page), 'Couleur personnalisée').tap();
+    await expect(button(toolbar(page), 'Ajouter')).toHaveCount(0);
+    await expect(button(toolbar(page), 'Appliquer')).toBeEnabled();
+    await button(toolbar(page), 'Annuler').tap();
     await swatch.tap();
     await expect.poll(async () => (await snapshot(page, id)).objects[0].fill).toBe(colors[0]);
   });

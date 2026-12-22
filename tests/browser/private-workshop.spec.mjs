@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openBoardSearch } from './support.mjs';
+import { openBoardSearch, openFacilitation } from './support.mjs';
 
 async function json(request, status = 200) {
   const response = await request;
@@ -19,7 +19,7 @@ async function register(page, name) {
 async function openWorkshop(page, boardId) {
   await page.goto(`/?board=${boardId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.getByRole('button', { name: 'Atelier', exact: true }).click();
+  await openFacilitation(page, 'Mode privé');
   const workshop = page.getByRole('region', { name: 'Contributions privées' });
   await expect(workshop.getByText('Fermé', { exact: true })).toBeVisible();
   return workshop;

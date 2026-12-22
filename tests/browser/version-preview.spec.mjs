@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openBoardHistory, register } from './support.mjs';
+import { openBoardHistory, register, openBoardSearch, showObjectProperties } from './support.mjs';
 
 test('opening a saved version shows its frozen objects in a read-only canvas before restore', async ({ page }) => {
   await page.addInitScript(() => {
@@ -24,7 +24,9 @@ test('opening a saved version shows its frozen objects in a read-only canvas bef
   expect(saved.status()).toBe(201);
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await openBoardSearch(page);
   await page.locator('.outline-list').getByRole('button', { name: /^Compte rendu initial/ }).click();
+  await showObjectProperties(page);
   const label = page.getByRole('textbox', { name: 'Texte', exact: true });
   await label.fill('Compte rendu corrigé');
   await label.blur();

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const chooser = page => page.getByRole('group', { name: 'Objets à sélectionner', exact: true });
@@ -10,8 +10,8 @@ async function join(page, id) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/?board=' + id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await button(page, 'Atelier').click();
-  await expect(page.getByText('Outils des participants', { exact: true })).toBeVisible();
+  await openFacilitation(page, 'Verrouillage');
+  await expect(page.getByRole('complementary', { name: 'Verrouillage', exact: true })).toBeVisible();
 }
 
 async function start(page, types = ['sticky', 'text', 'rect', 'ellipse'], { legacy = false, lockedIndex = 1 } = {}) {

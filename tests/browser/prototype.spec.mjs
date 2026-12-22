@@ -140,8 +140,8 @@ test('a reader can toggle an authored checkbox in place using keyboard, click an
     await page.goto(`${url}#object=${first.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     const above = await snapshot(page, board.id);
-    await button(page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Ajouter').click();
-    await page.getByRole('menuitem', { name: 'Composants de maquette', exact: true }).click();
+    await button(page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Plus d’outils').click();
+    await button(page.getByRole('group', { name: 'Plus d’outils', exact: true }), 'Composants de maquette').click();
     await button(page.getByRole('dialog', { name: 'Composants de maquette', exact: true }), 'Case à cocher interactive').click();
     await expect.poll(async () => (await snapshot(page, board.id)).revision).toBe(above.revision + 1);
     const { objects } = await snapshot(page, board.id);

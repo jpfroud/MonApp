@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, openBoardSearch, showObjectProperties } from './support.mjs';
 
 for (const clock of ['monotonic', 'wall', 'clipboard', null]) {
   const name = clock === 'clipboard' ? 'copy refuses an expired organization proof before the timer runs'
@@ -76,7 +76,9 @@ for (const clock of ['monotonic', 'wall', 'clipboard', null]) {
       return;
     }
     const noteButton = page.locator('.outline-list').getByRole('button', { name: marker + ' Note', exact: true });
+    await openBoardSearch(page);
     await noteButton.click();
+    await showObjectProperties(page);
     const input = page.getByRole('textbox', { name: 'Texte', exact: true });
     await expect(input).toHaveValue(marker);
 

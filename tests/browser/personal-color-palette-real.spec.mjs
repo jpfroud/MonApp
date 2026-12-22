@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, grantByApi, registerByApi } from './support.mjs';
+import { armTool, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const toolbar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
@@ -23,6 +23,7 @@ async function openSelection(page, id, object) {
   await page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true }).fill(object.text);
   await page.getByRole('complementary', { name: 'Rechercher', exact: true })
     .getByRole('button', { name: new RegExp(`^${object.text}`) }).click();
+  await showObjectProperties(page);
   await expect(properties(page).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(object.text);
 }
 
@@ -60,10 +61,13 @@ test('real account palettes synchronize across sessions and boards without editi
     await button(noteBar, 'Couleur du post-it').press('Enter');
     await button(noteBar, 'Couleur personnalisée').press('Enter');
     await noteBar.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#345');
-    await button(noteBar, 'Mémoriser dans mes couleurs').click();
-    await expect(button(personal(noteBar), 'Appliquer ma couleur #334455')).toBeVisible();
+    await button(noteBar, 'Ajouter').click();
+    await expect.poll(async () => (await boardState(page, first)).objects[0].fill).toBe('#334455');
     expect(await readPalette(page)).toEqual({ colors: ['#334455'], revision: 1 });
-    expect(await boardState(page, first)).toEqual(before);
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await boardState(page, first)).objects).toEqual(before.objects);
+    await button(noteBar, 'Couleur du post-it').press('Enter');
+    await expect(button(personal(noteBar), 'Appliquer ma couleur #334455')).toBeVisible();
 
     await openSelection(partner, second, ellipse);
     const partnerProperties = properties(partner);
