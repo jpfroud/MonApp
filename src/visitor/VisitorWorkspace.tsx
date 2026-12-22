@@ -196,6 +196,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
 
   // Le clavier agit sur le tableau dès l’ouverture.
   useEffect(() => { if (!document.activeElement || document.activeElement === document.body) focusCanvas(); }, [focusCanvas]);
+  // Pendant une mise à jour, un serveur plus ancien peut répondre sans la commande de modification.
+  const closedToEditing = Boolean(contributionLink) && !contributes;
+  useEffect(() => { if (closedToEditing) say('La modification n’est pas disponible pour le moment. Vous pouvez lire le tableau.'); }, [closedToEditing, say]);
 
   const read = (object: BoardObject, trigger: HTMLElement | null) => { if (isReadable(object)) setReader({ id: object.id, trigger }); };
   const opened = reader && objects.find(object => object.id === reader.id);
@@ -355,9 +358,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     { label: 'Se connecter ou créer un compte', icon: <LogIn size={16}/>, run: () => window.location.assign('/') },
     { label: 'Fermer la visite', icon: <DoorOpen size={16}/>, disabled: visit.busy, run: () => void visit.leave() },
   ];
-  const ownName = contributes ? visitorName(identity) : 'Visiteur';
+  const ownName = visitorName(identity);
   const own: PresencePerson = { id: 'visitor', name: ownName, role: contributes ? 'Visiteur' : 'Visiteur en lecture seule', own: true,
-    ...(contributes && { avatar: <VisitorAvatar identity={identity}/> }), actions: visitorActions };
+    avatar: <VisitorAvatar identity={identity}/>, actions: visitorActions };
   const status = !contributionLink ? undefined : connection ? 'live' : 'connecting';
   const paused = Boolean(connection && !connection.writable);
   const focused = focusMode && !paused;
@@ -392,7 +395,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           setMenu(false);
           if (restoreFocus) menuButton.current?.focus({ preventScroll: true });
         }}/>}
-        {!contributionLink && <span className="board-access-mode">Lecture seule</span>}
+        {!contributes && <span className="board-access-mode">Lecture seule</span>}
         {status && <div id="connection-status" className={`connection-status connection-${status}`} role="status"><span/>{status === 'live' ? paused ? 'Contribution en pause' : 'En direct' : 'Reconnexion…'}</div>}
         {contributes && <>
           <span className="board-bar__divider"/>

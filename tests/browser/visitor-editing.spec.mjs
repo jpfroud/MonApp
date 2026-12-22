@@ -174,3 +174,29 @@ test('a member’s lock stops the gesture in progress and closes the object to g
     expect(await object(note.id)).toMatchObject({ text: 'Décision', locked: true });
   });
 });
+
+test('a server without the general command leaves the board readable, says so, and receives no write', async ({ browser }) => {
+  await visit(browser, { objects: [sticky('Une idée', -80, -80)] }, async ({ board, guest, writes, stage }) => {
+    // Comme pendant une mise à jour en deux temps : la commande demandée par la page n’est pas annoncée en retour.
+    board.hooks.intercept = request => { delete request.headersDistinct['x-monapp-visitor-edits']; return false; };
+    await guest.reload();
+    await expect(stage.canvas).toBeVisible();
+    await expect(guest.getByRole('alert')).toHaveText('La modification n’est pas disponible pour le moment. Vous pouvez lire le tableau.');
+    await expect(guest.getByText('Lecture seule', { exact: true })).toBeVisible();
+    await expect(visitorTool(guest, 'hand')).toBeVisible();
+    await expect(visitorTool(guest, 'sticky')).toHaveCount(0);
+    await expect.poll(() => stage.painted(-60, -60)).toBe('#fff1a5');
+    await stage.dblclick(0, 0);
+    await stage.canvas.press('n');
+    await stage.click(200, 200);
+    await stage.canvas.press('Delete');
+    await expect(editor(guest)).toHaveCount(0);
+    await expect(guest.locator('.object-bar')).toHaveCount(0);
+    expect(writes).toEqual([]);
+
+    // La version suivante répond de nouveau : la même page retrouve ses outils.
+    board.hooks.intercept = undefined;
+    await guest.reload();
+    await expect(visitorTool(guest, 'sticky')).toBeVisible();
+  });
+});
