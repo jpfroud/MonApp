@@ -197,30 +197,39 @@ test('devant un serveur plus ancien, seules les 81 premières icônes proposent 
 });
 
 test('après un retour à un serveur plus ancien, annuler passe les couleurs qu’il refuserait', async ({ page }) => {
-  let older = false, live;
+  let older = false, resumed = 0, confirmed = 0, live;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
     live = route;
     route.connectToServer().onMessage(raw => {
       const message = JSON.parse(String(raw));
       if (older) delete message.iconLibrary;
       route.send(JSON.stringify(message));
+      if (message.type === 'op') confirmed++;
+      if (older && message.type === 'snapshot') resumed++;
     });
   });
   const scene = await open(page, [image('ancienne', firstIcon('star', '#243e52'), -200), image('nouvelle', libraryIcon('rocket', '#243e52'), 80)]);
   const urls = async () => (await scene()).map(object => object.url);
   const box = await canvas(page).boundingBox();
+  const select = x => page.mouse.click(box.x + box.width / 2 + x, box.y + box.height / 2);
+  /** Le changement n’entre dans l’historique qu’une fois confirmé à la page. */
   const recolor = async (x, expected) => {
-    await page.mouse.click(box.x + box.width / 2 + x, box.y + box.height / 2);
+    const before = confirmed;
+    await select(x);
     await button(page, 'Couleur du pictogramme').click();
     await button(page, 'Appliquer la couleur Bleu').click();
     await expect.poll(urls).toEqual(expected);
+    await expect.poll(() => confirmed).toBe(before + 1);
   };
   await recolor(-140, [firstIcon('star', '#cbdcfa'), libraryIcon('rocket', '#243e52')]);
   await recolor(140, [firstIcon('star', '#cbdcfa'), libraryIcon('rocket', '#cbdcfa')]);
   older = true;
   await live.close();
+  await expect.poll(() => resumed).toBe(1);
+  await select(-140);
+  await expect(button(page, 'Couleur du pictogramme')).toBeVisible();
+  await select(140);
   await expect(button(page, 'Couleur du pictogramme')).toHaveCount(0);
-  await expect(page.locator('#connection-status')).toContainText('En direct');
   const undo = button(page, 'Annuler (Ctrl+Z)');
   await undo.click();
   await expect.poll(urls).toEqual([firstIcon('star', '#243e52'), libraryIcon('rocket', '#cbdcfa')]);
