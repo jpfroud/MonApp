@@ -275,13 +275,13 @@ test('a designated person gathers the group, holds its view and hides its pointe
 
 test('a post-it refused after its tool was withdrawn gives the text back to its author', async ({ browser, baseURL, page }) => {
   await workshop({ browser, baseURL, page }, { width: 1440, height: 900 }, async ({ guest, path, as, objects, tools }) => {
-    // Réseau lent : la création attend en route pendant que l’outil disparaît.
+    // Réseau lent : la création et ce qui la suit attendent en route, dans l’ordre, pendant que l’outil disparaît.
     const held = [];
     let slow = false;
     await guest.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
       const upstream = socket.connectToServer();
       socket.onMessage(message => {
-        if (slow && String(message).includes('"kind":"create"')) held.push(() => upstream.send(message));
+        if (slow && (held.length || String(message).includes('"kind":"create"'))) held.push(() => upstream.send(message));
         else upstream.send(message);
       });
     });
