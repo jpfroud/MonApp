@@ -7,6 +7,7 @@ import { deletedObjectRecoveryWindowMs } from '../../server/deleted-objects.mjs'
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
 import { copyOperationId } from '../../server/participant-tools.mjs';
 import { createStore } from '../../server/store.mjs';
+import { portableTableFields } from '../../server/table-field-data.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -405,6 +406,22 @@ test('une création ordinaire ne prend pas la place d’un tableau mis en forme 
   await author.publish(create(author.scope, [table], [described()], { expectedDeletions: [{ objectId: table.id, revision: gone[0].revision }] },
     'op-batch-restore-removed-with-text-formats'));
   assert.deepEqual(await f.stored(table.id), described());
+});
+
+test('un contenu reposé depuis la bibliothèque remplace son tableau mis en forme, retiré entre-temps', async t => {
+  const f = await fixture(t);
+  const [author, peer] = await Promise.all([f.connect(f.owner), f.connect(f.editor)]);
+  const scene = { objects: [table], ...portableTableFields([{ objectId: table.id, fields, rowLayout }]), tableTextFormats: [{ objectId: table.id, format: cells }] };
+  const place = () => f.call(f.owner, f.path + '/scene-placements', 'POST', { action: 'place', id: randomUUID(), draftScope: author.scope, scene });
+  const first = await place();
+  assert.equal(first.status, 201, JSON.stringify(first.data));
+  assert.deepEqual(await f.stored(table.id), described());
+  await peer.publish(remove(peer.scope, first.data.receipt.revision, [table], [described()], { requireRecovery: true }, 'op-batch-remove-with-text-formats'));
+  assert.equal(f.rows('SELECT 1 FROM board_rich_table_cells').length, 1, 'gardées le temps d’un retour');
+  const again = await place();
+  assert.equal(again.status, 201, JSON.stringify(again.data));
+  assert.deepEqual(await f.stored(table.id), described());
+  assert.equal(f.rows('SELECT 1 FROM board_rich_table_cells').length, 1, 'les anciennes ne restent pas derrière');
 });
 
 test('annuler longtemps après rend encore ses colonnes à un tableau dont le texte n’a pas changé', async t => {

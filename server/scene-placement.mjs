@@ -116,9 +116,10 @@ export function createScenePlacements({
     const time = revisionTime();
     const areaMembers = new Map();
     const restoredFrameParents = new Set();
-    const write = () => items.map(({ op, proof, permit, after }, index) => {
+    const write = () => items.map(({ op, proof, permit, before, after }, index) => {
       const revision = board.revision + index + 1;
       const apply = () => {
+        before?.();
         // La bibliothèque et l’historique de la page gardent le contenu : il ne chasse pas les objets que d’autres peuvent encore récupérer.
         writeOperation(board.id, userId, op, JSON.stringify({ ...op, scenePlacement: proof }), revision, time,
           { requireUnlocked: true, captureForRecovery: false, areaMembers, restoredFrameParents, previousBoardRevision: board.revision });
@@ -153,12 +154,15 @@ export function createScenePlacements({
       const table = layouts.get(object.id);
       const background = backgrounds.get(object.id);
       // Un objet reposé sous son identifiant remplace aussi ce que sa première version laisse dans la base.
-      const permit = Boolean(format || statement.objectById.get(board.id, object.id));
+      const previous = statement.objectById.get(board.id, object.id);
+      const permit = Boolean(format || previous);
       return {
         op: { id: operationId(id, index), kind: 'create', object,
           ...(object.prototypeBranch?.andCheckboxId !== undefined && { prototypeBranchVersion: 2 }) },
         proof: { id, action: 'place', index, size: objects.length, sidecars: sidecars({ format, table, background }), ...(!index && { request: requestDigest, tags: tagged?.added }) },
         permit,
+        // Supprimé entre-temps par quelqu’un, un tableau garde ses cellules le temps d’un retour : celles de la pose les remplacent.
+        ...(previous && object.type === 'table' && { before: () => tables.remove(board.id, object.id, previous.created_revision) }),
         after: revision => {
           if (permit) textFormats.write(board.id, object.id, revision, format ?? null);
           const tableFields = table && tables.write(board.id, object, revision, table);

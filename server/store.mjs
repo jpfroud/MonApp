@@ -4703,7 +4703,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     let fields;
     const write = () => {
       writeOperation(boardId, userId, op, payload, revision, time,
-        { requireUnlocked: true, captureForRecovery: false, verifiedRepeat: action !== 'undo', verifiedTableCopyRemoval: action === 'undo' });
+        { requireUnlocked: true, captureForRecovery: false, verifiedRepeat: action !== 'undo', restoresCells: action === 'redo',
+          verifiedTableCopyRemoval: action === 'undo' });
       if (action !== 'undo') {
         fields = writeTableCellSidecars(boardId, object, generation, state.layout, state.format);
         if (retiredGeneration !== undefined && state.format) boardRichCells.write(boardId, object.id, retiredGeneration, null);
