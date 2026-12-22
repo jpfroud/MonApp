@@ -51,6 +51,8 @@ type Readiness = {
   disabled?: boolean;
   /** Termine d’abord la saisie en cours. */
   endsText?: boolean;
+  /** Ne laisse pas d’étape à annuler : ouvre une fenêtre, change la sélection ou l’affichage. */
+  aside?: boolean;
 };
 
 /**
@@ -58,8 +60,8 @@ type Readiness = {
  * Plusieurs commandes retenues partent une à une, dans l’ordre des demandes. Un changement de sélection ou une attente trop longue
  * les abandonne, en le disant.
  */
-export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => void,
-  { busy, disabled = false, endsText = false, view = false }: Readiness & { view?: boolean }) {
+export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unknown,
+  { busy, disabled = false, endsText = false, aside = false, view = false }: Readiness & { view?: boolean }) {
   const { request, settled } = useObjectBar();
   const editing = useContext(TextEditingContext);
   const mounted = useRef(true);
@@ -76,7 +78,8 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => voi
     // Le texte est demandé avant la commande qui le termine.
     if (endsText) editing?.commit();
     let waited = false;
-    request({ kind: view ? 'view' : undefined, ready: () => latest.current.ready(), run: () => { (waited ? latest.current.run : run)(...args); },
+    request({ kind: view ? 'view' : aside ? 'aside' : undefined, ready: () => latest.current.ready(),
+      run: () => (waited ? latest.current.run : run)(...args),
       lost: () => mounted.current ? undefined : 'late' });
     waited = true;
   };
@@ -132,7 +135,7 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
   const enqueue = useCallback((command: QueuedCommand) => {
     // Une commande retenue vise l’objet et sa nature : elle ne part pas sur un objet converti entre-temps.
     const { target } = latest.current;
-    commands.request({ ...command, lost: () => target === latest.current.target ? command.lost?.() : 'late' });
+    commands.request({ ...command, lost: step => target === latest.current.target ? command.lost?.(step) : 'late' });
   }, [commands]);
   const context = useMemo<Bar>(() => ({ open, host, show, close, leave, request: enqueue,
     settled: confirmed => latest.current.settled?.(confirmed) ?? true, drop: () => commands.environment.report('late') }),
@@ -247,13 +250,13 @@ type ButtonProps = Readiness & {
   ref?: RefObject<HTMLButtonElement | null>;
 };
 
-export function BarAction({ label, hint, icon, text, pressed, expanded, busy, disabled, description, className = '', shortcut, endsText, id, ref, run }: ButtonProps & {
+export function BarAction({ label, hint, icon, text, pressed, expanded, busy, disabled, description, className = '', shortcut, endsText, aside, id, ref, run }: ButtonProps & {
   /** Fenêtre ouverte par la commande, si elle en a une. */
   expanded?: boolean;
-  run: () => void;
+  run: () => unknown;
 }) {
   const press = usePressAction();
-  const start = useWhenReady(() => run(), { busy, disabled, endsText });
+  const start = useWhenReady(() => run(), { busy, disabled, endsText, aside: aside ?? expanded !== undefined });
   return <button ref={ref} id={id} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''} ${className}`.trimEnd()}
     aria-label={label} aria-pressed={pressed} aria-haspopup={expanded === undefined ? undefined : 'dialog'} aria-expanded={expanded}
     aria-disabled={disabled || undefined} aria-description={description} aria-keyshortcuts={shortcut}
@@ -466,7 +469,7 @@ export function ChoiceList({ choices, done }: { choices: readonly BarChoice[]; d
 }
 
 /** Bouton ouvrant une liste de choix ; `inline` les aligne en icônes, comme l’alignement du texte. */
-export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, description, className = '', endsText, menuLabel, inline, align, chevron, choices }: ButtonProps & {
+export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, description, className = '', endsText, aside, menuLabel, inline, align, chevron, choices }: ButtonProps & {
   id: string;
   menuLabel?: string;
   inline?: boolean;
@@ -485,7 +488,7 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
     const choice = choices.find(({ label: named, disabled: refused }) => named === name && !refused);
     if (choice) choice.run();
     else bar.drop();
-  }, { busy, disabled });
+  }, { busy, disabled, aside });
   return <>
     <button ref={trigger} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''}${chevron ? ' object-bar__button--menu' : ''} ${className}`.trimEnd()}
       aria-label={label} aria-haspopup="menu" aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} aria-pressed={pressed}
@@ -499,8 +502,8 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
       className={inline ? 'object-bar__icons' : 'object-bar__menu'} onKeyDown={moveInMenu}>
       {inline ? choices.map(choice => <button key={choice.label} type="button" className="object-bar__button" role="menuitemradio" tabIndex={-1}
         aria-label={choice.label} aria-checked={choice.checked ?? false} data-tooltip={choice.text ?? choice.label} disabled={choice.disabled}
-        {...press(() => { done(); if (busy === undefined) choice.run(); else choose(choice.label); }, choice.disabled)}>{choice.icon}</button>)
-        : <ChoiceList choices={busy === undefined ? choices : choices.map(choice => ({ ...choice, run: () => choose(choice.label) }))} done={done}/>}
+        {...press(() => { done(); choose(choice.label); }, choice.disabled)}>{choice.icon}</button>)
+        : <ChoiceList choices={choices.map(choice => ({ ...choice, run: () => choose(choice.label) }))} done={done}/>}
     </PanelSurface>}
   </>;
 }

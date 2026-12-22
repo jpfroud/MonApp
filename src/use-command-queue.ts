@@ -7,15 +7,27 @@ export const dropNotices: Record<DropReason, string> = {
   context: 'Commande non appliquée : l’accès ou le mode du tableau a changé entre-temps.',
   object: 'Commande non appliquée : une autre personne a modifié cet objet entre-temps.',
   refused: 'Annulation sans effet : l’action visée n’a pas été enregistrée.',
+  unrestored: 'Rétablissement sans effet : l’annulation visée n’a pas été enregistrée.',
+  unable: 'Commande non appliquée : l’état du tableau ne la permet plus.',
 };
 
 /** Une file par tableau ouvert. Elle lit l’environnement du dernier rendu affiché, et avance après chacun. */
 export function useCommandQueue(environment: CommandEnvironment) {
   const [queue] = useState(() => new CommandQueue(environment));
-  useLayoutEffect(() => { queue.environment = environment; });
+  const drawing = useRef({ render: 0, settled: 0 });
+  useLayoutEffect(() => {
+    drawing.current.render++;
+    queue.environment = { ...environment, fresh: () => drawing.current.settled === drawing.current.render && environment.fresh() };
+  });
   useSyncExternalStore(queue.subscribe, () => queue.version);
-  // Après tous les effets de ce rendu : un nettoyage qui suivrait effacerait ce que la commande vient de poser.
-  useEffect(() => { queueMicrotask(() => queue.advance()); });
+  // Après tous les effets de ce rendu : ils peuvent encore changer la sélection, ou effacer ce qu’une commande vient de poser.
+  useEffect(() => {
+    const { render } = drawing.current;
+    queueMicrotask(() => {
+      drawing.current.settled = render;
+      queue.advance();
+    });
+  });
   useEffect(() => () => queue.dispose(), [queue]);
   return queue;
 }
@@ -31,7 +43,7 @@ export function useQueued<Args extends unknown[]>(queue: CommandQueue, run: (...
   return useCallback((...args: Args) => {
     let waited = false;
     queue.request({ ...latest.current.rule(...args), ready: step => latest.current.rule(...args).ready(step),
-      run: () => { (waited ? latest.current.run : run)(...args); } });
+      run: () => (waited ? latest.current.run : run)(...args) });
     waited = true;
   }, [queue, run]);
 }

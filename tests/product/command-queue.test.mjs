@@ -174,7 +174,7 @@ test('l’action refusée par le serveur n’en fait annuler aucune autre', () =
   undo(); redo();
   pass(1000);
   assert.equal(state.places.a, 1);
-  assert.deepEqual(state.reports, ['refused', 'refused'], 'le rétablissement comptait sur cette annulation');
+  assert.deepEqual(state.reports, ['refused', 'unrestored'], 'le rétablissement comptait sur cette annulation');
   // Le refus est connu : l’annulation suivante vise l’étape précédente.
   undo();
   pass(300);
@@ -313,7 +313,7 @@ test('une commande de la barre qui en lance une autre attend aux conditions de c
   inner = true;
   pass(400);
   assert.deepEqual(ran, ['intérieure', 'suivante']);
-  // Elle ne compte que pour une action, et pour aucune si elle n’a rien écrit.
+  // Elle ne compte que pour une action.
   move('a', 1);
   pass(300);
   undo();
@@ -334,7 +334,7 @@ test('une commande sans effet la seconde fois n’attend qu’une fois sur la m�
   assert.deepEqual(ran, ['a']);
 });
 
-test('un rétablissement privé de sa pile par une création ne touche à rien, et le dit', () => {
+test('un rétablissement privé de sa pile par une création ne touche à rien, et le dit avec ses mots', () => {
   const { create, move, redo, state, undo } = board();
   move('a', 1);
   pass(300);
@@ -343,14 +343,14 @@ test('un rétablissement privé de sa pile par une création ne touche à rien, 
   create('note', 2);
   pass(1000);
   assert.deepEqual(state.places, { a: 0, b: 0, c: 0, note: 2 });
-  assert.deepEqual(state.reports, ['refused']);
+  assert.deepEqual(state.reports, ['unrestored']);
   // Demandé après la création, il n’a rien à rétablir : comme sans attente, il se tait.
   undo();
   create('autre', 4);
   redo();
   pass(1000);
   assert.deepEqual(state.places, { a: 0, b: 0, c: 0, autre: 4 });
-  assert.deepEqual(state.reports, ['refused']);
+  assert.deepEqual(state.reports, ['unrestored']);
 });
 
 test('choisir un autre objet, changer d’accès ou perdre sa cible abandonne la commande, et la suite continue', () => {
@@ -374,8 +374,9 @@ test('choisir un autre objet, changer d’accès ou perdre sa cible abandonne la
 test('la sélection posée par la commande précédente est suivie, une fois affichée', () => {
   const { move, queue, state } = board();
   move('a', 1);
+  const { rank } = queue;
   move('a', 10);
-  queue.follow('a', 'copie');
+  queue.follow('a', 'copie', rank);
   pass(300);
   assert.equal(state.log.length, 1, 'l’ancienne sélection est encore à l’écran');
   assert.deepEqual(state.reports, []);
@@ -481,12 +482,110 @@ test('un panneau s’ouvre quand il est prêt, sans retenir les commandes', () =
   assert.equal(queue.size, 0);
   assert.equal(queue.waiting, true);
   pass(commandPatience + 100);
-  assert.deepEqual(state.reports, [], 'l’abandon d’un panneau ne perd rien');
+  assert.deepEqual(state.reports, ['late'], 'l’abandon se dit, même si rien n’est perdu');
   queue.request({ kind: 'view', ready: () => !editing, run: () => opened++ });
   editing = false;
   pass(50);
   assert.equal(opened, 1);
   assert.equal(queue.waiting, false);
+});
+
+test('un panneau retenu ne s’ouvre pas sur une autre sélection', () => {
+  const { move, queue, state } = board();
+  let opened = 0;
+  let ready = false;
+  const open = () => queue.request({ kind: 'view', target: state.selection, ready: () => ready, run: () => opened++ });
+  move('a', 1);
+  pass(frame);
+  open();
+  state.selection = 'b';
+  ready = true;
+  pass(50);
+  assert.deepEqual([opened, state.reports, queue.waiting], [0, ['selection'], false]);
+  // Il suit en revanche la sélection posée par une commande demandée avant lui.
+  ready = false;
+  open();
+  queue.follow('b', 'c', 0);
+  state.selection = 'c';
+  ready = true;
+  pass(50);
+  assert.deepEqual([opened, state.reports], [1, ['selection']]);
+});
+
+test('couper puis coller : la coupe retenue garde sa cible, le collage passe après elle', () => {
+  const { move, queue, state } = board();
+  move('a', 1);
+  // La coupe attend la fin de l’enregistrement ; elle vise l’original.
+  const removed = [];
+  queue.request({ target: state.selection, ready: () => !state.flights.size, run: () => { state.order++; removed.push(state.selection); } });
+  // Une création immédiate change la sélection : la coupe, demandée avant elle, ne vise pas la copie.
+  const paste = id => { const { rank } = queue; state.order++; queue.follow(state.selection, id, rank); state.selection = id; };
+  paste('copie');
+  pass(600);
+  assert.deepEqual([removed, state.reports], [[], ['selection']]);
+  // Rangé derrière elle, le collage n’arrive qu’ensuite, et la commande demandée après lui vise son résultat.
+  state.selection = 'a';
+  move('a', 1);
+  queue.request({ target: state.selection, ready: () => !state.flights.size, run: () => { state.order++; removed.push(state.selection); } });
+  queue.request({ ready: () => true, run: () => paste('copie') });
+  queue.request({ target: 'a', ready: () => true, run: () => { state.order++; removed.push(`${state.selection}, dupliquée`); } });
+  pass(900);
+  assert.deepEqual([removed, state.reports], [['a', 'copie, dupliquée'], ['selection']]);
+});
+
+test('une commande refusée sur place, ou qui ouvre une fenêtre, n’en fait annuler aucune autre', () => {
+  const { move, queue, redo, state, undo } = board();
+  move('a', 1);
+  let asked = 0;
+  // Supprimer une zone remplie n’écrit rien : une fenêtre demande quoi faire de son contenu.
+  queue.request({ target: 'a', ready: () => !state.flights.size, run: () => { asked++; } });
+  undo();
+  pass(600);
+  assert.deepEqual([asked, state.places.a, state.reports], [1, 1, ['refused']]);
+  // Demandée ensuite, l’annulation vise bien le déplacement.
+  undo();
+  pass(600);
+  assert.deepEqual([state.places.a, state.reports.length], [0, 1]);
+  redo();
+  pass(600);
+  // Ce qui ne laisse jamais d’étape, comme un export, n’est pas visé.
+  move('a', 5);
+  queue.request({ kind: 'aside', ready: () => !state.flights.size, run: () => { asked++; } });
+  undo();
+  pass(900);
+  assert.deepEqual([asked, state.places.a, state.reports.length], [2, 1, 1]);
+});
+
+test('une commande partie en retard et restée sans effet le dit ; partie aussitôt, la personne le voit', () => {
+  const { move, queue, state } = board();
+  queue.request({ ready: () => true, run: () => false });
+  assert.deepEqual(state.reports, []);
+  move('a', 1);
+  queue.request({ ready: () => !state.flights.size, run: () => false });
+  pass(600);
+  assert.deepEqual(state.reports, ['unable']);
+});
+
+test('une étape touchée par une autre personne depuis l’appui n’est pas défaite', () => {
+  const { move, queue, state } = board();
+  const calm = () => !queue.open && !state.flights.size;
+  const overtaken = new Set();
+  const undone = [];
+  const undo = () => queue.request({ kind: 'undo', ready: calm, lost: step => overtaken.has(step) ? 'object' : undefined, run: step => {
+    undone.push(step);
+    state.undo = state.undo.filter(({ order }) => order !== step);
+  } });
+  move('a', 1);
+  move('b', 1);
+  undo();
+  undo();
+  overtaken.add(2);
+  pass(600);
+  // La seconde vise la même étape : elle ne saute pas à la précédente.
+  assert.deepEqual([undone, state.reports], [[], ['object', 'object']]);
+  overtaken.clear();
+  undo();
+  assert.deepEqual(undone, [2]);
 });
 
 test('la file sait qu’une étape arrive, à annuler ou à rétablir', () => {

@@ -39,7 +39,7 @@ export function ArrangeControl({ kind, commands, more = [], busy, run }: {
 export function FilterControl({ objects, choose }: { objects: readonly BoardObject[]; choose: (ids: string[]) => void }) {
   const counts = countKinds(objects);
   if (counts.size < 2) return null;
-  return <BarMenu id="filter" label="Filtrer par type" icon={<Funnel size={17} aria-hidden="true"/>}
+  return <BarMenu id="filter" label="Filtrer par type" icon={<Funnel size={17} aria-hidden="true"/>} aside
     choices={Array.from(counts, ([kind, count]) => ({ label: `${objectKindLabels[kind]} (${count})`,
       run: () => choose(objects.filter(object => objectKind(object) === kind).map(object => object.id)) }))}/>;
 }

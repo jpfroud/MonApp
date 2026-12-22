@@ -8,20 +8,25 @@ export const commandPatience = 8000;
 
 /**
  * Motif d’un abandon. `late` : attente trop longue. `selection` : la personne a choisi un autre objet. `context` : l’accès ou le mode du
- * tableau a changé. `object` : une autre personne a touché l’objet du geste. `refused` : l’action visée n’a pas été enregistrée.
+ * tableau a changé. `object` : une autre personne a touché l’objet visé. `refused` et `unrestored` : l’action à annuler, ou l’annulation à
+ * reprendre, n’a pas eu lieu. `unable` : partie après une attente, la commande n’a rien pu faire.
  */
-export type DropReason = 'late' | 'selection' | 'context' | 'object' | 'refused';
+export type DropReason = 'late' | 'selection' | 'context' | 'object' | 'refused' | 'unrestored' | 'unable';
 
 export type QueuedCommand = {
-  /** `undo` et `redo` visent une étape précise. `view` n’ouvre qu’un panneau : elle ne retient personne et son abandon ne se dit pas. */
-  kind?: 'undo' | 'redo' | 'view';
+  /**
+   * `undo` et `redo` visent une étape précise. `aside` ne laisse pas d’étape : une annulation ne la vise jamais. `view` ouvre seulement un
+   * panneau, et ne retient personne.
+   */
+  kind?: 'undo' | 'redo' | 'aside' | 'view';
   /** L’état permet-il cette commande ? Lu dans l’état partagé, à chaque passage. `step` : étape à annuler, 0 s’il n’y en a pas. */
   ready: (step: number) => boolean;
-  run: (step: number) => void;
+  /** `false` : elle n’a rien pu faire. */
+  run: (step: number) => unknown;
   /** Sélection visée ; en choisir une autre abandonne la commande. */
   target?: string;
-  /** Motif d’abandon propre à la commande. */
-  lost?: () => DropReason | undefined;
+  /** Motif d’abandon propre à la commande. `step` : étape visée par une annulation. */
+  lost?: (step: number) => DropReason | undefined;
   /** Nom d’une commande sans effet la seconde fois : redemandée aussitôt sur la même cible, elle n’attend qu’une fois. */
   once?: string;
   /** Répétition d’une touche tenue : s’ajoute à la commande qui attend déjà, au lieu de prendre rang. */
@@ -86,7 +91,7 @@ type Action = {
   orders: number[];
   /** Elle n’a rien trouvé à faire. */
   idle?: boolean;
-  /** Rang auquel on a su qu’elle n’aurait pas lieu : refusée par le serveur, ou abandonnée avant de partir. */
+  /** Rang auquel on a su qu’elle n’aurait pas lieu : refusée, abandonnée avant de partir, ou partie sans rien écrire. */
   failedAt?: number;
   /** Déjà annulée, ou déjà rétablie. */
   spent?: boolean;
@@ -103,6 +108,7 @@ type Held = QueuedCommand & Action & {
 };
 
 const pending = ({ failedAt, idle, spent }: Action) => failedAt === undefined && !idle && !spent;
+const aiming = ({ kind }: Action) => kind === 'undo' || kind === 'redo';
 
 export class CommandQueue {
   #held: Held[] = [];
@@ -131,6 +137,8 @@ export class CommandQueue {
   get waiting() { return this.#held.length + this.#views.length > 0; }
   /** Une action suivie par `begin` n’est pas terminée. */
   get open() { return this.#open.size > 0; }
+  /** Rang de l’action qui part ou qui écrit ; sinon, de la dernière demandée. */
+  get rank() { return (this.#writing ?? this.#running)?.at ?? this.#rank; }
   /** Une étape à annuler arrive : une action est en vol, ou retenue. */
   get acting() {
     this.#observe();
@@ -160,7 +168,7 @@ export class CommandQueue {
     if (last && (command.joins?.(last) || command.once !== undefined && last.once === command.once && last.target === command.target)) return;
     const held: Held = { ...command, at: ++this.#rank, orders: [], context: this.environment.context(), later: new Set() };
     const view = command.kind === 'view';
-    if (!view) this.#actions.push(held);
+    if (!view && command.kind !== 'aside') this.#actions.push(held);
     const step = command.kind === 'undo' ? this.#top() : 0;
     if ((view || !last) && this.environment.fresh() && command.ready(step)) {
       this.#start(held, step);
@@ -221,9 +229,9 @@ export class CommandQueue {
     };
   }
 
-  /** La commande précédente a elle-même changé la sélection : les suivantes visent son résultat. */
-  follow(from: string, to: string) {
-    for (const held of this.#held) if (held.target === from) { held.leaving = from; held.target = to; }
+  /** L’action de ce rang a elle-même changé la sélection : les commandes demandées après elle visent son résultat. */
+  follow(from: string, to: string, rank = this.rank) {
+    for (const held of [...this.#held, ...this.#views]) if (held.at > rank && held.target === from) { held.leaving = from; held.target = to; }
   }
 
   /** Après chaque rendu, et à intervalle court tant que quelque chose attend. Un seul départ par passage : son effet doit s’afficher d’abord. */
@@ -231,35 +239,45 @@ export class CommandQueue {
     if (this.#running) return;
     this.#observe();
     for (const view of [...this.#views]) {
-      if (view.context === this.environment.context() && !view.lost?.()) {
-        if (!this.environment.fresh() || !view.ready(0)) continue;
-        this.#start(view, 0);
-      }
+      const wait = this.#wait(view);
+      if (wait === true || !wait && !view.ready(0)) continue;
+      if (wait) { this.#drop([view], wait); continue; }
       this.#views = this.#views.filter(held => held !== view);
-      this.#changed();
+      this.#depart(view, 0);
     }
     for (let held = this.#held[0]; held; held = this.#held[0]) {
-      const { context, fresh, online, selection } = this.environment;
-      const reason = held.context !== context() ? 'context' : held.lost?.();
-      if (reason) { this.#drop([held], reason); continue; }
-      if (!fresh()) return;
-      if (held.target !== undefined && held.target !== selection()) {
-        if (held.leaving === selection()) return;
-        this.#drop([held], 'selection');
-        continue;
-      }
-      held.leaving = undefined;
+      const wait = this.#wait(held);
+      if (wait === true) return;
+      if (wait) { this.#drop([held], wait); continue; }
       const { aimed, step } = this.#aim(held);
-      if (!online() || !held.ready(step)) return;
-      if (aimed && !step) { aimed.spent = true; this.#drop([held], 'refused'); continue; }
+      const overtaken = aiming(held) && step && !held.idle ? held.lost?.(step) : undefined;
+      if (overtaken) { this.#drop([held], overtaken); continue; }
+      if (!this.environment.online() || !held.ready(step)) return;
+      if (aimed && !step) { aimed.spent = true; this.#drop([held], held.kind === 'redo' ? 'unrestored' : 'refused'); continue; }
       if (aimed && (held.kind === 'redo' || this.#steps(aimed).length < 2)) aimed.spent = true;
       this.#held.shift();
-      if (!held.idle) this.#start(held, step);
+      if (!held.idle) this.#depart(held, step);
       if (this.#held.length) this.#watch();
       this.#changed();
       break;
     }
     if (!this.waiting) this.#rest();
+  }
+
+  /** Motif d’abandon, ou `true` tant que l’écran ne montre pas encore ce que la commande vise. */
+  #wait(held: Held): DropReason | true | undefined {
+    const { context, fresh, selection } = this.environment;
+    const reason = held.context !== context() ? 'context' : aiming(held) ? undefined : held.lost?.(0);
+    if (reason) return reason;
+    if (!fresh()) return true;
+    if (held.target === undefined || held.target === selection()) { held.leaving = undefined; return undefined; }
+    return held.leaving === selection() || 'selection';
+  }
+
+  /** Départ après une attente : si la commande n’a rien pu faire, la personne doit l’apprendre. */
+  #depart(held: Held, step: number) {
+    if (this.#start(held, step) === false) this.environment.report('unable');
+    this.#changed();
   }
 
   /** Le tableau se ferme : plus rien ne partira. */
@@ -302,7 +320,7 @@ export class CommandQueue {
    */
   #aim(held: Held): { aimed?: Action; step: number } {
     const { at, kind, later } = held;
-    if (kind !== 'undo' && kind !== 'redo') return { step: 0 };
+    if (!aiming(held)) return { step: 0 };
     // Un échec connu avant l’appui ne compte pas ; après, la personne visait bien cette action.
     const before = this.#actions.filter(action => action.at < at && !action.idle && !(action.failedAt! < at));
     const aimed = before.filter(action => !action.spent && (action.kind === 'undo') === (kind === 'redo')).at(-1);
@@ -318,14 +336,22 @@ export class CommandQueue {
     held.undone = this.environment.undone();
     const outer = this.#running;
     this.#running = held;
-    try { held.run(step); } finally { this.#running = outer; }
+    let done: unknown;
+    try { done = held.run(step); } finally { this.#running = outer; }
     this.#number(held);
-    if (this.#held[0] !== held) held.idle = held.kind === 'undo' ? !step : !held.orders.length && !this.#open.has(held);
+    if (this.#held[0] === held) return;
+    // Rien à annuler, ou rien à rétablir : elle ne compte pas.
+    if (held.kind === 'undo') held.idle = !step;
+    else if (held.kind === 'redo' && held.undone === undefined) held.idle = true;
+    // Refusée sur place, ou une fenêtre s’est ouverte : l’annulation demandée avant de le savoir visait bien cette commande.
+    else if (!held.orders.length && !this.#open.has(held)) held.failedAt = ++this.#rank;
+    return done;
   }
 
   #drop(dropped: Held[], reason: DropReason) {
     for (const held of dropped) held.failedAt = ++this.#rank;
     this.#held = this.#held.filter(held => !dropped.includes(held));
+    this.#views = this.#views.filter(view => !dropped.includes(view));
     for (const held of dropped) held.dropped?.();
     this.environment.report(reason);
     this.#changed();
@@ -336,9 +362,7 @@ export class CommandQueue {
     this.#expiry = setTimeout(() => {
       if (this.environment.hidden?.()) { this.#watch(); return; }
       this.#rest();
-      this.#views = [];
-      if (this.#held.length) this.#drop(this.#held, 'late');
-      else this.#changed();
+      if (this.waiting) this.#drop([...this.#held, ...this.#views], 'late');
     }, commandPatience);
     // La fin d’une requête ne provoque pas toujours un rendu.
     this.#poll = setInterval(() => this.advance(), 50);
