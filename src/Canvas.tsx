@@ -5253,9 +5253,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function dropFrameSelection(selection: FrameSelectionObservation, ids: string[], dx: number, dy: number, autoParent: boolean) {
     const { layoutObjects, onOperations, onInteractionError } = current.current;
-    const latest = observeFrameSelection(ids);
-    if (latest?.sources.length !== selection.sources.length
-      || !selection.sources.every((object, index) => sameDropGeometry(object, latest.sources[index]))) {
+    // La sélection garde l’ordre des clics, le déplacement celui du tableau : on compare objet par objet, pas rang par rang.
+    const latest = new Map(observeFrameSelection(ids)?.sources.map(object => [object.id, object]));
+    if (latest.size !== selection.sources.length || !selection.sources.every(object => {
+      const now = latest.get(object.id);
+      return now && sameDropGeometry(object, now);
+    })) {
       return onInteractionError?.('La sélection a changé pendant le déplacement. Faites-la glisser de nouveau.');
     }
     const movement = frameTranslation(selection.sources, { x: dx, y: dy });
@@ -7108,8 +7111,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         interaction.current = { kind: 'duplicate-objects', sources, start, end: start, ...copy };
         canvas.style.cursor = 'copy';
         requestDraw();
-      } else if (grip) refusedCopy.current = { screen, message: sources.every(source => isDragCopySource(source, current.current.objectDragCopies))
-        ? 'La copie doit attendre. Réessayez dans un instant.' : 'Cette sélection ne se copie pas en la glissant. Essayez Ctrl+D.' };
+      } else if (grip) refusedCopy.current = { screen, message: sources.length <= MAX_INTERACTION_CHANGES
+        && sources.every(source => isDragCopySource(source, current.current.objectDragCopies) && !current.current.linkedCopyIds?.has(source.id))
+        ? 'La copie n’est pas possible pour le moment.' : 'Cette sélection ne se copie pas en la glissant. Essayez Ctrl+D.' };
       event.preventDefault();
       return;
     }
@@ -7626,8 +7630,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (action.toolbar && !action.toolbar.moved) current.current.selectionToolbarMove?.place?.();
         const still = distance(action.start, action.pointer ?? action.start) * viewport.current.zoom <= 3;
         // Un tableau qui porte toute la sélection s’ouvre au premier clic, comme sans elle.
-        const beneath = action.clickSelection?.length === 1 && !action.ids.includes(action.clickSelection[0]) ? action.clickSelection : undefined;
-        const chosen = beneath ?? action.ids;
+        const { clickSelection, ids } = action;
+        const beneath = clickSelection?.length === 1 && !ids.includes(clickSelection[0]) ? clickSelection : undefined;
+        const chosen = beneath ?? (clickSelection && clickSelection.length > 1 ? [] : ids);
         const table = still && !action.toolbar && chosen.length === 1 && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey
           ? objectsById.current.get(chosen[0]) : undefined;
         const cell = canWriteCells(table) ? tableCellAt(table, action.start, viewport.current.zoom) : undefined;

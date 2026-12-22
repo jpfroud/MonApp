@@ -421,7 +421,8 @@ test('a line is still pulled over a shape that carries the selection, or over a 
   const notes = [0, 1, 2].map(column => note(`Colonne ${column}`, -250 + column * 144, -100));
   const board = await importedBoard(page, [carrier, locked, ...notes]);
   const canvas = await openBoard(page, board);
-  await selectNotes(page, canvas, ...notes);
+  // L’ordre des clics ne compte pas : seule la place des objets fait les colonnes.
+  await selectNotes(page, canvas, ...notes.toReversed());
   await expect(columns(page)).toHaveAttribute('aria-valuenow', '24');
   // Le premier trait passe sur la forme verrouillée, le second sur le fond seul.
   for (const [x, distance, gap] of [[-118, 12, 48], [62, 36, 72]]) {

@@ -4708,7 +4708,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (sync.framesDirty) setPresentationFrames(projection.objects.filter(object => object.type === 'frame'));
     }
-    if (projection.objects !== previous || formatsChanged) {
+    // Un déplacement confirmé ne change rien à l’écran, mais la scène est désormais celle de cette révision : avec l’ancienne, le serveur refuserait la commande suivante.
+    if (projection.objects !== previous || formatsChanged || latestScene.current.observedRevision !== sync.revision) {
       sync.publishedRichTextFormats = sync.richTextFormats;
       sync.publishedTableTextFormats = sync.tableTextFormats;
       sync.publishedTextBackgrounds = sync.textBackgrounds;
@@ -12686,7 +12687,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && sync.connectorDropActions && !privateRoundActive ? visible => {
       const source = sync.objects.get(visible.id);
       if (!isConnectorDropSource(source) || linkedCopyIds.has(source.id) || sync.pendingByObject.has(source.id)) return;
-      // A confirmed move can keep the previously painted object. Bind the gesture to the live version only at press.
+      // Entre la réponse du serveur et l’image suivante, l’objet peint et l’objet confirmé sont encore deux : l’un ou l’autre convient jusqu’au relâchement.
       if (source !== visible) {
         const fields = Object.keys(source) as (keyof BoardObject)[];
         if (fields.length !== Object.keys(visible).length
@@ -12701,7 +12702,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const current = () => contextWriteSession.current === session && socket.current === connection
         && sync.connectorDropActions && sync.draftScope === access.scope && selectionReplicationAccess()?.epoch === access.epoch
         && privateRoundEpoch.current === round && !cursorChatPrivate.current && workshopToolAllowed('shapes')
-        && sync.objects.get(source.id) === source && !sync.pendingByObject.has(source.id);
+        && [source, visible].includes(sync.objects.get(source.id)!) && !sync.pendingByObject.has(source.id);
       if (!current()) return;
       return { source, current, commit: drawn => {
         if (!current()) return false;

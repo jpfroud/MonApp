@@ -122,6 +122,20 @@ test('a group moves by its empty space, a locked note stays where it is', async 
   await expectPlaces(page, board, [...moved(group, 80, 20), ...moved([free], 10, 10), locked]);
 });
 
+test('objects move together whatever the order they were chosen in', async ({ page }) => {
+  await registerByApi(page, 'Anne Envers');
+  const groupId = randomUUID();
+  const [first, second, last] = [note('Premier', -300, -200, { groupId }), note('Deuxième', -20, -60, { groupId }), note('Dernier', -300, 120)];
+  const { board, canvas } = await boardWith(page, [first, second, last]);
+  // Le dernier posé d’abord, puis le groupe pris par son second membre : l’inverse de l’ordre du tableau.
+  await choose(page, canvas, last, second);
+  await expect(several(page)).toBeVisible();
+  await pull(page, canvas, { x: -240, y: 132 }, 60, 40);
+  await expectPlaces(page, board, moved([first, second, last], 60, 40));
+  await pull(page, canvas, { x: -60, y: 100 }, -60, -40);
+  await expectPlaces(page, board, [first, second, last]);
+});
+
 test('a group held by a locked member lets the rest of the selection go', async ({ page }) => {
   await registerByApi(page, 'Anne Retenue');
   const groupId = randomUUID();
@@ -131,6 +145,19 @@ test('a group held by a locked member lets the rest of the selection go', async 
   await choose(page, canvas, free, group[0]);
   await pull(page, canvas, { x: -240, y: -188 }, 40, 30);
   await expectPlaces(page, board, [...group, ...moved([free], 40, 30)]);
+});
+
+test('a selection whose objects are all locked stays in place', async ({ page }) => {
+  await registerByApi(page, 'Anne Verrous');
+  const notes = scattered().map(object => ({ ...object, locked: true }));
+  const { board, canvas } = await boardWith(page, notes);
+  await choose(page, canvas, ...notes);
+  await expect(page.getByRole('button', { name: 'Déverrouiller les post-it', exact: true })).toBeVisible();
+  const { revision } = await scene(page, board);
+  await pull(page, canvas, empty, 60, 40);
+  await pull(page, canvas, { x: -240, y: -188 }, 60, 40);
+  const after = await scene(page, board);
+  expect([after.revision, places(after.objects)]).toEqual([revision, places(notes)]);
 });
 
 test('a line drawn across the selection keeps its own drag', async ({ page }) => {
@@ -230,16 +257,29 @@ test('a table that carries the selection stays in place, and its cell opens at t
   await pull(page, canvas, empty, 40, 30);
   await expectPlaces(page, board, [table, ...moved(notes, 40, 30)]);
   const point = await screenPoint(canvas, empty);
+  const cell = page.getByTestId('table-cell-editor');
+  // Maj ajoute le tableau à la sélection sans ouvrir de cellule : il part avec les notes. Un second appui l’en retire.
+  const toggle = async () => {
+    await page.keyboard.down('Shift');
+    await page.mouse.click(point.x, point.y);
+    await page.keyboard.up('Shift');
+  };
+  await toggle();
+  await pull(page, canvas, empty, 10, 10);
+  await expectPlaces(page, board, [...moved([table], 10, 10), ...moved(notes, 50, 40)]);
+  await toggle();
+  await expect(cell).toHaveCount(0);
   await page.mouse.click(point.x, point.y);
-  await expect(page.getByTestId('table-cell-editor')).toBeFocused();
+  await expect(cell).toBeFocused();
   await expect(several(page)).toHaveCount(0);
 });
 
 test('Alt pulls copies out of the empty space and leaves the originals', async ({ page }) => {
   await registerByApi(page, 'Anne Copie');
   const notes = scattered();
+  const [top, right, bottom] = notes;
   const { board, canvas } = await boardWith(page, notes);
-  await canvas.press('Control+a');
+  await choose(page, canvas, right, top, bottom);
   await expect(several(page)).toBeVisible();
   const start = await screenPoint(canvas, empty);
   await page.keyboard.down('Alt');
@@ -257,7 +297,7 @@ test('a copy asked before the server has answered waits, a plain Alt click says 
   const notes = scattered();
   const receipts = await slowReceipts(page);
   const { board, canvas } = await boardWith(page, notes);
-  const wait = page.getByText('La copie doit attendre. Réessayez dans un instant.', { exact: true });
+  const wait = page.getByText('La copie n’est pas possible pour le moment.', { exact: true });
   await canvas.press('Control+a');
   await expect(several(page)).toBeVisible();
   receipts.hold();

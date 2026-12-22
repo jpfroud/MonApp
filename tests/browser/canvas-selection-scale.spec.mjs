@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, redoReady, registerByApi, slowReceipts, undoReady, writeAs } from './support.mjs';
+import { grantByApi, redoReady, registerByApi, selectFromSearch, slowReceipts, undoReady, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1360, height: 860 } });
 
@@ -192,10 +192,7 @@ test('a folded branch follows the group that holds it', async ({ page }) => {
   const leaf = node('Feuille', 100, 40, branch);
   const board = await boardWith(page, [root, branch, leaf]);
   const canvas = await openBoard(page, board);
-  await canvas.press('Control+f');
-  const search = page.getByRole('searchbox', { name: 'Rechercher un objet' });
-  await search.fill(branch.text);
-  await search.press('Enter');
+  await selectFromSearch(page, /^Branche/u, { properties: true });
   await page.getByRole('button', { name: 'Replier la branche', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Déplier la branche (1 nœud masqué)', exact: true })).toBeVisible();
   await canvas.press('Control+a');
