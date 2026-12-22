@@ -7,6 +7,7 @@ import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { connectBoard, temporaryDatabase } from '../product/support.mjs';
 import { createBoardByApi, openFacilitation, registerByApi } from './support.mjs';
+import { manageOrganization } from './home-support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 test.use({ trace: 'off', screenshot: 'off' });
@@ -801,7 +802,7 @@ test('an organization owner enables activity invitations and retracts the mobile
     expect(round.status()).toBe(200);
 
     await owner.goto('/');
-    await owner.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization);
+    await manageOrganization(owner, organization);
     await owner.getByText('Invitations aux activités', { exact: true }).click();
     const policy = owner.getByRole('checkbox', { name: 'Autoriser les invitations à une activité', exact: true });
     await expect(policy).not.toBeChecked();

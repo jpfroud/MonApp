@@ -1,17 +1,11 @@
-.workspace-library {
+.workspace-panel {
   display: grid;
   min-inline-size: 0;
-  gap: 12px;
-  margin-block-end: 22px;
-  padding: 13px 15px;
-  border: 1px solid var(--border, #dce3eb);
-  border-radius: 13px;
-  background: #fff;
+  gap: 8px;
+  margin-block-end: 26px;
   color: var(--ink, #202b36);
 }
 
-.workspace-library-heading,
-.workspace-space-heading,
 .workspace-actions,
 .workspace-form {
   display: flex;
@@ -21,24 +15,7 @@
   gap: 6px 9px;
 }
 
-.workspace-library-heading,
-.workspace-space-heading {
-  justify-content: space-between;
-}
-
-.workspace-library-heading h2 {
-  color: #314858;
-  font-size: 1rem;
-  letter-spacing: -.022em;
-}
-
-.workspace-space-heading h3 {
-  color: #425b6b;
-  font-size: .84rem;
-  font-weight: 730;
-}
-
-.workspace-library .button {
+.workspace-panel .button {
   min-inline-size: 0;
   max-inline-size: 100%;
   min-block-size: 34px;
@@ -46,12 +23,6 @@
   text-align: center;
   white-space: normal;
   font-size: .76rem;
-}
-
-.workspace-library-heading .button[aria-pressed='true'] {
-  border-color: #acd8d2;
-  background: #e6f5f1;
-  color: #225d5a;
 }
 
 .workspace-form {
@@ -82,7 +53,6 @@
   font-size: .81rem;
 }
 
-.workspace-organization-panel,
 .workspace-details-content,
 .workspace-invitation {
   display: grid;
@@ -90,56 +60,19 @@
   gap: 9px;
 }
 
-.workspace-organization-panel {
-  padding-block-start: 9px;
-  border-block-start: 1px solid #e8eff2;
-}
-
-.workspace-spaces {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 185px), 1fr));
-  gap: 6px;
-}
-
-.workspace-space {
-  display: grid;
-  inline-size: 100%;
-  min-inline-size: 0;
-  min-block-size: 49px;
-  align-content: center;
-  gap: 3px;
-  padding: 6px 8px;
-  border: 1px solid #d7e5ea;
-  border-radius: 8px;
-  background: #f8fbfc;
-  color: #335263;
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-
-.workspace-space:hover,
-.workspace-space[aria-pressed='true'] {
-  border-color: #9dcfca;
-  background: #e8f6f4;
-  color: #205d56;
-}
-
-.workspace-space strong { font-size: .83rem; }
-.workspace-space span { color: #536e7a; font-size: .73rem; }
-
 .workspace-details {
   min-inline-size: 0;
-  padding: 7px 9px;
-  border: 1px solid #e0e9ee;
-  border-radius: 8px;
-  background: #fcfdfe;
+  padding: 12px 16px;
+  border: 1px solid #e0e6eb;
+  border-radius: 10px;
+  background: #fff;
 }
 
 .workspace-details > summary {
   padding-block: 2px;
   color: #405d6e;
-  font-size: .79rem;
-  font-weight: 700;
+  font-size: .88rem;
+  font-weight: 650;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
@@ -231,7 +164,7 @@
   font-weight: 650;
 }
 
-.workspace-library .text-button {
+.workspace-panel .text-button {
   min-block-size: 28px;
   padding-inline: 4px;
   font-size: .76rem;
@@ -270,4 +203,12 @@
   block-size: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+/* Les accès par groupe prennent la même carte que les autres réglages. */
+.workspace-panel > .board-group-grants {
+  padding: 12px 16px;
+  border: 1px solid #e0e6eb;
+  border-radius: 10px;
+  background: #fff;
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { register, registerByApi, showObjectProperties } from './support.mjs';
+import { searchContents } from './home-support.mjs';
 
 test('library content search limits results to readable boards and opens the exact object or comment', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -21,15 +22,11 @@ test('library content search limits results to readable boards and opens the exa
     expect(posted.status()).toBe(201);
     const { comment } = await posted.json();
 
-    const dialog = reader.getByRole('dialog', { name: 'Rechercher dans les contenus' });
-    async function search() {
-      await reader.getByRole('button', { name: 'Rechercher dans les contenus', exact: true }).click();
-      await dialog.getByRole('searchbox', { name: 'Mots à rechercher' }).fill('ecluse');
-      await dialog.getByRole('button', { name: 'Rechercher', exact: true }).click();
-    }
+    const contents = reader.getByRole('region', { name: 'Dans les contenus', exact: true });
+    const search = () => searchContents(reader, 'ecluse');
 
     await search();
-    const results = dialog.getByRole('list', { name: 'Résultats de recherche' });
+    const results = contents.getByRole('list', { name: 'Résultats de recherche' });
     await expect(results.getByRole('listitem')).toHaveCount(2);
     await expect(results).not.toContainText('Cahier privé');
     await results.getByRole('button', { name: /Sas de l’écluse/ }).click();
@@ -52,7 +49,7 @@ test('library content search limits results to readable boards and opens the exa
     const revoked = await page.request.delete(`${boardPath}/share?email=${encodeURIComponent(email)}`);
     expect(revoked.ok()).toBeTruthy();
     await search();
-    await expect(dialog.getByRole('status')).toHaveText('Aucun résultat dans les tableaux accessibles.');
+    await expect(contents.getByRole('status')).toHaveText('Aucun résultat dans les tableaux accessibles.');
   } finally { await context.close(); }
 });
 
@@ -71,16 +68,12 @@ test('open library and search clear their results if the browser now uses anothe
     await page.bringToFront();
     await page.goto('/');
     const boards = page.locator('.board-grid');
-    const options = page.locator('.workspace-organization-switch select option');
+    const options = page.locator('.home-workspace select option');
     await expect(boards).toContainText('Atlas Boréal');
-    await expect(options).toHaveText(['Choisir une organisation', 'Équipe Atlas Boréal']);
+    await expect(options).toHaveText(['Tous les espaces', 'Équipe Atlas Boréal']);
 
-    await page.getByRole('button', { name: 'Rechercher dans les contenus', exact: true }).click();
-    const search = page.getByRole('dialog', { name: 'Rechercher dans les contenus' });
-    await search.getByRole('searchbox', { name: 'Mots à rechercher' }).fill('Atlas');
-    const submit = search.getByRole('button', { name: 'Rechercher', exact: true });
+    const search = await searchContents(page, 'Atlas');
     const results = search.getByRole('list', { name: 'Résultats de recherche' });
-    await submit.click();
     await expect(results).toContainText('Atlas Boréal');
 
     const replacement = (await otherContext.cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
@@ -91,21 +84,19 @@ test('open library and search clear their results if the browser now uses anothe
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     for (const response of await Promise.all(refreshed)) expect(response.status()).toBe(403);
     await expect(boards).toHaveCount(0);
-    await expect(options).toHaveText(['Choisir une organisation']);
+    await expect(options).toHaveText(['Tous les espaces']);
     await expect(search).toHaveCount(0);
     await expect(results).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Rechercher dans les contenus', exact: true }).click();
-    await search.getByRole('searchbox', { name: 'Mots à rechercher' }).fill('Atlas');
     const reading = page.waitForResponse(response => new URL(response.url()).pathname === '/api/search');
-    await submit.click();
+    await searchContents(page, 'Atlas');
     expect((await reading).status()).toBe(403);
-    await expect(search.getByRole('alert')).toHaveText('Le compte actif a changé. Rouvrez la bibliothèque avec ce compte.');
+    await expect(search.getByRole('alert')).toContainText('Le compte actif a changé. Rouvrez la bibliothèque avec ce compte.');
     await expect(results).toHaveCount(0);
 
     await page.reload();
     await expect(boards).toContainText('Atlas Austral');
     await expect(boards).not.toContainText('Atlas Boréal');
-    await expect(options).toHaveText(['Choisir une organisation', 'Équipe Atlas Austral']);
+    await expect(options).toHaveText(['Tous les espaces', 'Équipe Atlas Austral']);
   } finally { await otherContext.close(); }
 });

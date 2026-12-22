@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOrganization, manageOrganization, showHome } from './home-support.mjs';
 
 const classificationTitle = 'Classification du tableau';
 const administrationTitle = 'Classification des tableaux';
@@ -66,13 +67,13 @@ test('the organization publishes a draft, future boards get its default, and a d
     const networkPaths = [];
     reader.on('request', request => networkPaths.push(new URL(request.url()).pathname));
     await reader.goto('/');
-    await reader.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
-    await expect(reader.getByRole('heading', { name: 'Espaces privés', exact: true })).toBeVisible();
+    await chooseOrganization(reader, organization.id);
+    await showHome(reader, 'Salons');
     await expect(reader.getByText(administrationTitle, { exact: true })).toHaveCount(0);
     await openBoard(reader, legacy.id);
 
     await page.goto('/');
-    await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
+    await manageOrganization(page, organization.id);
     await page.getByText(administrationTitle, { exact: true }).click();
     const admin = page.locator('details.organization-classification');
     await expect(admin.getByText('Aucun catalogue publié.', { exact: true })).toBeVisible();

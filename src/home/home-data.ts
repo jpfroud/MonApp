@@ -1,0 +1,90 @@
+import type { BoardSummary } from '../model';
+
+export type HomeView = 'home' | 'recent' | 'favorites' | 'boards' | 'rooms' | 'room' | 'search' | 'organization';
+export type RoomRole = 'viewer' | 'commenter' | 'editor';
+export type Organization = { id: string; name: string; role: 'owner' | 'member' };
+export type RoomRecord = { id: string; name: string; organizationId: string; role: RoomRole | null };
+export type Room = RoomRecord & { canCreate: boolean; organizationName: string };
+export type RoomFilter = 'all' | 'create' | 'read';
+
+export const roomRoleLabels: Record<RoomRole, string> = { viewer: 'Lecteur', commenter: 'Commentateur', editor: 'Éditeur' };
+
+const minute = 60_000;
+const hour = 60 * minute;
+const day = 24 * hour;
+const longDate = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** « il y a 5 min », « hier », puis la date au-delà d’une semaine ; vide si la date est illisible. */
+export function relativeDate(value: string | number, now = Date.now()) {
+  const date = new Date(value);
+  const time = date.valueOf();
+  if (Number.isNaN(time)) return '';
+  const age = Math.max(0, now - time);
+  if (age < minute) return 'à l’instant';
+  if (age < hour) return `il y a ${Math.floor(age / minute)} min`;
+  const today = new Date(now);
+  const days = Math.round((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+    - Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) / day);
+  if (days < 1) return `il y a ${Math.floor(age / hour)} h`;
+  if (days === 1) return 'hier';
+  return days < 7 ? `il y a ${days} jours` : `le ${longDate.format(date)}`;
+}
+
+export function countBoards(count: number) {
+  return count === 0 ? 'Aucun tableau' : count === 1 ? '1 tableau' : `${count} tableaux`;
+}
+
+/** Texte comparable sans accents ni casse. */
+export function foldText(value: string) {
+  return value.normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase('fr');
+}
+
+export function matchesBoard(board: Pick<BoardSummary, 'name' | 'description'>, query: string) {
+  const text = foldText(query.trim());
+  return !text || foldText(`${board.name} ${board.description ?? ''}`).includes(text);
+}
+
+export function filterRooms(rooms: readonly Room[], filter: RoomFilter, query = '') {
+  const text = foldText(query.trim());
+  return rooms.filter(room => (filter === 'all' || room.canCreate === (filter === 'create'))
+    && (!text || foldText(room.name).includes(text)));
+}
+
+export type Openings = Readonly<Record<string, number>>;
+const openingLimit = 60;
+const openingsKey = (accountId: string) => `monapp:recent-boards:${accountId}`;
+
+export function parseOpenings(raw: string | null): Openings {
+  try {
+    const value: unknown = JSON.parse(raw ?? '{}');
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+    return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, number] =>
+      typeof entry[1] === 'number' && Number.isFinite(entry[1])));
+  } catch { return {}; }
+}
+
+export function addOpening(openings: Openings, boardId: string, time: number): Openings {
+  return Object.fromEntries(Object.entries({ ...openings, [boardId]: time }).sort((a, b) => b[1] - a[1]).slice(0, openingLimit));
+}
+
+/** Les ouvertures restent dans ce navigateur : le serveur ne les connaît pas. */
+export function readOpenings(accountId: string): Openings {
+  try { return parseOpenings(window.localStorage.getItem(openingsKey(accountId))); } catch { return {}; }
+}
+
+export function rememberOpening(accountId: string, boardId: string) {
+  try {
+    window.localStorage.setItem(openingsKey(accountId), JSON.stringify(addOpening(readOpenings(accountId), boardId, Date.now())));
+  } catch { /* Sans stockage, l’accueil montre les dernières modifications. */ }
+}
+
+export function openedBoards(boards: readonly BoardSummary[], openings: Openings): BoardSummary[] {
+  return boards.filter(board => openings[board.id] !== undefined).sort((a, b) => openings[b.id] - openings[a.id]);
+}
+
+/** Accueil : les tableaux ouverts, puis ceux qui ont changé sans avoir été ouverts ici. Aucun ne paraît deux fois. */
+export function homeSections(boards: readonly BoardSummary[], openings: Openings, limit = 8) {
+  const opened = openedBoards(boards, openings).slice(0, limit);
+  const shown = new Set(opened.map(board => board.id));
+  return { opened, changed: boards.filter(board => !shown.has(board.id)).slice(0, limit) };
+}

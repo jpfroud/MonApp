@@ -10,6 +10,7 @@ import { organizationSsoProfileFingerprint } from '../../server/organization-sso
 import { temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
 import { armTool } from './support.mjs';
+import { showHome } from './home-support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const organizationRedemption = '/api/organization-invites/redeem';
@@ -209,7 +210,7 @@ test('protected organization and board invitations resume once through real loop
     expect(activeLinks()).toEqual({ organization: 1, board: 1 });
     const admitted = await verifyAndRedeem(orgPage, organizationRedemption, orgToken);
     expect(admitted.organization.id).toBe(organization.id);
-    await expect(orgPage.getByRole('heading', { name: 'Espaces privés', exact: true })).toBeVisible();
+    await showHome(orgPage, 'Salons');
     expect(await orgPage.evaluate(key => sessionStorage.getItem(key) === null, intentKey)).toBe(true);
     expect(activeLinks()).toEqual({ organization: 0, board: 1 });
     expect((await recipient.request.get(boardPath, { headers: pin })).status()).toBe(404);

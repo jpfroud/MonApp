@@ -39,7 +39,7 @@ function ImpactSummary({ impact }: { impact: ClassificationImpact }) {
       {impact.defaultChange.previous?.name ?? 'Aucun'} → {impact.defaultChange.next?.name ?? 'Aucun'}</p>}
     {impact.rows.length > 0 && <div className="classification-impact-scroll" tabIndex={0} role="region" aria-label="Niveaux affectés">
       <table aria-label="Impact par niveau">
-        <thead><tr><th scope="col">Niveau</th><th scope="col">Tableaux actifs</th><th scope="col">Récupérables</th><th scope="col">Défauts d’espace</th>
+        <thead><tr><th scope="col">Niveau</th><th scope="col">Tableaux actifs</th><th scope="col">Récupérables</th><th scope="col">Défauts de salon</th>
           {usesRules && <th scope="col">Règles de détection</th>}</tr></thead>
         <tbody>{impact.rows.map(row => <tr key={row.id}>
           <th scope="row">
@@ -56,8 +56,8 @@ function ImpactSummary({ impact }: { impact: ClassificationImpact }) {
         </tr>)}</tbody>
       </table>
     </div>}
-    {impact.blocked && <p className="workspace-error">{usesRules ? 'Réaffectez les tableaux, les défauts d’espace ou les règles de détection concernés avant de publier.'
-      : 'Réaffectez les tableaux et les défauts d’espace concernés avant de publier.'}</p>}
+    {impact.blocked && <p className="workspace-error">{usesRules ? 'Réaffectez les tableaux, les défauts de salon ou les règles de détection concernés avant de publier.'
+      : 'Réaffectez les tableaux et les défauts de salon concernés avant de publier.'}</p>}
     {!impact.rows.length && !impact.defaultChange && <p className="workspace-help">Le brouillon et le catalogue publié ont les mêmes niveaux et le même défaut.</p>}
   </div>;
 }

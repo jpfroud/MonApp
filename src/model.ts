@@ -60,6 +60,8 @@ export interface BoardSummary {
   coverTag?: string;
   classification?: ClassificationLabel;
   favorite?: boolean;
+  /** Auteur de la dernière modification du contenu ; absent après un renommage ou l’écriture d’un visiteur. */
+  lastEditor?: { id: string; name: string };
   organizationId?: string;
   spaceId?: string;
   hasSyncedCopies?: true;

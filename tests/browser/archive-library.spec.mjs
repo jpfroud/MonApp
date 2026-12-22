@@ -25,7 +25,7 @@ test('the owner recovers the original archived board privately from the library'
     await page.getByRole('button', { name: 'Archiver', exact: true }).click();
     const confirmation = page.getByRole('dialog', { name: 'Archiver le tableau' });
     await confirmation.getByRole('button', { name: 'Confirmer l’archivage' }).click();
-    await expect(page.getByRole('heading', { name: 'Mes tableaux' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Accueil' })).toBeVisible();
     await expect(reader.getByRole('alert')).toContainText('Vous n’avez plus accès à ce tableau.');
     await expect(page.locator('.board-grid').getByRole('button', { name: /^Travaux du canal/ })).toHaveCount(0);
 

@@ -60,7 +60,7 @@ const spaceLimit = 20;
 const spaceBoardLimit = 100;
 
 const missingOrganization = () => new RequestError(404, 'organization_not_found', 'Organisation introuvable.');
-const missingSpace = () => new RequestError(404, 'space_not_found', 'Espace introuvable.');
+const missingSpace = () => new RequestError(404, 'space_not_found', 'Salon introuvable.');
 const forbidden = () => new RequestError(403, 'forbidden', 'Cette action demande un droit dans l’organisation.');
 const badInvite = () => new RequestError(404, 'organization_invite_unavailable', 'Cette invitation a expiré ou a déjà été utilisée.');
 const limited = (message) => new RequestError(409, 'organization_limit', message);
@@ -205,7 +205,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       throw limited('Cette organisation a atteint sa limite de tableaux actifs.');
     }
     if (spaceId && statement.spaceBoardCount.get(spaceId).count >= spaceBoardLimit) {
-      throw limited('Cet espace a atteint sa limite de tableaux actifs.');
+      throw limited('Ce salon a atteint sa limite de tableaux actifs.');
     }
   }
 
@@ -331,7 +331,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       return transaction(() => {
         requireOrganizationWithSso(organizationId, userId, principal, true);
         if (statement.spaceCount.get(organizationId).count >= spaceLimit) {
-          throw limited('Cette organisation a atteint sa limite d’espaces.');
+          throw limited('Cette organisation a atteint sa limite de salons.');
         }
         const id = randomUUID();
         statement.createSpace.run(id, organizationId, name);
@@ -396,7 +396,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     },
     moveBoardSpace(board, destination, plan) {
       if (plan.destinationActiveBoards >= spaceBoardLimit) {
-        throw limited('Cet espace a atteint sa limite de tableaux actifs.');
+        throw limited('Ce salon a atteint sa limite de tableaux actifs.');
       }
       if (statement.moveBoardSpace.run(destination.id, board.id, board.organization_id, board.space_id).changes !== 1) {
         throw new Error('Board placement changed inside its move transaction');

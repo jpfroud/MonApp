@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
+import { chooseOrganization, manageOrganization, showHome } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -47,7 +48,7 @@ test('the owner requests an organization-specific SSO preflight and ignores a la
       return response.json();
     }
 
-    await organizations.selectOption(first);
+    await manageOrganization(page, first);
     await section.click();
     await expect(check).toBeVisible();
     await expect(report).toHaveCount(0);
@@ -80,8 +81,8 @@ test('the owner requests an organization-specific SSO preflight and ignores a la
     release.resolve();
     await delivered.promise;
     await member.goto('/');
-    await member.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(first);
-    await expect(member.getByRole('heading', { name: 'Espaces privés', exact: true })).toBeVisible();
+    await chooseOrganization(member, first);
+    await showHome(member, 'Salons');
     await expect(member.getByText('Préparer la connexion SSO', { exact: true })).toHaveCount(0);
     await expect(fact('Membres actifs')).toHaveText('1');
     expect(recorded).toEqual([[path(first), 'GET', owner.id], [path(first), 'GET', owner.id], [path(second), 'GET', owner.id]]);

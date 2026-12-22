@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseAccountCommand } from './home-support.mjs';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -140,7 +141,7 @@ test('named table views survive reload on one device and remain private to the a
     await expect(grid(view).getByRole('textbox', { name: 'Cellule A3', exact: true })).toHaveCount(0);
 
     await page.goto('/');
-    await page.getByRole('button', { name: 'Se déconnecter', exact: true }).click();
+    await chooseAccountCommand(page, 'Se déconnecter');
     await expect(page.getByRole('heading', { name: 'Ouvrez votre espace' })).toBeVisible();
     await page.getByLabel('Adresse e-mail', { exact: true }).fill(credentials.email);
     await page.getByLabel('Mot de passe', { exact: true }).fill(credentials.password);

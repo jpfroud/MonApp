@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
 import { registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { chooseOrganization, manageOrganization } from './home-support.mjs';
 
 const spaceName = 'Espace de classement';
 const policyTitle = 'Classification automatique';
@@ -17,8 +18,8 @@ async function json(response, status = 200) {
 
 async function openOrganization(page, organizationId) {
   await page.goto('/');
-  await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organizationId);
-  await expect(button(page.getByRole('list', { name: 'Espaces privés de l’organisation', exact: true }), spaceName)).toBeVisible();
+  await manageOrganization(page, organizationId);
+  await expect(button(page.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
 }
 
 test('a reviewed automation policy promotes the live board without removing the editor’s replication restriction', async ({ page, browser, baseURL }) => {
@@ -76,7 +77,11 @@ test('a reviewed automation policy promotes the live board without removing the 
     await expect.poll(async () => (await json(await page.request.get(`${boardPath}/data-discovery`, { headers: reportHeaders }))).scheduled,
       { timeout: 15_000 }).toMatchObject({ current: true, boardRevision: committed.revision, result: { suggestion: { id: high.id } } });
 
-    await openOrganization(editorPage, organization.id);
+    // Un membre choisit l’organisation, sans page d’administration.
+    await editorPage.goto('/');
+    await chooseOrganization(editorPage, organization.id);
+    await expect(button(editorPage.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
+    await expect(button(editorPage, 'Gérer l’organisation')).toHaveCount(0);
     await expect(editorPage.getByText(policyTitle, { exact: true })).toHaveCount(0);
     await editorPage.goto(`/?board=${board.id}#object=${note.id}`);
     await expect(editorPage.locator('#connection-status')).toContainText('En direct');
@@ -136,7 +141,8 @@ test('a reviewed automation policy promotes the live board without removing the 
     await showBoardOptionsGroup(editorPage, 'Exporter');
     await expect(editorPage.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
     await expect(button(editorPage, 'Exporter en SVG')).toHaveCount(0);
-    await expect(editorPage.getByRole('button', { name: /^Exporter\b/u })).toHaveCount(0);
+    // Le titre du groupe s’appelle « Exporter » ; aucune commande d’export ne le suit.
+    await expect(editorPage.getByRole('button', { name: /^Exporter\s/u })).toHaveCount(0);
     await showBoardOptionsGroup(editorPage, 'Gérer le tableau');
     await button(editorPage, classificationTitle).click();
     const dialog = editorPage.getByRole('dialog', { name: classificationTitle, exact: true });

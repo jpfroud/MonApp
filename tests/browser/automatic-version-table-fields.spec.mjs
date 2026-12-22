@@ -69,7 +69,7 @@ test('the last editor leaving captures a typed grid in an automatic version and 
   expect(await versions()).toEqual([]);
 
   await page.locator('.home-mark').click();
-  await expect(page.getByRole('heading', { name: 'Mes tableaux', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Accueil', exact: true })).toBeVisible();
   await expect.poll(async () => (await versions()).filter(version => version.kind === 'automatic'),
     { timeout: 15_000 }).toMatchObject([{ revision: capturedScene.revision, objectCount: 1 }]);
   const [automatic] = await versions();

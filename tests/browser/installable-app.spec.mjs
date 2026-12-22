@@ -58,7 +58,7 @@ test('the production worker keeps private data out of its cache and recovers the
     }, { legacyStaticCache, unrelatedCache });
 
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Mes tableaux', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Accueil', exact: true })).toBeVisible();
     const registeredScript = () => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL ?? null);
     await expect.poll(registeredScript).toBe(`${origin}/sw.js`);
     await page.goto(`/?board=${board.id}`);
@@ -127,7 +127,7 @@ test('the production worker keeps private data out of its cache and recovers the
     }
 
     await retry.click();
-    await expect(page.getByRole('heading', { name: 'Mes tableaux', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Accueil', exact: true })).toBeVisible();
     await expect(page.getByText(name, { exact: true })).toBeVisible();
     const restored = await page.evaluate(async () => (await fetch('/api/auth/me')).json());
     expect(restored.user.id).toBe(member.session.user.id);

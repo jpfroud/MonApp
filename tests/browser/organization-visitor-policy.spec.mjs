@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { registerByApi } from './support.mjs';
+import { manageOrganization } from './home-support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -103,8 +104,8 @@ test('opening an organization visitor policy enables contribution on an already-
     await member.goto(`/?board=${board.id}`);
     await expect(member.locator('#connection-status')).toContainText('En direct');
     await settings.goto('/');
-    await settings.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
-    await expect(button(settings.getByRole('list', { name: 'Espaces privés de l’organisation', exact: true }), spaceName)).toBeVisible();
+    await manageOrganization(settings, organization.id);
+    await expect(button(settings.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
     const policyTitle = 'Liens visiteurs de l’organisation';
     const policySummary = settings.locator('summary').filter({ hasText: policyTitle });
     const panel = settings.locator('details').filter({ has: policySummary });

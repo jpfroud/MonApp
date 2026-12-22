@@ -207,7 +207,8 @@ export async function showObjectProperties(page, section) {
 }
 
 export async function chooseLibraryImport(page, format) {
-  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+  await page.getByRole('button', { name: 'Autres créations', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Importer', exact: true }).click();
   const chooser = page.getByRole('dialog', { name: 'Choisir un format d’import', exact: true });
   await chooser.getByRole('button', { name: format, exact: true }).click();
 }

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { register } from './support.mjs';
+import { chooseOrganization, manageOrganization, showHome } from './home-support.mjs';
 
 test('the organization owner browses audit pages without seeing private board content', async ({ page, browser, baseURL }) => {
   const memberContext = await browser.newContext({ baseURL });
@@ -38,7 +39,7 @@ test('the organization owner browses audit pages without seeing private board co
     }
 
     await page.reload();
-    await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption({ label: 'Atelier Quartz' });
+    await manageOrganization(page, { label: 'Atelier Quartz' });
     await page.getByText('Journal d’audit', { exact: true }).click();
     const list = page.getByRole('list', { name: 'Actions de l’organisation' });
     const actions = list.getByRole('listitem');
@@ -60,8 +61,8 @@ test('the organization owner browses audit pages without seeing private board co
     await expect(actions.first()).toContainText('Tableau renommé');
 
     await member.reload();
-    await member.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption({ label: 'Atelier Quartz' });
-    await expect(member.getByRole('heading', { name: 'Espaces privés' })).toBeVisible();
+    await chooseOrganization(member, { label: 'Atelier Quartz' });
+    await showHome(member, 'Salons');
     await expect(member.getByText('Journal d’audit', { exact: true })).toHaveCount(0);
     const rejected = await member.request.get(`${path}/audit`);
     expect(rejected.status()).toBe(403);

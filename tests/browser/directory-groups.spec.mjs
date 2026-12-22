@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
+import { chooseOrganization, manageOrganization, showHome } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -47,7 +48,7 @@ test('an owner opens the directory catalog for the selected organization', async
     const organizations = page.getByRole('combobox', { name: 'Organisation', exact: true });
     const opener = page.locator('details > summary').filter({ hasText: /^Groupes d’annuaire$/u });
     const catalog = page.getByRole('region', { name: 'Groupes d’annuaire', exact: true });
-    await organizations.selectOption(first.id);
+    await manageOrganization(page, first.id);
     await expect(opener).toBeVisible();
     await expect(catalog).toHaveCount(0);
     expect(calls).toEqual([]);
@@ -77,8 +78,8 @@ test('an owner opens the directory catalog for the selected organization', async
     ]);
 
     await member.goto('/');
-    await member.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(first.id);
-    await expect(member.getByRole('heading', { name: 'Espaces privés', exact: true })).toBeVisible();
+    await chooseOrganization(member, first.id);
+    await showHome(member, 'Salons');
     await expect(member.getByText('Groupes d’annuaire', { exact: true })).toHaveCount(0);
   } finally {
     emptyCatalog.resolve();

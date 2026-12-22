@@ -82,7 +82,7 @@ export default function SpaceClassificationDefault({ path, request, catalogRevis
       }
       const message = status === 409 ? 'La classification a changé. Votre choix est conservé. Actualisez avant de l’enregistrer.'
         : error instanceof Error && !(error instanceof TypeError) && !signal.aborted ? error.message
-          : 'La classification de l’espace est momentanément indisponible.';
+          : 'La classification du salon est momentanément indisponible.';
       setFeedback({ error: true, message });
     } finally {
       if (currentRequest.current === controller) {
@@ -122,12 +122,12 @@ export default function SpaceClassificationDefault({ path, request, catalogRevis
     }
     setOpen(expanded);
   }}>
-    <summary>Classification par défaut de l’espace</summary>
+    <summary>Classification par défaut du salon</summary>
     {open && <div className="workspace-details-content" aria-busy={busy}>
       {feedback && <p className={feedback.error ? 'workspace-error' : 'workspace-help'} role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
       {activity === 'read' && <p className="workspace-help" role="status">Chargement de la classification…</p>}
       {activity === 'save' && <p className="workspace-help" role="status">Enregistrement de la classification…</p>}
-      {stale && !feedback?.error && <p className="workspace-help" role="status">Actualisez la classification de l’espace pour reprendre.{draft && ' Votre choix en cours est conservé.'}</p>}
+      {stale && !feedback?.error && <p className="workspace-help" role="status">Actualisez la classification du salon pour reprendre.{draft && ' Votre choix en cours est conservé.'}</p>}
       {classification && <form className="stack-form" onSubmit={save}>
         {classification.labels.length === 0 && <p className="workspace-help">Aucun niveau de classification n’est publié dans l’organisation.</p>}
         <label className="classification-default">Niveau par défaut pour les nouveaux tableaux<select value={selection ?? ''}
@@ -143,7 +143,7 @@ export default function SpaceClassificationDefault({ path, request, catalogRevis
         <p className="workspace-help" id={hint}>
           {removedSelection && draft ? 'Le niveau choisi a été retiré. Choisissez un niveau publié ou annulez votre choix.'
             : unavailableOverride ? 'Niveau enregistré indisponible. Rétablissez l’héritage ou choisissez un niveau publié.'
-              : 'Ce réglage s’applique aux nouveaux tableaux de cet espace.'}
+              : 'Ce réglage s’applique aux nouveaux tableaux de ce salon.'}
         </p>
         <div className="workspace-actions">
           <button type="submit" className="button button-secondary" disabled={!changed || stale || busy || removedSelection}>Enregistrer</button>

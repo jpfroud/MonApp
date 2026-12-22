@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
+import { manageOrganization } from './home-support.mjs';
 
 async function create(page, path, data) {
   const response = await page.request.post(path, { data });
@@ -21,12 +22,12 @@ test('the organization owner downloads the filtered audit without applying a new
   expect(renamed.ok()).toBe(true);
 
   await page.goto('/');
-  await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
+  await manageOrganization(page, organization.id);
   await page.getByText('Journal d’audit', { exact: true }).click();
   const actions = page.getByRole('list', { name: 'Actions de l’organisation', exact: true });
   await expect(actions.getByText('Tableau créé', { exact: true })).toBeVisible();
   await expect(actions.getByText('Tableau renommé', { exact: true })).toBeVisible();
-  await expect(actions.getByText('Espace privé créé', { exact: true })).toBeVisible();
+  await expect(actions.getByText('Salon privé créé', { exact: true })).toBeVisible();
 
   const filters = page.getByRole('form', { name: 'Filtres du journal d’audit', exact: true });
   const actionType = filters.getByRole('combobox', { name: 'Type d’action', exact: true });
@@ -36,7 +37,7 @@ test('the organization owner downloads the filtered audit without applying a new
   await expect(actions.getByText('Tableau créé', { exact: true })).toBeVisible();
   await expect(actions.locator('time')).toContainText('UTC');
   await expect(actions.getByText('Tableau renommé', { exact: true })).toHaveCount(0);
-  await expect(actions.getByText('Espace privé créé', { exact: true })).toHaveCount(0);
+  await expect(actions.getByText('Salon privé créé', { exact: true })).toHaveCount(0);
 
   await actionType.selectOption({ label: 'Tableau renommé' });
   const exportButton = filters.getByRole('button', { name: 'Télécharger le CSV', exact: true });

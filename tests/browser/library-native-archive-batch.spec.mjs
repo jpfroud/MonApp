@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 import { createBoardByApi, registerByApi } from './support.mjs';
+import { showHome } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -25,6 +26,7 @@ test('cancels a library archive before any download and retries the same selecte
   const downloads = [];
   page.on('download', download => downloads.push(download));
   await page.goto('/');
+  await showHome(page, 'Tableaux');
   await page.getByRole('button', { name: 'Sélectionner des tableaux', exact: true }).click();
   const select = name => page.getByRole('checkbox', { name: `Sélectionner « ${name} »`, exact: true });
   const panel = page.getByRole('group', { name: 'Sauvegarder les tableaux sélectionnés' });

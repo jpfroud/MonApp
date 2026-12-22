@@ -200,9 +200,11 @@ function Submenu({ label, actions, focus, trigger, hold, back, finish }: {
   </div>;
 }
 
-export default function BoardContextMenu({ x, y, anchor, align = 'center', label, preview, header, actions, focusChecked, close }: BoardContextMenuPosition & {
+export default function BoardContextMenu({ x, y, anchor, align = 'center', downward = false, label, preview, header, actions, focusChecked, close }: BoardContextMenuPosition & {
   /** Alignement horizontal sur l’ancre. */
   align?: 'start' | 'center' | 'end';
+  /** Préfère s’ouvrir vers le bas quand la place suffit. */
+  downward?: boolean;
   label: string;
   preview?: string;
   header?: ReactNode;
@@ -228,8 +230,9 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', label
       const before = trigger.left - bounds.width - margin;
       const after = trigger.right + margin;
       left = align === 'start' ? trigger.left : align === 'end' ? trigger.right - bounds.width : trigger.left + (trigger.width - bounds.width) / 2;
-      if (above >= margin) top = above;
-      else if (below + bounds.height <= window.innerHeight - margin || trigger.top < window.innerHeight / 3) top = below;
+      const fitsBelow = below + bounds.height <= window.innerHeight - margin;
+      if (above >= margin && !(downward && fitsBelow)) top = above;
+      else if (fitsBelow || trigger.top < window.innerHeight / 3) top = below;
       else if (after + bounds.width <= window.innerWidth - margin || before >= margin) {
         left = after + bounds.width <= window.innerWidth - margin ? after : before;
         top = trigger.top + (trigger.height - bounds.height) / 2;
@@ -241,7 +244,7 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', label
       const checkedItem = focusChecked ? element.querySelector<HTMLButtonElement>('button[role=menuitemradio][aria-checked=true]:enabled') : null;
       (checkedItem ?? element.querySelector<HTMLButtonElement>('button:enabled'))?.focus({ preventScroll: true });
     }
-  }, [x, y, anchor, align, label, preview, actionLabels, focusChecked]);
+  }, [x, y, anchor, align, downward, label, preview, actionLabels, focusChecked]);
 
   useEffect(() => {
     const release = (event: PointerEvent) => {

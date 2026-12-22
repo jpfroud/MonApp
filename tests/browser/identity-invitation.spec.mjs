@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { expect, test as base } from '@playwright/test';
 import { createBoardByApi, registerByApi } from './support.mjs';
+import { manageOrganization, openRoomSettings } from './home-support.mjs';
 
 const test = base.extend({
   oidcRedirect: async ({ baseURL }, use) => {
@@ -126,8 +127,8 @@ test('organization invitation resumes after association and proof and pins priva
   expect(new URL(page.url()).hash).toBe(f.invitationUrl.hash);
   expect(f.attempts).toHaveLength(1);
   await verificationButton(page).click();
-  await expect(page.getByRole('heading', { name: 'Espaces privés', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: f.space.name, exact: true }).click();
+  await openRoomSettings(page, f.space.name);
+  await manageOrganization(page, f.target.organization.id);
   await page.getByText('Journal d’audit', { exact: true }).click();
   await expect(page.getByRole('list', { name: 'Actions de l’organisation' })).toBeVisible();
 
@@ -162,7 +163,7 @@ test('a provider rejection keeps the invitation available until cancellation', a
   f.expectPrivateRedirect();
   expect(new URL(page.url()).hash).toBe(f.invitationUrl.hash);
   await page.getByRole('button', { name: 'Annuler', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Mes tableaux' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Accueil' })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('');
   expect(f.attempts).toHaveLength(1);
   expect(await page.evaluate(() => sessionStorage.getItem('monapp-oidc-invitation'))).toBeNull();

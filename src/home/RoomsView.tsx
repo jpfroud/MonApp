@@ -1,0 +1,22 @@
+import { DoorOpen, Lock } from 'lucide-react';
+import type { BoardSummary } from '../model';
+import BoardPreview from './BoardPreview';
+import { countBoards, roomRoleLabels, type Room } from './home-data';
+import { roomTone } from './HomeSidebar';
+
+export function RoomGrid({ rooms, boards, accountId, coverUrl, open }: {
+  rooms: readonly Room[]; boards: readonly BoardSummary[]; accountId: string; coverUrl: (board: BoardSummary) => string | undefined; open: (room: Room) => void;
+}) {
+  return <ul className="room-grid" aria-label="Salons">{rooms.map(room => {
+    const inside = boards.filter(board => board.spaceId === room.id);
+    return <li key={room.id}><button type="button" className="room-card" aria-label={room.name} onClick={() => open(room)}>
+      <span className="room-card-boards" data-tone={roomTone(room.id)} data-count={Math.min(inside.length, 3)} aria-hidden="true">
+        {inside.length ? inside.slice(0, 3).map(board => <BoardPreview key={board.id} board={board} accountId={accountId} coverUrl={coverUrl(board)}/>)
+          : <DoorOpen size={28}/>}
+      </span>
+      <span className="room-card-caption"><strong title={room.name}>{room.name}</strong>
+        <span>{countBoards(inside.length)} · {room.organizationName}</span>
+        <span className="room-card-role"><Lock size={13} aria-hidden="true"/> Privé · {room.role ? roomRoleLabels[room.role] : 'Gestion'}</span></span>
+    </button></li>;
+  })}</ul>;
+}

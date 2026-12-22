@@ -4,7 +4,7 @@ import './board-group-grants.css';
 
 const scopes = {
   board: { collection: 'boards', heading: 'Accès par groupe', target: 'ce tableau', limitCode: 'board_group_limit' },
-  space: { collection: 'spaces', heading: 'Accès à l’espace par groupe', target: 'cet espace', limitCode: 'space_group_limit' },
+  space: { collection: 'spaces', heading: 'Accès au salon par groupe', target: 'ce salon', limitCode: 'space_group_limit' },
 } as const;
 
 interface ScopedProps {
