@@ -62,4 +62,4 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 | Arrêt du serveur | Fermer les connexions sans requête complète une fois les réponses en cours terminées | Ne rien changer | Une seule connexion muette retenait l’arrêt 28 s, puis le processus sortait en erreur. Défaut antérieur, trouvé en vérifiant l’arrêt |
 | Relevé de CI | Script versionné, `scripts/agent/ci-report.mjs` | Le garder hors du dépôt | La session d’intégration suivante en aura besoin |
 
-**À valider par le propriétaire à la recette** : les trois changements de la CI, file par PR, six parties et miroir de secours. Aucun contrôle n’est retiré et `CI Success` garde ses exigences. Le miroir de secours a servi. La file reste à observer en CI, avec deux pushs pendant une passe.
+**À valider par le propriétaire à la recette** : les trois changements de la CI, file par PR, six parties et miroir de secours. Aucun contrôle n’est retiré et `CI Success` garde ses exigences. Le miroir de secours a servi, et la file aussi : pendant la passe de `f241023e`, celles de `52499ded`, `ce4b6436` et `7f22275b`, encore en attente, ont été remplacées par la plus récente.
