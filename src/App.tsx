@@ -17223,6 +17223,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(selectedIds.length ? [{ icon: 'expand' as const, label: 'Ajuster à la sélection', action: () => command('selection', selectedIds) }] : []),
       { icon: 'map', label: showMinimap ? 'Masquer la vue d’ensemble' : 'Afficher la vue d’ensemble', action: () => setShowMinimap(value => !value) },
       { icon: 'search', label: 'Rechercher un objet', action: () => openOutline('search') },
+      ...(canEdit ? [{ icon: 'search' as const, label: 'Remplacer du texte', action: () => { showReplace(true); openOutline('search'); } }] : []),
       ...(selected && !presenting ? [{ icon: 'settings' as const, label: 'Propriétés de l’objet', action: () => setPanel('properties') }] : []),
       ]),
       ...commandGroup('Collaborer', [
