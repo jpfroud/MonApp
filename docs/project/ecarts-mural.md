@@ -529,4 +529,4 @@ La [référence](../../specs/018-experience-mural/reference-mural.md) a servi au
 - La connexion d’entreprise, les groupes d’annuaire, les courriels de mention.
 - Plus de quatre personnes ensemble, et la fluidité des très grands tableaux.
 
-**Du côté des fiches.** Deux pistes techniques n’ont pas été essayées, et la fiche le dit : ouvrir la saisie sur l’appui de la première lettre (lot 21), et l’accès général sans changer la base (lot 26). Trois l’ont été, sur des données jetables : ranger la bibliothèque dans `boards` à l’état 3 (lot 19), un commentaire posé sur un point (lot 22), les tailles de colonnes dans `points` (lot 31).
+**Du côté des fiches.** L’accès général sans changer la base (lot 26) n’est qu’une piste, non essayée ; la fiche le dit. Quatre autres l’ont été, sur des données jetables : ranger la bibliothèque dans `boards` à l’état 3 (lot 19), ouvrir la saisie sur la première lettre, sous Chromium seulement (lot 21), un commentaire posé sur un point (lot 22), les tailles de colonnes dans `points` (lot 31).

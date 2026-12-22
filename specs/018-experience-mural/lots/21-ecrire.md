@@ -26,7 +26,7 @@
 ## Où dans le code
 
 - Cause du point 1 : `shortcuts` (`src/App.tsx`, vers 11 464) cherche la lettre dans `commandTools` même quand un objet est sélectionné. Le retour anticipé se place là, et avant `c`, `d`, `n` dans `onKeyboard` (`src/Canvas.tsx`, vers 7 443).
-- Ouvrir la saisie : `beginEditing` (`src/Canvas.tsx`, 5 280) sur `keydown`, éditeur monté et focalisé dans le même appel, sans annuler l’événement : le navigateur écrit alors lui-même le caractère, touches mortes et saisie composée comprises. À prouver par un essai avant de généraliser ; sinon passer le caractère à l’éditeur.
+- Ouvrir la saisie : `beginEditing` (`src/Canvas.tsx`, 5 280) sur `keydown`, éditeur monté et focalisé dans le même appel, sans annuler l’événement : le navigateur écrit alors lui-même le caractère, touches mortes et saisie composée comprises. **Essayé le 22 décembre 2026 sous Chromium**, dans une page à part : la lettre reste si le champ prend le focus dans l’événement même, elle se perd s’il attend l’image suivante ; « ê » passe aussi. L’éditeur doit donc être monté de façon synchrone (`flushSync`), ou déjà présent et caché. À refaire sous Firefox et WebKit ; sinon passer le caractère à l’éditeur.
 - Curseur : l’ouverture appelle toujours `textarea.select()` (4 141). `clickedText` (1 607) sait déjà traduire un, deux ou trois clics en passage ; il ne sert qu’une fois la saisie ouverte.
 - Enregistrer : aujourd’hui `stopEditing` (5 721) envoie tout à la fin. Il faut envoyer sans fermer, mettre à jour la version attendue après chaque accusé, et réunir les envois en une annulation.
 - Tab : 8 183 à 8 205.
